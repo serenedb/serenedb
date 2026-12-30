@@ -46,10 +46,6 @@
 
 namespace duckdb {
 
-MultiFileReaderGlobalState::~MultiFileReaderGlobalState() = default;
-
-MultiFileReader::~MultiFileReader() = default;
-
 std::unique_ptr<MultiFileReader> MultiFileReader::Create(
   const BoundTableFunction& table_function) {
   std::unique_ptr<MultiFileReader> res;
@@ -61,10 +57,6 @@ std::unique_ptr<MultiFileReader> MultiFileReader::Create(
     res->function_name = table_function.GetName();
   }
   return res;
-}
-
-std::unique_ptr<MultiFileReader> MultiFileReader::Copy() const {
-  return CreateDefault(function_name.GetIdentifierName());
 }
 
 MultiFileBindData::~MultiFileBindData() = default;
@@ -241,11 +233,6 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
     throw IOException("%s needs at least one file to read", function_name);
   }
   return std::move(res);
-}
-
-std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
-  ClientContext& context, const Value& input, const FileGlobInput& glob_input) {
-  return CreateFileList(context, ParseFileList(input), glob_input);
 }
 
 static void VerifySchemaDefinitionType(const LogicalType& definition_type,
@@ -538,23 +525,6 @@ bool MultiFileReader::ParseOption(const Identifier& key, const Value& val,
   return true;
 }
 
-std::unique_ptr<MultiFileList> MultiFileReader::ComplexFilterPushdown(
-  ClientContext& context, MultiFileList& files, const MultiFileOptions& options,
-  MultiFilePushdownInfo& info,
-  std::vector<std::unique_ptr<Expression>>& filters) {
-  return PruneFiles(context, files, options, info, filters);
-}
-
-std::unique_ptr<MultiFileList> MultiFileReader::DynamicFilterPushdown(
-  const MultiFileList& files, MultiFileDynamicPushdownInfo& pushdown_info) {
-  return PruneFiles(files, pushdown_info);
-}
-
-std::unique_ptr<NodeStatistics> MultiFileReader::GetCardinality(
-  const MultiFileList& files) {
-  return nullptr;
-}
-
 bool MultiFileReader::Bind(MultiFileOptions& options, MultiFileList& files,
                            std::vector<LogicalType>& return_types,
                            std::vector<Identifier>& names,
@@ -623,34 +593,23 @@ void MultiFileReader::BindOptions(MultiFileOptions& options,
   if (options.hive_partitioning) {
     D_ASSERT(files.GetExpandResult() != FileExpandResult::NO_FILES);
     auto partitions = HivePartitioning::Parse(files.GetFirstFile().path);
-    // verify that all files have the same hive partitioning scheme
-    for (const auto& file : files.Files()) {
-      auto file_partitions = HivePartitioning::Parse(file.path);
-      for (auto& part_info : partitions) {
-        if (file_partitions.find(part_info.first) == file_partitions.end()) {
-          if (options.auto_detect_hive_partitioning == true) {
-            throw InternalException(
+    if (!options.auto_detect_hive_partitioning) {
+      // verify that all files have the same hive partitioning scheme
+      for (const auto& file : files.Files()) {
+        auto file_partitions = HivePartitioning::Parse(file.path);
+        for (auto& part_info : partitions) {
+          if (file_partitions.find(part_info.first) == file_partitions.end()) {
+            throw BinderException(
               "Hive partition mismatch between file \"%s\" and \"%s\": key "
-              "\"%s\" not found(hive "
-              "partitioning was autodetected)",
+              "\"%s\" not found",
               files.GetFirstFile().path, file.path, part_info.first);
           }
-          throw BinderException(
-            "Hive partition mismatch between file \"%s\" and \"%s\": key "
-            "\"%s\" not found",
-            files.GetFirstFile().path, file.path, part_info.first);
         }
-      }
-      if (partitions.size() != file_partitions.size()) {
-        if (options.auto_detect_hive_partitioning == true) {
-          throw InternalException(
-            "Hive partition mismatch between file \"%s\" and \"%s\"(hive "
-            "partitioning was autodetected)",
+        if (partitions.size() != file_partitions.size()) {
+          throw BinderException(
+            "Hive partition mismatch between file \"%s\" and \"%s\"",
             files.GetFirstFile().path, file.path);
         }
-        throw BinderException(
-          "Hive partition mismatch between file \"%s\" and \"%s\"",
-          files.GetFirstFile().path, file.path);
       }
     }
 
@@ -688,15 +647,13 @@ void MultiFileReader::GetVirtualColumns(ClientContext& context,
   if (!bind_data.filename_idx.IsValid() ||
       bind_data.filename_idx == COLUMN_IDENTIFIER_FILENAME) {
     bind_data.filename_idx = COLUMN_IDENTIFIER_FILENAME;
-    result.insert(
-      std::make_pair(COLUMN_IDENTIFIER_FILENAME,
-                     TableColumn("filename", LogicalType::VARCHAR)));
+    result.emplace(COLUMN_IDENTIFIER_FILENAME,
+                   TableColumn("filename", LogicalType::VARCHAR));
   }
-  result.insert(
-    std::make_pair(COLUMN_IDENTIFIER_FILE_INDEX,
-                   TableColumn("file_index", LogicalType::UBIGINT)));
-  result.insert(std::make_pair(COLUMN_IDENTIFIER_EMPTY,
-                               TableColumn("", LogicalType::BOOLEAN)));
+  result.emplace(COLUMN_IDENTIFIER_FILE_INDEX,
+                 TableColumn("file_index", LogicalType::UBIGINT));
+  result.emplace(COLUMN_IDENTIFIER_EMPTY,
+                 TableColumn("", LogicalType::BOOLEAN));
 }
 
 void MultiFileReader::AddFileRowNumberColumn(virtual_column_map_t& result) {
@@ -731,11 +688,8 @@ static bool TryResolvePreOpenConstant(
       file.file_index.IsValid() ? file.file_index.GetIndex() : file_list_idx);
     return true;
   }
-  auto& hive = reader_bind.hive_partitioning_indexes;
-  auto hp = absl::c_find_if(hive, [column_id](const HivePartitioningIndex& e) {
-    return e.index == column_id;
-  });
-  if (hp == hive.end()) {
+  const auto* hp = reader_bind.FindHivePartition(column_id);
+  if (!hp) {
     return false;
   }
   if (!hive_partitions_parsed) {
@@ -959,21 +913,12 @@ void MultiFileReader::GetPartitionData(
 TablePartitionInfo MultiFileReader::GetPartitionInfo(
   ClientContext& context, const MultiFileReaderBindData& bind_data,
   TableFunctionPartitionInput& input) {
-  // check if all of the columns are in the hive partition set
-  for (auto& partition_col : input.partition_ids) {
-    // check if this column is in the hive partitioned set
-    bool found = false;
-    for (auto& partition : bind_data.hive_partitioning_indexes) {
-      if (partition.index == partition_col) {
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      // the column is not partitioned - hive partitioning alone can't guarantee
-      // the groups are partitioned
-      return TablePartitionInfo::NOT_PARTITIONED;
-    }
+  if (!absl::c_all_of(input.partition_ids, [&](column_t column) {
+        return bind_data.FindHivePartition(column);
+      })) {
+    // a column is not partitioned - hive partitioning alone can't guarantee
+    // the groups are partitioned
+    return TablePartitionInfo::NOT_PARTITIONED;
   }
   // if all columns are in the hive partitioning set, we know that each
   // partition will only have a single value i.e. if the hive partitioning is by
@@ -1171,9 +1116,6 @@ FileGlobInput MultiFileReader::GetGlobInput(
   return interface.settings.glob_input;
 }
 
-HivePartitioningIndex::HivePartitioningIndex(std::string value_p, idx_t index)
-  : value(std::move(value_p)), index(index) {}
-
 void UnionByName::CombineUnionTypes(std::span<const std::string> col_names,
                                     std::span<const LogicalType> sql_types,
                                     std::vector<LogicalType>& union_col_types,
@@ -1196,47 +1138,27 @@ void UnionByName::CombineUnionTypes(std::span<const std::string> col_names,
   }
 }
 
-bool MultiFileOptions::AutoDetectHivePartitioningInternal(
-  MultiFileList& files, ClientContext& context) {
-  auto first_file = files.GetFirstFile();
-  auto partitions = HivePartitioning::Parse(first_file.path);
-  if (partitions.empty()) {
-    // no partitions found in first file
-    return false;
-  }
-
-  for (const auto& file : files.Files()) {
-    auto new_partitions = HivePartitioning::Parse(file.path);
-    if (new_partitions.size() != partitions.size()) {
-      // partition count mismatch
-      return false;
-    }
-    for (auto& part : new_partitions) {
-      auto entry = partitions.find(part.first);
-      if (entry == partitions.end()) {
-        // differing partitions between files
-        return false;
-      }
-    }
-  }
-  return true;
-}
-void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList& files,
-                                                   ClientContext& context) {
+bool MultiFileOptions::DetectHivePartitions(MultiFileList& files,
+                                            ClientContext& context) {
   const LogicalType candidates[] = {LogicalType::DATE, LogicalType::TIMESTAMP,
                                     LogicalType::BIGINT, LogicalType::TIME};
 
   irs::containers::FlatHashMap<std::string, LogicalType> detected_types;
+  const bool detect_types = add_generated_columns && hive_types_autocast;
+  const auto expected = HivePartitioning::Parse(files.GetFirstFile().path);
   for (const auto& file : files.Files()) {
     auto partitions = HivePartitioning::Parse(file.path);
-    if (partitions.empty()) {
-      return;
+    if (partitions.empty() ||
+        !absl::c_equal(partitions, expected, [](const auto& a, const auto& b) {
+          return a.first == b.first;
+        })) {
+      return false;
     }
 
     for (auto& part : partitions) {
       const std::string& name = part.first;
-      if (hive_types_schema.find(name) != hive_types_schema.end()) {
-        // type was explicitly provided by the user
+      if (!detect_types ||
+          hive_types_schema.find(name) != hive_types_schema.end()) {
         continue;
       }
       if (HivePartitioning::IsNull(part.second)) {
@@ -1261,9 +1183,9 @@ void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList& files,
     }
   }
   for (auto& entry : detected_types) {
-    hive_types_schema.insert(
-      std::make_pair(entry.first, std::move(entry.second)));
+    hive_types_schema.emplace(entry.first, std::move(entry.second));
   }
+  return true;
 }
 void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList& files,
                                                   ClientContext& context) {
@@ -1286,10 +1208,10 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList& files,
     auto_detect_hive_partitioning = false;
   }
   if (auto_detect_hive_partitioning) {
-    hive_partitioning = AutoDetectHivePartitioningInternal(files, context);
-  }
-  if (add_generated_columns && hive_partitioning && hive_types_autocast) {
-    AutoDetectHiveTypesInternal(files, context);
+    hive_partitioning = DetectHivePartitions(files, context);
+  } else if (add_generated_columns && hive_partitioning &&
+             hive_types_autocast) {
+    DetectHivePartitions(files, context);
   }
 }
 void MultiFileOptions::FindHiveTypes(
@@ -1349,10 +1271,6 @@ bool MultiFileOptions::TrySetMaximumSampleFiles(const Value& val) {
   }
   maximum_sample_files = NumericCast<idx_t>(sample_files);
   return true;
-}
-
-bool MultiFileOptions::AnySet() const {
-  return filename || hive_partitioning || union_by_name || !schema.empty();
 }
 
 Value MultiFileOptions::GetHivePartitionValue(std::string_view value,

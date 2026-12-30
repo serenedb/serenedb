@@ -64,6 +64,7 @@ add_library(
     execution/join/ie_join_test.cpp
     execution/pipeline/progress_verifier_test.cpp
     execution/scan/row_group_order_keys_test.cpp
+    execution/scan/sampling_test.cpp
     execution/sort/presorted_merge_test.cpp
     execution/sort/rank_selection_test.cpp
     execution/sort/row_order_check_test.cpp
@@ -72,6 +73,7 @@ add_library(
     formats/arrow/appender_test.cpp
     formats/arrow/arrow_nested_scan_test.cpp
     formats/arrow/arrow_roundtrip_test.cpp
+    formats/arrow/extension_test.cpp
     formats/arrow/scan_test.cpp
     formats/copy/async_file_writer_test.cpp
     formats/copy/from_test.cpp
@@ -80,9 +82,11 @@ add_library(
     formats/csv/copy_fields_test.cpp
     formats/csv/encoder_test.cpp
     formats/multi_file/mapping_read_ahead_test.cpp
+    formats/parquet/bloom_filter_test.cpp
     formats/parquet/decoder_test.cpp
     formats/parquet/metadata_cache_size_test.cpp
     formats/parquet/metadata_cache_test.cpp
+    formats/parquet/variant_decoder_test.cpp
     formats/protobuf_test.cpp
     formats/rows/boundary_test.cpp
     formats/rows/csv_splitter_test.cpp
@@ -100,6 +104,7 @@ add_library(
     formats/wire_format_test.cpp
     function/aggregate/aggregate_state_callbacks_test.cpp
     function/aggregate/aggregate_udf_test.cpp
+    function/aggregate/arena_value_test.cpp
     function/aggregate/sql_value_map_test.cpp
     function/ai/ai_test.cpp
     function/named_overload_test.cpp
@@ -112,6 +117,7 @@ add_library(
     function/search/minhash_utils_test.cpp
     function/search/ts_query_codec_test.cpp
     function/spatial/geometry_vertices_test.cpp
+    function/series_test.cpp
     function/sql_functions_test.cpp
     function/table/table_bind_replace_test.cpp
     function/table/table_in_out_test.cpp

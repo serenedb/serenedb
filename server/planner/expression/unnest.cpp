@@ -18,14 +18,6 @@
 
 namespace duckdb {
 
-BoundUnnestExpression::BoundUnnestExpression(LogicalType return_type)
-  : Expression(ExpressionType::BOUND_UNNEST, ExpressionClass::BOUND_UNNEST,
-               std::move(return_type)) {}
-
-std::string BoundUnnestExpression::ToString() const {
-  return absl::StrCat("UNNEST(", child->ToString(), ")");
-}
-
 bool BoundUnnestExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;

@@ -128,7 +128,9 @@ class PgReplicationClient final : public SyncSession {
   void OnRelation(const RelationMessage& message);
   void CheckRelation(const RelInfo& relation) const;
   bool MultipleUniqueConflicts(duckdb::ColumnDataCollection& rows);
-  bool ApplyChanges(const RelInfo& relation) const;
+  bool ApplyChanges(const RelInfo& relation) const {
+    return relation.ready && _final_lsn >= relation.sync_lsn;
+  }
   bool ApplyMessage(const PgOutputMessage& message);
   void BeginTxn(const BeginMessage& message);
   void RollbackTxn();

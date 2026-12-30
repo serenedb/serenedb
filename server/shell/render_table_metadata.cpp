@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -237,7 +238,7 @@ void TableMetadataLine::RenderLine(
       bool is_last = render_idx + 1 == render_table.column_renders.size();
       if (column_idx < column_render.columns.size()) {
         auto& col = column_render.columns[column_idx];
-        column_line += " ";
+        column_line += ' ';
         highlight.PrintText(column_line, PrintOutput::STDOUT, layout_type);
         // render each of the components
         for (idx_t component_idx = 0; component_idx < col.components.size();
@@ -377,9 +378,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p,
   column_renders.push_back(std::move(render_row));
 
   render_width = table_name_length + 4;
-  if (PerColumnWidth() > render_width) {
-    render_width = PerColumnWidth();
-  }
+  render_width = std::max(render_width, PerColumnWidth());
   if (table.estimated_size.IsValid()) {
     const auto estimated_size = absl::StrCat(table.estimated_size.GetIndex());
     const auto formatted =
@@ -387,9 +386,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p,
     estimated_size_text =
       absl::StrCat(formatted.empty() ? estimated_size : formatted, " rows");
     estimated_size_length = ShellState::RenderLength(estimated_size_text);
-    if (estimated_size_length.GetIndex() + 4 > render_width) {
-      render_width = estimated_size_length.GetIndex() + 4;
-    }
+    render_width = std::max(render_width, estimated_size_length.GetIndex() + 4);
   }
 }
 
@@ -483,9 +480,7 @@ void RenderLineDisplay(ShellHighlight& highlight, std::string text,
 idx_t ShellState::GetMaxRenderWidth() const {
   idx_t max_render_width =
     max_width == 0 ? duckdb::Printer::TerminalWidth() : max_width;
-  if (max_render_width < 80) {
-    max_render_width = 80;
-  }
+  max_render_width = std::max<idx_t>(max_render_width, 80);
   return max_render_width;
 }
 

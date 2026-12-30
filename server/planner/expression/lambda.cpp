@@ -18,13 +18,6 @@
 
 namespace duckdb {
 
-BoundLambdaExpression::BoundLambdaExpression(
-  ExpressionType type_p, LogicalType return_type_p,
-  std::shared_ptr<Expression> lambda_expr_p, idx_t parameter_count_p)
-  : Expression(type_p, ExpressionClass::BOUND_LAMBDA, std::move(return_type_p)),
-    lambda_expr(std::move(lambda_expr_p)),
-    parameter_count(parameter_count_p) {}
-
 std::string BoundLambdaExpression::ToString() const {
   if (parameter_names.empty()) {
     // we do not know the parameter names, e.g. for an internally synthesized

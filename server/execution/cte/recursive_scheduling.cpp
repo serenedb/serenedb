@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <bit>
+#include <ranges>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
@@ -108,28 +109,6 @@ void RecursiveCTEEpochMetrics::Record(idx_t frontier_rows_p, idx_t workers_p,
     std::max(peak_frontier_allocation_bytes, frontier_allocation_bytes);
 }
 
-void RecursiveCTEEpochMetrics::RecordDirectProbeLookup(idx_t elapsed_ns) {
-  direct_probe_lookup_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordDirectProbeKeyGather(idx_t elapsed_ns) {
-  direct_probe_key_gather_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordDirectProbePayloadFinalize(
-  idx_t elapsed_ns) {
-  direct_probe_payload_finalize_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordKeyedHashCommit(idx_t elapsed_ns) {
-  keyed_hash_commit_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordKeyPreaggregationClassification(
-  idx_t elapsed_ns) {
-  key_preaggregation_classification_work_ns.fetch_add(elapsed_ns);
-}
-
 void RecursiveCTEEpochMetrics::RecordKeyPreaggregation(idx_t candidate_rows,
                                                        idx_t groups,
                                                        idx_t elapsed_ns) {
@@ -139,16 +118,6 @@ void RecursiveCTEEpochMetrics::RecordKeyPreaggregation(idx_t candidate_rows,
   key_preaggregation_work_ns.fetch_add(elapsed_ns);
 }
 
-void RecursiveCTEEpochMetrics::RecordKeyPreaggregationCombine(
-  idx_t elapsed_ns) {
-  key_preaggregation_combine_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordLocalKeyPreaggregationClassification(
-  idx_t elapsed_ns) {
-  local_key_preaggregation_classification_work_ns.fetch_add(elapsed_ns);
-}
-
 void RecursiveCTEEpochMetrics::RecordLocalKeyPreaggregation(
   idx_t candidate_rows, idx_t groups, idx_t elapsed_ns) {
   D_ASSERT(groups <= candidate_rows);
@@ -156,15 +125,6 @@ void RecursiveCTEEpochMetrics::RecordLocalKeyPreaggregation(
   local_key_preaggregation_groups.fetch_add(groups);
   local_key_preaggregation_states.fetch_add(1);
   local_key_preaggregation_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordLocalKeyPreaggregationResidual(
-  idx_t candidate_rows) {
-  local_key_preaggregation_residual_rows.fetch_add(candidate_rows);
-}
-
-void RecursiveCTEEpochMetrics::RecordPartialIndexMaintenance(idx_t elapsed_ns) {
-  partial_index_maintenance_work_ns.fetch_add(elapsed_ns);
 }
 
 void RecursiveCTEEpochMetrics::RecordKeyDelta(idx_t candidate_rows,
@@ -181,14 +141,6 @@ void RecursiveCTEEpochMetrics::RecordKeyDelta(idx_t candidate_rows,
   key_delta_unchanged_keys.fetch_add(touched_keys - new_keys - changed_keys);
 }
 
-void RecursiveCTEEpochMetrics::RecordRecurringScan(idx_t elapsed_ns) {
-  recurring_scan_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordFinalStateDrain(idx_t elapsed_ns) {
-  final_state_drain_work_ns.fetch_add(elapsed_ns);
-}
-
 void RecursiveCTEEpochMetrics::RecordDistinctGrouping(idx_t candidate_rows,
                                                       idx_t inserted_rows,
                                                       idx_t elapsed_ns) {
@@ -196,10 +148,6 @@ void RecursiveCTEEpochMetrics::RecordDistinctGrouping(idx_t candidate_rows,
   distinct_candidate_rows.fetch_add(candidate_rows);
   distinct_inserted_rows.fetch_add(inserted_rows);
   distinct_grouping_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordPipelineWorkers(idx_t workers) {
-  max_pipeline_workers.fetch_max(workers);
 }
 
 void RecursiveCTEEpochMetrics::RecordPipelineExecution(
@@ -234,12 +182,6 @@ RecursiveCTEMetrics::RecursiveCTEMetrics(ClientContext& context,
   }
 }
 
-void RecursiveCTEMetrics::RecordTasks(idx_t count) {
-  scheduled_tasks.fetch_add(count);
-}
-
-idx_t RecursiveCTEMetrics::TaskCount() const { return scheduled_tasks.load(); }
-
 void RecursiveCTEMetrics::RecordEpoch(idx_t workers, idx_t elapsed_us_p,
                                       idx_t frontier_rows_p,
                                       idx_t frontier_chunks_p,
@@ -258,42 +200,6 @@ void RecursiveCTEMetrics::RecordSink(idx_t wait_ns, idx_t work_ns, idx_t rows) {
   sink_rows.fetch_add(rows);
   sink_calls.fetch_add(1);
 }
-
-void RecursiveCTEMetrics::RecordHashRows(idx_t rows) {
-  hash_rows.fetch_add(rows);
-}
-
-void RecursiveCTEMetrics::RecordRecurringScanRows(idx_t rows) {
-  recurring_scan_rows.fetch_add(rows);
-}
-
-void RecursiveCTEMetrics::RecordDirectProbeRows(idx_t rows) {
-  direct_probe_rows.fetch_add(rows);
-}
-
-void RecursiveCTEMetrics::RecordDirectProbeMatches(idx_t rows) {
-  direct_probe_matches.fetch_add(rows);
-}
-
-void RecursiveCTEMetrics::RecordPartialProbeChainVisits(idx_t count) {
-  partial_probe_chain_visits.fetch_add(count);
-}
-
-void RecursiveCTEMetrics::RecordPartialIndexBuild(idx_t elapsed_us_p) {
-  partial_index_build_us += elapsed_us_p;
-}
-
-void RecursiveCTEMetrics::RecordFinalStateRows(idx_t rows) {
-  final_state_rows += rows;
-}
-
-void RecursiveCTEMetrics::RecordRetainedBuild() { retained_build_executions++; }
-
-void RecursiveCTEMetrics::RecordRetainedCTEMaterialization() {
-  retained_cte_materializations++;
-}
-
-void RecursiveCTEMetrics::RecordRetainedCTEReuse() { retained_cte_reuses++; }
 
 void RecursiveCTEMetrics::LogDistinctPromotion(idx_t partitions,
                                                idx_t migrated_rows,
@@ -484,14 +390,6 @@ void RecursiveCTESchedulerState::InitializeInlinePlan(
   }
 }
 
-idx_t RecursiveCTESchedulerState::ReadyStageCount() const {
-  return ready_schedule_stages.size();
-}
-
-idx_t RecursiveCTESchedulerState::ReadyStage(idx_t index) const {
-  return ready_schedule_stages[index];
-}
-
 void RecursiveCTESchedulerState::CompleteInlineStage(
   const RecursiveCTEPipelineSchedulePlan& plan, idx_t stage_idx) {
   for (auto dependent_stage : plan.stages[stage_idx].dependents) {
@@ -553,10 +451,6 @@ RecursiveCTESchedulerState::GetExecutors(Pipeline& pipeline) {
   return entry->second;
 }
 
-bool RecursiveCTESchedulerState::HasExecutorEntries() const {
-  return !cached_executors.empty();
-}
-
 void RecursiveCTESchedulerState::ClearExecutors() {
   if (cached_executors.empty()) {
     return;
@@ -568,10 +462,8 @@ void RecursiveCTESchedulerState::ClearExecutors() {
   D_ASSERT(executor_pool);
   absl::MutexLock pool_guard(executor_pool->lock);
   for (auto& entry : cached_executors) {
-    auto& shared_executors = executor_pool->executors[entry.first];
-    for (auto& executor : entry.second) {
-      shared_executors.push_back(std::move(executor));
-    }
+    executor_pool->executors[entry.first].append_range(
+      std::views::as_rvalue(entry.second));
   }
   cached_executors.clear();
 }
@@ -660,12 +552,11 @@ class RecursiveCTETask : public ExecutorTask,
       return TaskExecutionResult::TASK_FINISHED;
     }
     pipeline_executor.SetTaskForInterrupts(shared_from_this());
-    const auto execute_start =
-      COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
+    Stopwatch watch(COLLECT_METRICS);
     const auto result = pipeline_executor.Execute(mode);
     if constexpr (COLLECT_METRICS) {
-      this->epoch_metrics.RecordPipelineExecution(
-        this->metric_type, NumericCast<idx_t>(execute_start.ElapsedNanos()));
+      this->epoch_metrics.RecordPipelineExecution(this->metric_type,
+                                                  watch.Lap());
     }
     switch (result) {
       case PipelineExecuteResult::NOT_FINISHED:
@@ -776,7 +667,7 @@ static std::vector<bool> FindLaterStages(
     if (!later[current]) {
       later[current] = true;
       auto& dependents = plan.stages[current].dependents;
-      pending.insert(pending.end(), dependents.begin(), dependents.end());
+      pending.append_range(dependents);
     }
   }
   return later;
@@ -930,10 +821,8 @@ BuildRecursivePipelineSchedulePlan(
         resolved_dependencies.insert(recursive_dependency);
         continue;
       }
-      for (auto transitive_dependency :
-           schedule->stages[dependency].dependencies) {
-        pending_dependencies.push_back(transitive_dependency);
-      }
+      pending_dependencies.append_range(
+        schedule->stages[dependency].dependencies);
     }
     for (auto recursive_dependency : resolved_dependencies) {
       plan->stages[recursive_stage_idx].dependency_count++;
@@ -941,9 +830,8 @@ BuildRecursivePipelineSchedulePlan(
         recursive_stage_idx);
     }
   }
-  for (auto& pipeline : schedule->initialize_on_schedule_pipelines) {
-    plan->initialize_on_schedule_pipelines.push_back(pipeline);
-  }
+  plan->initialize_on_schedule_pipelines.append_range(
+    schedule->initialize_on_schedule_pipelines);
   CollectSinks(*plan, recursive_sink);
   return plan;
 }
@@ -1279,12 +1167,11 @@ static bool RunInlinePipeline(const RecursiveSchedulingContext& context,
                               PipelineExecutor& pipeline_executor,
                               RecursiveCTEPipelineMetricType metric_type,
                               const InterruptState& interrupt_state) {
-  const auto execute_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
+  Stopwatch watch(COLLECT_METRICS);
   const auto result =
     pipeline_executor.Execute(TaskExecutionMode::PROCESS_PARTIAL);
   if constexpr (COLLECT_METRICS) {
-    context.epoch_metrics->RecordPipelineExecution(
-      metric_type, NumericCast<idx_t>(execute_start.ElapsedNanos()));
+    context.epoch_metrics->RecordPipelineExecution(metric_type, watch.Lap());
   }
   if (result == PipelineExecuteResult::NOT_FINISHED) {
     interrupt_state.Callback();
@@ -1435,7 +1322,7 @@ void GatherCTEScans(
   const PhysicalOperator& op,
   std::vector<std::reference_wrapper<const PhysicalOperator>>& cte_scans) {
   if (op.type == PhysicalOperatorType::CTE_SCAN) {
-    cte_scans.push_back(op);
+    cte_scans.emplace_back(op);
   }
   for (auto child : op.GetChildren()) {
     GatherCTEScans(child.get(), cte_scans);
@@ -1452,7 +1339,7 @@ static void GatherRecursiveScansInternal(
   if (op.type == PhysicalOperatorType::RECURSIVE_CTE_SCAN) {
     auto& scan = downCast<PhysicalColumnDataScan>(op);
     if (scan.cte_index == cte_index) {
-      recursive_scans.push_back(scan);
+      recursive_scans.emplace_back(scan);
     }
   }
   for (auto& child : op.children) {

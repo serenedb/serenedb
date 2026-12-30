@@ -37,7 +37,7 @@ SELECT?[5e6];
 ----
 db error: ERROR: No function matches the given name and argument types 'array_extract(UNKNOWN, DOUBLE)'. You might need to add explicit type casts.
 	Candidate functions:
-	array_extract(list T[], index BIGINT, /) -> T
+	array_extract(list T[], index BIGINT) -> T
 	array_extract(string VARCHAR, index BIGINT) -> VARCHAR
 	array_extract("struct" STRUCT, entry VARCHAR) -> ANY
 	array_extract("tuple" TUPLE, index BIGINT) -> ANY

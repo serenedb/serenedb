@@ -18,7 +18,6 @@
 namespace duckdb {
 
 class ClientContext;
-class Optimizer;
 
 class SamplingPushdown {
  public:

@@ -51,8 +51,6 @@ std::unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(
   return std::move(result);
 }
 
-bool ListColumnWriter::HasAnalyze() { return GetChildWriter().HasAnalyze(); }
-
 static idx_t GetConsecutiveChildList(Vector& list, Vector& result, idx_t offset,
                                      idx_t count) {
   // returns a consecutive child list that fully flattens and repeats all
@@ -246,7 +244,7 @@ idx_t ListColumnWriter::FinalizeSchema(
     optional_element.__isset.field_id = true;
     optional_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
   }
-  schemas.push_back(std::move(optional_element));
+  schemas.push_back(optional_element);
 
   if (type.id() != LogicalTypeId::MAP) {
     duckdb_parquet::SchemaElement repeated_element;
@@ -256,7 +254,7 @@ idx_t ListColumnWriter::FinalizeSchema(
     repeated_element.__isset.repetition_type = true;
     repeated_element.num_children = 1;
     repeated_element.name = "list";
-    schemas.push_back(std::move(repeated_element));
+    schemas.push_back(repeated_element);
   } else {
     //! When we're describing a MAP, we skip the dummy "list" element
     //! Instead, the "key_value" struct will be marked as REPEATED

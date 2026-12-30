@@ -27,49 +27,49 @@ struct dtime_base_t {  // NOLINT
   int64_t value;
 
   dtime_base_t() = default;
-  explicit inline constexpr dtime_base_t(int64_t value) : value(value) {}
-  inline dtime_base_t& operator=(int64_t value) {
+  explicit constexpr dtime_base_t(int64_t value) : value(value) {}
+  dtime_base_t& operator=(int64_t value) {
     this->value = value;
     return *this;
   }
 
   // explicit conversion
-  explicit inline operator int64_t() const { return value; }
-  explicit inline operator double() const { return static_cast<double>(value); }
+  explicit operator int64_t() const { return value; }
+  explicit operator double() const { return static_cast<double>(value); }
 
   // comparison operators
   auto operator<=>(const dtime_base_t& rhs) const = default;
 
   // arithmetic operators
-  inline dtime_base_t operator+(const int64_t& value) const {
+  dtime_base_t operator+(const int64_t& value) const {
     return dtime_base_t(this->value + value);
   }
-  inline dtime_base_t operator+(const double& value) const {
+  dtime_base_t operator+(const double& value) const {
     return dtime_base_t(this->value + int64_t(value));
   }
-  inline dtime_base_t operator-(const int64_t& value) const {
+  dtime_base_t operator-(const int64_t& value) const {
     return dtime_base_t(this->value - value);
   }
-  inline dtime_base_t operator*(const idx_t& copies) const {
+  dtime_base_t operator*(const idx_t& copies) const {
     return dtime_base_t(this->value * UnsafeNumericCast<int64_t>(copies));
   }
-  inline dtime_base_t operator/(const idx_t& copies) const {
+  dtime_base_t operator/(const idx_t& copies) const {
     return dtime_base_t(this->value / UnsafeNumericCast<int64_t>(copies));
   }
-  inline int64_t operator-(const dtime_base_t& other) const {
+  int64_t operator-(const dtime_base_t& other) const {
     return this->value - other.value;
   }
 
   // in-place operators
-  inline dtime_base_t& operator+=(const int64_t& value) {
+  dtime_base_t& operator+=(const int64_t& value) {
     this->value += value;
     return *this;
   }
-  inline dtime_base_t& operator-=(const int64_t& value) {
+  dtime_base_t& operator-=(const int64_t& value) {
     this->value -= value;
     return *this;
   }
-  inline dtime_base_t& operator+=(const dtime_base_t& other) {
+  dtime_base_t& operator+=(const dtime_base_t& other) {
     this->value += other.value;
     return *this;
   }
@@ -79,12 +79,11 @@ struct dtime_base_t {  // NOLINT
     return dtime_base_t(0);
   }  // NOLINT
 
-  inline bool IsFinite() const { return true; }
+  bool IsFinite() const { return true; }
 };
 
 //! Type used to represent time (microseconds)
 using dtime_t = dtime_base_t<1000000>;
-using dtime_us_t = dtime_base_t<1000000>;
 
 //! Type used to represent TIME_NS. dtime_ns_t holds the nanoseconds since
 //! midnight.
@@ -122,9 +121,9 @@ struct dtime_tz_t {  // NOLINT
 
   dtime_tz_t() = default;
 
-  inline dtime_tz_t(dtime_t t, int32_t offset)
+  dtime_tz_t(dtime_t t, int32_t offset)
     : bits(encode_micros(t.value) | encode_offset(offset)) {}
-  explicit inline dtime_tz_t(uint64_t bits_p) : bits(bits_p) {}
+  explicit dtime_tz_t(uint64_t bits_p) : bits(bits_p) {}
 
   inline dtime_t time() const {  // NOLINT
     return dtime_t(decode_micros(bits));
@@ -151,7 +150,7 @@ struct dtime_tz_t {  // NOLINT
     return sort_key() <=> rhs.sort_key();
   }
 
-  inline bool IsFinite() const { return true; }
+  bool IsFinite() const { return true; }
 };
 
 template<typename H, int64_t P>

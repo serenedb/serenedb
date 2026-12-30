@@ -89,8 +89,8 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
       execution = std::make_shared<IcebergTaskExecutionContext>(
         std::move(metadata), IntegerValue::Get(schema));
       metadata_json = text;
-      schema_id = schema;
-      snapshot_id = snapshot;
+      schema_id = std::move(schema);
+      snapshot_id = std::move(snapshot);
     }
     auto task = TaskCodec::ReadTask(descriptor, bind.layout,
                                     execution->metadata, execution->schema);

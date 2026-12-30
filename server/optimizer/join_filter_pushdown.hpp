@@ -32,7 +32,8 @@ enum class EqualityPropagation : uint8_t {
 //! enable dynamic execution-time filter pushdown
 class JoinFilterPushdownOptimizer : public LogicalOperatorVisitor {
  public:
-  explicit JoinFilterPushdownOptimizer(Optimizer& optimizer);
+  explicit JoinFilterPushdownOptimizer(Optimizer& optimizer)
+    : optimizer(optimizer) {}
 
  public:
   void Optimize(LogicalOperator& op);

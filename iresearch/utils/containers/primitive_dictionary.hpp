@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/hash/stable_hash.h>
 
 #include <algorithm>
@@ -117,7 +118,6 @@ class PrimitiveDictionary {
                       idx_t maximum_target_capacity_p)
     : allocator(allocator_p),
       maximum_size(std::min<idx_t>(maximum_size_p, MAXIMUM_POSSIBLE_SIZE)),
-      size(0),
       maximum_capacity(std::bit_ceil(maximum_size * LOAD_FACTOR)),
       capacity(std::min(maximum_capacity, INITIAL_CAPACITY)),
       capacity_mask(capacity - 1),
@@ -125,13 +125,12 @@ class PrimitiveDictionary {
       allocated_dictionary(
         allocator.Allocate(capacity * sizeof(primitive_dictionary_entry_t))),
       allocated_target(allocator.Allocate(
-        std::is_same<TGT, string_t>::value
+        std::is_same_v<TGT, string_t>
           ? std::min(INITIAL_TARGET_CAPACITY, maximum_target_capacity)
           : capacity * sizeof(TGT))),
       target_stream(allocated_target.get(), allocated_target.GetSize()),
       dictionary(reinterpret_cast<primitive_dictionary_entry_t*>(
-        allocated_dictionary.get())),
-      full(false) {
+        allocated_dictionary.get())) {
     Clear();
   }
 
@@ -165,33 +164,20 @@ class PrimitiveDictionary {
   }
 
   //! Iterates over inserted values
-  template<
-    typename U = SRC,
-    typename std::enable_if<!std::is_same<U, string_t>::value, int>::type = 0>
   void IterateValues(
-    const std::function<void(const SRC&, const TGT&)>& fun) const {
-    const auto target_values =
-      reinterpret_cast<const TGT*>(allocated_target.get());
+    absl::FunctionRef<void(const SRC&, const TGT&)> fun) const {
     for (idx_t i = 0; i < capacity; i++) {
-      auto& entry = dictionary[i];
+      const auto& entry = dictionary[i];
       if (entry.IsEmpty()) {
         continue;
       }
-      fun(entry.value, target_values[entry.index]);
-    }
-  }
-
-  //! Specialized template to iterate over string_t values
-  template<typename U = SRC, typename std::enable_if<
-                               std::is_same<U, string_t>::value, int>::type = 0>
-  void IterateValues(
-    const std::function<void(const SRC&, const TGT&)>& fun) const {
-    for (idx_t i = 0; i < capacity; i++) {
-      auto& entry = dictionary[i];
-      if (entry.IsEmpty()) {
-        continue;
+      if constexpr (std::is_same_v<SRC, string_t>) {
+        fun(entry.value, entry.value);
+      } else {
+        const auto target =
+          reinterpret_cast<const TGT*>(allocated_target.get());
+        fun(entry.value, target[entry.index]);
       }
-      fun(entry.value, entry.value);
     }
   }
 
@@ -200,14 +186,6 @@ class PrimitiveDictionary {
 
   //! If any of the inserts caused the dictionary to be full, this returns true
   bool IsFull() const { return full; }
-
-  //! Get the target written values as a memory stream (zero-copy)
-  std::unique_ptr<MemoryStream> GetTargetMemoryStream() const {
-    auto result = std::make_unique<MemoryStream>(target_stream.GetData(),
-                                                 target_stream.GetCapacity());
-    result->SetPosition(target_stream.GetPosition());
-    return result;
-  }
 
   //! Take ownership of the target written values
   PrimitiveDictionaryTargetData TakeTargetData() {
@@ -307,25 +285,23 @@ class PrimitiveDictionary {
     target_stream.SetPosition(position);
   }
 
-  //! Write a value to the target data (if source is not string)
-  template<
-    typename S = SRC,
-    typename std::enable_if<!std::is_same<S, string_t>::value, int>::type = 0>
-  bool AddToTarget(const SRC& src_value) {
-    const auto tgt_value = OP::template Operation<SRC, TGT>(src_value);
-    if (target_stream.GetPosition() +
-          OP::template WriteSize<SRC, TGT>(tgt_value) >
-        target_stream.GetCapacity()) {
-      return false;  // Out of capacity
+  //! Write a value to the target data
+  bool AddToTarget(SRC& src_value) {
+    if constexpr (!std::is_same_v<SRC, string_t>) {
+      const auto tgt_value = OP::template Operation<SRC, TGT>(src_value);
+      if (target_stream.GetPosition() +
+            OP::template WriteSize<SRC, TGT>(tgt_value) >
+          target_stream.GetCapacity()) {
+        return false;  // Out of capacity
+      }
+      OP::template WriteToStream<SRC, TGT>(tgt_value, target_stream);
+      return true;
+    } else {
+      return AddStringToTarget(src_value);
     }
-    OP::template WriteToStream<SRC, TGT>(tgt_value, target_stream);
-    return true;
   }
 
-  //! Write a value to the target data (if source is string)
-  template<typename S = SRC, typename std::enable_if<
-                               std::is_same<S, string_t>::value, int>::type = 0>
-  bool AddToTarget(SRC& src_value) {
+  bool AddStringToTarget(SRC& src_value) {
     // If source is string, target must also be string
     const auto required_size =
       target_stream.GetPosition() + OP::template WriteSize<SRC, TGT>(src_value);
@@ -374,7 +350,7 @@ class PrimitiveDictionary {
 
   //! Maximum size and current size
   const idx_t maximum_size;
-  uint32_t size;
+  uint32_t size{0};
 
   //! Dictionary capacity (power of two) and corresponding mask
   const idx_t maximum_capacity;
@@ -394,7 +370,7 @@ class PrimitiveDictionary {
   primitive_dictionary_entry_t* dictionary;
 
   //! More values inserted than possible
-  bool full;
+  bool full{false};
 };
 
 }  // namespace duckdb

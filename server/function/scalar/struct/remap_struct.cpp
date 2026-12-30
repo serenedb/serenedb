@@ -214,15 +214,11 @@ void RemapStruct(Vector& input, Vector& default_vector, Vector& result,
   }
 
   //! Build up the input for remapping the children of the struct
-  std::vector<std::reference_wrapper<Vector>> input_vectors;
-  for (auto& child : input_child_vectors) {
-    input_vectors.emplace_back(child);
-  }
+  std::vector<std::reference_wrapper<Vector>> input_vectors{
+    std::from_range, input_child_vectors};
 
-  std::vector<std::reference_wrapper<Vector>> result_vectors;
-  for (auto& child : result_child_vectors) {
-    result_vectors.emplace_back(child);
-  }
+  std::vector<std::reference_wrapper<Vector>> result_vectors{
+    std::from_range, result_child_vectors};
 
   RemapChildVectors(result, input_vectors, result_vectors, remap_info,
                     default_vector, has_top_level_null, result_size);
@@ -472,10 +468,7 @@ struct RemapEntry {
     std::span<const std::pair<Identifier, LogicalType>> target_children,
     const identifier_map_t<RemapEntry>& remap_map) {
     std::vector<RemapColumnInfo> result;
-    for (idx_t target_idx = 0; target_idx < target_children.size();
-         target_idx++) {
-      auto& target_name = target_children[target_idx].first;
-      auto& child_type = target_children[target_idx].second;
+    for (const auto& [target_name, child_type] : target_children) {
       auto entry = remap_map.find(target_name);
       if (entry == remap_map.end()) {
         throw BinderException("Missing target value %s for remap", target_name);

@@ -23,9 +23,7 @@
 namespace duckdb {
 
 class ClientContext;
-struct MatcherToken;
 class TokenIterator;
-class GroupByNode;
 
 enum class QueryCompleteness : uint8_t {
   Complete,
@@ -44,7 +42,6 @@ class Parser {
   //! Built-in semantics and shared built-in grammar, independent of any
   //! connection.
   static Parser GetBuiltinParser();
-  ~Parser();
 
   //! The parsed SQL statements from an invocation to ParseQuery.
   std::vector<std::unique_ptr<SQLStatement>> statements;

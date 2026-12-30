@@ -72,7 +72,7 @@ DistinctAggregateState::DistinctAggregateState(
       continue;
     }
     idx_t table_idx = data.info.table_map[i].GetIndex();
-    if (data.radix_tables[table_idx] == nullptr) {
+    if (!data.radix_tables[table_idx]) {
       //! This table is unused because the aggregate shares its data with
       //! another
       continue;
@@ -83,23 +83,13 @@ DistinctAggregateState::DistinctAggregateState(
     radix_states[table_idx] = radix_table.GetGlobalSinkState(client, input);
 
     // Fill the chunk_types (group_by + children)
-    std::vector<LogicalType> chunk_types;
-    for (auto& group_type :
-         data.grouped_aggregate_data[table_idx]->group_types) {
-      chunk_types.push_back(group_type);
-    }
+    auto chunk_types = data.grouped_aggregate_data[table_idx]->group_types;
 
     // This is used in Finalize to get the data from the radix table
     distinct_output_chunks[table_idx] = std::make_unique<DataChunk>();
     distinct_output_chunks[table_idx]->Initialize(client, chunk_types);
   }
 }
-
-//! Persistent + shared (read-only) data for the distinct aggregates
-DistinctAggregateData::DistinctAggregateData(
-  const DistinctAggregateCollectionInfo& info,
-  TupleDataValidityType distinct_validity)
-  : DistinctAggregateData(info, {}, nullptr, distinct_validity) {}
 
 DistinctAggregateData::DistinctAggregateData(
   const DistinctAggregateCollectionInfo& info, const GroupingSet& groups,
@@ -114,7 +104,7 @@ DistinctAggregateData::DistinctAggregateData(
     auto& aggregate = downCast<BoundAggregateExpression>(*info.aggregates[i]);
 
     idx_t table_idx = info.table_map[i].GetIndex();
-    if (radix_tables[table_idx] != nullptr) {
+    if (radix_tables[table_idx]) {
       //! This aggregate shares a table with another aggregate, and the table is
       //! already initialized
       continue;
@@ -203,10 +193,6 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
   D_ASSERT(table_inputs.size() <= indices.size());
 
   return table_inputs.size();
-}
-
-const std::vector<idx_t>& DistinctAggregateCollectionInfo::Indices() const {
-  return this->indices;
 }
 
 static std::vector<idx_t> GetDistinctIndices(

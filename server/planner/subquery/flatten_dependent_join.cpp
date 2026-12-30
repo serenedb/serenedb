@@ -16,9 +16,12 @@
 
 #include <algorithm>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -34,15 +37,36 @@
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/subquery_value.hpp"
+#include "server/planner/expression/window.hpp"
 #include "server/planner/expression_nullability.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/dependent_join.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
+#include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/window.hpp"
 #include "server/planner/plan_verifier.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
 #include "server/planner/subquery/dependent_join_cte_rewriter.hpp"
@@ -52,20 +76,6 @@
 
 namespace duckdb {
 
-static bool HasCTEAccessor(LogicalOperator& op, TableIndex table_index) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    if (downCast<LogicalCTERef>(op).cte_index == table_index) {
-      return true;
-    }
-  }
-  for (auto& child : op.children) {
-    if (HasCTEAccessor(*child, table_index)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 FlattenDependentJoins::FlattenDependentJoins(
   Binder& binder, const CorrelatedColumns& correlated, bool deduplicate,
   optional_ptr<FlattenDependentJoins> parent)
@@ -73,8 +83,7 @@ FlattenDependentJoins::FlattenDependentJoins(
     correlated_columns(correlated),
     deduplicate(deduplicate),
     parent(parent) {
-  for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    auto& col = correlated_columns[i];
+  for (const auto& col : correlated_columns) {
     ColumnBinding base_binding = col.binding;
     if (parent) {
       auto parent_base = parent->GetCorrelatedBase(col.binding);
@@ -97,9 +106,8 @@ std::vector<ColumnBinding> FlattenDependentJoins::CreateContiguousState(
   std::vector<ColumnBinding> state;
   state.reserve(correlated_columns.size());
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    state.push_back(
-      ColumnBinding(base_binding.table_index,
-                    ProjectionIndex(base_binding.column_index + i)));
+    state.emplace_back(base_binding.table_index,
+                       ProjectionIndex(base_binding.column_index + i));
   }
   return state;
 }
@@ -126,17 +134,12 @@ void FlattenDependentJoins::RewriteCorrelatedBindings(
 }
 
 bool FlattenDependentJoins::IsCorrelated(const Expression& expr) const {
-  bool correlated = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& column) {
-      correlated = correlated || (column.Depth() > 0 &&
-                                  correlated_aliases.find(column.Binding()) !=
-                                    correlated_aliases.end());
+      return column.Depth() > 0 &&
+             correlated_aliases.contains(column.Binding());
     });
-  return correlated;
 }
-
-void FlattenDependentJoins::InvalidateAccessCache() { access_cache.clear(); }
 
 FlattenDependentJoins::SubtreeAccess FlattenDependentJoins::GetSubtreeAccess(
   LogicalOperator& op) const {
@@ -219,15 +222,6 @@ bool FlattenDependentJoins::JoinOperandRequiresDomain(LogicalOperator& op,
   return false;
 }
 
-optional_ptr<const ColumnBinding> FlattenDependentJoins::GetCorrelatedBase(
-  const ColumnBinding& binding) const {
-  auto entry = correlated_aliases.find(binding);
-  if (entry == correlated_aliases.end()) {
-    return nullptr;
-  }
-  return entry->second;
-}
-
 optional_idx FlattenDependentJoins::GetCorrelatedIndex(
   const ColumnBinding& binding) const {
   auto base_binding = GetCorrelatedBase(binding);
@@ -307,14 +301,9 @@ void FlattenDependentJoins::PatchAccessingOperators(
   // patch DEPENDENT_JOIN nodes that have a child accessing the given CTE
   if (subtree_root.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(subtree_root);
-    bool has_cte_ref_child = false;
-    for (auto& child : join.children) {
-      if (HasCTEAccessor(*child, table_index)) {
-        has_cte_ref_child = true;
-        break;
-      }
-    }
-    if (has_cte_ref_child) {
+    if (absl::c_any_of(join.children, [&](const auto& child) {
+          return LogicalOperatorVisitor::ReadsCTE(*child, table_index);
+        })) {
       for (auto& column : correlated_columns) {
         if (!absl::c_linear_search(join.correlated_columns, column)) {
           join.correlated_columns.AddColumnToBack(column);
@@ -355,13 +344,11 @@ static void FinalizeAnyJoins(std::unique_ptr<LogicalOperator>& plan) {
 }
 
 static bool HasSubqueryJoin(const LogicalOperator& op) {
-  StackDepth::Check();
-  return op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN ||
-         (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-          downCast<LogicalComparisonJoin>(op).join_type == JoinType::MARK) ||
-         absl::c_any_of(op.children, [](const auto& child) {
-           return HasSubqueryJoin(*child);
-         });
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN ||
+           (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+            downCast<LogicalComparisonJoin>(op).join_type == JoinType::MARK);
+  });
 }
 
 std::unique_ptr<LogicalOperator> FlattenDependentJoins::DecorrelateIndependent(
@@ -388,15 +375,13 @@ FlattenDependentJoins::DecorrelateIndependentSubtree(
   return result;
 }
 
-static void RemoveDummyScanBindings(LogicalOperator& op,
+static void RemoveDummyScanBindings(LogicalOperator& plan,
                                     std::vector<ColumnBinding>& bindings) {
-  if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
-    auto dummy_binding = op.GetColumnBindings()[0];
-    std::erase(bindings, dummy_binding);
-  }
-  for (auto& child : op.children) {
-    RemoveDummyScanBindings(*child, bindings);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
+      std::erase(bindings, op.GetColumnBindings()[0]);
+    }
+  });
 }
 
 FlattenDependentJoins::UnnestingState FlattenDependentJoins::DecorrelateSubtree(
@@ -417,36 +402,18 @@ FlattenDependentJoins::DecorrelateSubtreeInternal(
     auto left_output = ColumnBindingLayout(op.children[0]->GetColumnBindings());
     auto right_output =
       ColumnBindingLayout(op.children[1]->GetColumnBindings());
-    switch (op.join_type) {
-      case JoinType::SEMI:
-      case JoinType::ANTI:
-      case JoinType::MARK:
-        output.left_payload =
-          left_output.ProjectBindings(op.left_projection_map);
-        break;
-      case JoinType::RIGHT_SEMI:
-      case JoinType::RIGHT_ANTI:
-        output.right_payload =
-          right_output.ProjectBindings(op.right_projection_map);
-        break;
-      default:
-        output.left_payload =
-          left_output.ProjectBindings(op.left_projection_map);
-        output.right_payload =
-          right_output.ProjectBindings(op.right_projection_map);
-        break;
+    if (OutputsSide(op.join_type, 0)) {
+      output.left_payload = left_output.ProjectBindings(op.left_projection_map);
+    }
+    if (OutputsSide(op.join_type, 1)) {
+      output.right_payload =
+        right_output.ProjectBindings(op.right_projection_map);
     }
     RemoveDummyScanBindings(*op.children[0], output.left_payload);
     RemoveDummyScanBindings(*op.children[1], output.right_payload);
     for (auto& binding : state) {
-      auto left_entry = absl::c_find(output.left_payload, binding);
-      if (left_entry != output.left_payload.end()) {
-        output.left_payload.erase(left_entry);
-      }
-      auto right_entry = absl::c_find(output.right_payload, binding);
-      if (right_entry != output.right_payload.end()) {
-        output.right_payload.erase(right_entry);
-      }
+      std::erase(output.left_payload, binding);
+      std::erase(output.right_payload, binding);
     }
     // Phase 1: prepare the left side in the current flattener context.
     auto outer_state = PrepareDependentJoinLeft(plan, std::move(state));
@@ -600,9 +567,8 @@ FlattenDependentJoins::PrepareDependentJoinLeft(
 static bool ProjectionMapContains(
   const std::vector<ProjectionIndex>& projection_map,
   ProjectionIndex projection_index) {
-  for (idx_t i = 0; i < projection_map.size(); i++) {
-    if (projection_map[i].IsValid() &&
-        projection_map[i].GetIndex() == projection_index.GetIndex()) {
+  for (const auto& entry : projection_map) {
+    if (entry.IsValid() && entry.GetIndex() == projection_index.GetIndex()) {
       return true;
     }
   }
@@ -811,8 +777,7 @@ FlattenDependentJoins::AttachDomainToIndependentJoinLeft(
   auto left_state = CreateDomainCrossProduct(left, CreateDomainScan());
 
   auto attached_output = ColumnBindingLayout(left->GetColumnBindings());
-  projected_left_bindings.insert(projected_left_bindings.end(),
-                                 left_state.begin(), left_state.end());
+  projected_left_bindings.append_range(left_state);
   auto& rewritten_join = downCast<LogicalJoin>(*plan);
   rewritten_join.left_projection_map =
     attached_output.HasSameLayout(projected_left_bindings)
@@ -1091,8 +1056,7 @@ FlattenDependentJoins::FinalizeDependentJoin(
 
   std::vector<std::unique_ptr<Expression>> domain_columns;
   std::vector<LogicalType> mark_types;
-  for (idx_t i = 0; i < op.correlated_columns.size(); i++) {
-    auto& col = op.correlated_columns[i];
+  for (const auto& col : op.correlated_columns) {
     domain_columns.push_back(
       std::make_unique<BoundColumnRefExpression>(col.type, col.binding));
   }
@@ -1445,11 +1409,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownAggregate(
       // project the empty-input aggregate values plus the GROUPING() masks of
       // an empty grouping set
       std::vector<std::unique_ptr<Expression>> empty_exprs;
-      for (idx_t i = 0; i < special_count; i++) {
-        empty_exprs.push_back(std::make_unique<BoundColumnRefExpression>(
-          special_handling_types[i],
-          ColumnBinding(empty_aggregate_index, ProjectionIndex(i))));
-      }
+      AppendColumnRefs(empty_exprs, empty_aggregate_index,
+                       special_handling_types);
       for (auto& grouping_function : aggr.grouping_functions) {
         int64_t grouping_value = 0;
         for (idx_t i = 0; i < grouping_function.size(); i++) {
@@ -1460,10 +1421,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownAggregate(
           Value::BIGINT(grouping_value)));
       }
       auto empty_projection_index = binder.GenerateTableIndex();
-      auto empty_projection = std::make_unique<LogicalProjection>(
-        empty_projection_index, std::move(empty_exprs));
-      empty_projection->children.push_back(std::move(empty_child));
-      empty_results = std::move(empty_projection);
+      empty_results = std::make_unique<LogicalProjection>(
+        empty_projection_index, std::move(empty_exprs), std::move(empty_child));
       for (idx_t i = 0; i < special_count + grouping_count; i++) {
         empty_result_bindings.emplace_back(empty_projection_index,
                                            ProjectionIndex(i));
@@ -1591,8 +1550,7 @@ FlattenDependentJoins::PushDownFullOuterJoin(
   D_ASSERT(join_bindings.size() == join_types.size());
   auto join_output = ColumnBindingLayout(join_bindings);
   auto payload_bindings = left_payload;
-  payload_bindings.insert(payload_bindings.end(), right_payload.begin(),
-                          right_payload.end());
+  payload_bindings.append_range(right_payload);
 
   std::vector<std::unique_ptr<Expression>> expressions;
   expressions.reserve(payload_bindings.size() + correlated_columns.size());
@@ -1602,21 +1560,17 @@ FlattenDependentJoins::PushDownFullOuterJoin(
       join_types[position], binding));
   }
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    auto coalesce = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_COALESCE, correlated_columns[i].type);
-    coalesce->GetChildrenMutable().push_back(
+    expressions.push_back(std::make_unique<BoundOperatorExpression>(
+      ExpressionType::OPERATOR_COALESCE, correlated_columns[i].type,
       std::make_unique<BoundColumnRefExpression>(correlated_columns[i].type,
-                                                 left_state.bindings[i]));
-    coalesce->GetChildrenMutable().push_back(
+                                                 left_state.bindings[i]),
       std::make_unique<BoundColumnRefExpression>(correlated_columns[i].type,
-                                                 right_state.bindings[i]));
-    expressions.push_back(std::move(coalesce));
+                                                 right_state.bindings[i])));
   }
 
   auto projection_index = binder.GenerateTableIndex();
-  auto projection = std::make_unique<LogicalProjection>(projection_index,
-                                                        std::move(expressions));
-  projection->children.push_back(std::move(plan));
+  auto projection = std::make_unique<LogicalProjection>(
+    projection_index, std::move(expressions), std::move(plan));
   auto projection_bindings = projection->GetColumnBindings();
   left_state.replacement_graph.Merge(right_state.replacement_graph);
   for (idx_t i = 0; i < payload_bindings.size(); i++) {
@@ -1727,9 +1681,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownJoin(
       }
       comparison_join.mark_types.insert(comparison_join.mark_types.begin(),
                                         mark_types.begin(), mark_types.end());
-      for (auto& condition : conditions) {
-        comparison_join.conditions.push_back(std::move(condition));
-      }
+      comparison_join.conditions.append_range(
+        std::views::as_rvalue(conditions));
       RewriteCorrelatedBindings(*plan, left_state.bindings);
       left_state.replacement_graph.Merge(right_state.replacement_graph);
       return left_state;
@@ -2095,17 +2048,14 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
       std::move(lower_bound));
 
     // Stitch together with AND if both bounds exist
-    condition = condition ? std::make_unique<BoundConjunctionExpression>(
-                              ExpressionType::CONJUNCTION_AND,
-                              std::move(lower_comp), std::move(condition))
-                          : std::move(lower_comp);
+    condition = BoundConjunctionExpression::Combine(
+      ExpressionType::CONJUNCTION_AND, std::move(lower_comp),
+      std::move(condition));
   }
 
   filter->expressions.push_back(std::move(condition));
   filter->children.push_back(std::move(window));
-  for (idx_t i = 0; i < child_column_count; i++) {
-    filter->projection_map.emplace_back(i);
-  }
+  filter->projection_map = irs::Indexes<ProjectionIndex>(child_column_count);
 
   plan = std::move(filter);
   return result;
@@ -2152,7 +2102,7 @@ FlattenDependentJoins::PushDownSetOperation(
   std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state) {
   auto& setop = downCast<LogicalSetOperation>(*plan);
   UnnestingState result(std::move(state));
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
     for (auto& child : plan->children) {
       child->ResolveOperatorTypes();
@@ -2173,7 +2123,7 @@ FlattenDependentJoins::PushDownSetOperation(
     FixColumnPositions(child);
   }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (idx_t i = 1; i < plan->children.size(); i++) {
     D_ASSERT(plan->children[0]->GetColumnBindings().size() ==
              plan->children[i]->GetColumnBindings().size());
@@ -2207,8 +2157,8 @@ FlattenDependentJoins::PushDownExpressionGet(
   for (auto& expr_list : expr_get.expressions) {
     AppendCorrelatedColumns(expr_list, result.bindings, false);
   }
-  for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    expr_get.expr_types.push_back(correlated_columns[i].type);
+  for (const auto& correlated_column : correlated_columns) {
+    expr_get.expr_types.push_back(correlated_column.type);
   }
   auto correlated_offset =
     expr_get.expr_types.size() - correlated_columns.size();
@@ -2265,13 +2215,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(
                                      result.replacement_graph);
   // find position of each correlated binding in the child's output
   for (auto& binding : result.bindings) {
-    auto it = absl::c_find(child_bindings, binding);
-    if (it == child_bindings.end()) {
-      throw InternalException(
-        "Flatten dependent joins - correlated binding not found in child "
-        "output");
-    }
-    const auto position = NumericCast<idx_t>(it - child_bindings.begin());
+    const auto position =
+      ColumnBinding::IndexOf(child_bindings, binding).GetIndex();
     get.projected_input.push_back(position);
     binding = fixed_bindings[position];
   }
@@ -2283,7 +2228,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(
 
 FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownCTE(
   std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
     plan->children[0]->ResolveOperatorTypes();
     plan->children[1]->ResolveOperatorTypes();
@@ -2342,7 +2287,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownCTE(
     FixColumnPositions(plan->children[1]);
   }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
     plan->children[0]->ResolveOperatorTypes();
     plan->children[1]->ResolveOperatorTypes();

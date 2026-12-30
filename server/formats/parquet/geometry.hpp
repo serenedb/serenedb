@@ -124,11 +124,13 @@ class GeoParquetFileMetadata {
   // the required spatial extension is not available.
   static std::unique_ptr<GeoParquetFileMetadata> TryRead(
     const duckdb_parquet::FileMetaData& file_meta_data, ClientContext& context);
-  const GeometryColumns& GetColumnMeta() const;
+  const GeometryColumns& GetColumnMeta() const { return geometry_columns; }
   optional_ptr<const GeoParquetColumnMetadata> GetColumnMeta(
     std::string_view column_name) const;
 
-  bool IsGeometryColumn(std::string_view column_name) const;
+  bool IsGeometryColumn(std::string_view column_name) const {
+    return geometry_columns.find(column_name) != geometry_columns.end();
+  }
 
   static bool IsGeoParquetConversionEnabled(const ClientContext& context);
 

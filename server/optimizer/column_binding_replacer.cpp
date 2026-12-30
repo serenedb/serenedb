@@ -11,6 +11,8 @@
 
 #include "server/optimizer/column_binding_replacer.hpp"
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -22,14 +24,6 @@
 #include "server/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
-
-ReplacementBinding::ReplacementBinding(ColumnBinding old_binding,
-                                       ColumnBinding new_binding,
-                                       LogicalType new_type)
-  : old_binding(old_binding),
-    new_binding(new_binding),
-    replace_type(true),
-    new_type(std::move(new_type)) {}
 
 optional_ptr<const ReplacementBinding> BindingReplacementGraph::Find(
   ColumnBinding old_binding) const {
@@ -56,15 +50,6 @@ ReplacementBinding BindingReplacementGraph::ResolveReplacement(
     }
   }
   throw InternalException("Cyclic column binding replacements");
-}
-
-ColumnBinding BindingReplacementGraph::Resolve(ColumnBinding binding) const {
-  return ResolveReplacement(binding).new_binding;
-}
-
-void BindingReplacementGraph::Add(ColumnBinding old_binding,
-                                  ColumnBinding new_binding) {
-  Add(ReplacementBinding(old_binding, new_binding));
 }
 
 bool BindingReplacementGraph::TryAdd(const ReplacementBinding& replacement) {
@@ -127,8 +112,6 @@ void BindingReplacementGraph::AddTo(ColumnBindingReplacer& replacer) const {
     }
   }
 }
-
-ColumnBindingReplacer::ColumnBindingReplacer() {}
 
 void ColumnBindingReplacer::AddReplacements(
   const std::vector<ColumnBinding>& old_bindings,
@@ -422,7 +405,7 @@ class OutputBindingResolver {
         throw InternalException("Cyclic column binding replacements");
       }
       path.push_back(current);
-      steps.push_back(*next);
+      steps.emplace_back(*next);
       current = next->new_binding;
     }
     if (path.empty()) {
@@ -511,8 +494,9 @@ void ColumnBindingRewrite::ValidateOutput(
 
 void ColumnBindingRewrite::RewriteChild(
   std::unique_ptr<LogicalOperator>& op, idx_t child_index,
-  const std::function<void(std::unique_ptr<LogicalOperator>&,
-                           BindingReplacementGraph&)>& rewrite) {
+  absl::FunctionRef<void(std::unique_ptr<LogicalOperator>&,
+                         BindingReplacementGraph&)>
+    rewrite) {
   if (child_index >= op->children.size()) {
     throw InternalException("Binding rewrite child index %llu out of range",
                             child_index);
@@ -544,7 +528,7 @@ void ColumnBindingRewrite::RewriteChild(
 
 std::vector<ColumnBinding> ColumnBindingRewrite::CaptureChildBindings(
   LogicalOperator& op, idx_t child_index) {
-#ifndef D_ASSERT_IS_ENABLED
+#ifndef DEBUG
   if (!op.HasProjectionMap()) {
     return {};
   }
@@ -606,7 +590,7 @@ void ColumnBindingRewrite::ApplyToChild(
   }
 }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 
 namespace {
 
@@ -663,7 +647,7 @@ bool AncestorBindingReplacer::Replace(LogicalOperator& ancestor) {
 void AncestorBindingReplacer::Verify(
   [[maybe_unused]] LogicalOperator& root,
   [[maybe_unused]] LogicalOperator& replaced_subtree) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   ReplacedBindingVerifier verifier(replacer.replacement_bindings,
                                    replaced_subtree);

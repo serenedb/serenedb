@@ -229,8 +229,8 @@ class RemoteSink {
   virtual ~RemoteSink() = default;
 
   virtual std::unique_ptr<RemoteSink> Another();
-  virtual void Write(duckdb::DataChunk& rows);
-  virtual void Written(duckdb::DataChunk& files);
+  virtual void Write(duckdb::DataChunk&) { SDB_ASSERT(false); }
+  virtual void Written(duckdb::DataChunk&) { SDB_ASSERT(false); }
   virtual uint64_t Finish() = 0;
 };
 
@@ -313,7 +313,7 @@ class RemoteSession {
   virtual RemoteObject Planned(RemoteCall& call,
                                const duckdb::SQLStatement& create,
                                const RemotePath& target);
-  virtual bool Unchanged(RemoteCall& call, const RemoteObject& object);
+  virtual bool Unchanged(RemoteCall&, const RemoteObject&) { return false; }
 
   virtual std::vector<std::unique_ptr<RemoteRows>> Read(
     RemoteCall& call, const RemoteObject& object, const ReadRequest& request);
@@ -326,10 +326,13 @@ class RemoteSession {
                                             std::span<const uint32_t> key,
                                             duckdb::DataChunk& values,
                                             std::span<const uint32_t> columns);
-  virtual FetchCost Fetches(RemoteCall& call, const RemoteObject& object);
-  virtual std::unique_ptr<FileLayout> Layout(RemoteCall& call,
-                                             const RemoteObject& object,
-                                             const WriteRequest& request);
+  virtual FetchCost Fetches(RemoteCall&, const RemoteObject&) {
+    return FetchCost::None;
+  }
+  virtual std::unique_ptr<FileLayout> Layout(RemoteCall&, const RemoteObject&,
+                                             const WriteRequest&) {
+    return nullptr;
+  }
   virtual std::unique_ptr<RemoteSink> Write(RemoteCall& call,
                                             const RemoteObject& object,
                                             const WriteRequest& request);
@@ -338,10 +341,12 @@ class RemoteSession {
   virtual RemoteObject DescribeQuery(RemoteCall& call, std::string_view text,
                                      bool in_transaction);
 
-  virtual RemoteKeys KeysFor(RemoteCall& call, std::string_view type,
-                             std::string_view path);
-  virtual RemoteKeys RenewKeys(RemoteCall& call,
-                               const duckdb::KeyValueSecret& seen);
+  virtual RemoteKeys KeysFor(RemoteCall&, std::string_view, std::string_view) {
+    return nullptr;
+  }
+  virtual RemoteKeys RenewKeys(RemoteCall&, const duckdb::KeyValueSecret&) {
+    return nullptr;
+  }
   virtual bool MadeFile(std::string_view) const { return false; }
 
   virtual CommitResult Commit(RemoteCall&) { return CommitResult::Done; }

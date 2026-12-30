@@ -46,7 +46,9 @@ struct ServerDirectory {
   static std::string DefaultTemp(std::string_view directory);
 
   bool InMemory() const noexcept { return directory.empty(); }
-  bool Remote() const;
+  bool Remote() const {
+    return !InMemory() && duckdb::Path::IsRemote(directory);
+  }
   std::string SnapshotPath() const;
   std::string StoreDir() const;
   std::string BackupsDir() const;

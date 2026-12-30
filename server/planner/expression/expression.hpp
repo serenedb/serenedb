@@ -21,7 +21,6 @@
 namespace duckdb {
 
 class BaseStatistics;
-class ClientContext;
 
 enum class RewriteGuard : uint8_t {
   NONE,

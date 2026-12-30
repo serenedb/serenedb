@@ -80,7 +80,7 @@ void PEGTransformer::ThrowUnexpectedResult(const ParseResult& parse_result) {
     parse_result.Name());
 }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 void PEGTransformer::VerifyHeight(const ParseResult& parse_result,
                                   ParsedExpression& expr) const {
   DUCKDB_DEBUG_VERIFY_GUARD();
@@ -117,10 +117,6 @@ void PEGTransformer::ClearParameters() {
   last_param_type = PreparedParamType::INVALID;
   named_parameter_map.clear();
   has_anonymous_parameters = false;
-}
-
-idx_t PEGTransformer::ParamCount() const {
-  return prepared_statement_parameter_index;
 }
 
 void PEGTransformer::PivotEntryCheck(std::string_view type) const {

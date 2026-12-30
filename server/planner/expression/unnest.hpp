@@ -21,12 +21,16 @@ class BoundUnnestExpression : public Expression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_UNNEST;
 
  public:
-  explicit BoundUnnestExpression(LogicalType return_type);
+  explicit BoundUnnestExpression(LogicalType return_type)
+    : Expression(ExpressionType::BOUND_UNNEST, ExpressionClass::BOUND_UNNEST,
+                 std::move(return_type)) {}
 
  public:
   const std::unique_ptr<Expression>& Child() const { return child; }
   std::unique_ptr<Expression>& ChildMutable() { return child; }
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return absl::StrCat("UNNEST(", child->ToString(), ")");
+  }
 
   bool Equals(const BaseExpression& other) const override;
 

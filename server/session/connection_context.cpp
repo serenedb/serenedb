@@ -229,10 +229,6 @@ catalog::Transaction& ConnectionContext::Transaction() const {
   return _session->Active();
 }
 
-const catalog::CatalogView& ConnectionContext::View() const {
-  return Transaction().View();
-}
-
 const catalog::RoleAccess& ConnectionContext::Role(
   catalog::Oid bound, catalog::Oid database) const {
   const auto* access =

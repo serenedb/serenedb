@@ -23,6 +23,7 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -190,11 +191,6 @@ size_t NormalizingTokenizer::ConvertCase(std::string_view bytes, byte_type* out,
   return casing::CaseConvertUtf8<C == Case::Lower>(bytes, out);
 }
 
-Tokenizer::ptr NormalizingTokenizer::Make(const Options& opts,
-                                          const MakeContext& ctx) {
-  return std::make_unique<NormalizingTokenizer>(opts, ctx.cache);
-}
-
 template<TokenLayout Layout, typename Sink>
 bool NormalizingTokenizer::UnicodeEmit(const duckdb::string_t& raw,
                                        Sink& sink) {
@@ -227,28 +223,29 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
     }
     sink.template Emit<Layout>(raw);
     return true;
+  } else {
+    if (compose) {
+      ComposeInto<kForm>(bytes, _norm_buf);
+      bytes = _norm_buf;
+    }
+    sink.template Emit<Layout>(
+      Normalizer::Utf8Bound(kForm, CaseBound<C>(bytes.size())),
+      [&](byte_type* out) IRS_FORCE_INLINE {
+        bool expanded = false;
+        const auto n = ConvertCase<C>(bytes, out, expanded);
+        if (normality == Normality::CLEAN && !expanded) {
+          return n;
+        }
+        const std::string_view converted{reinterpret_cast<const char*>(out), n};
+        if (Normalizer::IsNormalized(kForm, converted)) [[likely]] {
+          return n;
+        }
+        ComposeInto<kForm>(converted, _norm_buf);
+        std::memcpy(out, _norm_buf.data(), _norm_buf.size());
+        return _norm_buf.size();
+      });
+    return true;
   }
-  if (compose) {
-    ComposeInto<kForm>(bytes, _norm_buf);
-    bytes = _norm_buf;
-  }
-  sink.template Emit<Layout>(
-    Normalizer::Utf8Bound(kForm, CaseBound<C>(bytes.size())),
-    [&](byte_type* out) IRS_FORCE_INLINE {
-      bool expanded = false;
-      const auto n = ConvertCase<C>(bytes, out, expanded);
-      if (normality == Normality::CLEAN && !expanded) {
-        return n;
-      }
-      const std::string_view converted{reinterpret_cast<const char*>(out), n};
-      if (Normalizer::IsNormalized(kForm, converted)) [[likely]] {
-        return n;
-      }
-      ComposeInto<kForm>(converted, _norm_buf);
-      std::memcpy(out, _norm_buf.data(), _norm_buf.size());
-      return _norm_buf.size();
-    });
-  return true;
 }
 
 template<TokenLayout Layout, Case C, NormForm F, typename Sink>

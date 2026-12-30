@@ -30,6 +30,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
@@ -86,10 +87,6 @@ void HashBinTracker::Combine(const HashBinTracker& other,
   }
 }
 
-bool HashBinTracker::HasSingleHash(const idx_t bin) const {
-  return is_active && bin < bins.size() && bins[bin].all == bins[bin].any;
-}
-
 static constexpr idx_t SHARED_UNIT_ROWS = 15 * STANDARD_VECTOR_SIZE;
 
 static idx_t RowsPerUnit(const idx_t count, const idx_t thread_rows,
@@ -130,10 +127,6 @@ bool HashGrouping::Run() {
   const auto grouped = TryGroup();
   steps.Run(FINISH, 1, [&](idx_t) { Finish(grouped); });
   return grouped;
-}
-
-bool HashGrouping::HasOrder() const {
-  return hashed_sort.orders.size() > hashed_sort.partition_key_count;
 }
 
 bool HashGrouping::TryGroup() {
@@ -248,10 +241,6 @@ bool HashGrouping::SortsFaster() const {
   return count * beside_others / SAMPLED * read_bytes +
            partition_count * PARTITION_BYTES >
          most;
-}
-
-hash_t HashGrouping::GetHash(const idx_t row) const {
-  return Load<hash_t>(locations[row] + hash_offset);
 }
 
 void HashGrouping::OrderBatches() {

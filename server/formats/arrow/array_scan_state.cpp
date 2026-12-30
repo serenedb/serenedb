@@ -15,23 +15,17 @@
 
 namespace duckdb {
 
-ArrowArrayScanState::ArrowArrayScanState(ClientContext& context)
-  : context(context) {
-  arrow_dictionary = nullptr;
-}
-
 ArrowArrayScanState& ArrowArrayScanState::GetChild(idx_t child_idx) {
-  auto& child = children[child_idx];
-  if (!child) {
-    child = std::make_unique<ArrowArrayScanState>(context);
-    child->owned_data = owned_data;
-    child->utf8_validation = utf8_validation;
-  } else if (!child->owned_data) {
-    // Propagate down the ownership, for dictionaries in children
-    D_ASSERT(owned_data);
-    child->owned_data = owned_data;
+  const auto [entry, added] = children.try_emplace(child_idx);
+  auto& child = entry->second;
+  if (added) {
+    child.utf8_validation = utf8_validation;
   }
-  return *child;
+  if (!child.owned_data) {
+    // Propagate down the ownership, for dictionaries in children
+    child.owned_data = owned_data;
+  }
+  return child;
 }
 
 void ArrowArrayScanState::AddDictionary(std::unique_ptr<Vector> dictionary_p,
@@ -43,10 +37,6 @@ void ArrowArrayScanState::AddDictionary(std::unique_ptr<Vector> dictionary_p,
   // Make sure the data referenced by the dictionary stays alive
   dictionary->BufferMutable().AddAuxiliaryData(
     std::make_unique<ArrowAuxiliaryData>(owned_data));
-}
-
-bool ArrowArrayScanState::HasDictionary() const {
-  return dictionary != nullptr;
 }
 
 bool ArrowArrayScanState::CacheOutdated(ArrowArray* dictionary) const {

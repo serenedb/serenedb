@@ -36,6 +36,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/text/values.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -192,12 +193,8 @@ IRS_NO_INLINE void CompressRows(Compression& builder, const Config& config,
 
 template<typename Compression>
 Segment* Find(CodecState<Compression>& state, const Config& config) noexcept {
-  for (const auto& trial : state.trials) {
-    if (trial->config == config) {
-      return trial.get();
-    }
-  }
-  return nullptr;
+  return irs::FindIf(
+    state.trials, [&](const auto& trial) { return trial->config == config; });
 }
 
 template<typename Compression>

@@ -55,20 +55,12 @@ struct GeometryStatsData;
 using namespace duckdb_parquet;  // NOLINT
 
 using duckdb_parquet::CompressionCodec;
-using duckdb_parquet::ConvertedType;
-using duckdb_parquet::Encoding;
 using duckdb_parquet::FieldRepetitionType;
-using duckdb_parquet::FileMetaData;
-using duckdb_parquet::PageType;
-using ParquetRowGroup = duckdb_parquet::RowGroup;
 using duckdb_parquet::Type;
 
 //===--------------------------------------------------------------------===//
 // ColumnWriterStatistics
 //===--------------------------------------------------------------------===//
-ColumnWriterStatistics::~ColumnWriterStatistics() = default;
-
-bool ColumnWriterStatistics::HasStats() { return false; }
 
 std::string ColumnWriterStatistics::GetMin() { return {}; }
 
@@ -77,22 +69,6 @@ std::string ColumnWriterStatistics::GetMax() { return {}; }
 std::string ColumnWriterStatistics::GetMinValue() { return {}; }
 
 std::string ColumnWriterStatistics::GetMaxValue() { return {}; }
-
-bool ColumnWriterStatistics::CanHaveNaN() { return false; }
-
-bool ColumnWriterStatistics::HasNaN() { return false; }
-
-idx_t ColumnWriterStatistics::GetNaNCount() { return 0; }
-
-bool ColumnWriterStatistics::MinIsExact() { return true; }
-
-bool ColumnWriterStatistics::MaxIsExact() { return true; }
-
-bool ColumnWriterStatistics::HasGeoStats() { return false; }
-
-optional_ptr<GeometryStatsData> ColumnWriterStatistics::GetGeoStats() {
-  return nullptr;
-}
 
 void ColumnWriterStatistics::WriteGeoStats(
   ParquetWriter& writer, duckdb_parquet::GeospatialStatistics& stats) {
@@ -140,7 +116,6 @@ ColumnWriter::ColumnWriter(ParquetWriter& writer,
   can_have_nulls = column_schema.repetition_type ==
                    duckdb_parquet::FieldRepetitionType::OPTIONAL;
 }
-ColumnWriter::~ColumnWriter() = default;
 
 void ColumnWriter::MarkRepetitionRequired() {
   if (column_schema.repetition_type ==
@@ -181,8 +156,6 @@ bool ColumnWriter::TryExportPreparedShreddingType(ShreddingType& result) const {
   result = std::move(writer_shredding_type);
   return true;
 }
-
-ColumnWriterState::~ColumnWriterState() = default;
 
 void ColumnWriter::CompressPage(MemoryStream& temp_writer,
                                 size_t& compressed_size,
@@ -354,9 +327,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     child_writers.reserve(child_types.size());
 
     //! Then construct the child writers for the Parquet VARIANT
-    for (auto& entry : child_types) {
-      auto& child_name = entry.first;
-      auto& child_type = entry.second;
+    for (auto& [child_name, child_type] : child_types) {
       optional_ptr<const ShreddingType> child_shredding;
       bool is_optional;
       if (child_name == "metadata") {
@@ -404,9 +375,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     auto child_types = TupleType::NamedChildren(type);
     std::vector<std::unique_ptr<ColumnWriter>> child_writers;
     child_writers.reserve(child_types.size());
-    for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
-      auto& child_name = child_types[child_idx].first;
-      auto& child_type = child_types[child_idx].second;
+    for (const auto& [child_name, child_type] : child_types) {
       child_writers.push_back(CreateWriterRecursive(
         context, writer, path_in_schema, child_type, child_name, allow_geometry,
         child_field_ids, shredding_type, max_repeat, max_define + 1, true));
@@ -419,7 +388,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   if (type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::ARRAY) {
     auto& child_type = ListOrArrayChildType(type);
 
-    path_in_schema.push_back("list");
+    path_in_schema.emplace_back("list");
     auto child_writer = CreateWriterRecursive(
       context, writer, path_in_schema, child_type, "element", allow_geometry,
       child_field_ids, shredding_type, max_repeat + 1, max_define + 2, true);
@@ -442,7 +411,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   }
 
   if (type.id() == LogicalTypeId::MAP) {
-    path_in_schema.push_back("key_value");
+    path_in_schema.emplace_back("key_value");
 
     // construct the child types recursively
     auto key_value = LogicalType::GetNamedChildTypes(type);

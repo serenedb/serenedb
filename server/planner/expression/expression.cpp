@@ -17,7 +17,6 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "server/parser/expression_util.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 
 namespace duckdb {
 namespace {

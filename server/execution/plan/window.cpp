@@ -71,55 +71,18 @@ bool HasDegenerateFrameCase1(ClientContext& client,
 }
 
 bool HasDegenerateFrameCase2(BoundWindowExpression& wexpr) {
-  switch (wexpr.WindowStart()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  switch (wexpr.WindowEnd()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  return wexpr.WindowExclude() == WindowExcludeMode::TIES;
-}
-
-bool HasDegenerateFrameCase3(BoundWindowExpression& wexpr) {
-  switch (wexpr.WindowStart()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  switch (wexpr.WindowEnd()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-
-  // TODO: Model UCC for ordering
-  return false;
-}
-
-bool HasDegenerateFrameCase4(BoundWindowExpression& wexpr) {
-  // TODO: Model UCC for partitioning
-  return false;
+  const auto is_peers = [](WindowBoundary boundary) {
+    return boundary == WindowBoundary::CURRENT_ROW_RANGE ||
+           boundary == WindowBoundary::CURRENT_ROW_GROUPS;
+  };
+  return is_peers(wexpr.WindowStart()) && is_peers(wexpr.WindowEnd()) &&
+         wexpr.WindowExclude() == WindowExcludeMode::TIES;
 }
 
 bool HasDegenerateFrame(ClientContext& client, BoundWindowExpression& wexpr) {
   // From https://www.vldb.org/pvldb/vol19/p3525-lindner.pdf §4 Frame Analysis
-  const bool case_iv = HasDegenerateFrameCase4(wexpr);
-  const bool case_i_iv = case_iv || HasDegenerateFrameCase1(client, wexpr) ||
-                         HasDegenerateFrameCase2(wexpr) ||
-                         HasDegenerateFrameCase3(wexpr);
-  if (!case_i_iv) {
+  if (!HasDegenerateFrameCase1(client, wexpr) &&
+      !HasDegenerateFrameCase2(wexpr)) {
     return false;
   }
 
@@ -137,15 +100,9 @@ bool HasDegenerateFrame(ClientContext& client, BoundWindowExpression& wexpr) {
   WindowBoundsSet bounds;
   wfunc.GetBoundsCallback()(bounds, wexpr);
 
-  // Functions that ignore the frame can only use case iv
   const bool uses_frame = bounds.count(WindowBounds::FRAME_BEGIN) ||
                           bounds.count(WindowBounds::FRAME_END);
-  if (!uses_frame || wfunc.window_enum == ExpressionType::WINDOW_FILL) {
-    return case_iv;
-  }
-
-  // Everything else can use cases i-iv
-  return case_i_iv;
+  return uses_frame && wfunc.window_enum != ExpressionType::WINDOW_FILL;
 }
 
 };  // namespace
@@ -210,9 +167,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   // Streaming takes priority over partitioning
   const bool has_streaming = !streaming_windows.empty();
   if (has_streaming) {
-    for (auto& expr_idx : partitioned_windows) {
-      blocking_windows.emplace_back(expr_idx);
-    }
+    blocking_windows.append_range(partitioned_windows);
     partitioned_windows.clear();
   }
 

@@ -11,8 +11,6 @@
 
 #include "server/optimizer/join_order/join_relation_set.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 

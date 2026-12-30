@@ -84,7 +84,9 @@ class RowBinder final : public ExpressionBinder {
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expression,
                             idx_t depth, bool root_expression) final;
-  std::string UnsupportedAggregateMessage() final;
+  std::string UnsupportedAggregateMessage() final {
+    return absl::StrCat("aggregate functions are not allowed in ", _clause.all);
+  }
 
  private:
   Clause _clause;

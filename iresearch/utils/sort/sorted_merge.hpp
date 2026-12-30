@@ -74,8 +74,8 @@ struct MergedRows {
 template<typename Source>
 class SortedMerge {
  public:
-  using Item = typename Source::Item;
-  using Keys = typename Source::Keys;
+  using Item = Source::Item;
+  using Keys = Source::Keys;
 
   struct Buffers;
 

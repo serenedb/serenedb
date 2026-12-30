@@ -190,7 +190,7 @@ class Transactions final {
   std::optional<Checkpoint> CaptureFinalCheckpoint();
   bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
 
-  SessionSlot& Join();
+  SessionSlot& Join() { return Link(std::make_unique<SessionSlot>()); }
   SessionSlot& JoinSession(const Login& login);
   void Leave(SessionSlot& slot) noexcept ABSL_LOCKS_EXCLUDED(_walk_mutex);
   void SetObjects(SessionSlot& slot, std::shared_ptr<SessionObjects> objects)
@@ -259,7 +259,6 @@ class Transactions final {
   static constexpr int64_t kMinDeadSlots = 64;
 
   Transactions();
-  ~Transactions();
 
   SessionSlot& Link(std::unique_ptr<SessionSlot> slot) noexcept;
   absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned);

@@ -141,13 +141,12 @@ struct FilterInfoWithTotalDomains {
 
 struct Subgraph2Denominator {
  public:
-  Subgraph2Denominator()
-    : relations(nullptr), numerator_relations(nullptr), denom(1) {}
+  Subgraph2Denominator() : relations(nullptr), numerator_relations(nullptr) {}
 
  public:
   optional_ptr<JoinRelationSet> relations;
   optional_ptr<JoinRelationSet> numerator_relations;
-  double denom;
+  double denom{1};
 };
 
 struct LeftJoinDenomInfo {
@@ -301,7 +300,7 @@ void CardinalityEstimator::InitEquivalentRelations() {
   for (auto predicate_ref : predicate_model.GetPredicates()) {
     auto& filter = predicate_ref.get().GetFilter();
     if (IsJoinOrFilter(filter)) {
-      state->or_filters.push_back(filter);
+      state->or_filters.emplace_back(filter);
       continue;
     }
     if (SingleColumnFilter(filter)) {
@@ -335,7 +334,7 @@ void CardinalityEstimator::InitEquivalentRelations() {
     }
     D_ASSERT(!domain_group.empty());
     state->relation_set_stats.emplace_back(domain_group);
-    state->relation_set_stats.back().predicates.push_back(predicate);
+    state->relation_set_stats.back().predicates.emplace_back(predicate);
   }
   RemoveEmptyTotalDomains();
 }

@@ -71,7 +71,7 @@ void PlanPositions::Build(LogicalOperator& op) {
   for (auto& child : op.children) {
     Build(*child);
   }
-  subtrees.emplace(op, std::make_pair(position, next_position));
+  subtrees.emplace(op, std::pair{position, next_position});
 }
 
 bool PlanPositions::InSubtree(LogicalOperator& subtree_root,

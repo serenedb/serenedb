@@ -29,31 +29,24 @@
 
 namespace duckdb {
 
-FilterStatisticsOptimizer::FilterStatisticsOptimizer(Optimizer& optimizer,
-                                                     bool compares_lookup)
-  : optimizer(optimizer), compares_lookup(compares_lookup) {}
-
 bool FilterStatisticsOptimizer::ComparesLookup(const LogicalOperator& op) {
-  StackDepth::Check();
-  return (op.type == LogicalOperatorType::LOGICAL_FILTER &&
-          downCast<LogicalFilter>(op).compares_lookup) ||
-         absl::c_any_of(op.children, [](const auto& child) {
-           return ComparesLookup(*child);
-         });
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return op.type == LogicalOperatorType::LOGICAL_FILTER &&
+           downCast<LogicalFilter>(op).compares_lookup;
+  });
 }
 
-static void CollectSubqueries(const LogicalOperator& op,
+static void CollectSubqueries(const LogicalOperator& plan,
                               SubqueryValue::table_set_t& subqueries) {
-  StackDepth::Check();
-  if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-      downCast<LogicalComparisonJoin>(op).computes_value_above) {
-    for (auto& column : op.children[1]->GetColumnBindings()) {
-      subqueries.insert(column.table_index);
-    }
-  }
-  for (auto& child : op.children) {
-    CollectSubqueries(*child, subqueries);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+          downCast<LogicalComparisonJoin>(op).computes_value_above) {
+        for (auto& column : op.children[1]->GetColumnBindings()) {
+          subqueries.insert(column.table_index);
+        }
+      }
+    });
 }
 
 static bool IsAggregateResult(const LogicalOperator& op,
@@ -120,19 +113,17 @@ static bool SelectsAggregates(const LogicalOperator& op,
 }
 
 static bool HasMultiBindingFilter(
-  const LogicalOperator& op, const SubqueryValue::table_set_t& subqueries) {
-  StackDepth::Check();
-  if (SelectsAggregates(op, subqueries) ||
-      (op.type == LogicalOperatorType::LOGICAL_FILTER &&
-       absl::c_any_of(
-         op.expressions, [&](const std::unique_ptr<Expression>& condition) {
-           return SubqueryValue::ReadsSeveralTables(*condition, subqueries);
-         }))) {
-    return true;
-  }
-  return absl::c_any_of(op.children, [&](const auto& child) {
-    return HasMultiBindingFilter(*child, subqueries);
-  });
+  const LogicalOperator& plan, const SubqueryValue::table_set_t& subqueries) {
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [&](const LogicalOperator& op) {
+      return SelectsAggregates(op, subqueries) ||
+             (op.type == LogicalOperatorType::LOGICAL_FILTER &&
+              absl::c_any_of(op.expressions,
+                             [&](const std::unique_ptr<Expression>& condition) {
+                               return SubqueryValue::ReadsSeveralTables(
+                                 *condition, subqueries);
+                             }));
+    });
 }
 
 void FilterStatisticsOptimizer::Optimize(

@@ -163,8 +163,7 @@ SinkResultType PartitionedSort::Sink(ExecutionContext& context,
       auto column_name = absl::StrCat(partition_idx);
       auto& partition = lstate.partition_info.partition_data[partition_idx];
       D_ASSERT(Value::NotDistinctFrom(partition.min_val, partition.max_val));
-      partition_values.emplace_back(
-        std::make_pair(std::move(column_name), partition.min_val));
+      partition_values.emplace_back(std::move(column_name), partition.min_val);
     }
     lstate.current_partition = Value::STRUCT(std::move(partition_values));
 

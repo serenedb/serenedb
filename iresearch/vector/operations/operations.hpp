@@ -197,7 +197,9 @@ struct VectorOperations {
   static void Hash(const Vector& input, Vector& hashes, idx_t count);
   static void Hash(const Vector& input, Vector& hashes,
                    const SelectionVector& rsel, idx_t count);
-  static void Hash(const Vector& input, Vector& hashes);
+  static void Hash(const Vector& input, Vector& hashes) {
+    Hash(input, hashes, input.size());
+  }
   //! Hashes values that aren't those of a vector; their type isn't nested
   static void Hash(PhysicalType type, const_data_ptr_t values, idx_t count,
                    hash_t* hashes);
@@ -230,9 +232,13 @@ struct VectorOperations {
   //! Cast the data from the source type to the target type. Throws an exception
   //! if the cast fails.
   static void Cast(ClientContext& context, Vector& source, Vector& result,
-                   idx_t count, bool strict = false);
+                   idx_t count, bool strict = false) {
+    VectorOperations::TryCast(context, source, result, count, nullptr, strict);
+  }
   static void DefaultCast(Vector& source, Vector& result, idx_t count,
-                          bool strict = false);
+                          bool strict = false) {
+    VectorOperations::DefaultTryCast(source, result, count, nullptr, strict);
+  }
 
   // Copy the data of <source> to the target vector
   static void Copy(const Vector& source, Vector& target, idx_t source_count,

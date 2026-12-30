@@ -16,13 +16,6 @@
 
 namespace duckdb {
 
-BlockManager::BlockManager(BufferManager& buffer_manager,
-                           const optional_idx block_alloc_size_p,
-                           const optional_idx block_header_size_p)
-  : buffer_manager(buffer_manager),
-    block_alloc_size(block_alloc_size_p),
-    block_header_size(block_header_size_p) {}
-
 std::shared_ptr<BlockHandle> BlockManager::RegisterBlock(
   block_id_t block_id, idx_t block_alloc_size) {
   absl::MutexLock lock(blocks_lock);

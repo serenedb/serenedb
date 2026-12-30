@@ -18,9 +18,7 @@
 
 namespace duckdb {
 
-class BufferManager;
 class Vector;
-struct UnifiedVectorFormat;
 struct SelectionVector;
 
 //! Generic radix partitioning functions
@@ -30,27 +28,27 @@ struct RadixPartitioning {
   static constexpr const idx_t MAX_RADIX_BITS = 12;
 
   //! The number of partitions for a given number of radix bits
-  static inline constexpr idx_t NumberOfPartitions(idx_t radix_bits) {
+  static constexpr idx_t NumberOfPartitions(idx_t radix_bits) {
     return idx_t(1) << radix_bits;
   }
 
-  static inline idx_t RadixBits(idx_t n) { return std::bit_width(n); }
+  static idx_t RadixBits(idx_t n) { return std::bit_width(n); }
 
   //! Inverse of NumberOfPartitions, given a number of partitions, get the
   //! number of radix bits
-  static inline idx_t RadixBitsOfPowerOfTwo(idx_t n_partitions) {
+  static idx_t RadixBitsOfPowerOfTwo(idx_t n_partitions) {
     D_ASSERT(std::has_single_bit(n_partitions));
     return RadixBits(n_partitions) - 1;
   }
 
   //! Radix bits begin after uint16_t because these bits are used as salt in the
   //! aggregate HT
-  static inline constexpr idx_t Shift(idx_t radix_bits) {
+  static constexpr idx_t Shift(idx_t radix_bits) {
     return (sizeof(hash_t) - sizeof(uint16_t)) * 8 - radix_bits;
   }
 
   //! Mask of the radix bits of the hash
-  static inline constexpr hash_t Mask(idx_t radix_bits) {
+  static constexpr hash_t Mask(idx_t radix_bits) {
     return (hash_t(1 << radix_bits) - 1) << Shift(radix_bits);
   }
 
@@ -77,7 +75,6 @@ class RadixPartitionedColumnData : public PartitionedColumnData {
                              std::vector<LogicalType> types, idx_t radix_bits,
                              idx_t hash_col_idx);
   RadixPartitionedColumnData(const RadixPartitionedColumnData& other);
-  ~RadixPartitionedColumnData() override;
 
   idx_t GetRadixBits() const { return radix_bits; }
 

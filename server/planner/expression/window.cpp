@@ -30,14 +30,11 @@ BoundWindowExpression::BoundWindowExpression(
   LogicalType return_type, std::unique_ptr<BoundAggregateFunction> aggregate,
   std::unique_ptr<BoundWindowFunction> window,
   std::unique_ptr<FunctionData> bind_info)
-  : Expression(
-      window.get() ? window->window_enum : ExpressionType::WINDOW_AGGREGATE,
-      ExpressionClass::BOUND_WINDOW, std::move(return_type)),
+  : Expression(window ? window->window_enum : ExpressionType::WINDOW_AGGREGATE,
+               ExpressionClass::BOUND_WINDOW, std::move(return_type)),
     aggregate(std::move(aggregate)),
     window(std::move(window)),
-    bind_info(std::move(bind_info)),
-    ignore_nulls(false),
-    distinct(false) {}
+    bind_info(std::move(bind_info)) {}
 
 static bool IsPeerBoundary(const WindowBoundary boundary) {
   return boundary == WindowBoundary::CURRENT_ROW_RANGE ||
@@ -118,24 +115,16 @@ idx_t BoundWindowExpression::GetSharedOrders(
            : 0;
 }
 
-idx_t BoundWindowExpression::GetSharedOrders(
-  const BoundWindowExpression& other) const {
-  return GetSharedOrders(orders, other.orders);
-}
-
 void BoundWindowExpression::RetainSQLRange(optional_ptr<const Expression> start,
                                            optional_ptr<const Expression> end,
                                            const LogicalType& order_type) {
-  sql_range_start =
-    start && start->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-      ? ConstantExpression::FromValue(
-          downCast<BoundConstantExpression>(*start).GetValue())
-      : nullptr;
-  sql_range_end =
-    end && end->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-      ? ConstantExpression::FromValue(
-          downCast<BoundConstantExpression>(*end).GetValue())
-      : nullptr;
+  const auto literal = [](optional_ptr<const Expression> bound) {
+    const auto* value =
+      bound ? BoundConstantExpression::TryGet(*bound) : nullptr;
+    return value ? ConstantExpression::FromValue(*value) : nullptr;
+  };
+  sql_range_start = literal(start);
+  sql_range_end = literal(end);
   sql_range_order_type = order_type;
 }
 

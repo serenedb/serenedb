@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -1143,46 +1144,21 @@ void SetHashes(Column& column, Load load) {
 
 //! Returns whether it is a type that isn't nested
 bool SetFlatLoads(Column& column, PhysicalType type) {
-  switch (type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::UINT8:
-      SetWords<uint8_t>(column);
-      break;
-    case PhysicalType::INT16:
-    case PhysicalType::UINT16:
-      SetWords<uint16_t>(column);
-      break;
-    case PhysicalType::INT32:
-    case PhysicalType::UINT32:
-      SetWords<uint32_t>(column);
-      break;
-    case PhysicalType::INT64:
-    case PhysicalType::UINT64:
-      SetWords<uint64_t>(column);
-      break;
-    case PhysicalType::FLOAT:
-      SetWords<float>(column);
-      break;
-    case PhysicalType::DOUBLE:
-      SetWords<double>(column);
-      break;
-    case PhysicalType::INT128:
-      SetHashes(column, &BlockHashes<hugeint_t>);
-      break;
-    case PhysicalType::UINT128:
-      SetHashes(column, &BlockHashes<uhugeint_t>);
-      break;
-    case PhysicalType::INTERVAL:
-      SetHashes(column, &BlockHashes<interval_t>);
-      break;
-    case PhysicalType::VARCHAR:
-      SetHashes(column, &TextHashes);
-      break;
-    default:
-      return false;
-  }
-  return true;
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      if constexpr (std::is_same_v<T, string_t>) {
+        SetHashes(column, &TextHashes);
+      } else if constexpr (sizeof(T) > sizeof(hash_t)) {
+        SetHashes(column, &BlockHashes<T>);
+      } else if constexpr (std::is_integral_v<T>) {
+        SetWords<std::make_unsigned_t<T>>(column);
+      } else {
+        SetWords<T>(column);
+      }
+      return true;
+    },
+    [] { return false; });
 }
 
 void SetLoads(Column& column, const Vector& vector, Rows rows, Room& room) {
@@ -1454,10 +1430,6 @@ void VectorOperations::Hash(const Vector& input, Vector& hashes, idx_t count) {
 void VectorOperations::Hash(const Vector& input, Vector& hashes,
                             const SelectionVector& rsel, idx_t count) {
   HashColumns({&input, 1}, hashes, &rsel, count);
-}
-
-void VectorOperations::Hash(const Vector& input, Vector& hashes) {
-  HashColumns({&input, 1}, hashes, nullptr, input.size());
 }
 
 void VectorOperations::Hash(PhysicalType type, const_data_ptr_t values,

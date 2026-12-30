@@ -64,9 +64,6 @@ TypeExpression::TypeExpression(
   SDB_ASSERT(!qualified_name.name.empty());
 }
 
-TypeExpression::TypeExpression()
-  : ParsedExpression(ExpressionType::TYPE, ExpressionClass::TYPE) {}
-
 struct StackItem {
   optional_ptr<const TypeExpression> node;
   std::string text;
@@ -180,7 +177,7 @@ std::string TypeExpression::ToString() const {
             stack.push_back(StackItem{nullptr, ", "});
           }
         }
-        result += "(";
+        result += '(';
         stack.push_back(StackItem{nullptr, std::move(result)});
       }
     }

@@ -780,7 +780,8 @@ TEST(Hash, TypesHashLikeTheyCompare) {
     ASSERT_TRUE(copy == types[i]);
     EXPECT_EQ(absl::HashOf(copy), absl::HashOf(types[i])) << copy.ToString();
   }
-  const duckdb::type_set_t set{types.begin(), types.end()};
+  const irs::containers::FlatHashSet<duckdb::LogicalType> set{types.begin(),
+                                                              types.end()};
   EXPECT_EQ(set.size(), types.size());
 
   const duckdb::LogicalType text{duckdb::LogicalType::VARCHAR};

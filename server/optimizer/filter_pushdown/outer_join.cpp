@@ -110,9 +110,8 @@ static bool ExprIsFunctionOnlyOf(const Expression& expr,
 static bool PushDownFiltersOnCoalescedEqualJoinKeys(
   std::vector<std::unique_ptr<Filter>>& filters,
   std::vector<JoinCondition>& join_conditions,
-  const std::function<void(std::unique_ptr<Expression> filter)>& pushdown_left,
-  const std::function<void(std::unique_ptr<Expression> filter)>&
-    pushdown_right) {
+  absl::FunctionRef<void(std::unique_ptr<Expression> filter)> pushdown_left,
+  absl::FunctionRef<void(std::unique_ptr<Expression> filter)> pushdown_right) {
   // Generate set of all possible coalesced join keys expressions to later
   // discover filters on such expressions which are candidates for pushdown
   irs::containers::FlatHashMap<FlattenedCoalesce,

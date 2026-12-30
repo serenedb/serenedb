@@ -18,11 +18,9 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 
 namespace duckdb {
-
-CopyOutputLifecycle::CopyOutputLifecycle(ClientContext& context_p)
-  : context(context_p) {}
 
 CopyOutputLifecycle::~CopyOutputLifecycle() {
   try {
@@ -74,16 +72,14 @@ void CopyOutputLifecycle::Cleanup() {
     }
   }
 
-  absl::c_sort(directories_to_remove,
-               [](const std::string& left, const std::string& right) {
-                 if (left.size() != right.size()) {
-                   return left.size() > right.size();
-                 }
-                 return left < right;
-               });
-  directories_to_remove.erase(
-    std::ranges::unique(directories_to_remove).begin(),
-    directories_to_remove.end());
+  irs::containers::SortUnique(
+    directories_to_remove,
+    [](const std::string& left, const std::string& right) {
+      if (left.size() != right.size()) {
+        return left.size() > right.size();
+      }
+      return left < right;
+    });
   for (auto& directory : directories_to_remove) {
     try {
       fs.RemoveDirectoryExtended(directory, {RemoveDirectoryMode::SINGLE});

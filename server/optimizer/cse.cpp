@@ -11,7 +11,6 @@
 
 #include "server/optimizer/cse.hpp"
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -25,10 +24,10 @@ namespace duckdb {
 //! The CSENode contains information about a common subexpression; how many
 //! times it occurs, and the column index in the underlying projection
 struct CSENode {
-  idx_t count;
+  idx_t count{1};
   ProjectionIndex column_index;
 
-  CSENode() : count(1), column_index() {}
+  CSENode() {}
 };
 
 struct CSENodeInfo {
@@ -237,14 +236,11 @@ void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(
       PerformCSEReplacement(*child, position, state);
       position = state.nodes[position].subtree_end;
     });
-  D_ASSERT(state.expressions.size() > 0);
+  D_ASSERT(!state.expressions.empty());
   // create a projection node as the child of this node
   auto projection = std::make_unique<LogicalProjection>(
     state.projection_index, std::move(state.expressions));
-  if (op.children[0]->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(op.children[0]->estimated_cardinality);
-  }
-  projection->children.push_back(std::move(op.children[0]));
+  projection->PutOnTopOf(std::move(op.children[0]));
   op.children[0] = std::move(projection);
 }
 

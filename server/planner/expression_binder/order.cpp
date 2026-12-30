@@ -34,9 +34,6 @@
 namespace duckdb {
 
 OrderBinder::OrderBinder(std::vector<std::reference_wrapper<Binder>> binders,
-                         SelectBindState& bind_state)
-  : binders(std::move(binders)), extra_list(nullptr), bind_state(bind_state) {}
-OrderBinder::OrderBinder(std::vector<std::reference_wrapper<Binder>> binders,
                          SelectNode& node, SelectBindState& bind_state)
   : binders(std::move(binders)), bind_state(bind_state) {
   this->extra_list = &node.select_list;

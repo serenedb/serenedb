@@ -16,6 +16,7 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/properties.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"

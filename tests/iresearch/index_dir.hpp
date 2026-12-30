@@ -61,7 +61,7 @@ enum class StorageKind : uint8_t {
 
 std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
   irs::ColumnOptionsProvider columns = {},
-  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE,
+  uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE,
   irs::AnnFieldsByColumn anns = {}, irs::NormColumnIdProvider norms = {});
 
 struct IndexOptions {

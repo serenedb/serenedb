@@ -26,8 +26,7 @@ CSVSniffer::CSVSniffer(CSVReaderOptions& options_p,
   : default_null_to_varchar(default_null_to_varchar_p),
     options(options_p),
     file_options(file_options),
-    buffer_manager(std::move(buffer_manager_p)),
-    lines_sniffed(0) {
+    buffer_manager(std::move(buffer_manager_p)) {
   // Initialize Format Candidates
   for (const auto& format_template : format_template_candidates) {
     auto& logical_type = format_template.first;
@@ -180,10 +179,10 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
   for (idx_t column_idx = 0;
        column_idx < best_sql_types_candidates_per_column_idx.size();
        column_idx++) {
-    LogicalType d_type =
-      best_sql_types_candidates_per_column_idx[column_idx].back();
-    if (best_sql_types_candidates_per_column_idx[column_idx].size() ==
-        options.auto_type_candidates.size()) {
+    const auto& column_candidates =
+      best_sql_types_candidates_per_column_idx[column_idx];
+    LogicalType d_type = column_candidates.back();
+    if (column_candidates.size() == options.auto_type_candidates.size()) {
       d_type = LogicalType::VARCHAR;
     }
     detected_types.push_back(d_type);

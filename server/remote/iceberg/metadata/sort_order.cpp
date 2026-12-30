@@ -60,8 +60,6 @@ bool IcebergSortOrder::Equals(const IcebergSortOrder& other) const {
   return true;
 }
 
-bool IcebergSortOrder::IsSorted() const { return !fields.empty(); }
-
 rest_api_objects::SortOrder IcebergSortOrder::ToRESTObject() const {
   rest_api_objects::SortOrder result;
   result.order_id = sort_order_id;

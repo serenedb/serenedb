@@ -38,7 +38,9 @@ class StarExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::STAR;
 
  public:
-  explicit StarExpression(Identifier relation_name = Identifier());
+  explicit StarExpression(Identifier relation_name_p = Identifier())
+    : ParsedExpression(ExpressionType::STAR, ExpressionClass::STAR),
+      relation_name(std::move(relation_name_p)) {}
 
  public:
   const Identifier& RelationName() const { return relation_name; }

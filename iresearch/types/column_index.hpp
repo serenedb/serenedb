@@ -32,12 +32,10 @@ struct ColumnIndex {
   //! FIXME: this initializes the index to COLUMN_IDENTIFIER_ROW_ID (same
   //! numeric representation as INVALID_INDEX)
   ColumnIndex()
-    : has_index(true),
-      index_type(ColumnIndexType::FULL_READ),
+    : index_type(ColumnIndexType::FULL_READ),
       index(DConstants::INVALID_INDEX) {}
   explicit ColumnIndex(idx_t index)
-    : has_index(true),
-      index_type(ColumnIndexType::FULL_READ),
+    : index_type(ColumnIndexType::FULL_READ),
       index(index),
       type(LogicalType::INVALID) {}
   explicit ColumnIndex(const std::string& field)
@@ -47,8 +45,7 @@ struct ColumnIndex {
       type(LogicalType::INVALID) {}
 
   ColumnIndex(idx_t index, std::vector<ColumnIndex> child_indexes_p)
-    : has_index(true),
-      index_type(ColumnIndexType::FULL_READ),
+    : index_type(ColumnIndexType::FULL_READ),
       index(index),
       child_indexes(std::move(child_indexes_p)) {}
   ColumnIndex(const std::string& field,
@@ -91,7 +88,7 @@ struct ColumnIndex {
     }
     return true;
   }
-  inline bool operator<(const ColumnIndex& rhs) const {
+  bool operator<(const ColumnIndex& rhs) const {
     //! FIXME: does it make sense to check children here?
     return index < rhs.index;
   }
@@ -125,7 +122,6 @@ struct ColumnIndex {
     }
     return field;
   }
-  LogicalIndex ToLogical() const { return LogicalIndex(GetPrimaryIndex()); }
   bool HasChildren() const { return !child_indexes.empty(); }
   bool HasType() const { return type.id() != LogicalTypeId::INVALID; }
   idx_t ChildIndexCount() const { return child_indexes.size(); }
@@ -171,7 +167,9 @@ struct ColumnIndex {
     optional_ptr<const LogicalType> cast_type = nullptr);
   const LogicalType& GetScanType() const;
   const LogicalType& GetType() const;
-  void AddChildIndex(ColumnIndex new_index);
+  void AddChildIndex(ColumnIndex new_index) {
+    this->child_indexes.push_back(std::move(new_index));
+  }
   bool IsRowIdColumn() const;
   bool IsRowNumberColumn() const;
   bool IsEmptyColumn() const;

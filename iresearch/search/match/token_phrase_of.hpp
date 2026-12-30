@@ -73,8 +73,7 @@ inline const TermReader& FieldOf(TokenPhraseKind,
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const TokenPhraseQuery& query,
-                                  const Ctx& ctx) {
+Family::Result MakeQuery(const TokenPhraseQuery& query, const Ctx& ctx) {
   return MakeKind<Family, TokenPhraseKind>(query, ctx);
 }
 

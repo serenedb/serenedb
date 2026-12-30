@@ -29,8 +29,6 @@ bool LambdaRefExpression::IsScalar() const {
     "called");
 }
 
-Identifier LambdaRefExpression::GetName() const { return column_name; }
-
 void LambdaRefExpression::VerifyTransient(
   const Deserializer& deserializer) const {
   deserializer.ThrowInvalid("A lambda reference can't be deserialized");

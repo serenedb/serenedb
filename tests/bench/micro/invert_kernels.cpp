@@ -38,6 +38,7 @@
 #include "iresearch/analysis/tokenizers/text.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/catalog/tokenizer/config.hpp"

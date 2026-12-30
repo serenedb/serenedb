@@ -51,8 +51,7 @@ class HotChunkStats final {
  private:
   containers::NodeHashMap<const void*, std::optional<duckdb::BaseStatistics>>
     _full;
-  containers::FlatHashMap<const void*,
-                          std::unique_ptr<duckdb::DistinctStatistics>>
+  containers::NodeHashMap<const void*, duckdb::DistinctStatistics>
     _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };

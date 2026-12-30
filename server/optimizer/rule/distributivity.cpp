@@ -161,14 +161,13 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
   }
   // now for each of the remaining candidates we know that it is contained in
   // all branches of the OR
-  auto new_root = std::make_unique<BoundConjunctionExpression>(
-    ExpressionType::CONJUNCTION_AND);
+  std::vector<std::unique_ptr<Expression>> common;
   for (idx_t i = 0; i < initial_or.GetChildrenMutable().size(); i++) {
     const auto seen = i == first_branch ? 0 : i + (i < first_branch);
     auto terms =
       TakeTerms(initial_or.GetChildrenMutable()[i], candidates, seen);
     if (i == 0) {
-      new_root->GetChildrenMutable() = std::move(terms);
+      common = std::move(terms);
     }
   }
 
@@ -179,35 +178,20 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
   // is the same as "X" since (1) only tuples that do not qualify "X" will not
   // pass this predicate
   //   and (2) all tuples that qualify "X" will pass this predicate
-  for (idx_t i = 0; i < initial_or.GetChildrenMutable().size(); i++) {
-    if (!initial_or.GetChildrenMutable()[i]) {
-      if (new_root->GetChildrenMutable().size() <= 1) {
-        return std::move(new_root->GetChildrenMutable()[0]);
-      } else {
-        return std::move(new_root);
-      }
+  for (const auto& child : initial_or.GetChildrenMutable()) {
+    if (!child) {
+      return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                                std::move(common));
     }
   }
   // finally we need to add the remaining expressions in the OR to the new root
-  if (initial_or.GetChildrenMutable().size() == 1) {
-    // one child: skip the OR entirely and only add the single child
-    new_root->GetChildrenMutable().push_back(
-      std::move(initial_or.GetChildrenMutable()[0]));
-  } else if (initial_or.GetChildrenMutable().size() > 1) {
-    // multiple children still remain: push them into a new OR and add that to
-    // the new root
-    auto new_or = std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_OR);
-    for (auto& child : initial_or.GetChildrenMutable()) {
-      new_or->GetChildrenMutable().push_back(std::move(child));
-    }
-    new_root->GetChildrenMutable().push_back(std::move(new_or));
+  if (!initial_or.GetChildrenMutable().empty()) {
+    common.push_back(BoundConjunctionExpression::Create(
+      ExpressionType::CONJUNCTION_OR,
+      std::move(initial_or.GetChildrenMutable())));
   }
-  // finally return the new root
-  if (new_root->GetChildrenMutable().size() == 1) {
-    return std::move(new_root->GetChildrenMutable()[0]);
-  }
-  return std::move(new_root);
+  return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                            std::move(common));
 }
 
 }  // namespace duckdb

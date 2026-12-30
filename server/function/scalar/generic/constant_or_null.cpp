@@ -35,48 +35,25 @@ struct ConstantOrNullBindData : public FunctionData {
   }
 };
 
-static void ConstantOrNullFunction(DataChunk& args, ExpressionState& state,
-                                   Vector& result) {
+void ConstantOrNullFunction(DataChunk& args, ExpressionState& state,
+                            Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<ConstantOrNullBindData>(*func_expr.BindInfo());
   result.Reference(info.value, count_t(args.size()));
   for (idx_t idx = 1; idx < args.ColumnCount(); idx++) {
-    switch (args.data[idx].GetVectorType()) {
-      case VectorType::FLAT_VECTOR: {
-        auto& input_mask = FlatVector::ValidityMutable(args.data[idx]);
-        if (input_mask.CanHaveNull()) {
-          // there are null values: need to merge them into the result
-          result.Flatten();
-          auto& result_mask = FlatVector::ValidityMutable(result);
-          result_mask.EnsureWritable();
-          result_mask.Combine(input_mask, args.size());
-        }
-        break;
+    const auto& arg = args.data[idx];
+    if (arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      if (ConstantVector::IsNull(arg)) {
+        // input is constant null, return constant null
+        ConstantVector::Validity(result).Initialize(
+          ConstantVector::Validity(arg));
+        ConstantVector::SetNull(result, count_t(args.size()));
+        return;
       }
-      case VectorType::CONSTANT_VECTOR: {
-        if (ConstantVector::IsNull(args.data[idx])) {
-          // input is constant null, return constant null
-          auto& result_mask = ConstantVector::Validity(result);
-          auto& input_mask = ConstantVector::Validity(args.data[idx]);
-          result_mask.Initialize(input_mask);
-          ConstantVector::SetNull(result, count_t(args.size()));
-          return;
-        }
-        break;
-      }
-      default: {
-        auto entries = args.data[idx].Validity();
-        if (entries.CanHaveNull()) {
-          result.Flatten();
-          auto& result_mask = FlatVector::ValidityMutable(result);
-          for (idx_t i = 0; i < args.size(); i++) {
-            if (!entries.IsValid(i)) {
-              result_mask.SetInvalid(i);
-            }
-          }
-        }
-        break;
-      }
+    } else if (arg.Validity().CanHaveNull()) {
+      // there are null values: need to merge them into the result
+      result.Flatten();
+      FlatVector::ValidityMutable(result).Combine(arg, args.size());
     }
   }
 }
@@ -103,12 +80,8 @@ FilterPropagateResult ConstantOrNullFilterPrune(
     auto stats = input.ChildStats(i);
     can_have_null |= !stats || stats->CanHaveNull();
   }
-  if (BooleanValue::Get(value)) {
-    return can_have_null ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-                         : FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  }
-  return can_have_null ? FilterPropagateResult::FILTER_FALSE_OR_NULL
-                       : FilterPropagateResult::FILTER_ALWAYS_FALSE;
+  return BooleanValue::Get(value) ? TrueUnlessNull(can_have_null)
+                                  : FalseUnlessNull(can_have_null);
 }
 
 }  // namespace

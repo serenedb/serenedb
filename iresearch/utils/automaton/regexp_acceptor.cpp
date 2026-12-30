@@ -27,6 +27,7 @@
 #include <atomic>
 #include <memory>
 #include <new>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -34,6 +35,7 @@
 
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
 #include "iresearch/utils/containers/find_or_make.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -102,8 +104,8 @@ re2::Regexp* NarrowCharClass(re2::Regexp* re, ParseFlags flags) {
     return re->Incref();
   }
   re2::CharClassBuilder low;
-  for (auto* it = cc->begin(); it != cc->end(); ++it) {
-    low.AddRange(it->lo, std::min(it->hi, kBmpMax));
+  for (const auto& range : *cc) {
+    low.AddRange(range.lo, std::min(range.hi, kBmpMax));
   }
   return SplitAtBmp(low, flags);
 }
@@ -219,9 +221,9 @@ void AddRune(ByteSet& out, re2::Rune rune, int flags) {
     out.Add(static_cast<byte_type>(rune));
     return;
   }
-  char utf8[re2::UTFmax];
-  const auto size = static_cast<size_t>(re2::runetochar(utf8, &rune));
-  AddBytes(out, {reinterpret_cast<const byte_type*>(utf8), size});
+  byte_type utf8[utf8_utils::kMaxCharSize];
+  AddBytes(out,
+           {utf8, utf8_utils::FromChar32(static_cast<uint32_t>(rune), utf8)});
 }
 
 constexpr size_t kMaxRequiredDepth = 64;
@@ -301,8 +303,7 @@ std::vector<bstring> SuffixesOf(re2::Regexp* re) {
       if (sub.empty()) {
         return {};
       }
-      out.insert(out.end(), std::make_move_iterator(sub.begin()),
-                 std::make_move_iterator(sub.end()));
+      out.append_range(std::views::as_rvalue(sub));
     }
     return out;
   }
@@ -368,8 +369,7 @@ bool Constrain(re2::Regexp* re, std::vector<bstring>& suffixes,
     return true;
   }
   if (auto own = SuffixesOf(re); !own.empty()) {
-    suffixes.insert(suffixes.end(), std::make_move_iterator(own.begin()),
-                    std::make_move_iterator(own.end()));
+    suffixes.append_range(std::views::as_rvalue(own));
     return true;
   }
   std::vector<re2::Regexp*> pieces;
@@ -483,7 +483,8 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, std::vector<bstring>& out) {
       for (const auto rune : runes) {
         AppendRune(literal, rune, latin1);
       }
-      out.assign(1, std::move(literal));
+      out.clear();
+      out.push_back(std::move(literal));
       return true;
     }
     case re2::kRegexpCharClass: {
@@ -539,8 +540,7 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, std::vector<bstring>& out) {
             out.size() + part.size() > kMaxLiterals) {
           return false;
         }
-        out.insert(out.end(), std::make_move_iterator(part.begin()),
-                   std::make_move_iterator(part.end()));
+        out.append_range(std::views::as_rvalue(part));
       }
       return true;
     }
@@ -1083,8 +1083,6 @@ RegexpAcceptor::RegexpAcceptor(std::span<const Part> parts, int64_t max_mem,
   CompileParts(parts, max_mem);
 }
 
-RegexpAcceptor::~RegexpAcceptor() = default;
-
 void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
                              bool wildcard, int64_t max_mem) {
   re2::Regexp* re = wildcard ? WildcardTree(pattern, false)
@@ -1099,8 +1097,7 @@ void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
     }
     NormalizeExempt(_exempt);
     if (!wildcard && FiniteLanguage(re, 0, _literals)) {
-      absl::c_sort(_literals);
-      _literals.erase(std::ranges::unique(_literals).begin(), _literals.end());
+      containers::SortUnique(_literals);
       _finite = true;
     } else {
       _literals.clear();
@@ -1201,13 +1198,11 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     std::vector<bstring> words;
     if (tree && finite) {
       finite = FiniteLanguage(tree, 0, words);
-      _literals.insert(_literals.end(), std::make_move_iterator(words.begin()),
-                       std::make_move_iterator(words.end()));
+      _literals.append_range(std::views::as_rvalue(words));
     }
   }
   if (finite && _literals.size() <= kMaxLiterals) {
-    absl::c_sort(_literals);
-    _literals.erase(std::ranges::unique(_literals).begin(), _literals.end());
+    containers::SortUnique(_literals);
     _finite = true;
   } else {
     _literals.clear();

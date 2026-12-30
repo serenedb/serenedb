@@ -35,6 +35,7 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -462,18 +463,10 @@ std::unique_ptr<RemoteSink> RemoteSink::Another() {
   return nullptr;
 }
 
-void RemoteSink::Write(duckdb::DataChunk&) { SDB_ASSERT(false); }
-
-void RemoteSink::Written(duckdb::DataChunk&) { SDB_ASSERT(false); }
-
 RemoteObject RemoteSession::Planned(RemoteCall& call,
                                     const duckdb::SQLStatement&,
                                     const RemotePath&) {
   ThrowRemoteCannot(call.server, "create tables");
-}
-
-bool RemoteSession::Unchanged(RemoteCall&, const RemoteObject&) {
-  return false;
 }
 
 std::vector<std::unique_ptr<RemoteRows>> RemoteSession::Read(
@@ -495,16 +488,6 @@ std::unique_ptr<RemoteRows> RemoteSession::Fetch(RemoteCall& call,
   ThrowRemoteCannot(call.server, "find rows by their key");
 }
 
-FetchCost RemoteSession::Fetches(RemoteCall&, const RemoteObject&) {
-  return FetchCost::None;
-}
-
-std::unique_ptr<FileLayout> RemoteSession::Layout(RemoteCall&,
-                                                  const RemoteObject&,
-                                                  const WriteRequest&) {
-  return nullptr;
-}
-
 std::unique_ptr<RemoteSink> RemoteSession::Write(RemoteCall& call,
                                                  const RemoteObject&,
                                                  const WriteRequest&) {
@@ -519,16 +502,6 @@ void RemoteSession::Change(RemoteCall& call, const duckdb::SQLStatement&,
 RemoteObject RemoteSession::DescribeQuery(RemoteCall& call, std::string_view,
                                           bool) {
   ThrowRemoteCannot(call.server, "run statements as text");
-}
-
-RemoteKeys RemoteSession::KeysFor(RemoteCall&, std::string_view,
-                                  std::string_view) {
-  return nullptr;
-}
-
-RemoteKeys RemoteSession::RenewKeys(RemoteCall&,
-                                    const duckdb::KeyValueSecret&) {
-  return nullptr;
 }
 
 Descriptions::Entry::Entry(const RemoteNameView& name,
@@ -860,8 +833,7 @@ const SourceOption* FindSourceOption(const SourceKind& kind,
     return &*it;
   }
   const auto common = CommonOptions();
-  const auto it = absl::c_find_if(common, named);
-  return it == common.end() ? nullptr : &*it;
+  return irs::FindIf(common, named);
 }
 
 void SetSourceOption(const SourceKind& kind, Options& options,

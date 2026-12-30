@@ -15,22 +15,17 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/binder.hpp"
 
 namespace duckdb {
 
-TableIndex GetMaxTableIndex(LogicalOperator& op) {
-  StackDepth::Check();
+TableIndex GetMaxTableIndex(LogicalOperator& plan) {
   TableIndex result(0);
-  for (auto& child : op.children) {
-    auto max_child_index = GetMaxTableIndex(*child);
-    result = std::max<TableIndex>(result, max_child_index);
-  }
-  auto indexes = op.GetTableIndex();
-  for (auto& index : indexes) {
-    result = std::max<TableIndex>(result, index);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    for (auto& index : op.GetTableIndex()) {
+      result = std::max<TableIndex>(result, index);
+    }
+  });
   return result;
 }
 

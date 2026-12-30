@@ -239,7 +239,7 @@ class RuleExecutor {
     for (const auto& rule : rules.rules) {
       if (rule.check) {
         _executor.AddExpression(*rule.check);
-        types.push_back(duckdb::LogicalType::BOOLEAN);
+        types.emplace_back(duckdb::LogicalType::BOOLEAN);
       }
     }
     if (!types.empty()) {

@@ -17,6 +17,7 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -29,19 +30,14 @@
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/join_type.hpp"
-#include "server/planner/operator/list.hpp"
 #include "server/planner/operator/operator.hpp"
 #include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
-
-GenerateJoinRelation::GenerateJoinRelation(
-  optional_ptr<JoinRelationSet> set, std::unique_ptr<LogicalOperator> op_p)
-  : set(set), op(std::move(op_p)) {}
-
-QueryGraphManager::QueryGraphManager(ClientContext& context)
-  : context(context), relation_manager(context) {}
 
 void QueryGraphManager::BuildPredicateModel() {
   predicate_model.Clear();
@@ -114,7 +110,7 @@ void QueryGraphManager::BuildPredicateModel() {
       equality_class_predicates.emplace_back();
     }
     predicate.SetEqualityClassIndex(optional_idx(entry->second));
-    equality_class_predicates[entry->second].push_back(predicate);
+    equality_class_predicates[entry->second].emplace_back(predicate);
   }
 
   for (idx_t equality_class_index = 0;
@@ -256,16 +252,8 @@ bool QueryGraphManager::Build(JoinOrderOptimizer& optimizer,
   return true;
 }
 
-const JoinPredicateModel& QueryGraphManager::GetPredicateModel() const {
-  return predicate_model;
-}
-
 JoinRelationSet& QueryGraphManager::GetTotalRelation() {
-  std::vector<RelationIndex> relations;
-  relations.reserve(relation_manager.NumRelations());
-  for (idx_t i = 0; i < relation_manager.NumRelations(); i++) {
-    relations.emplace_back(i);
-  }
+  auto relations = irs::Indexes<RelationIndex>(relation_manager.NumRelations());
   return set_manager.GetJoinRelation(relations);
 }
 
@@ -287,37 +275,19 @@ void QueryGraphManager::GetColumnBinding(const Expression& root_expr,
 
 void QueryGraphManager::GetEquivalenceBinding(const Expression& expression,
                                               ColumnBinding& binding) {
-  switch (expression.GetExpressionClass()) {
-    case ExpressionClass::BOUND_COLUMN_REF: {
-      auto& colref = downCast<BoundColumnRefExpression>(expression);
-      D_ASSERT(colref.Depth() == 0);
-      if (!colref.Binding().table_index.IsValid()) {
-        return;
-      }
-      auto normalized =
-        relation_manager.TryNormalizeBinding(colref.Binding(), binding);
-      D_ASSERT(normalized);
-      if (!normalized) {
-        return;
-      }
-      return;
-    }
-    case ExpressionClass::BOUND_FUNCTION: {
-      if (!BoundCastExpression::IsCast(expression)) {
-        return;
-      }
-      auto& cast = downCast<BoundFunctionExpression>(expression);
-      if (BoundCastExpression::IsTryCast(cast) ||
-          !BoundCastExpression::CastIsInvertible(
-            BoundCastExpression::SourceType(cast), cast.GetReturnType())) {
-        return;
-      }
-      GetEquivalenceBinding(BoundCastExpression::Child(cast), binding);
-      return;
-    }
-    default:
-      return;
+  const auto& column = BoundCastExpression::BelowCasts(
+    expression, BoundCastExpression::KeepsValuesDistinct);
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return;
   }
+  const auto& colref = downCast<BoundColumnRefExpression>(column);
+  D_ASSERT(colref.Depth() == 0);
+  if (!colref.Binding().table_index.IsValid()) {
+    return;
+  }
+  [[maybe_unused]] const auto normalized =
+    relation_manager.TryNormalizeBinding(colref.Binding(), binding);
+  D_ASSERT(normalized);
 }
 
 static std::unique_ptr<LogicalOperator> PushFilter(
@@ -953,28 +923,9 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
             PushFilter(std::move(result_operator), std::move(filter));
           continue;
         }
-        // create the join condition
+        // create the join condition, whose sides are the relations available
         D_ASSERT(BoundComparisonExpression::IsComparison(*filter));
-        auto& comparison = downCast<BoundFunctionExpression>(*filter);
-        auto& left_ref = BoundComparisonExpression::LeftMutable(comparison);
-        auto& right_ref = BoundComparisonExpression::RightMutable(comparison);
-        // we need to figure out which side is which by looking at the relations
-        // available to us
-        std::unique_ptr<Expression> left, right;
-        if (!invert) {
-          left = std::move(left_ref);
-          right = std::move(right_ref);
-        } else {
-          left = std::move(right_ref);
-          right = std::move(left_ref);
-        }
-        auto comp_type = comparison.GetExpressionType();
-        if (invert) {
-          // reverse comparison expression if we reverse the order of the
-          // children
-          comp_type = FlipComparisonExpression(comp_type);
-        }
-        JoinCondition cond(std::move(left), std::move(right), comp_type);
+        auto cond = MaybeInvertConditions(std::move(filter), invert);
         // now find the join to push it into
         if (join_node->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
           // turn into comparison join
@@ -1002,10 +953,6 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
   auto result =
     GenerateJoinRelation(result_relation, std::move(result_operator));
   return result;
-}
-
-const QueryGraphEdges& QueryGraphManager::GetQueryGraphEdges() const {
-  return query_graph;
 }
 
 void QueryGraphManager::CreateQueryGraphCrossProduct(JoinRelationSet& left,
@@ -1152,9 +1099,9 @@ bool QueryGraphManager::IsJoinOrderCandidate(
     return false;
   }
   const auto may_join = [&](const JoinOrderOperator& op) {
-    if (JoinOrderConflictDetector::IsCompletedBy(op, left) ||
-        JoinOrderConflictDetector::IsCompletedBy(op, right) ||
-        !JoinOrderConflictDetector::IsCompletedBy(op, combined)) {
+    if (!JoinOrderConflictDetector::IsCompletedBy(op, combined) ||
+        JoinOrderConflictDetector::IsCompletedBy(op, left) ||
+        JoinOrderConflictDetector::IsCompletedBy(op, right)) {
       return true;
     }
     return op.type == JoinOrderOperatorType::CROSS_PRODUCT

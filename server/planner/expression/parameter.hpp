@@ -34,10 +34,12 @@ class BoundParameterExpression : public Expression {
     return parameter_data;
   }
 
-  bool IsScalar() const override;
-  bool HasParameter() const override;
+  bool IsScalar() const override { return true; }
+  bool HasParameter() const override { return true; }
 
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return absl::StrCat("$", identifier.GetIdentifierName());
+  }
 
   bool Equals(const BaseExpression& other) const override;
   void HashNode(absl::Hasher& hasher) const override;

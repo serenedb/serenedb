@@ -21,7 +21,7 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/optimizer/join_order/join_node.hpp"
@@ -38,7 +38,10 @@ struct NeighborInfo {
  public:
   NeighborInfo(optional_ptr<JoinRelationSet> neighbor,
                optional_ptr<JoinOrderOperator> join_operator,
-               bool generated_cross_product);
+               bool generated_cross_product)
+    : neighbor(neighbor),
+      join_operator(join_operator),
+      generated_cross_product(generated_cross_product) {}
 
  public:
   optional_ptr<JoinRelationSet> neighbor;
@@ -59,8 +62,7 @@ class QueryGraphEdges {
     };
 
     std::vector<Neighbor> neighbors;
-    irs::containers::FlatHashMap<RelationIndex, std::unique_ptr<QueryEdge>>
-      children;
+    irs::containers::NodeHashMap<RelationIndex, QueryEdge> children;
   };
 
  public:
@@ -97,8 +99,8 @@ class QueryGraphEdges {
       if (child == edge.children.end()) {
         continue;
       }
-      absl::c_for_each(child->second->neighbors, visit);
-      EnumerateNeighbors(relations.subspan(i + 1), *child->second, visit);
+      absl::c_for_each(child->second.neighbors, visit);
+      EnumerateNeighbors(relations.subspan(i + 1), child->second, visit);
     }
   }
 

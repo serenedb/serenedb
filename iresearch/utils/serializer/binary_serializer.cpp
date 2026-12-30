@@ -49,8 +49,6 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id,
   }
 
   seen_fields.emplace_back(tag, field_id);
-#else
-  (void)tag;
 #endif
 }
 
@@ -88,14 +86,6 @@ void BinarySerializer::OnObjectEnd() {
   Write<field_id_t>(MESSAGE_TERMINATOR_FIELD_ID);
 }
 
-void BinarySerializer::OnListBegin(idx_t count) { VarIntEncode(count); }
-
-void BinarySerializer::OnListEnd() {}
-
-void BinarySerializer::OnNullableBegin(bool present) { WriteValue(present); }
-
-void BinarySerializer::OnNullableEnd() {}
-
 //-------------------------------------------------------------------------
 // Primitive Types
 //-------------------------------------------------------------------------
@@ -103,26 +93,6 @@ void BinarySerializer::WriteNull() {
   // This should never be called, optional writes should be handled by
   // OnOptionalBegin
 }
-
-void BinarySerializer::WriteValue(bool value) { Write<uint8_t>(value); }
-
-void BinarySerializer::WriteValue(uint8_t value) { VarIntEncode(value); }
-
-void BinarySerializer::WriteValue(char value) { Write(value); }
-
-void BinarySerializer::WriteValue(int8_t value) { VarIntEncode(value); }
-
-void BinarySerializer::WriteValue(uint16_t value) { VarIntEncode(value); }
-
-void BinarySerializer::WriteValue(int16_t value) { VarIntEncode(value); }
-
-void BinarySerializer::WriteValue(uint32_t value) { VarIntEncode(value); }
-
-void BinarySerializer::WriteValue(int32_t value) { VarIntEncode(value); }
-
-void BinarySerializer::WriteValue(uint64_t value) { VarIntEncode(value); }
-
-void BinarySerializer::WriteValue(int64_t value) { VarIntEncode(value); }
 
 void BinarySerializer::WriteValue(hugeint_t value) {
   VarIntEncode(value.upper);
@@ -133,10 +103,6 @@ void BinarySerializer::WriteValue(uhugeint_t value) {
   VarIntEncode(value.upper);
   VarIntEncode(value.lower);
 }
-
-void BinarySerializer::WriteValue(float value) { Write(value); }
-
-void BinarySerializer::WriteValue(double value) { Write(value); }
 
 void BinarySerializer::WriteValue(const std::string& value) {
   auto len = NumericCast<uint32_t>(value.length());

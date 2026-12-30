@@ -66,7 +66,9 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
   PhysicalHashJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
                    PhysicalOperator& left, PhysicalOperator& right,
                    std::vector<JoinCondition> cond, JoinType join_type,
-                   idx_t estimated_cardinality);
+                   idx_t estimated_cardinality)
+    : PhysicalHashJoin(physical_plan, op, left, right, std::move(cond),
+                       join_type, {}, {}, {}, estimated_cardinality, nullptr) {}
 
   //! Initialize HT for this operator
   std::unique_ptr<JoinHashTable> InitializeHashTable(

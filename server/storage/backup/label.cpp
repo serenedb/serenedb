@@ -144,8 +144,7 @@ absl::StatusOr<BackupLabel> ParseBackupLabel(std::string_view text) {
     } else if (absl::ConsumePrefix(&value, kSnapshotKey)) {
       label.cut.snapshot = absl::StripAsciiWhitespace(value);
       if (label.cut.snapshot.empty() || label.cut.snapshot == "." ||
-          label.cut.snapshot == ".." ||
-          label.cut.snapshot.find('/') != std::string::npos) {
+          label.cut.snapshot == ".." || label.cut.snapshot.contains('/')) {
         return Malformed(line);
       }
       has_snapshot = true;

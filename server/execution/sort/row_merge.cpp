@@ -206,10 +206,6 @@ void RowMerge::LoadWords(Item* items, size_t count) const {
   }
 }
 
-bool RowMerge::IsBefore(const Border& row, const Border& border) const {
-  return ordering::BorderOrder(_plan.SortKeys().LessFrom(0))(row, border);
-}
-
 RowMerge::Slices RowMerge::AllRows() const {
   Slices slices;
   slices.reserve(_pieces.size() + _runs.size());
@@ -848,10 +844,6 @@ size_t RowMerge::PartSource::First() const {
   }
   SDB_ASSERT(_merge._exact_rows != 0 || _merge._runs.empty());
   return absl::c_accumulate(_from->rows, size_t{0});
-}
-
-size_t RowMerge::PartSource::RoundRows() const {
-  return RoundRowsOf(_merge._row_bytes, _inputs.size(), _merge._threads);
 }
 
 bool RowMerge::PartSource::Borders(std::vector<Border>& borders) const {

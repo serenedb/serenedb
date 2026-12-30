@@ -26,6 +26,8 @@
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/number_float.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/variant/iterator.hpp"
@@ -46,7 +48,7 @@ constexpr int64_t NANOS_PER_DAY = 86400LL * NANOS_PER_SEC;
 constexpr uint64_t MAX_EXACT_INTEGER = uint64_t(1)
                                        << std::numeric_limits<double>::digits;
 constexpr uint64_t MAX_EXACT_DECIMAL =
-  NumberText::POW10[std::numeric_limits<double>::digits10] - 1;
+  kPowersOfTen<uint64_t>[std::numeric_limits<double>::digits10] - 1;
 
 constexpr data_t DIGITS_FOLLOW = 0xFF;
 
@@ -64,8 +66,8 @@ struct FloatScale {
 constexpr auto FLOAT_SCALES = [] {
   std::array<FloatScale, 2 * MAX_SHIFT + 1> scales;
   for (int shift = 0; shift <= MAX_SHIFT; shift++) {
-    const auto* power =
-      absl::c_upper_bound(NumberText::POW10, uint64_t(1) << shift);
+    const auto power =
+      absl::c_upper_bound(kPowersOfTen<uint64_t>, uint64_t(1) << shift);
     const auto above = static_cast<double>(power[0]);
     const auto below = static_cast<double>(power[-1]);
     scales[MAX_SHIFT + shift] = {
@@ -247,20 +249,10 @@ void VisitNumber(VariantLogicalType type_id, const VariantNode& node,
     case VariantLogicalType::DECIMAL: {
       const auto decimal = node.GetDecimal();
       const auto exponent = -static_cast<int>(decimal.scale);
-      switch (decimal.GetPhysicalType()) {
-        case PhysicalType::INT16:
-          return VisitInteger(Load<int16_t>(decimal.value_ptr), exponent,
-                              visit);
-        case PhysicalType::INT32:
-          return VisitInteger(Load<int32_t>(decimal.value_ptr), exponent,
-                              visit);
-        case PhysicalType::INT64:
-          return VisitInteger(Load<int64_t>(decimal.value_ptr), exponent,
-                              visit);
-        default:
-          return VisitInteger(Load<hugeint_t>(decimal.value_ptr), exponent,
-                              visit);
-      }
+      return irs::Resolve<DecimalTypes>(
+        decimal.GetPhysicalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return VisitInteger(Load<T>(decimal.value_ptr), exponent, visit);
+        });
     }
     case VariantLogicalType::BIGNUM:
       return VisitBignum(bignum_t(node.GetString()), visit);

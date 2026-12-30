@@ -13,6 +13,7 @@
 
 #include <ranges>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression_map.hpp"
@@ -20,47 +21,6 @@
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
-
-TableFilterSet::ConstTableFilterIteratorEntry::ConstTableFilterIteratorEntry(
-  std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator it)
-  : iterator(it) {}
-
-ProjectionIndex TableFilterSet::ConstTableFilterIteratorEntry::GetIndex()
-  const {
-  return iterator->first;
-}
-
-const TableFilter& TableFilterSet::ConstTableFilterIteratorEntry::Filter()
-  const {
-  return *iterator->second;
-}
-
-TableFilterSet::TableFilterIteratorEntry::TableFilterIteratorEntry(
-  std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator it)
-  : iterator(it) {}
-
-ProjectionIndex TableFilterSet::TableFilterIteratorEntry::GetIndex() const {
-  return iterator->first;
-}
-
-TableFilter& TableFilterSet::TableFilterIteratorEntry::Filter() {
-  return *iterator->second;
-}
-
-const TableFilter& TableFilterSet::TableFilterIteratorEntry::Filter() const {
-  return *iterator->second;
-}
-
-std::unique_ptr<TableFilter>
-TableFilterSet::TableFilterIteratorEntry::TakeFilter() {
-  return std::move(iterator->second);
-}
-
-bool TableFilterSet::HasFilters() const { return !filters.empty(); }
-idx_t TableFilterSet::FilterCount() const { return filters.size(); }
-bool TableFilterSet::HasMultiColumnFilters() const {
-  return !multi_column_filters.empty();
-}
 
 const TableFilter& TableFilterSet::GetFilterByColumnIndex(
   ProjectionIndex col_idx) const {
@@ -98,20 +58,7 @@ TableFilter& TableFilterSet::GetFilterByColumnIndexMutable(
 
 optional_ptr<TableFilter> TableFilterSet::TryGetFilterByColumnIndexMutable(
   ProjectionIndex col_idx) {
-  auto entry = filters.find(col_idx);
-  if (entry == filters.end()) {
-    return nullptr;
-  }
-  return *entry->second;
-}
-
-void TableFilterSet::RemoveFilterByColumnIndex(ProjectionIndex col_idx) {
-  filters.erase(col_idx);
-}
-
-void TableFilterSet::SetFilterByColumnIndex(
-  ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter) {
-  filters[col_idx] = std::move(filter);
+  return irs::FindIn(filters, col_idx);
 }
 
 void TableFilterSet::ClearFilters() {
@@ -231,11 +178,6 @@ void TableFilterSet::PushMultiColumnFilter(
   multi_column_filters.push_back(std::move(filter));
 }
 
-const std::vector<std::unique_ptr<TableFilter>>&
-TableFilterSet::GetMultiColumnFilters() const {
-  return multi_column_filters;
-}
-
 std::vector<std::shared_ptr<DynamicTableFilterSet>>
 DynamicTableFilterSet::AddDisjunction(ProjectionIndex column,
                                       idx_t alternative_count) {
@@ -255,7 +197,7 @@ DynamicTableFilterSet::GetDisjunctionFilters() const {
   std::vector<std::reference_wrapper<DynamicTableFilterSet>> result;
   for (auto& disjunction : disjunctions) {
     for (auto& alternative : disjunction.alternatives) {
-      result.push_back(*alternative);
+      result.emplace_back(*alternative);
     }
   }
   return result;
@@ -264,22 +206,18 @@ DynamicTableFilterSet::GetDisjunctionFilters() const {
 std::unique_ptr<Expression> DynamicTableFilterSet::CopyColumnFilter(
   ProjectionIndex column) const {
   absl::MutexLock l(lock);
-  auto conjunction = std::make_unique<BoundConjunctionExpression>(
-    ExpressionType::CONJUNCTION_AND);
+  std::vector<std::unique_ptr<Expression>> conjuncts;
   for (auto& entry : filters) {
     auto filter = entry.second->TryGetFilterByColumnIndex(column);
     if (filter) {
-      conjunction->GetChildrenMutable().push_back(
-        downCast<ExpressionFilter>(*filter).expr->Copy());
+      conjuncts.push_back(downCast<ExpressionFilter>(*filter).expr->Copy());
     }
   }
-  if (conjunction->GetChildren().empty()) {
+  if (conjuncts.empty()) {
     return nullptr;
   }
-  if (conjunction->GetChildren().size() == 1) {
-    return std::move(conjunction->GetChildrenMutable()[0]);
-  }
-  return std::move(conjunction);
+  return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                            std::move(conjuncts));
 }
 
 void DynamicTableFilterSet::ClearFilters(const PhysicalOperator& op) {

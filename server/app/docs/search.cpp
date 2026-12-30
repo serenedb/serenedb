@@ -66,6 +66,7 @@
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -679,8 +680,7 @@ std::unique_ptr<irs::BooleanFilter> Parse(
 std::string Words(std::string_view text) {
   const auto ordered = Analyze(*DocsTokenizer(), text);
   auto terms = ordered;
-  absl::c_sort(terms);
-  terms.erase(std::unique(terms.begin(), terms.end()), terms.end());
+  irs::containers::SortUnique(terms);
   auto kept = terms;
   std::erase_if(kept, [](const std::string& word) {
     return word.size() < 2 || absl::c_linear_search(kStopwords, word);

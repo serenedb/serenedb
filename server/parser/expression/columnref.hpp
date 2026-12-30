@@ -66,11 +66,13 @@ class ColumnRefExpression : public ParsedExpression {
 
   void DropParts(size_t count);
 
-  bool IsQualified() const;
+  bool IsQualified() const { return column_names.size() > 1; }
   const Identifier& GetColumnName() const;
   bool IsScalar() const final { return false; }
 
-  Identifier GetName() const final;
+  Identifier GetName() const final {
+    return !alias.empty() ? alias : column_names.back();
+  }
   std::string ToString() const final;
 
   bool Equals(const ParsedExpression& other) const final;
@@ -87,7 +89,9 @@ class ColumnRefExpression : public ParsedExpression {
   bool asks_presence = false;
 
  private:
-  ColumnRefExpression();
+  ColumnRefExpression()
+    : ParsedExpression{ExpressionType::COLUMN_REF,
+                       ExpressionClass::COLUMN_REF} {}
 
   bool macro_argument = false;
   std::vector<Identifier> column_names;

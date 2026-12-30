@@ -40,11 +40,11 @@ struct WindowSharedExpressions {
     return result;
   }
   //! Register a shared collection expression
-  inline column_t RegisterSink(const std::unique_ptr<Expression>& expr) {
+  column_t RegisterSink(const std::unique_ptr<Expression>& expr) {
     return RegisterExpr(expr, sink_shared);
   }
   //! Register a shared evaluation expression
-  inline column_t RegisterEvaluate(const std::unique_ptr<Expression>& expr) {
+  column_t RegisterEvaluate(const std::unique_ptr<Expression>& expr) {
     return RegisterExpr(expr, eval_shared);
   }
 
@@ -53,17 +53,17 @@ struct WindowSharedExpressions {
                                DataChunk& chunk);
 
   //! Prepare collection expressions
-  inline void PrepareCollection(ExpressionExecutor& exec, DataChunk& chunk) {
+  void PrepareCollection(ExpressionExecutor& exec, DataChunk& chunk) {
     PrepareExecutors(coll_shared, exec, chunk);
   }
 
   //! Prepare collection expressions
-  inline void PrepareSink(ExpressionExecutor& exec, DataChunk& chunk) {
+  void PrepareSink(ExpressionExecutor& exec, DataChunk& chunk) {
     PrepareExecutors(sink_shared, exec, chunk);
   }
 
   //! Prepare collection expressions
-  inline void PrepareEvaluate(ExpressionExecutor& exec, DataChunk& chunk) {
+  void PrepareEvaluate(ExpressionExecutor& exec, DataChunk& chunk) {
     PrepareExecutors(eval_shared, exec, chunk);
   }
 

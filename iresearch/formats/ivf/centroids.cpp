@@ -28,7 +28,6 @@
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <deque>
 #include <functional>
 #include <limits>
 #include <utility>
@@ -282,12 +281,11 @@ void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
     std::span<float> sample;
     std::span<size_t> ids;
   };
-  std::deque<CentroidsEntry, TrackedAllocator<CentroidsEntry>> centroids_build =
-    {CentroidsEntry{
-      .parent = std::numeric_limits<size_t>::max(),
-      .sample = data,
-      .ids = ids,
-    }};
+  TrackedDeque<CentroidsEntry> centroids_build = {CentroidsEntry{
+    .parent = std::numeric_limits<size_t>::max(),
+    .sample = data,
+    .ids = ids,
+  }};
 
   while (!centroids_build.empty()) {
     const auto entry = centroids_build.front();

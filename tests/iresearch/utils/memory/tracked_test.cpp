@@ -22,14 +22,20 @@
 
 #include <cstdint>
 #include <utility>
+#include <vector>
 
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/io/buffer/memory_budget.hpp"
-#include "iresearch/io/buffer/memory_tag.hpp"
 #include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace {
 
@@ -56,6 +62,41 @@ TEST_F(TrackedTest, ContainersChargeTheirBudgetAndGiveItBack) {
     irs::TrackedString text{allocator};
     text.resize(kMiB);
     EXPECT_LE(3 * kMiB, account.Used());
+  }
+  EXPECT_EQ(0, account.Used());
+}
+
+TEST_F(TrackedTest, ScratchVectorHonorsTheSuppliedBudget) {
+  {
+    irs::ScratchVector<uint8_t> scratch(kMiB, allocator);
+    EXPECT_EQ(kMiB, account.Used());
+    EXPECT_THROW(scratch.resize(9 * kMiB), duckdb::OutOfMemoryException);
+    EXPECT_EQ(kMiB, account.Used());
+  }
+  EXPECT_EQ(0, account.Used());
+}
+
+TEST_F(TrackedTest, DequeChargesBlocksAndReleasesThem) {
+  {
+    irs::TrackedDeque<uint64_t> queue{allocator};
+    queue.resize(kMiB / sizeof(uint64_t));
+    EXPECT_GE(account.Used(), kMiB);
+  }
+  EXPECT_EQ(0, account.Used());
+}
+
+TEST_F(TrackedTest, TokensAndStoredTextUseTheSuppliedAllocator) {
+  {
+    irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{irs::TokenTraits{},
+                                                        allocator};
+    const std::vector<duckdb::string_t> terms(4096);
+    tokens.Assign(terms);
+    EXPECT_GE(account.Used(),
+              terms.size() * (sizeof(duckdb::string_t) + sizeof(uint32_t)));
+    const auto before = account.Used();
+    const irs::bstring text(4096, 1);
+    tokens.OnStore(1, text);
+    EXPECT_GE(account.Used(), before + text.size());
   }
   EXPECT_EQ(0, account.Used());
 }
@@ -109,17 +150,16 @@ TEST_F(TrackedTest, OverAlignedElementsAreAlignedAndCounted) {
 }
 
 TEST_F(TrackedTest, WithoutABudgetTheServerIsCharged) {
-  const auto counted = [] {
-    return duckdb::BufferPool::Get().GetTagMemory(duckdb::MemoryTag::ALLOCATOR);
-  };
-  const auto before = counted();
+  const tests::MemoryLimit limit{5 * kMiB};
   {
-    const irs::TrackedVector<uint8_t> bytes(kMiB);
-    const irs::TrackedVector<Line> lines(kMiB / sizeof(Line));
-    EXPECT_EQ(before + bytes.size() + lines.size() * sizeof(Line), counted());
+    const irs::TrackedVector<uint8_t> bytes(2 * kMiB);
+    const irs::TrackedVector<Line> lines(2 * kMiB / sizeof(Line));
+    EXPECT_GE(duckdb::BufferPool::Get().GetUsedMemory(),
+              bytes.size() + lines.size() * sizeof(Line));
     EXPECT_EQ(0, account.Used());
+    EXPECT_THROW(allocator.Allocate(2 * kMiB), duckdb::OutOfMemoryException);
   }
-  EXPECT_EQ(before, counted());
+  EXPECT_EQ(4 * kMiB, allocator.Allocate(4 * kMiB).GetSize());
 }
 
 }  // namespace

@@ -24,12 +24,14 @@
 
 #include "iresearch/analysis/dict/stopword_set.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
+#include "iresearch/analysis/tokenizers/ngram.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/io/cache/shared_object_cache.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "server/catalog/tokenizer/pool.hpp"
 #include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 
@@ -148,6 +150,29 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
   EXPECT_EQ(second_raw, second_again.get());
   EXPECT_EQ(first_raw, first_again.get());
   EXPECT_EQ(0u, pool_a->IdleCount());
+}
+
+TEST_F(SharedResourcesTest, idle_tokenizer_charges_its_scratch_once) {
+  using NGram = irs::analysis::NGramTokenizer;
+  const auto grams = TokenizerPool::Get("grams", [] {
+    return irs::analysis::BoundTokenizerOptions{{
+      .config = NGram::Options{3, 3, false, NGram::InputType::UTF8},
+      .input = duckdb::LogicalTypeId::VARCHAR,
+      .term_type = duckdb::LogicalTypeId::VARCHAR,
+    }};
+  });
+  const auto before = pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE);
+  auto lease = TokenizerPool::Acquire(grams, nullptr);
+  const auto allocated = pool.GetTagMemory(duckdb::MemoryTag::ALLOCATOR);
+  ASSERT_TRUE(tests::Analyze(*lease, std::string(8192, 'x') + "é"));
+  const auto bytes = lease->MemoryUsage();
+  ASSERT_GT(bytes, 8192u);
+  lease.reset();
+  ASSERT_EQ(1u, grams->IdleCount());
+  EXPECT_EQ(before, pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE));
+  EXPECT_GE(pool.GetTagMemory(duckdb::MemoryTag::ALLOCATOR), allocated + bytes);
+  object_cache.EvictToReduceMemory(bytes);
+  EXPECT_EQ(0u, grams->IdleCount());
 }
 
 TEST_F(SharedResourcesTest, pool_caps_idle_instances) {

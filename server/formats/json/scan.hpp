@@ -128,9 +128,8 @@ struct JSONScan {
   static std::unique_ptr<JSONStructureNode> DetectStructure(
     ClientContext& context, JSONScanData& json_data,
     std::span<const OpenFileInfo> files,
-    irs::TrackedVector<std::shared_ptr<JsonSource>>&
-      sampled_sources);  //! Derive the columns that are read from a detected
-                         //! JSON structure. A key
+    irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources);
+  //! Derive the columns that are read from a detected JSON structure. A key
   //! that only had nulls can still get a value when the scan reads other
   //! records than those the structure describes
   static void StructureToColumns(

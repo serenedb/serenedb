@@ -133,26 +133,54 @@ void BlockCopyStore::Load(idx_t limit) {
   files.IncreaseSizeOnDisk(total);
   absl::MutexLock guard(lock);
   has_directory = true;
+  entries.reserve(found.size() - kept);
   for (; kept < found.size(); kept++) {
     auto& copy = found[kept];
-    entries.emplace(copy.name, Entry{copy.size, 0, 0,
-                                     unheld.insert(unheld.end(), copy.name)});
+    const auto [it, inserted] =
+      entries.try_emplace(copy.name, Entry{copy.size, 0, 0});
+    if (inserted) {
+      AppendUnheld(*it);
+    }
   }
   BufferPool::Get()
     .evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] += total;
   bytes = total;
 }
 
+void BlockCopyStore::AppendUnheld(Entry::Node& node) {
+  node.second.older = newest;
+  if (newest) {
+    newest->second.newer = &node;
+  } else {
+    oldest = &node;
+  }
+  newest = &node;
+}
+
+void BlockCopyStore::UnlinkUnheld(Entry& entry) {
+  if (entry.older) {
+    entry.older->second.newer = entry.newer;
+  } else {
+    oldest = entry.newer;
+  }
+  if (entry.newer) {
+    entry.newer->second.older = entry.older;
+  } else {
+    newest = entry.older;
+  }
+  entry.older = nullptr;
+  entry.newer = nullptr;
+}
+
 void BlockCopyStore::HoldLocked(Entries::iterator entry) {
-  if (entry->second.holds++ == 0 && entry->second.unheld != unheld.end()) {
-    unheld.erase(entry->second.unheld);
-    entry->second.unheld = unheld.end();
+  if (entry->second.holds++ == 0) {
+    UnlinkUnheld(entry->second);
   }
 }
 
 void BlockCopyStore::EraseLocked(Entries::iterator entry) {
-  if (entry->second.unheld != unheld.end()) {
-    unheld.erase(entry->second.unheld);
+  if (entry->second.holds == 0) {
+    UnlinkUnheld(entry->second);
   }
   bytes -= entry->second.size;
   BufferPool::Get()
@@ -165,10 +193,10 @@ void BlockCopyStore::EraseLocked(Entries::iterator entry) {
 template<typename RESERVES>
 bool BlockCopyStore::MakeRoomLocked(const RESERVES& reserves) {
   while (!reserves()) {
-    if (unheld.empty()) {
+    if (!oldest) {
       return false;
     }
-    const auto name = unheld.front();
+    const auto name = oldest->first;
     EraseLocked(entries.find(name));
     RemoveCopy(PathOf(name));
   }
@@ -221,7 +249,8 @@ void BlockCopyStore::Release(const BlockCopyName& name) {
   if (entry == entries.end() || entry->second.holds == 0) {
     return;
   }
-  if (--entry->second.holds != 0) {
+  if (entry->second.holds > 1) {
+    --entry->second.holds;
     return;
   }
   if (name.OfRun()) {
@@ -229,7 +258,8 @@ void BlockCopyStore::Release(const BlockCopyName& name) {
     RemoveCopy(PathOf(name));
     return;
   }
-  entry->second.unheld = unheld.insert(unheld.end(), name);
+  entry->second.holds = 0;
+  AppendUnheld(*entry);
 }
 
 bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
@@ -261,7 +291,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
     BufferPool::Get()
       .evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] += size;
     write = ++writes;
-    entries.emplace(name, Entry{size, 1, write, unheld.end()});
+    entries.emplace(name, Entry{size, 1, write});
   }
   const auto path = PathOf(name);
   const auto staging =

@@ -136,6 +136,7 @@ void NullMapsWithNullKeys(const list_entry_t* entries, const ValidityMask& keys,
     }
   }
 }
+
 idx_t WrapScalarInto(irs::TrackedVector<char>& buffer, const char* json,
                      idx_t len) {
   if (buffer.size() < len + 2 + JSONTreeParser::PADDING) {

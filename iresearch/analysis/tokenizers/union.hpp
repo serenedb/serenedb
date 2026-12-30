@@ -61,6 +61,14 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
     }
   }
 
+  size_t UnaccountedMemory() const noexcept final {
+    size_t size = 0;
+    for (const auto& sub : _subs) {
+      size += sub->UnaccountedMemory();
+    }
+    return size;
+  }
+
   size_t MemoryUsage() const noexcept final {
     size_t size = 0;
     for (const auto& sub : _subs) {

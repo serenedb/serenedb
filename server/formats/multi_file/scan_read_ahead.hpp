@@ -13,7 +13,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <deque>
 #include <functional>
 #include <map>
 #include <vector>
@@ -319,9 +318,7 @@ class ScanReadAhead {
   std::atomic<idx_t> backlog_budget{0};
 
   mutable absl::Mutex lock;
-  std::deque<std::unique_ptr<ScanReadAheadJob>,
-             irs::TrackedAllocator<std::unique_ptr<ScanReadAheadJob>>>
-    ready_queue;
+  irs::TrackedDeque<std::unique_ptr<ScanReadAheadJob>> ready_queue;
   //! Jobs pushed out of order, held back until all earlier batch indexes are
   //! admitted to the queue
   std::map<idx_t, std::unique_ptr<ScanReadAheadJob>, std::less<>,

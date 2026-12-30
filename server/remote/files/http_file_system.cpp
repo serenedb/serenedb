@@ -29,6 +29,7 @@
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/network/http/status_code.hpp"
 #include "server/remote/cloud/command.hpp"
@@ -131,7 +132,7 @@ bool HttpFileSystem::CanHandleFile(const std::string& path) {
          absl::StartsWith(path, "http://");
 }
 
-std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
+irs::TrackedVector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path.find('*') != std::string::npos && opener &&
       !Setting(opener, "allow_asterisks_in_http_paths", false)) {
@@ -261,7 +262,7 @@ void HfFileSystem::ParseListing(std::string_view body,
   }
 }
 
-std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
+irs::TrackedVector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   auto url = ParseHf(path, opener);
   const auto wildcard = url.path.find_first_of("*[\\");
@@ -311,7 +312,7 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
         }),
       directories.end());
   }
-  std::vector<duckdb::OpenFileInfo> result;
+  irs::TrackedVector<duckdb::OpenFileInfo> result;
   for (auto& file : files) {
     const auto parts = SplitPath(file);
     if (MatchGlob(parts, pattern_parts, false)) {

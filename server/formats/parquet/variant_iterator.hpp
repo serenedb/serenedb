@@ -14,18 +14,18 @@
 #include <memory>
 #include <optional>
 
+#include "iresearch/types/variant/builder.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/unified_format.hpp"
 #include "server/formats/parquet/variant_decoder.hpp"
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
-
-struct VariantBuilder;
 
 //! A "group" in the Parquet shredded VARIANT layout: STRUCT(value BLOB,
 //! [typed_value <T>]). The recursive view builds the (type-specific)
@@ -68,7 +68,7 @@ struct ShreddedGroupView {
 };
 
 class ParquetVariantIterator;
-class ParquetObjectIterator;
+struct ParquetObjectEntry;
 class ParquetArrayIterator;
 
 //! A lightweight cursor pointing at a single logical Parquet VARIANT value. A
@@ -124,7 +124,8 @@ class ParquetVariantNode {
   T GetData() const;
   string_t GetString() const;
   VariantDecimalProperties GetDecimalProperties() const;
-  ParquetObjectIterator GetObjectChildren(VariantIterationOrder order) const;
+  void CollectObjectChildren(
+    irs::TrackedVector<ParquetObjectEntry>& entries) const;
   ParquetArrayIterator GetArrayChildren() const;
 
  private:
@@ -147,26 +148,6 @@ class ParquetVariantNode {
 struct ParquetObjectEntry {
   string_t key;
   ParquetVariantNode value;
-};
-
-//! Iterates the (key, value) children of a binary OBJECT, sorted
-//! lexicographically
-class ParquetObjectIterator {
- public:
-  ParquetObjectIterator(const ParquetVariantIterator& state,
-                        const VariantMetadata& metadata, const_data_ptr_t data,
-                        const_data_ptr_t end);
-
- public:
-  const ParquetObjectEntry* begin() const {  // NOLINT: match stl API
-    return ordered_entries.data();
-  }
-  const ParquetObjectEntry* end() const {  // NOLINT: match stl API
-    return ordered_entries.data() + ordered_entries.size();
-  }
-
- private:
-  irs::TrackedVector<ParquetObjectEntry> ordered_entries;
 };
 
 //! Iterates the element values of a binary ARRAY. Random-access.
@@ -226,10 +207,14 @@ class ParquetVariantIterator {
   //! Emit the binary value in ['data', 'end') of the current row into the
   //! builder (BeginRow must precede)
   void EmitBinary(const_data_ptr_t data, const_data_ptr_t end,
-                  VariantBuilder& builder) const;
+                  VariantBuilder& builder);
+  void EmitBinaryRoot(VariantBuilder& builder) {
+    traversal.Emit(BinaryRoot(), builder);
+  }
 
  private:
   ShreddedGroupView root_view;
+  VariantTraversal<ParquetVariantNode, ParquetObjectEntry> traversal;
 
   VectorIterator<string_t> metadata;
 

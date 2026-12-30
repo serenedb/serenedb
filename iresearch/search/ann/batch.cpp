@@ -23,13 +23,13 @@
 #include <algorithm>
 #include <optional>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/hnsw/reader.hpp"
 #include "iresearch/search/ann/ivf_scan.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/queries/hnsw.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::ann {
 namespace {
@@ -58,7 +58,7 @@ void HnswSearchEach(const HnswIndex& hnsw, const SegmentView& segment,
     batch.tokens ? batch.tokens->entries.Count() : segment.Docs();
   HnswSearchScratch scratch;
   TrackedVector<score_t> widened;
-  std::vector<doc_id_t> docs;
+  TrackedVector<doc_id_t> docs;
   TrackedVector<score_t> scores;
   TrackedVector<score_t> spreads;
   for (uint32_t i = 0; i < batch.Size(); ++i) {

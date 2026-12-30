@@ -93,6 +93,8 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
 
   std::tuple<bool, Kernel, bool> PrepareBatch(BlockTraits traits) const;
 
+  size_t UnaccountedMemory() const noexcept final { return 0; }
+
   size_t MemoryUsage() const noexcept final {
     return _fill_bounds.capacity() * sizeof(uint32_t);
   }

@@ -72,6 +72,10 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   bool KeepsWholeValues() const noexcept;
 
+  size_t UnaccountedMemory() const noexcept final {
+    return _analyzer->UnaccountedMemory() + (_sub_sink ? sizeof(TokenSink) : 0);
+  }
+
   size_t MemoryUsage() const noexcept final {
     return _analyzer->MemoryUsage() + _terms.capacity() +
            _fill_bounds.capacity() * sizeof(uint32_t) + _ngram.MemoryUsage() +

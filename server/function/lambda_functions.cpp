@@ -162,6 +162,7 @@ static void AppendToListChild(Vector& result, const Vector& source,
 //! ListTransformFunctor contains list_transform specific functionality
 struct ListTransformFunctor {
   using ResultEntry = list_entry_t;
+
   static void ReserveNewLengths(irs::TrackedVector<idx_t>&, const idx_t) {
     // NOP
   }

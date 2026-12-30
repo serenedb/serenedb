@@ -77,8 +77,9 @@ VariantMetadataHeader VariantMetadataHeader::FromHeaderByte(uint8_t byte) {
   return header;
 }
 
-VariantMetadata::VariantMetadata(const string_t& metadata)
-  : metadata(metadata) {
+void VariantMetadata::Reset(const string_t& blob) {
+  metadata = blob;
+  strings.clear();
   auto metadata_data = reinterpret_cast<const_data_ptr_t>(metadata.GetData());
   const auto metadata_buffer_capacity = metadata.GetSize();
   if (!metadata_data || metadata.GetSize() < 1) {

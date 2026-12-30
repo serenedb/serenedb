@@ -24,7 +24,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <deque>
 #include <span>
 #include <string>
 
@@ -757,8 +756,8 @@ struct TermMember {
   uint32_t last_terms = 0;
 };
 
-using TermMembers = std::deque<TermMember>;
-using DocMembers = std::deque<TrackedVector<doc_id_t>>;
+using TermMembers = TrackedDeque<TermMember>;
+using DocMembers = TrackedDeque<TrackedVector<doc_id_t>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -939,7 +938,7 @@ class FieldsInverter : util::Noncopyable {
   duckdb::Allocator& _allocator;
   duckdb::ArenaAllocator _arena;
   std::array<uint32_t, TokenBatch::kCapacity> _term_ids;
-  std::deque<FieldInverter> _fields;
+  TrackedDeque<FieldInverter> _fields;
   TermMembers _terms;
   DocMembers _docs;
   FieldsMap _fields_map;

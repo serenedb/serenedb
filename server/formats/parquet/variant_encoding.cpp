@@ -15,9 +15,9 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -37,6 +37,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -236,35 +237,10 @@ struct ParquetVariantShredding : public VariantShredding {
 
 }  // namespace
 
-irs::TrackedVector<idx_t> GetChildIndices(
-  const UnifiedVariantVectorData& variant, idx_t row,
-  const VariantNestedData& nested_data,
-  optional_ptr<ParquetVariantShreddingState> shredding_state) {
-  irs::TrackedVector<idx_t> child_indices;
-  if (!shredding_state || shredding_state->type.id() != LogicalTypeId::STRUCT) {
-    for (idx_t i = 0; i < nested_data.child_count; i++) {
-      child_indices.push_back(i);
-    }
-    return child_indices;
-  }
-
-  for (idx_t i = 0; i < nested_data.child_count; i++) {
-    auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
-    auto& key = variant.GetKey(row, keys_index);
-
-    if (shredding_state->shredded_fields.contains(key.AsView())) {
-      //! This field is shredded on, omit it from the value
-      continue;
-    }
-    child_indices.push_back(i);
-  }
-  return child_indices;
-}
-
-static idx_t AnalyzeValueData(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
-  irs::TrackedVector<uint32_t>& offsets,
-  optional_ptr<ParquetVariantShreddingState> shredding_state) {
+static idx_t AnalyzeValueData(const UnifiedVariantVectorData& variant,
+                              idx_t row, uint32_t values_index,
+                              irs::TrackedVector<uint32_t>& offsets,
+                              std::span<const uint32_t> child_indices) {
   StackDepth::Check();
   idx_t total_size = 0;
   //! Every value has at least a value header
@@ -284,18 +260,12 @@ static idx_t AnalyzeValueData(
       idx_t total_offset = 0;
       uint32_t highest_keys_index = 0;
 
-      auto child_indices =
-        GetChildIndices(variant, row, nested_data, shredding_state);
-      if (nested_data.child_count && child_indices.empty()) {
-        //! All fields of the object are shredded, omit the object entirely
-        return 0;
-      }
-
-      auto num_elements = child_indices.size();
+      const auto num_elements =
+        child_indices.empty() ? nested_data.child_count : child_indices.size();
       offsets.resize(offset_size + num_elements + 1);
 
-      for (idx_t entry = 0; entry < child_indices.size(); entry++) {
-        auto i = child_indices[entry];
+      for (idx_t entry = 0; entry < num_elements; entry++) {
+        const auto i = child_indices.empty() ? entry : child_indices[entry];
         auto keys_index =
           variant.GetKeysIndex(row, i + nested_data.children_idx);
         auto values_index =
@@ -303,7 +273,7 @@ static idx_t AnalyzeValueData(
         offsets[offset_size + entry] = total_offset;
 
         total_offset +=
-          AnalyzeValueData(variant, row, values_index, offsets, nullptr);
+          AnalyzeValueData(variant, row, values_index, offsets, {});
         highest_keys_index = std::max(highest_keys_index, keys_index);
       }
       offsets[offset_size + num_elements] = total_offset;
@@ -336,7 +306,7 @@ static idx_t AnalyzeValueData(
         offsets[offset_size + i] = total_offset;
 
         total_offset +=
-          AnalyzeValueData(variant, row, values_index, offsets, nullptr);
+          AnalyzeValueData(variant, row, values_index, offsets, {});
       }
       offsets[offset_size + nested_data.child_count] = total_offset;
 
@@ -696,11 +666,11 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
   }
 }
 
-static void WriteValueData(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
-  data_ptr_t& value_data, std::span<const uint32_t> offsets,
-  idx_t& offset_index,
-  optional_ptr<ParquetVariantShreddingState> shredding_state) {
+static void WriteValueData(const UnifiedVariantVectorData& variant, idx_t row,
+                           uint32_t values_index, data_ptr_t& value_data,
+                           std::span<const uint32_t> offsets,
+                           idx_t& offset_index,
+                           std::span<const uint32_t> child_indices) {
   StackDepth::Check();
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
   if (variant.RowIsValid(row)) {
@@ -712,18 +682,13 @@ static void WriteValueData(
 
     //! -- Object value header --
 
-    auto child_indices =
-      GetChildIndices(variant, row, nested_data, shredding_state);
-    if (nested_data.child_count && child_indices.empty()) {
-      throw InternalException(
-        "The entire should be omitted, should have been handled by the Analyze "
-        "step already");
-    }
-    auto num_elements = child_indices.size();
+    const auto num_elements =
+      child_indices.empty() ? nested_data.child_count : child_indices.size();
 
     //! Determine the 'field_id_size'
     uint32_t highest_keys_index = 0;
-    for (auto& i : child_indices) {
+    for (idx_t entry = 0; entry < num_elements; ++entry) {
+      const auto i = child_indices.empty() ? entry : child_indices[entry];
       auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
       highest_keys_index = std::max(highest_keys_index, keys_index);
     }
@@ -766,7 +731,8 @@ static void WriteValueData(
     }
 
     //! Write the 'field_id' entries
-    for (auto& i : child_indices) {
+    for (idx_t entry = 0; entry < num_elements; ++entry) {
+      const auto i = child_indices.empty() ? entry : child_indices[entry];
       auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
       memcpy(value_data, reinterpret_cast<data_ptr_t>(&keys_index),
              field_id_size);
@@ -776,7 +742,8 @@ static void WriteValueData(
     //! Write the 'field_offset' entries and the child 'value's
     auto children_ptr = value_data + ((num_elements + 1) * field_offset_size);
     idx_t total_offset = 0;
-    for (auto& i : child_indices) {
+    for (idx_t entry = 0; entry < num_elements; ++entry) {
+      const auto i = child_indices.empty() ? entry : child_indices[entry];
       auto values_index =
         variant.GetValuesIndex(row, i + nested_data.children_idx);
 
@@ -785,7 +752,7 @@ static void WriteValueData(
       value_data += field_offset_size;
       auto start_ptr = children_ptr;
       WriteValueData(variant, row, values_index, children_ptr, offsets,
-                     offset_index, nullptr);
+                     offset_index, {});
       total_offset += (children_ptr - start_ptr);
     }
     memcpy(value_data, reinterpret_cast<data_ptr_t>(&total_offset),
@@ -846,7 +813,7 @@ static void WriteValueData(
       value_data += field_offset_size;
       auto start_ptr = children_ptr;
       WriteValueData(variant, row, values_index, children_ptr, offsets,
-                     offset_index, nullptr);
+                     offset_index, {});
       total_offset += (children_ptr - start_ptr);
     }
     memcpy(value_data, reinterpret_cast<data_ptr_t>(&total_offset),
@@ -868,6 +835,8 @@ static void CreateValues(
   optional_ptr<ParquetVariantShreddingState> shredding_state, idx_t count) {
   auto& validity = FlatVector::ValidityMutable(value);
   auto value_data = FlatVector::GetDataMutable<string_t>(value);
+  irs::TrackedVector<uint32_t> offsets;
+  irs::TrackedVector<uint32_t> child_indices;
 
   for (idx_t i = 0; i < count; i++) {
     idx_t value_index = 0;
@@ -885,11 +854,10 @@ static void CreateValues(
       result_index = result_sel->get_index(i);
     }
 
-    bool is_shredded = false;
+    child_indices.clear();
     if (variant.RowIsValid(row) && shredding_state &&
         shredding_state->ValueIsShredded(variant, row, value_index)) {
       shredding_state->SetShredded(row, value_index, result_index);
-      is_shredded = true;
       if (shredding_state->type.id() != LogicalTypeId::STRUCT) {
         //! Value is shredded, directly write a NULL to the 'value' if the type
         //! is not an OBJECT When the type is OBJECT, all excess fields would
@@ -897,21 +865,19 @@ static void CreateValues(
         validity.SetInvalid(result_index);
         continue;
       }
+      const auto nested =
+        VariantUtils::DecodeNestedData(variant, row, value_index);
+      shredding_state->AppendUnshreddedChildren(variant, row, nested,
+                                                child_indices);
+      if (nested.child_count && child_indices.empty()) {
+        validity.SetInvalid(result_index);
+        continue;
+      }
     }
 
-    //! The (relative) offsets for each value, in the case of nesting
-    irs::TrackedVector<uint32_t> offsets;
-    //! Determine the size of this 'value' blob
-    idx_t blob_length =
-      AnalyzeValueData(variant, row, value_index, offsets, shredding_state);
-    if (!blob_length) {
-      //! This is only allowed to happen for a shredded OBJECT, where there are
-      //! no excess fields to write for the OBJECT
-      (void)is_shredded;
-      D_ASSERT(is_shredded);
-      validity.SetInvalid(result_index);
-      continue;
-    }
+    offsets.clear();
+    const auto blob_length =
+      AnalyzeValueData(variant, row, value_index, offsets, child_indices);
     value_data[result_index] = StringVector::EmptyString(value, blob_length);
     auto& value_blob = value_data[result_index];
     auto value_blob_data =
@@ -919,7 +885,7 @@ static void CreateValues(
 
     idx_t offset_index = 0;
     WriteValueData(variant, row, value_index, value_blob_data, offsets,
-                   offset_index, shredding_state);
+                   offset_index, child_indices);
     D_ASSERT(data_ptr_cast(value_blob.GetDataWriteable() + blob_length) ==
              value_blob_data);
     value_blob.SetSizeAndFinalize(blob_length, blob_length);

@@ -258,7 +258,7 @@ struct PipelineBroadcastExchange::BroadcastSpool {
   absl::Mutex lock;
   ColumnDataCollection collection;
   ColumnDataAppendState append_state;
-  std::deque<ChunkEntry, irs::TrackedAllocator<ChunkEntry>> chunks;
+  irs::TrackedDeque<ChunkEntry> chunks;
   idx_t base_position;
   idx_t next_position;
   idx_t append_generation = 0;
@@ -604,14 +604,13 @@ struct PipelineBroadcastExchange::BufferState {
   ClientContext& context;
   const std::vector<LogicalType>& types;
   std::shared_ptr<ChunkPool> chunk_pool;
-  using BufferedChunks =
-    std::deque<BufferedChunk, irs::TrackedAllocator<BufferedChunk>>;
+  using BufferedChunks = irs::TrackedDeque<BufferedChunk>;
   BufferedChunks chunks;
   std::map<idx_t, BufferedChunks, std::less<>,
            irs::TrackedAllocator<std::pair<const idx_t, BufferedChunks>>>
     pending_batches;
   std::multiset<idx_t> active_batches;
-  std::deque<BatchRange, irs::TrackedAllocator<BatchRange>> batch_ranges;
+  irs::TrackedDeque<BatchRange> batch_ranges;
   std::shared_ptr<BroadcastSpool> shared_spool;
   idx_t base_position = 0;
   idx_t next_position = 0;

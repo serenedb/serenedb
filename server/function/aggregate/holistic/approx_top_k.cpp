@@ -106,6 +106,7 @@ struct InternalApproxTopKState {
   auto& FilterSlot(this Self& self, hash_t hash) {
     return self.filter[hash & self.filter_mask];
   }
+
   void Initialize(idx_t kval, const Allocator& allocator) {
     static constexpr idx_t MONITORED_VALUES_RATIO = 3;
     static constexpr idx_t FILTER_RATIO = 8;
@@ -122,6 +123,8 @@ struct InternalApproxTopKState {
     stored_values = irs::ScratchVector<ApproxTopKValue>(capacity, allocator);
     values = decltype(values)(allocator);
     values.reserve(capacity);
+    lookup_map =
+      decltype(lookup_map){decltype(lookup_map)::allocator_type{allocator}};
 
     // we scale the filter based on the amount of values we are monitoring
     idx_t filter_size = std::bit_ceil(capacity * FILTER_RATIO);

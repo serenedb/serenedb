@@ -124,7 +124,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Index builds, merges and rows a table has not written to its segments count toward it too. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. Planning and the results of queries can use memory beyond the limit. While the server writes rows to disk to free their memory, loads and small queries can go over the limit by as much as is about to be freed; a query that uses more memory than that fails instead.
+The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Index builds, merges and rows a table has not written to its segments count toward it too. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. Planning, query results and some third-party libraries, including the one that builds deletion masks in memory, can use memory outside this limit.
 
 Available memory is the machine's memory or the memory limit of the server's container or `systemd` unit, whichever is lower. On Linux, `SLURM_MEM_PER_NODE` overrides both. If only `SLURM_MEM_PER_CPU` is set, the server uses that value times the number of logical cores.
 
@@ -151,7 +151,9 @@ Any role can set a session limit with `SET` or a transaction limit with `SET LOC
 - The smallest limit a session can have is 64 KiB. `-1` or `none` sets no limit for the session, and the limit of the server still applies.
 - [Defaults for roles and databases](../operate/configure.md#defaults-for-roles-and-databases) shows how to give every new session of a role or a database its limit.
 
-Small allocations can put the server about 2 MiB over the limit, and concurrent requests can briefly exceed that allowance. The same holds for the limit of a session. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use, and says `by this session` when the limit of the session was reached:
+Some work, such as background merges and writing table data to disk, counts toward the server limit but can continue to allocate memory beyond it. While the server writes rows to disk to free their memory, loads and small queries can go over the limit by as much as is about to be freed. A query that needs more than that fails.
+
+For allocations subject to refusal, small requests can take the server or a session about 2 MiB over its limit. Concurrent requests can briefly exceed that allowance. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use, and says `by this session` when the limit of the session was reached.
 
 <SqlLogicTest id="reference/settings/memory_limit_exceeded" />
 

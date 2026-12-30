@@ -14,7 +14,6 @@
 #include <array>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/buffer.hpp"

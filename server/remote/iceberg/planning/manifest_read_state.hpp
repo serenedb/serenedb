@@ -13,7 +13,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/utils/memory/tracked.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {

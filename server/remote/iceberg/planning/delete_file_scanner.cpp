@@ -14,14 +14,18 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <span>
 #include <variant>
+#include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
@@ -461,22 +465,6 @@ IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(
   return result;
 }
 
-namespace {
-
-static void CompleteDeleteFileLoads(
-  std::span<const std::shared_ptr<IcebergDeleteFileLoadState>> loads,
-  const ErrorData& error) {
-  for (auto& load : loads) {
-    {
-      absl::MutexLock guard(load->lock);
-      load->error = error;
-      load->complete = true;
-    }
-  }
-}
-
-}  // namespace
-
 std::shared_ptr<IcebergDeleteData>
 IcebergDeleteExecutionState::GetExistingPositionalDeleteData(
   std::string_view file_path) const {
@@ -493,7 +481,6 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
   irs::TrackedVector<IcebergDeleteScanEntry> scan_entries;
   irs::TrackedVector<std::shared_ptr<IcebergDeleteFileLoadState>>
     required_loads;
-  irs::TrackedVector<std::shared_ptr<IcebergDeleteFileLoadState>> new_loads;
   {
     absl::MutexLock guard(lock);
     irs::TrackedFlatHashSet<IcebergDeleteFileLoadState*> seen;
@@ -510,7 +497,6 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
       if (!load) {
         load = std::make_shared<IcebergDeleteFileLoadState>();
         bucket.emplace_back(descriptor, load);
-        new_loads.push_back(load);
         scan_entries.push_back({descriptor, load});
       }
       if (seen.insert(load.get()).second) {
@@ -535,7 +521,24 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
     } catch (...) {  // LCOV_EXCL_START
       error = ErrorData("Unknown exception while reading Iceberg delete files");
     }  // LCOV_EXCL_STOP
-    CompleteDeleteFileLoads(new_loads, error);
+    if (error.HasError()) {
+      absl::MutexLock guard(lock);
+      for (const auto& [file, load] : scan_entries) {
+        const auto it =
+          descriptor_loads.find({file.file_path, file.content_offset});
+        auto& bucket = it->second;
+        std::erase_if(bucket,
+                      [&](const auto& entry) { return entry.second == load; });
+        if (bucket.empty()) {
+          descriptor_loads.erase(it);
+        }
+      }
+    }
+    for (const auto& entry : scan_entries) {
+      absl::MutexLock guard(entry.load->lock);
+      entry.load->error = error;
+      entry.load->complete = true;
+    }
   }
   irs::TrackedVector<std::shared_ptr<IcebergDeleteData>> positions;
   for (auto& load : required_loads) {

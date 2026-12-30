@@ -18,6 +18,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -384,7 +385,7 @@ std::string CachingFileSystemWrapper::PathSeparator(const std::string& path) {
   return underlying_file_system.PathSeparator(path);
 }
 
-std::vector<OpenFileInfo> CachingFileSystemWrapper::Glob(
+irs::TrackedVector<OpenFileInfo> CachingFileSystemWrapper::Glob(
   const std::string& path, FileOpener* opener) {
   return underlying_file_system.Glob(path, opener);
 }

@@ -587,8 +587,8 @@ class FileSystem {
   //! Whether there is a glob in the string
   static bool HasGlob(std::string_view path);
   //! Runs a glob on the file system, returning a list of matching files
-  virtual std::vector<OpenFileInfo> Glob(const std::string& path,
-                                         FileOpener* opener = nullptr);
+  virtual irs::TrackedVector<OpenFileInfo> Glob(const std::string& path,
+                                                FileOpener* opener = nullptr);
   std::unique_ptr<MultiFileList> Glob(const std::string& path,
                                       const FileGlobInput& input,
                                       optional_ptr<FileOpener> opener);

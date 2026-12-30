@@ -41,10 +41,11 @@ struct VariantMetadataHeader {
 
 struct VariantMetadata {
  public:
-  explicit VariantMetadata(const string_t& metadata);
+  explicit VariantMetadata(const string_t& metadata) { Reset(metadata); }
+  void Reset(const string_t& blob);
 
  public:
-  const string_t& metadata;
+  string_t metadata;
 
  public:
   VariantMetadataHeader header;

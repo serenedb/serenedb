@@ -44,12 +44,22 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   explicit ValueTokens(
     duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
     requires(L == TokenLayout::Terms)
-    : _arena{alloc} {}
+    : _arena{alloc},
+      _terms{alloc},
+      _pos{alloc},
+      _offs_start{alloc},
+      _offs_end{alloc},
+      _store{alloc} {}
 
   ValueTokens(TokenTraits producer,
               duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
     requires(L != TokenLayout::Terms)
     : _arena{alloc},
+      _terms{alloc},
+      _pos{alloc},
+      _offs_start{alloc},
+      _offs_end{alloc},
+      _store{alloc},
       _dense{!producer.explicit_pos},
       _offsets{producer.offsets} {}
 

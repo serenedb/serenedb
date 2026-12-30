@@ -106,6 +106,16 @@ ello	hell	ell
 est	tes	es
 hleisen	mühleise	hleise
 
+query rowsort
+SELECT LTRIM(a, b), RTRIM(a, b), TRIM(a, b)
+FROM (VALUES ('aåa', 'a'), ('aaa', 'a'), ('aåa', 'å'), ('aåa', ''), ('åaå', 'å')) t(a,b)
+----
+(empty)	(empty)	(empty)
+aå	åa	a
+aåa	aåa	aåa
+aåa	aåa	aåa
+åa	aå	å
+
 # test incorrect usage of ltrim/rtrim/trim
 statement error
 select LTRIM()

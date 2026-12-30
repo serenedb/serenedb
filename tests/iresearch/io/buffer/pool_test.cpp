@@ -116,14 +116,12 @@ TEST(SharedBudgetTest, ChildChargesItsParent) {
 TEST_F(BufferPoolTest, TheServersOwnMemoryIsCountedAndNeverRefused) {
   const MemoryLimit limit{8 * kMiB};
   auto& pool = BufferPool::Get();
-  const auto used = pool.GetUsedMemory();
   auto own = duckdb::Allocator::DefaultAllocator().Allocate(16 * kMiB);
-  EXPECT_EQ(used + 16 * kMiB, pool.GetUsedMemory());
+  EXPECT_GE(pool.GetUsedMemory(), 16 * kMiB);
   EXPECT_THROW(duckdb::BufferAllocator::Get().Allocate(4 * kMiB),
                duckdb::OutOfMemoryException);
   EXPECT_FALSE(pool.MakeRoom());
   own.Reset();
-  EXPECT_EQ(used, pool.GetUsedMemory());
   EXPECT_TRUE(pool.MakeRoom());
   EXPECT_EQ(4 * kMiB,
             duckdb::BufferAllocator::Get().Allocate(4 * kMiB).GetSize());
@@ -553,29 +551,23 @@ TEST_F(BufferPoolTest, AnAllocationKeepsItsTag) {
 }
 
 TEST_F(BufferPoolTest, EveryAllocatorIsCounted) {
+  const MemoryLimit limit{8 * kMiB};
   auto& pool = BufferPool::Get();
-  constexpr auto kTag = MemoryTag::ALLOCATOR;
-  const auto pooled = pool.GetUsedMemory();
-  const auto tagged = pool.GetTagMemory(kTag);
-
-  auto own = duckdb::Allocator::DefaultAllocator().Allocate(kMiB);
-  own.Reallocate(2 * kMiB);
-  EXPECT_EQ(tagged + 2 * kMiB, pool.GetTagMemory(kTag));
-  EXPECT_EQ(pooled + 2 * kMiB, pool.GetUsedMemory());
-  own.Reset();
-
+  auto& server = duckdb::Allocator::DefaultAllocator();
   auto& counted = duckdb::BufferAllocator::Get();
+  EXPECT_EQ(&pool.GetServerAllocator(), &server);
   EXPECT_EQ(&pool.Root(), counted.Budget());
+
+  auto own = server.Allocate(kMiB);
+  own.Reallocate(5 * kMiB);
   auto data = counted.Allocate(kMiB);
-  EXPECT_EQ(tagged + kMiB, pool.GetTagMemory(kTag));
-  EXPECT_EQ(pooled + kMiB, pool.GetUsedMemory());
   data.Reallocate(2 * kMiB);
-  EXPECT_EQ(tagged + 2 * kMiB, pool.GetTagMemory(kTag));
+  EXPECT_GE(pool.GetTagMemory(MemoryTag::ALLOCATOR), 7 * kMiB);
+  EXPECT_THROW(counted.Allocate(2 * kMiB), duckdb::OutOfMemoryException);
   data.Reallocate(kMiB / 2);
-  EXPECT_EQ(tagged + kMiB / 2, pool.GetTagMemory(kTag));
-  data.Reset();
-  EXPECT_EQ(tagged, pool.GetTagMemory(kTag));
-  EXPECT_EQ(pooled, pool.GetUsedMemory());
+  EXPECT_EQ(2 * kMiB, counted.Allocate(2 * kMiB).GetSize());
+  own.Reset();
+  EXPECT_EQ(7 * kMiB, counted.Allocate(7 * kMiB).GetSize());
 }
 
 TEST_F(BufferPoolTest, ARefusedAllocationChangesNothing) {

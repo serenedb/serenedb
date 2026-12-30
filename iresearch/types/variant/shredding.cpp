@@ -13,6 +13,7 @@
 
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -412,6 +413,18 @@ bool VariantShreddingState::ValueIsShredded(UnifiedVariantVectorData& variant,
            decimal_data.width <= DecimalType::GetWidth(type);
   }
   return true;
+}
+
+void VariantShreddingState::AppendUnshreddedChildren(
+  const UnifiedVariantVectorData& variant, idx_t row,
+  const VariantNestedData& nested,
+  irs::TrackedVector<uint32_t>& children) const {
+  for (uint32_t i = 0; i < nested.child_count; ++i) {
+    const auto key = variant.GetKeysIndex(row, nested.children_idx + i);
+    if (!shredded_fields.contains(variant.GetKey(row, key).AsView())) {
+      children.push_back(i);
+    }
+  }
 }
 
 void VariantShreddingState::SetShredded(uint32_t row, uint32_t values_index,

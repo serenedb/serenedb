@@ -13,7 +13,6 @@
 
 #include <absl/base/thread_annotations.h>
 
-#include <deque>
 #include <map>
 #include <span>
 #include <utility>
@@ -118,8 +117,7 @@ class BatchedBufferedData : public BufferedData {
 
   //! The readable units, in consumption order
   std::queue<std::unique_ptr<ResultUnit>,
-             std::deque<std::unique_ptr<ResultUnit>,
-                        irs::TrackedAllocator<std::unique_ptr<ResultUnit>>>>
+             irs::TrackedDeque<std::unique_ptr<ResultUnit>>>
     read_queue ABSL_GUARDED_BY(glock);
   idx_t read_queue_byte_count ABSL_GUARDED_BY(glock);
 

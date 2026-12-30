@@ -53,6 +53,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -954,6 +955,9 @@ bool MergeUnitItem::Step() {
 std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
   SDB_ASSERT(unit < _units.size());
   SDB_PARK_ONCE_ON_FAILURE("pause_merge_unit");
+  SDB_IF_FAILURE("irs::MergeUnitOutOfMemory") {
+    throw duckdb::OutOfMemoryException("intentional debug error");
+  }
   SDB_IF_FAILURE("irs::MergeUnit") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }

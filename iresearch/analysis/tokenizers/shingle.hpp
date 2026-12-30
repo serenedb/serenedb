@@ -79,6 +79,11 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
 
   void Bind(duckdb::ClientContext& ctx) final { _analyzer->Bind(ctx); }
   void Unbind() noexcept final { _analyzer->Unbind(); }
+  size_t UnaccountedMemory() const noexcept final {
+    return _analyzer->UnaccountedMemory() + _frequent.MemoryBytes() +
+           (_sub ? sizeof(Sub) : 0);
+  }
+
   size_t MemoryUsage() const noexcept final {
     return _analyzer->MemoryUsage() + _freq.capacity() * sizeof(uint8_t) +
            _shingle_sizes.capacity() * sizeof(uint32_t) +

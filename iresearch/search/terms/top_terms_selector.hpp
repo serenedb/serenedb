@@ -23,7 +23,6 @@
 #pragma once
 
 #include <algorithm>
-#include <deque>
 #include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -162,7 +161,7 @@ class TopTermsSelector : private util::Noncopyable {
   }
 
   template<typename Visitor>
-  void Visit(const Visitor& visitor) noexcept {
+  void Visit(const Visitor& visitor) {
     for (auto& entry : _states) {
       visitor(entry);
     }
@@ -183,7 +182,7 @@ class TopTermsSelector : private util::Noncopyable {
 
   TermSelectorState _state;
   ordering::TopValues<Candidate, BetterCandidate> _best;
-  std::deque<state_type, TrackedAllocator<state_type>> _states;
+  TrackedDeque<state_type> _states;
 };
 
 template<typename State>

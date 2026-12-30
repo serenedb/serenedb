@@ -25,6 +25,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace sdb::connector {
 
@@ -64,8 +65,8 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
     const std::string& filename,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     duckdb::optional_ptr<duckdb::ErrorData> error) final;
-  std::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
-                                         duckdb::FileOpener* opener) final;
+  irs::TrackedVector<duckdb::OpenFileInfo> Glob(
+    const std::string& path, duckdb::FileOpener* opener) final;
 
   int64_t GetFileSize(duckdb::FileHandle& handle) final;
   bool CanSeek() final { return false; }

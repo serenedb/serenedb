@@ -447,6 +447,11 @@ VariantDecimalData VariantNode::GetDecimal() const {
 //===--------------------------------------------------------------------===//
 // Nested accessors
 //===--------------------------------------------------------------------===//
+void VariantNode::CollectObjectChildren(
+  irs::TrackedVector<VariantObjectEntry>& entries) const {
+  GetObjectChildren().CollectOrdered(entries);
+}
+
 VariantObjectIterator VariantNode::GetObjectChildren(
   VariantIterationOrder order) const {
   return VariantObjectIterator(*this, order);
@@ -522,20 +527,22 @@ VariantObjectIterator::VariantObjectIterator(const VariantNode& object,
     }
   }
 
-  if (order != VariantIterationOrder::LEXICOGRAPHIC) {
-    return;
+  if (order == VariantIterationOrder::LEXICOGRAPHIC) {
+    CollectOrdered(ordered_entries);
   }
+}
 
-  //! Materialize all (non-missing) entries and sort them by key up-front
-  ordered_entries.reserve(raw_count);
+void VariantObjectIterator::CollectOrdered(
+  irs::TrackedVector<VariantObjectEntry>& entries) const {
+  entries.reserve(raw_count);
   for (idx_t raw_pos = 0; raw_pos < raw_count; raw_pos++) {
     auto entry = RawEntry(raw_pos);
     if (entry.value.IsMissing()) {
       continue;
     }
-    ordered_entries.push_back(entry);
+    entries.push_back(entry);
   }
-  absl::c_sort(ordered_entries,
+  absl::c_sort(entries,
                [](const VariantObjectEntry& a, const VariantObjectEntry& b) {
                  return a.key < b.key;
                });

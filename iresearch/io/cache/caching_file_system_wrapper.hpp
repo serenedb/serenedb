@@ -19,6 +19,7 @@
 #include "iresearch/io/cache/read_ahead.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -139,8 +140,8 @@ class CachingFileSystemWrapper
   std::string ExpandPath(const std::string& path) override;
   std::string PathSeparator(const std::string& path) override;
 
-  std::vector<OpenFileInfo> Glob(const std::string& path,
-                                 FileOpener* opener = nullptr) override;
+  irs::TrackedVector<OpenFileInfo> Glob(const std::string& path,
+                                        FileOpener* opener = nullptr) override;
 
   void RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs) override;
   void RegisterCompressionFilesystem(

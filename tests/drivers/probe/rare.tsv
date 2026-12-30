@@ -1,0 +1,24 @@
+k80	SELECT k80, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k80 +2	SELECT k80, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k90	SELECT k90, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k90 +2	SELECT k90, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k93	SELECT k93, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k93 +2	SELECT k93, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k95	SELECT k95, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k95 +2	SELECT k95, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k98	SELECT k98, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k98 +2	SELECT k98, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k99	SELECT k99, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+k99 +2	SELECT k99, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m80	SELECT m80, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m80 +2	SELECT m80, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m90	SELECT m90, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m90 +2	SELECT m90, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m93	SELECT m93, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m93 +2	SELECT m93, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m95	SELECT m95, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m95 +2	SELECT m95, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m98	SELECT m98, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m98 +2	SELECT m98, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m99	SELECT m99, count(*) AS c, sum(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10
+m99 +2	SELECT m99, count(*) AS c, sum(v), min(v), max(v) FROM w GROUP BY 1 ORDER BY c DESC LIMIT 10

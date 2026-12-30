@@ -47,8 +47,6 @@ class KeyLook {
   HashRuns Runs() const { return _words; }
 
  private:
-  static constexpr size_t kRows = STANDARD_VECTOR_SIZE;
-
   KeyReader _keys;
   duckdb::GroupRuns _runs;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
@@ -63,6 +61,7 @@ struct KeySample {
   double rare_keys = 0;
   double rows_of_winners = 0;
   double rows_of_table = 0;
+  double raw[4]{};
 };
 
 class KeySampler {

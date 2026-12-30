@@ -23,6 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -108,7 +110,8 @@ void ReadAgain(duckdb::Pipeline& pipeline, duckdb::Event& after) {
 }  // namespace
 
 std::shared_ptr<TopGroups> TopGroups::TryCreate(
-  const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input) {
+  const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input,
+  size_t bytes_per_group) {
   if (!RanksByRows(data)) {
     return nullptr;
   }
@@ -165,7 +168,7 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
              duckdb::AggregateOrderDependent::ORDER_DEPENDENT;
     });
   scan.top_groups = std::make_shared<TopGroups>(
-    std::move(keys), data.group_limit.limit.GetIndex(),
+    std::move(keys), bytes_per_group, data.group_limit.limit.GetIndex(),
     data.aggregates.size() - 1, depends_on_order);
   return scan.top_groups;
 }
@@ -196,6 +199,8 @@ void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
 }
 
 bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
+  static const bool kLog = std::getenv("RULE_LOG");
+  static const char* const kWay = std::getenv("WAY");
   static constexpr double kRowsPerRareKey = 6;
   static constexpr double kRowsPerWinner = 6;
   static constexpr double kRowsPerThread = 300000;
@@ -205,6 +210,19 @@ bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
     (sample.rows + sample.runs) / 2 + kRowsPerWinner * sample.rows_of_winners;
   const double gain =
     (saved - read) / std::max(sample.rows, 1.0) * sample.rows_of_table;
+  if (kLog) {
+    fprintf(stderr,
+            "seen rows %.0f runs %.0f rare %.0f toprows %.0f table %.0f "
+            "threads %zu aggregates %zu gain %.0f once %.0f twice "
+            "%.0f thrice %.0f places %.0f\n",
+            sample.rows, sample.runs, sample.rare_keys, sample.rows_of_winners,
+            sample.rows_of_table, threads, _aggregates, gain, sample.raw[0],
+            sample.raw[1], sample.raw[2], sample.raw[3]);
+    fflush(stderr);
+  }
+  if (kWay) {
+    return kWay[0] == 'c' && sample.rows > 0;
+  }
   return gain >= kRowsPerThread * static_cast<double>(threads);
 }
 

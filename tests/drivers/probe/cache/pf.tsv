@@ -1,0 +1,30 @@
+h10 rand 10%	SELECT h10, count(*) c FROM pc WHERE f < 10000 GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 rand 10% +4	SELECT h10, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 10000 GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 rand 30%	SELECT h10, count(*) c FROM pc WHERE f < 30000 GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 rand 30% +4	SELECT h10, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 30000 GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 rand 90%	SELECT h10, count(*) c FROM pc WHERE f < 90000 GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 rand 90% +4	SELECT h10, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 90000 GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 clust 10%	SELECT h10, count(*) c FROM pc WHERE cl BETWEEN 20 AND 25 GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 clust 10% +4	SELECT h10, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE cl BETWEEN 20 AND 25 GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 like	SELECT h10, count(*) c FROM pc WHERE v7 LIKE '%77%' GROUP BY h10 ORDER BY c DESC LIMIT 10
+h10 like +4	SELECT h10, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE v7 LIKE '%77%' GROUP BY h10 ORDER BY c DESC LIMIT 10
+h30 rand 10%	SELECT h30, count(*) c FROM pc WHERE f < 10000 GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 rand 10% +4	SELECT h30, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 10000 GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 rand 30%	SELECT h30, count(*) c FROM pc WHERE f < 30000 GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 rand 30% +4	SELECT h30, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 30000 GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 rand 90%	SELECT h30, count(*) c FROM pc WHERE f < 90000 GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 rand 90% +4	SELECT h30, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 90000 GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 clust 10%	SELECT h30, count(*) c FROM pc WHERE cl BETWEEN 20 AND 25 GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 clust 10% +4	SELECT h30, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE cl BETWEEN 20 AND 25 GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 like	SELECT h30, count(*) c FROM pc WHERE v7 LIKE '%77%' GROUP BY h30 ORDER BY c DESC LIMIT 10
+h30 like +4	SELECT h30, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE v7 LIKE '%77%' GROUP BY h30 ORDER BY c DESC LIMIT 10
+h48 rand 10%	SELECT h48, count(*) c FROM pc WHERE f < 10000 GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 rand 10% +4	SELECT h48, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 10000 GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 rand 30%	SELECT h48, count(*) c FROM pc WHERE f < 30000 GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 rand 30% +4	SELECT h48, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 30000 GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 rand 90%	SELECT h48, count(*) c FROM pc WHERE f < 90000 GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 rand 90% +4	SELECT h48, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE f < 90000 GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 clust 10%	SELECT h48, count(*) c FROM pc WHERE cl BETWEEN 20 AND 25 GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 clust 10% +4	SELECT h48, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE cl BETWEEN 20 AND 25 GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 like	SELECT h48, count(*) c FROM pc WHERE v7 LIKE '%77%' GROUP BY h48 ORDER BY c DESC LIMIT 10
+h48 like +4	SELECT h48, count(*) c, sum(v1), avg(v2), min(v3), max(v4) FROM pc WHERE v7 LIKE '%77%' GROUP BY h48 ORDER BY c DESC LIMIT 10

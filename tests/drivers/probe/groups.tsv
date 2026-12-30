@@ -1,0 +1,28 @@
+equal 5000	SELECT (r % 5000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 5000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 5000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 10000	SELECT (r % 10000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 10000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 10000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 16000	SELECT (r % 16000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 16000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 16000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 22000	SELECT (r % 22000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 22000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 22000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 28000	SELECT (r % 28000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 28000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 28000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 34000	SELECT (r % 34000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 34000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 34000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 40000	SELECT (r % 40000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 40000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 40000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 43000	SELECT (r % 43000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 43000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 43000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 45000	SELECT (r % 45000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 45000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 45000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+equal 50000	SELECT (r % 50000) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+100 hold 30%, 50000	SELECT (CASE WHEN v < 300 THEN r % 100 ELSE 1000 + r % 50000 END) * 1000003 AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+text 10000	SELECT 'https://example.com/pages/' || (r % 10000) AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
++3 10000	SELECT (r % 10000) * 1000003 AS k, count(*) AS c, sum(v), min(v), max(r) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+text 22000	SELECT 'https://example.com/pages/' || (r % 22000) AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
++3 22000	SELECT (r % 22000) * 1000003 AS k, count(*) AS c, sum(v), min(v), max(r) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+text 34000	SELECT 'https://example.com/pages/' || (r % 34000) AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
++3 34000	SELECT (r % 34000) * 1000003 AS k, count(*) AS c, sum(v), min(v), max(r) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
+text 43000	SELECT 'https://example.com/pages/' || (r % 43000) AS k, count(*) AS c, sum(v) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10
++3 43000	SELECT (r % 43000) * 1000003 AS k, count(*) AS c, sum(v), min(v), max(r) FROM u GROUP BY 1 ORDER BY c DESC LIMIT 10

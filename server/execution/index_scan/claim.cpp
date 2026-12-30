@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -671,10 +672,13 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
 
 static void ChooseFirstUnits(ScanGlobalState& g,
                              duckdb::ClientContext& context) {
-  static constexpr size_t kLeastUnits = 32;
-  static constexpr size_t kUnitsPerPlace = 16;
+  static const size_t kUnitsPerPlace =
+    std::getenv("UNITS_PER_PLACE") ? std::atoi(std::getenv("UNITS_PER_PLACE"))
+                                   : 16;
   static constexpr double kGoldenRatio = 0.6180339887498949;
   const size_t units = g.units.Size();
+  static const size_t kLeastUnits =
+    std::getenv("LEAST_UNITS") ? std::atoi(std::getenv("LEAST_UNITS")) : 32;
   if (units < kLeastUnits || (g.workers == 1 && g.trial->DependsOnOrder())) {
     g.trial = nullptr;
     return;
@@ -682,8 +686,11 @@ static void ChooseFirstUnits(ScanGlobalState& g,
   const size_t places =
     std::clamp(std::min<size_t>(units / kUnitsPerPlace, g.workers),
                irs::KeySampler::kLeastPlaces, irs::KeySampler::kMostPlaces);
+  static const char* const kOffset = std::getenv("PLACE_OFFSET");
+  const double offset = kOffset ? std::atof(kOffset) : 0;
   for (size_t place = 0; place < places; ++place) {
-    const double at = (static_cast<double>(place) + 0.5) * kGoldenRatio;
+    const double at =
+      offset + (static_cast<double>(place) + 0.5) * kGoldenRatio;
     g.first_units.push_back(static_cast<uint32_t>((at - std::floor(at)) *
                                                   static_cast<double>(units)));
   }

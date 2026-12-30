@@ -1,0 +1,12 @@
+UserID 1000	SELECT count(*), sum(c), sum(s) FROM (SELECT "UserID", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "UserID" ORDER BY c DESC LIMIT 1000) q
+UserID 10000	SELECT count(*), sum(c), sum(s) FROM (SELECT "UserID", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "UserID" ORDER BY c DESC LIMIT 10000) q
+UserID 100000	SELECT count(*), sum(c), sum(s) FROM (SELECT "UserID", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "UserID" ORDER BY c DESC LIMIT 100000) q
+UserID 1000000	SELECT count(*), sum(c), sum(s) FROM (SELECT "UserID", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "UserID" ORDER BY c DESC LIMIT 1000000) q
+ClientIP 1000	SELECT count(*), sum(c), sum(s) FROM (SELECT "ClientIP", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "ClientIP" ORDER BY c DESC LIMIT 1000) q
+ClientIP 10000	SELECT count(*), sum(c), sum(s) FROM (SELECT "ClientIP", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "ClientIP" ORDER BY c DESC LIMIT 10000) q
+ClientIP 100000	SELECT count(*), sum(c), sum(s) FROM (SELECT "ClientIP", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "ClientIP" ORDER BY c DESC LIMIT 100000) q
+ClientIP 1000000	SELECT count(*), sum(c), sum(s) FROM (SELECT "ClientIP", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "ClientIP" ORDER BY c DESC LIMIT 1000000) q
+URL 1000	SELECT count(*), sum(c), sum(s) FROM (SELECT "URL", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "URL" ORDER BY c DESC LIMIT 1000) q
+URL 10000	SELECT count(*), sum(c), sum(s) FROM (SELECT "URL", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "URL" ORDER BY c DESC LIMIT 10000) q
+URL 100000	SELECT count(*), sum(c), sum(s) FROM (SELECT "URL", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "URL" ORDER BY c DESC LIMIT 100000) q
+URL 1000000	SELECT count(*), sum(c), sum(s) FROM (SELECT "URL", count(*) AS c, sum("ResolutionWidth") AS s FROM hits GROUP BY "URL" ORDER BY c DESC LIMIT 1000000) q

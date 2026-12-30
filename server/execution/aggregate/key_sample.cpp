@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <span>
 
@@ -33,6 +34,12 @@
 
 namespace irs {
 namespace {
+
+size_t RowsOfLook() {
+  static const char* const kRows = std::getenv("LOOK_ROWS");
+  static const size_t kLook = kRows ? std::atoi(kRows) : STANDARD_VECTOR_SIZE;
+  return kLook;
+}
 
 struct SampledKey {
   uint64_t key;
@@ -72,7 +79,7 @@ KeyEstimate EstimateKeys(std::span<const int64_t> keys_in, size_t looks) {
 bool KeyLook::Add(duckdb::DataChunk& rows) {
   auto& read = _keys.Read(rows);
   _passed_rows += read.size();
-  if (const size_t left = kRows - _rows; read.size() > left) {
+  if (const size_t left = RowsOfLook() - _rows; read.size() > left) {
     read.Slice(0, left);
   }
   auto& keys = _runs.Reduce(read);
@@ -87,7 +94,7 @@ bool KeyLook::Add(duckdb::DataChunk& rows) {
   if (_hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
     _words.push_back(HashRun::Of(
       *duckdb::ConstantVector::GetData<duckdb::hash_t>(_hashes), count));
-    return _rows == kRows;
+    return _rows == RowsOfLook();
   }
   const auto* const hashes =
     duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
@@ -99,7 +106,7 @@ bool KeyLook::Add(duckdb::DataChunk& rows) {
     _words[known + i] =
       HashRun::Of(hashes[i], has_single_rows ? 1 : starts[i + 1] - starts[i]);
   }
-  return _rows == kRows;
+  return _rows == RowsOfLook();
 }
 
 bool KeySampler::Look(size_t place, duckdb::DataChunk& rows) {
@@ -178,6 +185,10 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
     rows_of_frequent += key->rows;
   }
   sample.rows_of_winners = std::max(sample.rows_of_winners, rows_of_frequent);
+  for (size_t i = 0; i < 3; ++i) {
+    sample.raw[i] = static_cast<double>(keys_in[i + 1]);
+  }
+  sample.raw[3] = static_cast<double>(looks.size());
   sample.rows_of_table = passed_shares / static_cast<double>(_count) *
                          static_cast<double>(rows_of_table);
   return sample;

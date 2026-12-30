@@ -133,9 +133,9 @@ void SortTextsInPlace(std::span<duckdb::string_t> texts) {
 
 KeyColumns::Column::Column(const duckdb::LogicalType& type,
                            duckdb::OrderModifiers modifiers)
-  : type{type.InternalType()},
-    modifiers{modifiers},
+  : modifiers{modifiers},
     key_modifiers{IsEncodedKey(type) ? duckdb::OrderModifiers{} : modifiers},
+    type{type.InternalType()},
     is_text{OrderedWordsOf(this->type) == 0},
     is_encoded{IsEncodedKey(type)},
     words_per_row{OrderedWordsOf(this->type)},

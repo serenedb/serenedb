@@ -1226,8 +1226,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       _proto.DropTxnPortals();
     }
     if (not_held) {
-      throw irs::SqlException{std::move(*not_held),
-                              std::source_location::current()};
+      irs::ThrowSqlError(std::move(*not_held));
     }
     WriteCommandTag(tag, *result);
   }
@@ -2219,8 +2218,7 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
     _proto.DropTxnPortals();
   }
   if (not_held) {
-    throw irs::SqlException{std::move(*not_held),
-                            std::source_location::current()};
+    irs::ThrowSqlError(std::move(*not_held));
   }
   co_return {};
 }

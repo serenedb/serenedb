@@ -12,17 +12,27 @@
 #include "server/execution/copy/output_lifecycle.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 
-CopyOutputLifecycle::CopyOutputLifecycle(ClientContext& context_p)
-  : context(context_p) {}
+CopyOutputLifecycle::CopyOutputLifecycle(ClientContext& context_p,
+                                         std::string target_p,
+                                         std::optional<bool> use_tmp_file)
+  : context(context_p), target(std::move(target_p)), path(target) {
+  auto& fs = FileSystem::GetFileSystem(context);
+  if (use_tmp_file ? *use_tmp_file : fs.FileExists(target)) {
+    path = fs.JoinPath(StringUtil::GetFilePath(target),
+                       absl::StrCat("tmp_", StringUtil::GetFileName(target)));
+  }
+}
 
 CopyOutputLifecycle::~CopyOutputLifecycle() {
   try {
@@ -101,6 +111,16 @@ void CopyOutputLifecycle::RegisterFile(std::string path) {
 void CopyOutputLifecycle::RegisterCreatedDirectory(std::string path) {
   absl::MutexLock guard(lock);
   created_directories.push_back(std::move(path));
+}
+
+void CopyOutputLifecycle::MoveIntoPlace() {
+  {
+    absl::MutexLock guard(lock);
+    if (path == target || files.empty()) {
+      return;
+    }
+  }
+  FileSystem::GetFileSystem(context).MoveFile(path, target);
 }
 
 void CopyOutputLifecycle::MarkSuccessful() noexcept {

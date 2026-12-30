@@ -52,10 +52,6 @@ class PhysicalCopyToFile : public PhysicalOperator {
  public:
   static std::string GetTrimmedPath(ClientContext& context,
                                     const std::string& file_path);
-  static void MoveTmpFile(ClientContext& context,
-                          const std::string& tmp_file_path);
-  static std::string GetNonTmpFile(ClientContext& context,
-                                   const std::string& tmp_file_path);
   static void ReturnStatistics(DataChunk& chunk,
                                CopyToFileInfo& written_file_info);
 
@@ -146,8 +142,9 @@ class PhysicalCopyToFile : public PhysicalOperator {
   bool parallel;
   //! Whether each threads creates their own output file
   bool per_thread_output;
-  //! Whether to write to a temp file before writing to the file at "file_path"
-  bool use_tmp_file;
+  //! Whether to write to a temp file before writing to the file at "file_path",
+  //! unset if only an existing file needs it
+  std::optional<bool> use_tmp_file;
   //! What to do when the "file_path" conflicts with an existing file
   CopyOverwriteMode overwrite_mode;
   //! What to return, e.g., number of written rows

@@ -39,7 +39,7 @@ class PhysicalBatchCopyToFile : public PhysicalOperator {
   CopyFunction function;
   std::unique_ptr<FunctionData> bind_data;
   std::string file_path;
-  bool use_tmp_file;
+  std::optional<bool> use_tmp_file;
   CopyFunctionReturnType return_type;
   bool write_empty_file;
 

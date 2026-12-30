@@ -179,3 +179,99 @@ SELECT count(*) AS n FROM read_csv('${__TEST_DIR__}/pff_copy.csv', header = fals
 ----
 n
 100000
+
+
+# The name of the target is reported, also when a file beside it takes its place.
+
+statement ok
+PREPARE pff_names AS COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/pff_names.csv' (RETURN_FILES);
+
+
+foreach run first second
+
+query
+SELECT count(*) FILTER (WHERE file LIKE '%/pff_names.csv') AS targets, count(*) FILTER (WHERE file LIKE '%tmp_%') AS others FROM glob('${__TEST_DIR__}/*pff_names*');
+----
+targets	others
+<REGEX>:[01]	0
+
+
+query
+EXECUTE pff_names;
+----
+Count	Files
+<REGEX>:1	\{.*/pff_names\.csv\}
+
+
+endloop
+
+
+# A COPY without rows that writes no empty file leaves the file that is there.
+
+statement ok
+PREPARE pff_nothing AS COPY (SELECT 1 AS a WHERE false) TO '${__TEST_DIR__}/pff_names.csv' (WRITE_EMPTY_FILE false);
+
+
+statement ok
+EXECUTE pff_nothing;
+
+
+query
+SELECT a FROM read_csv('${__TEST_DIR__}/pff_names.csv');
+----
+a
+1
+
+
+# Only a statement whose planning looks at files is planned for each run.
+
+statement ok
+CREATE TABLE pff_rows AS SELECT i FROM range(3) r(i);
+
+
+statement ok
+PREPARE pff_plan_copy AS COPY pff_rows TO '${__TEST_DIR__}/pff_rows.csv';
+
+
+statement ok
+PREPARE pff_plan_csv AS SELECT count(*) FROM read_csv('${__TEST_DIR__}/pff_names.csv');
+
+
+statement ok
+PREPARE pff_plan_glob AS SELECT count(*) FROM glob('${__TEST_DIR__}/pff_names*');
+
+
+statement ok
+PREPARE pff_plan_table AS SELECT count(*) FROM pff_rows;
+
+
+statement ok
+PREPARE pff_plan_text AS SELECT content FROM read_single_text_file('${__TEST_DIR__}/pff_divisor.txt');
+
+
+foreach name copy csv glob table text
+
+statement ok
+EXECUTE pff_plan_${name};
+
+
+statement ok
+EXECUTE pff_plan_${name};
+
+
+endloop
+
+
+query
+SELECT name, generic_plans, custom_plans FROM pg_prepared_statements WHERE name LIKE 'pff_plan_%' ORDER BY name;
+----
+name	generic_plans	custom_plans
+pff_plan_copy	2	0
+pff_plan_csv	0	2
+pff_plan_glob	0	2
+pff_plan_table	2	0
+pff_plan_text	2	0
+
+
+statement ok
+DROP TABLE pff_rows;

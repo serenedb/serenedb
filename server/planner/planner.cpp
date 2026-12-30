@@ -278,6 +278,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
   CreatePlan(std::move(statement));
+  properties.always_require_rebind |= prepared->uses && prepared->uses->files;
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);

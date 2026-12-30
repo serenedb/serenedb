@@ -452,10 +452,7 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
     uses->NoteData(context, *local->object, index);
   }
   auto scan = [&] {
-    const sdb::ConnectionContext::AccessScope scope{
-      .catalog = true,
-      .properties = &GetStatementProperties(),
-    };
+    const sdb::ConnectionContext::AccessScope scope{.catalog = true};
     const sdb::ConnectionContext::AccessScopeGuard guard{context, scope};
     return sdb::connector::ScanOf(context, relation, at);
   }();

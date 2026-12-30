@@ -325,7 +325,7 @@ struct CopyToParsedOptions {
 };
 
 struct CopyToResolvedOptions {
-  bool use_tmp_file = true;
+  std::optional<bool> use_tmp_file;
   CopyOverwriteMode overwrite_mode = CopyOverwriteMode::COPY_ERROR_ON_CONFLICT;
   bool per_thread_output = false;
   bool write_partition_columns = false;
@@ -354,38 +354,27 @@ struct CopyToResolvedOptions {
   }
 };
 
-static bool ResolveUseTmpFile(ClientContext& context,
-                              const std::string& file_path,
-                              const CopyToParsedOptions& options) {
+static std::optional<bool> ResolveUseTmpFile(
+  const std::string& file_path, const CopyToParsedOptions& options) {
   if (FileSystem::IsRemoteFile(file_path)) {
     return false;
   }
   if (options.use_tmp_file.has_value()) {
-    return *options.use_tmp_file;
+    return options.use_tmp_file;
   }
-
-  auto& fs = FileSystem::GetFileSystem(context);
-  const bool is_file_and_exists = fs.FileExists(file_path);
-  const bool is_stdout = file_path == "/dev/stdout";
-
-  // Disable temp file if multiple files could be involved.
-  if (options.Rotate() || options.PerThreadOutput() ||
-      options.PartitionedOrOrdered()) {
+  const bool writes_one_file = !options.Rotate() &&
+                               !options.PerThreadOutput() &&
+                               !options.PartitionedOrOrdered();
+  if (!writes_one_file || file_path == "/dev/stdout") {
     return false;
   }
-  // Disable temp file if emit to stdout.
-  if (is_stdout) {
-    return false;
-  }
-
-  return is_file_and_exists;
+  return std::nullopt;
 }
 
-static CopyToResolvedOptions ResolveCopyToOptions(ClientContext& context,
-                                                  const std::string& file_path,
+static CopyToResolvedOptions ResolveCopyToOptions(const std::string& file_path,
                                                   CopyToParsedOptions options) {
   CopyToResolvedOptions result;
-  result.use_tmp_file = ResolveUseTmpFile(context, file_path, options);
+  result.use_tmp_file = ResolveUseTmpFile(file_path, options);
   result.overwrite_mode = options.OverwriteMode();
   result.filename_pattern = options.GetFilenamePattern();
   result.per_thread_output = options.PerThreadOutput();
@@ -701,8 +690,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
   }
 
   ValidateCopyToOptionCombinations(parsed_options, function, stmt.info->format);
-  auto resolved_options = ResolveCopyToOptions(context, stmt.info->file_path,
-                                               std::move(parsed_options));
+  auto resolved_options =
+    ResolveCopyToOptions(stmt.info->file_path, std::move(parsed_options));
 
   if (function.written_type) {
     auto select_list = CopySelectColumns(select_node);

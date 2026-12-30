@@ -38,7 +38,7 @@ class LogicalCopyToFile : public LogicalOperator {
       table_index(table_index) {}
 
  public:
-  bool use_tmp_file;
+  std::optional<bool> use_tmp_file;
   CopyOverwriteMode overwrite_mode;
   bool per_thread_output;
   CopyFunction function;

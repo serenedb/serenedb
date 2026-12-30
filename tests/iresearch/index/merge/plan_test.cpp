@@ -761,11 +761,11 @@ TEST_F(ColumnSplitTest, VectorIndexColumnsSplitAndIndexTheMergedColumn) {
     irs::ColumnOptions options;
     if (id == kVector) {
       options.ann_info = irs::AnnInfo{
-        .kind = irs::AnnKind::Ivf,
         .index_id = kVector,
         .column_id = kVector,
         .d = 4,
         .metric = irs::VectorMetric::L2Sqr,
+        .kind = irs::AnnKind::Ivf,
         .sample_factor = 0.5f,
         .posting_size = 64,
       };

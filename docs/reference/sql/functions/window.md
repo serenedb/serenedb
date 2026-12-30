@@ -374,6 +374,8 @@ A `RANGE` frame covers the rows whose sort value lies within a distance of the c
 
 #### `GROUPS` Framing
 
+With `GROUPS BETWEEN CURRENT ROW AND CURRENT ROW` or `RANGE BETWEEN CURRENT ROW AND CURRENT ROW`, each peer group has its own frame. An aggregate argument that must be constant within a frame, such as the number of values in `max(value, n)`, can differ between peer groups.
+
 A `GROUPS` frame counts groups of peers: rows with the same `ORDER BY` value. Over both stores, ordered by `day`, `GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW` takes the current day and the day with data before it, however many rows each day has, without date arithmetic:
 
 <SqlLogicTest id="reference/sql/functions/window/groups_frame" />

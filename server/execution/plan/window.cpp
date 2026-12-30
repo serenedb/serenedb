@@ -23,6 +23,7 @@
 #include "server/function/window_function.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/expression/window_bounds.hpp"
 #include "server/planner/operator/window.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -67,42 +68,9 @@ bool HasDegenerateFrameCase1(ClientContext& client,
   return true;
 }
 
-bool HasDegenerateFrameCase2(BoundWindowExpression& wexpr) {
-  switch (wexpr.WindowStart()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  switch (wexpr.WindowEnd()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  return wexpr.WindowExclude() == WindowExcludeMode::TIES;
-}
-
-bool HasDegenerateFrameCase3(BoundWindowExpression& wexpr) {
-  switch (wexpr.WindowStart()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  switch (wexpr.WindowEnd()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-
-  // TODO: Model UCC for ordering
-  return false;
+bool HasDegenerateFrameCase2(const BoundWindowExpression& wexpr) {
+  return wexpr.WindowExclude() == WindowExcludeMode::TIES &&
+         HasPeerBounds(wexpr);
 }
 
 bool HasDegenerateFrameCase4(BoundWindowExpression& wexpr) {
@@ -114,8 +82,7 @@ bool HasDegenerateFrame(ClientContext& client, BoundWindowExpression& wexpr) {
   // From https://www.vldb.org/pvldb/vol19/p3525-lindner.pdf §4 Frame Analysis
   const bool case_iv = HasDegenerateFrameCase4(wexpr);
   const bool case_i_iv = case_iv || HasDegenerateFrameCase1(client, wexpr) ||
-                         HasDegenerateFrameCase2(wexpr) ||
-                         HasDegenerateFrameCase3(wexpr);
+                         HasDegenerateFrameCase2(wexpr);
   if (!case_i_iv) {
     return false;
   }

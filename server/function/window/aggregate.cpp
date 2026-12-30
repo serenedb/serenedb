@@ -25,6 +25,7 @@
 #include "server/function/window/shared_expressions.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/expression/window_bounds.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -137,8 +138,10 @@ WindowAggregateExecutorGlobalState::WindowAggregateExecutorGlobalState(
   : WindowExecutorGlobalState(client, executor, group_count, partition_mask,
                               order_mask),
     filter_ref(executor.filter_ref.get()) {
+  const auto& group_starts =
+    HasPeerBounds(executor.wexpr) ? order_mask : partition_mask;
   gsink =
-    executor.aggregator->GetGlobalState(client, group_count, partition_mask);
+    executor.aggregator->GetGlobalState(client, group_count, group_starts);
 }
 
 std::unique_ptr<GlobalSinkState> WindowAggregateExecutor::GetGlobalState(
@@ -266,7 +269,6 @@ static void ApplyWindowStats(const WindowBoundary& boundary, FrameDelta& delta,
     case WindowBoundary::INVALID:
       throw InternalException(is_start ? "Unknown window start boundary"
                                        : "Unknown window end boundary");
-      break;
   }
 
   if (is_start) {

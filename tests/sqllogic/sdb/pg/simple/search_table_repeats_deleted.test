@@ -164,7 +164,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=30627, rows=700, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=30627, rows=700, time=0.000000s) Groups: #0; Counted Groups: #0
-            TABLE_SCAN (est=48452, rows=32768, time=0.000000s) Table: rep_gone_runs; Projections: d
+            TABLE_SCAN (est=48452, rows=2100, time=0.000000s) Table: rep_gone_runs; Projections: d
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 statement ok
@@ -228,5 +228,436 @@ n
 
 statement ok
 DEALLOCATE gone
+
+endloop
+
+statement ok
+CREATE TABLE rep_gone_lists (
+  id INTEGER, a INTEGER USING COMPRESSION dict, b BIGINT USING COMPRESSION dict_lz4, w HUGEINT USING COMPRESSION dict, g HUGEINT USING COMPRESSION dict,
+  n INTEGER USING COMPRESSION dict, f DOUBLE PRECISION USING COMPRESSION dict_zstd, z INTEGER USING COMPRESSION dict, t TEXT USING COMPRESSION dict_fsst, s TEXT USING COMPRESSION dict_lz4,
+  r INTEGER USING COMPRESSION rle, m BIGINT USING COMPRESSION rle, l INTEGER USING COMPRESSION rle_lz4, k INTEGER USING COMPRESSION rle
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement ok
+CREATE TABLE rep_gone_plain (
+  id INTEGER, a INTEGER USING COMPRESSION uncompressed, b BIGINT USING COMPRESSION uncompressed, w HUGEINT USING COMPRESSION uncompressed, g HUGEINT USING COMPRESSION uncompressed,
+  n INTEGER USING COMPRESSION uncompressed, f DOUBLE PRECISION USING COMPRESSION uncompressed, z INTEGER USING COMPRESSION uncompressed, t TEXT USING COMPRESSION uncompressed, s TEXT USING COMPRESSION uncompressed,
+  r INTEGER USING COMPRESSION uncompressed, m BIGINT USING COMPRESSION uncompressed, l INTEGER USING COMPRESSION uncompressed, k INTEGER USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_gone_lists rep_gone_plain
+
+statement count 40001
+INSERT INTO ${table}
+SELECT i, i * 7919 % 3000 * 1000, i::BIGINT * 7919 % 90 * 1000003, i::HUGEINT * 7919 % 500 * 100000000000000000000,
+  i::HUGEINT * 7919 % 5000 * 100000000000000000000,
+  CASE WHEN i % 97 = 5 THEN NULL WHEN i = 1944 THEN -1 ELSE i * 7919 % 700 END, (i * 7919 % 300)::DOUBLE PRECISION / 8,
+  CASE WHEN i IN (500, 17000) THEN 0 ELSE i * 7919 % 50 + 1 END,
+  CASE WHEN i % 20000 = 7 THEN NULL WHEN i = 600 THEN 'no number' ELSE 'a text value of some length, number ' || i * 7919 % 2500 END,
+  CASE WHEN i IN (32768, 40000) THEN 'first and last' ELSE 'v' || i * 7919 % 30 END,
+  i // 40, CASE WHEN i % 9 <> 4 THEN i // 4 * 3 END, i // 6000 * 10,
+  CASE WHEN i <> 30000 THEN i - i % 100 // 99 END
+FROM generate_series(0, 40000) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+statement ok
+DELETE FROM ${table} WHERE id IN (7, 500, 600, 1944, 17000, 32768) OR id BETWEEN 20000 AND 20039 OR m = 12288
+
+endloop
+
+foreach table rep_gone_lists rep_gone_plain
+
+query
+SELECT 'a' AS q, count(*) AS n, count(a) AS known, sum(a)::TEXT AS total, min(a)::TEXT AS least, max(a)::TEXT AS most FROM (SELECT DISTINCT a FROM ${table}) q
+UNION ALL SELECT 'b' AS q, count(*) AS n, count(b) AS known, sum(b)::TEXT AS total, min(b)::TEXT AS least, max(b)::TEXT AS most FROM (SELECT DISTINCT b FROM ${table}) q
+UNION ALL SELECT 'w' AS q, count(*) AS n, count(w) AS known, sum(w)::TEXT AS total, min(w)::TEXT AS least, max(w)::TEXT AS most FROM (SELECT DISTINCT w FROM ${table}) q
+UNION ALL SELECT 'g' AS q, count(*) AS n, count(g) AS known, sum(g)::TEXT AS total, min(g)::TEXT AS least, max(g)::TEXT AS most FROM (SELECT DISTINCT g FROM ${table}) q
+UNION ALL SELECT 'n' AS q, count(*) AS n, count(n) AS known, sum(n)::TEXT AS total, min(n)::TEXT AS least, max(n)::TEXT AS most FROM (SELECT DISTINCT n FROM ${table}) q
+UNION ALL SELECT 'f' AS q, count(*) AS n, count(f) AS known, sum(f)::TEXT AS total, min(f)::TEXT AS least, max(f)::TEXT AS most FROM (SELECT DISTINCT f FROM ${table}) q
+UNION ALL SELECT 'z' AS q, count(*) AS n, count(z) AS known, sum(z)::TEXT AS total, min(z)::TEXT AS least, max(z)::TEXT AS most FROM (SELECT DISTINCT z FROM ${table}) q
+UNION ALL SELECT 'r' AS q, count(*) AS n, count(r) AS known, sum(r)::TEXT AS total, min(r)::TEXT AS least, max(r)::TEXT AS most FROM (SELECT DISTINCT r FROM ${table}) q
+UNION ALL SELECT 'm' AS q, count(*) AS n, count(m) AS known, sum(m)::TEXT AS total, min(m)::TEXT AS least, max(m)::TEXT AS most FROM (SELECT DISTINCT m FROM ${table}) q
+UNION ALL SELECT 'l' AS q, count(*) AS n, count(l) AS known, sum(l)::TEXT AS total, min(l)::TEXT AS least, max(l)::TEXT AS most FROM (SELECT DISTINCT l FROM ${table}) q
+UNION ALL SELECT 'k' AS q, count(*) AS n, count(k) AS known, sum(k)::TEXT AS total, min(k)::TEXT AS least, max(k)::TEXT AS most FROM (SELECT DISTINCT k FROM ${table}) q
+UNION ALL SELECT 't', count(*), count(t), sum(length(t))::TEXT, min(t), max(t) FROM (SELECT DISTINCT t FROM ${table}) q
+UNION ALL SELECT 's', count(*), count(s), sum(length(s))::TEXT, min(s), max(s) FROM (SELECT DISTINCT s FROM ${table}) q
+----
+q	n	known	total	least	most
+a	3000	3000	4498500000	0	2999000
+b	90	90	4005012015	0	89000267
+w	500	500	12475000000000000000000000	0	49900000000000000000000
+g	5000	5000	1249750000000000000000000000	0	499900000000000000000000
+n	701	700	244650	0	699
+f	300	300	5606.25	0	37.375
+z	50	50	1275	1	50
+r	1000	1000	500000	0	1000
+m	9990	9989	149822577	0	29997
+l	7	7	210	0	60
+k	39552	39551	791067643	0	40000
+t	2500	2500	98890	a text value of some length, number 0	a text value of some length, number 999
+s	31	31	94	first and last	v9
+
+endloop
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(DISTINCT a) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT b) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT w) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT g) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT n) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT f) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT z) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT t) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT s) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT r) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT m) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT l) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT k) FROM rep_gone_lists
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNION (rows=0, time=0.000000s)
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        HASH_GROUP_BY (est=19976, rows=3000, time=0.000000s) Groups: #0; Counted Groups: #0
+          TABLE_SCAN (est=39952, rows=9000, time=0.000000s) Table: rep_gone_lists; Projections: a
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19976, rows=90, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19976, rows=90, time=0.000000s) Groups: #0; Counted Groups: #0
+            PROJECTION (est=39952, rows=270, time=0.000000s) Projections: CAST(b AS INTEGER)
+              TABLE_SCAN (est=39952, rows=270, time=0.000000s) Table: rep_gone_lists; Projections: b
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        HASH_GROUP_BY (est=19976, rows=500, time=0.000000s) Groups: #0; Unread Groups: #0
+          TABLE_SCAN (est=39952, rows=1500, time=0.000000s) Table: rep_gone_lists; Projections: w
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        HASH_GROUP_BY (est=19976, rows=5000, time=0.000000s) Groups: #0; Unread Groups: #0
+          TABLE_SCAN (est=39952, rows=39952, time=0.000000s) Table: rep_gone_lists; Projections: g
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        PROJECTION (est=19976, rows=701, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=19976, rows=701, time=0.000000s) Groups: #0
+            PROJECTION (est=39952, rows=2103, time=0.000000s) Projections: CAST(n AS SMALLINT)
+              TABLE_SCAN (est=39952, rows=2103, time=0.000000s) Table: rep_gone_lists; Projections: n
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        HASH_GROUP_BY (est=19976, rows=300, time=0.000000s) Groups: #0; Counted Groups: #0
+          TABLE_SCAN (est=39952, rows=900, time=0.000000s) Table: rep_gone_lists; Projections: f
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19976, rows=50, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=19976, rows=50, time=0.000000s) Groups: #0
+            PROJECTION (est=39952, rows=150, time=0.000000s) Projections: CAST(z AS TINYINT)
+              TABLE_SCAN (est=39952, rows=150, time=0.000000s) Table: rep_gone_lists; Projections: z
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        HASH_GROUP_BY (est=19976, rows=2500, time=0.000000s) Groups: #0
+          TABLE_SCAN (est=39952, rows=7500, time=0.000000s) Table: rep_gone_lists; Projections: t
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19976, rows=31, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19976, rows=31, time=0.000000s) Groups: #0; Unread Groups: #0
+            PROJECTION (est=39952, rows=91, time=0.000000s) Projections: __internal_compress_string_uhugeint(s)
+              TABLE_SCAN (est=39952, rows=91, time=0.000000s) Table: rep_gone_lists; Projections: s
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19976, rows=1000, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=19976, rows=1000, time=0.000000s) Groups: #0
+            PROJECTION (est=39952, rows=1002, time=0.000000s) Projections: CAST(r AS SMALLINT)
+              TABLE_SCAN (est=39952, rows=1002, time=0.000000s) Table: rep_gone_lists; Projections: r
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        PROJECTION (est=19976, rows=9990, time=0.000000s) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=19976, rows=9990, time=0.000000s) Groups: #0
+            PROJECTION (est=39952, rows=9992, time=0.000000s) Projections: CAST(m AS SMALLINT)
+              TABLE_SCAN (est=39952, rows=9992, time=0.000000s) Table: rep_gone_lists; Projections: m
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19976, rows=7, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=19976, rows=7, time=0.000000s) Groups: #0
+            PROJECTION (est=39952, rows=9, time=0.000000s) Projections: CAST(l AS TINYINT)
+              TABLE_SCAN (est=39952, rows=9, time=0.000000s) Table: rep_gone_lists; Projections: l
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        PROJECTION (est=19976, rows=39552, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=19976, rows=39552, time=0.000000s) Groups: #0
+            PROJECTION (est=39952, rows=39552, time=0.000000s) Projections: CAST(k AS USMALLINT)
+              TABLE_SCAN (est=39952, rows=39552, time=0.000000s) Table: rep_gone_lists; Projections: k
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+foreach table rep_gone_lists rep_gone_plain
+
+statement ok
+DELETE FROM ${table}
+WHERE a = 5000 OR b = 7000021 OR w = 700000000000000000000 OR g = 700000000000000000000 OR f = 1.25
+  OR t = 'a text value of some length, number 42' OR s = 'v3'
+  OR r IN (100, 409, 1000) OR m IN (3003, 30000) OR l = 0
+
+endloop
+
+foreach table rep_gone_lists rep_gone_plain
+
+query
+SELECT 'a' AS q, count(*) AS n, count(a) AS known, sum(a)::TEXT AS total, min(a)::TEXT AS least, max(a)::TEXT AS most FROM (SELECT DISTINCT a FROM ${table}) q
+UNION ALL SELECT 'b' AS q, count(*) AS n, count(b) AS known, sum(b)::TEXT AS total, min(b)::TEXT AS least, max(b)::TEXT AS most FROM (SELECT DISTINCT b FROM ${table}) q
+UNION ALL SELECT 'w' AS q, count(*) AS n, count(w) AS known, sum(w)::TEXT AS total, min(w)::TEXT AS least, max(w)::TEXT AS most FROM (SELECT DISTINCT w FROM ${table}) q
+UNION ALL SELECT 'g' AS q, count(*) AS n, count(g) AS known, sum(g)::TEXT AS total, min(g)::TEXT AS least, max(g)::TEXT AS most FROM (SELECT DISTINCT g FROM ${table}) q
+UNION ALL SELECT 'n' AS q, count(*) AS n, count(n) AS known, sum(n)::TEXT AS total, min(n)::TEXT AS least, max(n)::TEXT AS most FROM (SELECT DISTINCT n FROM ${table}) q
+UNION ALL SELECT 'f' AS q, count(*) AS n, count(f) AS known, sum(f)::TEXT AS total, min(f)::TEXT AS least, max(f)::TEXT AS most FROM (SELECT DISTINCT f FROM ${table}) q
+UNION ALL SELECT 'z' AS q, count(*) AS n, count(z) AS known, sum(z)::TEXT AS total, min(z)::TEXT AS least, max(z)::TEXT AS most FROM (SELECT DISTINCT z FROM ${table}) q
+UNION ALL SELECT 'r' AS q, count(*) AS n, count(r) AS known, sum(r)::TEXT AS total, min(r)::TEXT AS least, max(r)::TEXT AS most FROM (SELECT DISTINCT r FROM ${table}) q
+UNION ALL SELECT 'm' AS q, count(*) AS n, count(m) AS known, sum(m)::TEXT AS total, min(m)::TEXT AS least, max(m)::TEXT AS most FROM (SELECT DISTINCT m FROM ${table}) q
+UNION ALL SELECT 'l' AS q, count(*) AS n, count(l) AS known, sum(l)::TEXT AS total, min(l)::TEXT AS least, max(l)::TEXT AS most FROM (SELECT DISTINCT l FROM ${table}) q
+UNION ALL SELECT 'k' AS q, count(*) AS n, count(k) AS known, sum(k)::TEXT AS total, min(k)::TEXT AS least, max(k)::TEXT AS most FROM (SELECT DISTINCT k FROM ${table}) q
+UNION ALL SELECT 't', count(*), count(t), sum(length(t))::TEXT, min(t), max(t) FROM (SELECT DISTINCT t FROM ${table}) q
+UNION ALL SELECT 's', count(*), count(s), sum(length(s))::TEXT, min(s), max(s) FROM (SELECT DISTINCT s FROM ${table}) q
+----
+q	n	known	total	least	most
+a	2883	2883	4328553000	0	2999000
+b	86	86	3899011697	0	89000267
+w	499	499	12474300000000000000000000	0	49900000000000000000000
+g	4988	4988	1247234600000000000000000000	0	499900000000000000000000
+n	701	700	244650	0	699
+f	289	289	5432.5	0	37.375
+z	50	50	1275	1	50
+r	848	848	487416	150	999
+m	8481	8480	146339280	4500	29997
+l	6	6	210	10	60
+k	31875	31874	733406246	6000	39998
+t	2494	2494	98656	a text value of some length, number 0	a text value of some length, number 999
+s	29	29	78	v0	v9
+
+query
+SELECT 'a range' AS q, count(*) AS n, sum(a)::TEXT AS total FROM (SELECT DISTINCT a FROM ${table} WHERE a BETWEEN 4000 AND 6000) q
+UNION ALL SELECT 'a value that is gone' AS q, count(*) AS n, sum(a)::TEXT AS total FROM (SELECT DISTINCT a FROM ${table} WHERE a = 5000) q
+UNION ALL SELECT 'missing' AS q, count(*) AS n, sum(n)::TEXT AS total FROM (SELECT DISTINCT n FROM ${table} WHERE n IS NULL OR n < 3) q
+UNION ALL SELECT 'gone, but a missing one stands behind it' AS q, count(*) AS n, sum(n)::TEXT AS total FROM (SELECT DISTINCT n FROM ${table} WHERE n = -1) q
+UNION ALL SELECT 'fails on a value that is gone' AS q, count(*) AS n, sum(z)::TEXT AS total FROM (SELECT DISTINCT z FROM ${table} WHERE 100 / z > 3) q
+UNION ALL SELECT 'some texts' AS q, count(*) AS n, sum(length(t))::TEXT AS total FROM (SELECT DISTINCT t FROM ${table} WHERE t LIKE '%2%') q
+UNION ALL SELECT 'a text that is gone' AS q, count(*) AS n, sum(length(t))::TEXT AS total FROM (SELECT DISTINCT t FROM ${table} WHERE t = 'a text value of some length, number 42') q
+UNION ALL SELECT 'fails on a text that is gone' AS q, count(*) AS n, sum(length(t))::TEXT AS total FROM (SELECT DISTINCT t FROM ${table} WHERE replace(t, 'a text value of some length, number ', '')::INTEGER > 2000) q
+UNION ALL SELECT 'texts but one' AS q, count(*) AS n, sum(length(s))::TEXT AS total FROM (SELECT DISTINCT s FROM ${table} WHERE s <> 'v1') q
+UNION ALL SELECT 'first and last' AS q, count(*) AS n, sum(length(s))::TEXT AS total FROM (SELECT DISTINCT s FROM ${table} WHERE s > 'a' AND s < 'g') q
+UNION ALL SELECT 'some runs' AS q, count(*) AS n, sum(r)::TEXT AS total FROM (SELECT DISTINCT r FROM ${table} WHERE r BETWEEN 90 AND 110) q
+UNION ALL SELECT 'missing in runs' AS q, count(*) AS n, sum(m)::TEXT AS total FROM (SELECT DISTINCT m FROM ${table} WHERE m IS NULL OR m < 50) q
+UNION ALL SELECT 'fails on a run that is gone' AS q, count(*) AS n, sum(l)::TEXT AS total FROM (SELECT DISTINCT l FROM ${table} WHERE 100 / l > 3) q
+----
+q	n	total
+a range	2	10000
+a value that is gone	0	NULL
+missing	4	3
+gone, but a missing one stands behind it	0	NULL
+fails on a value that is gone	25	325
+some texts	1040	41311
+a text that is gone	0	NULL
+fails on a text that is gone	498	19920
+texts but one	28	76
+first and last	0	NULL
+some runs	0	NULL
+missing in runs	1	NULL
+fails on a run that is gone	2	30
+
+endloop
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(DISTINCT a) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT b) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT w) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT g) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT n) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT f) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT z) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT t) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT s) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT r) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT m) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT l) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT k) FROM rep_gone_lists
+UNION ALL SELECT count(DISTINCT t) FROM rep_gone_lists WHERE t LIKE '%2%'
+UNION ALL SELECT count(DISTINCT z) FROM rep_gone_lists WHERE 100 / z > 3
+UNION ALL SELECT count(DISTINCT r) FROM rep_gone_lists WHERE r BETWEEN 90 AND 110
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNION (rows=0, time=0.000000s)
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        HASH_GROUP_BY (est=16107, rows=2883, time=0.000000s) Groups: #0; Counted Groups: #0
+          TABLE_SCAN (est=32214, rows=8649, time=0.000000s) Table: rep_gone_lists; Projections: a
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=16107, rows=86, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=16107, rows=86, time=0.000000s) Groups: #0; Counted Groups: #0
+            PROJECTION (est=32214, rows=258, time=0.000000s) Projections: CAST(b AS INTEGER)
+              TABLE_SCAN (est=32214, rows=258, time=0.000000s) Table: rep_gone_lists; Projections: b
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        HASH_GROUP_BY (est=16107, rows=499, time=0.000000s) Groups: #0; Unread Groups: #0
+          TABLE_SCAN (est=32214, rows=1497, time=0.000000s) Table: rep_gone_lists; Projections: w
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        HASH_GROUP_BY (est=16107, rows=4988, time=0.000000s) Groups: #0; Unread Groups: #0
+          TABLE_SCAN (est=32214, rows=32214, time=0.000000s) Table: rep_gone_lists; Projections: g
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        PROJECTION (est=16107, rows=701, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=16107, rows=701, time=0.000000s) Groups: #0
+            PROJECTION (est=32214, rows=2103, time=0.000000s) Projections: CAST(n AS SMALLINT)
+              TABLE_SCAN (est=32214, rows=2103, time=0.000000s) Table: rep_gone_lists; Projections: n
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        HASH_GROUP_BY (est=16107, rows=289, time=0.000000s) Groups: #0; Counted Groups: #0
+          TABLE_SCAN (est=32214, rows=867, time=0.000000s) Table: rep_gone_lists; Projections: f
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=16107, rows=50, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=16107, rows=50, time=0.000000s) Groups: #0
+            PROJECTION (est=32214, rows=150, time=0.000000s) Projections: CAST(z AS TINYINT)
+              TABLE_SCAN (est=32214, rows=150, time=0.000000s) Table: rep_gone_lists; Projections: z
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        HASH_GROUP_BY (est=16107, rows=2494, time=0.000000s) Groups: #0
+          TABLE_SCAN (est=32214, rows=7482, time=0.000000s) Table: rep_gone_lists; Projections: t
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=16107, rows=29, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=16107, rows=29, time=0.000000s) Groups: #0; Unread Groups: #0
+            PROJECTION (est=32214, rows=87, time=0.000000s) Projections: __internal_compress_string_uhugeint(s)
+              TABLE_SCAN (est=32214, rows=87, time=0.000000s) Table: rep_gone_lists; Projections: s
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=16107, rows=848, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=16107, rows=848, time=0.000000s) Groups: #0
+            PROJECTION (est=32214, rows=850, time=0.000000s) Projections: CAST(r AS SMALLINT)
+              TABLE_SCAN (est=32214, rows=850, time=0.000000s) Table: rep_gone_lists; Projections: r
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        PROJECTION (est=16107, rows=8481, time=0.000000s) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=16107, rows=8481, time=0.000000s) Groups: #0
+            PROJECTION (est=32214, rows=14122, time=0.000000s) Projections: CAST(m AS SMALLINT)
+              TABLE_SCAN (est=32214, rows=14122, time=0.000000s) Table: rep_gone_lists; Projections: m
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=16107, rows=6, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=16107, rows=6, time=0.000000s) Groups: #0
+            PROJECTION (est=32214, rows=8, time=0.000000s) Projections: CAST(l AS TINYINT)
+              TABLE_SCAN (est=32214, rows=8, time=0.000000s) Table: rep_gone_lists; Projections: l
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        PROJECTION (est=16107, rows=31875, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=16107, rows=31875, time=0.000000s) Groups: #0
+            PROJECTION (est=32214, rows=32214, time=0.000000s) Projections: CAST(k AS USMALLINT)
+              TABLE_SCAN (est=32214, rows=32214, time=0.000000s) Table: rep_gone_lists; Projections: k
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+        HASH_GROUP_BY (est=3221, rows=1040, time=0.000000s) Groups: #0
+          TABLE_SCAN (est=6442, rows=3120, time=0.000000s) Table: rep_gone_lists; Projections: t
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Column {Field: t; Check: contains(t, '2')}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=3221, rows=25, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=3221, rows=25, time=0.000000s) Groups: #0
+            PROJECTION (est=6442, rows=75, time=0.000000s) Projections: CAST(z AS TINYINT)
+              TABLE_SCAN (est=6442, rows=75, time=0.000000s) Table: rep_gone_lists; Projections: z
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: z; Check: (100 // z) > 3}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=3221, rows=0, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=3221, rows=0, time=0.000000s) Groups: #0
+            PROJECTION (est=6442, rows=0, time=0.000000s) Projections: CAST(r AS TINYINT)
+              TABLE_SCAN (est=6442, rows=0, time=0.000000s) Table: rep_gone_lists; Projections: r
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: r; Check: (r >= 90) AND (r <= 110)}
+
+foreach table rep_gone_lists rep_gone_plain
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM ${table} WHERE t IS NULL OR n IS NULL OR id = 40000 OR z = 20
+
+query
+SELECT 'a' AS q, count(*) AS n, count(a) AS known, sum(a)::TEXT AS total, min(a)::TEXT AS least, max(a)::TEXT AS most FROM (SELECT DISTINCT a FROM ${table}) q
+UNION ALL SELECT 'b' AS q, count(*) AS n, count(b) AS known, sum(b)::TEXT AS total, min(b)::TEXT AS least, max(b)::TEXT AS most FROM (SELECT DISTINCT b FROM ${table}) q
+UNION ALL SELECT 'w' AS q, count(*) AS n, count(w) AS known, sum(w)::TEXT AS total, min(w)::TEXT AS least, max(w)::TEXT AS most FROM (SELECT DISTINCT w FROM ${table}) q
+UNION ALL SELECT 'g' AS q, count(*) AS n, count(g) AS known, sum(g)::TEXT AS total, min(g)::TEXT AS least, max(g)::TEXT AS most FROM (SELECT DISTINCT g FROM ${table}) q
+UNION ALL SELECT 'n' AS q, count(*) AS n, count(n) AS known, sum(n)::TEXT AS total, min(n)::TEXT AS least, max(n)::TEXT AS most FROM (SELECT DISTINCT n FROM ${table}) q
+UNION ALL SELECT 'f' AS q, count(*) AS n, count(f) AS known, sum(f)::TEXT AS total, min(f)::TEXT AS least, max(f)::TEXT AS most FROM (SELECT DISTINCT f FROM ${table}) q
+UNION ALL SELECT 'z' AS q, count(*) AS n, count(z) AS known, sum(z)::TEXT AS total, min(z)::TEXT AS least, max(z)::TEXT AS most FROM (SELECT DISTINCT z FROM ${table}) q
+UNION ALL SELECT 'r' AS q, count(*) AS n, count(r) AS known, sum(r)::TEXT AS total, min(r)::TEXT AS least, max(r)::TEXT AS most FROM (SELECT DISTINCT r FROM ${table}) q
+UNION ALL SELECT 'm' AS q, count(*) AS n, count(m) AS known, sum(m)::TEXT AS total, min(m)::TEXT AS least, max(m)::TEXT AS most FROM (SELECT DISTINCT m FROM ${table}) q
+UNION ALL SELECT 'l' AS q, count(*) AS n, count(l) AS known, sum(l)::TEXT AS total, min(l)::TEXT AS least, max(l)::TEXT AS most FROM (SELECT DISTINCT l FROM ${table}) q
+UNION ALL SELECT 'k' AS q, count(*) AS n, count(k) AS known, sum(k)::TEXT AS total, min(k)::TEXT AS least, max(k)::TEXT AS most FROM (SELECT DISTINCT k FROM ${table}) q
+UNION ALL SELECT 't', count(*), count(t), sum(length(t))::TEXT, min(t), max(t) FROM (SELECT DISTINCT t FROM ${table}) q
+UNION ALL SELECT 's', count(*), count(s), sum(length(s))::TEXT, min(s), max(s) FROM (SELECT DISTINCT s FROM ${table}) q
+----
+q	n	known	total	least	most
+a	2823	2823	4238913000	0	2999000
+b	86	86	3899011697	0	89000267
+w	489	489	12230300000000000000000000	0	49900000000000000000000
+g	4888	4888	1222294600000000000000000000	0	499900000000000000000000
+n	686	686	239834	0	699
+f	283	283	5324.5	0	37.375
+z	49	49	1255	1	50
+r	848	848	487416	150	999
+m	8481	8480	146339280	4500	29997
+l	6	6	210	10	60
+k	30879	30878	710501732	6000	39998
+t	2444	2444	96678	a text value of some length, number 0	a text value of some length, number 999
+s	29	29	78	v0	v9
+
+statement ok
+ROLLBACK
+
+statement ok
+DELETE FROM ${table} WHERE id >= 16384 AND id % 100 <> 0
+
+query
+SELECT 'a' AS q, count(*) AS n, count(a) AS known, sum(a)::TEXT AS total, min(a)::TEXT AS least, max(a)::TEXT AS most FROM (SELECT DISTINCT a FROM ${table}) q
+UNION ALL SELECT 'b' AS q, count(*) AS n, count(b) AS known, sum(b)::TEXT AS total, min(b)::TEXT AS least, max(b)::TEXT AS most FROM (SELECT DISTINCT b FROM ${table}) q
+UNION ALL SELECT 'w' AS q, count(*) AS n, count(w) AS known, sum(w)::TEXT AS total, min(w)::TEXT AS least, max(w)::TEXT AS most FROM (SELECT DISTINCT w FROM ${table}) q
+UNION ALL SELECT 'g' AS q, count(*) AS n, count(g) AS known, sum(g)::TEXT AS total, min(g)::TEXT AS least, max(g)::TEXT AS most FROM (SELECT DISTINCT g FROM ${table}) q
+UNION ALL SELECT 'n' AS q, count(*) AS n, count(n) AS known, sum(n)::TEXT AS total, min(n)::TEXT AS least, max(n)::TEXT AS most FROM (SELECT DISTINCT n FROM ${table}) q
+UNION ALL SELECT 'f' AS q, count(*) AS n, count(f) AS known, sum(f)::TEXT AS total, min(f)::TEXT AS least, max(f)::TEXT AS most FROM (SELECT DISTINCT f FROM ${table}) q
+UNION ALL SELECT 'z' AS q, count(*) AS n, count(z) AS known, sum(z)::TEXT AS total, min(z)::TEXT AS least, max(z)::TEXT AS most FROM (SELECT DISTINCT z FROM ${table}) q
+UNION ALL SELECT 'r' AS q, count(*) AS n, count(r) AS known, sum(r)::TEXT AS total, min(r)::TEXT AS least, max(r)::TEXT AS most FROM (SELECT DISTINCT r FROM ${table}) q
+UNION ALL SELECT 'm' AS q, count(*) AS n, count(m) AS known, sum(m)::TEXT AS total, min(m)::TEXT AS least, max(m)::TEXT AS most FROM (SELECT DISTINCT m FROM ${table}) q
+UNION ALL SELECT 'l' AS q, count(*) AS n, count(l) AS known, sum(l)::TEXT AS total, min(l)::TEXT AS least, max(l)::TEXT AS most FROM (SELECT DISTINCT l FROM ${table}) q
+UNION ALL SELECT 'k' AS q, count(*) AS n, count(k) AS known, sum(k)::TEXT AS total, min(k)::TEXT AS least, max(k)::TEXT AS most FROM (SELECT DISTINCT k FROM ${table}) q
+UNION ALL SELECT 't', count(*), count(t), sum(length(t))::TEXT, min(t), max(t) FROM (SELECT DISTINCT t FROM ${table}) q
+UNION ALL SELECT 's', count(*), count(s), sum(length(s))::TEXT, min(s), max(s) FROM (SELECT DISTINCT s FROM ${table}) q
+----
+q	n	known	total	least	most
+a	2883	2883	4328553000	0	2999000
+b	86	86	3899011697	0	89000267
+w	499	499	12474300000000000000000000	0	49900000000000000000000
+g	4988	4988	1247234600000000000000000000	0	499900000000000000000000
+n	701	700	244650	0	699
+f	289	289	5432.5	0	37.375
+z	50	50	1275	1	50
+r	493	493	237362	150	997
+m	2799	2798	26124990	4500	29925
+l	6	6	210	10	60
+k	9971	9970	115427689	6000	39900
+t	2494	2494	98656	a text value of some length, number 0	a text value of some length, number 999
+s	29	29	78	v0	v9
 
 endloop

@@ -3089,6 +3089,21 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
     mapping.faults = 0;
   };
 
+  const auto values_of = [&](irs::ColumnReader::ScanState& state,
+                             const irs::codecs::BlockEntries& entries) {
+    std::vector<std::string> values;
+    for (uint32_t first = 0; first < entries.count;
+         first += STANDARD_VECTOR_SIZE) {
+      const auto count =
+        std::min<uint32_t>(entries.count - first, STANDARD_VECTOR_SIZE);
+      duckdb::Vector out{c.output.Type(type), STANDARD_VECTOR_SIZE};
+      col.EntryValues(state, first, count, out);
+      for (uint32_t k = 0; k != count; ++k) {
+        values.push_back(out.GetValue(k).ToString());
+      }
+    }
+    return values;
+  };
   irs::ColumnReader::CodesPlace codes_place;
   const auto check_entries_from = [&](size_t block) {
     auto state = col.InitScan(r.Ctx());
@@ -3102,17 +3117,8 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
         asked = mapping.prefetched.size();
       }
       EXPECT_EQ(mapping.prefetched.size(), asked) << "block " << b;
-      std::multiset<std::string> found;
-      for (uint32_t first = 0; first < entries.count;
-           first += STANDARD_VECTOR_SIZE) {
-        const auto count =
-          std::min<uint32_t>(entries.count - first, STANDARD_VECTOR_SIZE);
-        duckdb::Vector out{c.output.Type(type), STANDARD_VECTOR_SIZE};
-        col.EntryValues(state, first, count, out);
-        for (uint32_t k = 0; k != count; ++k) {
-          found.insert(out.GetValue(k).ToString());
-        }
-      }
+      const auto values = values_of(state, entries);
+      const std::multiset<std::string> found{values.begin(), values.end()};
       std::multiset<std::string> expected;
       for (uint64_t entry = 0; entry != c.different[b]; ++entry) {
         expected.insert(expected_of(entry));
@@ -3176,6 +3182,41 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
   ASSERT_NO_FATAL_FAILURE(check_entries_from(0));
   if (leaves_out_first) {
     EXPECT_GT(unread_from(0), unread_from(1));
+  }
+
+  irs::DocumentMaskBuilder every_second;
+  for (size_t b = 1; b < blocks.size(); b += 2) {
+    every_second.Add(static_cast<irs::doc_id_t>(b * c.row_group + b));
+  }
+  const auto deleted = std::move(every_second).Finish();
+  ASSERT_NO_FATAL_FAILURE(forget());
+  codes_place = {};
+  auto changed = col.InitScan(r.Ctx());
+  changed.column = c.output;
+  changed.unread_codes = &codes_place;
+  changed.deleted = &deleted;
+  for (size_t b = 0; b != blocks.size(); ++b) {
+    const auto block_row = b * c.row_group;
+    const auto entries = col.Entries(changed, block_row, nullptr);
+    ASSERT_EQ(col.Changed(b, changed), b % 2 == 1);
+    ASSERT_TRUE(col.HasCodes(b, changed));
+    if (b % 2 == 0) {
+      continue;
+    }
+    const auto values = values_of(changed, entries);
+    for (uint32_t row = 0; row != c.row_group; row += STANDARD_VECTOR_SIZE) {
+      uint32_t row_codes[STANDARD_VECTOR_SIZE];
+      col.Codes(changed, block_row + row, STANDARD_VECTOR_SIZE, row_codes);
+      for (uint32_t k = 0; k < STANDARD_VECTOR_SIZE; k += 97) {
+        ASSERT_EQ(values.at(row_codes[k] - entries.first_code),
+                  expected_of(entry_of(block_row + row + k)))
+          << "row " << block_row + row + k;
+      }
+    }
+  }
+  EXPECT_EQ(mapping.faults, 0);
+  if (leaves_out_first) {
+    EXPECT_GT(unread_from(0), 0);
   }
 
   duckdb::PageResidency::Invalidate();

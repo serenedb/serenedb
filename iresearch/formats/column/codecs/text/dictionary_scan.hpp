@@ -1363,9 +1363,13 @@ struct DictionaryScan final : DictionaryBlock {
     return largest;
   }
 
+  void ReadCodes(idx_t start, idx_t count, uint32_t* codes) {
+    CodeFrames().Visit([&](auto& reader) { reader.Read(start, count, codes); });
+  }
+
   const duckdb::SelectionVector& Codes(idx_t start, idx_t count) {
     auto* codes = CodeBuffer(count);
-    CodeFrames().Visit([&](auto& reader) { reader.Read(start, count, codes); });
+    ReadCodes(start, count, codes);
     batch_max = LargestCode(codes, count);
     return *code_sel;
   }
@@ -1506,21 +1510,23 @@ struct DictionaryScan final : DictionaryBlock {
     auto& strings = dictionary.Strings();
     state.rows_read = strings.entries.header.row_count;
     first_entry = strings.nullable ? strings.kNullEntry : strings.kFirstEntry;
-    const auto total = dict_count - first_entry;
+    BlockEntries entries{
+      .total = dict_count - first_entry,
+      .first_code = first_entry,
+      .complete = true,
+    };
     accepted.clear();
     if (!filter_state) {
-      return {.total = total, .count = total, .complete = true};
+      entries.count = entries.total;
+      return entries;
     }
     auto& filter = *filter_state->executor;
     if (!strings.Resolve(filter, verdicts)) {
       FilterEveryEntry(filter);
     }
     verdicts.ListAccepted(first_entry, accepted);
-    return {
-      .total = total,
-      .count = static_cast<uint32_t>(accepted.size()),
-      .complete = true,
-    };
+    entries.count = static_cast<uint32_t>(accepted.size());
+    return entries;
   }
 
   void WriteEntries(uint32_t first, idx_t count, duckdb::Vector& result) {
@@ -1822,6 +1828,7 @@ inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
   f.run_values = RunValues<Scan>;
   f.entries = Entries<Scan>;
   f.entry_values = EntryValues<Scan>;
+  f.codes = EntryCodes<Scan>;
   if constexpr (Scan::kFilters) {
     f.filter = Filter<Scan>;
     f.filter_runs = FilterRuns<Scan>;

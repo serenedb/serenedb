@@ -438,7 +438,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       return;
     }
     if (first.byte_size > duckdb::InputFile::HINT_CHUNK &&
-        Functions(block, column).codes_range) {
+        Functions(block, column).codes_range && !Changed(block, *s)) {
       file->Hint(first.file_offset, codecs::kMostHeaderBytes);
       if (first.shared_size != 0) {
         file->Hint(first.shared_offset, first.shared_size);
@@ -588,7 +588,7 @@ void ColumnReader::ReadaheadEntries(size_t block, const duckdb::InputFile& file,
     const auto block_end = m.file_offset + m.byte_size;
     auto codes_begin = block_end;
     auto codes_end = block_end;
-    if (Functions(b, s.column).codes_range) {
+    if (Functions(b, s.column).codes_range && !Changed(b, s)) {
       const auto from =
         m.file_offset + static_cast<uint64_t>(begin * m.byte_size);
       const auto to = m.file_offset + static_cast<uint64_t>(end * m.byte_size);
@@ -625,7 +625,7 @@ void ColumnReader::PrefetchEntries(size_t block, const ReadContext& ctx,
   const auto see = [&](size_t b) {
     const auto& m = _segments[b];
     const auto& function = Functions(b, s.column);
-    if (!function.codes_range) {
+    if (!function.codes_range || Changed(b, s)) {
       return;
     }
     const auto range = function.codes_range(
@@ -981,6 +981,19 @@ bool ColumnReader::FilterRuns(ScanState& s, const codecs::PickedRuns& picked,
   return true;
 }
 
+bool ColumnReader::Changed(size_t block, const ScanState& s) const noexcept {
+  const auto begin = _offsets[block];
+  const auto end = _offsets[block + 1];
+  return (s.deleted && s.deleted->CountInRange(begin, end) != 0) ||
+         (s.patch && s.patch->Overlaps(begin, end));
+}
+
+void ColumnReader::Codes(ScanState& s, uint64_t row, duckdb::idx_t count,
+                         uint32_t* out) const {
+  const auto& segment = *s.segments.back();
+  segment.function.codes(segment, s.st, row - s.window.begin, count, out);
+}
+
 void ColumnReader::EntryValues(ScanState& s, uint32_t first,
                                duckdb::idx_t count,
                                duckdb::Vector& result) const {
@@ -1007,8 +1020,9 @@ uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
   }
   if (Patched()) {
     const auto& patch = *utils::downCast<PatchedColumnReader>(*this).Patch();
-    return std::min(_row_count, _patch_base->DifferentRows(false) +
-                                  patch.Count() * STANDARD_VECTOR_SIZE);
+    return std::min(_row_count,
+                    _patch_base->DifferentRows(alone) +
+                      patch.Count() * (alone ? 1 : STANDARD_VECTOR_SIZE));
   }
   uint64_t rows = 0;
   for (size_t block = 0; block != _segments.size(); ++block) {

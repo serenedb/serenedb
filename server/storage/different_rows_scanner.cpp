@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstring>
 #include <functional>
 #include <numeric>
 #include <span>
@@ -32,6 +33,7 @@
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/column/filter/window_rows.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -46,6 +48,7 @@ using irs::codecs::FrameRuns;
 using Column = DifferentRowsScanner::Column;
 
 constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
+constexpr size_t kVectorWords = STANDARD_VECTOR_SIZE / kBits;
 
 constexpr uint64_t kRowsPerRun = 2;
 constexpr uint64_t kWalkedPerRow = 4;
@@ -192,6 +195,7 @@ std::optional<Column> OpenColumn(const irs::ColumnReader* reader,
     .patch = patch,
   };
   column.state.column = output;
+  column.state.patch = patch;
   return column;
 }
 
@@ -251,6 +255,7 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
       return nullptr;
     }
     column->slot = projection.output_slot;
+    column->state.deleted = segment.Deleted();
     if (projections.size() == 1) {
       column->state.unread_codes = &unread_codes[i];
     }
@@ -321,11 +326,17 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
     return std::nullopt;
   }
   LocateBlocks(begin, end);
+  if (_filtered.empty()) {
+    read_ahead();
+  }
   const auto blocks_end = end;
-  if (!StopAtUpdatedRow(begin, end)) {
+  const bool lists = ListsBlock(begin, end);
+  if (!lists && !StopAtUpdatedRow(begin, end)) {
     return std::nullopt;
   }
-  const auto rows = ScanBlocks(begin, end, most, output, read_ahead);
+  const auto rows = lists
+                      ? ScanColumn(*_changing.front(), begin, end, most, output)
+                      : ScanBlocks(begin, end, most, output, read_ahead);
   if (!rows) {
     _resume_at =
       _read_until > begin ? _read_until : std::max(_resume_at, blocks_end);
@@ -363,9 +374,6 @@ void DifferentRowsScanner::LocateBlocks(uint64_t begin, uint64_t& end) {
 std::optional<DifferentRows> DifferentRowsScanner::ScanBlocks(
   uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
   absl::FunctionRef<void()> read_ahead) {
-  if (_filtered.empty()) {
-    read_ahead();
-  }
   if (_changing.empty() && _filtered.empty()) {
     return DifferentRows{
       .scanned = end - begin,
@@ -378,17 +386,204 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanBlocks(
   return ScanColumns(begin, end, most, output, read_ahead);
 }
 
-bool DifferentRowsScanner::GivesValuesOnce(uint64_t begin, uint64_t end) const {
+bool DifferentRowsScanner::ReturnsOnlyFiltered() const {
   const auto is_other = [&](auto* column) { return column != _changing[0]; };
-  if (_changing.size() != 1 || absl::c_any_of(_filtered, is_other)) {
+  return _changing.size() == 1 && absl::c_none_of(_filtered, is_other);
+}
+
+bool DifferentRowsScanner::ListsBlock(uint64_t begin, uint64_t end) {
+  if (!ReturnsOnlyFiltered()) {
+    return false;
+  }
+  auto& column = *_changing.front();
+  const auto& block = column.block;
+  if (_whole.block != block.begin) {
+    if (begin != block.begin || end != block.end ||
+        absl::c_any_of(_constant, [&](const Column* constant) {
+          return constant->patch && constant->patch->Overlaps(begin, end);
+        })) {
+      return false;
+    }
+    OpenBlock(column);
+  }
+  return _whole.entries.total != 0;
+}
+
+void DifferentRowsScanner::OpenBlock(Column& column) {
+  constexpr uint64_t kCodesPerRow = 8;
+  const auto& reader = *column.reader;
+  const auto& block = column.block;
+  const auto rows = block.end - block.begin;
+  auto* const filter = _filtered.empty() ? nullptr : column.filter;
+  const WholeBlock by_rows{
+    .block = block.begin,
+    .deleted = DeletedIn(block.begin, block.end),
+    .updates = column.patch && column.patch->Overlaps(block.begin, block.end),
+  };
+  const bool changed = by_rows.deleted != 0 || by_rows.updates;
+  _whole = by_rows;
+  if (changed && (!(reader.HasCodes(block.block, column.state) ||
+                    reader.HasRuns(block.block, column.state)) ||
+                  rows > kCodesPerRow * (rows - by_rows.deleted))) {
+    return;
+  }
+  auto& entries = _whole.entries;
+  entries =
+    reader.Entries(column.state, block.begin, changed ? nullptr : filter);
+  _whole.updated = block.end;
+  _whole.gives_null = column.stats->CanHaveNull() && !entries.complete;
+  if (changed && !FindDead(column)) {
+    _whole = by_rows;
+  } else if (changed && filter && entries.complete && !_whole.has_dead) {
+    entries = reader.Entries(column.state, block.begin, filter);
+  }
+}
+
+bool DifferentRowsScanner::FindDead(Column& column) {
+  const auto& entries = _whole.entries;
+  const auto begin = column.block.begin;
+  const auto rows = column.block.end - begin;
+  const bool runs = !column.reader->HasCodes(column.block.block, column.state);
+  if (entries.total == 0 || begin % kBits != 0 ||
+      (runs &&
+       rows < kBits * std::min<uint64_t>(entries.total, _whole.deleted))) {
+    return false;
+  }
+  _gone.resize(irs::math::DivCeil64(rows, kBits));
+  if (_deleted) {
+    _deleted->Words(begin / kBits, _gone);
+  } else {
+    absl::c_fill(_gone, 0);
+  }
+  if (column.patch) {
+    column.patch->MarkRows(begin, begin + rows, _gone.data());
+    _whole.updated = begin;
+  }
+  const auto gone = irs::CountBits(_gone.data(), _gone.size());
+  if (rows < gone + entries.total) {
+    return false;
+  }
+  column.valid.clear();
+  if (std::exchange(_whole.gives_null, false)) {
+    ReadNulls(column, begin, rows);
+    for (size_t word = 0; word != _gone.size(); ++word) {
+      _whole.gives_null |= (column.valid[word] | _gone[word]) != ~uint64_t{0};
+    }
+  }
+  const bool doubts_all = !runs && gone >= rows / STANDARD_VECTOR_SIZE;
+  _alive.resize(entries.first_code + entries.total + kBits);
+  std::memset(_alive.data(), !doubts_all, _alive.size());
+  _whole.has_dead =
+    runs ? FindDeadRuns(column) : FindDeadCodes(column, doubts_all);
+  return true;
+}
+
+bool DifferentRowsScanner::FindDeadCodes(Column& column, bool doubts_all) {
+  const auto rows = column.block.end - column.block.begin;
+  _codes.resize(STANDARD_VECTOR_SIZE);
+  for (uint64_t row = 0; row < rows && !doubts_all;
+       row += STANDARD_VECTOR_SIZE) {
+    const auto words = std::span{_gone}.subspan(row / kBits);
+    if (irs::CountBits(words.data(),
+                       std::min<size_t>(words.size(), kVectorWords)) != 0) {
+      MarkEntries(column, row, true);
+    }
+  }
+  const auto* dead = _alive.data() + _whole.entries.first_code;
+  const auto* const end = dead + _whole.entries.total;
+  const auto find_dead = [&] {
+    dead = static_cast<const uint8_t*>(std::memchr(dead, 0, end - dead));
+    return dead;
+  };
+  for (uint64_t row = 0; find_dead() && row < rows;
+       row += STANDARD_VECTOR_SIZE) {
+    MarkEntries(column, row, false);
+  }
+  return dead;
+}
+
+void DifferentRowsScanner::MarkEntries(Column& column, uint64_t row,
+                                       bool doubts) {
+  const auto begin = column.block.begin + row;
+  const auto count =
+    std::min<uint64_t>(column.block.end - begin, STANDARD_VECTOR_SIZE);
+  const std::span codes{_codes.data(), count};
+  column.reader->Codes(column.state, begin, count, codes.data());
+  if (std::ranges::max(codes) >=
+      _whole.entries.first_code + _whole.entries.total) [[unlikely]] {
+    irs::codecs::ThrowCorrupted("column", "dictionary code is out of range");
+  }
+  const auto mark = [&](auto rows_of, uint8_t value) IRS_FORCE_INLINE {
+    auto* const IRS_RESTRICT alive = _alive.data();
+    for (uint64_t at = 0; at < count; at += kBits) {
+      const auto* const IRS_RESTRICT word_codes = codes.data() + at;
+      const auto picked = rows_of((row + at) / kBits) &
+                          irs::LowBits(std::min<uint64_t>(count - at, kBits));
+      if (picked == ~uint64_t{0}) {
+        for (uint32_t bit = 0; bit != kBits; ++bit) {
+          alive[word_codes[bit]] = value;
+        }
+      } else {
+        irs::ForEachSetBit(
+          picked, [&](uint32_t bit) { alive[word_codes[bit]] = value; });
+      }
+    }
+  };
+  if (doubts) {
+    mark([&](size_t word) { return _gone[word]; }, 0);
+  }
+  mark(
+    [&](size_t word) {
+      return ~_gone[word] &
+             (column.valid.empty() ? ~uint64_t{0} : column.valid[word]);
+    },
+    1);
+}
+
+bool DifferentRowsScanner::FindDeadRuns(Column& column) {
+  const auto begin = column.block.begin;
+  const auto rows = column.block.end - begin;
+  absl::c_transform(
+    column.valid, _gone, column.valid.begin(),
+    [](uint64_t valid, uint64_t gone) { return valid & ~gone; });
+  const auto has_live = [&](uint64_t first, uint64_t end) {
+    return column.valid.empty()
+             ? irs::CountBitRange(_gone.data(), first, end) != end - first
+             : irs::CountBitRange(column.valid.data(), first, end) != 0;
+  };
+  bool dead = false;
+  auto* alive = _alive.data();
+  uint64_t gone = irs::NextSetBit(_gone.data(), 0, _gone.size());
+  for (uint64_t frame = 0; gone < rows;) {
+    const auto runs = *column.reader->Runs(column.state, begin + frame);
+    for (size_t run = 0; gone < runs.end - begin; ++run) {
+      run = irs::GallopIndex(run, runs.ends.size(), [&](size_t at) {
+        return frame + runs.ends[at] <= gone;
+      });
+      const auto first = frame + (run == 0 ? 0 : runs.ends[run - 1]);
+      const auto end = frame + runs.ends[run];
+      alive[run] =
+        (first != gone && column.valid.empty()) || has_live(first, end);
+      dead |= !alive[run];
+      gone =
+        end == rows ? rows : irs::NextSetBit(_gone.data(), end, _gone.size());
+    }
+    alive += runs.ends.size();
+    frame = runs.end - begin;
+  }
+  return dead;
+}
+
+bool DifferentRowsScanner::GivesValuesOnce(uint64_t begin, uint64_t end) const {
+  if (!ReturnsOnlyFiltered()) {
     return false;
   }
   const auto& column = *_changing.front();
   const auto& block = column.block;
-  return DeletedIn(block.begin, block.end) == 0 &&
+  const bool opened = _whole.block == block.begin;
+  return (opened ? _whole.deleted : DeletedIn(block.begin, block.end)) == 0 &&
          (!column.reader->NullsApart(block.block) ||
-          _whole.block == block.begin ||
-          (begin == block.begin && end == block.end));
+          (opened && !_whole.updates));
 }
 
 void DifferentRowsScanner::WriteConstants(uint64_t begin, duckdb::idx_t count,
@@ -408,28 +603,39 @@ void DifferentRowsScanner::WriteConstants(uint64_t begin, duckdb::idx_t count,
 std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
   Column& column, uint64_t begin, uint64_t end, duckdb::idx_t most,
   duckdb::DataChunk& output) {
-  const auto& block = column.block;
   const auto& stats = *column.stats;
   auto* const filter = _filtered.empty() ? nullptr : column.filter;
   auto& out = output.data[column.slot];
-  bool null_row = false;
-  if (_whole.block != begin && begin == block.begin && end == block.end) {
-    _whole = {
-      .block = begin,
-      .entries = column.reader->Entries(column.state, begin, filter),
-    };
-    null_row = stats.CanHaveNull() && !_whole.entries.complete;
-  }
+  const bool null_row = std::exchange(_whole.gives_null, false);
   const auto& entries = _whole.entries;
-  const bool lists = _whole.block == block.begin && entries.total != 0;
+  const bool lists = _whole.block == column.block.begin && entries.total != 0;
   const auto room =
     std::min<duckdb::idx_t>(most, STANDARD_VECTOR_SIZE - null_row);
+  bool filters = filter && !(lists && entries.complete && !_whole.has_dead);
   DifferentRows rows;
-  if (lists) {
+  if (lists && _whole.given == entries.count && _whole.updated != end &&
+      !null_row) {
+    _whole.updated = column.patch->CopyRows(column.state.column, _whole.updated,
+                                            end, _deleted, out, rows.count);
+    filters = filter;
+  } else if (lists) {
     rows.count = std::min<duckdb::idx_t>(room, entries.count - _whole.given);
     column.reader->EntryValues(column.state, _whole.given, rows.count, out);
+    if (_whole.has_dead) {
+      const auto* const alive =
+        _alive.data() + entries.first_code + _whole.given;
+      if (std::memchr(alive, 0, rows.count)) {
+        using Flags = irs::simd::Vec<uint8_t, kBits>;
+        _live_rows.EnsureWritable();
+        for (uint64_t at = 0; at < rows.count; at += kBits) {
+          _live_rows.GetValidityEntryUnsafe(at / kBits) =
+            irs::simd::MoveMask(irs::simd::Load<Flags>(alive + at) != 0) |
+            ~irs::LowBits(std::min<uint64_t>(rows.count - at, kBits));
+        }
+        filters = true;
+      }
+    }
     _whole.given += rows.count;
-    rows.scanned = _whole.given == entries.count ? block.end - begin : 0;
   } else if (!stats.CanHaveNoNull()) {
     rows.scanned = end - begin;
   } else if (const auto read =
@@ -438,18 +644,14 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
   } else {
     return std::nullopt;
   }
+  if (lists && _whole.given == entries.count && _whole.updated == end) {
+    rows.scanned = end - begin;
+  }
   if (null_row) {
     duckdb::FlatVector::SetNull(out, rows.count++, true);
   }
-  if (filter && !(lists && entries.complete)) {
-    duckdb::SelectionVector passed;
-    auto kept = rows.count;
-    filter->executor->FilterSelection(passed, out, rows.count, kept);
-    if (kept != rows.count) {
-      duckdb::FlatVector::SetSize(out, rows.count);
-      out.Slice(passed, kept);
-    }
-    rows.count = kept;
+  if (filters) {
+    rows.count = DropDead(rows.count, output, &column);
   }
   return rows;
 }
@@ -793,13 +995,22 @@ bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
 }
 
 duckdb::idx_t DifferentRowsScanner::DropDead(duckdb::idx_t count,
-                                             duckdb::DataChunk& output) {
-  if (_live_rows.CheckAllValid(count)) {
+                                             duckdb::DataChunk& output,
+                                             const Column* filtered) {
+  duckdb::SelectionVector live;
+  auto kept = count;
+  if (!_live_rows.CheckAllValid(count)) {
+    live.Initialize(STANDARD_VECTOR_SIZE);
+    kept = live.SelectMask(_live_rows.GetData(), count);
+    _live_rows.Reset();
+  }
+  if (filtered && filtered->filter) {
+    filtered->filter->executor->FilterSelection(
+      live, output.data[filtered->slot], count, kept);
+  }
+  if (kept == count) {
     return count;
   }
-  duckdb::SelectionVector live{STANDARD_VECTOR_SIZE};
-  const auto kept = live.SelectMask(_live_rows.GetData(), count);
-  _live_rows.Reset();
   for (const auto* column : _changing) {
     auto& out = output.data[column->slot];
     duckdb::FlatVector::SetSize(out, count);

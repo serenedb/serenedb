@@ -87,6 +87,11 @@ class DifferentRowsScanner {
     uint64_t block = kNone;
     irs::codecs::BlockEntries entries;
     uint32_t given = 0;
+    uint64_t updated = 0;
+    uint64_t deleted = 0;
+    bool updates = false;
+    bool gives_null = false;
+    bool has_dead = false;
   };
 
   struct Live {
@@ -108,6 +113,13 @@ class DifferentRowsScanner {
                                           duckdb::idx_t most,
                                           duckdb::DataChunk& output,
                                           absl::FunctionRef<void()> read_ahead);
+  bool ReturnsOnlyFiltered() const;
+  bool ListsBlock(uint64_t begin, uint64_t end);
+  void OpenBlock(Column& column);
+  bool FindDead(Column& column);
+  bool FindDeadCodes(Column& column, bool doubts_all);
+  void MarkEntries(Column& column, uint64_t row, bool doubts);
+  bool FindDeadRuns(Column& column);
   bool GivesValuesOnce(uint64_t begin, uint64_t end) const;
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
                                           uint64_t end, duckdb::idx_t most,
@@ -126,7 +138,8 @@ class DifferentRowsScanner {
   bool MergeRuns(uint64_t begin, uint64_t end);
   Live KeepLive(uint64_t begin);
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
-  duckdb::idx_t DropDead(duckdb::idx_t count, duckdb::DataChunk& output);
+  duckdb::idx_t DropDead(duckdb::idx_t count, duckdb::DataChunk& output,
+                         const Column* filtered = nullptr);
 
   irs::ReadContext& _ctx;
   const irs::DocumentMask* _deleted;
@@ -155,6 +168,9 @@ class DifferentRowsScanner {
   irs::ScratchVector<uint32_t> _picked;
   uint64_t _rows_per_run = 0;
   WholeBlock _whole;
+  irs::ScratchVector<uint64_t> _gone;
+  irs::ScratchVector<uint32_t> _codes;
+  irs::ScratchVector<uint8_t> _alive;
 };
 
 }  // namespace sdb::connector

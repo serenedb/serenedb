@@ -633,14 +633,28 @@ class DictionaryReader final : public FrameReader<T> {
   }
 
   void Decode(uint32_t f, uint64_t row, uint32_t rows, U* out) {
-    const auto m = this->Meta(f);
-    const auto* src = this->Source(f, m, row);
-    if (this->Shuffled()) {
-      src = this->Unshuffled(src, this->EndRow(f) - m.frame.first_entry, rows);
-    }
+    const auto* src = StoredCodes(f, row, rows);
     Resolve<StoredAxis<kDictionaryCodeBytes<T>>>(
       this->_f.stored,
       [&]<typename C>() IRS_FORCE_INLINE { Gather<C>(src, rows, out); });
+  }
+
+  void ReadCodes(uint64_t row, uint64_t count, uint32_t* out) {
+    SDB_ASSERT(row % kBlockValues == 0);
+    this->_scan = true;
+    while (count != 0) {
+      const auto f = this->FrameOf(row);
+      const auto rows = static_cast<uint32_t>(std::min<uint64_t>(
+        {count, this->EndRow(f) - row, uint64_t{kBlockValues}}));
+      if (this->Packed()) {
+        UnpackCodes(row, rows, out);
+      } else {
+        Widen(StoredCodes(f, row, rows), rows, this->_f.stored, out);
+      }
+      row += rows;
+      out += rows;
+      count -= rows;
+    }
   }
 
   IRS_NO_INLINE T FetchApart(uint64_t row, uint64_t next) {
@@ -702,21 +716,34 @@ class DictionaryReader final : public FrameReader<T> {
   }
 
   void UnpackBlock(uint64_t first, uint64_t rows, U* out) {
-    const auto block = this->template BlockAt<uint32_t>(first);
-    const auto base = static_cast<uint32_t>(block.base);
     if (_codes.size() < kBlockValues) {
       _codes.resize(kBlockValues);
     }
-    Unpack<uint32_t>(
-      block.bits,
-      this->template BlockWords<uint32_t>(block.packed, block.bits, rows),
-      _codes.data(), base);
-    const auto largest = uint64_t{base} + (uint64_t{1} << block.bits) - 1;
+    const auto largest = UnpackCodes(first, rows, _codes.data());
     Gather<uint32_t>(reinterpret_cast<const uint8_t*>(_codes.data()),
                      static_cast<uint32_t>(rows), out, largest >= _own.count);
   }
 
  private:
+  const uint8_t* StoredCodes(uint32_t f, uint64_t row, uint32_t rows) {
+    const auto m = this->Meta(f);
+    const auto* src = this->Source(f, m, row);
+    return this->Shuffled()
+             ? this->Unshuffled(src, this->EndRow(f) - m.frame.first_entry,
+                                rows)
+             : src;
+  }
+
+  uint64_t UnpackCodes(uint64_t first, uint64_t rows, uint32_t* out) {
+    const auto block = this->template BlockAt<uint32_t>(first);
+    const auto base = static_cast<uint32_t>(block.base);
+    Unpack<uint32_t>(
+      block.bits,
+      this->template BlockWords<uint32_t>(block.packed, block.bits, rows), out,
+      base);
+    return uint64_t{base} + (uint64_t{1} << block.bits) - 1;
+  }
+
   T Entry(uint32_t code) const {
     if (code >= _own.count) [[unlikely]] {
       ThrowCorrupted("numeric", "dictionary code is out of range");
@@ -1328,6 +1355,13 @@ void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
       duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
 }
 
+template<typename R>
+void EntryCodes(const ColumnSegment&, ColumnScanState& state, uint64_t row,
+                idx_t count, uint32_t* out) {
+  utils::downCast<ScanState<R>>(*state.scan_state)
+    .frames.ReadCodes(row, count, out);
+}
+
 template<typename T>
 inline constexpr bool kIsWide = sizeof(T) == 16;
 
@@ -1351,6 +1385,9 @@ constexpr DecompressionFunction Decompression(
   if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
     function.entries = EntriesOf<R>;
     function.entry_values = EntryValues<R>;
+    if constexpr (requires(R& frames) { frames.ReadCodes(0, 0, nullptr); }) {
+      function.codes = EntryCodes<R>;
+    }
   }
   if constexpr (requires { R::CodesRange; }) {
     function.codes_range = R::CodesRange;
@@ -1647,6 +1684,12 @@ class WideReader {
     }
   }
 
+  void ReadCodes(uint64_t row, uint64_t count, uint32_t* out)
+    requires requires(R& half) { half.ReadCodes(row, count, out); }
+  {
+    _low.ReadCodes(row, count, out);
+  }
+
  private:
   static WideHeader Header(duckdb::const_data_ptr_t base, uint64_t size) {
     if (size < sizeof(WideHeader)) [[unlikely]] {
@@ -1842,6 +1885,14 @@ class WideDictionaryReader {
     }
     std::memcpy(out, _entries + size_t{first} * sizeof(W),
                 size_t{count} * sizeof(W));
+  }
+
+  void ReadCodes(uint64_t row, uint64_t count, uint32_t* out) {
+    if (_parts) {
+      _parts->ReadCodes(row, count, out);
+      return;
+    }
+    Visit([&](auto& codes) { codes.Read(row, count, out); });
   }
 
  private:

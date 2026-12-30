@@ -20,14 +20,12 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <cstddef>
-#include <utility>
-#include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::containers {
 
@@ -39,33 +37,58 @@ class RowKeys {
   //! Begins a row of at most `most` keys
   void Start(size_t most) {
     _compares = most <= kCompared;
-    if (_compares) {
-      _keys.clear();
-    } else {
+    if (!_compares) {
       EmptyFor(_numbers, most);
     }
   }
 
-  //! The number of the key and whether the row didn't have it before
-  std::pair<size_t, bool> Add(const Key& key) {
-    if (_compares) {
-      const auto known = absl::c_find(_keys, key);
-      const auto number = static_cast<size_t>(known - _keys.begin());
-      const bool is_new = known == _keys.end();
-      if (is_new) {
-        _keys.push_back(key);
-      }
-      return {number, is_new};
+  //! The number of the key, or `count` when it isn't one of the `count` keys
+  //! the row has so far. The caller keeps them, `key_of` finds one by its
+  //! number
+  template<typename KeyOf>
+  IRS_FORCE_INLINE size_t Add(const Key& key, size_t count, KeyOf&& key_of) {
+    if (!_compares) {
+      return AddHashed(key, count);
     }
-    const auto [known, is_new] = _numbers.try_emplace(key, _numbers.size());
-    return {known->second, is_new};
+    size_t number = 0;
+    while (number != count && !(key_of(number) == key)) {
+      ++number;
+    }
+    return number;
+  }
+
+  //! Whether the `count` keys of a row are different
+  template<typename KeyOf>
+  bool AreDifferent(size_t count, KeyOf&& key_of) {
+    if (count > kCompared) {
+      EmptyFor(_numbers, count);
+      for (size_t i = 0; i != count; ++i) {
+        if (!_numbers.try_emplace(key_of(i), i).second) {
+          return false;
+        }
+      }
+      return true;
+    }
+    for (size_t i = 1; i < count; ++i) {
+      const Key key = key_of(i);
+      for (size_t j = 0; j != i; ++j) {
+        if (key_of(j) == key) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
  private:
   static constexpr size_t kCompared = 16;
 
+  IRS_NO_INLINE size_t AddHashed(const Key& key, size_t count) {
+    SDB_ASSERT(_numbers.size() == count);
+    return _numbers.try_emplace(key, count).first->second;
+  }
+
   bool _compares = true;
-  std::vector<Key> _keys;
   FlatHashMap<Key, size_t> _numbers;
 };
 

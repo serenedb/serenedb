@@ -58,11 +58,10 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
   }
   if (valid > 1) {
     const auto& texts = KeyTexts();
-    seen.Start(valid);
-    for (idx_t i = 0; i < valid; i++) {
-      if (!seen.Add(texts[offset + i].GetValue()).second) {
-        return MapInvalidReason::DUPLICATE_KEY;
-      }
+    if (!row_keys.AreDifferent(valid, [&](idx_t i) -> const string_t& {
+          return texts[offset + i].GetValue();
+        })) {
+      return MapInvalidReason::DUPLICATE_KEY;
     }
   }
   return valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;

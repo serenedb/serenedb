@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/empty_for.hpp"
@@ -39,14 +40,33 @@ TEST(RowKeysTest, NumbersTheKeysOfEveryRowInOrder) {
   irs::containers::RowKeys<std::string_view> keys;
   for (const size_t count : {3, 16, 17, 100, 0, 1, 40, 16}) {
     SCOPED_TRACE(count);
+    const auto key_of = [&](size_t number) -> std::string_view {
+      return names[count - 1 - number];
+    };
     keys.Start(2 * count);
     for (size_t i = 0; i < count; ++i) {
-      const auto [number, is_new] = keys.Add(names[count - 1 - i]);
-      ASSERT_EQ(number, i);
-      ASSERT_TRUE(is_new);
-      const auto [again, is_new_again] = keys.Add(names[count - 1 - i / 2]);
-      ASSERT_EQ(again, i / 2);
-      ASSERT_FALSE(is_new_again);
+      ASSERT_EQ(keys.Add(key_of(i), i, key_of), i);
+      ASSERT_EQ(keys.Add(key_of(i / 2), i + 1, key_of), i / 2);
+    }
+  }
+}
+
+TEST(RowKeysTest, FindsARepeatedKeyOfARow) {
+  irs::containers::RowKeys<std::string> keys;
+  for (const size_t count : {0, 1, 2, 3, 16, 17, 100, 16, 40}) {
+    SCOPED_TRACE(count);
+    std::vector<std::string> row;
+    for (size_t i = 0; i < count; ++i) {
+      row.push_back("a rather long key " + std::to_string(i));
+    }
+    const auto key_of = [&](size_t i) -> const std::string& { return row[i]; };
+    ASSERT_TRUE(keys.AreDifferent(count, key_of));
+    for (size_t i = 1; i < count; ++i) {
+      for (const size_t j : {size_t{0}, i - 1}) {
+        const auto kept = std::exchange(row[i], row[j]);
+        ASSERT_FALSE(keys.AreDifferent(count, key_of)) << i << ' ' << j;
+        row[i] = kept;
+      }
     }
   }
 }

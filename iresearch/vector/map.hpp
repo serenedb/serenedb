@@ -59,7 +59,7 @@ class MapValidityChecker {
   VectorValidityIterator key_validity;
   std::optional<Vector> sort_keys;
   std::optional<VectorIterator<string_t>> key_texts;
-  irs::containers::RowKeys<string_t> seen;
+  irs::containers::RowKeys<string_t> row_keys;
 };
 
 }  // namespace duckdb

@@ -41,11 +41,14 @@ struct JSONObjectMembers {
     keys.Start(obj.size);
     for (auto& key : obj.Keys()) {
       const Member member{string_t(key.GetString()), &key + 1};
-      const auto [number, is_new] = keys.Add(member.key);
-      if (is_new) {
+      const auto position =
+        begin +
+        keys.Add(member.key, members.size() - begin,
+                 [&](size_t number) { return members[begin + number].key; });
+      if (position == members.size()) {
         members.push_back(member);
       } else {
-        members[begin + number].value = member.value;
+        members[position].value = member.value;
       }
     }
   }

@@ -54,6 +54,11 @@ struct MapConcatSource {
   idx_t index;
 };
 
+struct MapConcatKey {
+  string_t key;
+  idx_t position;
+};
+
 template<typename GET_COMPONENT>
 void GatherMapComponent(Vector& target, std::span<const MapConcatInput> inputs,
                         std::span<const MapConcatSource> sources,
@@ -128,7 +133,12 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
   std::vector<MapConcatSource> key_sources;
   std::vector<MapConcatSource> value_sources;
   irs::containers::RowKeys<string_t> row_keys;
-  std::vector<idx_t> positions;
+  std::vector<MapConcatKey> known;
+  const auto number_of = [&](const string_t& key) {
+    return row_keys.Add(
+      key, known.size(),
+      [&](size_t number) -> const string_t& { return known[number].key; });
+  };
   auto result_data = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t row = 0; row < count; row++) {
     const auto row_start = key_sources.size();
@@ -156,26 +166,27 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
       if (!indexed) {
         indexed = true;
         row_keys.Start(KeysOfRow(inputs, row));
-        positions.clear();
+        known.clear();
         auto& first_keys = inputs[first.GetIndex()].SortKeys();
         for (idx_t position = row_start; position < key_sources.size();
              position++) {
           const auto& key = first_keys[key_sources[position].index].GetValue();
-          if (row_keys.Add(key).second) {
-            positions.push_back(position);
+          if (number_of(key) == known.size()) {
+            known.push_back({key, position});
           }
         }
       }
       auto& keys = inputs[i].SortKeys();
       for (idx_t k = 0; k < list.length; k++) {
         const auto index = list.offset + k;
-        const auto [number, is_new] = row_keys.Add(keys[index].GetValue());
-        if (is_new) {
-          positions.push_back(key_sources.size());
+        const auto& key = keys[index].GetValue();
+        const auto number = number_of(key);
+        if (number == known.size()) {
+          known.push_back({key, key_sources.size()});
           key_sources.push_back({i, index});
           value_sources.push_back({i, index});
         } else {
-          value_sources[positions[number]] = {i, index};
+          value_sources[known[number].position] = {i, index};
         }
       }
     }

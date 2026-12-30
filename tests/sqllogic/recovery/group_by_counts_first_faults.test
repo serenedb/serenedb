@@ -103,7 +103,7 @@ DELETE FROM visits WHERE i % 5 = 0;
 
 connection default
 statement ok
-INSERT INTO visits SELECT -i, -(i % 3) - 1, 'new' FROM range(1, 9000) r(i);
+INSERT INTO visits SELECT -i, CASE WHEN i % 4 = 0 THEN -(i // 4 % 3) - 1 ELSE hash(i) % 150000 END, 'new' FROM range(1, 36000) r(i);
 
 
 connection default

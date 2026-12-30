@@ -57,6 +57,17 @@ void ToBitThrow(string_t str, bitstring_t& output_str) {
   }
 }
 
+struct BitText {
+  std::string_view digits;
+  bool hex;
+};
+
+BitText SplitPrefix(std::string_view text) {
+  const auto prefix = text.empty() ? '\0' : absl::ascii_tolower(text.front());
+  const bool hex = prefix == 'x';
+  return {hex || prefix == 'b' ? text.substr(1) : text, hex};
+}
+
 void AssignInvalidCharacterError(char c, std::string* error_message) {
   auto error =
     absl::StrCat("Invalid character encountered in string -> bit conversion: '",
@@ -146,24 +157,23 @@ void Bit::ToString(bitstring_t bits, char* output) {
 
 bool Bit::TryGetBitStringSize(string_t str, idx_t& str_len,
                               std::string* error_message) {
-  auto len = str.GetSize();
-  auto data = const_data_ptr_cast(str.GetData());
-  idx_t bit_count = len != 0 && data[0] == 'x' ? 4 * (len - 1) : len;
-  str_len = ComputeBitstringLen(bit_count);
+  const auto [digits, hex] = SplitPrefix(str.AsView());
+  str_len = ComputeBitstringLen(hex ? 4 * digits.size() : digits.size());
   return true;
 }
 
 bool Bit::ToBit(string_t str, bitstring_t& output_str,
                 std::string* error_message) {
-  auto data = str.GetData();
-  auto len = str.GetSize();
-  if (len == 0) {
+  const auto [digits, hex] = SplitPrefix(str.AsView());
+  if (digits.empty()) {
     Bit::SetEmptyBitString(output_str, 0);
     return true;
   }
-  if (data[0] == 'x') {
-    return HexToBit(str, output_str, error_message);
+  if (hex) {
+    return HexToBit(digits, output_str, error_message);
   }
+  const auto* data = digits.data();
+  const idx_t len = digits.size();
 
   auto output = output_str.GetDataWriteable();
 
@@ -202,26 +212,23 @@ bool Bit::ToBit(string_t str, bitstring_t& output_str,
   return true;
 }
 
-bool Bit::HexToBit(string_t str, bitstring_t& output_str,
+bool Bit::HexToBit(std::string_view digits, bitstring_t& output_str,
                    std::string* error_message) {
-  const auto data = str.GetData();
-  const auto len = str.GetSize() - 1;
   auto output = data_ptr_cast(output_str.GetDataWriteable());
 
-  idx_t input_idx =
-    1;  // Index 0 is 'x', so the first important byte is at index 1
-  if (len % 2 != 0) {
+  idx_t input_idx = 0;
+  if (digits.size() % 2 != 0) {
     // Add one padding byte for uneven hexadecimals
     (*output++) = 4;
-    if (!GetByteFromHex('0', data[input_idx++], *output++, error_message)) {
+    if (!GetByteFromHex('0', digits[input_idx++], *output++, error_message)) {
       return false;
     }
   } else {
     (*output++) = 0;
   }
 
-  for (; input_idx < len; input_idx += 2) {
-    if (!GetByteFromHex(data[input_idx], data[input_idx + 1], *output++,
+  for (; input_idx < digits.size(); input_idx += 2) {
+    if (!GetByteFromHex(digits[input_idx], digits[input_idx + 1], *output++,
                         error_message)) {
       return false;
     }

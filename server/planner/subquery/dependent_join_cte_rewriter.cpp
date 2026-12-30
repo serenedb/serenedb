@@ -843,19 +843,18 @@ static bool NestedJoinUsesAdditionalCorrelation(
       const auto outer = join.children[0]->GetColumnBindings();
       const auto subquery = join.children[1]->GetColumnBindings();
       for (const Expression& value : values) {
-        const auto reads = [&](auto&& is_read) {
-          return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
-            value, is_read);
-        };
-        const auto reads_subquery =
-          [&](const BoundColumnRefExpression& column) {
-            return absl::c_linear_search(subquery, column.Binding());
-          };
-        if (reads(reads_subquery) &&
-            reads([&](const BoundColumnRefExpression& column) {
-              return !reads_subquery(column) && !is_correlated(column) &&
-                     absl::c_linear_search(outer, column.Binding());
-            })) {
+        bool reads_subquery = false;
+        bool reads_other_column = false;
+        if (ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+              value, [&](const BoundColumnRefExpression& column) {
+                if (absl::c_linear_search(subquery, column.Binding())) {
+                  reads_subquery = true;
+                } else if (!is_correlated(column) &&
+                           absl::c_linear_search(outer, column.Binding())) {
+                  reads_other_column = true;
+                }
+                return reads_subquery && reads_other_column;
+              })) {
           return true;
         }
       }

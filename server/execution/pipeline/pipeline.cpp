@@ -153,10 +153,18 @@ void Pipeline::ScheduleSequentialTask(std::shared_ptr<Event>& event) {
   event->SetTasks(std::move(tasks));
 }
 
+bool Pipeline::TakesRowsInOrder() const {
+  if (sink->type == PhysicalOperatorType::CTE) {
+    const auto& exchange = downCast<PhysicalCTE>(*sink).exchange;
+    return exchange && exchange->FeedsRowsInOrder();
+  }
+  return sink->ResultDependsOnOrder() &&
+         !sink->RequiredPartitionInfo().RequiresBatchIndex();
+}
+
 bool Pipeline::ReadsInOrder() const {
   return source->SourceOrder() == OrderPreservationType::FIXED_ORDER &&
-         sink->ResultDependsOnOrder() &&
-         !sink->RequiredPartitionInfo().RequiresBatchIndex();
+         TakesRowsInOrder();
 }
 
 bool Pipeline::SupportsParallelism() const {
@@ -310,7 +318,7 @@ bool Pipeline::HasExternalInputProducer(const Pipeline& pipeline) const {
 
 bool Pipeline::CanUseExternalInput(
   const OperatorPartitionInfo& source_partition_info) const {
-  if (!sink || !sink->ParallelSink() || sink->SinkOrderDependent()) {
+  if (!sink || !sink->ParallelSink()) {
     return false;
   }
   if (sink->GetExternalInputSupport() !=

@@ -13,17 +13,21 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
 
+#include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/order/order.hpp"
 #include "server/execution/pipeline/broadcast_exchange.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
+#include "server/execution/scan/column_data_scan.hpp"
 #include "server/session/log_types.hpp"
 #include "server/session/result/batched_data_collection.hpp"
 
@@ -461,6 +465,32 @@ SinkFinalizeType PhysicalCTE::Finalize(Pipeline& pipeline, Event& event,
   return SinkFinalizeType::READY;
 }
 
+static idx_t MostRowsInOrderOf(const PhysicalOperator& op) {
+  if (op.type == PhysicalOperatorType::CTE) {
+    return MostRowsInOrderOf(op.children[1]);
+  }
+  if (!op.IsSource()) {
+    return op.children.size() == 1 ? MostRowsInOrderOf(op.children[0]) : 0;
+  }
+  if (op.SourceOrder() != OrderPreservationType::FIXED_ORDER) {
+    return 0;
+  }
+  switch (op.type) {
+    case PhysicalOperatorType::ORDER_BY:
+      return downCast<PhysicalOrder>(op).sort.MostRowsInOrder();
+    case PhysicalOperatorType::CTE_SCAN:
+      return downCast<PhysicalColumnDataScan>(op).most_rows_in_order;
+    case PhysicalOperatorType::WINDOW:
+      return 0;
+    default:
+      return std::numeric_limits<idx_t>::max();
+  }
+}
+
+idx_t PhysicalCTE::MostRowsInOrder() const {
+  return MostRowsInOrderOf(children[0]);
+}
+
 void PhysicalCTE::DropOrder() {
   order = OrderPreservationType::NO_ORDER;
   use_batch_index = false;
@@ -575,7 +605,10 @@ bool PhysicalCTE::TryRegisterDirectConsumer(Pipeline& pipeline,
 }
 
 bool PhysicalCTE::CanRegisterDirectConsumer(Pipeline& pipeline) const {
-  return exchange && exchange->CanRegisterDirectConsumer(pipeline);
+  return exchange && exchange->CanRegisterDirectConsumer(pipeline) &&
+         !(exchange->SupportsBatchIndex() &&
+           MostRowsInOrder() > DEFAULT_ROW_GROUP_SIZE &&
+           pipeline.TakesRowsInOrder());
 }
 
 void PhysicalCTE::RegisterDirectConsumer(Pipeline& pipeline,

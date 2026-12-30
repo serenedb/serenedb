@@ -1,0 +1,25 @@
+# array_agg takes the rows of a sorted CTE that is read twice in their order. The first row takes long to compute, so every other thread is ahead of it.
+
+statement ok
+CREATE TABLE srk AS SELECT i FROM generate_series(0, 99999) AS t(i);
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk ORDER BY i LIMIT 60000)
+SELECT (SELECT array_agg(CASE WHEN i = 0 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END) FROM sorted) = (SELECT array_agg(i ORDER BY i) FROM srk WHERE i < 60000) AS in_order, (SELECT count(*) FROM sorted) AS rows;
+----
+in_order	rows
+t	60000
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk ORDER BY i DESC), odd AS MATERIALIZED (SELECT i FROM sorted WHERE i % 2 = 1)
+SELECT (SELECT (array_agg(CASE WHEN i = 99999 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END))[1:3] FROM odd) AS first_three, (SELECT count(*) FROM odd) AS odd, (SELECT count(*) FROM sorted) AS rows;
+----
+first_three	odd	rows
+{99999,99997,99995}	50000	100000
+
+query
+WITH sorted AS MATERIALIZED (WITH even AS MATERIALIZED (SELECT i FROM srk WHERE i % 2 = 0) SELECT a.i FROM even a JOIN even b ON a.i = b.i ORDER BY a.i LIMIT 40000)
+SELECT (SELECT array_agg(CASE WHEN i = 0 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END) FROM sorted) = (SELECT array_agg(i ORDER BY i) FROM srk WHERE i % 2 = 0 AND i < 80000) AS in_order, (SELECT count(*) FROM sorted) AS rows;
+----
+in_order	rows
+t	40000

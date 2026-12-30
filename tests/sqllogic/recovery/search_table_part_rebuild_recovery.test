@@ -54,7 +54,7 @@ CREATE TEXT SEARCH DICTIONARY prr_words AS split_text(case := 'lower');
 
 
 statement ok
-CREATE INDEX prr_body ON prr USING inverted(body prr_words);
+CREATE INDEX prr_body ON prr USING inverted(body prr_words) INCLUDE (id);
 
 
 query
@@ -96,6 +96,43 @@ rows	n
 
 
 statement ok
+CREATE TABLE prv (id INT PRIMARY KEY, emb FLOAT[3], n INT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO prv VALUES (1, [1, 0, 0]::FLOAT[3], 10);
+
+statement ok
+VACUUM (FLUSH_TABLE) prv;
+
+statement ok
+INSERT INTO prv VALUES (2, [0, 1, 0]::FLOAT[3], 20);
+
+statement ok
+VACUUM (FLUSH_TABLE) prv;
+
+statement count 2
+UPDATE prv SET n = -n;
+
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'prv'::regclass::oid AND metric IN ('num_files', 'num_segments') ORDER BY metric;
+----
+metric	value
+num_files	4
+num_segments	2
+
+statement ok
+CREATE INDEX prv_ann ON prv USING inverted(emb hnsw (metric = 'l2', quant = 'none'));
+
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'prv'::regclass::oid AND metric IN ('num_files', 'num_segments') ORDER BY metric;
+----
+metric	value
+num_files	6
+num_segments	2
+
+statement ok
 SET sdb_faults = 'crash_on_packet';
 
 
@@ -110,6 +147,13 @@ SELECT count(*) AS rows, sum(n) AS n FROM prr WHERE body @@ 'word3';
 rows	n
 171	1140804
 
+
+connection after_log
+query
+SELECT id, n FROM prv_ann ORDER BY emb <-> [0, 1, 0]::FLOAT[3] LIMIT 1;
+----
+id	n
+2	-20
 
 connection after_log
 statement ok
@@ -220,7 +264,7 @@ SET sdb_faults = 'search_backfill_rewrites_all';
 
 connection after_snapshot
 statement ok
-CREATE INDEX prw_body ON prw USING inverted(body prr_words);
+CREATE INDEX prw_body ON prw USING inverted(body prr_words) INCLUDE (id);
 
 
 connection after_snapshot

@@ -36,42 +36,32 @@ class SmallBatches {
   template<typename Scan>
   void Next(const duckdb::ClientContext& context, duckdb::DataChunk& batch,
             const Scan& scan) {
-    if (_large) {
+    if (_held != 0) {
       Release(batch);
       return;
     }
     do {
       scan();
-    } while (batch.size() != 0 && Keep(batch) && !context.IsInterrupted());
-    if (batch.size() == 0) {
-      Release(batch);
-    }
+      if (_held == 0 && batch.size() > kSmallBatch) {
+        _in_a_row = 0;
+        return;
+      }
+    } while (Collect(context, batch));
   }
 
  private:
   static constexpr duckdb::idx_t kSmallBatch =
     duckdb::CachingPhysicalOperator::CACHE_THRESHOLD;
 
-  bool Keep(duckdb::DataChunk& batch) {
-    const bool small = batch.size() <= kSmallBatch;
-    _seen += small;
-    _recent_large = static_cast<uint8_t>(_recent_large << 1 | !small);
-    if (_held == 0 && (_recent_large != 0 || _seen <= _first)) {
-      return false;
-    }
-    return _columns && Collect(batch);
-  }
-
-  bool Collect(duckdb::DataChunk& batch);
+  bool Collect(const duckdb::ClientContext& context, duckdb::DataChunk& batch);
   void Release(duckdb::DataChunk& batch);
   duckdb::idx_t Append(duckdb::DataChunk& batch);
   void Swap(duckdb::DataChunk& batch);
 
+  uint32_t _held = 0;
+  uint32_t _in_a_row = 0;
   uint32_t _seen = 0;
   uint32_t _first;
-  uint32_t _held = 0;
-  uint8_t _recent_large = 0;
-  bool _large = false;
   const std::vector<bool>* _columns;
   uint32_t _before = 0;
   duckdb::DataChunk _rows;

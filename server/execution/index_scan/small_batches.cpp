@@ -31,6 +31,7 @@ constexpr uint32_t kFirstBatches = 256;
 constexpr uint32_t kFirstPerColumn = 16;
 constexpr uint32_t kBatchGrowth = 32;
 constexpr uint32_t kFewBatches = 16;
+constexpr uint32_t kInARow = 8;
 constexpr duckdb::idx_t kMostText = duckdb::idx_t{1} << 17;
 
 }  // namespace
@@ -40,21 +41,32 @@ SmallBatches::SmallBatches(const std::vector<bool>& columns)
                                                absl::c_count(columns, true))},
     _columns{&columns} {}
 
-bool SmallBatches::Collect(duckdb::DataChunk& batch) {
-  if (const auto rows = batch.size(); rows > kSmallBatch) {
-    Swap(batch);
-    _held = rows;
-    _large = true;
+bool SmallBatches::Collect(const duckdb::ClientContext& context,
+                           duckdb::DataChunk& batch) {
+  const auto rows = batch.size();
+  if (rows == 0) {
+    Release(batch);
     return false;
   }
+  if (rows > kSmallBatch) {
+    Swap(batch);
+    _held = rows;
+    _in_a_row = 0;
+    return false;
+  }
+  ++_seen;
   if (_held == 0) {
+    if (++_in_a_row < kInARow || _seen <= _first || !_columns) {
+      return false;
+    }
     _before = _seen - 1;
   }
   const auto texts = Append(batch);
   const auto batches = _seen - _before;
   if (texts <= kMostText) {
     if (batches < _before / kBatchGrowth &&
-        _held <= STANDARD_VECTOR_SIZE - kSmallBatch) {
+        _held <= STANDARD_VECTOR_SIZE - kSmallBatch &&
+        !context.IsInterrupted()) {
       return true;
     }
   } else if (batches < kFewBatches) {
@@ -71,7 +83,6 @@ void SmallBatches::Release(duckdb::DataChunk& batch) {
   Swap(batch);
   _rows.Reset();
   _held = 0;
-  _large = false;
 }
 
 duckdb::idx_t SmallBatches::Append(duckdb::DataChunk& batch) {

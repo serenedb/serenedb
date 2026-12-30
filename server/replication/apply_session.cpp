@@ -870,7 +870,7 @@ void PgReplicationClient::ReplicationLoop() {
     bool ok = false;
     try {
       const auto* message = _stream.Current();
-      if (message == nullptr) {
+      if (!message) {
         if (!_remote_txn) {
           FlushCommit();
         }
@@ -962,10 +962,6 @@ void PgReplicationClient::CheckRelation(const RelInfo& relation) const {
   }
   CheckTargetColumns(relation.name, relation.missing_columns,
                      relation.generated_columns);
-}
-
-bool PgReplicationClient::ApplyChanges(const RelInfo& relation) const {
-  return relation.ready && _final_lsn >= relation.sync_lsn;
 }
 
 bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {
@@ -1218,9 +1214,7 @@ void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
   }
   UseRole(owner);
   auto prepared = _conn->Prepare(BuildTruncate(tables, message));
-  if (prepared->HasError()) {
-    prepared->GetErrorObject().Throw();
-  }
+  prepared->ThrowIfError();
   RunPrepared(*prepared);
 }
 
@@ -1266,9 +1260,7 @@ bool PgReplicationClient::RunBatch() {
     auto prepared = _conn->Prepare(
       BuildReplStatement(shape.op, relation.name, names(shape.keys),
                          names(shape.cols), shape.full));
-    if (prepared->HasError()) {
-      prepared->GetErrorObject().Throw();
-    }
+    prepared->ThrowIfError();
     statement = &_stmts.Insert(
       StmtKey{
         .op = shape.op,

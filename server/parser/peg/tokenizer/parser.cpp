@@ -30,10 +30,6 @@ bool ParserTokenizerBehavior::IsEmptyQuotedIdentifier(std::string_view sql,
          sql.substr(start, 2) == "\"\"";
 }
 
-ParserTokenizerBehavior::ParserTokenizerBehavior(
-  std::string_view sql, std::vector<MatcherToken>& tokens)
-  : TokenizerBehavior(sql, tokens) {}
-
 void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type,
                                         bool unterminated) {
   if (type == TokenType::COMMENT && unterminated) {

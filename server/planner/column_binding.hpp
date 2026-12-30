@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@
 #include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
@@ -38,6 +40,9 @@ struct ColumnBinding {
   std::string ToString() const;
 
   bool operator==(const ColumnBinding& rhs) const = default;
+  //! The position of a binding among others, invalid if it isn't one of them
+  static optional_idx IndexOf(std::span<const ColumnBinding> bindings,
+                              const ColumnBinding& binding);
   static ProjectionIndex PushExpression(
     std::vector<std::unique_ptr<Expression>>& expressions,
     std::unique_ptr<Expression> new_expr);

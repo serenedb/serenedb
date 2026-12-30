@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE wa_source (id int PRIMARY KEY, score int);
+
+statement count 3
+INSERT INTO wa_source VALUES (1, 10), (2, 20), (3, 10);
+
+statement ok
+CREATE TABLE wa_result (id int PRIMARY KEY, n bigint);
+
+statement error (aggregate functions are not allowed in VALUES|INSERT statement cannot contain aggregates!)
+INSERT INTO wa_result VALUES (1, sum(10));
+
+statement error (window functions are not allowed in VALUES|INSERT statement cannot contain window functions!)
+INSERT INTO wa_result VALUES (1, row_number() OVER ());
+
+query rowsort
+INSERT INTO wa_result
+SELECT id, row_number() OVER (ORDER BY score DESC, id) FROM wa_source
+RETURNING id, n;
+----
+id	n
+1	2
+2	1
+3	3
+
+statement error
+UPDATE wa_result SET n = max(n);
+----
+db error: ERROR: aggregate functions are not allowed in UPDATE
+
+
+statement error
+UPDATE wa_result SET n = rank() OVER (ORDER BY id);
+----
+db error: ERROR: window functions are not allowed in UPDATE
+
+
+query rowsort
+UPDATE wa_result AS r SET n = n + totals.points
+FROM (SELECT score, sum(score) AS points FROM wa_source GROUP BY score) AS totals
+JOIN wa_source AS s USING (score)
+WHERE r.id = s.id
+RETURNING r.id, r.n;
+----
+id	n
+1	22
+2	21
+3	23
+
+statement ok
+DROP TABLE wa_source, wa_result;

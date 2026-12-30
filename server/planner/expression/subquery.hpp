@@ -23,7 +23,9 @@ class BoundSubqueryExpression : public Expression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_SUBQUERY;
 
  public:
-  explicit BoundSubqueryExpression(LogicalType return_type);
+  explicit BoundSubqueryExpression(LogicalType return_type)
+    : Expression(ExpressionType::SUBQUERY, ExpressionClass::BOUND_SUBQUERY,
+                 std::move(return_type)) {}
 
   bool IsCorrelated() const { return !binder->correlated_columns.empty(); }
   bool IsPerCall() const { return per_call; }
@@ -54,7 +56,7 @@ class BoundSubqueryExpression : public Expression {
   bool IsScalar() const override { return false; }
   bool IsFoldable() const override { return false; }
   using Expression::IsVolatile;
-  std::string ToString() const override;
+  std::string ToString() const override { return "SUBQUERY"; }
 
   bool Equals(const BaseExpression& other) const override;
 
@@ -63,7 +65,9 @@ class BoundSubqueryExpression : public Expression {
   bool PropagatesNullValues() const override;
 
  protected:
-  bool IsNodeVolatile() const override;
+  bool IsNodeVolatile() const override {
+    return subquery.plan && subquery.plan->HasVolatileExpressions();
+  }
 
  private:
   //! The binder used to bind the subquery node

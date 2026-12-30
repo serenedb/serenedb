@@ -111,22 +111,8 @@ bool IsTSQueryFamilyTypeName(std::string_view name) {
 }
 
 bool IsNumericTypeId(duckdb::LogicalTypeId id) {
-  switch (id) {
-    case duckdb::LogicalTypeId::TINYINT:
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::UTINYINT:
-    case duckdb::LogicalTypeId::USMALLINT:
-    case duckdb::LogicalTypeId::UINTEGER:
-    case duckdb::LogicalTypeId::UBIGINT:
-    case duckdb::LogicalTypeId::FLOAT:
-    case duckdb::LogicalTypeId::DOUBLE:
-    case duckdb::LogicalTypeId::DECIMAL:
-      return true;
-    default:
-      return false;
-  }
+  return duckdb::LogicalType::IsNumeric(id) &&
+         !duckdb::LogicalType::Is128Bit(id);
 }
 
 bool IsWhitelistedTypeName(std::string_view name) {
@@ -293,7 +279,7 @@ std::optional<std::string> RenderPlainValue(const duckdb::Value& value) {
     }
     out += *rendered;
   }
-  out += "]";
+  out += ']';
   return out;
 }
 

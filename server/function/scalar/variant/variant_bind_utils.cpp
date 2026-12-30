@@ -10,13 +10,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/variant/bind_data.hpp"
 
 namespace duckdb {
 
-VariantPathBindData::VariantPathBindData() : FunctionData() {}
 VariantPathBindData::VariantPathBindData(const std::string& input_path)
   : FunctionData() {
   if (input_path.empty()) {
@@ -35,10 +35,6 @@ VariantPathBindData::VariantPathBindData(
       paths.push_back({VariantPathComponent(path)});
     }
   }
-}
-
-std::unique_ptr<FunctionData> VariantPathBindData::Copy() const {
-  return std::make_unique<VariantPathBindData>(*this);
 }
 
 bool VariantPathBindData::Equals(const FunctionData& other) const {

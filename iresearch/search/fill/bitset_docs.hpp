@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {

@@ -21,7 +21,7 @@ namespace duckdb {
 
 struct DivideOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     D_ASSERT(right != 0);  // this should be checked before!
     return left / right;
   }
@@ -43,7 +43,7 @@ struct TryDivideOperator {
 
 struct ModuloOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     D_ASSERT(right != 0);
     return left % right;
   }

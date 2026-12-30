@@ -16,8 +16,6 @@
 
 namespace duckdb {
 
-class MergeJoinGlobalState;
-
 //! PhysicalPiecewiseMergeJoin represents a piecewise merge loop join between
 //! two tables
 class PhysicalPiecewiseMergeJoin : public PhysicalRangeJoin {

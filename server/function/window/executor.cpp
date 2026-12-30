@@ -76,19 +76,6 @@ WindowExecutorGlobalState::WindowExecutorGlobalState(
   }
 }
 
-WindowExecutorLocalState::WindowExecutorLocalState(
-  ExecutionContext& context, const WindowExecutorGlobalState& gstate)
-  : state(context, gstate) {}
-
-void WindowExecutorLocalState::Sink(ExecutionContext& context,
-                                    DataChunk& sink_chunk,
-                                    DataChunk& coll_chunk, idx_t input_idx,
-                                    OperatorSinkInput& sink) {}
-
-void WindowExecutorLocalState::Finalize(ExecutionContext& context,
-                                        CollectionPtr collection,
-                                        OperatorSinkInput& sink) {}
-
 std::unique_ptr<GlobalSinkState> WindowExecutor::GetGlobalState(
   ClientContext& client, const idx_t payload_count,
   const ValidityMask& partition_mask, const ValidityMask& order_mask) const {

@@ -433,7 +433,7 @@ std::optional<BlockCodec> ParseBlockCodecOption(
   for (const auto codec : allowed) {
     for (const auto& entry : BLOCK_CODEC_NAMES) {
       if (entry.codec == codec && !absl::c_linear_search(names, entry.name)) {
-        names.push_back(entry.name);
+        names.emplace_back(entry.name);
       }
     }
   }
@@ -1146,7 +1146,7 @@ void BlockStreamEncoder::Encode(std::span<const data_t> input, bool finish,
       if (finish && snappy_pending.empty()) {
         return EncodeAll(input, out);
       }
-      snappy_pending.insert(snappy_pending.end(), input.begin(), input.end());
+      snappy_pending.append_range(input);
       if (finish) {
         EncodeAll(snappy_pending, out);
         snappy_pending.clear();

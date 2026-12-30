@@ -52,13 +52,11 @@ constexpr std::string_view kStrictlyContainsOp = ">>";
 constexpr std::string_view kOverlapsOp = "&&";
 
 const duckdb::Expression& PeelCidrCast(const duckdb::Expression& expr) {
-  if (!duckdb::BoundCastExpression::IsCast(expr) ||
-      !irs::pg::IsInet(expr.GetReturnType())) {
-    return expr;
-  }
-  const auto& child = duckdb::BoundCastExpression::Child(
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
-  return irs::pg::IsCidr(child.GetReturnType()) ? child : expr;
+  return duckdb::BoundCastExpression::BelowCasts(
+    expr, [](const auto& cast, const auto& child) {
+      return irs::pg::IsInet(cast.GetReturnType()) &&
+             irs::pg::IsCidr(child.GetReturnType());
+    });
 }
 
 const duckdb::Expression& PeelSortKey(const duckdb::Expression& expr) {

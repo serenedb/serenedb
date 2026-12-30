@@ -51,7 +51,7 @@ void ParseOptions(int argc, char* argv[]) {
       return absl::StrCat(build::VersionLine(program), "\n");
     };
   usage_config.contains_help_flags = [](std::string_view file) {
-    return file.find("third_party/") == std::string_view::npos;
+    return !file.contains("third_party/");
   };
   usage_config.contains_helpshort_flags = usage_config.contains_help_flags;
   usage_config.contains_helppackage_flags = usage_config.contains_help_flags;

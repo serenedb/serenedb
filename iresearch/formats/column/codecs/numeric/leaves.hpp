@@ -28,6 +28,7 @@
 #include "iresearch/formats/column/codecs/bytes/lz4.hpp"
 #include "iresearch/formats/column/codecs/bytes/zstd.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -49,7 +50,7 @@ struct Leaf final : State {
 
   explicit Leaf(ColumnDataCheckpointData& data) : compressor{LeafLevel(data)} {}
 
-  typename Codec::Compressor compressor;
+  Codec::Compressor compressor;
   ScratchVector<char> out;
 };
 
@@ -79,7 +80,7 @@ struct LeafAxis : Axis<ByteCodec::Lz4, ByteCodec::Zstd> {
 inline std::span<const char> CompressLeaf(ByteCodec leaf,
                                           ColumnDataCheckpointData& data,
                                           std::span<const uint8_t> raw) {
-  return Resolve<LeafAxis>(leaf, [&]<typename Codec>() IRS_FORCE_INLINE {
+  return Resolve<LeafAxis>(leaf, [&]<typename Codec> IRS_FORCE_INLINE {
     return CompressLeaf<Codec>(data, raw);
   });
 }

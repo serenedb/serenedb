@@ -1,0 +1,55 @@
+control substitution on
+
+statement ok
+CREATE SECRET (
+    TYPE GCS, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    REGION 'eu-west-1', ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', URL_STYLE 'path', USE_SSL false,
+    USER_PROJECT 'secret-project', REQUESTER_PAYS true
+);
+
+statement ok
+SET gcs_user_project = 'session-project';
+
+statement ok
+SET s3_enable_deprecated_url_parameters = true;
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+COPY (SELECT 'payload'::BLOB) TO 'gs://test-bucket/${__DATABASE__}/single' (FORMAT blob);
+
+statement ok
+COPY (SELECT repeat('ax', 5242880)::BLOB) TO 'gs://test-bucket/${__DATABASE__}/multi' (FORMAT blob);
+
+query
+SELECT content = 'payload'::BLOB AS intact
+FROM read_blob('gs://test-bucket/${__DATABASE__}/single?gcs_user_project=url-project');
+----
+intact
+t
+
+query
+SELECT size, content = repeat('ax', 5242880)::BLOB AS intact
+FROM read_blob('gs://test-bucket/${__DATABASE__}/multi');
+----
+size	intact
+10485760	t
+
+statement ok
+CREATE MACRO header_value(h, name) AS (
+    SELECT any_value(e.value) FROM unnest(map_entries(h)) AS t(e) WHERE lower(e.key) = lower(name)
+);
+
+query
+SELECT DISTINCT request.type AS verb, header_value(request.headers, 'x-goog-user-project') AS billed,
+       header_value(request.headers, 'x-amz-request-payer') AS aws
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type IN ('GET', 'PUT', 'POST') AND request.url LIKE '%/${__DATABASE__}/%'
+ORDER BY verb, billed;
+----
+verb	billed	aws
+GET	secret-project	NULL
+GET	url-project	NULL
+POST	secret-project	NULL
+PUT	secret-project	NULL

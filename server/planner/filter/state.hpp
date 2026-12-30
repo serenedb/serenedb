@@ -57,7 +57,6 @@ struct ExpressionFilterState final : TableFilterState {
     ClientContext& context, const TableFilter& filter);
 
   ExpressionFilterState(ClientContext& context, const Expression& expression);
-  ~ExpressionFilterState() final;
 
   static bool IsFast(const TableFilterState& state) {
     return static_cast<bool>(

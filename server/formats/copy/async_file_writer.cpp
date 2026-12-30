@@ -247,12 +247,6 @@ void AsyncFileWriter::RegisterStagedWrite(
   RegisterWriteInternal(std::move(buffer), offset, schedule_mode);
 }
 
-void AsyncFileWriter::RegisterWriteInternal(
-  std::unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
-  ScheduleMode schedule_mode) {
-  write_queue->RegisterWrite(std::move(buffer), offset, schedule_mode);
-}
-
 void AsyncFileWriter::WriteDataSynchronously(data_ptr_t buffer,
                                              idx_t write_size) {
   auto copied_size = copied_buffer ? copied_buffer->Size() : 0;
@@ -314,20 +308,6 @@ void AsyncFileWriter::SealCopiedBuffer(ScheduleMode schedule_mode) {
                       schedule_mode);
 }
 
-AsyncFileWriter::BatchGuard AsyncFileWriter::StartBatch() {
-  return BatchGuard(*this);
-}
-
-void AsyncFileWriter::BeginBatch() { write_queue->BeginBatch(); }
-
-void AsyncFileWriter::LeaveBatch() noexcept { write_queue->LeaveBatch(); }
-
-FileWriteMode AsyncFileWriter::GetWriteMode() { return handle->GetWriteMode(); }
-
-bool AsyncFileWriter::WritesMayBlock() {
-  return !(local_in_place && IsLocalFile()) && handle->WritesMayBlock();
-}
-
 bool AsyncFileWriter::IsLocalFile() {
   auto local_file = fs.IsLocalFileSystem();
   if (!local_file && handle) {
@@ -385,10 +365,6 @@ void AsyncFileWriter::ApplyBackpressure() {
   }
   SealCopiedBuffer(ScheduleMode::DEFER);
   write_queue->ApplyBackpressure();
-}
-
-void AsyncFileWriter::WaitAll() {
-  WaitAllInternal(BatchDrainMode::PRESERVE_BATCH);
 }
 
 void AsyncFileWriter::WaitAllInternal(BatchDrainMode batch_drain_mode) {

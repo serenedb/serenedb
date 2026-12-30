@@ -218,8 +218,7 @@ ListColumnReader::ListColumnReader(
   : ColumnReader(reader, schema),
     child_column_reader(std::move(child_column_reader_p)),
     read_cache(reader.allocator, ListType::GetChildType(Type())),
-    read_vector(read_cache),
-    overflow_child_count(0) {
+    read_vector(read_cache) {
   child_defines.resize(reader.allocator, STANDARD_VECTOR_SIZE);
   child_repeats.resize(reader.allocator, STANDARD_VECTOR_SIZE);
   child_defines_ptr = (uint8_t*)child_defines.ptr;
@@ -227,10 +226,6 @@ ListColumnReader::ListColumnReader(
   if (child_column_reader) {
     child_column_reader->SetParent(*this);
   }
-}
-
-ColumnReader& ListColumnReader::GetChildReader() {
-  return *child_column_reader;
 }
 
 void ListColumnReader::ApplyPendingSkips(data_ptr_t define_out,

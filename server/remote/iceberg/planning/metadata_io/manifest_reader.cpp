@@ -20,13 +20,7 @@
 #include "iresearch/vector/struct.hpp"
 #include "server/remote/iceberg/metadata/record_columns.hpp"
 
-namespace duckdb {
-namespace manifest_file {
-
-ManifestReader::ManifestReader(const AvroScan& scan)
-  : BaseManifestReader(scan) {}
-
-ManifestReader::~ManifestReader() = default;
+namespace duckdb::manifest_file {
 
 void ManifestReader::Read() {
   if (finished) {
@@ -114,5 +108,4 @@ void ManifestReader::ReadChunk(
   }
 }
 
-}  // namespace manifest_file
-}  // namespace duckdb
+}  // namespace duckdb::manifest_file

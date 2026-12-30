@@ -34,7 +34,7 @@ class BinaryReader {
 
   template<typename T>
   T Read() {
-    static_assert(std::is_trivially_copyable<T>::value,
+    static_assert(std::is_trivially_copyable_v<T>,
                   "Type must be trivially copyable");
     CheckSize(sizeof(T));
     T value;
@@ -45,7 +45,7 @@ class BinaryReader {
 
   template<typename T>
   T ReadBE() {
-    static_assert(std::is_trivially_copyable<T>::value,
+    static_assert(std::is_trivially_copyable_v<T>,
                   "Type must be trivially copyable");
     CheckSize(sizeof(T));
 

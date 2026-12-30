@@ -15,7 +15,7 @@
 
 namespace duckdb {
 
-//! Caching mode for CachingFileSystemWrapper.
+//! Caching mode of a CachedFile.
 //! By default only remote files will be cached, but it's also allowed to cache
 //! local for direct IO use case.
 enum class CachingMode : uint8_t {

@@ -42,11 +42,6 @@ bool VectorOperations::DefaultTryCast(Vector& source, Vector& result,
                                    error_message, strict);
 }
 
-void VectorOperations::DefaultCast(Vector& source, Vector& result, idx_t count,
-                                   bool strict) {
-  VectorOperations::DefaultTryCast(source, result, count, nullptr, strict);
-}
-
 bool VectorOperations::TryCast(ClientContext& context, Vector& source,
                                Vector& result, idx_t count,
                                std::string* error_message, bool strict,
@@ -55,11 +50,6 @@ bool VectorOperations::TryCast(ClientContext& context, Vector& source,
   return VectorOperations::TryCast(CastFunctionSet::Get(), get_input, source,
                                    result, count, error_message, strict,
                                    nullify_parent);
-}
-
-void VectorOperations::Cast(ClientContext& context, Vector& source,
-                            Vector& result, idx_t count, bool strict) {
-  VectorOperations::TryCast(context, source, result, count, nullptr, strict);
 }
 
 }  // namespace duckdb

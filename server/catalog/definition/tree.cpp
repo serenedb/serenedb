@@ -42,8 +42,14 @@
 #include "server/parser/statement/select.hpp"
 #include "server/parser/statement/update.hpp"
 #include "server/parser/tableref/at_clause.hpp"
-#include "server/parser/tableref/list.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/expression_list.hpp"
+#include "server/parser/tableref/join.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
+#include "server/parser/tableref/pivot.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/parser/tableref/table_function.hpp"
 
 namespace sdb::catalog {
 namespace {

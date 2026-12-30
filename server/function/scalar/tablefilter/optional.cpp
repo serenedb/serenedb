@@ -16,10 +16,6 @@
 
 namespace duckdb {
 
-OptionalFilterFunctionData::OptionalFilterFunctionData(
-  std::unique_ptr<Expression> child_filter_expr_p)
-  : child_filter_expr(std::move(child_filter_expr_p)) {}
-
 std::unique_ptr<FunctionData> OptionalFilterFunctionData::Copy() const {
   return std::make_unique<OptionalFilterFunctionData>(
     child_filter_expr ? child_filter_expr->Copy() : nullptr);

@@ -82,11 +82,15 @@ class Change final {
                     std::shared_ptr<const Definition> definition);
   void Drop(Oid oid);
   void ReplaceRows(Oid table) { _emptied.push_back(table); }
-  void Send(RemoteChange change) { _operations.push_back(std::move(change)); }
+  void Send(RemoteChange change) {
+    _operations.emplace_back(std::move(change));
+  }
 
   void Notice(std::string_view message, std::string_view detail = {},
               std::string_view hint = {});
-  void Warn(int code, std::string_view message);
+  void Warn(int code, std::string_view message) {
+    _notices.push_back(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
+  }
   void BindUsersAgain(const Object& changed, std::string refusal);
 
   void Apply() &&;

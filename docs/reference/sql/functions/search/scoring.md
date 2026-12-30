@@ -68,6 +68,14 @@ See [token positions and feature flags](../../../../search/text-analysis.md#toke
 A single index scan can apply only one scorer function. Two different scorers over the same index in one `SELECT` raise `Only one scorer function is allowed per inverted index`. To compute several scores for the same rows, combine the per-scorer queries with `UNION`.
 :::
 
+## Scoring the rows of a subquery {#subqueries}
+
+An outer query can score the rows that a subquery, a `WITH` query, `DISTINCT` or a join passes on, also next to correlated subqueries. Pass the `tableoid` on under a name of its own and give that name to the scorer:
+
+<SqlLogicTest id="sql/functions/full_text_search/bm25_subquery" />
+
+`GROUP BY`, `UNION` and the other set operations, and recursive queries make rows that stand for several rows of the index, or for none. Over such rows a scorer fails with `bm25() requires an inverted index scan in the same sub-query`: compute the score below them and pass on the value.
+
 ## Choosing a scorer
 
 | If you want… | Use |
@@ -305,7 +313,7 @@ WHERE  body @@ 'fox' OR (body @@ 'cat')::score('constant(1)');
 
 The `fox` branch stays on BM25 and the `cat` branch scores a flat `1`. Any [scorer](#scorers) may be named.
 
-`::score(NULL)` excludes a subtree from scoring altogether. It still selects rows, contributes nothing to the score and requests no index features, so its postings are read without frequency or norms:
+`::score(NULL)` excludes a subtree from scoring altogether, also the clauses in it that have a `::score` of their own. It still selects rows, contributes nothing to the score and requests no index features, so its postings are read without frequency or norms:
 
 ```sql
 SELECT id, BM25(docs_idx.tableoid) AS score

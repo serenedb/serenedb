@@ -90,7 +90,7 @@ query
 EXPLAIN (FORMAT compact) SELECT k, v FROM ordered_rows ORDER BY k LIMIT 7000000;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 7000000
+STREAMING_LIMIT (est=7000000) Limit: 7000000
   PROJECTION (est=8000000) Projections: #0, CAST(#1 AS BIGINT)
     UNION
       ORDER_BY (est=3932160) Order By: k ASC

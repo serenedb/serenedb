@@ -32,15 +32,15 @@
 #include <vector>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/exclude_block.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/ordering/top_k.hpp"
-#include "iresearch/utils/ordering/unstable_sort.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/sort/top_k.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::top {
 

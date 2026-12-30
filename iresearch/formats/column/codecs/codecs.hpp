@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/validity_mask.hpp>
-
-#include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
 namespace irs::codecs {
 
@@ -35,6 +35,10 @@ void AlignedScan(const duckdb::validity_t* input, duckdb::idx_t input_start,
 void UnalignedScan(const duckdb::validity_t* input, duckdb::idx_t input_size,
                    duckdb::idx_t input_start, duckdb::ValidityMask& result_mask,
                    duckdb::idx_t result_offset, duckdb::idx_t scan_count);
+void SelectedScan(const duckdb::validity_t* input, duckdb::idx_t input_start,
+                  const duckdb::SelectionVector& sel, duckdb::idx_t count,
+                  duckdb::ValidityMask& result_mask,
+                  duckdb::idx_t result_offset);
 
 extern const Codec kDictLz4Codec;
 extern const Codec kLz4Codec;

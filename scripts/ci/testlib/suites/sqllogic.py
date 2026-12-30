@@ -1,11 +1,13 @@
 import os
 import re
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
 import services
 
+from ..config import cpu_count
 from ..scheduler import CRASHED, FAILED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import Skip, plan, skipped
@@ -13,6 +15,7 @@ from . import Skip, plan, skipped
 ENGINES = ("pg-wire-simple", "pg-wire-extended")
 DUCK_ENGINE = "duckdb"
 THREADS = {"SLURM_CPUS_ON_NODE": str(min(os.cpu_count() or 16, 16))}
+LEAST_SERVER_THREADS = 8
 PLANNED_EXITS = (0, 75)
 STATEFUL_SERVICES = ("minio", "azurite", "iceberg", "postgres", "clickhouse")
 INFERENCE_FIXTURES = ("svc:ollama", "svc:kev")
@@ -28,10 +31,14 @@ SERVER_WIDE = re.compile(r"^\s*(?:create\s+(?:or\s+replace\s+)?(?:persistent\s+|
                          r"|drop\s+(?:persistent\s+|temporary\s+)?secret|(?:set|reset)\s+global|show\s+all)\b",
                          re.I | re.M)
 OWN_SERVER_MEM_GB = 1.0
-SHARED_SERVER_SETTINGS = {"fsync_mode": "none"}
+SERVER_SETTINGS = {"fsync_mode": "none"}
 DURATION_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 _runner_lock = threading.Lock()
 _runner_path = None
+
+
+def server_threads():
+    return 0 if cpu_count() >= LEAST_SERVER_THREADS else LEAST_SERVER_THREADS
 
 
 def sqllogic_dir(ctx):
@@ -212,9 +219,13 @@ def _runner_failure(log):
     return (last if what is None else what)[:300]
 
 
+def runner_labels(label):
+    return ["--label", label, "--label", sys.platform]
+
+
 def _runner_args(ctx, args, rel, engine, server, env, part=None, label="serenedb"):
     argv = [runner_binary(ctx), rel, "--host", server.host, "--port", str(server.port),
-            "--engine", engine, "--jobs", "1", "--label", label, "--shutdown-timeout", "60",
+            "--engine", engine, "--jobs", "1", *runner_labels(label), "--shutdown-timeout", "60",
             "--retry-scale", f"{ctx.config.slowdown:g}"]
     if server.ssl_port:
         argv += ["--ssl-port", str(server.ssl_port)]
@@ -279,6 +290,7 @@ def sqllogic_units(ctx, args, skips):
     units = []
     pool = ("servers",) if args.server else ()
     shared = () if args.server else ("servers",)
+    starts_servers = not args.server or ctx.build.dir
     for path in find_tests(base / "sdb", args.fast):
         rel = str(path.relative_to(base))
         if CORPUS in rel and not args.corpus:
@@ -292,7 +304,7 @@ def sqllogic_units(ctx, args, skips):
         if args.biglake and "svc:biglake" not in fixtures:
             continue
         own = file_skip(path)
-        alone = not args.server and changes_the_server(path)
+        alone = starts_servers and changes_the_server(path)
         for engine in engines(args):
             uid = f"sqllogic:{engine}:{rel}"
             skip = own or skipped(skips, uid)
@@ -309,7 +321,8 @@ def sqllogic_units(ctx, args, skips):
                 units.append(Unit(uid, suite_of(path, "sqllogic"),
                                   _sqllogic_run(ctx, args, rel, engine, alone=alone),
                                   cpus=cpus, mem_gb=OWN_SERVER_MEM_GB if alone else 0.3,
-                                  fixtures=pool + fixtures, shared=() if alone else shared, cost=cost,
+                                  fixtures=fixtures if alone else pool + fixtures,
+                                  shared=() if alone else shared, cost=cost,
                                   timeout=timeout, group=f"sqllogic:{rel}"))
                 continue
             parts = corpus_parts(ctx, args, cost)
@@ -345,7 +358,8 @@ def postgres_units(ctx, args, skips):
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
             timeout = unit_timeout(ctx, args, timeout, path)
-            units.append(Unit(uid, "postgres", _shared_run(ctx, args, rel, engine, "pgref", "postgres"),
+            units.append(Unit(uid, suite_of(path, "postgres"),
+                              _shared_run(ctx, args, rel, engine, "pgref", "postgres"),
                               cpus=1, mem_gb=0.3, fixtures=("pgref",) + fixtures, cost=cost,
                               timeout=timeout, group=f"postgres:{rel}"))
     return units
@@ -371,15 +385,15 @@ def duck_units(ctx, args, skips):
             fixtures = service_fixture_names(path, False)
         except ValueError as e:
             raise SystemExit(str(e))
-        units.append(Unit(uid, "duck", _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0, cost=cost,
-                          timeout=unit_timeout(ctx, args, timeout, path), group=f"duck:{rel}",
+        units.append(Unit(uid, suite_of(path, "duck"), _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0,
+                          cost=cost, timeout=unit_timeout(ctx, args, timeout, path), group=f"duck:{rel}",
                           fixtures=fixtures))
     return units
 
 
 def _duck_run(ctx, args, rel):
     def run(r):
-        argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", "--label", "duckdb",
+        argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", *runner_labels("duckdb"),
                 "--shutdown-timeout", "60", "--retry-scale", f"{ctx.config.slowdown:g}"]
         if args.override:
             argv += ["--override"]
@@ -393,8 +407,9 @@ def _duck_run(ctx, args, rel):
 
 def _private_run(ctx, args, rel, engine, part):
     def run(r):
-        server = Server(ctx, r.dir / "server", listen_ssl=True, profile_dir=r.profile_dir,
-                        extra_env={"POSTGRES_PASSWORD": "postgres"}).start()
+        server = Server(ctx, r.dir / "server", threads=server_threads(), listen_ssl=True,
+                        profile_dir=r.profile_dir, extra_env={"POSTGRES_PASSWORD": "postgres"},
+                        settings=SERVER_SETTINGS).start()
         r.stack_pids = lambda: (server.pid(),)
         try:
             res = r.exec(_runner_args(ctx, args, rel, engine, server, r.env, part),
@@ -437,7 +452,7 @@ def _sqllogic_run(ctx, args, rel, engine, part=None, alone=False):
     shared = _shared_run(ctx, args, rel, engine, "servers", "serenedb", part)
 
     def run(r):
-        if (alone or r.alone) and not args.server:
+        if alone or (r.alone and not args.server):
             return private(r)
         return shared(r)
 
@@ -471,7 +486,8 @@ def recovery_units(ctx, args, skips):
 
 def _recovery_run(ctx, args, rel):
     def run(r):
-        server = RestartingServer(ctx, r.dir / "server", profile_dir=r.profile_dir).start()
+        server = RestartingServer(ctx, r.dir / "server", threads=server_threads(),
+                                  profile_dir=r.profile_dir).start()
         r.stack_pids = lambda: (server.pid(),)
         env = {"SDB_DATADIR": str(server.datadir), **RECOVERY_RETRY}
         try:
@@ -504,7 +520,7 @@ def fixture_factories(ctx, args):
         factories["pgref"] = lambda c: ExternalServer(args.server, args.server_ssl_port)
         return factories
     factories["servers"] = lambda c: ServerPool(c, count=args.servers or max(
-        1, c.jobs // c.config.units_per_server), threads=0,
-        extra_env={"POSTGRES_PASSWORD": "postgres"}, settings=SHARED_SERVER_SETTINGS)
+        1, c.jobs // c.config.units_per_server), threads=server_threads(),
+        extra_env={"POSTGRES_PASSWORD": "postgres"}, settings=SERVER_SETTINGS)
     factories["pgref"] = PostgresReference
     return factories

@@ -23,24 +23,23 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <limits>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/internal/write_chunk.hpp"
+#include "iresearch/formats/column/write_chunk.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs {
 
@@ -155,8 +154,6 @@ class ListIngest {
 
   void Add(const duckdb::Vector& vec, duckdb::idx_t off, duckdb::idx_t count);
 
-  void CheckDistinct();
-
   ListParts Take();
 
   uint64_t Bytes() const noexcept;
@@ -164,8 +161,8 @@ class ListIngest {
  private:
   static constexpr uint32_t kNoRep = std::numeric_limits<uint32_t>::max();
   static constexpr uint64_t kNoCode = std::numeric_limits<uint64_t>::max();
-  static constexpr uint64_t kProbeEvery = 8;
-  static constexpr duckdb::idx_t kProbeRows = 512;
+  static constexpr uint64_t kProbeEvery = 8 * STANDARD_VECTOR_SIZE;
+  static constexpr size_t kProbeLists = 512;
 
   struct Fresh {
     uint32_t rep;
@@ -217,6 +214,8 @@ class ListIngest {
   duckdb::LogicalType _child_type;
   bool _borrow;
   bool _dedup = true;
+  bool _sequence = true;
+  uint32_t _prev = kNoRep;
   uint64_t _code_base = 0;
   uint64_t _next_code = 0;
   uint64_t _last_code = 0;
@@ -224,9 +223,8 @@ class ListIngest {
   uint64_t _elem_base = 0;
   uint64_t _window_rows = 0;
   uint64_t _window_lists = 0;
-  uint64_t _off_chunks = 0;
-  bool _sequence = true;
-  uint32_t _prev = kNoRep;
+  uint64_t _off_rows = 0;
+  TrackedVector<uint64_t> _probe;
   TrackedVector<uint64_t> _codes;
   TrackedVector<uint64_t> _ends;
   TrackedVector<WriteChunk> _elems;

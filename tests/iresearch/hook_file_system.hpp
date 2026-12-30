@@ -23,13 +23,14 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/memory_mapped_file.hpp>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
 
 namespace tests {
 
@@ -109,9 +110,6 @@ class HookFileSystem : public duckdb::FileSystem {
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
   void SyncDirectory(
     const std::string& directory,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
-  void SyncFiles(
-    std::span<const std::string> paths,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
 
   std::string GetName() const override { return "HookFileSystem"; }

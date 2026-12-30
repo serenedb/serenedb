@@ -27,16 +27,16 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/index/index_features.hpp"
+#include "iresearch/index/features.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/index/merge/progress.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/tracked.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs {
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import select
 import socket
 import ssl
 import struct
@@ -58,15 +59,19 @@ def own_tls_server_two_io_threads(tmp_path):
     yield from _serve(tmp_path, "--io_threads=2", http=None)
 
 
+def _client_context() -> ssl.SSLContext:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
 class _Tls:
     def __init__(self, sock: socket.socket) -> None:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
         self._sock = sock
         self._incoming = ssl.MemoryBIO()
         self._outgoing = ssl.MemoryBIO()
-        self._tls = context.wrap_bio(self._incoming, self._outgoing)
+        self._tls = _client_context().wrap_bio(self._incoming, self._outgoing)
         while True:
             try:
                 self._tls.do_handshake()
@@ -104,6 +109,21 @@ class _Tls:
         data = self._sock.recv(65536)
         assert data, "the server closed the connection"
         self._incoming.write(data)
+
+
+class _EightKbPerWakeup:
+    def __init__(self, tls: ssl.SSLSocket) -> None:
+        self._tls = tls
+
+    def write(self, *records: bytes) -> None:
+        self._tls.sendall(b"".join(records))
+
+    def read(self) -> bytes:
+        readable, _, _ = select.select([self._tls], [], [], 10)
+        assert readable, f"no more data comes, {self._tls.pending()} bytes are unread"
+        data = self._tls.recv(8192)
+        assert data, "the server closed the connection"
+        return data
 
 
 class _Plain:
@@ -248,6 +268,23 @@ def test_a_large_result_to_a_slow_reader_arrives_whole(server):
         tls.write(_message(
             b"Q", b"SELECT repeat('x', 1000) FROM generate_series(1, 10000)\0"))
         assert _rows(tls, rest)[0] == 10000
+
+
+def test_a_client_that_reads_8_kb_per_wakeup_gets_whole_results(server):
+    with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
+        sock.sendall(struct.pack("!II", 8, 80877103))
+        assert sock.recv(1) == b"S"
+        with _client_context().wrap_socket(sock) as connection:
+            tls = _EightKbPerWakeup(connection)
+            params = b"user\0postgres\0database\0postgres\0\0"
+            tls.write(struct.pack("!II", len(params) + 8, 196608) + params)
+            rest = _ready_for_query(tls, b"", 1)
+            for size, count in ((100, 1), (8192, 3), (9000, 3), (9000, 100),
+                                (20000, 1), (100000, 2)):
+                query = f"SELECT repeat('x', {size}) FROM generate_series(1, {count})"
+                tls.write(_message(b"Q", query.encode() + b"\0"))
+                rows, rest = _rows(tls, rest)
+                assert rows == count
 
 
 def _pipelined_results_arrive_whole(server) -> None:

@@ -27,9 +27,9 @@
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/ann/shared_floor.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::ann {
 
@@ -60,6 +60,18 @@ class Collector {
     }
     if (_lower.size() >= _k) {
       Merge();
+    }
+    if (_hits.size() >= _prune_at) {
+      Prune();
+    }
+  }
+
+  void AppendBounds(const doc_id_t* docs, const score_t* upper, size_t n) {
+    const auto floor = Floor();
+    for (size_t i = 0; i < n; ++i) {
+      if (upper[i] >= floor) {
+        _hits.push_back({.score = upper[i], .doc = docs[i]});
+      }
     }
     if (_hits.size() >= _prune_at) {
       Prune();

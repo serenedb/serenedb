@@ -23,8 +23,8 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/text/blob.hpp"
 #include "iresearch/formats/column/codecs/text/dictionary_scan.hpp"
+#include "iresearch/formats/column/codecs/text/function.hpp"
 #include "iresearch/formats/column/codecs/text/plain_scan.hpp"
-#include "iresearch/formats/column/codecs/text/text_function.hpp"
 
 /*
 lz4 frames in Data (string_layout.hpp draws the segments): frame 0 holds up
@@ -48,7 +48,8 @@ constinit const Codec kLz4Codec =
                     text::blob::kFrameFunction<Lz4, text::PlainRows>>();
 
 constinit const Codec kDictLz4Codec =
-  text::StringCodec<text::DictionaryScan<text::blob::Scan<Lz4>>,
+  text::StringCodec<text::DictionaryScan<text::Outputs<text::blob::Scan<Lz4>,
+                                                       ColumnOutput::Values>>,
                     Builder<text::DictionaryRows>,
                     text::blob::kFrameFunction<Lz4, text::DictionaryRows>>();
 

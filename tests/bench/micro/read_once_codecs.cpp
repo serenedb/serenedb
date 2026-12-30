@@ -32,15 +32,15 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
-#include <iresearch/common/file_system.hpp>
 #include <map>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/store/storage.hpp"
-#include "iresearch/utils/compression.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/compression/frames.hpp"
 
 namespace sdb::bench {
 namespace {
@@ -134,8 +134,8 @@ int64_t StripCompress(std::string_view in, char* out, size_t, int level) {
 int64_t StripDecompress(std::string_view in, char* out, size_t raw, int) {
   const irs::compression::Frames frames{
     .codec = irs::compression::Codec::Strip,
-    .raw_bytes = raw,
     .frame_bytes = static_cast<uint32_t>(raw),
+    .raw_bytes = raw,
     .sizes = {static_cast<uint32_t>(in.size())},
   };
   irs::compression::Decompress(frames, AsBytes(in),

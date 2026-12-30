@@ -29,8 +29,8 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/clustering.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/blas.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/math/blas.hpp"
 
 namespace {
 

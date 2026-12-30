@@ -24,21 +24,21 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types/string_type.hpp>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/fsst.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/fsst.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::codecs::text::fsst {
 
@@ -97,6 +97,11 @@ struct Fsst8 {
                                  const unsigned char* in, size_t size,
                                  unsigned char* out, size_t bytes) noexcept {
     return irs::fsst::DecompressPrefix(imported, in, size, out, bytes);
+  }
+
+  static size_t DecodedSize(const Imported& imported, const unsigned char* in,
+                            size_t size) noexcept {
+    return irs::fsst::DecodedSize(imported, in, size);
   }
 
   static irs::fsst::Decompressed DecompressStrings(
@@ -229,6 +234,26 @@ class Decoder {
     return Impl::DecompressPrefix(
       _imported, reinterpret_cast<const unsigned char*>(in), in_length,
       reinterpret_cast<unsigned char*>(out), bytes);
+  }
+
+  IRS_FORCE_INLINE size_t DecodeHead(const char* in, size_t in_length,
+                                     char* out, size_t want) const {
+    const auto dec = in_length * kMaxExpansion <= want
+                       ? Decode(in, in_length, out, want)
+                       : DecodePrefix(in, in_length, out, want);
+    if (dec > want + kPrefixSlack) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return dec;
+  }
+
+  IRS_FORCE_INLINE size_t DecodedSize(const char* in, size_t in_length) const {
+    const auto bytes = Impl::DecodedSize(
+      _imported, reinterpret_cast<const unsigned char*>(in), in_length);
+    if (bytes > in_length * kMaxExpansion) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return bytes;
   }
 
   template<bool kChained, typename Prefix, typename Visit>

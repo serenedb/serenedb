@@ -1,0 +1,763 @@
+[
+    {
+        "name": "allocator_bulk_deallocation_flush_threshold",
+        "description": "If a bulk deallocation larger than this occurs, flush outstanding allocations.",
+        "type": "VARCHAR",
+        "scope": "global"
+    },
+    {
+        "name": "allow_unredacted_secrets",
+        "description": "Allow printing unredacted secrets.",
+        "type": "BOOLEAN",
+        "scope": "global",
+        "default_value": "false",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "allowed_configs",
+        "description": "List of configuration options that are ALWAYS allowed to be changed, even when lock_configuration is true.",
+        "type": "VARCHAR[]",
+        "scope": "global"
+    },
+    {
+        "name": "allowed_directories",
+        "description": "List of directories, and directory prefixes, that are ALWAYS allowed to be queried, even when enable_external_access is false.",
+        "type": "VARCHAR[]",
+        "scope": "global",
+        "superuser_read": true
+    },
+    {
+        "name": "allowed_paths",
+        "description": "List of files that are ALWAYS allowed to be queried, even when enable_external_access is false.",
+        "type": "VARCHAR[]",
+        "scope": "global",
+        "superuser_read": true
+    },
+    {
+        "name": "approximate_join_order_threshold",
+        "description": "The minimum number of tables in a join to determine the optimal join order approximately instead of exactly.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "12",
+        "context": "user"
+    },
+    {
+        "name": "arrow_large_buffer_size",
+        "description": "Whether Arrow buffers for strings, blobs, UUIDs and bits should be exported using large buffers.",
+        "type": "BOOLEAN",
+        "default_scope": "global",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "arrow_lossless_conversion",
+        "description": "Whenever a type does not have a clear native or canonical extension match in Arrow, export the types with a duckdb.type_name extension name.",
+        "type": "BOOLEAN",
+        "default_scope": "global",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "arrow_output_list_view",
+        "description": "Whether the export to the Arrow format should use ListView as the physical layout for LIST columns.",
+        "type": "BOOLEAN",
+        "default_scope": "global",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "arrow_output_version",
+        "description": "Whether strings should be produced in Utf8View format instead of Utf8.",
+        "type": "ENUM<ArrowFormatVersion>",
+        "default_scope": "global",
+        "default_value": "1.0",
+        "context": "user"
+    },
+    {
+        "name": "asof_loop_join_threshold",
+        "description": "The maximum number of rows we need on the left side of an ASOF join to use a nested loop join.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "64",
+        "context": "user"
+    },
+    {
+        "name": "block_allocator_memory",
+        "description": "Physical memory that the block allocator is allowed to use. This memory is allocated once, never freed, and cannot be reduced.",
+        "type": "VARCHAR",
+        "scope": "global"
+    },
+    {
+        "name": "catalog_error_max_schemas",
+        "description": "The maximum number of schemas in the catalog that the system will scan to generate the \"did you mean...\" error message.",
+        "type": "UBIGINT",
+        "default_scope": "global",
+        "default_value": "100",
+        "context": "user"
+    },
+    {
+        "name": "csv_sniff_rows_per_file",
+        "description": "How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "2048"
+    },
+    {
+        "name": "debug_verification_mode",
+        "description": "Toggle the verification mode.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "is_debug": true
+    },
+    {
+        "name": "default_block_size",
+        "description": "The block size of new tables in databases created without BLOCK_SIZE.",
+        "type": "UBIGINT",
+        "scope": "global",
+        "default_value": "262144",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "default_collation",
+        "description": "The collation setting used when none is specified.",
+        "type": "VARCHAR",
+        "default_scope": "global",
+        "default_value": "",
+        "on_callbacks": [
+            "set"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "default_null_order",
+        "description": "The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).",
+        "type": "ENUM<DefaultOrderByNullType>",
+        "default_value": "NULLS_LAST",
+        "default_scope": "global",
+        "on_callbacks": [
+            "set"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "default_order",
+        "description": "The order type used when none is specified (ASC or DESC).",
+        "type": "ENUM<OrderType>",
+        "default_value": "ASCENDING",
+        "default_scope": "global",
+        "on_callbacks": [
+            "set"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "default_transaction_deferrable",
+        "description": "Sets the default deferrable status of new transactions.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "default_transaction_isolation",
+        "description": "Sets the transaction isolation level of each new transaction.",
+        "type": "ENUM<TransactionIsolationLevel>",
+        "default_scope": "local",
+        "default_value": "repeatable read",
+        "on_callbacks": [
+            "set"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "default_transaction_read_only",
+        "description": "Sets the default read-only status of new transactions.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "disable_timestamptz_casts",
+        "description": "Disable casting from timestamp to timestamptz.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "disabled_compression_methods",
+        "description": "Disable a specific, comma-separated set of compression methods.",
+        "type": "VARCHAR",
+        "scope": "global"
+    },
+    {
+        "name": "disabled_log_types",
+        "description": "Sets the list of disabled log types.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "struct": "DisabledLogTypes"
+    },
+    {
+        "name": "disabled_optimizers",
+        "description": "Disable a specific, comma-separated set of optimizers.",
+        "type": "VARCHAR",
+        "reads_as": "uint64_t",
+        "default_scope": "local",
+        "default_value": "",
+        "on_callbacks": [
+            "set"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "dynamic_or_filter_threshold",
+        "description": "The maximum amount of OR filters that are generated dynamically from a hash join.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "50",
+        "context": "user"
+    },
+    {
+        "name": "enable_http_metadata_cache",
+        "description": "Whether or not the global http metadata is used to cache HTTP metadata.",
+        "type": "BOOLEAN",
+        "default_scope": "global",
+        "default_value": "false",
+        "struct": "EnableHTTPMetadataCacheSetting"
+    },
+    {
+        "name": "enable_logging",
+        "description": "Enables the logger.",
+        "type": "BOOLEAN",
+        "scope": "global",
+        "struct": "EnableLogging"
+    },
+    {
+        "name": "enable_optimizer",
+        "description": "Whether the query optimizer is enabled.",
+        "type": "BOOLEAN",
+        "default_scope": "global",
+        "default_value": "true",
+        "context": "user"
+    },
+    {
+        "name": "enable_profiling",
+        "description": "Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.",
+        "type": "VARCHAR",
+        "scope": "local",
+        "nullable": true,
+        "resets": [
+            "local"
+        ],
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "enable_progress_bar",
+        "description": "Enables the progress bar, which prints progress to the terminal during long queries.",
+        "type": "BOOLEAN",
+        "scope": "local",
+        "initial_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "enable_progress_bar_print",
+        "description": "Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.",
+        "type": "BOOLEAN",
+        "scope": "local",
+        "initial_value": "true"
+    },
+    {
+        "name": "enabled_log_types",
+        "description": "Sets the list of enabled log types.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "struct": "EnabledLogTypes"
+    },
+    {
+        "name": "errors_as_json",
+        "description": "Output error messages as structured JSON instead of as a raw string.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "struct": "ErrorsAsJSONSetting",
+        "context": "user"
+    },
+    {
+        "name": "explain_output",
+        "description": "Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).",
+        "type": "ENUM<ExplainOutputType>",
+        "default_scope": "local",
+        "default_value": "PHYSICAL_ONLY",
+        "context": "user"
+    },
+    {
+        "name": "explain_output_format",
+        "description": "Column shape of EXPLAIN output (CLI = two columns, key and value, SERVER = single QUERY PLAN column with one row per line of a text or compact plan and one row per plan in other formats)",
+        "type": "ENUM<ExplainFormatShape>",
+        "default_scope": "local",
+        "default_value": "SERVER",
+        "context": "user"
+    },
+    {
+        "name": "external_file_cache_min_memory",
+        "description": "The memory that external file cache blocks of remote files keep when queries need memory (e.g. 1GB), by default 5% of memory_limit; below it, queries spill to the temporary directory first.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "resets": [
+            "global"
+        ]
+    },
+    {
+        "name": "external_file_cache_spill_size",
+        "description": "The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "initial_value": "max_temp_directory_size"
+    },
+    {
+        "name": "file_search_path",
+        "description": "A comma separated list of directories to search for input files.",
+        "type": "VARCHAR",
+        "default_scope": "local",
+        "default_value": "",
+        "superuser_read": true
+    },
+    {
+        "name": "filter_reorder",
+        "description": "How far filter reordering may move conjuncts that can throw: 'never' does not reorder filters at all; 'safe' reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' orders by cost alone",
+        "type": "ENUM<FilterReorder>",
+        "default_scope": "local",
+        "default_value": "fast",
+        "context": "user"
+    },
+    {
+        "name": "home_directory",
+        "description": "Sets the home directory of the database instance.",
+        "type": "VARCHAR",
+        "default_scope": "local",
+        "default_value": "",
+        "on_callbacks": [
+            "set"
+        ],
+        "superuser_read": true
+    },
+    {
+        "name": "http_client_pool_capacity",
+        "description": "Maximum number of idle HTTP connections kept open for reuse, derived from CPU and async thread counts unless explicitly set",
+        "type": "BIGINT",
+        "scope": "global",
+        "resets": [
+            "global"
+        ],
+        "struct": "HTTPClientPoolCapacitySetting"
+    },
+    {
+        "name": "http_proxy",
+        "description": "The HTTP proxy host. Defaults to the HTTP_PROXY environment variable.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "struct": "HTTPProxySetting",
+        "default_function": true
+    },
+    {
+        "name": "http_proxy_password",
+        "description": "The password for the HTTP proxy.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "default_value": "",
+        "struct": "HTTPProxyPasswordSetting",
+        "secret": true
+    },
+    {
+        "name": "http_proxy_username",
+        "description": "The username for the HTTP proxy.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "default_value": "",
+        "struct": "HTTPProxyUsernameSetting",
+        "secret": true
+    },
+    {
+        "name": "ieee_floating_point_ops",
+        "description": "Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "ignore_unknown_crs",
+        "description": "Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "integer_division",
+        "description": "Whether or not the / operator defaults to integer division, or to floating point division.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "true",
+        "context": "user"
+    },
+    {
+        "name": "integer_overflow",
+        "description": "What integer +, - and * and unary minus do when the result does not fit its type: ERROR raises an error, WRAP keeps the low bits of the result (two's complement wraparound).",
+        "type": "ENUM<IntegerOverflowMode>",
+        "default_scope": "local",
+        "default_value": "ERROR",
+        "context": "user"
+    },
+    {
+        "name": "late_materialization_lookup_max_rows",
+        "description": "The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "2048",
+        "context": "user"
+    },
+    {
+        "name": "late_materialization_max_rows",
+        "description": "The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "50",
+        "context": "user"
+    },
+    {
+        "name": "lock_configuration",
+        "description": "Whether configurations can be altered.",
+        "type": "BOOLEAN",
+        "scope": "global",
+        "default_value": "false"
+    },
+    {
+        "name": "logging_level",
+        "description": "Determines which 'severity' of log messages will be logged.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "struct": "LoggingLevel"
+    },
+    {
+        "name": "logging_mode",
+        "description": "Determines which types of log messages are logged.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "struct": "LoggingMode"
+    },
+    {
+        "name": "logging_storage",
+        "description": "Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "struct": "LoggingStorage"
+    },
+    {
+        "name": "match_recognize_max_states",
+        "description": "The maximum number of pattern states MATCH_RECOGNIZE explores for a single match, before it refuses the pattern (0 = no limit). A match is never refused below what matching the pattern without backtracking would take.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "1000000",
+        "context": "user"
+    },
+    {
+        "name": "max_execution_time",
+        "description": "The maximum execution time per query in milliseconds (0 = no limit).",
+        "type": "BIGINT",
+        "default_scope": "local",
+        "default_value": "0",
+        "context": "user"
+    },
+    {
+        "name": "max_streaming_buffer_size",
+        "description": "The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.",
+        "type": "VARCHAR",
+        "scope": "local",
+        "initial_value": "10MiB",
+        "context": "user"
+    },
+    {
+        "name": "max_temp_directory_size",
+        "description": "The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).",
+        "type": "VARCHAR",
+        "scope": "global",
+        "initial_value": "90% of available disk space"
+    },
+    {
+        "name": "memory_limit",
+        "description": "The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its queries use.",
+        "type": "VARCHAR",
+        "scope": "global_local",
+        "initial_value": "80% of available memory, less on small machines",
+        "resets": [
+            "local"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "merge_join_threshold",
+        "description": "The maximum number of rows on either table to choose a merge join.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "1000",
+        "context": "user"
+    },
+    {
+        "name": "nested_loop_join_threshold",
+        "description": "The maximum number of rows on either table to choose a nested loop join.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "5",
+        "context": "user"
+    },
+    {
+        "name": "operator_memory_limit",
+        "description": "The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).",
+        "type": "VARCHAR",
+        "scope": "local",
+        "nullable": true,
+        "context": "user"
+    },
+    {
+        "name": "order_by_non_integer_literal",
+        "description": "Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the check to a silent no-op instead of a binder error.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "ordered_aggregate_threshold",
+        "description": "The number of rows to accumulate before sorting.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "65536",
+        "on_callbacks": [
+            "set"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "partitioned_write_flush_threshold",
+        "description": "The number of rows threshold after which a thread state is flushed when writing using PARTITION_BY.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "524288",
+        "context": "user"
+    },
+    {
+        "name": "partitioned_write_max_open_files",
+        "description": "The maximum amount of files the system can keep open before flushing to disk when writing using PARTITION_BY.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "100",
+        "context": "user"
+    },
+    {
+        "name": "perfect_ht_threshold",
+        "description": "Threshold in bytes for when to use a perfect hash table.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "12",
+        "on_callbacks": [
+            "set"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "pivot_filter_threshold",
+        "description": "The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "20",
+        "context": "user"
+    },
+    {
+        "name": "pivot_limit",
+        "description": "The maximum number of pivot columns in a pivot statement.",
+        "type": "UBIGINT",
+        "default_scope": "local",
+        "default_value": "100000",
+        "context": "user"
+    },
+    {
+        "name": "prefer_range_joins",
+        "description": "Force the use of range joins with mixed predicates.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "preserve_insertion_order",
+        "description": "Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.",
+        "type": "BOOLEAN",
+        "default_scope": "global",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
+        "name": "profiling_coverage",
+        "description": "The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).",
+        "type": "VARCHAR",
+        "scope": "local",
+        "initial_value": "SELECT",
+        "context": "user"
+    },
+    {
+        "name": "profiling_output",
+        "description": "The file to which profiler output is written. When empty, the output is printed to the terminal.",
+        "type": "VARCHAR",
+        "scope": "local",
+        "initial_value": "",
+        "superuser_read": true,
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "profiling_renderer_settings",
+        "description": "A map of settings passed to the renderer of the profiler output, e.g. {'max_extra_lines': 100}. Settings not recognized by the active renderer are ignored.",
+        "type": "MAP(VARCHAR, VARCHAR)",
+        "scope": "local",
+        "initial_value": "{}",
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "progress_bar_time",
+        "description": "Configures how long (in milliseconds) a query needs to take before we start printing a progress bar.",
+        "type": "BIGINT",
+        "scope": "local",
+        "initial_value": "2000",
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "read_ahead_depth",
+        "description": "The number of scan jobs prefetched ahead of decoding. -1 = automatic, with the backlog being bound by a memory budget, 0 = disabled.",
+        "type": "BIGINT",
+        "default_scope": "global",
+        "default_value": "-1",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "schema",
+        "description": "Sets the default search schema. Equivalent to setting search_path to a single value.",
+        "type": "VARCHAR",
+        "scope": "local",
+        "initial_value": "public",
+        "resets": [
+            "local"
+        ],
+        "survives_rollback": true,
+        "context": "user"
+    },
+    {
+        "name": "search_path",
+        "description": "Sets the schema search order for names that are not schema-qualified.",
+        "type": "VARCHAR",
+        "scope": "local",
+        "initial_value": "\"$user\", public",
+        "resets": [
+            "local"
+        ],
+        "survives_rollback": true,
+        "context": "user"
+    },
+    {
+        "name": "standard_vector_size",
+        "description": "The compiled-in STANDARD_VECTOR_SIZE (read-only).",
+        "type": "UBIGINT",
+        "scope": "global",
+        "default_function": true,
+        "context": "internal"
+    },
+    {
+        "name": "statement_timeout",
+        "description": "Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.",
+        "type": "VARCHAR",
+        "stored_as": "max_execution_time",
+        "context": "user"
+    },
+    {
+        "name": "temp_directory",
+        "description": "Set the directory to which temporary files are written.",
+        "type": "VARCHAR",
+        "scope": "global",
+        "nullable": true,
+        "superuser_read": true
+    },
+    {
+        "name": "threads",
+        "description": "The number of total background threads used by the system; a session or transaction value caps the threads its queries use.",
+        "type": "BIGINT",
+        "scope": "global_local",
+        "resets": [
+            "local"
+        ],
+        "context": "user"
+    },
+    {
+        "name": "tracked_metrics",
+        "description": "A list of metric glob patterns to enable for collection, e.g. ['query.*', 'optimizer.*'].",
+        "type": "VARCHAR[]",
+        "scope": "local",
+        "initial_value": "[*]",
+        "context": "user"
+    },
+    {
+        "name": "transaction_deferrable",
+        "description": "Whether to defer a read-only serializable transaction until it can be executed with no possible serialization failures.",
+        "type": "BOOLEAN",
+        "scope": "local",
+        "initial_value": "false",
+        "resets": [
+            "local"
+        ],
+        "no_reset_all": true,
+        "survives_rollback": true,
+        "context": "user"
+    },
+    {
+        "name": "transaction_isolation",
+        "description": "Sets the current transaction's isolation level.",
+        "type": "ENUM<TransactionIsolationLevel>",
+        "scope": "local",
+        "initial_value": "repeatable read",
+        "resets": [
+            "local"
+        ],
+        "no_reset_all": true,
+        "survives_rollback": true,
+        "context": "user"
+    },
+    {
+        "name": "transaction_read_only",
+        "description": "Sets the current transaction's read-only status.",
+        "type": "BOOLEAN",
+        "scope": "local",
+        "initial_value": "false",
+        "resets": [
+            "local"
+        ],
+        "no_reset_all": true,
+        "survives_rollback": true,
+        "context": "user"
+    }
+]

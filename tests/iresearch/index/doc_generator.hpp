@@ -28,24 +28,19 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/iterator.hpp>
-#include <iresearch/utils/type_limits.hpp>
 
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "test_resources.hpp"
-#include "text_chain.hpp"
+#include "iresearch/analysis/tokenizers/keyword.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/utils/containers/iterator.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/text_chain.hpp"
 
-namespace irs {
-
-class Tokenizer;
-
-}  // namespace irs
 namespace tests {
 
 // Canonical mapping from JSON / test field-name string to a stable

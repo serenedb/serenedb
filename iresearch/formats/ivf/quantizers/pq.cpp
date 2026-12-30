@@ -22,19 +22,20 @@
 #include <absl/random/distributions.h>
 #include <absl/random/internal/pcg_engine.h>
 
-#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <span>
 
-#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/pq_codebook.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/ordered_bytes.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -395,25 +396,31 @@ class ProductQuantizerReader final : public QuantizerReader {
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,
                     score_t* out) final {
     SDB_ASSERT(block.size() % _group_bytes == 0);
-    const FastScanLut& lut = _cb->Lut();
     for (size_t off = 0; off < block.size();
          off += _group_bytes, out += kFastScanBbs) {
       const byte_type* codes = block.data() + off;
-      AccumulateFastScan(codes, lut.Packed(), _nsq, _accu.data());
-      if constexpr (M == VectorMetric::L2Sqr) {
-        const float* norms =
-          reinterpret_cast<const float*>(codes + _code_bytes);
-        const float q2 = _cb->QueryNorm();
-        for (size_t i = 0; i < kFastScanBbs; ++i) {
-          const float ip = lut.Decode(_accu[i]);
-          out[i] = -(q2 - 2.f * _qc - 2.f * ip + norms[i]);
-        }
-      } else {
-        for (size_t i = 0; i < kFastScanBbs; ++i) {
-          out[i] = lut.Decode(_accu[i]) + _qc;
-        }
-      }
+      AccumulateFastScan(codes, _cb->Lut().Packed(), _nsq, _accu.data());
+      DecodeGroup(_accu.data(), codes, out);
     }
+  }
+
+  void StartBlocks(std::span<QuantizerReader* const> readers) final {
+    _joint.Start(
+      readers, [](const QuantizerReader& reader) -> const FastScanLut& {
+        return static_cast<const ProductQuantizerReader&>(reader)._cb->Lut();
+      });
+  }
+
+  void ComputeBlocks(std::span<QuantizerReader* const> readers,
+                     std::span<const byte_type> block,
+                     std::span<const score_t> /*thresholds*/, score_t* out,
+                     size_t stride) final {
+    _joint.Score(block, _group_bytes, _nsq,
+                 [&](size_t q, const byte_type* codes, const uint16_t* accu,
+                     size_t first) {
+                   static_cast<const ProductQuantizerReader&>(*readers[q])
+                     .DecodeGroup(accu, codes, out + q * stride + first);
+                 });
   }
 
   void ScoreErrors(const byte_type* /*base*/, uint32_t /*record_size*/,
@@ -428,11 +435,29 @@ class ProductQuantizerReader final : public QuantizerReader {
   }
 
  private:
+  void DecodeGroup(const uint16_t* accu, const byte_type* codes,
+                   score_t* out) const noexcept {
+    const FastScanLut& lut = _cb->Lut();
+    if constexpr (M == VectorMetric::L2Sqr) {
+      const float* norms = reinterpret_cast<const float*>(codes + _code_bytes);
+      const float q2 = _cb->QueryNorm();
+      for (size_t i = 0; i < kFastScanBbs; ++i) {
+        const float ip = lut.Decode(accu[i]);
+        out[i] = -(q2 - 2.f * _qc - 2.f * ip + norms[i]);
+      }
+    } else {
+      for (size_t i = 0; i < kFastScanBbs; ++i) {
+        out[i] = lut.Decode(accu[i]) + _qc;
+      }
+    }
+  }
+
   std::shared_ptr<const ProductQuantizerCodebook<M>> _cb;
   size_t _nsq;
   size_t _code_bytes;
   size_t _group_bytes;
   std::array<uint16_t, kFastScanBbs> _accu;
+  JointFastScan _joint;
   float _qc = 0.f;
 };
 
@@ -450,10 +475,10 @@ std::shared_ptr<const QuantizerCodebook> ProductQuantizerStats<M>::MakeCodebook(
     this, query);
 }
 
-uint32_t NearestCentroid(const float* __restrict x, uint32_t dsub,
-                         const float* __restrict cent_t,
-                         const float* __restrict cnorm,
-                         float* __restrict dist) {
+uint32_t NearestCentroid(const float* IRS_RESTRICT x, uint32_t dsub,
+                         const float* IRS_RESTRICT cent_t,
+                         const float* IRS_RESTRICT cnorm,
+                         float* IRS_RESTRICT dist) {
   float x2 = 0.f;
   for (uint32_t j = 0; j < dsub; ++j) {
     x2 += x[j] * x[j];
@@ -463,7 +488,7 @@ uint32_t NearestCentroid(const float* __restrict x, uint32_t dsub,
   }
   for (uint32_t j = 0; j < dsub; ++j) {
     const float xj = -2.f * x[j];
-    const float* __restrict cj = cent_t + j * kPq8Ksub;
+    const float* IRS_RESTRICT cj = cent_t + j * kPq8Ksub;
     for (size_t c = 0; c < kPq8Ksub; ++c) {
       dist[c] += xj * cj[c];
     }
@@ -610,8 +635,8 @@ void InitSpread(const float* x, size_t n, uint32_t dsub, uint32_t k,
     absl::c_fill(dist, 0.f);
     for (uint32_t j = 0; j < dsub; ++j) {
       const float pj = p[j];
-      const float* __restrict col = xt.data() + j * n;
-      float* __restrict d = dist.data();
+      const float* IRS_RESTRICT col = xt.data() + j * n;
+      float* IRS_RESTRICT d = dist.data();
       for (size_t r = 0; r < n; ++r) {
         const float t = col[r] - pj;
         d[r] += t * t;
@@ -1037,14 +1062,14 @@ class ProductQuantizer8Codebook final : public QuantizerCodebook {
     const float* norms = _stats->CentroidNorms();
     for (size_t m = 0; m < pq.m; ++m) {
       const float* q = query.data() + m * dsub;
-      const float* __restrict ct = cent_t + m * dsub * kPq8Ksub;
-      float* __restrict out = _lut.data() + m * kPq8Ksub;
+      const float* IRS_RESTRICT ct = cent_t + m * dsub * kPq8Ksub;
+      float* IRS_RESTRICT out = _lut.data() + m * kPq8Ksub;
       if constexpr (M == VectorMetric::L2Sqr) {
         float q2 = 0.f;
         for (size_t j = 0; j < dsub; ++j) {
           q2 += q[j] * q[j];
         }
-        const float* __restrict cn = norms + m * kPq8Ksub;
+        const float* IRS_RESTRICT cn = norms + m * kPq8Ksub;
         for (size_t c = 0; c < kPq8Ksub; ++c) {
           out[c] = cn[c] + q2;
         }

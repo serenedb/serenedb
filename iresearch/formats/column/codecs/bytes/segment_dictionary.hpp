@@ -28,7 +28,7 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::codecs {
 

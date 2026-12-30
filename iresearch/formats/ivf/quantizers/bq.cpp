@@ -26,11 +26,11 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/ordered_bytes.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -518,12 +518,18 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
         step1[i] = fit.means[2] - fit.means[1];
       }
     }
+    if (_lay.half) {
+      Refine(_sample.data(), rows);
+      RefineDone();
+    }
     _sample.clear();
     _sample.shrink_to_fit();
   }
 
   BqLayout _lay;
   uint32_t _query_bits;
+  bool _ready = false;
+  bool _normalized = true;
   TrackedVector<float> _model;
   TrackedVector<double> _sum;
   TrackedVector<double> _sum2;
@@ -531,8 +537,6 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   TrackedVector<float> _sample;
   uint64_t _seen = 0;
   absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
-  bool _ready = false;
-  bool _normalized = true;
   TrackedVector<double> _cell_count;
   TrackedVector<double> _cell_sum;
   TrackedVector<uint8_t> _row;

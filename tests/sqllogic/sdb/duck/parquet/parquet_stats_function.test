@@ -108,7 +108,7 @@ SELECT stats(f), stats(d) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parqu
 query
 SELECT stats(f), stats(d) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow_nan.parquet', can_have_nan=true) LIMIT 1
 ----
-{"max":NaN,"min":-1.0,"null_count":0,"value_count":3}	{"max":NaN,"min":-1.0,"null_count":0,"value_count":3}
+{"max":"NaN","min":-1.0,"null_count":0,"value_count":3}	{"max":"NaN","min":-1.0,"null_count":0,"value_count":3}
 
 # Positive nan_count with finite bounds must retain NaN in the optimizer statistics
 foreach column f d
@@ -118,6 +118,6 @@ foreach column f d
 query
 SELECT stats(${column}) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/nan_count_bounds.parquet', can_have_nan=false) LIMIT 1
 ----
-{"max":NaN,"min":1.0,"null_count":1,"value_count":2}
+{"max":"NaN","min":1.0,"null_count":1,"value_count":2}
 
 endloop

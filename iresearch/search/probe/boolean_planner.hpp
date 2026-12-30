@@ -26,22 +26,22 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/probe_leaves.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/detail/window_set.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/leaf/probe.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/probe/boolean_sparse.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
 #include "iresearch/search/probe/plan.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::probe {
 
@@ -269,8 +269,12 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
   if (no_must && min_match != 0) {
     lead = std::min(docs_count, detail::LeadCandidates(should, should_filters));
   }
-  const auto reach = std::max<uint64_t>(
-    1, docs_count == 0 ? 0 : interrogations * lead / docs_count);
+  const auto reach = detail::RowsLeft(interrogations, lead, docs_count);
+  const detail::RowEstimate rows{
+    reach,
+    no_must || detail::FoldReachesSegment(static_cast<doc_id_t>(docs_count))
+      ? reach
+      : detail::RowsKept(must, must_filters, interrogations, segment)};
   Node::ptr held;
   if constexpr (detail::kScores<Scoring>) {
     if (absorbed != 0 || min_match != 0 || !should.empty() ||
@@ -282,9 +286,9 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
       }
     }
   } else if (min_match != 0) {
-    held =
-      MakeOptional(should, should_filters, min_match, segment,
-                   no_must ? interrogations : reach, scoring, ctx, score_t{0});
+    held = MakeOptional(should, should_filters, min_match, segment,
+                        no_must ? interrogations : rows.kept, scoring, ctx,
+                        score_t{0});
     if (!held) {
       return {};
     }
@@ -292,7 +296,7 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
     return MakeLiveDocs(segment);
   }
   auto exclusion = detail::PlanExclusion(detail::ExcludeUse::PerDoc, excludes,
-                                         exclude_filters, segment, reach, lead);
+                                         exclude_filters, segment, rows, lead);
   if (!exclusion) {
     return {};
   }

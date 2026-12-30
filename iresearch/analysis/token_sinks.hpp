@@ -23,16 +23,16 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <cstring>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <ranges>
 #include <span>
 #include <type_traits>
 
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 

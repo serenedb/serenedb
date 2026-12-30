@@ -21,18 +21,23 @@
 #pragma once
 
 #include <atomic>
-#include <iresearch/common/memory_mapped_file.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/storage/object_cache.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
-#include "iresearch/formats/column/internal/block_manager.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/column/block_manager.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs {
 
@@ -69,6 +74,9 @@ class ReadContext final : public BlockManager {
   bool Streams() const noexcept { return _merge_read && _streams; }
   void SetStreams(bool streams) noexcept { _streams = streams; }
 
+  duckdb::Vector Strings();
+
+  uint32_t StringSize(duckdb::block_id_t block);
   duckdb::string_t ReadString(duckdb::Vector& result, duckdb::block_id_t block,
                               int32_t offset);
 
@@ -77,10 +85,19 @@ class ReadContext final : public BlockManager {
   void Read(duckdb::idx_t position, duckdb::data_ptr_t target,
             duckdb::idx_t size);
 
+  using FirstTouches = containers::FlatHashSet<const std::atomic<bool>*>;
+
+  void PairScans(field_id column) { _pairs[column].clear(); }
+  FirstTouches* PairedTouches(field_id column) noexcept {
+    const auto pair = _pairs.find(column);
+    return pair == _pairs.end() ? nullptr : &pair->second;
+  }
+
   struct CacheSlot {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
+    FirstTouches* paired_touches = nullptr;
     duckdb::GlobalObjectCache::Handle cache;
     bool streams = false;
   };
@@ -104,11 +121,13 @@ class ReadContext final : public BlockManager {
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
   TrackedFlatHashMap<uint64_t, uint64_t> _sizes;
+  containers::NodeHashMap<field_id, FirstTouches> _pairs;
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;
-  duckdb::GlobalObjectCache::Handle _cache;
   bool _streams = false;
+  duckdb::GlobalObjectCache::Handle _cache;
+  std::optional<duckdb::VectorCache> _strings;
 };
 
 std::shared_ptr<ReadContext> MergeReadContext(
@@ -116,12 +135,19 @@ std::shared_ptr<ReadContext> MergeReadContext(
   bool streams = false);
 
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
-  return slot.touched->load(std::memory_order_relaxed);
+  return slot.touched->load(std::memory_order_relaxed) &&
+         !(slot.paired_touches && slot.paired_touches->contains(slot.touched));
 }
 
-inline bool SecondTouch(const ReadContext::CacheSlot& slot) noexcept {
-  return Touched(slot) ||
-         slot.touched->exchange(true, std::memory_order_relaxed);
+inline bool SecondTouch(const ReadContext::CacheSlot& slot) {
+  if (slot.touched->load(std::memory_order_relaxed) ||
+      slot.touched->exchange(true, std::memory_order_relaxed)) {
+    return Touched(slot);
+  }
+  if (slot.paired_touches) {
+    slot.paired_touches->insert(slot.touched);
+  }
+  return false;
 }
 
 }  // namespace irs

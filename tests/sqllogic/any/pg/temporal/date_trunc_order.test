@@ -1,0 +1,51 @@
+# date_trunc doesn't keep the order of intervals, whose months and days are counted apart
+statement ok
+CREATE TABLE dto_iv (k INTEGER, iv INTERVAL);
+
+
+statement ok
+INSERT INTO dto_iv VALUES (1, INTERVAL '1 month 40 days'), (2, INTERVAL '2 months');
+
+
+query
+SELECT k, date_trunc('month', iv) < INTERVAL '2 months' AS less FROM dto_iv ORDER BY k;
+----
+k	less
+1	t
+2	f
+
+
+query
+SELECT k FROM dto_iv WHERE date_trunc('month', iv) < INTERVAL '2 months';
+----
+k
+1
+
+
+# and before the first year, a century, a decade and a millennium begin after their other days
+statement ok
+CREATE TABLE dto_bc (k INTEGER, ts TIMESTAMP);
+
+
+statement ok
+INSERT INTO dto_bc VALUES (1, '0151-06-01 BC'), (2, '0050-06-01 BC'), (3, '0001-06-01 BC'), (4, '0001-06-01');
+
+
+query
+SELECT unit, (SELECT string_agg(k::TEXT, ',' ORDER BY k) FROM dto_bc WHERE date_trunc('century', ts) IS NOT DISTINCT FROM value AND unit = 'century') AS century, (SELECT string_agg(k::TEXT, ',' ORDER BY k) FROM dto_bc WHERE date_trunc('decade', ts) IS NOT DISTINCT FROM value AND unit = 'decade') AS decade, (SELECT string_agg(k::TEXT, ',' ORDER BY k) FROM dto_bc WHERE date_trunc('millennium', ts) IS NOT DISTINCT FROM value AND unit = 'millennium') AS millennium FROM (SELECT unit, date_trunc(unit, TIMESTAMP '0151-06-01 BC') AS value FROM (VALUES ('century'), ('decade'), ('millennium')) u(unit)) v ORDER BY unit;
+----
+unit	century	decade	millennium
+century	1	NULL	NULL
+decade	NULL	1	NULL
+millennium	NULL	NULL	1,2,3
+
+
+query
+SELECT (SELECT string_agg(k::TEXT, ',' ORDER BY k) FROM dto_bc WHERE date_trunc('century', ts) IS NOT DISTINCT FROM TIMESTAMP '0101-01-01 BC') AS century, (SELECT string_agg(k::TEXT, ',' ORDER BY k) FROM dto_bc WHERE date_trunc('decade', ts) IS NOT DISTINCT FROM date_trunc('decade', TIMESTAMP '0151-06-01 BC')) AS decade, (SELECT string_agg(k::TEXT, ',' ORDER BY k) FROM dto_bc WHERE date_trunc('millennium', ts) IS NOT DISTINCT FROM date_trunc('millennium', TIMESTAMP '0151-06-01 BC')) AS millennium, (SELECT string_agg(k::TEXT, ',' ORDER BY k) FROM dto_bc WHERE date_trunc('century', ts) IS DISTINCT FROM date_trunc('century', TIMESTAMP '0151-06-01 BC')) AS other;
+----
+century	decade	millennium	other
+NULL	1	1,2,3	2,3,4
+
+
+statement ok
+DROP TABLE dto_iv, dto_bc;

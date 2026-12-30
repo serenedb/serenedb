@@ -19,14 +19,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cmath>
-#include <iresearch/formats/ivf/clustering.hpp>
-#include <iresearch/formats/ivf/kmeans.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "iresearch/formats/ivf/clustering.hpp"
+#include "iresearch/formats/ivf/kmeans.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

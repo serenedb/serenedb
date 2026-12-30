@@ -1,0 +1,136 @@
+control substitution on
+
+# description: the functions that treat a list as a set, over short and long lists of every type, with NULLs, constants and repeated lists
+
+statement ok
+CREATE TABLE pairs AS SELECT i, CASE WHEN i % 11 = 5 THEN NULL ELSE list_transform(range(i % 150), lambda x: CASE WHEN (x + i) % 13 <> 4 THEN ((x * 31 + i * 7) % (i % 90 + 3))::INTEGER END) END AS a, CASE WHEN i % 17 = 3 THEN NULL ELSE list_transform(range(i * 7 % 40), lambda x: CASE WHEN i % 5 <> 0 OR x % 3 <> 1 THEN ((x * x + i) % (i % 90 + 8))::INTEGER END) END AS b FROM range(3000) r(i);
+
+# the answers are the same whatever type the numbers have
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double decimal(4,1) decimal(9,2) decimal(18,3) decimal(38,4) varchar
+
+query
+SELECT count(*) AS rows, count(a && b) AS known, count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover, count(*) FILTER (WHERE a <@ b) AS covered, sum(len(list_intersect(a, b))) AS common, sum(list_unique(a)) AS uniques, sum(len(list_distinct(a))) AS kept, sum(list_unique(b)) AS short FROM (SELECT a::${type}[] AS a, b::${type}[] AS b FROM pairs) t;
+----
+rows	known	overlap	cover	covered	common	uniques	kept	short
+3000	2566	2342	336	33	20940	97203	97203	33756
+
+query
+SELECT count(*) FILTER (WHERE a && [3, 40]::${type}[]) AS two, count(*) FILTER (WHERE a @> [1, 2]::${type}[]) AS both, count(*) FILTER (WHERE a && range(60, 90)::${type}[]) AS thirty, count(*) FILTER (WHERE b <@ range(0, 60)::${type}[]) AS sixty, count(*) FILTER (WHERE [7, 7, NULL, 8]::${type}[] <@ a) AS repeated, count(*) FILTER (WHERE a && []::${type}[]) AS empty, count(*) FILTER (WHERE a @> []::${type}[]) AS everything, count(a && NULL::${type}[]) AS unknown FROM (SELECT a::${type}[] AS a, b::${type}[] AS b FROM pairs) t;
+----
+two	both	thirty	sixty	repeated	empty	everything	unknown
+2327	1978	893	1897	1772	0	2727	0
+
+endloop
+
+# the elements themselves, and the order in which list_intersect returns them
+query
+SELECT md5(string_agg(coalesce(array_to_string(list_sort(list_distinct(a)), ','), 'none'), ';' ORDER BY i)) AS kept, md5(string_agg(coalesce(array_to_string(list_intersect(a, b), ','), 'none'), ';' ORDER BY i)) AS common, md5(string_agg(coalesce(array_to_string(list_intersect(b, a), ','), 'none'), ';' ORDER BY i)) AS reversed FROM pairs;
+----
+kept	common	reversed
+fcf5aef4683e422cd6bed45dc42ed323	7d4d19ccf80390572bd624114b190072	b1c3be8827e1d6de35b3044ff8032e7a
+
+query
+SELECT md5(string_agg(coalesce(array_to_string(list_sort(list_distinct(a)), ','), 'none'), ';' ORDER BY i)) AS kept, md5(string_agg(coalesce(array_to_string(list_intersect(a, b), ','), 'none'), ';' ORDER BY i)) AS common FROM (SELECT i, list_transform(a, lambda x: 'a text that is not stored inline ' || x) AS a, list_transform(b, lambda x: 'a text that is not stored inline ' || x) AS b FROM pairs) t;
+----
+kept	common
+86d1c8a139e33771ec2c45f951406b0e	f09f6af1b04c1ab124956881a8c5b9bc
+
+# lists longer than a scan of all elements is worth
+statement ok
+CREATE TABLE long AS SELECT i, list_transform(range(i * 37 % 900), lambda x: CASE WHEN x % 50 <> 7 THEN (x * 7 + i) % (i * 11 % 700 + 100) END) AS a, list_transform(range(i * 53 % 500), lambda x: (x * 5 + i) % 800) AS b FROM range(200) r(i);
+
+query
+SELECT count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover, count(*) FILTER (WHERE b <@ a) AS covered, sum(len(list_intersect(a, b))) AS common, sum(list_unique(a)) AS uniques, sum(list_sum(list_distinct(a))) AS total, sum(list_sum(list_intersect(b, a))) AS common_total, count(*) FILTER (WHERE a && range(5000, 5400)) AS none, count(*) FILTER (WHERE b <@ range(800)) AS inside FROM long;
+----
+overlap	cover	covered	common	uniques	total	common_total	none	inside
+198	10	10	9150	52852	13406246	2310890	0	200
+
+query
+SELECT count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover, sum(len(list_intersect(a, b))) AS common, sum(list_unique(a)) AS uniques, sum(len(list_distinct(a))) AS kept, count(*) FILTER (WHERE a && list_transform(range(700, 1000), lambda x: 'element ' || x)) AS some FROM (SELECT list_transform(a, lambda x: 'element ' || x) AS a, list_transform(b, lambda x: 'element ' || x) AS b FROM long) t;
+----
+overlap	cover	common	uniques	kept	some
+198	10	9150	52852	52852	25
+
+# elements that are compared by a key
+query
+SELECT count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover, count(*) FILTER (WHERE a <@ b) AS covered, sum(len(list_intersect(a, b))) AS common, sum(list_unique(a)) AS uniques, sum(len(list_distinct(a))) AS kept, count(*) FILTER (WHERE a && [{'k': 5, 't': 'text 5'}]) AS five FROM (SELECT list_transform(a, lambda x: {'k': x, 't': 'text ' || x}) AS a, list_transform(b, lambda x: {'k': x, 't': 'text ' || x}) AS b FROM pairs) t;
+----
+overlap	cover	covered	common	uniques	kept	five
+2347	336	23	21360	99802	99802	2149
+
+query
+SELECT count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover, sum(len(list_intersect(a, b))) AS common, sum(list_unique(a)) AS uniques, sum(list_sum(list_transform(list_distinct(a), lambda l: l[1]))) AS total FROM (SELECT list_transform(a, lambda x: [x, x // 2]) AS a, list_transform(b, lambda x: [x, x // 2]) AS b FROM pairs) t;
+----
+overlap	cover	common	uniques	total
+2347	336	21360	99802	2854916
+
+query
+SELECT count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover, sum(list_unique(a)) AS uniques FROM (SELECT list_transform(a, lambda x: to_days(x)) AS a, list_transform(b, lambda x: to_hours(x * 24)) AS b FROM pairs) t;
+----
+overlap	cover	uniques
+2342	336	97203
+
+# a day and 24 hours are equal, as they are for = and count(DISTINCT)
+onlyif duckdb
+query
+SELECT sum(len(list_intersect(a, b))) AS common, sum(len(list_distinct(list_concat(a, b)))) AS kept FROM (SELECT list_transform(a, lambda x: to_days(x)) AS a, list_transform(b, lambda x: to_hours(x * 24)) AS b FROM pairs) t;
+----
+common	kept
+326	130633
+
+skipif duckdb
+query
+SELECT sum(len(list_intersect(a, b))) AS common, sum(len(list_distinct(list_concat(a, b)))) AS kept FROM (SELECT list_transform(a, lambda x: to_days(x)) AS a, list_transform(b, lambda x: to_hours(x * 24)) AS b FROM pairs) t;
+----
+common	kept
+20940	110019
+
+query
+SELECT count(*) FILTER (WHERE a && b) AS overlap, sum(len(list_intersect(a, b))) AS common, sum(list_unique(a)) AS uniques, min(list_min(list_distinct(a))) AS first, max(list_max(list_distinct(a))) AS last FROM (SELECT list_transform(a, lambda x: DATE '2020-01-01' + x) AS a, list_transform(b, lambda x: DATE '2020-01-01' + x) AS b FROM pairs) t;
+----
+overlap	common	uniques	first	last
+2342	20940	97203	2020-01-01	2020-04-01
+
+query
+SELECT count(*) FILTER (WHERE a && b) AS overlap, count(*) FILTER (WHERE a @> b) AS cover, sum(len(list_intersect(a, b))) AS common, sum(list_unique(a)) AS uniques FROM (SELECT list_transform(a, lambda x: x % 2 = 0) AS a, list_transform(b, lambda x: x % 3 = 0) AS b FROM pairs) t;
+----
+overlap	cover	common	uniques
+2467	2516	4004	5346
+
+# all NaNs are the same element, and so are the two zeros
+query
+SELECT [-0.0::DOUBLE] && [0.0::DOUBLE] AS zeros, ['nan'::DOUBLE, 1] @> ['nan'::DOUBLE] AS nans, list_unique(['nan'::DOUBLE, 'nan', 0.0, -0.0, 1]) AS uniques, len(list_distinct(['nan'::REAL, 'nan', 0.0, -0.0, 1])) AS kept, len(list_intersect(['nan'::DOUBLE, 0.0], [-0.0::DOUBLE, 'nan', 'nan'])) AS common;
+----
+zeros	nans	uniques	kept	common
+t	t	3	3	2
+
+# repeated lists, lists behind a filter, and arrays
+query
+SELECT sum(len(list_intersect(p.a, s.l))) AS common, count(*) FILTER (WHERE s.l && p.b) AS overlap, count(*) FILTER (WHERE p.a @> s.l) AS cover, sum(list_unique(s.l)) AS uniques, sum(len(list_distinct(s.l))) AS kept FROM pairs p JOIN (SELECT k, CASE WHEN k <> 4 THEN list_transform(range(k * 9), lambda x: CASE WHEN x % 6 <> 5 THEN (x * k % 20)::INTEGER END) END AS l FROM range(7) r(k)) s ON p.i % 7 = s.k;
+----
+common	overlap	cover	uniques	kept
+14271	1596	1211	21436	21436
+
+query
+SELECT sum(list_unique(a)) AS uniques, count(*) FILTER (WHERE a && b) AS overlap, sum(len(list_intersect(a, b))) AS common FROM pairs WHERE i % 40 = 7;
+----
+uniques	overlap	common
+2688	61	354
+
+query
+SELECT count(*) FILTER (WHERE a && [2, 5]) AS overlap, count(*) FILTER (WHERE a @> [2, 2]) AS cover, sum(list_unique(a)) AS uniques, sum(list_sum(list_distinct(a))) AS total FROM (SELECT [i % 3, i % 5, i % 7]::BIGINT[3] AS a FROM pairs) t;
+----
+overlap	cover	uniques	total
+1857	1629	7628	16192
+
+query
+SELECT i, a && b AS overlap, a @> b AS cover, a <@ b AS covered, list_unique(a) AS uniques, len(list_intersect(a, b)) AS common FROM (VALUES (1, [NULL], [NULL]), (2, [], []), (3, [1], []), (4, [], [1]), (5, [1, NULL], [NULL, 1]), (6, NULL, [1]), (7, [1], NULL)) t(i, a, b) ORDER BY i;
+----
+i	overlap	cover	covered	uniques	common
+1	f	t	t	0	0
+2	f	t	t	0	0
+3	f	t	f	1	0
+4	f	f	t	0	0
+5	t	t	t	1	1
+6	NULL	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	1	0

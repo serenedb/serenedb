@@ -47,6 +47,7 @@ Cold code included, and whether a benchmark shows it or not. Each of these is sm
 - **No fill of memory that is written next:** no `resize`, `assign(n, 0)`, `std::vector<T>(n)`, `T x{}` or `memset` before it, but `resize_and_overwrite`, `std::make_unique_for_overwrite` or `irs::ScratchVector`.
 - **No unneeded indirection:** what is known at compile time is decided there, and there is no branch, virtual call, `std::function` or other type erasure where one concrete type or answer is enough.
 - **Layout:** data read together lies together, hot fields first. A class carries no avoidable padding: its small members (flags, enums, 32-bit integers) are declared together, and first in a class whose base ends short of its alignment, where they fall into the base's tail padding. `-Wpadded` names the padding, `-Xclang -fdump-record-layouts-simple` the offsets. Reordering an existing class moves scalar members only: members with a constructor or a destructor keep their order, and constructor initializer lists and designated initializers follow the declarations.
+- **A new `bool`, enum or 32-bit member goes beside the small members its class already has**, not beside the member it belongs to by meaning: look for them first. `check-small-members` names the ones that stand apart.
 
 ### Per batch and per row
 

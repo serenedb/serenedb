@@ -271,10 +271,12 @@ void WindowRankExecutor::GetData(ExecutionContext& context,
       auto peer_begin =
         FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);
       for (idx_t i = 0; i < count; ++i, ++row_idx) {
+        const auto begin = frame_begin[i];
+        const auto end = std::max(frame_end[i], begin);
         // Clamp peer to the frame
-        const auto frame_peer_begin = std::max(frame_begin[i], peer_begin[i]);
+        const auto frame_peer_begin = std::clamp(peer_begin[i], begin, end);
         rdata.WriteValue(
-          UnsafeNumericCast<int64_t>((frame_peer_begin - frame_begin[i]) + 1));
+          UnsafeNumericCast<int64_t>((frame_peer_begin - begin) + 1));
       }
     }
     return;
@@ -517,7 +519,7 @@ void WindowPercentRankExecutor::GetData(ExecutionContext& context,
       for (idx_t i = 0; i < count; ++i, ++row_idx) {
         const auto begin = frame_begin[i];
         const auto end = std::max(frame_end[i], begin);
-        const auto frame_peer_begin = std::max(begin, peer_begin[i]);
+        const auto frame_peer_begin = std::clamp(peer_begin[i], begin, end);
         lpeer.rank = (frame_peer_begin - begin) + 1;
         rdata.WriteValue(PercentRank(begin, end, lpeer.rank));
       }

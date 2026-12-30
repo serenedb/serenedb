@@ -57,6 +57,42 @@ SELECT generate_shingles(['a', 'b', 'c']) AS shingles,
 shingles	only_null	null_list	null_member
 {a,"a b",b,"b c",c}	{}	t	{a,"a b",b}
 
+query
+WITH words AS (
+    SELECT i, 'long_first_token_' || i::VARCHAR AS a, '北京' || i::VARCHAR AS b
+    FROM range(5000) t(i)
+), lists AS (
+    SELECT a, b, [a, b] AS tokens, CASE WHEN i % 11 = 0 THEN [a, NULL, b] ELSE [a, b] END AS nullable
+    FROM words WHERE i % 3 <> 0
+)
+SELECT count(*) FILTER (WHERE generate_shingles(tokens, 2, 2, output_unigrams := false)
+                               IS DISTINCT FROM [a || ' ' || b]) AS shingles,
+       count(*) FILTER (WHERE generate_shingles(tokens[2:1:-1]) IS DISTINCT FROM
+                               [b, b || ' ' || a, a]) AS reversed,
+       count(*) FILTER (WHERE generate_wildcard_ngrams(nullable, 3) IS DISTINCT FROM
+                               list_concat(generate_wildcard_ngrams(a, 3), generate_wildcard_ngrams(b, 3))) AS wildcards
+FROM lists;
+----
+shingles	reversed	wildcards
+0	0	0
+
+query
+SELECT generate_shingles(['a', 'b', 'c', 'of'], 2, 4, frequent_words := ['of']) AS frequent,
+       generate_shingles(['solo'], 2, 2, output_unigrams := false, fallback_unigrams := true) AS fallback,
+       generate_wildcard_ngrams(['北京', 'cat'], 3) =
+           list_concat(generate_wildcard_ngrams('北京', 3), generate_wildcard_ngrams('cat', 3)) AS mixed;
+----
+frequent	fallback	mixed
+{a,"a b","a b c of",b,"b c","b c of",c,"c of",of}	{solo}	t
+
+query
+WITH words AS (SELECT list(i::VARCHAR ORDER BY i) AS tokens FROM range(1, 2050) t(i)),
+     bigrams AS (SELECT generate_shingles(tokens, output_unigrams := false) AS pairs FROM words)
+SELECT len(pairs) AS n, pairs[1] AS first_pair, pairs[-1] AS last_pair FROM bigrams;
+----
+n	first_pair	last_pair
+2048	1 2	2048 2049
+
 statement ok
 CREATE TEXT SEARCH DICTIONARY tfc_lower AS split_text(case := 'lower');
 

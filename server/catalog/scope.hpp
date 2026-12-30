@@ -28,9 +28,9 @@ namespace sdb::catalog {
 
 struct NameScope {
   SearchPathPtr path;
+  Oid place = 0;
   Oid user_schema_role = 0;
   bool session_objects = true;
-  Oid place = 0;
 };
 
 struct RunScope : duckdb::CastScope {

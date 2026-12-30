@@ -87,10 +87,10 @@ class Seeded : public Root {
   MakeRest _make_rest;
   SeedRest _rest;
   std::vector<ScoreDoc> _hits;
+  uint32_t _k;
   score_t _threshold = std::numeric_limits<score_t>::lowest();
   bool _seeded = false;
   bool _final = false;
-  uint32_t _k;
 };
 
 class ThresholdSeeded : public Root {

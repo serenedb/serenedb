@@ -259,10 +259,10 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
  private:
   //! Whether or not the pipeline has been readied
   bool ready{false};
-  //! How this pipeline receives input chunks
-  PipelineInputMode input_mode = PipelineInputMode::SCHEDULED_SOURCE;
   //! Whether or not the pipeline has been initialized
   std::atomic<bool> initialized;
+  //! How this pipeline receives input chunks
+  PipelineInputMode input_mode = PipelineInputMode::SCHEDULED_SOURCE;
   //! The number of tasks the pipeline was last scheduled with, 0 before it was
   //! scheduled
   std::atomic<idx_t> scheduled_threads;

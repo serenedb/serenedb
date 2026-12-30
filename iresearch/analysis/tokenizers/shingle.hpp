@@ -110,10 +110,10 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   IRS_FORCE_INLINE void BuildTables(std::span<const duckdb::string_t> tok);
 
   Tokenizer::ptr _analyzer;
+  bool _output_unigrams;
   uint32_t _min;
   uint32_t _max;
   bool _fallback_unigrams;
-  bool _output_unigrams;
   TokenTraits _producer;
   bstring _separator;
   dict::StringSet<std::string> _frequent;

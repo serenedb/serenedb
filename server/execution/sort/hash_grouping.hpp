@@ -161,9 +161,9 @@ class HashGrouping {
   std::atomic<bool> collided{false};
   std::atomic<bool> sorted_collided{false};
   std::atomic<bool> unordered{false};
+  const bool has_single_hash;
   bool needs_sort = false;
   bool sorts_faster = false;
-  const bool has_single_hash;
 
   AllocatedData location_data;
   AllocatedData group_data;

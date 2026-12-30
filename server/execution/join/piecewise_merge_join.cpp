@@ -340,10 +340,10 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
   std::array<WordRow, STANDARD_VECTOR_SIZE> lhs_rows;
   idx_t lhs_not_null = 0;
 
+  const bool strict;
   // Complex scans
   bool first_fetch = true;
   bool finished = true;
-  const bool strict;
   std::optional<PhysicalRangeJoin::SortedTableReader> rhs;
   idx_t left_position = 0;
   idx_t left_matches = 0;

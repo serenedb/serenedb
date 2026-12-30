@@ -694,13 +694,13 @@ class FieldInverter : util::Noncopyable {
 
   struct DocState {
     FieldStats stats;
+    doc_id_t last_doc{doc_limits::kInvalid};
     uint32_t last_pos{0};
     uint32_t offs{0};
     uint32_t last_start_offs{0};
     uint32_t value_pos{0};
     uint32_t value_offs{0};
     bool value_open{false};
-    doc_id_t last_doc{doc_limits::kInvalid};
 
     template<TokenLayout kLayout>
     void ResetDoc(doc_id_t doc) noexcept {

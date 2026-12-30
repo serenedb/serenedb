@@ -106,12 +106,12 @@ struct Options {
   std::chrono::milliseconds connect_timeout{2000};
   std::chrono::milliseconds timeout{30000};
   std::chrono::milliseconds retry_wait{100};
+  uint32_t retries = 3;
   float retry_backoff = 4;
   bool retry_throttled = true;
   bool keep_alive = true;
   bool follow_redirects = true;
   bool verify = true;
-  uint32_t retries = 3;
   std::string ca_file;
   Proxy proxy;
   std::string bearer_token;

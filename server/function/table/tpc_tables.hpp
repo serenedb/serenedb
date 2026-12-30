@@ -46,10 +46,10 @@ struct TpcOptions {
   double sf = 0;
   QualifiedName place;
   std::string suffix;
+  uint32_t children = 1;
   std::optional<uint32_t> step;
   bool overwrite = false;
   bool keys = false;
-  uint32_t children = 1;
 };
 
 class TpcGenerator {

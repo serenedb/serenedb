@@ -169,7 +169,7 @@ def generate(gen):
     gen.write_types('builtin_type_oids.gen.inc',
               [f'{name} = {oid},' for oid, name in constants.items()])
     gen.write_types('builtin_types.gen.inc', [
-        f'{{{oid}, {cpp_str(name)}, {config.SCHEMAS[namespace]}, {length}, '
+        f'{{{cpp_str(name)}, {config.SCHEMAS[namespace]}, {oid}, {length}, '
         f'{cpp_bool(byval)}, {cpp_char(typtype)}, {cpp_char(category)}, '
         f'{cpp_bool(preferred)}, {cpp_char(delim)}, {subscript}, {elem}, '
         f'{array}, {inp}, {outp}, {recv}, {send}, {modin}, {modout}, '
@@ -181,7 +181,7 @@ def generate(gen):
              modin, modout, analyze, align, storage, collation, basetype,
              relid, typmod, notnull, default) in types])
     gen.write('builtin_procs.gen.inc', [
-        f'{{{oid}, {cpp_str(name)}, {nargs}, {rettype}, '
+        f'{{{cpp_str(name)}, {oid}, {nargs}, {rettype}, '
         f'{{{", ".join(map(str, argtypes))}}}, {cpp_char(kind)}, '
         f'{cpp_bool(retset)}, {cpp_char(volatility)}, {cpp_bool(strict)}, '
         f'{lang}, {cpp_str(src)}}},'
@@ -192,12 +192,13 @@ def generate(gen):
         for row in sorted(gen.rows['pg_range'],
                           key=lambda row: int(row['rngtypid']))])
     gen.write('builtin_collations.gen.inc', [
-        f'{{{oid}, {cpp_str(name)}, {cpp_char(provider)}, {cpp_str(locale)}}},'
+        f'{{{oid}, {cpp_char(provider)}, true, {cpp_str(name)}, '
+        f'{cpp_str(locale)}}},'
         for oid, name, provider, locale in collations])
     listed = {proc.oid for proc in procs}
     gen.write('pg_proc_identities.gen.inc', [
-        f'{{{nsp}, {cpp_str(name)}, {cpp_char(kind)}, {cpp_str(argtypes)}, '
-        f'{oid}, {setof}, {cpp_char(volatility)}}},'
+        f'{{{nsp}, {cpp_str(name)}, {cpp_char(kind)}, {cpp_char(volatility)}, '
+        f'{cpp_str(argtypes)}, {oid}, {setof}}},'
         for nsp, name, kind, argtypes, oid, setof, volatility in sorted(
             (int(row['pronamespace']), row['proname'], row['prokind'],
              row['proargtypes'], int(row['oid']),

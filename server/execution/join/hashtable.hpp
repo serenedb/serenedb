@@ -603,6 +603,9 @@ class JoinHashTable {
   idx_t pointer_offset;
   //! A constant false column for initialising right outer joins
   Vector vfound;
+  //! Is true if there are predicates that are not equality predicates and we
+  //! need to use the matchers during probing
+  bool needs_chain_matcher;
   //! The join type of the HT
   JoinType join_type;
   //! Whether or not the HT has been finalized
@@ -612,9 +615,6 @@ class JoinHashTable {
   //! Whether or not to perform deduplication based on join_keys when building
   //! ht
   bool insert_duplicate_keys = true;
-  //! Is true if there are predicates that are not equality predicates and we
-  //! need to use the matchers during probing
-  bool needs_chain_matcher;
   std::optional<JoinChainRule> chain_rule;
   LongJoinChains long_chains;
   //! Bitmask for getting relevant bits from the hashes to determine the

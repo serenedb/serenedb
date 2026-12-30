@@ -63,11 +63,11 @@ struct JoinFilterPushdownColumn {
   ColumnBinding probe_column_index;
   //! The type of the value in storage (LogicalGet)
   LogicalType storage_type;
+  ExpressionType comparison = ExpressionType::COMPARE_EQUAL;
   //! Whether runtime filters can reconstruct the pushed expression, or whether
   //! only storage-domain filters are safe
   JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;
   bool passes_compression = false;
-  ExpressionType comparison = ExpressionType::COMPARE_EQUAL;
   //! Filter input over BoundReferenceExpression(0) in the existing scan
   //! projection's type.
   std::unique_ptr<Expression> input_expression;

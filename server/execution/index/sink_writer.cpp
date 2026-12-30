@@ -137,9 +137,9 @@ class InetTermWriter {
   std::span<uint8_t> _bytes;
   irs::FieldInverter& _inverter;
   uint8_t* _next_byte;
+  irs::doc_id_t _first_doc;
   uint32_t _term_count = 0;
   uint32_t _run_count = 0;
-  irs::doc_id_t _first_doc;
 };
 
 [[noreturn]] void ThrowJsonComposite() {

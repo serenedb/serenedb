@@ -77,11 +77,11 @@ class ArrowType {
   LogicalType type;
   //! Hold the optional type if the array is a dictionary
   std::unique_ptr<ArrowType> dictionary_type;
+  ArrowStorage storage = ArrowStorage::PLAIN;
   //! Is run-end-encoded
   bool run_end_encoded = false;
   //! In case of an error do we throw not implemented?
   bool not_implemented = false;
-  ArrowStorage storage = ArrowStorage::PLAIN;
   std::unique_ptr<ArrowTypeInfo> type_info;
   //! Error message in case of an invalid type (i.e., from an unsupported
   //! extension)

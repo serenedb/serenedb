@@ -169,9 +169,9 @@ class CompressedFile : public FileHandle {
   //! The query context, used to attribute the (compressed) on-disk I/O of the
   //! child handle to the query
   QueryContext context;
-  bool ignore_checksums = false;
   //! Whether the file is opened for reading or for writing
   bool write = false;
+  bool ignore_checksums = false;
 
  public:
   void Initialize(QueryContext context, bool write);

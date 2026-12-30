@@ -148,9 +148,9 @@ struct EmitRun {
 
 struct EmitRunEnds {
   const uint32_t* ends;
+  uint32_t begin;
   uint32_t count;
   uint32_t pos;
-  uint32_t begin;
 };
 
 template<typename T>

@@ -365,6 +365,11 @@ struct ShellState {
   std::string psql_port = "5432";
   std::string psql_dbname;
   std::string psql_user;
+  //! Subcommand context for help rendering. Drives the Usage line, the
+  //! help-section layout, and (for PSQL) the auto-ATTACH wiring after
+  //! option parsing.
+  ShellSubcommand subcommand = ShellSubcommand::SHELL;
+  int columns = 0;      /* Column-wise DuckBox rendering */
   //! psql `-1`/`--single-transaction`: when a -c/-f is queued, wrap the
   //! whole batch in BEGIN/COMMIT.
   bool psql_single_transaction = false;
@@ -375,11 +380,6 @@ struct ShellState {
   bool null_value_set = false;
   bool quiet = false;
   bool quit_requested = false;
-  int columns = 0;      /* Column-wise DuckBox rendering */
-  //! Subcommand context for help rendering. Drives the Usage line, the
-  //! help-section layout, and (for PSQL) the auto-ATTACH wiring after
-  //! option parsing.
-  ShellSubcommand subcommand = ShellSubcommand::SHELL;
   int64_t psql_border = 1;
   std::string last_query;
   bool executing_from_input = false;

@@ -511,9 +511,9 @@ class FilterVerdicts {
   idx_t _matches = 0;
   uint64_t _filtered = 0;
   uint64_t _accepted_bits = 0;
+  uint32_t _hole = kNoHole;
   bool _lazy = false;
   bool _ranged = false;
-  uint32_t _hole = kNoHole;
 };
 
 inline void FilterValues(duckdb::Vector& values, uint32_t entries,

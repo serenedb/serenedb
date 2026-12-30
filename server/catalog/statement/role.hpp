@@ -61,12 +61,12 @@ void DropRoles(Change& change, std::span<const Object* const> roles,
 struct MembershipChange {
   const Object& role;
   const Object& member;
+  Oid grantor = 0;
   std::optional<bool> admin;
   std::optional<bool> inherit;
   std::optional<bool> set;
   bool revoke = false;
   bool cascade = false;
-  Oid grantor = 0;
 };
 
 Oid GrantorOfMembership(const Change& change, const Object& role,

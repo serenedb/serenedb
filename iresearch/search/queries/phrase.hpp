@@ -103,10 +103,10 @@ class PhraseQuery : public QueryBuilder {
 
   PhraseState state;
   Positions positions;
+  score_t boost;
   PosAttr::value_t slop{0};
   PosAttr::value_t max_width{0};
   uint32_t rarest = 0;
-  score_t boost;
   duckdb::ClientContext* client = nullptr;
   bool has_intervals;
   bool has_open;

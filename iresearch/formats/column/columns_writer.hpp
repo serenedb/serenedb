@@ -141,9 +141,9 @@ class ColWriter final {
 
   FileTracker& _tracker;
   const IndexFieldOptions* _field_options = nullptr;
+  WriteTier _tier;
   bool _committed = false;
   bool _deferred = false;
-  WriteTier _tier;
   ColFileWriter _file;
   std::shared_ptr<SegmentReader> _reader;
   WriteContext _write_ctx;

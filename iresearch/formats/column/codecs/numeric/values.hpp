@@ -624,9 +624,9 @@ class Values final : public State {
   U _first = 0;
   U _step = 0;
   U _last = 0;
+  uint32_t _runs = 0;
   bool _any_valid = false;
   bool _sequence = false;
-  uint32_t _runs = 0;
   U _scale = 0;
   std::vector<BlockBounds<U>> _divided_bounds;
   ScratchVector<U> _divided;

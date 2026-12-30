@@ -116,8 +116,10 @@ def test_a_check_names_the_place(check, name, path, text, line, words):
         "  bool a;\n  absl::Mutex m;\n  bool b ABSL_GUARDED_BY(m);\n",
         "  bool a;\n  void* p;\n  static constexpr bool kB = true;\n  std::optional<bool> c;\n  bool F();\n",
         "  bool a;\n  void F(bool b) {\n    bool c = b;\n    void* p = &c;\n    bool d = p;\n  }\n  bool e;\n",
-        "  bool a;\n  char b[3];\n  uint32_t h;\n  bool* c;\n  union {\n    bool d;\n    void* e;\n    float f;\n  } g;\n",
+        "  bool a;\n  std::array<uint8_t, 2> i;\n  std::atomic_bool j;\n  char b[1];\n  uint32_t h;\n  bool* c;\n  union {\n    bool d;\n    void* e;\n    float f;\n  } g;\n",
         "};\n\nbool a;\nvoid* b;\nbool c;\n\nstruct B {\n",
+        "  using STATE_TYPE = B<int>;\n\n  bool a;\n  void* b;\n  bool c;\n",
+        "  Oid a;\n  void* b;\n  std::span<bool> c;\n private:\n  bool d;\n",
     ]),
 ])
 def test_clean_files_pass_and_stay_as_they_are(check, path, text):

@@ -173,11 +173,11 @@ struct RunView {
   uint64_t pos_start;
   uint64_t pay_start;
   uint64_t vec_base;
+  bool best;
   uint32_t count;
   uint32_t multis;
   uint32_t streams;
   uint32_t pos_offset;
-  bool best;
 };
 
 RunView ParseRun(const byte_type* p, IndexFeatures features);

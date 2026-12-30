@@ -134,6 +134,8 @@ struct CSVReaderOptions {
     CSVBuffer::ROWS_PER_BUFFER * max_line_size_default;
   //! Decimal separator when reading as numeric
   std::string decimal_separator = ".";
+  //! If the names and types were set by the columns parameter
+  bool columns_set = false;
   //! Whether header names shall be normalized
   bool normalize_names = false;
   bool escape_sequences = false;
@@ -148,8 +150,6 @@ struct CSVReaderOptions {
   //! If this reader is a multifile reader
   bool multi_file_reader = false;
   Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
-  //! If the names and types were set by the columns parameter
-  bool columns_set = false;
 
   //! By default, our encoding is always UTF-8
   std::string encoding = "utf-8";

@@ -129,6 +129,7 @@ constexpr const auto* FindByOid(const Rows& rows, const Index& index,
 struct BuiltinType {
   std::string_view name;
   duckdb::idx_t nsp;
+  int32_t oid;
   int16_t len;
   bool byval;
   char type;
@@ -152,7 +153,6 @@ struct BuiltinType {
   int32_t relid;
   int32_t typmod;
   bool notnull;
-  int32_t oid;
   std::string_view default_text;
 
   constexpr bool IsArray() const noexcept {

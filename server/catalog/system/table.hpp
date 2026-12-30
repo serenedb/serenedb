@@ -341,9 +341,9 @@ enum class SystemScope : uint8_t {
 struct CatalogSource {
   std::span<const catalog::Kind> kinds;
   std::span<const SystemIndex> indexes;
+  SystemScope scope;
   bool builtin = false;
   bool of_all_sessions = false;
-  SystemScope scope;
 };
 
 struct SystemArea {
@@ -983,10 +983,10 @@ class SystemScan {
   std::deque<SystemArea> _areas;
   SystemArea* _area = nullptr;
   std::optional<catalog::Lookup> _reader;
+  catalog::Oid _place;
   bool _has_other_sessions = false;
   bool _all_columns = false;
   bool _full = false;
-  catalog::Oid _place;
   const catalog::Object* _columns_of = nullptr;
   std::vector<SystemFilter> _filters;
   std::array<uint32_t, 64> _slots{};

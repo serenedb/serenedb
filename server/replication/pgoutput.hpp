@@ -68,9 +68,9 @@ struct CommitMessage {
 
 struct RelationColumn {
   std::string_view name;
+  bool is_key = false;
   uint32_t type_oid = 0;
   int32_t type_modifier = -1;
-  bool is_key = false;
 };
 
 struct RelationMessage {

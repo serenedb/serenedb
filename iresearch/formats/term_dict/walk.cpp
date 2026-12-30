@@ -783,10 +783,10 @@ class AcceptorIterator : public SeekTermIterator {
   struct Level {
     Level* up;
     PrefixTrie::Run run;
+    uint32_t node;
     uint32_t seps;
     uint32_t end;
     bool known;
-    uint32_t node;
   };
 
   void Resolve(Level& level) const noexcept {
@@ -1254,13 +1254,13 @@ class AcceptorIterator : public SeekTermIterator {
   Region _region{};
   HoldingCursor _holding;
   size_t _valid = 0;
+  bool _by_literal;
+  uint32_t _at = 0;
   Cur _cur = Cur::kNone;
   Exit _exit = Exit::kNoTarget;
   bool _check = true;
   bool _in_region = false;
   bool _prunes = false;
-  uint32_t _at = 0;
-  bool _by_literal;
 };
 
 template<typename A>

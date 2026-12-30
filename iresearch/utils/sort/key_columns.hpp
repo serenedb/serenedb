@@ -279,9 +279,9 @@ class KeyColumns {
 
     duckdb::OrderModifiers modifiers;
     duckdb::OrderModifiers key_modifiers;
+    duckdb::PhysicalType type;
     bool is_text;
     bool is_encoded;
-    duckdb::PhysicalType type;
     size_t words_per_row;
     size_t word_bytes;
     KeyRange range;

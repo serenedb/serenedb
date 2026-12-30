@@ -1,5 +1,5 @@
 """The flags, enums and 32-bit members of a class are declared beside each other: between two members of 8 bytes a bool
-costs 8 bytes itself."""
+costs 8 bytes itself. The state of an aggregate that has a STATE_TYPE keeps the order that it describes."""
 import functools
 import re
 import subprocess
@@ -19,6 +19,7 @@ ANNOTATION = re.compile(r"\b(?:alignas|decltype|[A-Z][A-Z0-9_]+)\s*\([^()]*\)|\[
 TEMPLATE_ARGUMENTS = re.compile(r"<[^<>]*>")
 NOT_A_MEMBER = re.compile(r"(?:using|typedef|friend|static|constexpr|inline|template|enum|class|struct|union|namespace|"
                           r"extern|return)\b|.*\boperator\b", re.S)
+WRAPPED = re.compile(r"\bstd::(?:(?:array|atomic|optional)<\s*([\w:]+)\s*(?:,[^<>]*)?>|atomic_(\w+))\s*\w+$")
 MEMBER = re.compile(r"(?:(?:mutable|const|volatile)\s+)*(?P<type>[\w:]+)(?P<rest>.*?)(?P<name>\w+)"
                     r"(?:\s*:\s*\w+|(?P<array>\s*\[[^\]]*\]))?$", re.S)
 
@@ -92,13 +93,19 @@ def classes(code, pairs, start, end, kind=None):
         yield kind, declarations
 
 
+def is_small(kind):
+    """Whether a type takes at most 4 bytes, or None where its name means different things."""
+    names, ambiguous = small_names()
+    name = kind.rsplit("::", 1)[-1]
+    return None if name in ambiguous else SMALL.fullmatch(kind) is not None or name in names
+
+
 def data_members(kind, declarations):
-    """The members that take part in the layout: (offset of the name, access where it is small, name), without small
-    arrays, which fill a gap, and types of an ambiguous name."""
+    """The members that take part in the layout: (offset of the name, access where it is small, name), without the
+    ones that may fill a gap: arrays, atomics and optionals of a small type, and types of an ambiguous name."""
     access = "public" if kind == "struct" else "private"
     for begin, text in declarations:
         access = (ACCESS.findall(text) or [access])[-1]
-        guarded = "_GUARDED_BY" in text
         kept = ANNOTATION.sub(spaces, text)
         declared = re.split(r"[={]", kept, maxsplit=1)[0].rstrip()
         plain = without_arguments(declared).strip()
@@ -106,16 +113,17 @@ def data_members(kind, declarations):
             if re.search(r"\}\s*\w+\s*$", kept) or re.search(r"\(\s*\*", plain):
                 yield begin, None, ""
             continue
+        if (wrapped := WRAPPED.search(declared)) and is_small(wrapped[1] or wrapped[2]) is not False:
+            continue
         member = MEMBER.match(plain)
         if not member or "<" in declared or re.search(r"[*&]", member["rest"]):
             yield begin, None, ""
             continue
-        names, ambiguous = small_names()
-        name = member["type"].rsplit("::", 1)[-1]
-        small = SMALL.fullmatch(member["type"]) or name in names
-        if small and member["array"] or name in ambiguous:
+        small = is_small(member["type"])
+        if small is None or small and member["array"]:
             continue
-        yield begin + declared.rfind(member["name"]), access if small and not guarded else None, member["name"]
+        yield (begin + declared.rfind(member["name"]), access if small and "_GUARDED_BY" not in text else None,
+               member["name"])
 
 
 def check(source):
@@ -126,6 +134,8 @@ def check(source):
     if pairs is None:
         return
     for kind, declarations in classes(code, pairs, 0, len(code)):
+        if any("using STATE_TYPE" in text for _, text in declarations):
+            continue
         members = list(data_members(kind, declarations))
         small = {i for i, (_, access, _) in enumerate(members) if access}
         for access in ("public", "protected", "private"):

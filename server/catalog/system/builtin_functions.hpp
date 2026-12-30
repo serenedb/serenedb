@@ -42,10 +42,10 @@ struct BuiltinFunction {
   duckdb::idx_t rettype = 0;
   std::vector<duckdb::idx_t> argtypes;
   duckdb::idx_t variadic = 0;
+  char kind = 'f';
   bool retset = false;
   bool strict = false;
   char volatility = 'i';
-  char kind = 'f';
   std::string_view src;
   duckdb::RoleCapability capability = duckdb::RoleCapability::None;
   const catalog::Object* object = nullptr;

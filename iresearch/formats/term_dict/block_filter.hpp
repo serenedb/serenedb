@@ -352,9 +352,9 @@ class SuffixFilter {
   KeyBuffer _decoded;
   KeyBuffer _tail;
   size_t _longest = 0;
+  uint32_t _exempt_depth = kNoStatus;
   uint32_t _kept_depth = kNoStatus;
   bool _coded = false;
-  uint32_t _exempt_depth = kNoStatus;
 };
 
 class InfixFilter {

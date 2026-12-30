@@ -218,9 +218,9 @@ class LazyBitset {
   FillNode::ptr _node;
   GenericDocsMask _mask;
   TableFilter* _table = nullptr;
+  bool _has_removals = false;
   doc_id_t _filled = doc_limits::kMin;
   doc_id_t _empty_to = doc_limits::kMin;
-  bool _has_removals = false;
 };
 
 inline LazyBitset MakeDocSet(const QueryBuilder* query, doc_id_t docs_count,

@@ -246,13 +246,13 @@ class StatisticsPropagator {
   bool emptied_operators = false;
   //! Node stats for the current node
   std::unique_ptr<NodeStatistics> node_stats;
+  StatisticsPropagationMode mode;
+  bool types_resolved = true;
   //! Whether statistics changed which relations a filter depends on
   bool filter_bindings_changed = false;
   bool inside_try = false;
   bool statistics_hidden = false;
   bool whole_columns = false;
-  bool types_resolved = true;
-  StatisticsPropagationMode mode;
 };
 
 }  // namespace duckdb

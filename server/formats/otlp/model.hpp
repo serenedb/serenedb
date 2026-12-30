@@ -205,9 +205,9 @@ struct LogRecord {
   std::string_view event_name;
   AnyValue* body = nullptr;
   KeyValueList attributes;
+  SeverityNumber severity_number = SeverityNumber::Unspecified;
   uint32_t dropped_attributes_count = 0;
   uint32_t flags = 0;
-  SeverityNumber severity_number = SeverityNumber::Unspecified;
   TraceId trace_id;
   SpanId span_id;
 };

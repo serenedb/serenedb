@@ -113,11 +113,11 @@ class TermReaderImpl final : public TermReader {
   uint64_t _terms;
   uint64_t _docs;
   DictIndex _index;
+  bool _has_score_bounds;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;
   uint32_t _last_entry = 0;
-  bool _has_score_bounds;
   uint64_t _total_term_freq;
   std::span<const TermReaderImpl> _range_levels;
   std::unique_ptr<fsst::Decoder> _fsst;

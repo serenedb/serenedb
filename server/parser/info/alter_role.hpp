@@ -67,9 +67,9 @@ struct MembershipInfo final
   std::optional<bool> admin_option;
   std::optional<bool> inherit_option;
   std::optional<bool> set_option;
+  bool revoke = false;
   bool cascade = false;
   bool group = false;
-  bool revoke = false;
 };
 
 struct AlterOwnedInfo final : AlterInfoOf<AlterOwnedInfo, AlterType::Owned> {

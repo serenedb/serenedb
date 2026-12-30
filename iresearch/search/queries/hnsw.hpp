@@ -96,13 +96,13 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   uint64_t _index_part_postings;
   const ColumnReader* _exact;
   containers::Fixed<float> _query;
+  VectorMetric _metric;
   uint32_t _d;
   uint32_t _record_size;
   uint32_t _ef;
   uint32_t _top_k;
   float _rescore_width;
   score_t _threshold;
-  VectorMetric _metric;
   size_t _max_results;
   score_t _boost;
   HnswFilterMode _filter_mode;

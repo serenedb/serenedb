@@ -568,26 +568,26 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::optional<irs::PreparedCollector> collector;
   irs::explain::StatsIndex explain_stats;
   const irs::Scorer* stats_scorer = nullptr;
+  bool remote = false;
+  bool needs_terms = false;
+  float score_static_floor = std::numeric_limits<float>::lowest();
+  bool has_lookup_filter = false;
+  bool needs_lookup = false;
+  bool empty_answer = false;
+  uint32_t collect_threads = 1;
   std::atomic_uint32_t thread_slots{0};
 
   bool stats_stage = false;
   uint32_t head_prefetch_min = 0;
+  bool ahead_projected = false;
+  uint32_t ahead_rgs = 0;
+  bool order_strict = false;
   std::atomic_uint32_t prepare_next{0};
   ScanBarrier stats_barrier;
 
   ScanShape shape = ScanShape::Stream;
   bool splittable = true;
   uint32_t workers = 1;
-  bool empty_answer = false;
-  bool needs_lookup = false;
-  bool has_lookup_filter = false;
-  float score_static_floor = std::numeric_limits<float>::lowest();
-  bool needs_terms = false;
-  uint32_t collect_threads = 1;
-  bool ahead_projected = false;
-  uint32_t ahead_rgs = 0;
-  bool order_strict = false;
-  bool remote = false;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
   std::vector<irs::field_id> ahead_fields;

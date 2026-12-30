@@ -275,6 +275,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     std::unique_ptr<TokenSink> _scratch;
     Rebase _rebase;
     duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+    doc_id_t _first_doc = 0;
     doc_id_t _open_doc = doc_limits::kInvalid;
     uint32_t _cur_parent = 0;
     uint32_t _parent_inc = 0;
@@ -288,7 +289,6 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     bool _child_dense;
     bool _stable;
     bool _brackets = false;
-    doc_id_t _first_doc = 0;
     uint64_t _valid[TokenBatch::kValidWords];
   };
 

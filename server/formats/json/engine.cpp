@@ -674,11 +674,20 @@ void JsonScanGlobal::PlanDirect() {
   JsonPlanOptions plan;
   plan.rendering = options.rendering != ValueRendering::NATIVE;
   plan.date_format_map = columns.transform_options.date_format_map;
+  const optional_ptr<const JSONStructureNode> sampled =
+    plan.date_format_map ? plan.date_format_map->sampled.get() : nullptr;
   column_nodes.assign(column_count, DConstants::INVALID_INDEX);
   for (idx_t i = 0; i < column_count; i++) {
     const auto index =
       columns.column_indices.empty() ? nullptr : &columns.column_indices[i];
-    column_nodes[i] = PlanJsonNode(nodes, columns.types[i], index, plan);
+    auto value = sampled;
+    if (value && options.record_type != JSONRecordType::VALUES) {
+      if (features && columns.feature_columns[i].from_properties) {
+        value = value->Member("properties");
+      }
+      value = value ? value->Member(key_names[i]) : nullptr;
+    }
+    column_nodes[i] = PlanJsonNode(nodes, columns.types[i], index, plan, value);
   }
 }
 
@@ -903,7 +912,7 @@ void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
     return;
   }
   const idx_t from = first ? 0 : begin - 1;
-  window.Start(from, !sampling);
+  window.Start(from, !sample);
   file_offset = from;
   cursor = 0;
   count = 0;
@@ -929,7 +938,7 @@ void JsonScan::LoadValueRange() {
   auto& ranges = *global.ranges;
   const bool array = global.format == JSONFormat::ARRAY;
   const bool publish = unit + 1 < ranges.RangeCount();
-  window.Start(begin, !sampling);
+  window.Start(begin, !sample);
   file_offset = begin;
   cursor = 0;
   count = 0;
@@ -1235,8 +1244,11 @@ bool JsonScan::NextRecords() {
     }
     const idx_t begin = cursor;
     const idx_t json_size = record_end - begin;
-    if (!global.direct && !Parse(count, unit_records, data + begin, json_size,
-                                 size + JSON_PADDING - begin)) {
+    const bool parsed =
+      sample ? ParseSampled(begin, json_size)
+             : global.direct || Parse(count, unit_records, data + begin,
+                                      json_size, size + JSON_PADDING - begin);
+    if (!parsed) {
       stopped = true;
       return false;
     }
@@ -1252,7 +1264,7 @@ bool JsonScan::NextRecords() {
       return false;
     }
   }
-  if (sampling && count != 0) {
+  if (sample && count != 0) {
     SkipSpace(true);
   }
   batch_bytes = file_offset + cursor - batch_start;
@@ -1274,7 +1286,7 @@ bool JsonScan::ParseBatch() {
 bool JsonScan::Parse(idx_t index, idx_t record, const char* json, idx_t len,
                      idx_t readable) {
   JSONParseError error;
-  if (global.validate_only && !sampling) {
+  if (global.validate_only && !sample) {
     if (parser.Validate(json, len, readable, error)) {
       roots[index] = 0;
       return true;
@@ -1290,6 +1302,26 @@ bool JsonScan::Parse(idx_t index, idx_t record, const char* json, idx_t len,
     return false;
   }
   roots[index] = DConstants::INVALID_INDEX;
+  return true;
+}
+
+bool JsonScan::ParseSampled(idx_t begin, idx_t json_size) {
+  const char* const json = data + begin;
+  const idx_t readable = size + JSON_PADDING - begin;
+  if (sample->Full()) {
+    JSONParseError error;
+    return parser.Validate(json, json_size, readable, error) ||
+           IgnoreParseError(unit_records, error);
+  }
+  if (sample->Add(json, json_size, readable, file_offset + begin)) {
+    return true;
+  }
+  if (!Parse(count, unit_records, json, json_size, readable)) {
+    return false;
+  }
+  if (roots[count] != DConstants::INVALID_INDEX) {
+    sample->Add(*parser.Node(roots[count]));
+  }
   return true;
 }
 
@@ -1382,8 +1414,8 @@ void JsonScan::HoldWindow(Vector& vector) {
   }
 }
 
-idx_t JsonScan::Sample(const JSONNode**& sample, idx_t& bytes) {
-  sampling = true;
+idx_t JsonScan::Sample(JSONStructureSample& sample_p, idx_t& bytes) {
+  sample = sample_p;
   if (!claimed && !Claim()) {
     return 0;
   }
@@ -1393,11 +1425,7 @@ idx_t JsonScan::Sample(const JSONNode**& sample, idx_t& bytes) {
   if (!claimed || stopped || !NextRecords()) {
     return 0;
   }
-  for (idx_t i = 0; i < count; i++) {
-    values[i] =
-      roots[i] == DConstants::INVALID_INDEX ? nullptr : parser.Node(roots[i]);
-  }
-  sample = values;
+  sample->JudgeTexts(data, file_offset);
   bytes = batch_bytes;
   return count;
 }

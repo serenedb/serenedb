@@ -25,6 +25,7 @@ BinderException BinderException::ColumnNotFound(
   auto extra_info =
     Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", location);
   extra_info["name"] = name.GetIdentifierName();
+  extra_info["sqlstate"] = "42703";
   if (!similar_bindings.empty()) {
     extra_info["candidates"] =
       absl::StrJoin(similar_bindings, ",", IdentifierNameFormatter());
@@ -39,6 +40,11 @@ BinderException BinderException::ColumnNotFound(
     extra_info,
     absl::StrCat("Referenced column \"", name.GetIdentifierName(),
                  "\" was not found because the FROM clause is missing"));
+}
+
+BinderException BinderException::MissingName(std::string_view sqlstate,
+                                             const std::string& message) {
+  return BinderException{{{"sqlstate", std::string{sqlstate}}}, message};
 }
 
 BinderException BinderException::Unsupported(QueryLocation location,

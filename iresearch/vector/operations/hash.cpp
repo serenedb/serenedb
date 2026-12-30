@@ -28,6 +28,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -346,6 +347,7 @@ void HashChunk(std::span<const Column> columns, const sel_t* rows, idx_t begin,
 
 const hash_t* StructHashes(const Column& column, const sel_t* rows, idx_t begin,
                            idx_t count, hash_t* out) {
+  StackDepth::Check();
   if (column.children.empty()) {
     std::fill_n(out, count, stable::HashBytes(nullptr, 0));
   } else {
@@ -477,6 +479,7 @@ void SetLoads(Column& column, const Vector& vector, const sel_t* rows,
 
 void Prepare(Column& column, const Vector& vector, const sel_t* rows,
              idx_t count, NestedColumns& nested) {
+  StackDepth::Check();
   const auto vector_type = vector.GetVectorType();
   const auto* values = &vector;
   if (vector_type == VectorType::DICTIONARY_VECTOR) {

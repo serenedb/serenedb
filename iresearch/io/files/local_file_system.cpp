@@ -2896,16 +2896,17 @@ struct ExpandDirectory {
   std::string path;
   idx_t split_index;
   bool is_empty = false;
+  double share = 1;
 
   bool operator<(const ExpandDirectory& other) const {
     return path > other.path;
   }
 };
 
-static void CrawlDirectoryLevel(
-  FileSystem& fs, const std::string& path,
-  optional_ptr<std::vector<OpenFileInfo>> files,
-  std::priority_queue<ExpandDirectory>& directories, idx_t split_index) {
+static void CrawlDirectoryLevel(FileSystem& fs, const std::string& path,
+                                optional_ptr<std::vector<OpenFileInfo>> files,
+                                std::vector<ExpandDirectory>& directories,
+                                idx_t split_index) {
   fs.ListFiles(path, [&](OpenFileInfo& info) {
     info.path = fs.JoinPath(path, info.path);
     if (IsSymbolicLink(info.path)) {
@@ -2913,7 +2914,7 @@ static void CrawlDirectoryLevel(
     }
     bool is_directory = FileSystem::IsDirectory(info);
     if (is_directory) {
-      directories.emplace(std::move(info.path), split_index);
+      directories.emplace_back(std::move(info.path), split_index);
     } else if (files) {
       files->push_back(std::move(info));
     }
@@ -2941,16 +2942,23 @@ struct LocalGlobResult : public LazyMultiFileList {
                   FileGlobOptions options, optional_ptr<FileOpener> opener);
 
  protected:
-  bool ExpandNextPath() const override;
+  bool ExpandNextPath(std::vector<OpenFileInfo>& files) const override;
+  double ListedShare() const override {
+    return expand_directories.empty() ? 1 : listed_share;
+  }
 
  private:
+  void PushNextDirectories(double share, bool has_files) const;
+
   LocalFileSystem& fs;
   std::string path;
   optional_ptr<FileOpener> opener;
   std::vector<PathSplit> splits;
   bool absolute_path = false;
-  mutable bool finished = false;
+  mutable bool found_files = false;
   mutable std::priority_queue<ExpandDirectory> expand_directories;
+  mutable std::vector<ExpandDirectory> next_directories;
+  mutable double listed_share = 0;
 };
 
 LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
@@ -2961,9 +2969,10 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
     path(fs.ExpandPath(path_p, opener)),
     opener(opener) {
   if (path.empty()) {
-    finished = true;
     return;
   }
+  // Check if the path has a glob at all
+  const bool has_glob = fs.HasGlob(path);
   // Split path into base (= scheme+authority+anchor) + individual segments.
   auto parsed = Path::FromString(path);
   std::string base = parsed.GetBase();
@@ -2987,20 +2996,13 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
       absolute_path = true;
       splits[0].path = home_directory;
       D_ASSERT(path[0] == '~');
-      if (!fs.HasGlob(path)) {
-        expanded_files = fs.FetchFileWithoutGlob(
-          absl::StrCat(home_directory, std::string_view(path).substr(1)),
-          opener, absolute_path);
-        finished = true;
-        return;
+      if (!has_glob) {
+        path = absl::StrCat(home_directory, std::string_view(path).substr(1));
       }
     }
   }
-  // Check if the path has a glob at all
-  if (!fs.HasGlob(path)) {
+  if (!has_glob) {
     // no glob: return only the file (if it exists or is a pipe)
-    expanded_files = fs.FetchFileWithoutGlob(path, opener, absolute_path);
-    finished = true;
     return;
   }
   if (absolute_path) {
@@ -3018,13 +3020,14 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
       if (!search_paths.empty()) {
         for (const auto search_path :
              absl::StrSplit(absl::StripSuffix(search_paths, ","), ',')) {
-          expand_directories.emplace(std::string{search_path}, 0);
+          next_directories.emplace_back(std::string{search_path}, 0);
         }
       }
     }
-    if (expand_directories.empty()) {
-      expand_directories.emplace(".", 0, true);
+    if (next_directories.empty()) {
+      next_directories.emplace_back(".", 0, true);
     }
+    PushNextDirectories(1, false);
   }
 
   if (HasMultipleCrawl(splits)) {
@@ -3032,25 +3035,38 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
   }
 }
 
-bool LocalGlobResult::ExpandNextPath() const {
-  if (finished) {
-    return false;
+void LocalGlobResult::PushNextDirectories(double share, bool has_files) const {
+  const auto parts = next_directories.size() + (has_files ? 1 : 0);
+  if (parts == 0) {
+    listed_share += share;
+    return;
   }
+  share /= static_cast<double>(parts);
+  if (has_files) {
+    listed_share += share;
+  }
+  for (auto& directory : next_directories) {
+    directory.share = share;
+    expand_directories.push(std::move(directory));
+  }
+  next_directories.clear();
+}
+
+bool LocalGlobResult::ExpandNextPath(std::vector<OpenFileInfo>& files) const {
   if (expand_directories.empty()) {
-    if (expanded_files.empty()) {
+    if (!found_files) {
       // no result found that matches the glob
       // last ditch effort: search the path as a string literal
-      expanded_files = fs.FetchFileWithoutGlob(path, opener, absolute_path);
+      files = fs.FetchFileWithoutGlob(path, opener, absolute_path);
     }
-    finished = true;
     return false;
   }
 
+  next_directories.clear();
   auto next_dir = expand_directories.top();
   auto is_empty = next_dir.is_empty;
   auto split_index = next_dir.split_index;
   auto& current_path = next_dir.path;
-  expand_directories.pop();
 
   auto& next_split = splits[split_index];
   bool is_last_component = split_index + 1 == splits.size();
@@ -3067,7 +3083,7 @@ bool LocalGlobResult::ExpandNextPath() const {
           "No glob in only component - but entire split has globs?");
       }
       // no path yet - just append
-      expand_directories.emplace(next_component, split_index + 1);
+      next_directories.emplace_back(next_component, split_index + 1);
     } else {
       if (is_last_component) {
         // last component - we are emitting a result here
@@ -3075,12 +3091,12 @@ bool LocalGlobResult::ExpandNextPath() const {
         const auto type = fs.DescribeFile(file, opener);
         if (type == FileType::FILE_TYPE_REGULAR ||
             type == FileType::FILE_TYPE_DIR) {
-          expanded_files.push_back(std::move(file));
+          files.push_back(std::move(file));
         }
       } else {
         // not the last component - add the next directory as "to-be-expanded"
-        expand_directories.emplace(fs.JoinPath(current_path, next_component),
-                                   split_index + 1);
+        next_directories.emplace_back(fs.JoinPath(current_path, next_component),
+                                      split_index + 1);
       }
     }
   } else {
@@ -3090,35 +3106,37 @@ bool LocalGlobResult::ExpandNextPath() const {
         // the crawl is the last component - we are looking for files in this
         // directory any directories we encounter are added to the expand
         // directories
-        CrawlDirectoryLevel(fs, current_path, expanded_files,
-                            expand_directories, split_index);
+        CrawlDirectoryLevel(fs, current_path, files, next_directories,
+                            split_index);
       } else {
         // not the last crawl
         // ** also matches the current directory (i.e. dir/**/file.parquet also
         // matches dir/file.parquet)
-        expand_directories.emplace(current_path, split_index + 1);
+        next_directories.emplace_back(current_path, split_index + 1);
         // now crawl the contents of this directory - but don't add any files we
         // find
-        CrawlDirectoryLevel(fs, current_path, nullptr, expand_directories,
+        CrawlDirectoryLevel(fs, current_path, nullptr, next_directories,
                             split_index);
       }
     } else {
       // glob this directory according to the next component
       if (is_last_component) {
         // last component - match files and place them in the result
-        GlobFilesInternal(fs, current_path, next_component, false,
-                          expanded_files);
+        GlobFilesInternal(fs, current_path, next_component, false, files);
       } else {
         // not the last component - match directories and add to expansion list
         std::vector<OpenFileInfo> child_directories;
         GlobFilesInternal(fs, current_path, next_component, true,
                           child_directories);
         for (auto& file : child_directories) {
-          expand_directories.emplace(std::move(file.path), split_index + 1);
+          next_directories.emplace_back(std::move(file.path), split_index + 1);
         }
       }
     }
   }
+  expand_directories.pop();
+  PushNextDirectories(next_dir.share, is_last_component);
+  found_files |= !files.empty();
   return true;
 }
 

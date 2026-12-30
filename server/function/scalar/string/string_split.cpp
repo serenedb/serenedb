@@ -9,6 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <string_view>
+#include <vector>
+
+#include "iresearch/utils/bits/csv_simd.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -257,8 +261,21 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
   if (delimiter_size == 0) {
     return position == 1 || position == -1 ? input : empty;
   }
-  const re2::LiteralFinder finder(
-    absl::string_view(delimiter.GetData(), delimiter_size));
+  if (position < 0 && delimiter_size == 1) {
+    const auto byte = *delimiter.GetData();
+    auto rest = input.AsView();
+    for (;; ++position) {
+      const auto pos = FindLast(rest, byte);
+      if (pos == std::string_view::npos) {
+        return position == -1 ? string_t{rest} : empty;
+      }
+      if (position == -1) {
+        return string_t{rest.substr(pos + 1)};
+      }
+      rest = rest.substr(0, pos);
+    }
+  }
+  const re2::LiteralFinder finder{delimiter.AsView()};
   const auto find = [&](idx_t start) {
     return FindStrInStr(
       const_uchar_ptr_cast(input_data) + start, input_size - start,
@@ -268,12 +285,13 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
     return string_t(input_data + start,
                     UnsafeNumericCast<uint32_t>(end - start));
   };
-  if (position > 0) {
+  if (position >= -1) {
     idx_t start = 0;
     for (int64_t current = 1;; current++) {
       const auto pos = find(start);
       if (pos > input_size - start) {
-        return current == position ? part(start, input_size) : empty;
+        return current == position || position == -1 ? part(start, input_size)
+                                                     : empty;
       }
       if (current == position) {
         return part(start, start + pos);
@@ -296,8 +314,7 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
   }
   const auto index = delimiters.size() + 1 - from_end;
   const auto start = index == 0 ? 0 : delimiters[index - 1] + delimiter_size;
-  const auto end = index == delimiters.size() ? input_size : delimiters[index];
-  return part(start, end);
+  return part(start, delimiters[index]);
 }
 
 void SplitPartFunction(DataChunk& args, ExpressionState& state,

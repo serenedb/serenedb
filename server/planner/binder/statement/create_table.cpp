@@ -104,7 +104,8 @@ struct TableLike {
             std::vector<ParsedColumn>& columns) {
     const auto relation = binder.GetLookup().GetRelation({.name = like.table});
     const auto kind = sdb::connector::KindOf(relation);
-    if (kind != Kind::Table && kind != Kind::View) {
+    if (kind != Kind::Table && kind != Kind::View &&
+        kind != Kind::SystemTable) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                       ERR_MSG("relation \"", sdb::connector::NameOf(relation),
                               "\" is invalid in LIKE clause"),
@@ -124,7 +125,7 @@ struct TableLike {
          sdb::connector::ColumnsOf(binder.context, relation)) {
       columns.push_back(
         {.name = Identifier{column.name}, .type = *column.type});
-      if (column.not_null && kind == Kind::Table) {
+      if (column.not_null && kind != Kind::View) {
         info.constraints.push_back({.type = Constraint::Type::NotNull,
                                     .columns = {Identifier{column.name}}});
       }

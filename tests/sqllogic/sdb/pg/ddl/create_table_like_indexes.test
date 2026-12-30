@@ -24,11 +24,18 @@ SELECT c.relname AS index, replace(pg_get_indexdef(c.oid), t.relname, 'TABLE') A
 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid
 WHERE t.relname LIKE 'lix\_%' ORDER BY t.relname DESC;
 ----
+index	definition	comment
+lix_body	CREATE INDEX lix_body ON public.TABLE USING inverted (id, body, lower(body)) INCLUDE (place) WHERE (id > 0)	words
+lix_all_id_body_lower_place_idx	CREATE INDEX TABLE_id_body_lower_place_idx ON public.TABLE USING inverted (id, body, lower(body)) INCLUDE (place) WHERE (id > 0)	words
 
 
 query
-SELECT pg_get_tabledef('lix_all'::regclass);
+SELECT table_name, replace(sql, table_name, 'TABLE') AS definition FROM sdb_tables() WHERE table_name LIKE 'lix%' ORDER BY 1;
 ----
+table_name	definition
+lix_all	CREATE TABLE public.TABLE(id INTEGER, body VARCHAR USING COMPRESSION ZSTD, tags VARCHAR[], place INTEGER, up INTEGER GENERATED ALWAYS AS((id + 1)));
+lix_plain	CREATE TABLE public.TABLE(id INTEGER, body VARCHAR, tags VARCHAR[], place INTEGER, up INTEGER);
+lix_source	CREATE TABLE public.TABLE(id INTEGER, body VARCHAR USING COMPRESSION ZSTD, tags VARCHAR[], place INTEGER, up INTEGER GENERATED ALWAYS AS((id + 1))) SORTED BY (id ASC NULLS LAST);
 
 
 statement count 3
@@ -36,8 +43,10 @@ INSERT INTO lix_all (id, body, place) VALUES (1, 'Red fox', 7), (2, 'blue Whale'
 
 
 query
-SELECT id, place, up FROM lix_all_id_body_lower_idx WHERE lower(body) = 'red fox';
+SELECT id, place, up FROM lix_all_id_body_lower_place_idx WHERE lower(body) = 'red fox';
 ----
+id	place	up
+1	7	2
 
 
 statement ok

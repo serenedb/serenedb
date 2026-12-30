@@ -982,12 +982,14 @@ struct SimilarBuffers {
   std::string converted;
 };
 
+static std::string_view CheckedSimilarEscape(const string_t& escape) {
+  CheckEscapeString(escape, false);
+  return escape.AsView();
+}
+
 static string_t SimilarToRegex(SimilarBuffers& buffers, Vector& output,
                                std::string_view pattern,
-                               const string_t& escape_str,
-                               bool shortest_prefix) {
-  CheckEscapeString(escape_str, false);
-  const auto escape = escape_str.AsView();
+                               std::string_view escape, bool shortest_prefix) {
   auto& result = buffers.expanded;
   result.clear();
   result.reserve(pattern.size() + 6);
@@ -1083,10 +1085,9 @@ static string_t SimilarToRegex(SimilarBuffers& buffers, Vector& output,
 static void SimilarToEscapeFunction(DataChunk& args, ExpressionState&,
                                     Vector& result) {
   SimilarBuffers buffers;
-  const string_t escape{"\\", 1};
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, args.size(), [&](const string_t& pattern) {
-      return SimilarToRegex(buffers, result, pattern.AsView(), escape, false);
+      return SimilarToRegex(buffers, result, pattern.AsView(), "\\", false);
     });
 }
 
@@ -1096,7 +1097,8 @@ static void SimilarToEscapeWithEscapeFunction(DataChunk& args, ExpressionState&,
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](const string_t& pattern, const string_t& escape) {
-      return SimilarToRegex(buffers, result, pattern.AsView(), escape, false);
+      return SimilarToRegex(buffers, result, pattern.AsView(),
+                            CheckedSimilarEscape(escape), false);
     });
 }
 
@@ -1107,8 +1109,8 @@ static void SimilarToEscapeShortestPrefixFunction(DataChunk& args,
   TernaryExecutor::Execute<string_t, string_t, bool, string_t>(
     args.data[0], args.data[1], args.data[2], result,
     [&](const string_t& pattern, const string_t& escape, bool shortest_prefix) {
-      return SimilarToRegex(buffers, result, pattern.AsView(), escape,
-                            shortest_prefix);
+      return SimilarToRegex(buffers, result, pattern.AsView(),
+                            CheckedSimilarEscape(escape), shortest_prefix);
     });
 }
 

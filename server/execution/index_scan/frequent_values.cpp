@@ -68,8 +68,9 @@ FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
   const auto share =
     duckdb::TemporaryMemoryManager::Get(context).GetMemoryLimit(context) /
     kMemoryShares;
-  if (bytes > (kMemoryShares - 1) * share) {
+  if (const auto memory = (kMemoryShares - 1) * share; bytes > memory) {
     _takes_all = true;
+    _blocks_in_memory = static_cast<double>(blocks) * memory / bytes;
     _room_for_all = share / 2;
     values = _room_for_all / sizeof(CountedValue);
   }
@@ -184,7 +185,8 @@ uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
   return nulls;
 }
 
-bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
+bool FrequentValues::AddBlock(uint32_t worker, double progress, uint32_t seg,
+                              uint32_t block,
                               const duckdb::TableFilter* filter,
                               std::span<const uint32_t> counts,
                               EntryList& chosen) {
@@ -199,9 +201,10 @@ bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
     packed[entry] = std::min(counts[entry], CountedBlock::kMost);
   }
   own.rows += rows;
-  _added_blocks.fetch_add(1, std::memory_order_relaxed);
+  const auto added = _added_blocks.fetch_add(1, std::memory_order_relaxed) + 1;
   if (values <= kFewValues || GivesUp() ||
-      _takes_all.load(std::memory_order_relaxed)) {
+      (_takes_all.load(std::memory_order_relaxed) &&
+       added > progress * _blocks_in_memory)) {
     ListEntries<uint8_t>(packed, chosen, 1);
     own.arena.ShrinkHead(counts.size());
     return false;

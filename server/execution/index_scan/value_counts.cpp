@@ -375,8 +375,9 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
         AddNulls(top, nulls);
       }
       c.keeps_blocks |= top.frequent->AddBlock(
-        l.worker, l.unit.seg, static_cast<uint32_t>(c.window.block),
-        c.text_filter, c.counts, c.entries);
+        l.worker, g.units.Progress() / 100, l.unit.seg,
+        static_cast<uint32_t>(c.window.block), c.text_filter, c.counts,
+        c.entries);
       KeepAccepted(g, l, c.text_filter);
       if (!top.frequent->GivesUp()) {
         AddEntries(g, l, c.counts, scratch);

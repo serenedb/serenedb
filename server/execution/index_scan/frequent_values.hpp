@@ -127,7 +127,7 @@ class FrequentValues {
 
   uint64_t Add(uint32_t worker, const duckdb::Vector& values,
                const duckdb::Vector& counts);
-  bool AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
+  bool AddBlock(uint32_t worker, double progress, uint32_t seg, uint32_t block,
                 const duckdb::TableFilter* filter,
                 std::span<const uint32_t> counts, EntryList& chosen);
   bool SetThresholds();
@@ -191,6 +191,7 @@ class FrequentValues {
   std::vector<CountedValue*> _candidates;
   uint64_t _least = 0;
   uint64_t _least_listed;
+  double _blocks_in_memory = 0;
   uint64_t _room_for_all = 0;
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _values{0};
   std::atomic_uint64_t _bytes{0};

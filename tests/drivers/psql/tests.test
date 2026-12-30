@@ -1283,18 +1283,21 @@ skipif postgres
 > +----------+------------+--------------+----------------+----------+
 > (2 rows)
 
-# serened doesn't model operator classes/families/operators/support;
-# its `secondary` and `inverted` AMs dispatch implicitly.
-# Tracked: https://github.com/serenedb/serenedb/issues/741
+# Every operator class of serened is in a family of its own name.
 skipif postgres
 \dAf
 ----
->          List of operator families
-> +----+-----------------+------------------+
-> | AM | Operator family | Applicable types |
-> +----+-----------------+------------------+
-> +----+-----------------+------------------+
-> (0 rows)
+>             List of operator families
+> +----------+-----------------+------------------+
+> |    AM    | Operator family | Applicable types |
+> +----------+-----------------+------------------+
+> | inverted | hnsw            | real[]           |
+> | inverted | included        | "any"            |
+> | inverted | ivf             | real[]           |
+> | inverted | otel_body_dict  | text             |
+> | inverted | simple_dict     | text             |
+> +----------+-----------------+------------------+
+> (5 rows)
 
 # serened doesn't model operator classes/families/operators/support;
 # its `secondary` and `inverted` AMs dispatch implicitly.

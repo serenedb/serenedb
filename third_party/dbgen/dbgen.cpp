@@ -998,7 +998,7 @@ public:
 		base_context.tdefs[NATION].base = nations.count;
 		base_context.tdefs[REGION].base = regions.count;
 
-		auto thread_count = TaskScheduler::QueryThreads(context);
+		auto thread_count = ThreadsForRowsOf(context, tables->tables);
 		if (!ExplicitPartialGeneration() && thread_count > 1) {
 			mode = DBGenMode::PARALLEL;
 			parallel_thread_count = thread_count;

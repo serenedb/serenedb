@@ -301,8 +301,11 @@ std::span<const duckdb::hash_t> ListIngest::HashRows(
   const duckdb::Vector picked{
     vec, duckdb::SelectionVector{rows.data(), rows.size()}, rows.size()};
   duckdb::VectorOperations::Hash(picked, *_hashes, rows.size());
-  _hashes->Flatten();
-  return {duckdb::FlatVector::GetData<duckdb::hash_t>(*_hashes), rows.size()};
+  auto* hashes = duckdb::FlatVector::GetDataMutable<duckdb::hash_t>(*_hashes);
+  if (_hashes->GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
+    std::fill_n(hashes + 1, rows.size() - 1, hashes[0]);
+  }
+  return {hashes, rows.size()};
 }
 
 uint64_t ListIngest::CodeOf(const duckdb::list_entry_t& entry, uint64_t hash) {

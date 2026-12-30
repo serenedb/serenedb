@@ -343,6 +343,7 @@ struct Elements {
   bool are_numbers = false;
   idx_t sizes = 1;
   std::array<list_entry_t, kChunk> entries;
+  std::array<uint8_t, kChunk> is_valid;
   std::unique_ptr<hash_t[]> words;
   idx_t capacity = 0;
 };
@@ -692,25 +693,30 @@ void HashListsOfSize(const hash_t* words, idx_t size, idx_t count,
 template<idx_t kSize>
 bool HashListsOfSizeOrEmpty(const Column& lists, const sel_t* rows, idx_t begin,
                             idx_t count, const hash_t* words, idx_t first,
-                            hash_t* out) {
+                            bool has_nulls, hash_t* out) {
+  enum : uint8_t {
+    kNull,
+    kEmpty,
+    kFilled,
+  };
   const auto* entries = ValuesOf<list_entry_t>(lists);
   const auto* validity = lists.validity;
   std::array<hash_t, kSize * kChunk> elements;
-  std::array<uint8_t, kChunk> is_filled;
+  std::array<uint8_t, kChunk> states;
   bool are_filled = true;
   idx_t sizes = 0;
-  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+  irs::Resolve(has_nulls, [&]<bool kNulls> IRS_FORCE_INLINE {
     ForEachRow(
       lists, rows, begin, count, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
         const auto [offset, size] = entries[row];
-        const auto length =
-          ValueOrNull(!kNulls || IsValid(validity, row), size, 0);
+        const bool valid = !kNulls || IsValid(validity, row);
+        const auto length = ValueOrNull(valid, size, 0);
         const bool filled = length == kSize;
         const auto* from = filled ? words + (offset - first) : kZeros.words;
         for (idx_t k = 0; k < kSize; ++k) {
           elements[i * kSize + k] = from[k];
         }
-        is_filled[i] = filled;
+        states[i] = static_cast<uint8_t>(uint8_t{valid} + uint8_t{filled});
         are_filled &= filled;
         sizes |= length;
       });
@@ -722,7 +728,9 @@ bool HashListsOfSizeOrEmpty(const Column& lists, const sel_t* rows, idx_t begin,
   if (!are_filled) {
     const auto empty = HashElements(nullptr, 0);
     for (idx_t i = 0; i < count; ++i) {
-      out[i] = ValueOrNull(is_filled[i], out[i], empty);
+      const auto other =
+        ValueOrNull(states[i] == kEmpty, empty, VectorOperations::kNullHash);
+      out[i] = ValueOrNull(states[i] == kFilled, out[i], other);
     }
   }
   return true;
@@ -730,14 +738,14 @@ bool HashListsOfSizeOrEmpty(const Column& lists, const sel_t* rows, idx_t begin,
 
 bool HashSmallLists(const Column& lists, const sel_t* rows, idx_t begin,
                     idx_t count, idx_t size, const hash_t* words, idx_t first,
-                    hash_t* out) {
+                    bool has_nulls, hash_t* out) {
   switch (size) {
     case 1:
       return HashListsOfSizeOrEmpty<1>(lists, rows, begin, count, words, first,
-                                       out);
+                                       has_nulls, out);
     case 2:
       return HashListsOfSizeOrEmpty<2>(lists, rows, begin, count, words, first,
-                                       out);
+                                       has_nulls, out);
     default:
       return false;
   }
@@ -745,31 +753,35 @@ bool HashSmallLists(const Column& lists, const sel_t* rows, idx_t begin,
 
 template<bool kArray>
 const list_entry_t* EntriesOf(const Column& column, const sel_t* rows,
-                              idx_t begin, idx_t count) {
-  const auto* validity = column.validity;
-  if (!kArray && column.IsFlat(rows) && !validity) {
+                              idx_t begin, idx_t count, bool has_nulls) {
+  if (!kArray && column.IsFlat(rows) && !has_nulls) {
     return ValuesOf<list_entry_t>(column) + begin;
   }
-  auto& entries = column.elements->entries;
-  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+  const auto* validity = column.validity;
+  auto& elements = *column.elements;
+  irs::Resolve(has_nulls, [&]<bool kNulls> IRS_FORCE_INLINE {
     ForEachRow(
       column, rows, begin, count, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
         const auto entry =
           kArray ? list_entry_t{row * column.array_size, column.array_size}
                  : ValuesOf<list_entry_t>(column)[row];
-        const auto keep =
-          uint64_t{0} - uint64_t{!kNulls || IsValid(validity, row)};
-        entries[i] = {entry.offset & keep, entry.length & keep};
+        const bool valid = !kNulls || IsValid(validity, row);
+        const auto keep = uint64_t{0} - uint64_t{valid};
+        elements.entries[i] = {entry.offset & keep, entry.length & keep};
+        if constexpr (kNulls) {
+          elements.is_valid[i] = valid;
+        }
       });
   });
-  return entries.data();
+  return elements.entries.data();
 }
 
 void HashListsOf(const hash_t* words, idx_t first, const list_entry_t* entries,
                  idx_t count, idx_t sizes, hash_t* out) {
   Column lists{};
   lists.data = reinterpret_cast<const_data_ptr_t>(entries);
-  if (HashSmallLists(lists, nullptr, 0, count, sizes, words, first, out)) {
+  if (HashSmallLists(lists, nullptr, 0, count, sizes, words, first, false,
+                     out)) {
     return;
   }
   for (idx_t i = 0; i < count; ++i) {
@@ -869,6 +881,20 @@ void HashLists(Elements& elements, const list_entry_t* entries, idx_t count,
   }
 }
 
+bool MayHaveNulls(const Column& column, const sel_t* rows, idx_t begin,
+                  idx_t count) {
+  if (!column.validity || !column.IsFlat(rows)) {
+    return column.validity;
+  }
+  for (idx_t at = 0; at < count; at += kMaskRows) {
+    const auto size = std::min(kMaskRows, count - at);
+    if (ValidRows(column, rows, begin + at, size) != FirstRows(size)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 template<bool kArray>
 const hash_t* ElementHashes(Column& column, const sel_t* rows, idx_t begin,
                             idx_t count, hash_t* out) {
@@ -884,37 +910,46 @@ const hash_t* ElementHashes(Column& column, const sel_t* rows, idx_t begin,
     }
     return WithNulls(column, rows, begin, count, out);
   }
-  const bool are_scattered =
-    !kArray && elements.are_words && (column.validity || !column.IsFlat(rows));
   for (idx_t at = 0; at < count; at += kChunk) {
     const auto size = std::min(kChunk, count - at);
-    if (are_scattered &&
+    const bool has_nulls = MayHaveNulls(column, rows, begin + at, size);
+    const bool are_scattered = has_nulls || !column.IsFlat(rows);
+    if (!kArray && elements.are_words && are_scattered &&
         HashSmallLists(column, rows, begin + at, size, elements.sizes,
-                       ValuesOf<hash_t>(elements.column), 0, out + at)) {
+                       ValuesOf<hash_t>(elements.column), 0, has_nulls,
+                       out + at)) {
       continue;
     }
-    HashLists(elements, EntriesOf<kArray>(column, rows, begin + at, size), size,
-              out + at);
+    HashLists(elements,
+              EntriesOf<kArray>(column, rows, begin + at, size, has_nulls),
+              size, out + at);
+    if (has_nulls) {
+      for (idx_t i = 0; i < size; ++i) {
+        out[at + i] = ValueOrNull(elements.is_valid[i], out[at + i],
+                                  VectorOperations::kNullHash);
+      }
+    }
   }
-  return WithNulls(column, rows, begin, count, out);
+  return out;
 }
 
 void LoadRepeatedElements(const Column& column, Rows rows, idx_t size) {
   constexpr idx_t kLeastRepeats = 2;
   auto& elements = *column.elements;
-  if (elements.are_words || elements.are_numbers) {
+  if (elements.are_words || elements.are_numbers ||
+      size > rows.count * Elements::kShortList) {
     return;
   }
   const auto* entries = ValuesOf<list_entry_t>(column);
-  const auto* validity = column.validity;
   idx_t used = 0;
-  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
-    ForEachRow(column, rows.selected, 0, rows.count,
-               [&](idx_t, idx_t row) IRS_FORCE_INLINE {
-                 used +=
-                   kNulls && !IsValid(validity, row) ? 0 : entries[row].length;
+  for (idx_t begin = 0; begin < rows.count; begin += kMaskRows) {
+    const auto count = std::min(kMaskRows, rows.count - begin);
+    const auto valid = ValidRows(column, rows.selected, begin, count);
+    ForEachRow(column, rows.selected, begin, count,
+               [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+                 used += ValueOrNull(valid >> i & 1, entries[row].length, 0);
                });
-  });
+  }
   if (used > kLeastRepeats * size) {
     elements.LoadAll(size);
   }

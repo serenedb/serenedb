@@ -955,20 +955,53 @@ TEST_F(ColumnValuesTest, RowsKeepTheirListsInRunsAndBetweenOthers) {
   }
 }
 
-TEST_F(ColumnValuesTest, AConstantListIsStoredOnce) {
+TEST_F(ColumnValuesTest, ConstantListsAreStoredOnceBesideOthers) {
   const duckdb::LogicalType number = duckdb::LogicalType::BIGINT;
   const auto type = duckdb::LogicalType::LIST(number);
-  const auto list = duckdb::Value::LIST(
-    number, {duckdb::Value::BIGINT(1), duckdb::Value::BIGINT(2)});
+  const auto list = [&](int64_t value) {
+    return duckdb::Value::LIST(
+      number, {duckdb::Value::BIGINT(value), duckdb::Value::BIGINT(2)});
+  };
   constexpr duckdb::idx_t kRows = 3000;
+  duckdb::Vector different{type, kRows};
+  duckdb::FlatVector::SetSize(different, kRows);
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    different.SetValue(i, list(static_cast<int64_t>(i)));
+  }
   irs::ListIngest ingest{type, /*borrow=*/false};
-  for (const auto& value : {list, duckdb::Value{type}, list}) {
-    ingest.Add(duckdb::Vector{value, duckdb::count_t{kRows}}, 0, kRows);
+  std::vector<duckdb::Value> expected;
+  for (const bool is_constant : {true, false, true, true, true, true, true}) {
+    for (const auto& value : {list(1), duckdb::Value{type}}) {
+      if (is_constant) {
+        ingest.Add(duckdb::Vector{value, duckdb::count_t{kRows}}, 0, kRows);
+        expected.resize(expected.size() + kRows, value);
+      } else {
+        ingest.Add(different, 0, kRows);
+        for (duckdb::idx_t i = 0; i < kRows; ++i) {
+          expected.push_back(list(static_cast<int64_t>(i)));
+        }
+      }
+    }
   }
   const auto parts = ingest.Take();
-  EXPECT_EQ(parts.codes.size(), 3 * kRows);
-  EXPECT_EQ(absl::c_count(parts.codes, 0), 3 * kRows);
-  EXPECT_EQ(parts.elem_count, 2u);
+  std::vector<duckdb::Value> elements;
+  for (const auto& chunk : parts.elems) {
+    for (duckdb::idx_t i = 0; i < chunk.count; ++i) {
+      elements.push_back(chunk.data.GetValue(i));
+    }
+  }
+  ASSERT_EQ(parts.codes.size(), expected.size());
+  for (size_t row = 0; row < expected.size(); ++row) {
+    if (expected[row].IsNull()) {
+      continue;
+    }
+    const auto code = parts.codes[row];
+    ASSERT_LT(code, parts.ends.size());
+    const auto end = parts.ends[code];
+    ASSERT_EQ(elements[end - 2],
+              duckdb::ListValue::GetChildren(expected[row])[0])
+      << row;
+  }
 }
 
 TEST_F(ColumnValuesTest, RepeatedListRowGroupsKeepTheirCodes) {

@@ -905,9 +905,9 @@ void JoinHashTable::GetRowPointers(DataChunk& keys,
   });
 }
 
-static void HashKeys(std::span<const Vector> keys, const SelectionVector& sel,
-                     idx_t count, Vector& hashes) {
-  if (count == keys.front().size()) {
+static void HashKeys(std::span<const Vector> keys, idx_t size,
+                     const SelectionVector& sel, idx_t count, Vector& hashes) {
+  if (count == size) {
     // no null values are filtered: use regular hash functions
     VectorOperations::Hash(keys, hashes, count);
   } else {
@@ -918,8 +918,8 @@ static void HashKeys(std::span<const Vector> keys, const SelectionVector& sel,
 
 void JoinHashTable::Hash(DataChunk& keys, const SelectionVector& sel,
                          idx_t count, Vector& hashes) const {
-  HashKeys(std::span(keys.data).first(equality_types.size()), sel, count,
-           hashes);
+  HashKeys(std::span(keys.data).first(equality_types.size()), keys.size(), sel,
+           count, hashes);
 }
 
 void JoinHashTable::HashForFilters(DataChunk& keys, const SelectionVector& sel,
@@ -947,12 +947,12 @@ void JoinHashTable::HashForFilters(DataChunk& keys, const SelectionVector& sel,
       continue;
     }
     auto& key_hashes = hashes.data[i + 1];
-    HashKeys({&key, 1}, sel, count, key_hashes);
+    HashKeys({&key, 1}, keys.size(), sel, count, key_hashes);
     insert(i, key_hashes);
     row_keys.push_back(Vector::Ref(
       VectorOperations::AddsItsHashToRow(key.GetType()) ? key_hashes : key));
   }
-  HashKeys(row_keys, sel, count, row_hashes);
+  HashKeys(row_keys, keys.size(), sel, count, row_hashes);
 }
 
 static idx_t FilterNullValues(UnifiedVectorFormat& vdata,

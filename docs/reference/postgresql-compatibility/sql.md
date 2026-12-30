@@ -395,7 +395,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day. The difference of two timestamps fails when one of them is infinite |
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
-| age                    | Yes           |                          |
+| age                    | Yes           | Also `mxid_age`. The id `0`, which `datfrozenxid` and the like hold, has the age 0 and not 2147483647: nothing has to be frozen here |
 | clock_timestamp        | Yes           |                          |
 | pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
 | current_date           | Yes           |                          |
@@ -868,6 +868,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_collation_actual_version        | Yes           | Also `pg_database_collation_actual_version`; always `NULL`: collations are not versioned |
 | pg_safe_snapshot_blocking_pids     | Yes           | Also `pg_blocking_pids`; always an empty array |
 | pg_available_wal_summaries         | Yes           | Returns no rows |
+| pg_partition_tree                  | Yes           | Also `pg_partition_ancestors`; both return no rows, and `pg_partition_root` returns `NULL`: there are no partitioned tables |
 | pg_extension_update_paths          | Yes           | Fails for every extension name: no extension is available |
 | pg_wal_lsn_diff                    | Yes           | Also `pg_lsn(numeric)` |
 | pg_restore_relation_stats          | Partial       | Also `pg_restore_attribute_stats`; accept the arguments `pg_dump --statistics` writes and return `false`: imported statistics are not kept |

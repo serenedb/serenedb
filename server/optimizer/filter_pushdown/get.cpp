@@ -162,7 +162,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   };
   const bool assigns_ordinality = get.ordinality_idx.IsValid();
   if (options.offers_scan_filters && get.function.pushdown_complex_filter &&
-      !assigns_ordinality) {
+      !assigns_ordinality && !optimizer.BecomesSQL()) {
     // for the remaining filters, check if we can push any of them into the scan
     // as well
     std::vector<std::unique_ptr<Expression>> expressions;

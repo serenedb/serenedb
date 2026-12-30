@@ -70,6 +70,25 @@ a	b
 -1	y
 5	z
 
+# Every row of the file is rejected before its domain is checked.
+
+query
+SELECT count(b) AS n FROM read_csv('${__TEST_DIR__}/rows.csv', types={'b': 'rc_pos'}, header=true, ignore_errors=true);
+----
+n
+0
+
+# A value the CHECK rejects inside an array.
+
+statement ok
+COPY (SELECT '{1,2}' AS a UNION ALL SELECT '{1,-1}') TO '${__TEST_DIR__}/arrays.csv' (FORMAT csv, HEADER);
+
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/arrays.csv', types={'a': 'rc_pos[]'}, header=true, rendering='postgres');
+----
+<REGEX>:(?s).*value for domain rc_pos violates check constraint "rc_pos_check".*
+
+
 # A row a filter drops is not checked.
 
 query

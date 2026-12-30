@@ -953,9 +953,7 @@ std::unique_ptr<FunctionLocalState> InitVariantToDomainCast(
   CastLocalStateParameters& parameters) {
   const auto& domain_cast =
     downCast<ToVariantCastData>(*parameters.cast_data).domain_cast;
-  if (!domain_cast.HasInitLocalState()) {
-    return nullptr;
-  }
+  D_ASSERT(domain_cast.HasInitLocalState());
   CastLocalStateParameters domain{parameters, domain_cast.GetCastData()};
   return domain_cast.InitLocalState(domain);
 }

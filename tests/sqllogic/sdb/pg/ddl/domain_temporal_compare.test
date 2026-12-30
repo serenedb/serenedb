@@ -61,6 +61,30 @@ SELECT count(*) FROM t_tmp WHERE day <= '2024-02-01 12:00'::timestamp;
 count
 32
 
+# No date equals a timestamp that is not at midnight.
+
+query
+SELECT bool_and(day IS DISTINCT FROM '2024-02-01 12:00'::timestamp) AS d, bool_or(day IS NOT DISTINCT FROM '2024-02-01 12:00'::timestamp) AS n FROM t_tmp;
+----
+d	n
+t	f
+
+# A volatile value is compared with a date too, the first one after the timestamp.
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM t_tmp WHERE (day + floor(random())::int)::d_tmp_date < '2024-02-01 12:00'::timestamp;
+----
+QUERY PLAN
+PROJECTION (est=20) Projections: #1
+  FILTER (est=20) Expression: (CAST((CAST(day AS DATE) + CAST(floor(random()) AS INTEGER)) AS d_tmp_date) < '2024-02-02'::d_tmp_date)
+    IRESEARCH_SCAN (est=100) Table: t_tmp; Projections: day, id
+
+query
+SELECT count(*) FROM t_tmp WHERE (day + floor(random())::int)::d_tmp_date < '2024-02-01 12:00'::timestamp;
+----
+count
+32
+
 # The CHECK divides by zero for a constant in 2023.
 
 query

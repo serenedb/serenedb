@@ -1,6 +1,6 @@
 control substitution on
 
-# description: The rows that GROUP BY ... ORDER BY count(*) DESC LIMIT counts first and groups then: those that pass the WHERE, before a key that fails for the others is computed; an aggregate that fails on a row of the answer's groups, while a row of any other group isn't added up; every run of a prepared statement counts anew; one thread keeps the order of the rows; a key with the greatest of all hashes is one like any other
+# description: The rows that GROUP BY ... ORDER BY count(*) DESC LIMIT counts first and groups then: those that pass the WHERE, before a key that fails for the others is computed; the argument of an aggregate that fails for a row of the answer's groups, while it isn't computed for a row of another group; every run of a prepared statement counts anew; one thread keeps the order of the rows; a key with the greatest of all hashes is one like any other
 
 statement ok
 SET threads = 1;
@@ -79,15 +79,15 @@ db error: ERROR: Could not convert string 'none' to INT32 when casting from sour
 
 
 query
-SELECT visitor, count(*), bit_count(bitstring_agg(CASE WHEN i = 499999 THEN 1000 ELSE 0 END, 0, 999)) AS bits FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
+SELECT visitor, count(*), max(CASE WHEN i = 499999 THEN ('row' || i)::INTEGER ELSE i END) AS last FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
 ----
-visitor	count	bits
-352	705	1
+visitor	count	last
+352	705	498432
 
 statement error
-SELECT visitor, count(*), bitstring_agg(CASE WHEN i = 498432 THEN 1000 ELSE 0 END, 0, 999) FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
+SELECT visitor, count(*), max(CASE WHEN i = 498432 THEN ('row' || i)::INTEGER ELSE i END) AS last FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
 ----
-db error: ERROR: Value 1000 is outside of provided min and max range (0 <-> 999)
+db error: ERROR: Could not convert string 'row498432' to INT32
 
 
 endloop

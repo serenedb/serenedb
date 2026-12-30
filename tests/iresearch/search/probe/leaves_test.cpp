@@ -171,11 +171,14 @@ TEST(ProbeLeavesTest, or_matches_what_any_clause_matches) {
 
 TEST(ProbeLeavesTest, threshold_matches_what_enough_clauses_match) {
   ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
-    for (const size_t min_match : {size_t{2}, size / 2 + 1, size}) {
-      irs::probe::ThresholdLeaves<Erased, 0, true> leaves{
-        size, clauses.Init(), static_cast<uint32_t>(min_match)};
-      CheckDecides(leaves, clauses, static_cast<uint32_t>(min_match), range,
-                   step);
+    const auto all = static_cast<uint32_t>(size);
+    for (const uint32_t min_match : {2U, all / 2 + 1, all}) {
+      irs::probe::ThresholdLeaves<Erased, true> scored{size, clauses.Init(),
+                                                       min_match};
+      CheckDecides(scored, clauses, min_match, range, step);
+      irs::probe::ThresholdLeaves<Erased> leaves{size, clauses.Init(),
+                                                 min_match};
+      CheckDecides(leaves, clauses, min_match, range, step);
     }
   });
 }

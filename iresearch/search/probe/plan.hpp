@@ -192,16 +192,13 @@ Node::ptr MakeSparseThreshold(std::span<const detail::PostingClause> terms,
     terms, filters, nullptr, segment, interrogations,
     detail::ProbeOrder::Densest, scoring, ClauseFor(segment, ctx, scoring),
     [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
-      return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
-        size, [&]<size_t N> -> Node::ptr {
-          return MakeSparse<utils::Empty,
-                            ThresholdLeaves<Leaf, N, detail::kScores<Scoring>>,
-                            utils::Empty>(
-            detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
-            std::forward_as_tuple(size, std::forward<decltype(init)>(init),
-                                  min_match),
-            std::forward_as_tuple());
-        });
+      return MakeSparse<utils::Empty,
+                        ThresholdLeaves<Leaf, detail::kScores<Scoring>>,
+                        utils::Empty>(
+        detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
+        std::forward_as_tuple(size, std::forward<decltype(init)>(init),
+                              min_match),
+        std::forward_as_tuple());
     });
 }
 

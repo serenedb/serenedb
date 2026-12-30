@@ -19,9 +19,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 #include "server/parser/statement/cursor.hpp"
 
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -226,13 +226,15 @@ int64_t PEGTransformerFactory::TransformFetchAll(PEGTransformer&) {
 int64_t PEGTransformerFactory::TransformFetchCount(
   PEGTransformer&, const std::optional<std::string>& sign,
   std::unique_ptr<ParsedExpression> number) {
-  const auto& text = downCast<ConstantExpression>(*number).GetLiteral().text;
-  int32_t count = 0;
-  if (!absl::SimpleAtoi(absl::StrCat(sign.value_or(""), text), &count)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("syntax error at or near \"", text, "\""));
+  const auto& literal = downCast<ConstantExpression>(*number).GetLiteral();
+  if (!literal.holds_magnitude ||
+      literal.magnitude > std::numeric_limits<int32_t>::max()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("syntax error at or near \"", literal.ToString(), "\""));
   }
-  return count;
+  const auto count = static_cast<int64_t>(literal.magnitude);
+  return sign == "-" ? -count : count;
 }
 
 std::unique_ptr<SQLStatement>

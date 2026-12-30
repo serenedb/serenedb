@@ -525,6 +525,12 @@ db error: ERROR: cursor "cur_nosuch" does not exist
 statement error (34000)
 MOVE cur_nosuch;
 
+statement error (42601)
+FETCH 1.5 FROM cur_nosuch;
+
+statement error (42601)
+FETCH BACKWARD 9999999999 FROM cur_nosuch;
+
 # The words are names too
 statement ok
 BEGIN;

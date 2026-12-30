@@ -89,9 +89,7 @@ struct InState : public ExpressionState {
   static inline const OrderModifiers KEY_ORDER;
 
   InState(const BoundOperatorExpression& expr, ExpressionExecutorState& root)
-    : ExpressionState(expr, root),
-      undecided(expr),
-      use_constants(ConstantInList::Supports(expr)) {}
+    : ExpressionState(expr, root), undecided(expr) {}
 
   void Initialize(const BoundOperatorExpression& expr) {
     initialized = true;
@@ -126,8 +124,7 @@ struct InState : public ExpressionState {
   }
 
   UndecidedRows undecided;
-  const bool use_constants;
-  bool initialized = use_constants;
+  bool initialized = false;
   bool use_set = false;
   bool list_has_null = false;
   std::unique_ptr<Vector> keys;
@@ -145,13 +142,13 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   if (expression_type == ExpressionType::OPERATOR_COALESCE) {
     result = std::make_unique<CoalesceState>(expr, root);
   } else if (is_in) {
-    auto in_state = std::make_unique<InState>(expr, root);
-    if (in_state->use_constants) {
-      in_state->AddChild(*expr.GetChildren()[0]);
-      in_state->Finalize();
-      return in_state;
+    if (ConstantInList::Supports(expr)) {
+      result = std::make_unique<ExpressionState>(expr, root);
+      result->AddChild(*expr.GetChildren()[0]);
+      result->Finalize();
+      return result;
     }
-    result = std::move(in_state);
+    result = std::make_unique<InState>(expr, root);
   } else {
     result = std::make_unique<ExpressionState>(expr, root);
   }
@@ -182,21 +179,22 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     if (children.size() < 2) {
       throw InvalidInputException("IN needs at least two children");
     }
-    auto& in_state = downCast<InState>(*state);
-    if (!in_state.initialized) {
-      in_state.Initialize(expr);
+    auto* in_state =
+      state->child_states.size() == 1 ? nullptr : downCast<InState>(state);
+    if (in_state && !in_state->initialized) {
+      in_state->Initialize(expr);
     }
     auto& chunk = state->intermediate_chunk;
     chunk.Reset();
     auto& left = chunk.data[0];
     // eval left side
     Execute(*children[0], state->child_states[0].get(), sel, count, left);
-    if (in_state.use_constants) {
+    if (!in_state) {
       ConstantInList::Run(expr, left, count, result);
       return;
     }
 
-    if (in_state.use_set &&
+    if (in_state->use_set &&
         left.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       Vector left_keys(LogicalType::BLOB, count);
       CreateSortKeyHelpers::CreateSortKey(left, InState::KEY_ORDER, left_keys);
@@ -207,9 +205,9 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       for (idx_t i = 0; i < count; i++) {
         if (!validity.IsValid(i)) {
           writer.WriteNull();
-        } else if (in_state.set.contains(keys[i])) {
+        } else if (in_state->set.contains(keys[i])) {
           writer.WriteValue(in);
-        } else if (in_state.list_has_null) {
+        } else if (in_state->list_has_null) {
           writer.WriteNull();
         } else {
           writer.WriteValue(!in);
@@ -230,7 +228,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       if (child == 1) {
         Execute(*children[child], state->child_states[child].get(), sel, count,
                 vector_to_check);
-      } else if (!ExecuteUndecided(*state, child, in_state.undecided,
+      } else if (!ExecuteUndecided(*state, child, in_state->undecided,
                                    intermediate, sel, count)) {
         break;
       }

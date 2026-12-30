@@ -76,6 +76,50 @@ statement ok
 SET disabled_optimizers = 'in_clause';
 
 query
+SELECT id, k IN (2) AS hit, k NOT IN (NULL::INTEGER) AS absent, k IN (other) AS same
+FROM (VALUES (1, NULL, 1), (2, 2, 2), (3, 3, 2), (4, 2, NULL)) t(id, k, other)
+ORDER BY id;
+----
+id	hit	absent	same
+1	NULL	NULL	NULL
+2	t	NULL	t
+3	f	NULL	f
+4	t	NULL	NULL
+
+query
+SELECT id, CASE WHEN s <> 'bad' THEN s::INTEGER IN (1, 3, 5, 7, 9, 11) END AS hit
+FROM (VALUES (1, 'bad'), (2, '5'), (3, '8'), (4, NULL)) t(id, s)
+ORDER BY id;
+----
+id	hit
+1	NULL
+2	t
+3	f
+4	NULL
+
+statement ok
+CREATE SEQUENCE constant_in_calls;
+
+query
+SELECT count(*) FILTER (WHERE hit) AS hits
+FROM (
+  SELECT CASE WHEN i % 2 = 0 THEN nextval('constant_in_calls') IN (1, 2, 3, 4, 5, NULL) END AS hit
+  FROM range(12) t(i)
+) t;
+----
+hits
+5
+
+query
+SELECT currval('constant_in_calls') AS calls;
+----
+calls
+6
+
+statement ok
+DROP SEQUENCE constant_in_calls;
+
+query
 SELECT id, k NOT IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31,
                      33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, NULL) AS excluded
 FROM (VALUES (1, NULL), (2, 1), (3, 32), (4, 63), (5, 64)) t(id, k)

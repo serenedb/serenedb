@@ -256,6 +256,7 @@ sdb_unity_sources(
     sereneserver
     function_scalar_date
     scalar/date/age.cpp
+    scalar/date/civil_read.cpp
     scalar/date/current.cpp
     scalar/date/date_diff.cpp
     scalar/date/date_part.cpp

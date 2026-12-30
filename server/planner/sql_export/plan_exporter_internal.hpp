@@ -75,11 +75,6 @@ struct LogicalPlanSQLExportHelpers {
       std::reference_wrapper<const LogicalPlanSQLExportedChild>>& children,
     const std::vector<optional_ptr<const SelectNode>>& plain_scopes = {});
 
-  static void PropagateSemanticTypes(
-    std::vector<LogicalPlanSQLExportField>& fields,
-    const std::vector<
-      std::reference_wrapper<const LogicalPlanSQLExportedChild>>& children);
-
   static std::unique_ptr<TableRef> CreateSubquery(
     LogicalPlanSQLExportedChild child);
 

@@ -185,12 +185,15 @@ struct BoundCastInfo {
     function = new_function;
     statistics = nullptr;
   }
+  bool IsParallelUnsafe() const noexcept { return parallel_unsafe; }
+  void SetParallelUnsafe() noexcept { parallel_unsafe = true; }
 
  private:
   cast_function_t function;
   init_cast_local_state_t init_local_state;
   std::unique_ptr<BoundCastData> cast_data;
   cast_statistics_t statistics = nullptr;
+  bool parallel_unsafe = false;
 };
 
 struct BindCastInput {
@@ -203,6 +206,7 @@ struct BindCastInput {
   optional_ptr<ClientContext> context;
   const CastScope* scope = nullptr;
   QueryLocation query_location;
+  bool parallel_unsafe = false;
 
  public:
   BoundCastInfo GetCastFunction(const LogicalType& source,

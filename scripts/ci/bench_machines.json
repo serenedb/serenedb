@@ -19,6 +19,7 @@
     "searchbench": ["m7i.8xlarge"],
     "vectorbench": ["c7i.24xlarge"],
     "search-benchmark-game": ["c7i.2xlarge"],
+    "repeated-work": ["c7i.2xlarge"],
     "tpch": ["c6a.4xlarge", "c6a.metal"],
     "tpcds": ["c6a.4xlarge", "c6a.metal"]
   },

@@ -221,7 +221,7 @@ bool ScanUnits::Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
   if (Claim(_first_round, own, range, run, finished)) {
     return true;
   }
-  if (!AllowsLeaving(worker)) {
+  if (!AllowsLeaving(worker) || !_has_left.load(std::memory_order_relaxed)) {
     return false;
   }
   auto& own_left = _second_round.slots[worker].range;

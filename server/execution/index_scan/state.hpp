@@ -218,6 +218,7 @@ class ScanUnits {
     return _marks && worker < _workers;
   }
   bool Leave(uint32_t unit) noexcept {
+    _has_left.store(true, std::memory_order_relaxed);
     return _marks[unit].exchange(kLeft, std::memory_order_relaxed) != kPassed;
   }
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
@@ -388,6 +389,7 @@ class ScanUnits {
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
   std::unique_ptr<std::atomic_uint8_t[]> _marks;
+  std::atomic_bool _has_left{false};
   uint32_t _workers = 1;
   Round _first_round;
   Round _second_round;

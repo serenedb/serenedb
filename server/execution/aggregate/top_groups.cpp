@@ -22,15 +22,19 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+#include <bit>
 #include <utility>
 #include <vector>
 
+#include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/execution/aggregate/perfect_hash_budget.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/pipeline/finish_event.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -91,6 +95,12 @@ void ReplaceColumns(Expressions& expressions, const Replacement& replacement) {
 
 bool IsColumn(const std::unique_ptr<Expression>& expression) {
   return expression->GetExpressionType() == duckdb::ExpressionType::BOUND_REF;
+}
+
+template<typename Number>
+Number Raise(std::atomic<Number>& sum, Number& noted, Number now) {
+  const Number more = now - std::exchange(noted, now);
+  return sum.fetch_add(more, std::memory_order_acq_rel) + more;
 }
 
 void ReadAgain(duckdb::Pipeline& pipeline, duckdb::Event& after) {
@@ -169,9 +179,15 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
 void TopGroups::Start() {
   _read = Read::Trial;
   _counts_first = false;
-  _judged_rows = 0;
-  _judged_groups = 0;
-  _judged_in_top = 0;
+  _read_chunks = 0;
+  _read_rows = 0;
+  _next_decision = 0;
+  for (auto& fact : _seen) {
+    fact = 0;
+  }
+  for (auto& word : _keys_seen) {
+    word.store(0, std::memory_order_relaxed);
+  }
   _live_windows = 0;
 }
 
@@ -190,52 +206,107 @@ void TopGroups::SetScan(size_t windows, size_t live_windows,
 }
 
 bool TopGroups::Trial::Add(size_t more_rows) {
-  ++chunks;
   rows += more_rows;
-  if (rows < next_judgement) {
+  const bool has_looked = seen.tables != 0;
+  if (++chunks < next_judgement && (has_looked || rows < kRowsPerLook)) {
     return false;
   }
-  next_judgement = 2 * rows;
+  next_judgement = 2 * chunks;
   return true;
 }
 
-bool TopGroups::Judge(Trial& trial, size_t threads, const GroupsSoFar& groups) {
-  static constexpr double kMostRead = 0.25;
-  static constexpr double kRowsReadForOneGrouped = 4;
-  const auto rows = static_cast<double>(trial.rows);
-  const auto rows_read =
-    static_cast<double>(trial.chunks * STANDARD_VECTOR_SIZE);
-  const auto part_of_thread =
-    static_cast<double>(trial.chunks) / static_cast<double>(_live_windows);
-  const auto part_read = static_cast<double>(threads) * part_of_thread;
-  if (part_read >= kMostRead ||
-      part_read * rows_read > kRowsReadForOneGrouped * rows) {
+bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
+                      size_t threads, LookAtGroups look_at_groups) {
+  static constexpr double kMostTrial = 0.1;
+  static constexpr size_t kMostLooks = 8;
+  static constexpr size_t kRowsForMissingLook = 4 * kRowsPerLook;
+  const auto chunks =
+    static_cast<double>(Raise(_read_chunks, trial.noted_chunks, trial.chunks));
+  const size_t read_rows = Raise(_read_rows, trial.noted_rows, trial.rows);
+  const double part_read = chunks / static_cast<double>(_live_windows);
+  const double rows = static_cast<double>(read_rows) / part_read;
+  const auto trial_rows = static_cast<double>(
+    duckdb::TaskScheduler::QueryThreads(context) * kRowsPerLook);
+  if (part_read > kMostTrial || trial_rows > kMostTrial * rows ||
+      trial.rows < kRowsPerLook) {
     return false;
   }
-  const auto rows_of_table = rows / part_of_thread;
-  const auto saved = groups.bytes_saved(rows_of_table);
-  const auto least_saved = static_cast<double>(
-    2 * threads * duckdb::PerfectHashBudget::BYTES_PER_THREAD);
-  if (saved < least_saved) {
+  const auto looks = static_cast<double>(std::min(threads, kMostLooks));
+  if (trial.seen.tables != 0 ||
+      _seen.front().load(std::memory_order_relaxed) >= looks) {
+    size_t due = _next_decision.load(std::memory_order_relaxed);
+    if (read_rows < due ||
+        (due != 0 && !_next_decision.compare_exchange_strong(
+                       due, 2 * read_rows, std::memory_order_relaxed))) {
+      return false;
+    }
+  }
+  std::array<uint64_t, kKeyBits / 64> key_bits{};
+  const auto look = look_at_groups(key_bits);
+  if (!look) {
     return false;
   }
-  const auto top = groups.count_rows_of_top();
-  auto before = std::exchange(trial.judged, top);
-  if (before.rows_before != top.rows_before) {
-    before = {};
+  const auto seen = Add(trial, *look, key_bits);
+  if (seen.tables < looks && seen.rows < looks * kRowsForMissingLook) {
+    return false;
   }
-  const size_t judged = _judged_rows += top.rows - before.rows;
-  const size_t judged_groups = _judged_groups += top.groups - before.groups;
-  const size_t in_top = _judged_in_top += top.in_top - before.in_top;
-  const size_t most_in_top = _keys.are_columns ? judged / 2 : judged_groups;
-  const auto rows_of_winners =
-    rows_of_table * static_cast<double>(in_top) / static_cast<double>(judged);
-  if (2 * judged < threads * kFirstJudgedRows || in_top > most_in_top ||
-      saved < least_saved + HashRun::kMovedBytes * rows_of_winners) {
+  if (!PaysToCount(context, seen, rows)) {
+    _next_decision.store(2 * read_rows, std::memory_order_relaxed);
     return false;
   }
   _counts_first.store(true, std::memory_order_relaxed);
   return true;
+}
+
+duckdb::GroupsSeen TopGroups::Add(Trial& trial, const duckdb::GroupsSeen& seen,
+                                  std::span<const uint64_t> key_bits) {
+  for (size_t i = 0; i < key_bits.size(); ++i) {
+    if (key_bits[i] & ~_keys_seen[i].load(std::memory_order_relaxed)) {
+      _keys_seen[i].fetch_or(key_bits[i], std::memory_order_relaxed);
+    }
+  }
+  auto facts = std::bit_cast<Facts>(seen);
+  auto noted = std::bit_cast<Facts>(std::exchange(trial.seen, seen));
+  for (size_t i = 0; i < facts.size(); ++i) {
+    facts[i] = Raise(_seen[i], noted[i], facts[i]);
+  }
+  return std::bit_cast<duckdb::GroupsSeen>(facts);
+}
+
+double TopGroups::KeysSeen(const duckdb::GroupsSeen& seen) const {
+  size_t bits = 0;
+  for (const auto& word : _keys_seen) {
+    bits += std::popcount(word.load(std::memory_order_relaxed));
+  }
+  return std::clamp(DrawsForDistinct(static_cast<double>(bits), kKeyBits),
+                    seen.groups / seen.tables, seen.groups);
+}
+
+bool TopGroups::PaysToCount(duckdb::ClientContext& context,
+                            const duckdb::GroupsSeen& seen, double rows) const {
+  static constexpr double kLeastNewPart = 0.1;
+  static constexpr double kMostGroupsPerRow = 100;
+  static const auto kLeastGroups =
+    static_cast<double>(duckdb::GroupedAggregateHashTable::ResizeThreshold(
+      2 * duckdb::RadixPartitionedHashTable::PARTITIONED_CAPACITY));
+  if (seen.groups < kLeastNewPart * seen.lookups ||
+      (!_keys.are_columns && seen.rows_of_top > seen.groups)) {
+    return false;
+  }
+  const double keys = KeysSeen(seen);
+  const double values =
+    RareValues({.distinct = seen.earlier_groups / seen.tables,
+                .draws = seen.earlier_rows / seen.tables},
+               {.distinct = keys, .draws = seen.rows},
+               std::max(kMostGroupsPerRow * rows, keys));
+  const double rare_part =
+    std::min(1., DrawsForDistinct(keys, values) / seen.rows);
+  const double groups = ExpectedDistinct(values, rare_part * rows);
+  const auto memory = static_cast<double>(
+    duckdb::BufferManager::GetBufferManager(context).GetOperatorMemoryLimit());
+  return groups >= kLeastGroups &&
+         HashRun::kMovedBytes * rows * seen.lookups / seen.rows <=
+           std::max(memory, groups * seen.bytes / seen.groups);
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

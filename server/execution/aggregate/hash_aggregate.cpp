@@ -614,14 +614,11 @@ static bool CountsFirst(ExecutionContext& context,
   const auto& table_gstate = *gstate.grouping_states[0].table_state;
   const auto& table_lstate = *lstate.grouping_states[0].table_state;
   return op.top_groups->Judge(
-    lstate.trial, context.pipeline->GetScheduledThreads().GetIndex(),
-    {
-      .bytes_saved =
-        [&](const double rows) {
-          return table.BytesSavedByCounts(table_gstate, table_lstate, rows);
-        },
-      .count_rows_of_top =
-        [&] { return table.CountRowsOfTop(table_gstate, table_lstate); },
+    context.client, lstate.trial,
+    context.pipeline->GetScheduledThreads().GetIndex(),
+    [&](const std::span<uint64_t> key_bits) {
+      return table.LookAtGroups(table_gstate, table_lstate, key_bits,
+                                !op.top_groups->Keys().are_columns);
     });
 }
 

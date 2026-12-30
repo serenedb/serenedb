@@ -140,9 +140,11 @@ class DistinctLooks {
     }
   }
   bool Compares() const { return _before.draws != 0; }
+  const DistinctSeen& Before(const DistinctSeen& now) const {
+    return IsLastFar(now) ? _last : _before;
+  }
   double RareValues(const DistinctSeen& now, double most) const {
-    return irs::RareValues(IsLastFar(now) ? _last : _before, now,
-                           std::max(most, now.distinct));
+    return irs::RareValues(Before(now), now, std::max(most, now.distinct));
   }
   bool FindsMoreAndMore(const DistinctSeen& now, double most) const {
     constexpr double kMostRise = 1.25;

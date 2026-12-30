@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <optional>
+#include <span>
+
 #include "server/execution/aggregate/group_limits.hpp"
 #include "server/execution/aggregate/grouping_set_table.hpp"
 
@@ -21,15 +24,21 @@ class LocalSinkState;
 
 struct AggregatePartition;
 
-struct RowsOfTop {
-  double rows_before = 0;
-  idx_t rows = 0;
-  idx_t groups = 0;
-  idx_t in_top = 0;
+struct GroupsSeen {
+  double tables = 0;
+  double rows = 0;
+  double lookups = 0;
+  double groups = 0;
+  double bytes = 0;
+  double rows_of_top = 0;
+  double earlier_rows = 0;
+  double earlier_groups = 0;
 };
 
 class RadixPartitionedHashTable final : public GroupingSetTable {
  public:
+  static constexpr idx_t PARTITIONED_CAPACITY = 32768;
+
   RadixPartitionedHashTable(GroupingSet& grouping_set,
                             const GroupedAggregateData& op,
                             TupleDataValidityType group_validity);
@@ -50,10 +59,10 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 
-  double BytesSavedByCounts(const GlobalSinkState& gstate,
-                            const LocalSinkState& lstate, double rows) const;
-  RowsOfTop CountRowsOfTop(const GlobalSinkState& gstate,
-                           const LocalSinkState& lstate) const;
+  std::optional<GroupsSeen> LookAtGroups(const GlobalSinkState& gstate,
+                                         const LocalSinkState& lstate,
+                                         std::span<uint64_t> key_bits,
+                                         bool counts_top) const;
   static idx_t AddedGroups(const LocalSinkState& lstate);
   static void DecideLimit(GlobalSinkState& gstate, irs::GroupLimiter limiter,
                           double expected_groups);

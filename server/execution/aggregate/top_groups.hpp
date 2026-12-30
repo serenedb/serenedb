@@ -22,11 +22,15 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "server/execution/aggregate/group_counts.hpp"
@@ -43,20 +47,20 @@ class Pipeline;
 }  // namespace duckdb
 namespace irs {
 
-struct GroupsSoFar {
-  absl::FunctionRef<double(double rows)> bytes_saved;
-  absl::FunctionRef<duckdb::RowsOfTop()> count_rows_of_top;
-};
-
 class TopGroups {
  public:
+  using LookAtGroups = absl::FunctionRef<std::optional<duckdb::GroupsSeen>(
+    std::span<uint64_t> key_bits)>;
+
   struct Trial {
     bool Add(size_t more_rows);
 
     size_t chunks = 0;
     size_t rows = 0;
-    size_t next_judgement = kFirstJudgedRows;
-    duckdb::RowsOfTop judged;
+    size_t next_judgement = 1;
+    size_t noted_chunks = 0;
+    size_t noted_rows = 0;
+    duckdb::GroupsSeen seen;
   };
 
   TopGroups(GroupKeys keys, size_t limit)
@@ -73,7 +77,8 @@ class TopGroups {
   bool EndsTrial() const {
     return IsTrial() && _counts_first.load(std::memory_order_relaxed);
   }
-  bool Judge(Trial& trial, size_t threads, const GroupsSoFar& groups);
+  bool Judge(duckdb::ClientContext& context, Trial& trial, size_t threads,
+             LookAtGroups look_at_groups);
   bool KeepsGroups() const { return !EndsTrial() && _read != Read::Counts; }
   bool ReadsWinners() const { return _read == Read::Winners; }
   bool ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
@@ -86,7 +91,8 @@ class TopGroups {
   bool Reads(const void* version) const { return _version == version; }
 
  private:
-  static constexpr size_t kFirstJudgedRows = 4 * STANDARD_VECTOR_SIZE;
+  static constexpr size_t kRowsPerLook = 2 * STANDARD_VECTOR_SIZE;
+  static constexpr size_t kKeyBits = size_t{1} << 16;
 
   enum class Read : uint8_t {
     None,
@@ -96,14 +102,25 @@ class TopGroups {
     Everything,
   };
 
+  using Facts = std::array<double, sizeof(duckdb::GroupsSeen) / sizeof(double)>;
+
+  duckdb::GroupsSeen Add(Trial& trial, const duckdb::GroupsSeen& seen,
+                         std::span<const uint64_t> key_bits);
+  double KeysSeen(const duckdb::GroupsSeen& seen) const;
+  bool PaysToCount(duckdb::ClientContext& context,
+                   const duckdb::GroupsSeen& seen, double rows) const;
+
   const GroupKeys _keys;
   const size_t _limit;
   Read _read = Read::None;
   std::atomic<bool> _counts_first{false};
-  std::atomic<size_t> _judged_rows{0};
-  std::atomic<size_t> _judged_groups{0};
-  std::atomic<size_t> _judged_in_top{0};
-  size_t _windows = 0;
+  ABSL_CACHELINE_ALIGNED std::atomic<size_t> _read_chunks{0};
+  std::atomic<size_t> _read_rows{0};
+  std::atomic<size_t> _next_decision{0};
+  std::array<std::atomic<double>, std::tuple_size_v<Facts>> _seen{};
+  ABSL_CACHELINE_ALIGNED std::array<std::atomic<uint64_t>, kKeyBits / 64>
+    _keys_seen{};
+  ABSL_CACHELINE_ALIGNED size_t _windows = 0;
   size_t _live_windows = 0;
   const void* _version = nullptr;
   std::unique_ptr<GroupCounts> _counts;

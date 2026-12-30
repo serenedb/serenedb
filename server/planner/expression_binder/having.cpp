@@ -64,6 +64,15 @@ BindResult HavingBinder::BindColumnRef(
   }
 
   if (aggregate_handling != AggregateHandling::FORCE_AGGREGATES) {
+    if (!node.groups.group_expressions.empty()) {
+      const auto bound_columns = GetBoundColumns().size();
+      auto value =
+        BaseSelectBinder::BindColumnRef(expr_ptr, depth, root_expression);
+      if (!value.HasError() && GetBoundColumns().size() == bound_columns) {
+        return value;
+      }
+      TruncateBoundColumns(bound_columns);
+    }
     // the name is not a group of this query, but it may belong to an enclosing
     // one
     ErrorData local_error(
@@ -86,8 +95,7 @@ BindResult HavingBinder::BindColumnRef(
       column_name);
   }
 
-  auto expr =
-    duckdb::BaseSelectBinder::BindColumnRef(expr_ptr, depth, root_expression);
+  auto expr = ExpressionBinder::BindExpression(expr_ptr, depth);
   if (expr.HasError()) {
     return expr;
   }

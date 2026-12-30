@@ -156,6 +156,9 @@ class FunctionBinder {
     ErrorData& error, std::unique_ptr<Expression> filter = nullptr,
     AggregateType type = AggregateType::NON_DISTINCT) const;
 
+  std::unique_ptr<BoundAggregateExpression> BindFirst(
+    std::unique_ptr<Expression> value) const;
+
   std::unique_ptr<BoundWindowExpression> BindWindowFunction(
     const WindowFunction& function,
     std::vector<std::unique_ptr<Expression>> children,

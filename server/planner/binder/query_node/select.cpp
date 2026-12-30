@@ -791,14 +791,8 @@ IRS_NO_INLINE void Binder::BindGroups(SelectNode& statement,
       // expr, but also push a first(x) aggregate in case x is selected
       // (uncollated)
 
-      auto first_fun = GetBuiltinAggregateFunction(
-        context, FirstFun::Name, {uncollated_expr->GetReturnType()});
-      std::vector<std::unique_ptr<Expression>> first_children;
-      first_children.push_back(std::move(uncollated_expr));
-
-      FunctionBinder function_binder(*this);
-      auto function = function_binder.BindAggregateFunction(
-        std::move(first_fun), std::move(first_children));
+      auto function =
+        FunctionBinder{*this}.BindFirst(std::move(uncollated_expr));
       function->SetAlias("__collated_group");
 
       auto collated_idx =

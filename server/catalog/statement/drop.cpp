@@ -286,8 +286,10 @@ std::string DescribeDropped(const Lookup& names, const Dropped& what) {
              what.part == what.object->header.oid ? 0 : what.part));
 }
 
-std::string DescribeNeeded(const Lookup& names, const Dropped& on) {
-  if (const auto* table = on.object->If<TableDefinition>()) {
+std::string DescribeNeeded(const Lookup& names, const Closure::Edge& edge) {
+  const auto& on = edge.on;
+  const auto* table = on.object->If<TableDefinition>();
+  if (table && edge.what.object->header.kind == Kind::Table) {
     const auto key =
       absl::c_find_if(table->constraints, [&](const Constraint& constraint) {
         return constraint.IsKey() && constraint.oid == on.part;
@@ -336,7 +338,7 @@ std::string DescribeObstacles(const Change& change, const Closure& closure,
     change, closure,
     [&](const Closure::Edge& edge) {
       return absl::StrCat(DescribeDropped(names, edge.what), " depends on ",
-                          DescribeNeeded(names, edge.on));
+                          DescribeNeeded(names, edge));
     },
     [&](size_t hidden) {
       return absl::StrCat(OtherObjects(hidden),

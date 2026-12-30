@@ -616,6 +616,7 @@ Expression:
     - BitType
     - IntervalType
     - IntervalWithSpecifier
+    - IntervalOfPreciseSeconds
     - IntervalWithRangeSpecifier
     - IntervalWithSimpleSpecifier
     - IntervalWithoutSpecifier
@@ -1552,6 +1553,7 @@ DatePartSpecifier:
     - Interval
     - IntervalToInterval
     - IntervalToIntervalAsType
+    - IntervalToSeconds
     - ZoneIntervalField
     - YearKeyword
     - MonthKeyword

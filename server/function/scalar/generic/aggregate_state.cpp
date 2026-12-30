@@ -45,6 +45,7 @@
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -935,7 +936,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
         "of STRUCTs (the "
         "buffer of values), e.g. [{'v0': ...}, ...]");
     }
-    auto buffer_columns =
+    const auto& buffer_columns =
       StructType::GetChildTypes(ListType::GetChildType(state_type));
     const idx_t column_count = buffer_columns.size();
     // the leading buffered columns are the aggregate's arguments - cast them to
@@ -947,16 +948,16 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
         "columns (%llu)",
         (uint64_t)aggr_arguments.size(), (uint64_t)column_count);
     }
-    for (idx_t i = 0; i < aggr_arguments.size(); i++) {
-      if (aggr_arguments[i].IsComplete()) {
-        buffer_columns[i].second = aggr_arguments[i];
-      }
-    }
     std::vector<LogicalType> column_types;
     column_types.reserve(column_count);
-    for (const auto& [name, type] : buffer_columns) {
-      column_types.push_back(type);
+    for (idx_t i = 0; i < column_count; i++) {
+      column_types.push_back(i < aggr_arguments.size() &&
+                                 aggr_arguments[i].IsComplete()
+                               ? aggr_arguments[i]
+                               : buffer_columns[i].second);
     }
+    const auto buffer_struct =
+      FunctionBinder::SortedAggregateBufferType(column_types);
     std::vector<SortedAggregateStateOrder> orders;
     auto order_value = input.GetConstant(4);
     ParseOrderBys(order_value, column_count, orders);
@@ -965,11 +966,15 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
         "to_aggregate_state: an ordered aggregate state must have at least one "
         "ORDER BY key");
     }
-    bound_function.GetArguments()[0] =
-      LogicalType::LIST(LogicalType::STRUCT(std::move(buffer_columns)));
+    auto& buffer = bound_function.GetArguments()[0];
+    buffer = LogicalType::LIST(buffer_struct);
+    if (state_type != buffer) {
+      arguments[0] = BoundCastExpression::AddCastToType(
+        context, std::move(arguments[0]),
+        LogicalType::LIST(LogicalType::TUPLE(std::move(column_types))));
+    }
     bound_function.SetReturnType(CreateSortedAggregateStateType(
-      aggr, bind_data->bind_data.get(),
-      FunctionBinder::SortedAggregateBufferType(column_types), orders));
+      aggr, bind_data->bind_data.get(), buffer_struct, orders));
     return std::move(bind_data);
   }
 

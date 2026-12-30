@@ -109,8 +109,9 @@ class Bit {
     auto* const output = data_ptr_cast(result.GetDataWriteable());
     const auto* const right = const_data_ptr_cast(rhs.GetData());
     const auto* const left = const_data_ptr_cast(lhs.GetData());
+    const idx_t size = lhs.GetSize();
     output[0] = left[0];
-    for (idx_t i = 1; i < lhs.GetSize(); i++) {
+    for (idx_t i = 1; i < size; i++) {
       output[i] = static_cast<uint8_t>(OP{}(left[i], right[i]));
     }
     Finalize(result);

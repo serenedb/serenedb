@@ -59,6 +59,7 @@ struct RowRules {
   std::vector<Computed> generated;
   std::vector<Computed> checks;
   bool shows_rows = false;
+  bool parallel_unsafe = false;
 };
 
 [[noreturn]] void ThrowNullValue(std::string_view table,

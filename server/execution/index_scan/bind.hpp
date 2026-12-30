@@ -188,6 +188,7 @@ struct TsDictRequest {
   irs::DictLayout layout = irs::DictLayout::String;
   bool nulls = false;
   bool bytes = false;
+  bool lifts_fuzzy_cap = false;
 };
 
 struct TsDictSpec {

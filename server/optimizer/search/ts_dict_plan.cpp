@@ -360,8 +360,10 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
                                ", which ts_dict_raw_agg returns"));
     }
   }
+  const auto field = index->TermField(col_id);
+  scan.Bind().ts_dict.For(field).lifts_fuzzy_cap = true;
   return MakeTsDictAggregate(
-    plan, context, scan, index->TermField(col_id),
+    plan, context, scan, field,
     connector::term_dict::LayoutOf(col_type, info->HasJsonLeafFields()), bytes,
     col_id, kind, agg_name, col_ref->Binding(), agg.GetAlias());
 }
@@ -1975,8 +1977,26 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   return one;
 }
 
+bool IsCappedFuzzy(const irs::Filter& filter) {
+  return filter.type() == irs::Type<irs::LevenshteinAutomatonFilter>::id() &&
+         irs::utils::downCast<irs::LevenshteinAutomatonFilter>(filter)
+             .options()
+             .max_terms != 0;
+}
+
+bool CompilesOverTerms(irs::Filter& filter) {
+  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
+    return IsCappedFuzzy(filter) || filter.CompileTermPredicate();
+  }
+  bool compiles = true;
+  filter.VisitChildren([&](irs::Filter::ptr& child, bool) {
+    compiles = compiles && CompilesOverTerms(*child);
+  });
+  return compiles;
+}
+
 bool IsCompilableAcceptorOn(irs::Filter& filter, irs::field_id field) {
-  return IsAcceptorTreeOn(filter, field) && filter.CompileTermPredicate();
+  return IsAcceptorTreeOn(filter, field) && CompilesOverTerms(filter);
 }
 
 bool TsDictFacetPushdown::OverProjection(
@@ -2078,7 +2098,6 @@ bool TsDictFacetPushdown::AnswersConditionsAbove() const {
           auto info = getter(expr);
           if (info) {
             info->nullable = false;
-            info->levenshtein_max_terms = 0;
           }
           return info;
         };
@@ -2205,7 +2224,12 @@ class TsDictFilterClaim {
   auto Uncapping(const Getter& getter) const {
     return [this, &getter](const auto& expr) {
       auto info = getter(expr);
-      if (info && Enumerated(info->field_id)) {
+      if (!info) {
+        return info;
+      }
+      if (const auto it = _key_by_field.find(info->field_id);
+          it != _key_by_field.end() &&
+          _bind_data.ts_dict.requests[it->second].lifts_fuzzy_cap) {
         info->levenshtein_max_terms = 0;
       }
       return info;

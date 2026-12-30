@@ -14,11 +14,9 @@ from pathlib import Path
 
 import pytest
 from fake_s3 import FakeS3
-from test_copy import _await_parked
 from test_tablespaces import _create_secret, _Server, _Store, pytestmark  # noqa: F401
 
 ONE_ROUND_LATENCY = 0.5
-READ_ROW_GROUP_FAULT = "pause_reading_a_row_group"
 
 
 def _one_round(log: list[dict], extension: str) -> list[dict]:
@@ -755,12 +753,9 @@ def _keep_in_page_cache(path: Path, begin: int) -> None:
         os.close(fd)
 
 
-@pytest.mark.faults
-def test_one_thread_reads_from_disk_while_others_scan_the_page_cache(
-        tmp_path: Path) -> None:
-    row_group = 122880
-    rows = 80 * row_group
-    few = 16 * row_group
+def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> None:
+    rows = 80 * 122880
+    few = rows // 5
     server = _Server(tmp_path / "data")
     try:
         assert server.wait_ready(), server.output()
@@ -780,29 +775,17 @@ def test_one_thread_reads_from_disk_while_others_scan_the_page_cache(
     server = _Server(tmp_path / "data")
     try:
         assert server.wait_ready(), server.output()
-        with server.connect() as conn, server.connect() as control:
+        with server.connect() as conn:
             conn.execute("SET threads = 2")
             conn.execute("SET preserve_insertion_order = false")
             before = _faults_and_reads(server.proc.pid)[1]
-            control.execute(f"SET sdb_faults = '{READ_ROW_GROUP_FAULT}'")
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                first = pool.submit(lambda: conn.execute(
-                    f"SELECT bit_xor(v) FROM (SELECT v FROM t LIMIT {few})").fetchone())
-                try:
-                    _await_parked(control, READ_ROW_GROUP_FAULT)
-                    time.sleep(1)
-                    read_by_others = _faults_and_reads(server.proc.pid)[1] - before
-                finally:
-                    control.execute(f"SET sdb_faults = '{READ_ROW_GROUP_FAULT}:release'")
-                first.result(timeout=60)
-            control.execute("RESET sdb_faults")
-            read_for_few = _faults_and_reads(server.proc.pid)[1] - before
+            conn.execute(f"SELECT bit_xor(v) FROM (SELECT v FROM t LIMIT {few})").fetchone()
+            after_few = _faults_and_reads(server.proc.pid)[1]
             result = conn.execute("SELECT bit_xor(v) FROM t").fetchone()
-            read = _faults_and_reads(server.proc.pid)[1] - before
+            after_all = _faults_and_reads(server.proc.pid)[1]
     finally:
         server.stop()
     assert size > rows * 7, size
-    assert read_by_others * 80 < size, (read_by_others, size)
-    assert read_for_few * 20 < size, (read_for_few, size)
+    assert (after_few - before) * 3 < size // 5, (after_few - before, size)
     assert result == expected
-    assert missing * 9 < read * 10 < missing * 11, (read, missing)
+    assert missing * 9 < (after_all - before) * 10 < missing * 11, (after_all - before, missing)

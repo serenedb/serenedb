@@ -37,7 +37,6 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
@@ -1032,16 +1031,9 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
 }
 
 bool LeavesUnit(ScanGlobalState& g, ScanLocalState& l) {
-  if (!g.units.AllowsSecondRound() || l.one_reader || l.claimed.second_round ||
-      MostlyInMemory(g, l)) {
-    return false;
-  }
-  if (g.units.StartReading()) {
-    l.is_reading = true;
-    SDB_PARK_ONCE_ON_FAILURE("pause_reading_a_row_group");
-    return false;
-  }
-  return g.units.Leave(l.claimed.next - 1);
+  return g.units.AllowsSecondRound() && !l.one_reader &&
+         !l.claimed.second_round && !MostlyInMemory(g, l) &&
+         g.units.Leave(l.claimed.next - 1);
 }
 
 }  // namespace
@@ -1121,9 +1113,6 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
 }
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
-  if (std::exchange(l.is_reading, false)) {
-    g.units.StopReading();
-  }
   while (ClaimUnit(g, l)) {
     if (l.claimed.second_round && !g.units.TakeLeft(l.claimed.next - 1)) {
       l.rg_units -= l.unit.live;

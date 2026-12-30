@@ -380,13 +380,5 @@ TEST_F(ScanUnitsInTwoRounds, AThreadReadsWhatItLeftItself) {
   }
 }
 
-TEST_F(ScanUnitsInTwoRounds, OneThreadReadsFromDiskWhileOthersCompute) {
-  Plan(2);
-  EXPECT_TRUE(_units->StartReading());
-  EXPECT_FALSE(_units->StartReading());
-  _units->StopReading();
-  EXPECT_TRUE(_units->StartReading());
-}
-
 }  // namespace
 }  // namespace sdb::connector

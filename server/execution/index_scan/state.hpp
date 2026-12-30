@@ -221,13 +221,6 @@ class ScanUnits {
   bool AllowsSecondRound() const noexcept { return _allows_second_round; }
   bool Leave(uint32_t unit) { return (Mark(unit, kLeft) & kPassed) == 0; }
   bool TakeLeft(uint32_t unit) { return Mark(unit, kPassed) == kLeft; }
-  bool StartReading() noexcept {
-    return !_is_reading.load(std::memory_order_relaxed) &&
-           !_is_reading.exchange(true, std::memory_order_relaxed);
-  }
-  void StopReading() noexcept {
-    _is_reading.store(false, std::memory_order_relaxed);
-  }
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
     const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
     if (unit >= _size) {
@@ -406,7 +399,6 @@ class ScanUnits {
   bool _allows_second_round = false;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
-  std::atomic_bool _is_reading{false};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
 };
 
@@ -756,7 +748,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   ScanUnits::OrderCursor order_cursor;
   bool one_reader = false;
-  bool is_reading = false;
   bool has_unit = false;
   bool units_exhausted = false;
   bool sample_seeded = false;

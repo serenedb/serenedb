@@ -169,6 +169,19 @@ SELECT DISTINCT w FROM mtd WHERE w = 'cat' AND w = 'dog';
 w
 
 
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) AND w = 'cat';
+----
+w
+cat
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) AND w = 'bat';
+----
+w
+
+
 statement ok
 CREATE TABLE mtd_near (id INT PRIMARY KEY, w VARCHAR NOT NULL);
 
@@ -213,6 +226,29 @@ SELECT count(*) AS terms FROM (SELECT unnest(ts_dict_agg(w)) FROM mtd WHERE w @@
 ----
 terms
 6
+
+
+statement ok
+SET sdb_levenshtein_max_terms = 0;
+
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) OR w @@ ts_levenshtein('dig', 1) ORDER BY w;
+----
+w
+bat
+cat
+cats
+cut
+dog
+hat
+rat
+
+
+query
+SELECT count(DISTINCT w) AS others FROM mtd WHERE NOT (w @@ ts_levenshtein('cat', 1) OR w @@ ts_levenshtein('fog', 1));
+----
+others
+0
 
 
 statement ok

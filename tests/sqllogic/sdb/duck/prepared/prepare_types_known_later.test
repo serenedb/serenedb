@@ -130,4 +130,13 @@ EXECUTE ptk_wrong(2);
 
 
 statement ok
+PREPARE ptk_length AS SELECT round(price, $1)::VARCHAR(0) AS r FROM ptk_prices;
+
+statement error
+EXECUTE ptk_length(2);
+----
+<REGEX>:(?s)db error: ERROR: length for type varchar must be at least 1.*
+
+
+statement ok
 DROP TABLE ptk_target;

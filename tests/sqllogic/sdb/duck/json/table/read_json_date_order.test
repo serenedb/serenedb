@@ -67,6 +67,29 @@ SELECT * FROM read_json('${__TEST_DIR__}/two_orders.json');
 2024-12-25	2024-02-01	2024-06-05
 
 statement ok
+COPY (SELECT '{"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": null, "properties": {"us": "12-25-2024", "eu": "25-12-2024"}}, {"type": "Feature", "geometry": null, "properties": {"us": "01-02-2024", "eu": "01-02-2024"}}]}') TO '${__TEST_DIR__}/two_orders.geojson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT us, eu FROM '${__TEST_DIR__}/two_orders.geojson';
+----
+2024-12-25	2024-12-25
+2024-01-02	2024-02-01
+
+statement ok
+CREATE TYPE date_order_day AS DATE;
+
+statement ok
+COPY (SELECT '{"d": "12-25-2024", "l": ["01-02-2024"]}') TO '${__TEST_DIR__}/named_type.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT pg_typeof(d), d, l FROM read_json('${__TEST_DIR__}/named_type.json', columns = {d: 'date_order_day', l: 'date_order_day[]'}, dateformat = '%m-%d-%Y');
+----
+date_order_day	2024-12-25	{2024-01-02}
+
+statement ok
+DROP TYPE date_order_day;
+
+statement ok
 COPY (SELECT CASE WHEN i < 2048 THEN '{"us": "12-25-2024", "eu": "25-12-2024", "s": {"us": "12-31-2024 01:00:00 PM"}, "l": [{"eu": "31-12-2024"}]}' ELSE '{"us": "01-02-2024", "eu": "01-02-2024", "s": {"us": "01-02-2024 01:00:00 PM"}, "l": [{"eu": "01-02-2024"}]}' END FROM range(6000) r(i) ORDER BY i) TO '${__TEST_DIR__}/two_orders_later.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
 
 query

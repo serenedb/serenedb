@@ -64,15 +64,13 @@ ChildTextRule BindChildTextRule(BindCastInput& input, const LogicalType& type) {
 class ChildTexts {
  public:
   ChildTexts(const Vector& values, const ChildTextRule& rule)
-    : _rule{rule}, _validity{values} {
+    : _rule{rule}, _validity{values}, _members(rule.members.size()) {
     if (rule.type == LogicalTypeId::VARIANT) {
       _variants.emplace(values);
     } else if (rule.type == LogicalTypeId::UNION) {
       _tags.emplace(UnionVector::GetTags(values));
-      _members.reserve(rule.members.size());
-      for (idx_t i = 0; i < rule.members.size(); i++) {
-        _members.push_back(std::make_unique<ChildTexts>(
-          UnionVector::GetMember(values, i), rule.members[i]));
+      for (idx_t i = 0; i < _members.size(); i++) {
+        _members[i].emplace(UnionVector::GetMember(values, i), rule.members[i]);
       }
     }
   }
@@ -103,7 +101,7 @@ class ChildTexts {
   VectorValidityIterator _validity;
   std::optional<VectorIterator<union_tag_t>> _tags;
   std::optional<VectorIterator<VectorVariantType>> _variants;
-  std::vector<std::unique_ptr<ChildTexts>> _members;
+  std::vector<std::optional<ChildTexts>> _members;
 };
 
 struct QuotedChildCastData : public BoundCastData {

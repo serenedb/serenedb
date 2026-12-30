@@ -167,3 +167,53 @@ v	n
 often 0	215
 often 100	215
 often 200	214
+
+statement ok
+RESET profiling_renderer_settings
+
+statement ok
+RESET memory_limit
+
+foreach texts 8000 400000
+
+statement ok
+CREATE OR REPLACE TABLE tv_agents (v TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 1200000
+INSERT INTO tv_agents
+SELECT 'agent ' || n || ' ' || md5(n::TEXT) || md5((n + 1)::TEXT) || md5((n + 2)::TEXT)
+FROM (SELECT CASE WHEN i % 50 = 0 THEN i % 7 ELSE i::BIGINT * 7919 % ${texts} END AS n FROM range(1200000) t(i)) r
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_agents
+
+statement ok
+CREATE OR REPLACE TEMP TABLE by_rows AS SELECT v, sum(1) AS n FROM tv_agents GROUP BY v
+
+statement ok
+SET memory_limit = '30MB'
+
+query
+SELECT split_part(tv_agents.v, ' ', 2) AS agent, count(*) = (SELECT n FROM by_rows b WHERE b.v = tv_agents.v) AS is_right
+FROM tv_agents GROUP BY tv_agents.v ORDER BY count(*) DESC, tv_agents.v LIMIT 7
+----
+agent	is_right
+1	t
+2	t
+3	t
+4	t
+5	t
+6	t
+0	t
+
+query
+SELECT count(*) AS agents, sum(n) = (SELECT sum(n) FROM by_rows WHERE n > 1000) AS is_right
+FROM (SELECT v, count(*) AS n FROM tv_agents GROUP BY v HAVING count(*) > 1000) t
+----
+agents	is_right
+7	t
+
+statement ok
+RESET memory_limit
+
+endloop

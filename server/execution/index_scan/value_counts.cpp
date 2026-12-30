@@ -98,9 +98,10 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
 
 void OpenCounted(const ScanGlobalState& g, ColScanLocalState& l,
                  const ColRows& rows) {
-  l.counter.block =
-    &OpenDictionary(*CountedColumn(g, l.unit.seg),
-                    *l.scanner->OnlyColumn(rows.first), rows.first);
+  auto& block = OpenDictionary(*CountedColumn(g, l.unit.seg),
+                               *l.scanner->OnlyColumn(rows.first), rows.first);
+  block.StartReading(false);
+  l.counter.block = &block;
 }
 
 void OpenFiltered(const ScanGlobalState& g, ColScanLocalState& l, ColRows& rows,
@@ -396,7 +397,7 @@ void OpenBlock(const ScanGlobalState& g, ValueCounter& c,
                                                 block.seg);
   }
   c.block = &OpenDictionary(column, scan->state, row);
-  c.block->OpenAgain();
+  c.block->StartReading(true);
 }
 
 CountedBlock* ClaimBlock(const ScanGlobalState& g, ScanStage& stage) {

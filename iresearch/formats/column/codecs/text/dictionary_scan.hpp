@@ -908,8 +908,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     const bool singly = sparse && Sorted(Leaf::kCodec);
     const bool decodes =
       !Ready() && room && !singly &&
-      (2 * wanted_of_block >= entries.header.entry_count ||
-       TouchesHalf(read) || (!Sorted(Leaf::kCodec) && SecondRead()));
+      (2 * wanted_of_block >= entries.header.entry_count || TouchesHalf(read));
     const auto entry_at = [&](idx_t i) IRS_FORCE_INLINE { return read[i]; };
     const auto row_at = [](idx_t i) IRS_FORCE_INLINE { return i; };
     if (dense && !Ready() && !decodes && count > kSparseRows) {
@@ -1534,9 +1533,14 @@ struct DictionaryScan final : DictionaryBlock {
 
   uint32_t EntryCount() const noexcept final { return dict_count; }
 
-  void OpenAgain() noexcept final {
+  void StartReading(bool again) final {
     if constexpr (!Sorted(Leaf::kCodec)) {
-      dictionary.Strings().second_read = false;
+      auto& strings = dictionary.Strings();
+      if (again) {
+        strings.second_read = false;
+      } else if (strings.WillBeCached()) {
+        strings.EnsureDictionary();
+      }
     }
   }
 

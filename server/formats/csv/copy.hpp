@@ -60,8 +60,7 @@ class PgCopyEncoder final : public duckdb::CopyRowsEncoder {
   irs::pg::RowShape _shape;
 };
 
-void RegisterPgCsvCopyFunction(duckdb::BuiltinFunctions& loader);
-void RegisterPgTextCopyFunction(duckdb::BuiltinFunctions& loader);
+void RegisterPgTextCopyFunctions(duckdb::BuiltinFunctions& loader);
 
 void SetCopyFormat(irs::pg::SerializationContext& context,
                    const duckdb::CopyFormatOptions& options, size_t columns);

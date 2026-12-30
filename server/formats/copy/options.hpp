@@ -107,7 +107,7 @@ struct CopyDialect {
   bool Postgres() const { return kind == CopyDialectKind::PG_COPY; }
 
   static CopyDialect ForPostgres(CopyFormat format, bool from);
-  static CopyDialect ForDuckDB();
+  static CopyDialect ForDuckDB(bool from);
 };
 
 enum class CopyOptionId : uint8_t {
@@ -182,11 +182,16 @@ struct CopyOptionView {
   char quote = '\0';
   char escape = '\0';
   char comment = '\0';
+  bool header = false;
   char thousands = '\0';
   bool escape_sequences = false;
   bool strict_mode = false;
   const std::vector<std::string>* nulls = nullptr;
+  std::string_view prefix;
+  std::string_view suffix;
   std::string_view decimal_separator;
+  const FileCompressionType* compression = nullptr;
+  std::optional<int64_t> compression_level;
   const CopyFormatOptions* postgres = nullptr;
 };
 

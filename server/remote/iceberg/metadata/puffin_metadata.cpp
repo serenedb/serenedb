@@ -165,10 +165,17 @@ IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
 }  // namespace
 
 IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(
-  FileSystem& fs, FileHandle& handle, const std::string& path) {
+  FileSystem& fs, FileHandle& handle, const std::string& path,
+  std::optional<int64_t> expected_file_size,
+  std::optional<int64_t> expected_footer_size) {
   IcebergPuffinFileFooter result;
 
   const auto file_size = static_cast<int64_t>(handle.GetFileSize());
+  if (expected_file_size && file_size != *expected_file_size) {
+    return absl::StrCat("Puffin file '", path, "' size mismatch: expected ",
+                        *expected_file_size, " bytes, found ", file_size,
+                        " bytes");
+  }
   if (file_size <
       static_cast<int64_t>(sizeof(PUFFIN_MAGIC) + FOOTER_FIXED_SIZE)) {
     return absl::StrCat("Puffin file '", path, "' is too small to be valid");
@@ -199,6 +206,12 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(
   result.footer_payload_size = static_cast<idx_t>(footer_payload_size);
   result.footer_size = result.footer_payload_size + FOOTER_FIXED_SIZE;
 
+  if (expected_footer_size &&
+      result.footer_size != static_cast<idx_t>(*expected_footer_size)) {
+    return absl::StrCat(
+      "Puffin file '", path, "' footer size mismatch: expected ",
+      *expected_footer_size, " bytes, found ", result.footer_size, " bytes");
+  }
   if (result.footer_size > static_cast<idx_t>(file_size)) {
     return absl::StrCat("Puffin file '", path,
                         "' footer extends past the end of the file");

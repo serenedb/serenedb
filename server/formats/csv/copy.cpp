@@ -214,12 +214,9 @@ std::vector<std::string> CopyNames(std::span<const duckdb::Identifier> names) {
   return result;
 }
 
-void RegisterPgCsvCopyFunction(duckdb::BuiltinFunctions& loader) {
-  loader.AddFunction(MakeCopyFunction<duckdb::CopyFormat::CSV>("csv"));
-}
-
-void RegisterPgTextCopyFunction(duckdb::BuiltinFunctions& loader) {
+void RegisterPgTextCopyFunctions(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(MakeCopyFunction<duckdb::CopyFormat::TEXT>("text"));
+  loader.AddFunction(MakeCopyFunction<duckdb::CopyFormat::CSV>("csv"));
 }
 
 }  // namespace sdb::connector

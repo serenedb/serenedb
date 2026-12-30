@@ -36,7 +36,8 @@ struct BaseCSVData : public TableFunctionData {
   idx_t filename_col_idx{};
   idx_t hive_partition_col_idx{};
 
-  void Finalize();
+  void Finalize() { Validate(options); }
+  static void Validate(CSVReaderOptions& options);
 };
 
 struct ReadCSVData : public BaseCSVData {
@@ -49,6 +50,10 @@ struct ReadCSVData : public BaseCSVData {
   std::shared_ptr<CSVBufferManager> buffer_manager;
   //! The CSV schema, in case there is a unified schema that all files must read
   CSVSchema csv_schema;
+};
+
+struct CSVCopyFunction {
+  static void RegisterFunction(BuiltinFunctions& set);
 };
 
 struct ReadCSVTableFunction {

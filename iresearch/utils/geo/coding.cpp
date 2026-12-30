@@ -160,6 +160,8 @@ bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
           } else {
             geo::EncodeLatLng(*encoder, ll, options);
           }
+        } else if (options == geo::coding::Options::S2LatLngU32) {
+          geo::ToLatLngU32(ll);
         }
         return ll.ToPoint();
       };

@@ -20,8 +20,6 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "server/formats/copy/options.hpp"
-#include "server/formats/csv/copy.hpp"
 #include "server/formats/csv/reader/error.hpp"
 #include "server/formats/csv/reader/file_scanner.hpp"
 #include "server/formats/csv/reader/schema.hpp"
@@ -45,21 +43,6 @@ std::unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo& file,
                                                 ClientContext& context) {
   return CSVFileHandle::OpenFile(context, file, options,
                                  CachingMode::CACHE_REMOTE_ONLY);
-}
-
-void BaseCSVData::Finalize() {
-  const auto& state = options.dialect_options.state_machine_options;
-  CopyOptionView view;
-  view.delimiter = state.delimiter.GetValue();
-  view.quote = state.quote.GetValue();
-  view.escape = state.escape.GetValue();
-  view.comment = state.comment.GetValue();
-  view.nulls = &options.null_str;
-  view.thousands = options.thousands_separator;
-  view.decimal_separator = options.decimal_separator;
-  view.escape_sequences = options.escape_sequences;
-  view.strict_mode = state.strict_mode.GetValue();
-  CheckCopyOptions(CopyDialect::ForDuckDB(), view);
 }
 
 void ReadCSVTableFunction::ReadCSVAddNamedParameters(
@@ -208,7 +191,7 @@ void ReadCSVTableFunction::RegisterFunction(BuiltinFunctions& set) {
 }
 
 void RegisterReadFunctions(BuiltinFunctions& builtins) {
-  sdb::connector::RegisterPgCsvCopyFunction(builtins);
+  CSVCopyFunction::RegisterFunction(builtins);
   ReadCSVTableFunction::RegisterFunction(builtins);
 }
 

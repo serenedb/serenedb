@@ -107,6 +107,8 @@ struct EnumTypeInfo : public LogicalTypeInfo {
   const EnumDictType& GetEnumDictType() const;
   const Vector& GetValuesInsertOrder() const;
   const idx_t& GetDictSize() const;
+  uint32_t GetLayout() const { return layout; }
+  void SetLayout(uint32_t layout_p) { layout = layout_p; }
   static PhysicalType DictType(idx_t size);
 
   static LogicalType CreateType(const Vector& ordered_data, idx_t size);
@@ -118,13 +120,14 @@ struct EnumTypeInfo : public LogicalTypeInfo {
   std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
  protected:
+  // Equalities are only used in enums with different catalog entries
   bool EqualsInternal(const LogicalTypeInfo* other_p) const override;
 
   Vector values_insert_order;
-  hash_t labels_hash = 0;
 
  private:
   EnumDictType dict_type;
+  uint32_t layout = 0;
   idx_t dict_size;
 };
 

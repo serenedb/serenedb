@@ -327,33 +327,37 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
       absl::StrCat("Corrupted enum: enum size ", values_count,
                    " exceeds maximum ", std::numeric_limits<uint32_t>::max()));
   }
-  auto enum_internal_type = EnumTypeInfo::DictType(values_count);
-  switch (enum_internal_type) {
-    case PhysicalType::UINT8:
-      return EnumTypeInfoTemplated<uint8_t>::Deserialize(
-        deserializer, NumericCast<uint32_t>(values_count));
-    case PhysicalType::UINT16:
-      return EnumTypeInfoTemplated<uint16_t>::Deserialize(
-        deserializer, NumericCast<uint32_t>(values_count));
-    case PhysicalType::UINT32:
-      return EnumTypeInfoTemplated<uint32_t>::Deserialize(
-        deserializer, NumericCast<uint32_t>(values_count));
-    default:
-      throw InternalException("Invalid Physical Type for ENUMs");
-  }
+  auto result = [&]() -> std::unique_ptr<EnumTypeInfo> {
+    switch (EnumTypeInfo::DictType(values_count)) {
+      case PhysicalType::UINT8:
+        return EnumTypeInfoTemplated<uint8_t>::Deserialize(
+          deserializer, NumericCast<uint32_t>(values_count));
+      case PhysicalType::UINT16:
+        return EnumTypeInfoTemplated<uint16_t>::Deserialize(
+          deserializer, NumericCast<uint32_t>(values_count));
+      case PhysicalType::UINT32:
+        return EnumTypeInfoTemplated<uint32_t>::Deserialize(
+          deserializer, NumericCast<uint32_t>(values_count));
+      default:
+        throw InternalException("Invalid Physical Type for ENUMs");
+    }
+  }();
+  deserializer.ReadPropertyWithDefault<uint32_t>(202, "layout", result->layout);
+  return result;
 }
 
 bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<EnumTypeInfo>(*other_p);
+  if (!sdb::catalog::IsBuiltin(oid)) {
+    return other.layout == layout;
+  }
   if (dict_type != other.dict_type) {
     return false;
   }
   D_ASSERT(dict_type == EnumDictType::VECTOR_DICT);
-  if (other.dict_size != dict_size || other.labels_hash != labels_hash) {
+  // We must check if both enums have the same size
+  if (other.dict_size != dict_size) {
     return false;
-  }
-  if (!sdb::catalog::IsBuiltin(oid)) {
-    return true;
   }
   auto other_vector_ptr =
     FlatVector::GetData<string_t>(other.values_insert_order);
@@ -378,6 +382,7 @@ void EnumTypeInfo::Serialize(Serializer& serializer) const {
   serializer.WriteList(
     201, "values", dict_size,
     [&](Serializer::List& list, idx_t i) { list.WriteElement(strings[i]); });
+  serializer.WritePropertyWithDefault<uint32_t>(202, "layout", layout);
 }
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
@@ -394,6 +399,7 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
     }
   }();
   CopyBaseInfo(*result);
+  downCast<EnumTypeInfo>(*result).layout = layout;
   return result;
 }
 

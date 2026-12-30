@@ -174,3 +174,73 @@ DROP TABLE aeb_rows, aeb_indexed;
 
 statement ok
 DROP TYPE aeb_state;
+
+
+# rows written before and after a change that keeps their positions, and answers taken from their statistics
+statement ok
+CREATE TYPE aeb_s AS ENUM ('one', 'two', 'three');
+
+
+statement ok
+CREATE TABLE aeb_r (id INTEGER, v aeb_s, s STRUCT(v aeb_s), l aeb_s[]);
+
+
+statement ok
+INSERT INTO aeb_r SELECT i, 'two', {'v': 'two'}, ['two'] FROM range(3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) aeb_r;
+
+
+statement ok
+ALTER TYPE aeb_s RENAME VALUE 'two' TO 'zwei';
+
+
+query
+SELECT min(v) AS min, max(v) AS max, any_value(v) AS any, min((s).v) AS field, max(l[1]) AS element FROM aeb_r;
+----
+min	max	any	field	element
+zwei	zwei	zwei	zwei	zwei
+
+
+query
+SELECT v, (s).v AS field, l[1] AS element, count(*) FROM aeb_r WHERE v = 'zwei' GROUP BY ALL;
+----
+v	field	element	count
+zwei	zwei	zwei	3000
+
+
+statement ok
+ALTER TYPE aeb_s ADD VALUE 'four';
+
+
+statement ok
+INSERT INTO aeb_r SELECT i, CASE i % 3 WHEN 0 THEN 'one' WHEN 1 THEN 'zwei' ELSE 'four' END::aeb_s, {'v': 'four'}, ['one'] FROM range(3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) aeb_r;
+
+
+query
+SELECT min(v) AS min, max(v) AS max, min((s).v) AS field, max((s).v) AS last, min(l[1]) AS element FROM aeb_r;
+----
+min	max	field	last	element
+one	four	zwei	four	one
+
+
+query
+SELECT v, count(*) FROM aeb_r WHERE v >= 'zwei' GROUP BY v ORDER BY v;
+----
+v	count
+zwei	4000
+four	1000
+
+
+statement ok
+DROP TABLE aeb_r;
+
+
+statement ok
+DROP TYPE aeb_s;

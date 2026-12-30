@@ -385,10 +385,11 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
   }
   std::visit([&](const auto& action) { labels.Do(action); }, info.action);
   auto after = std::make_shared<TypeDefinition>(definition);
-  after->type = labels.Type();
-  const bool converts =
-    labels.InTheMiddle() ||
-    after->type.InternalType() != definition.type.InternalType();
+  const auto type = labels.Type();
+  const bool converts = labels.InTheMiddle() ||
+                        type.InternalType() != definition.type.InternalType();
+  after->type =
+    EnumType::WithLayout(type, EnumType::GetLayout(definition.type) + converts);
   return BindRun(
     binder, kAlterType,
     [oid = object.header.oid, before = object.definition,

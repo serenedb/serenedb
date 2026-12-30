@@ -1029,7 +1029,7 @@ bool TimeOfDayBucketRewrite::TryBucketRange(const BaseStatistics& input_stats,
   if (!TryGetMicrosRange(input_stats, min, max, zoned)) {
     return false;
   }
-  if (zoned &&
+  if (bind_info &&
       (!DateTruncTable::Contains(DateTrunc::ToDays(timestamp_t(min)) - 1) ||
        !DateTruncTable::Contains(DateTrunc::ToDays(timestamp_t(max)) + 1))) {
     return false;

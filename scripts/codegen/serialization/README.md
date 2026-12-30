@@ -28,4 +28,5 @@ A member:
 A field of `text` is the name of a member, or a field of its own with `name`, `type`, `default`, `property` and `serialize_property`, and:
 
 - `setter`: the function of `server/parser/text_form.hpp` that takes what was read. A field without `property` and `setter` is only written.
+- `optional`: written only when it isn't empty, for what DuckDB doesn't have.
 - `parts`: for a qualified name, the fields that hold its database, schema and name. They are read when the whole name isn't there. `optional`: both may be missing.

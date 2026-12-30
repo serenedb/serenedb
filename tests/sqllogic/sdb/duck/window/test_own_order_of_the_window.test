@@ -1,0 +1,80 @@
+control substitution on
+
+# A window function whose own ORDER BY repeats the window's counts the rows of the frame only, like one with an equal order that is written another way.
+statement ok
+CREATE TABLE oow AS SELECT i, i // 3 AS k, CASE WHEN i % 4 <> 0 THEN i END AS v FROM range(40) AS t(i);
+
+foreach first,last 2,1 3,2 5,0 40,1 1,1
+
+query
+SELECT count(*) FILTER (WHERE s.lead IS DISTINCT FROM s.lead_too) AS lead,
+       count(*) FILTER (WHERE s.lead_two IS DISTINCT FROM s.lead_two_too) AS lead_two,
+       count(*) FILTER (WHERE s.lag IS DISTINCT FROM s.lag_too) AS lag,
+       count(*) FILTER (WHERE s.lag_two IS DISTINCT FROM s.lag_two_too) AS lag_two,
+       count(*) FILTER (WHERE s.rank IS DISTINCT FROM s.rank_too) AS rank,
+       count(*) FILTER (WHERE s.percent_rank IS DISTINCT FROM s.percent_rank_too) AS percent_rank
+FROM (SELECT lead(v ORDER BY k) OVER w AS lead, lead(v ORDER BY -k DESC) OVER w AS lead_too,
+             lead(v, 2, -1 ORDER BY k IGNORE NULLS) OVER w AS lead_two, lead(v, 2, -1 ORDER BY -k DESC IGNORE NULLS) OVER w AS lead_two_too,
+             lag(v ORDER BY k) OVER w AS lag, lag(v ORDER BY -k DESC) OVER w AS lag_too,
+             lag(v, 2, -1 ORDER BY k IGNORE NULLS) OVER w AS lag_two, lag(v, 2, -1 ORDER BY -k DESC IGNORE NULLS) OVER w AS lag_two_too,
+             rank(ORDER BY k) OVER w AS rank, rank(ORDER BY -k DESC) OVER w AS rank_too,
+             percent_rank(ORDER BY k) OVER w AS percent_rank, percent_rank(ORDER BY -k DESC) OVER w AS percent_rank_too
+      FROM oow WINDOW w AS (ORDER BY k, i ROWS BETWEEN ${first} PRECEDING AND ${last} PRECEDING)) AS s;
+----
+lead	lead_two	lag	lag_two	rank	percent_rank
+0	0	0	0	0	0
+
+endloop
+
+foreach first,last 1,2 2,3 0,5 1,40 3,3
+
+query
+SELECT count(*) FILTER (WHERE s.lead IS DISTINCT FROM s.lead_too) AS lead,
+       count(*) FILTER (WHERE s.lead_two IS DISTINCT FROM s.lead_two_too) AS lead_two,
+       count(*) FILTER (WHERE s.lag IS DISTINCT FROM s.lag_too) AS lag,
+       count(*) FILTER (WHERE s.lag_two IS DISTINCT FROM s.lag_two_too) AS lag_two,
+       count(*) FILTER (WHERE s.rank IS DISTINCT FROM s.rank_too) AS rank,
+       count(*) FILTER (WHERE s.percent_rank IS DISTINCT FROM s.percent_rank_too) AS percent_rank
+FROM (SELECT lead(v ORDER BY k) OVER w AS lead, lead(v ORDER BY -k DESC) OVER w AS lead_too,
+             lead(v, 2, -1 ORDER BY k IGNORE NULLS) OVER w AS lead_two, lead(v, 2, -1 ORDER BY -k DESC IGNORE NULLS) OVER w AS lead_two_too,
+             lag(v ORDER BY k) OVER w AS lag, lag(v ORDER BY -k DESC) OVER w AS lag_too,
+             lag(v, 2, -1 ORDER BY k IGNORE NULLS) OVER w AS lag_two, lag(v, 2, -1 ORDER BY -k DESC IGNORE NULLS) OVER w AS lag_two_too,
+             rank(ORDER BY k) OVER w AS rank, rank(ORDER BY -k DESC) OVER w AS rank_too,
+             percent_rank(ORDER BY k) OVER w AS percent_rank, percent_rank(ORDER BY -k DESC) OVER w AS percent_rank_too
+      FROM oow WINDOW w AS (ORDER BY k, i ROWS BETWEEN ${first} FOLLOWING AND ${last} FOLLOWING)) AS s;
+----
+lead	lead_two	lag	lag_two	rank	percent_rank
+0	0	0	0	0	0
+
+endloop
+
+foreach first,last 2,1 0,0 1,4
+
+query
+SELECT count(*) FILTER (WHERE s.lead IS DISTINCT FROM s.lead_too) AS lead,
+       count(*) FILTER (WHERE s.lead_two IS DISTINCT FROM s.lead_two_too) AS lead_two,
+       count(*) FILTER (WHERE s.lag IS DISTINCT FROM s.lag_too) AS lag,
+       count(*) FILTER (WHERE s.lag_two IS DISTINCT FROM s.lag_two_too) AS lag_two,
+       count(*) FILTER (WHERE s.rank IS DISTINCT FROM s.rank_too) AS rank,
+       count(*) FILTER (WHERE s.percent_rank IS DISTINCT FROM s.percent_rank_too) AS percent_rank
+FROM (SELECT lead(v ORDER BY k) OVER w AS lead, lead(v ORDER BY -k DESC) OVER w AS lead_too,
+             lead(v, 2, -1 ORDER BY k IGNORE NULLS) OVER w AS lead_two, lead(v, 2, -1 ORDER BY -k DESC IGNORE NULLS) OVER w AS lead_two_too,
+             lag(v ORDER BY k) OVER w AS lag, lag(v ORDER BY -k DESC) OVER w AS lag_too,
+             lag(v, 2, -1 ORDER BY k IGNORE NULLS) OVER w AS lag_two, lag(v, 2, -1 ORDER BY -k DESC IGNORE NULLS) OVER w AS lag_two_too,
+             rank(ORDER BY k) OVER w AS rank, rank(ORDER BY -k DESC) OVER w AS rank_too,
+             percent_rank(ORDER BY k) OVER w AS percent_rank, percent_rank(ORDER BY -k DESC) OVER w AS percent_rank_too
+      FROM oow WINDOW w AS (ORDER BY k, i ROWS BETWEEN ${first} PRECEDING AND ${last} FOLLOWING)) AS s;
+----
+lead	lead_two	lag	lag_two	rank	percent_rank
+0	0	0	0	0	0
+
+endloop
+
+query
+SELECT i, lead(i ORDER BY i) OVER w AS lead, lag(i ORDER BY i) OVER w AS lag, rank(ORDER BY i) OVER w AS rank FROM range(4) AS t(i) WINDOW w AS (ORDER BY i ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING) ORDER BY i;
+----
+i	lead	lag	rank
+0	NULL	NULL	1
+1	NULL	0	2
+2	NULL	1	3
+3	NULL	2	3

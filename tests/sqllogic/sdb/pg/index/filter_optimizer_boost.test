@@ -52,3 +52,38 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_bst_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
   Index Filter:
     Term {Field: w(string); Value: alpha; Boost: 5}
+
+# A boosted value that the column can't hold matches nothing, like a comparison with it.
+statement ok
+CREATE TABLE fob_exact (id INT, n INT, at TIMESTAMP);
+
+statement ok
+CREATE INDEX fob_exact_idx ON fob_exact USING inverted (id, n, at);
+
+statement ok
+INSERT INTO fob_exact VALUES (1, 1, '2024-10-27 02:30'), (2, 2, '2024-10-27 03:30'), (3, NULL, NULL);
+
+query
+SELECT (SELECT count(*) FROM fob_exact WHERE n @@ 1.5::boost(2)) AS fraction,
+       (SELECT count(*) FROM fob_exact WHERE n @@ 5000000000::boost(2)) AS too_large,
+       (SELECT count(*) FROM fob_exact WHERE NOT n @@ 1.5::boost(2)) AS negated,
+       (SELECT count(*) FROM fob_exact WHERE n @@ 2::boost(2)) AS held;
+----
+fraction	too_large	negated	held
+0	0	2	1
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT (SELECT count(*) FROM fob_exact WHERE at @@ TIMESTAMPTZ '2024-10-27 00:30:00+00'::boost(2)) AS repeated_hour,
+       (SELECT count(*) FROM fob_exact WHERE at @@ TIMESTAMPTZ '2024-10-27 01:30:00+00'::boost(2)) AS held;
+----
+repeated_hour	held
+0	1
+
+statement ok
+RESET TimeZone;
+
+statement ok
+DROP TABLE fob_exact;

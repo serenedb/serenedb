@@ -212,10 +212,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   if (node.set_info->condition) {
     WhereBinder binder{*this, context};
     auto condition = binder.Bind(node.set_info->condition);
-    PlanSubqueries(condition, root);
-    auto filter = std::make_unique<LogicalFilter>(std::move(condition));
-    filter->AddChild(std::move(root));
-    root = std::move(filter);
+    root = PlanFilter(std::move(condition), std::move(root));
   }
 
   std::vector<std::unique_ptr<Expression>> projected;

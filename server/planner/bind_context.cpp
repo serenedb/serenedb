@@ -655,11 +655,11 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
     }
   }
   const auto name = NameLike(table, table);
-  return ErrorData(ExceptionType::BINDER,
-                   absl::StrCat("Referenced table \"", name, "\" not found!",
-                                StringUtil::CandidatesMessage(
-                                  StringUtil::TopNJaroWinkler(candidates, name),
-                                  "Candidate tables")));
+  return ErrorData(BinderException::MissingName(
+    "42P01", absl::StrCat("Referenced table \"", name, "\" not found!",
+                          StringUtil::CandidatesMessage(
+                            StringUtil::TopNJaroWinkler(candidates, name),
+                            "Candidate tables"))));
 }
 
 ErrorData BindContext::NotFound(const QualifiedNameView& table,

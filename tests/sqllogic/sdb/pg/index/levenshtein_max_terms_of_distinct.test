@@ -1,0 +1,273 @@
+# the values of the rows a capped fuzzy search matches, whether the plan reads rows or the term dictionary
+statement ok
+CREATE TABLE mtd (id INT PRIMARY KEY, w VARCHAR NOT NULL, n VARCHAR);
+
+statement ok
+CREATE INDEX ON mtd USING inverted (w, n);
+
+statement ok
+INSERT INTO mtd VALUES (1, 'cat', 'cat'), (2, 'bat', 'bat'), (3, 'rat', NULL), (4, 'hat', 'hat'), (5, 'cats', 'cats'), (6, 'cat', 'cat'), (7, 'cut', 'cut'), (8, 'dog', 'dog');
+
+statement ok
+SET sdb_levenshtein_max_terms = 1;
+
+query
+SELECT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) ORDER BY id;
+----
+w
+cat
+cat
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) ORDER BY w;
+----
+w
+cat
+
+
+query
+SELECT w, count(*) AS n FROM mtd WHERE w @@ ts_levenshtein('cat', 1) GROUP BY w ORDER BY w;
+----
+w	n
+cat	2
+
+
+query
+SELECT count(DISTINCT w) AS values, min(w) AS first, max(w) AS last, array_agg(DISTINCT w) AS list FROM mtd WHERE w @@ ts_levenshtein('cat', 1);
+----
+values	first	last	list
+1	cat	cat	{cat}
+
+
+query
+SELECT count(DISTINCT n) AS values FROM mtd WHERE n @@ ts_levenshtein('cat', 1);
+----
+values
+1
+
+
+query
+SELECT w, count(*) AS n FROM mtd GROUP BY w HAVING w @@ ts_levenshtein('cat', 1);
+----
+w	n
+cat	2
+
+
+# conditions beside the search on the same column
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cats', 1) AND w LIKE 'cat%' ORDER BY w;
+----
+w
+cats
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) AND w @@ ts_starts_with('b') ORDER BY w;
+----
+w
+
+
+query
+SELECT count(DISTINCT w) AS both FROM mtd WHERE w @@ ts_levenshtein('cat', 1) AND w @@ ts_levenshtein('cats', 1);
+----
+both
+0
+
+
+query
+SELECT w, count(*) AS n FROM mtd WHERE w @@ ts_levenshtein('cat', 1) OR w = 'dog' GROUP BY w ORDER BY w;
+----
+w	n
+cat	2
+dog	1
+
+
+query
+SELECT count(DISTINCT w) AS others FROM mtd WHERE NOT (w @@ ts_levenshtein('cat', 1));
+----
+others
+6
+
+
+statement ok
+CREATE VIEW mtd_view AS SELECT id, w, upper(n) AS u FROM mtd;
+
+query
+SELECT count(DISTINCT w) AS values, min(w) AS first, max(w) AS last FROM mtd_view WHERE w @@ ts_levenshtein('cat', 1);
+----
+values	first	last
+1	cat	cat
+
+
+query
+SELECT count(DISTINCT w) AS both FROM mtd_view WHERE w @@ ts_levenshtein('cat', 1) AND w @@ ts_levenshtein('cats', 1);
+----
+both
+0
+
+
+query
+SELECT DISTINCT w FROM mtd_view WHERE w @@ ts_levenshtein('cat', 1) AND id > 1;
+----
+w
+cat
+
+
+statement ok
+PREPARE mtd_values AS SELECT count(DISTINCT w) AS values FROM mtd WHERE w @@ ts_levenshtein($1, 1);
+
+query
+EXECUTE mtd_values('cat');
+----
+values
+1
+
+
+# every search keeps its own cap, wherever it stands
+query
+SELECT w FROM mtd GROUP BY w HAVING w @@ ts_levenshtein('cat', 1) AND w @@ ts_levenshtein('cats', 1);
+----
+w
+
+
+query
+SELECT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) GROUP BY w HAVING w @@ ts_levenshtein('cats', 1);
+----
+w
+
+
+query
+SELECT w FROM mtd GROUP BY w HAVING w @@ ts_levenshtein('cat', 1) OR w @@ ts_levenshtein('cats', 1) OR w = 'dog' ORDER BY w;
+----
+w
+cat
+cats
+dog
+
+
+query
+SELECT w FROM mtd GROUP BY w HAVING NOT (w @@ ts_levenshtein('cat', 1)) AND w LIKE '%at%' ORDER BY w;
+----
+w
+bat
+cats
+hat
+rat
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w = 'cat' AND w LIKE '%a%' AND w <> 'dog';
+----
+w
+cat
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w = 'cat' AND w = 'dog';
+----
+w
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) AND w = 'cat';
+----
+w
+cat
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) AND w = 'bat';
+----
+w
+
+
+statement ok
+CREATE TABLE mtd_near (id INT PRIMARY KEY, w VARCHAR NOT NULL);
+
+statement ok
+CREATE INDEX ON mtd_near USING inverted (w);
+
+statement ok
+INSERT INTO mtd_near VALUES (1, 'bats'), (2, 'calm');
+
+query
+SELECT w FROM mtd_near WHERE w @@ ts_levenshtein('cats', 2);
+----
+w
+bats
+
+
+query
+SELECT w FROM mtd_near WHERE w @@ ts_levenshtein('cats', 2) AND w LIKE 'ca%';
+----
+w
+
+
+query
+SELECT DISTINCT w FROM mtd_near WHERE w @@ ts_levenshtein('cats', 2) AND w LIKE 'ca%';
+----
+w
+
+
+query
+SELECT w FROM mtd_near WHERE w @@ ts_levenshtein('cats', 2) AND w LIKE 'ba%';
+----
+w
+bats
+
+
+statement ok
+DROP TABLE mtd_near;
+
+# a query that asks for the terms themselves has no cap
+query
+SELECT count(*) AS terms FROM (SELECT unnest(ts_dict_agg(w)) FROM mtd WHERE w @@ ts_levenshtein('cat', 1)) s;
+----
+terms
+6
+
+
+statement ok
+SET sdb_levenshtein_max_terms = 0;
+
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) OR w @@ ts_levenshtein('dig', 1) ORDER BY w;
+----
+w
+bat
+cat
+cats
+cut
+dog
+hat
+rat
+
+
+query
+SELECT count(DISTINCT w) AS others FROM mtd WHERE NOT (w @@ ts_levenshtein('cat', 1) OR w @@ ts_levenshtein('fog', 1));
+----
+others
+0
+
+
+statement ok
+RESET sdb_levenshtein_max_terms;
+
+query
+SELECT DISTINCT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) ORDER BY w;
+----
+w
+bat
+cat
+cats
+cut
+hat
+rat
+
+
+statement ok
+DROP VIEW mtd_view;
+
+statement ok
+DROP TABLE mtd;

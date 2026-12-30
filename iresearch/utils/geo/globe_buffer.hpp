@@ -68,13 +68,14 @@ class GlobeBuffer {
   void DrawRun(const Plane& plane, const Run& run, double step);
   void AddArea(const Plane& plane, std::span<const Run> rings,
                PlaneShape& into);
-  void AddBand(const Plane& plane, const Run& run);
+  void AddBand(const Plane& plane, const Run& run, PlaneShape& into);
   void AddPiece(const Plane& plane, std::span<const Point> line,
-                const BufferStyle& style);
+                const BufferStyle& style, PlaneShape& into);
   void Compute(const PlaneShape& shape, double radius,
                const BufferStyle& style);
   double Straight(double reach) const noexcept;
   double InPlane(double radius) const noexcept;
+  bool Grows(Role role) const noexcept;
 
   const char* _function;
   const Spheroid* _spheroid = nullptr;
@@ -87,6 +88,7 @@ class GlobeBuffer {
   PlaneShape _plane;
   PlaneShape _bodies;
   PlaneShape _bands;
+  PlaneShape _cuts;
   std::vector<Point> _line;
   std::vector<Point> _places;
 };

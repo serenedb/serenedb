@@ -32,14 +32,6 @@ double SignedArea(std::span<const Point> ring) noexcept {
   return sum / 2;
 }
 
-double GapToLine(const Point& point, std::span<const Point> line) noexcept {
-  auto least = std::numeric_limits<double>::infinity();
-  for (size_t at = 1; at < line.size(); ++at) {
-    least = std::min(least, GapToEdge(point, line[at - 1], line[at]));
-  }
-  return least;
-}
-
 bool IsEroded(std::span<const Point> ring, double distance) noexcept {
   if (ring.size() < 4) {
     return true;
@@ -65,38 +57,51 @@ bool IsEroded(std::span<const Point> ring, double distance) noexcept {
          std::min(box.high.x - box.low.x, box.high.y - box.low.y);
 }
 
-bool IsInverted(std::span<const Point> ring, double distance,
-                std::span<const Point> curve) noexcept {
-  constexpr size_t kLargestRing = 9;
-  constexpr size_t kMostVertices = 4;
-  constexpr double kNearness = 0.99;
-  if (distance == 0 || ring.size() <= 3 || ring.size() >= kLargestRing ||
-      curve.size() > kMostVertices * ring.size()) {
+bool MayInvert(std::span<const Point> ring, double distance,
+               bool on_left) noexcept {
+  const auto area = SignedArea(ring);
+  if (on_left != (area > 0)) {
     return false;
   }
-  const auto least = kNearness * distance;
-  for (size_t at = 0; at + 1 < curve.size(); ++at) {
-    const auto& from = curve[at];
-    const auto& to = curve[at + 1];
-    if (GapToLine(from, ring) > least ||
-        GapToLine({(from.x + to.x) / 2, (from.y + to.y) / 2}, ring) > least) {
-      return false;
-    }
+  double length = 0;
+  auto nearest = Box::Nothing();
+  std::swap(nearest.low, nearest.high);
+  for (size_t at = 1; at != ring.size(); ++at) {
+    const auto edge = Box::Of(ring[at - 1], ring[at]);
+    nearest.low = {std::max(nearest.low.x, edge.low.x),
+                   std::max(nearest.low.y, edge.low.y)};
+    nearest.high = {std::min(nearest.high.x, edge.high.x),
+                    std::min(nearest.high.y, edge.high.y)};
+    length += std::sqrt(SquaredGap(ring[at - 1], ring[at]));
   }
-  return true;
+  return std::abs(area) < distance * length &&
+         nearest.low.x - nearest.high.x <= 2 * distance &&
+         nearest.low.y - nearest.high.y <= 2 * distance;
+}
+
+template<typename T, typename OnRun>
+void ForEachRun(std::span<const T> line, OnRun&& on_run) {
+  constexpr size_t kVertices = 17;
+  constexpr size_t kShared = 2;
+  while (line.size() > kVertices) {
+    on_run(line.first(kVertices));
+    line = line.subspan(kVertices - kShared);
+  }
+  on_run(line);
 }
 
 }  // namespace
 
 void Buffer::AddCurve(std::span<const Point> curve, int32_t area_on_right) {
-  if (curve.size() < 2) {
-    return;
-  }
+  auto& lines = _curves.lines;
   for (const auto& point : curve) {
-    _curves.AddUnlessRepeated(point, 0);
+    lines.AddUnlessRepeated(point, 0);
   }
-  SDB_ASSERT(_curves.OpenSize() > 1);
-  _curves.Close({.area_on_right = area_on_right, .is_ring = true});
+  if (lines.OpenSize() > 1) {
+    lines.Close({.area_on_right = area_on_right, .is_ring = true});
+  } else if (lines.OpenSize() == 1) {
+    lines.DropLast();
+  }
 }
 
 void Buffer::AddPoint(const Point& point) {
@@ -108,28 +113,32 @@ void Buffer::AddPoint(const Point& point) {
 }
 
 void Buffer::AddLine() {
-  if (_distance == 0 || (_distance < 0 && !_style.is_single_sided)) {
-    return;
-  }
   if (_line.size() == 1) {
-    OffsetCurves curves{_style, _distance};
-    curves.AroundPoint(_line[0]);
-    AddCurve(curves.Curve(), 1);
+    AddPoint(_line[0]);
     return;
   }
   const bool is_ring = _line.size() > 3 && _line.front() == _line.back();
-  if (!is_ring || _style.is_single_sided) {
-    OffsetCurves curves{_style, _distance};
-    if (_style.is_single_sided) {
-      curves.BesideLine(_line, /*on_right=*/_distance < 0);
-    } else {
-      curves.AroundLine(_line);
+  if (_style.side != BufferSide::Both) {
+    if (_distance != 0) {
+      AddLineSide(is_ring);
     }
-    AddCurve(curves.Curve(), 1);
     return;
   }
+  if (_distance <= 0) {
+    return;
+  }
+  if (!is_ring) {
+    AddOpenLine();
+    return;
+  }
+  const bool is_round = _style.join == LineJoin::Round;
   if (!_validity.IsValidRing(VerticesOf(_line))) {
-    AddTangledRing();
+    if (is_round) {
+      AddFarLine(_line);
+    } else {
+      _line.push_back(_line[1]);
+      AddStripsOnBothSides(_line);
+    }
     return;
   }
   const bool has_hole = !IsEroded(_line, _distance);
@@ -140,20 +149,106 @@ void Buffer::AddLine() {
   if (turns_left || has_hole) {
     AddRingSide(_distance, /*on_left=*/false, -1);
   }
+  if (!has_hole && !is_round) {
+    _curves.EndElement();
+    _line.push_back(_line[1]);
+    AddStripsOnBothSides(_line);
+  }
 }
 
-void Buffer::AddTangledRing() {
+void Buffer::AddFarLine(std::span<const Point> line) {
   auto style = _style;
   style.cap = EndCap::Round;
-  if (style.join != LineJoin::Round) {
-    const Point cut{std::midpoint(_line[0].x, _line[1].x),
-                    std::midpoint(_line[0].y, _line[1].y)};
-    _line.front() = cut;
-    _line.push_back(cut);
-  }
   OffsetCurves curves{style, _distance};
-  curves.AroundLine(_line);
+  curves.AroundLine(line);
   AddCurve(curves.Curve(), 1);
+}
+
+void Buffer::AddOpenLine() {
+  OffsetCurves curves{_style, _distance};
+  curves.AroundLine(_line);
+  if (!curves.MissesPartsAtEnds()) {
+    AddCurve(curves.Curve(), 1);
+    return;
+  }
+  constexpr double kReach = 2.1;
+  const std::span<const Point> line{_line};
+  const auto reach = kReach * _distance;
+  const auto is_near = [&](size_t at) {
+    return _style.join != LineJoin::Round ||
+           GapToEdge(line.front(), line[at], line[at + 1]) <= reach ||
+           GapToEdge(line.back(), line[at], line[at + 1]) <= reach;
+  };
+  const auto last = line.size() - 1;
+  for (size_t first = 0; first != last;) {
+    const bool are_near = is_near(first);
+    auto end = first + 1;
+    while (end != last && is_near(end) == are_near) {
+      ++end;
+    }
+    const auto part = line.subspan(first, end + 1 - first);
+    if (are_near) {
+      AddStripsOnBothSides(part);
+    } else {
+      AddFarLine(part);
+      _curves.EndElement();
+    }
+    first = end;
+  }
+}
+
+void Buffer::AddStripsOnBothSides(std::span<const Point> line) {
+  AddStrips(line, _curves);
+  _reversed.assign(line.rbegin(), line.rend());
+  AddStrips(_reversed, _curves);
+}
+
+void Buffer::AddStrips(std::span<const Point> line, CurveSet& into) {
+  constexpr double kSimplifyFactor = 1e-3;
+  OffsetCurves{_style, _distance}.Keep(
+    line, -kSimplifyFactor * std::abs(_distance), _kept);
+  ForEachRun(std::span<const uint32_t>{_kept},
+             [&](std::span<const uint32_t> run) {
+               _path.clear();
+               for (const auto at : run) {
+                 _path.push_back(line[at]);
+               }
+               OffsetCurves curves{_style, _distance, /*is_exact=*/true};
+               curves.AlongLine(_path, /*on_right=*/true);
+               for (auto at = run.front(); at <= run.back(); ++at) {
+                 into.lines.Add(line[at], 0);
+               }
+               for (const auto& point : curves.Curve()) {
+                 into.lines.AddUnlessRepeated(point, 0);
+               }
+               into.lines.AddUnlessRepeated(line[run.front()], 0);
+               into.lines.Close({.area_on_right = 1, .is_ring = true});
+               into.EndElement();
+             });
+}
+
+void Buffer::AddLineSide(bool is_ring) {
+  if ((_style.side == BufferSide::Left) == (_distance > 0)) {
+    absl::c_reverse(_line);
+  }
+  const auto vertices = _line.size();
+  if (is_ring) {
+    _line.push_back(_line[1]);
+  }
+  _strips.Clear();
+  AddStrips(_line, _strips);
+  _dissolver.UniteCurves(_strips.lines, _strips.elements, /*are_apart=*/true,
+                         _side);
+  _areas.Clear();
+  _side.Write(_areas, PartOrder::AreasLinesPoints);
+  _dissolver.KeepBeside(_areas, std::span{_line}.first(vertices), _side);
+  const auto& rings = _side.Rings();
+  for (const auto& ring : rings.Lines()) {
+    for (auto at = ring.first; at <= ring.Last(); ++at) {
+      _curves.lines.Add(rings.At(at), 0);
+    }
+    _curves.lines.Close({.area_on_right = 1, .is_ring = true});
+  }
 }
 
 void Buffer::AddRing(bool is_hole) {
@@ -184,11 +279,9 @@ void Buffer::AddRingSide(double distance, bool on_left, int32_t area_on_right) {
   if (_line.size() == 1) {
     curves.AroundPoint(_line[0]);
   } else {
-    curves.BesideRing(_line, on_left);
+    curves.BesideRing(_line, on_left, MayInvert(_line, distance, on_left));
   }
-  if (!IsInverted(_line, distance, curves.Curve())) {
-    AddCurve(curves.Curve(), area_on_right);
-  }
+  AddCurve(curves.Curve(), area_on_right);
 }
 
 void Buffer::AddRun(const PlaneShape& shape, uint32_t at) {
@@ -196,7 +289,7 @@ void Buffer::AddRun(const PlaneShape& shape, uint32_t at) {
   if (run.role == Role::Point) {
     for (auto vertex = run.first; vertex != run.first + run.size; ++vertex) {
       AddPoint(shape.At(vertex));
-      _elements.push_back(static_cast<uint32_t>(_curves.Lines().size()));
+      _curves.EndElement();
     }
     return;
   }
@@ -216,28 +309,32 @@ void Buffer::AddRun(const PlaneShape& shape, uint32_t at) {
   } else {
     AddRing(run.role == Role::Hole);
   }
-  const auto lines = static_cast<uint32_t>(_curves.Lines().size());
-  if (run.role == Role::Hole && !_elements.empty()) {
-    _elements.back() = lines;
-  } else {
-    _elements.push_back(lines);
+  if (run.role == Role::Hole && !_curves.elements.empty()) {
+    _curves.elements.pop_back();
   }
+  _curves.EndElement();
 }
 
 void Buffer::Compute(const PlaneShape& shape, double distance,
                      const BufferStyle& style, PlaneResult& result) {
   _distance = distance;
   _style = style;
-  _curves.Clear(/*has_z=*/false);
-  _elements.clear();
-  for (uint32_t at = 0; at != shape.Runs().size(); ++at) {
+  _curves.Clear();
+  _side.Clear(/*has_z=*/false);
+  const auto runs = static_cast<uint32_t>(shape.Runs().size());
+  for (uint32_t at = 0; at != runs; ++at) {
     AddRun(shape, at);
   }
   result.Clear(/*has_z=*/false);
-  if (_curves.Lines().empty()) {
+  if (_curves.lines.Lines().empty()) {
     return;
   }
-  _dissolver.UniteCurves(_curves, _elements, result);
+  if (runs == 1 && !_side.IsEmpty()) {
+    std::swap(result, _side);
+  } else {
+    _dissolver.UniteCurves(_curves.lines, _curves.elements,
+                           /*are_apart=*/distance < 0, result);
+  }
   result.OrderByEast();
 }
 

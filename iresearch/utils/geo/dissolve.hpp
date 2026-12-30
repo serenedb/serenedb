@@ -27,6 +27,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/containers/disjoint_sets.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/graph_parts.hpp"
 #include "iresearch/utils/geo/line_graph.hpp"
@@ -39,6 +40,7 @@ namespace irs::geo {
 enum class FillRule : uint8_t {
   Covered,
   Positive,
+  Grown,
   NonZero,
   Odd,
 };
@@ -50,7 +52,10 @@ class Dissolver {
             PlaneResult& result);
 
   void UniteCurves(const LineSet& curves, std::span<const uint32_t> elements,
-                   PlaneResult& result);
+                   bool are_apart, PlaneResult& result);
+
+  void KeepBeside(const PlaneShape& areas, std::span<const Point> line,
+                  PlaneResult& result);
 
   bool Unite(const PlaneShape& areas, double grid_size, PlaneResult& result);
 
@@ -94,6 +99,7 @@ class Dissolver {
   }
 
   bool SetDepths(uint32_t outer, int32_t outside);
+  void FindGrown();
 
   std::vector<Item> _items;
   std::vector<Item> _next_items;
@@ -106,6 +112,8 @@ class Dissolver {
   RingBuilder _rings;
   std::vector<int32_t> _depths;
   std::vector<uint8_t> _in_area;
+  std::vector<uint8_t> _is_grown;
+  containers::DisjointSets _faces;
   std::vector<uint32_t> _open;
   GraphParts _parts;
   EdgeTree _tree;

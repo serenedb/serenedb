@@ -717,58 +717,66 @@ class KmlReader final : public ShapeReader {
 
   const irs::geo::ShapeDraft& Read(std::string_view text) {
     Start();
-    Shape(Open(text));
+    Shape(Open(text), /*is_member=*/false);
     return Finish();
   }
 
  private:
-  void Shape(const xmlNode& node) {
+  void Shape(const xmlNode& node, bool is_member) {
     StackDepth::Check();
     const auto name = NameOf(node);
     if (name == "Point") {
       _draft.Begin(POINT);
       Coordinates(node);
-      if (_draft.RunSize() != 1) {
-        Fail("a point has ", _draft.RunSize(), " positions");
+      const auto size = _draft.RunSize();
+      if (size > 1 || (size == 0 && !is_member)) {
+        Fail("a point has ", size, " positions");
+      }
+      if (size == 0) {
+        AddNowhere();
       }
       _draft.EndRun();
     } else if (name == "LineString") {
       _draft.Begin(LINESTRING);
       Coordinates(node);
-      if (_draft.RunSize() == 0) {
+      if (_draft.RunSize() == 0 && !is_member) {
         Fail("a line has no positions");
       }
       EndLine();
     } else if (name == "Polygon") {
       _draft.Begin(POLYGON);
-      size_t shells = 0;
-      for (const std::string_view side :
-           {"outerBoundaryIs", "innerBoundaryIs"}) {
-        ForEachElement(node, [&](const xmlNode& child) {
-          if (NameOf(child) != side) {
-            return;
-          }
-          ForEachElement(child, [&](const xmlNode& ring) {
-            if (NameOf(ring) != "LinearRing") {
-              Fail("<", NameOf(ring), "> is not a ring");
-            }
-            shells += side == "outerBoundaryIs";
-            Coordinates(ring);
-            CloseRing();
-            EndRing();
-          });
-        });
-        if (shells != 1) {
-          Fail("a polygon has ", shells, " outer boundaries");
-        }
+      const auto shells = Rings(node, "outerBoundaryIs");
+      const auto holes = Rings(node, "innerBoundaryIs");
+      if (shells > 1 || (shells == 0 && (holes != 0 || !is_member))) {
+        Fail("a polygon has ", shells, " outer boundaries");
       }
     } else if (name == "MultiGeometry") {
       _draft.Begin(GEOMETRYCOLLECTION);
-      ForEachElement(node, [&](const xmlNode& child) { Shape(child); });
+      ForEachElement(
+        node, [&](const xmlNode& child) { Shape(child, /*is_member=*/true); });
     } else {
       Fail("<", name, "> is not a geometry it can read");
     }
     _draft.End();
+  }
+
+  size_t Rings(const xmlNode& polygon, std::string_view side) {
+    size_t rings = 0;
+    ForEachElement(polygon, [&](const xmlNode& child) {
+      if (NameOf(child) != side) {
+        return;
+      }
+      ForEachElement(child, [&](const xmlNode& ring) {
+        if (NameOf(ring) != "LinearRing") {
+          Fail("<", NameOf(ring), "> is not a ring");
+        }
+        ++rings;
+        Coordinates(ring);
+        CloseRing();
+        EndRing();
+      });
+    });
+    return rings;
   }
 
   void Coordinates(const xmlNode& node) {

@@ -175,3 +175,29 @@ SELECT hint, bool_and(ST_Equals(ST_Intersection(line, box), ST_Intersection(ST_R
 hint	same
 f	t
 t	t
+
+
+# Members that were empty before stay. A shape of which only those are left is nothing.
+query
+SELECT ST_AsText(ST_Simplify('MULTILINESTRING(EMPTY, (0 0, 1 1))'::geometry, 10)) AS lines, ST_AsText(ST_SimplifyVW('MULTILINESTRING((0 0, 0.1 0, 0 0), EMPTY)'::geometry, 100)) AS by_area, ST_AsText(ST_SetEffectiveArea('MULTILINESTRING(EMPTY, (0 0, 1 1))'::geometry, 0, 0)) AS effective_area, ST_AsText(ST_Simplify('GEOMETRYCOLLECTION(MULTILINESTRING(EMPTY), LINESTRING(0 0, 9 9))'::geometry, 10)) AS nested,
+       ST_Simplify('MULTIPOLYGON(EMPTY, ((0 0, 1 0, 1 1, 0 0)))'::geometry, 10) IS NULL AS polygons, ST_Simplify('GEOMETRYCOLLECTION(LINESTRING EMPTY, POLYGON((0 0, 1 0, 1 1, 0 0)))'::geometry, 10) IS NULL AS collection, ST_Simplify('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT EMPTY), POLYGON((0 0, 1 0, 1 1, 0 0)))'::geometry, 10) IS NULL AS empty_point;
+----
+lines	by_area	effective_area	nested	polygons	collection	empty_point
+MULTILINESTRING(EMPTY,(0 0,1 1))	MULTILINESTRING((0 0,0 0),EMPTY)	MULTILINESTRING(EMPTY,(0 0,1 1))	GEOMETRYCOLLECTION(MULTILINESTRING(EMPTY),LINESTRING(0 0,9 9))	t	t	t
+
+
+# ST_FilterByM leaves out every part without vertices. PostGIS keeps empty polygons.
+onlyif postgres
+query
+SELECT ST_AsText(ST_FilterByM('MULTIPOLYGON M(EMPTY, ((0 0 0, 1 0 0, 1 1 0, 0 0 0)))'::geometry, 0, 1, true)) AS polygons, ST_AsText(ST_FilterByM('MULTILINESTRING M(EMPTY, (0 0 0, 1 1 0))'::geometry, 0, 1, true)) AS lines, ST_AsText(ST_FilterByM('GEOMETRYCOLLECTION M(POINT M EMPTY, LINESTRING M(0 0 0, 9 9 0))'::geometry, 0, 1, true)) AS collection;
+----
+polygons	lines	collection
+MULTIPOLYGON M (EMPTY,((0 0 0,1 0 0,1 1 0,0 0 0)))	MULTILINESTRING M ((0 0 0,1 1 0))	GEOMETRYCOLLECTION M (LINESTRING M (0 0 0,9 9 0))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_FilterByM('MULTIPOLYGON M(EMPTY, ((0 0 0, 1 0 0, 1 1 0, 0 0 0)))'::geometry, 0, 1, true)) AS polygons, ST_AsText(ST_FilterByM('MULTILINESTRING M(EMPTY, (0 0 0, 1 1 0))'::geometry, 0, 1, true)) AS lines, ST_AsText(ST_FilterByM('GEOMETRYCOLLECTION M(POINT M EMPTY, LINESTRING M(0 0 0, 9 9 0))'::geometry, 0, 1, true)) AS collection;
+----
+polygons	lines	collection
+MULTIPOLYGON M (((0 0 0,1 0 0,1 1 0,0 0 0)))	MULTILINESTRING M ((0 0 0,1 1 0))	GEOMETRYCOLLECTION M (LINESTRING M (0 0 0,9 9 0))

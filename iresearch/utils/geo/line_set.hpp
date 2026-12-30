@@ -38,6 +38,7 @@ struct LineSource {
   uint8_t input = 0;
   bool is_ring = false;
   bool is_hole = false;
+  bool grows_right = false;
 };
 
 struct Line {

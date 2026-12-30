@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <numeric>
 
+#include "iresearch/utils/sort/unstable_sort.hpp"
+
 namespace irs::geo {
 
 void Coverage::Clear() {
@@ -58,7 +60,7 @@ void Coverage::Finish() {
   const auto count = _shape.VertexCount();
   _order.resize(count);
   absl::c_iota(_order, 0U);
-  absl::c_sort(_order, [&](uint32_t left, uint32_t right) {
+  ordering::UnstableSort(std::span{_order}, [&](uint32_t left, uint32_t right) {
     const auto from = _shape.At(left);
     const auto to = _shape.At(right);
     return from != to ? from < to : left < right;
@@ -94,10 +96,11 @@ void Coverage::Finish() {
                                 : Side{to, from, vertex});
     }
   }
-  absl::c_sort(_sides, [](const Side& left, const Side& right) {
-    return left.Key() != right.Key() ? left.Key() < right.Key()
-                                     : left.vertex < right.vertex;
-  });
+  ordering::UnstableSort(
+    std::span{_sides}, [](const Side& left, const Side& right) {
+      return left.Key() != right.Key() ? left.Key() < right.Key()
+                                       : left.vertex < right.vertex;
+    });
 }
 
 bool Coverage::Unite(PlaneResult& result) {

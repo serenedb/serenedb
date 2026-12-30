@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/geo/hilbert.hpp"
+#include "iresearch/utils/geo/hilbert_order.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -164,32 +164,19 @@ void CombineStates(Vector& from_vector, Vector& to_vector,
   }
 }
 
-struct Place {
-  uint32_t code;
-  uint32_t leaf;
-};
-
-std::vector<Place> AlongTheCurve(const fgb::Output& output) {
+std::vector<uint32_t> AlongTheCurve(const fgb::Output& output) {
   const auto& [offset, low, high] = output.summary.box;
-  const auto cell = [&](const fgb::Node& leaf, size_t axis) {
-    const auto center = (leaf.low[axis] + leaf.high[axis]) / 2;
-    const auto place =
-      (center - low[axis]) * irs::geo::HilbertScale(low[axis], high[axis]);
-    return place >= 0 ? static_cast<uint16_t>(std::min(place, 65535.0))
-                      : uint16_t{0};
-  };
-  std::vector<Place> places;
-  places.reserve(output.leaves.size());
-  for (uint32_t at = 0; at != output.leaves.size(); ++at) {
-    const auto& leaf = output.leaves[at];
-    places.push_back(
-      {.code = irs::geo::HilbertCode(cell(leaf, 0), cell(leaf, 1)),
-       .leaf = at});
-  }
-  absl::c_stable_sort(places, [](const Place& left, const Place& right) {
-    return left.code < right.code;
-  });
-  return places;
+  std::vector<uint32_t> order;
+  irs::geo::OrderAlongHilbertCurve(
+    static_cast<uint32_t>(output.leaves.size()),
+    {{low[0], low[1]}, {high[0], high[1]}},
+    [&](uint32_t at) {
+      const auto& leaf = output.leaves[at];
+      return irs::geo::Point{(leaf.low[0] + leaf.high[0]) / 2,
+                             (leaf.low[1] + leaf.high[1]) / 2};
+    },
+    order);
+  return order;
 }
 
 void Write(const FlatGeobufData& data, const Features& features,
@@ -214,13 +201,13 @@ void Write(const FlatGeobufData& data, const Features& features,
   };
   for (size_t at = 0; at != places.size(); ++at) {
     auto& leaf = sorted.leaves[at];
-    leaf = unsorted[places[at].leaf];
+    leaf = unsorted[places[at]];
     leaf.offset = offset;
-    offset += size_of(places[at].leaf);
+    offset += size_of(places[at]);
   }
   WriteStart(data.header, sorted, /*with_index=*/true, append);
-  for (const auto& place : places) {
-    append(bytes.substr(unsorted[place.leaf].offset, size_of(place.leaf)));
+  for (const auto leaf : places) {
+    append(bytes.substr(unsorted[leaf].offset, size_of(leaf)));
   }
 }
 

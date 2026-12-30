@@ -54,3 +54,26 @@ SELECT round(ST_Area(ST_Intersection('POLYGON((13 52, 14 52, 14 53, 13 53, 13 52
 ----
 corner	crossing	srid
 188	679	4326
+
+
+# A side grows from a line as it does on the plane, also where it is longer than one piece of the globe. Polygons and points have no side; PostGIS makes a polygon smaller on the right.
+onlyif postgres
+query
+SELECT kind, round(ST_Area(ST_Buffer(shape, 1000, 'side=left'))::numeric / 1000000) AS left, round(ST_Area(ST_Buffer(shape, 1000, 'side=right'))::numeric / 1000000) AS right, round(ST_Area(ST_Buffer(shape, 1000))::numeric / 1000000) AS both FROM (VALUES ('long line', 'LINESTRING(0 0, 9 0)'::geography), ('polygon', 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), ('ring', 'LINESTRING(0 0, 1 0, 1 1, 0 1, 0 0)'), ('short line', 'LINESTRING(0 0, 0.1 0)')) s(kind, shape) ORDER BY kind;
+----
+kind	left	right	both
+long line	1008	1008	2019
+polygon	12309	11869	12755
+ring	11869	12309	886
+short line	11	11	25
+
+
+skipif postgres
+query
+SELECT kind, round(ST_Area(ST_Buffer(shape, 1000, 'side=left'))::numeric / 1000000) AS left, round(ST_Area(ST_Buffer(shape, 1000, 'side=right'))::numeric / 1000000) AS right, round(ST_Area(ST_Buffer(shape, 1000))::numeric / 1000000) AS both FROM (VALUES ('long line', 'LINESTRING(0 0, 9 0)'::geography), ('polygon', 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), ('ring', 'LINESTRING(0 0, 1 0, 1 1, 0 1, 0 0)'), ('short line', 'LINESTRING(0 0, 0.1 0)')) s(kind, shape) ORDER BY kind;
+----
+kind	left	right	both
+long line	1002	1002	2007
+polygon	12756	12756	12756
+ring	440	447	887
+short line	11	11	25

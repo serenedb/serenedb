@@ -16,7 +16,7 @@
 
 #include <limits>
 
-#include "iresearch/utils/geo/hilbert.hpp"
+#include "iresearch/utils/geo/hilbert_order.hpp"
 
 namespace irs::geo {
 
@@ -90,19 +90,16 @@ void HotPixels::Finish() {
   for (const auto& pixel : _pixels) {
     bounds.Add(pixel.at);
   }
-  const auto x_scale = HilbertScale(bounds.low.x, bounds.high.x);
-  const auto y_scale = HilbertScale(bounds.low.y, bounds.high.y);
-  const auto code = [&](const Pixel& pixel) {
-    return HilbertCode(
-      static_cast<uint16_t>((pixel.at.x - bounds.low.x) * x_scale),
-      static_cast<uint16_t>((pixel.at.y - bounds.low.y) * y_scale));
-  };
-  absl::c_sort(_pixels, [&](const Pixel& left, const Pixel& right) {
-    const auto left_code = code(left);
-    const auto right_code = code(right);
-    return left_code != right_code ? left_code < right_code
-                                   : left.at < right.at;
-  });
+  std::vector<uint32_t> order;
+  OrderAlongHilbertCurve(
+    static_cast<uint32_t>(_pixels.size()), bounds,
+    [&](uint32_t at) { return _pixels[at].at; }, order);
+  std::vector<Pixel> pixels;
+  pixels.reserve(order.size());
+  for (const auto at : order) {
+    pixels.push_back(_pixels[at]);
+  }
+  _pixels.swap(pixels);
   _xs.resize(_pixels.size());
   _ys.resize(_pixels.size());
   for (uint32_t at = 0; at != _pixels.size(); ++at) {

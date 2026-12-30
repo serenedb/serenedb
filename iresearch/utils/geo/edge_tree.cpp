@@ -25,7 +25,7 @@
 #include <cmath>
 #include <numeric>
 
-#include "iresearch/utils/geo/hilbert.hpp"
+#include "iresearch/utils/geo/hilbert_order.hpp"
 
 namespace irs::geo {
 
@@ -89,36 +89,25 @@ void EdgeTree::SplitScattered(size_t first_leaf, const double* xs,
 }
 
 void EdgeTree::OrderLeaves() {
-  struct Place {
-    uint32_t code;
-    uint32_t leaf;
-  };
   auto bounds = Box::Nothing();
   for (const auto& box : _boxes) {
     bounds.Add(box);
   }
-  const auto x_scale = HilbertScale(bounds.low.x, bounds.high.x);
-  const auto y_scale = HilbertScale(bounds.low.y, bounds.high.y);
-  const auto cell = [](double low, double high, double origin, double scale) {
-    const auto at = (std::midpoint(low, high) - origin) * scale;
-    return at > 0 ? static_cast<uint16_t>(std::min(at, 65535.0)) : uint16_t{0};
-  };
-  std::vector<Place> places(_boxes.size());
-  for (uint32_t at = 0; at != _boxes.size(); ++at) {
-    const auto& [low, high] = _boxes[at];
-    places[at] = {HilbertCode(cell(low.x, high.x, bounds.low.x, x_scale),
-                              cell(low.y, high.y, bounds.low.y, y_scale)),
-                  at};
-  }
-  absl::c_sort(places, [](const Place& left, const Place& right) {
-    return left.code != right.code ? left.code < right.code
-                                   : left.leaf < right.leaf;
-  });
-  std::vector<Leaf> leaves(_leaves.size());
-  std::vector<Box> boxes(_boxes.size());
-  for (size_t at = 0; at != places.size(); ++at) {
-    leaves[at] = _leaves[places[at].leaf];
-    boxes[at] = _boxes[places[at].leaf];
+  std::vector<uint32_t> order;
+  OrderAlongHilbertCurve(
+    static_cast<uint32_t>(_boxes.size()), bounds,
+    [&](uint32_t at) {
+      const auto& [low, high] = _boxes[at];
+      return Point{std::midpoint(low.x, high.x), std::midpoint(low.y, high.y)};
+    },
+    order);
+  std::vector<Leaf> leaves;
+  std::vector<Box> boxes;
+  leaves.reserve(order.size());
+  boxes.reserve(order.size());
+  for (const auto leaf : order) {
+    leaves.push_back(_leaves[leaf]);
+    boxes.push_back(_boxes[leaf]);
   }
   _leaves.swap(leaves);
   _boxes.swap(boxes);

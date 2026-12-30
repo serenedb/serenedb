@@ -25,6 +25,8 @@ namespace {
 
 constexpr double kLeastGap = 1e-4;
 constexpr int32_t kMostSegments = 15000;
+constexpr int32_t kManySegments = 8;
+constexpr int32_t kLongClosing = 80;
 constexpr double kFullTurn = 2 * std::numbers::pi;
 constexpr double kQuarterTurn = std::numbers::pi / 2;
 
@@ -75,26 +77,26 @@ std::optional<Point> CrossingWithEdge(const Point& from, const Point& to,
 
 }  // namespace
 
-OffsetCurves::OffsetCurves(const BufferStyle& style, double distance) noexcept
+OffsetCurves::OffsetCurves(const BufferStyle& style, double distance,
+                           bool is_exact) noexcept
   : _style{style},
     _distance{std::abs(distance)},
     _quantum{kQuarterTurn /
-             std::clamp(style.quadrant_segments, 1, kMostSegments)} {
-  constexpr int32_t kManySegments = 8;
-  constexpr int32_t kLongClosing = 80;
-  _closing_factor =
-    style.quadrant_segments >= kManySegments && style.join == LineJoin::Round
-      ? kLongClosing
-      : 1;
-}
+             std::clamp(style.quadrant_segments, 1, kMostSegments)},
+    _closing_factor{style.join == LineJoin::Round &&
+                        style.quadrant_segments >= kManySegments
+                      ? kLongClosing
+                      : 1},
+    _is_exact{is_exact} {}
 
-std::span<const Point> OffsetCurves::Simplified(std::span<const Point> line,
-                                                double tolerance,
-                                                bool is_ring) {
+bool OffsetCurves::Drop(std::span<const Point> line, double tolerance,
+                        bool is_ring) {
   constexpr size_t kSamples = 10;
+  constexpr double kMostTurn = 0.0025;
+  constexpr double kTiny = 0.05;
   const auto count = line.size();
   const auto concave = tolerance < 0 ? -1 : 1;
-  const auto most = std::abs(tolerance);
+  tolerance = std::abs(tolerance);
   _dropped.assign(count, 0);
   const auto next = [&](size_t at) {
     ++at;
@@ -104,8 +106,15 @@ std::span<const Point> OffsetCurves::Simplified(std::span<const Point> line,
     return at;
   };
   const auto is_shallow = [&](size_t from, size_t at, size_t to) {
-    if (Side(line[from], line[at], line[to]) != concave ||
-        !(GapToEdge(line[at], line[from], line[to]) < most)) {
+    if (Side(line[from], line[at], line[to]) != concave) {
+      return false;
+    }
+    const auto length = Gap(line[from], line[to]);
+    const bool may_turn =
+      _style.join == LineJoin::Round || length < kTiny * _distance;
+    const auto most =
+      may_turn ? tolerance : std::min(tolerance, kMostTurn * length);
+    if (!(GapToEdge(line[at], line[from], line[to]) < most)) {
       return false;
     }
     const auto step = std::max<size_t>((to - from) / kSamples, 1);
@@ -136,11 +145,28 @@ std::span<const Point> OffsetCurves::Simplified(std::span<const Point> line,
       last = next(middle);
     }
   }
-  if (!has_dropped) {
+  return has_dropped;
+}
+
+void OffsetCurves::Keep(std::span<const Point> line, double tolerance,
+                        std::vector<uint32_t>& kept) {
+  Drop(line, tolerance, /*is_ring=*/false);
+  kept.clear();
+  for (uint32_t at = 0; at != line.size(); ++at) {
+    if (_dropped[at] == 0) {
+      kept.push_back(at);
+    }
+  }
+}
+
+std::span<const Point> OffsetCurves::Simplified(std::span<const Point> line,
+                                                double tolerance,
+                                                bool is_ring) {
+  if (_is_exact || !Drop(line, tolerance, is_ring)) {
     return line;
   }
   _simplified.clear();
-  for (size_t at = 0; at != count; ++at) {
+  for (size_t at = 0; at != line.size(); ++at) {
     if (_dropped[at] == 0) {
       _simplified.push_back(line[at]);
     }
@@ -207,7 +233,7 @@ void OffsetCurves::TurnBack(bool adds_start) {
     return;
   }
   if (_style.join == LineJoin::Round) {
-    AddFillet(_corner, _incoming.to, _outgoing.from, /*clockwise=*/true);
+    AddFillet(_corner, _incoming.to, _outgoing.from, /*clockwise=*/_on_left);
     return;
   }
   if (adds_start) {
@@ -241,16 +267,29 @@ void OffsetCurves::TurnOutside(int side, bool adds_start) {
   }
 }
 
+bool OffsetCurves::IsNearFlatEnd(const Point& corner,
+                                 double reach) const noexcept {
+  constexpr double kAroundEnd = 1.1;
+  const auto near = reach + kAroundEnd * _distance;
+  return _has_flat_ends && absl::c_any_of(_ends, [&](const Point& end) {
+           return SquaredGap(corner, end) <= near * near;
+         });
+}
+
 void OffsetCurves::TurnInside() {
-  constexpr double kNearlyClosed = 1e-3;
-  const auto meeting =
-    MeetingOf(_incoming.from, _incoming.to, _outgoing.from, _outgoing.to);
-  if (meeting.count != 0) {
-    Add(meeting.points[0]);
+  if (_is_exact) {
+    Add(_incoming.to);
+    Add(_corner);
+    Add(_outgoing.from);
     return;
   }
-  Add(_incoming.to);
-  if (Gap(_incoming.to, _outgoing.from) < _distance * kNearlyClosed) {
+  const auto meeting =
+    MeetingOf(_incoming.from, _incoming.to, _outgoing.from, _outgoing.to);
+  const bool meets = meeting.count != 0;
+  _misses_parts |=
+    IsNearFlatEnd(_corner, meets ? Gap(_corner, meeting.points[0]) : _distance);
+  if (meets) {
+    Add(meeting.points[0]);
     return;
   }
   const auto toward_corner = [&](const Point& at) {
@@ -258,6 +297,7 @@ void OffsetCurves::TurnInside() {
     return Point{(factor * at.x + _corner.x) / (factor + 1),
                  (factor * at.y + _corner.y) / (factor + 1)};
   };
+  Add(_incoming.to);
   Add(toward_corner(_incoming.to));
   Add(toward_corner(_outgoing.from));
   Add(_outgoing.from);
@@ -399,6 +439,8 @@ void OffsetCurves::AroundPoint(const Point& center) {
 }
 
 void OffsetCurves::AroundLine(std::span<const Point> line) {
+  _ends = {line.front(), line.back()};
+  _has_flat_ends = _style.cap == EndCap::Flat;
   const auto tolerance = _distance * kSimplifyFactor;
   const auto there = Simplified(line, tolerance, /*is_ring=*/false);
   Start(there[0], there[1], /*on_left=*/true);
@@ -426,25 +468,13 @@ void OffsetCurves::AlongLine(std::span<const Point> line, bool on_right) {
   }
 }
 
-void OffsetCurves::BesideLine(std::span<const Point> line, bool on_right) {
-  if (on_right) {
-    for (const auto& point : line) {
-      Add(point);
-    }
-  } else {
-    for (auto at = line.size(); at-- != 0;) {
-      Add(line[at]);
-    }
-  }
-  AlongLine(line, on_right);
-  CloseRing();
-}
-
-void OffsetCurves::BesideRing(std::span<const Point> ring, bool on_left) {
+void OffsetCurves::BesideRing(std::span<const Point> ring, bool on_left,
+                              bool is_exact) {
   const auto tolerance = _distance * kSimplifyFactor;
   const auto path =
     Simplified(ring, on_left ? tolerance : -tolerance,
                /*is_ring=*/ring.size() > 3 && ring.front() == ring.back());
+  _is_exact = is_exact;
   const auto last = path.size() - 1;
   Start(path[last - 1], path[0], on_left);
   for (size_t at = 1; at <= last; ++at) {

@@ -45,6 +45,7 @@ namespace duckdb {
 namespace {
 
 using irs::geo::Buffer;
+using irs::geo::BufferSide;
 using irs::geo::BufferStyle;
 using irs::geo::EndCap;
 using irs::geo::Evaluate;
@@ -84,12 +85,7 @@ struct Style {
     } else if (is("join")) {
       buffer.join = JoinOf(value);
     } else if (has_ends && is("side")) {
-      buffer.is_single_sided = !absl::EqualsIgnoreCase(value, "both");
-      on_right = absl::EqualsIgnoreCase(value, "right");
-      if (buffer.is_single_sided && !on_right &&
-          !absl::EqualsIgnoreCase(value, "left")) {
-        Refuse(name, value, "both, left and right");
-      }
+      buffer.side = SideOf(value);
     } else {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG(function, " has no option \"", name, "\""),
@@ -111,6 +107,19 @@ struct Style {
       Refuse("endcap", value, "round, flat and square");
     }
     return EndCap::Square;
+  }
+
+  BufferSide SideOf(std::string_view value) const {
+    if (absl::EqualsIgnoreCase(value, "both")) {
+      return BufferSide::Both;
+    }
+    if (absl::EqualsIgnoreCase(value, "left")) {
+      return BufferSide::Left;
+    }
+    if (!absl::EqualsIgnoreCase(value, "right")) {
+      Refuse("side", value, "both, left and right");
+    }
+    return BufferSide::Right;
   }
 
   LineJoin JoinOf(std::string_view value) const {
@@ -150,7 +159,6 @@ struct Style {
   const char* function;
   bool has_ends;
   BufferStyle buffer;
-  bool on_right = false;
 };
 
 void CheckDistance(double distance, const char* function) {
@@ -171,9 +179,7 @@ class Buffers {
     CheckDistance(distance, kName);
     _shape.Read(row);
     _shape.CheckCoordinates(kName);
-    const bool turns = style.on_right && _shape.HasLines();
-    _buffer.Compute(_shape, turns ? -distance : distance, style.buffer,
-                    _result);
+    _buffer.Compute(_shape, distance, style.buffer, _result);
     if (_result.IsEmpty()) {
       _writer.Empty({GeometryType::POLYGON, VertexType::XY});
     } else {
@@ -200,8 +206,7 @@ class GlobeBuffers {
   string_t Compute(const GeometryRow& row, double distance,
                    const Style& style) {
     CheckDistance(distance, Buffers::kName);
-    return _buffer.Compute(row, style.on_right ? -distance : distance,
-                           style.buffer, _spheroid, _writer);
+    return _buffer.Compute(row, distance, style.buffer, _spheroid, _writer);
   }
 
  private:

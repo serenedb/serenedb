@@ -58,7 +58,7 @@ double RequireDistance(double distance, const char* function) {
 void SetNumbers(std::span<const int32_t> numbers, int32_t* values,
                 ValidityMask& valid, idx_t first) {
   for (size_t at = 0; at != numbers.size(); ++at) {
-    if (numbers[at] == irs::geo::Clusters::kNone) {
+    if (numbers[at] == irs::geo::kNoCluster) {
       valid.SetInvalid(first + at);
     } else {
       values[at] = numbers[at];

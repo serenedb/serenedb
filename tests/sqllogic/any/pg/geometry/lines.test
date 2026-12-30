@@ -58,6 +58,39 @@ across_lines
 MULTILINESTRING((3 0,10 0),(20 0,25 0))
 
 
+# Cut at one place or beside a gap, a line of several parts leaves points.
+query
+SELECT ST_AsText(ST_LineSubstring('MULTILINESTRING((0 0, 10 0), (20 0, 40 0))'::geometry, 0.5, 0.5)) AS one_place, ST_AsText(ST_LineSubstring('MULTILINESTRING((0 0, 10 0), (20 0, 40 0), (50 0, 60 0))'::geometry, 0.25, 0.25)) AS at_a_gap, ST_AsText(ST_LineSubstring('MULTILINESTRING((0 0, 10 0), (20 0, 40 0), (50 0, 60 0))'::geometry, 0.25, 0.8)) AS from_a_gap, ST_AsText(ST_LineSubstring('MULTILINESTRING((0 0, 10 0), (5 5, 5 5), (50 0, 60 0))'::geometry, 0, 1)) AS part_without_length, ST_AsText(ST_LineSubstring('MULTILINESTRING ZM((0 0 1 5, 10 0 2 6), (20 0 3 7, 40 0 4 8))'::geometry, 0.5, 0.5)) AS all_axes;
+----
+one_place	at_a_gap	from_a_gap	part_without_length	all_axes
+GEOMETRYCOLLECTION(POINT(25 0))	GEOMETRYCOLLECTION(POINT(10 0),POINT(20 0))	GEOMETRYCOLLECTION(POINT(10 0),LINESTRING(20 0,40 0),LINESTRING(50 0,52 0))	GEOMETRYCOLLECTION(LINESTRING(0 0,10 0),POINT(5 5),LINESTRING(50 0,60 0))	GEOMETRYCOLLECTION ZM (POINT ZM (25 0 3.25 7.25))
+
+
+# From 0 to 1 is the whole line, to the last bit. PostGIS rounds its end.
+onlyif postgres
+query
+SELECT count(*) AS lines, count(*) FILTER (WHERE ST_AsBinary(ST_LineSubstring(line, 0, 1)) = ST_AsBinary(line)) AS unchanged FROM (SELECT ST_Collect(ARRAY[ST_MakeLine(ST_MakePoint(i / 7.0, i / 3.0), ST_MakePoint(i / 9.0 + 1, i / 11.0)), ST_MakeLine(ST_MakePoint(i / 13.0, i / 3.0), ST_MakePoint(i / 9.0 + 1, i / 17.0)), ST_MakeLine(ST_MakePoint(i / 7.0, i / 19.0), ST_MakePoint(i / 9.0 + 1, i / 23.0))]) AS line FROM generate_series(1, 1000) AS i) s;
+----
+lines	unchanged
+1000	869
+
+
+skipif postgres
+query
+SELECT count(*) AS lines, count(*) FILTER (WHERE ST_AsBinary(ST_LineSubstring(line, 0, 1)) = ST_AsBinary(line)) AS unchanged FROM (SELECT ST_Collect(ARRAY[ST_MakeLine(ST_MakePoint(i / 7.0, i / 3.0), ST_MakePoint(i / 9.0 + 1, i / 11.0)), ST_MakeLine(ST_MakePoint(i / 13.0, i / 3.0), ST_MakePoint(i / 9.0 + 1, i / 17.0)), ST_MakeLine(ST_MakePoint(i / 7.0, i / 19.0), ST_MakePoint(i / 9.0 + 1, i / 23.0))]) AS line FROM generate_series(1, 1000) AS i) s;
+----
+lines	unchanged
+1000	1000
+
+
+# Nothing is a part of a line without vertices, and nothing makes it longer.
+query
+SELECT ST_LineSubstring('LINESTRING EMPTY'::geometry, 0, 1) IS NULL AS part, ST_LineSubstring('MULTILINESTRING(EMPTY, EMPTY)'::geometry, 0, 1) IS NULL AS part_of_empty_lines, ST_LineExtend('LINESTRING EMPTY'::geometry, 1, 1) IS NULL AS longer;
+----
+part	part_of_empty_lines	longer
+t	t	t
+
+
 query
 SELECT ST_AsText(ST_3DLineInterpolatePoint('LINESTRING Z (0 0 0, 0 0 10, 10 0 10)'::geometry, 0.25), 9) AS in_space, ST_AsText(ST_LineInterpolatePoint('LINESTRING Z (0 0 0, 0 0 10, 10 0 10)'::geometry, 0.25), 9) AS on_plane;
 ----

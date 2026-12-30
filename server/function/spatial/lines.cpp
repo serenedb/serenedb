@@ -409,11 +409,13 @@ void SubstringIn(const Space& space, DataChunk& args, Vector& result) {
   GeometryTree tree;
   Columns columns;
   std::vector<double> ends;
+  std::vector<idx_t> ends_of_cuts;
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Track track{space, ends};
   Evaluate<string_t, GeometryRow, double, double>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, double from, double to) {
+    [&](const GeometryRow& row, double from,
+        double to) -> std::optional<string_t> {
       RequireFraction(from, kName);
       RequireFraction(to, kName);
       if (from > to) {
@@ -429,44 +431,58 @@ void SubstringIn(const Space& space, DataChunk& args, Vector& result) {
       }
       tree.Read(row);
       const auto lines = tree.RunsOf(tree.Root());
-      if (type == LINESTRING) {
-        track.Follow(lines[0], kName);
-        columns.Clear();
-        if (lines[0].size() != 0) {
-          track.Cut(from * track.Length(), to * track.Length(), columns);
-        }
-        const bool point = columns.size() == 1;
-        writer.Begin({point ? POINT : LINESTRING, axes}, 1);
-        writer.Part(columns.View());
-        writer.End();
-        return writer.Finish();
-      }
       double total = 0;
       for (const auto& line : lines) {
         track.Follow(line, kName);
         total += track.Length();
       }
-      const auto for_each_cut = [&](auto&& on_cut) {
-        double start = 0;
-        for (const auto& line : lines) {
-          track.Follow(line, kName);
-          const auto length = track.Length();
-          const auto first = std::max(from * total - start, 0.0);
-          const auto last = std::min(to * total - start, length);
-          if (last > first) {
-            on_cut(first, last);
-          }
-          start += length;
+      columns.Clear();
+      ends_of_cuts.clear();
+      bool has_point = false;
+      double start = 0;
+      for (const auto& line : lines) {
+        if (line.size() == 0) {
+          continue;
+        }
+        track.Follow(line, kName);
+        const auto end = start + track.Length();
+        if (from * total <= end && to * total >= start) {
+          const auto before = columns.size();
+          track.Cut(std::max(from * total - start, 0.0),
+                    to * total < end ? to * total - start : track.Length(),
+                    columns);
+          has_point |= columns.size() - before == 1;
+          ends_of_cuts.push_back(columns.size());
+        }
+        start = end;
+      }
+      if (ends_of_cuts.empty()) {
+        return std::nullopt;
+      }
+      const auto cuts = columns.View();
+      const auto write_each = [&](auto&& write) {
+        idx_t first = 0;
+        for (const auto end : ends_of_cuts) {
+          write(Slice(cuts, first, end - first));
+          first = end;
         }
       };
-      uint32_t parts = 0;
-      for_each_cut([&](double, double) { ++parts; });
-      writer.Begin({MULTILINESTRING, axes}, parts);
-      for_each_cut([&](double first, double last) {
-        columns.Clear();
-        track.Cut(first, last, columns);
-        writer.Part(columns.View());
-      });
+      const auto write_alone = [&](const Vertices& cut) {
+        writer.Begin({cut.size() == 1 ? POINT : LINESTRING, axes}, 1);
+        writer.Part(cut);
+        writer.End();
+      };
+      if (type == LINESTRING) {
+        write_alone(cuts);
+        return writer.Finish();
+      }
+      writer.Begin({has_point ? GEOMETRYCOLLECTION : MULTILINESTRING, axes},
+                   static_cast<uint32_t>(ends_of_cuts.size()));
+      if (has_point) {
+        write_each(write_alone);
+      } else {
+        write_each([&](const Vertices& cut) { writer.Part(cut); });
+      }
       writer.End();
       return writer.Finish();
     });

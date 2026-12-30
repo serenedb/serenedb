@@ -42,6 +42,7 @@
 #include "iresearch/utils/geo/centroid.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -685,7 +686,7 @@ StoredCells::Kind StoredCells::ReadOnPlane(const GeometryRow& row) {
   }
   _cells.clear();
   range.AddTo(_cells, level);
-  absl::c_sort(_cells);
+  ordering::UnstableSort(std::span{_cells});
   return Kind::Cells;
 }
 
@@ -747,7 +748,7 @@ CellSearch::ptr CellSearch::Begin(std::unique_ptr<CellSearch> search,
   if (first.size() > kMostFirstCells) {
     return nullptr;
   }
-  absl::c_sort(first);
+  ordering::UnstableSort(std::span{first});
   first.erase(std::ranges::unique(first).begin(), first.end());
   return search;
 }

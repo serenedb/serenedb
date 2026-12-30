@@ -83,6 +83,7 @@ class Noder {
   struct Stop {
     Point at;
     double z;
+    double along;
     uint32_t edge;
     bool rounded;
   };
@@ -92,6 +93,7 @@ class Noder {
     uint32_t first;
     uint32_t last;
     bool rounded;
+    Point slack{};
   };
 
   Point At(uint32_t vertex) const noexcept { return _lines->At(vertex); }
@@ -121,6 +123,8 @@ class Noder {
   void Emit(LineSet& pieces, bool whole);
   bool CrossAgain(const LineSet& pieces);
   bool Fit(const LineSet& pieces, uint32_t left, uint32_t right) const;
+  bool Fit(const LineSet& pieces, const SplitEdge& left,
+           const SplitEdge& right) const;
   SplitEdge PiecesOf(uint32_t edge) const;
 
   const LineSet* _lines = nullptr;

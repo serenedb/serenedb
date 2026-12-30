@@ -157,7 +157,8 @@ void Dissolver::Add(const PlaneShape& areas, const Item& item) {
     _lines.Add(areas.Xs() + run.first, areas.Ys() + run.first,
                areas.Zs() ? areas.Zs() + run.first : nullptr, run.size);
     const bool area_on_right =
-      _rule == FillRule::Covered && areas.IsCounterClockwise(at) == is_hole;
+      (_rule == FillRule::Covered || _rule == FillRule::Grown) &&
+      areas.IsCounterClockwise(at) == is_hole;
     _lines.Close({
       .area_on_right = area_on_right ? 1 : -1,
       .is_ring = true,
@@ -265,7 +266,7 @@ bool Dissolver::Unite(const PlaneShape& areas, double grid_size,
 }
 
 void Dissolver::UniteCurves(const LineSet& curves,
-                            std::span<const uint32_t> elements,
+                            std::span<const uint32_t> elements, bool are_apart,
                             PlaneResult& result) {
   _first_conflict.reset();
   _items.clear();
@@ -302,7 +303,8 @@ void Dissolver::UniteCurves(const LineSet& curves,
     const bool is_united = ComputeRobustly(bounds, 0, result);
     SDB_ENSURE(is_united, kNotNoded);
   };
-  if (_items.size() == 1 || (curves.VertexCount() <= kBatch && IsLoose())) {
+  if (_items.size() == 1 ||
+      (!are_apart && curves.VertexCount() <= kBatch && IsLoose())) {
     unite(_items);
     return;
   }
@@ -312,7 +314,7 @@ void Dissolver::UniteCurves(const LineSet& curves,
   _next_items.clear();
   const std::span<const Item> items{_items};
   for (size_t at = 0; at != items.size();) {
-    const auto size = BatchOf(items.subspan(at));
+    const auto size = are_apart ? 1 : BatchOf(items.subspan(at));
     unite(items.subspan(at, size));
     at += size;
     AddResult(result, next);
@@ -320,6 +322,26 @@ void Dissolver::UniteCurves(const LineSet& curves,
   std::swap(_items, _next_items);
   const bool is_united = UniteLevels(&next, 2, 0, result);
   SDB_ENSURE(is_united, kNotNoded);
+}
+
+void Dissolver::KeepBeside(const PlaneShape& areas, std::span<const Point> line,
+                           PlaneResult& result) {
+  _rule = FillRule::Grown;
+  _first_conflict.reset();
+  _items.clear();
+  AddItems(areas, _items);
+  _lines.Clear(/*has_z=*/false);
+  for (const auto& item : _items) {
+    Add(areas, item);
+  }
+  for (const auto& point : line) {
+    _lines.Add(point, 0);
+  }
+  _lines.Close({.grows_right = true});
+  const bool is_cut = TryNodings(0, areas.Bounds(), [&](const Noding& noding) {
+    return noding.kind != Noding::Kind::Exact && Compute(noding, result);
+  });
+  SDB_ENSURE(is_cut, kNotNoded);
 }
 
 bool Dissolver::SetDepths(uint32_t outer, int32_t outside) {
@@ -359,6 +381,27 @@ bool Dissolver::SetDepths(uint32_t outer, int32_t outside) {
   return true;
 }
 
+void Dissolver::FindGrown() {
+  const auto grows = [&](uint32_t half) {
+    const auto& claim = _graph.EdgeOf(half).claims[0];
+    return LineGraph::IsForward(half) ? claim.grows_right : claim.grows_left;
+  };
+  for (uint32_t half = 0; half != _graph.HalfCount(); ++half) {
+    const auto twin = LineGraph::Twin(half);
+    _faces.Unite(twin, _graph.NextAround(half));
+    if (!grows(half) && !grows(twin) && RightDepth(half) > 0 &&
+        RightDepth(twin) > 0) {
+      _faces.Unite(half, twin);
+    }
+  }
+  _is_grown.assign(_graph.HalfCount(), 0);
+  for (uint32_t half = 0; half != _graph.HalfCount(); ++half) {
+    if (grows(half)) {
+      _is_grown[_faces.Find(half)] = 1;
+    }
+  }
+}
+
 bool Dissolver::Compute(const Noding& noding, PlaneResult& result) {
   _conflict.reset();
   if (!_noder.Split(_lines, noding, _pieces) ||
@@ -367,26 +410,37 @@ bool Dissolver::Compute(const Noding& noding, PlaneResult& result) {
   }
   _parts.Find(_graph);
   _depths.assign(_graph.HalfCount(), kUnknown);
+  const bool grows = _rule == FillRule::Grown;
+  _faces.Reset(grows ? _graph.HalfCount() : 0);
   for (const auto& part : _parts.All()) {
     const auto around = _parts.Around(part);
-    const auto outside = around == LineGraph::kNone ? 0 : RightDepth(around);
-    if (!SetDepths(part.outer, outside)) {
+    const bool is_outside = around == LineGraph::kNone;
+    if (!SetDepths(part.outer, is_outside ? 0 : RightDepth(around))) {
       return false;
     }
+    if (grows && !is_outside) {
+      _faces.Unite(part.outer, around);
+    }
   }
-  const auto is_in = [&](int32_t depth) {
+  if (grows) {
+    FindGrown();
+  }
+  const auto is_in = [&](uint32_t half) {
+    const auto depth = RightDepth(half);
     switch (_rule) {
       case FillRule::NonZero:
         return depth != 0;
       case FillRule::Odd:
         return depth % 2 != 0;
+      case FillRule::Grown:
+        return depth > 0 && _is_grown[_faces.Find(half)] != 0;
       default:
         return depth > 0;
     }
   };
   _in_area.resize(_graph.HalfCount());
   for (uint32_t half = 0; half != _graph.HalfCount(); ++half) {
-    _in_area[half] = is_in(RightDepth(half)) && !is_in(LeftDepth(half));
+    _in_area[half] = is_in(half) && !is_in(LineGraph::Twin(half));
   }
   if (!_rings.Build(_graph, _in_area)) {
     return false;

@@ -39,10 +39,27 @@ class Buffer {
                const BufferStyle& style, PlaneResult& result);
 
  private:
+  struct CurveSet {
+    void Clear() {
+      lines.Clear(/*has_z=*/false);
+      elements.clear();
+    }
+    void EndElement() {
+      elements.push_back(static_cast<uint32_t>(lines.Lines().size()));
+    }
+
+    LineSet lines;
+    std::vector<uint32_t> elements;
+  };
+
   void AddRun(const PlaneShape& shape, uint32_t run);
   void AddPoint(const Point& point);
   void AddLine();
-  void AddTangledRing();
+  void AddOpenLine();
+  void AddFarLine(std::span<const Point> line);
+  void AddLineSide(bool is_ring);
+  void AddStripsOnBothSides(std::span<const Point> line);
+  void AddStrips(std::span<const Point> line, CurveSet& into);
   void AddRing(bool is_hole);
   void AddRingSide(double distance, bool on_left, int32_t area_on_right);
   void AddCurve(std::span<const Point> curve, int32_t area_on_right);
@@ -50,10 +67,15 @@ class Buffer {
   double _distance = 0;
   BufferStyle _style;
   std::vector<Point> _line;
-  LineSet _curves;
-  std::vector<uint32_t> _elements;
+  std::vector<Point> _reversed;
+  std::vector<Point> _path;
+  std::vector<uint32_t> _kept;
+  CurveSet _curves;
+  CurveSet _strips;
   Dissolver _dissolver;
   Validity _validity;
+  PlaneShape _areas;
+  PlaneResult _side;
 };
 
 }  // namespace irs::geo

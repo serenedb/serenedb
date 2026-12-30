@@ -882,7 +882,7 @@ void Scroll(DataChunk& args, ExpressionState&, Vector& result) {
 void LineExtend(DataChunk& args, ExpressionState&, Vector& result) {
   LineEditor editor{result};
   const auto extend = [&](const GeometryRow& row, double forward,
-                          double backward) {
+                          double backward) -> std::optional<string_t> {
     if (!(forward >= 0) || !(backward >= 0)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -890,11 +890,14 @@ void LineExtend(DataChunk& args, ExpressionState&, Vector& result) {
     }
     const auto& line = editor.Read(row, "ST_LineExtend");
     const auto count = line.size();
+    if (count == 0) {
+      return std::nullopt;
+    }
     const auto extend_end = [&](bool at_end, double distance) {
       const auto vertex_at = [&](idx_t at) {
         return Columns::At(line, at_end ? count - 1 - at : at);
       };
-      if (!(distance > 0) || count == 0) {
+      if (!(distance > 0)) {
         return;
       }
       auto vertex = vertex_at(0);

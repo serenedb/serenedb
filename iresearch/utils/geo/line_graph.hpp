@@ -42,6 +42,8 @@ struct EdgeClaim {
   int32_t area_on_right = 0;
   Kind kind = Kind::None;
   bool is_hole = false;
+  bool grows_right = false;
+  bool grows_left = false;
 };
 
 struct GraphEdge {

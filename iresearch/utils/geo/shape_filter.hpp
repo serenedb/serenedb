@@ -42,10 +42,11 @@ class ShapeFilter {
     _open.clear();
     _ends.clear();
     _vertices.Clear();
+    _has_vertices = false;
     row.Read(Sink<Filter>{*this, filter, empty_members});
   }
 
-  bool IsEmpty() const noexcept { return _nodes.front().parts == 0; }
+  bool IsEmpty() const noexcept { return !_has_vertices; }
   bool WasEmpty() const noexcept { return _nodes.front().was_empty; }
 
   void Write(ShapeWriter& writer,
@@ -91,6 +92,13 @@ class ShapeFilter {
         return;
       }
       auto& kept = into._vertices;
+      if (count == 0 && type == MULTILINESTRING &&
+          empty_members == EmptyMembers::Keep) {
+        into._ends.push_back(kept.size());
+        ++node.runs;
+        ++node.parts;
+        return;
+      }
       const auto first = kept.size();
       filter(type, node.runs, vertices, kept);
       const auto size = kept.size() - first;
@@ -101,11 +109,11 @@ class ShapeFilter {
       }
       into._ends.push_back(kept.size());
       ++node.runs;
-      if (type == MULTIPOINT) {
-        node.parts += static_cast<uint32_t>(size);
-      } else if (!point || !vertices.IsEmpty(0)) {
-        ++node.parts;
+      if (point && vertices.IsEmpty(0)) {
+        return;
       }
+      node.parts += type == MULTIPOINT ? static_cast<uint32_t>(size) : 1;
+      into._has_vertices = true;
     }
 
     void End() {
@@ -140,6 +148,7 @@ class ShapeFilter {
   std::vector<size_t> _open;
   std::vector<duckdb::idx_t> _ends;
   Columns _vertices;
+  bool _has_vertices = false;
 };
 
 }  // namespace irs::geo

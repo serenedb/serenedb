@@ -295,7 +295,7 @@ void FilterByMeasure(DataChunk& args, ExpressionState&, Vector& result) {
       out.Set(row, writer.Finish());
       continue;
     }
-    filter.Read(rows[row], EmptyMembers::Keep,
+    filter.Read(rows[row], EmptyMembers::Drop,
                 [&](GeometryType type, uint32_t, const Vertices& vertices,
                     Columns& kept) {
                   const auto first = kept.size();

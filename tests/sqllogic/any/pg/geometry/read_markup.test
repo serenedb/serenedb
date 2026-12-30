@@ -569,3 +569,44 @@ SELECT ST_AsText(ST_GeomFromGML('<gml:Point><gml:coord><gml:X>1</gml:X><gml:Y>2<
 ----
 coord	other_separators	cdata	comment	nothing
 POINT Z (1 2 3)	POINT(1.5 2.5)	POINT(1 2)	POINT(1 2)	LINESTRING EMPTY
+
+
+# ST_AsKML writes empty members, and they can be read again. PostGIS loses the whole shape or refuses it.
+onlyif postgres
+query
+SELECT ST_AsText(ST_GeomFromKML(ST_AsKML('SRID=4326;MULTIPOLYGON(EMPTY, ((0 0, 1 0, 1 1, 0 0)))'::geometry))) AS polygons;
+----
+polygons
+GEOMETRYCOLLECTION Z EMPTY
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_GeomFromKML(ST_AsKML('SRID=4326;MULTIPOLYGON(EMPTY, ((0 0, 1 0, 1 1, 0 0)))'::geometry))) AS polygons;
+----
+polygons
+MULTIPOLYGON(EMPTY,((0 0,1 0,1 1,0 0)))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_GeomFromKML(ST_AsKML('SRID=4326;MULTILINESTRING(EMPTY, (0 0, 1 0))'::geometry))) AS lines, ST_AsText(ST_GeomFromKML(ST_AsKML('SRID=4326;MULTIPOINT(EMPTY, 1 1)'::geometry))) AS points;
+----
+lines	points
+MULTILINESTRING(EMPTY,(0 0,1 0))	MULTIPOINT(EMPTY,(1 1))
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromKML('<MultiGeometry><Polygon><innerBoundaryIs><LinearRing><coordinates>0,0 1,0 1,1 0,0</coordinates></LinearRing></innerBoundaryIs></Polygon></MultiGeometry>');
+----
+db error: ERROR: invalid KML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromKML('<MultiGeometry><Polygon><innerBoundaryIs><LinearRing><coordinates>0,0 1,0 1,1 0,0</coordinates></LinearRing></innerBoundaryIs></Polygon></MultiGeometry>');
+----
+db error: ERROR: invalid KML: a polygon has 0 outer boundaries

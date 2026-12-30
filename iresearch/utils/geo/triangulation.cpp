@@ -27,7 +27,7 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/expansion.hpp"
-#include "iresearch/utils/geo/hilbert.hpp"
+#include "iresearch/utils/geo/hilbert_order.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/precise.hpp"
 
@@ -113,33 +113,13 @@ void Triangulation::Scale() {
 }
 
 void Triangulation::Order() {
-  struct Place {
-    uint32_t code;
-    uint32_t vertex;
-  };
   auto bounds = Box::Nothing();
   for (const auto& site : _sites) {
     bounds.Add(site);
   }
-  const auto x_scale = HilbertScale(bounds.low.x, bounds.high.x);
-  const auto y_scale = HilbertScale(bounds.low.y, bounds.high.y);
-  const auto cell = [](double value, double low, double scale) {
-    return static_cast<uint16_t>(std::min((value - low) * scale, 65535.0));
-  };
-  std::vector<Place> places(_sites.size());
-  for (uint32_t at = 0; at != places.size(); ++at) {
-    places[at] = {HilbertCode(cell(_sites[at].x, bounds.low.x, x_scale),
-                              cell(_sites[at].y, bounds.low.y, y_scale)),
-                  at};
-  }
-  absl::c_sort(places, [](const Place& left, const Place& right) {
-    return left.code != right.code ? left.code < right.code
-                                   : left.vertex < right.vertex;
-  });
-  _order.resize(places.size());
-  for (size_t at = 0; at != places.size(); ++at) {
-    _order[at] = places[at].vertex;
-  }
+  OrderAlongHilbertCurve(
+    static_cast<uint32_t>(_sites.size()), bounds,
+    [&](uint32_t at) { return _sites[at]; }, _order);
 }
 
 bool Triangulation::FindFirst() {

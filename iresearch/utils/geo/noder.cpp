@@ -15,14 +15,17 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -64,6 +67,24 @@ Point OrderedCrossing(Point from, Point to, Point other_from,
   return other_from < from || (other_from == from && other_to < to)
            ? CrossingOf(other_from, other_to, from, to)
            : CrossingOf(from, to, other_from, other_to);
+}
+
+Point StepsBack(const LineSet& pieces, uint32_t first, uint32_t last) noexcept {
+  const auto along = [&](const double* values) {
+    const bool rises = values[first] <= values[last];
+    auto farthest = values[first];
+    double most = 0;
+    for (auto at = first + 1; at <= last; ++at) {
+      const auto step = rises ? values[at] - farthest : farthest - values[at];
+      if (step > 0) {
+        farthest = values[at];
+      } else {
+        most = std::max(most, -step);
+      }
+    }
+    return most;
+  };
+  return {along(pieces.Xs()), along(pieces.Ys())};
 }
 
 }  // namespace
@@ -137,13 +158,23 @@ void Noder::MarkNode(uint32_t vertex, double z) {
 }
 
 void Noder::AddStop(uint32_t edge, const Point& at, double z, bool rounded) {
-  if (at == At(edge)) {
+  const auto from = At(edge);
+  const auto to = At(edge + 1);
+  if (at == from) {
     MarkNode(edge, z);
-  } else if (at == At(edge + 1)) {
+  } else if (at == to) {
     MarkNode(edge + 1, z);
   } else {
+    const auto dx = to.x - from.x;
+    const auto dy = to.y - from.y;
+    const bool wide = std::abs(dx) >= std::abs(dy);
+    const auto own = wide ? at.x : at.y;
     _marks[edge] |= kStops;
-    _stops.push_back({.at = at, .z = z, .edge = edge, .rounded = rounded});
+    _stops.push_back({.at = at,
+                      .z = z,
+                      .along = (wide ? dx : dy) >= 0 ? own : -own,
+                      .edge = edge,
+                      .rounded = rounded});
     _has_rounded |= rounded;
   }
 }
@@ -272,25 +303,23 @@ void Noder::MarkReturns() {
 
 void Noder::Emit(LineSet& pieces, bool whole) {
   const auto& lines = *_lines;
-  absl::c_sort(_stops, [&](const Stop& left, const Stop& right) {
-    if (left.edge != right.edge) {
-      return left.edge < right.edge;
-    }
-    const auto from = At(left.edge);
-    const auto to = At(left.edge + 1);
+  const auto across = [&](const Stop& stop) {
+    const auto from = At(stop.edge);
+    const auto to = At(stop.edge + 1);
     const auto dx = to.x - from.x;
     const auto dy = to.y - from.y;
     const bool wide = std::abs(dx) >= std::abs(dy);
-    const auto before = [](double one, double other, double direction) {
-      return direction >= 0 ? one < other : one > other;
-    };
-    const auto& [x, y] = left.at;
-    const auto& [other_x, other_y] = right.at;
-    if (wide) {
-      return x != other_x ? before(x, other_x, dx) : before(y, other_y, dy);
-    }
-    return y != other_y ? before(y, other_y, dy) : before(x, other_x, dx);
-  });
+    const auto own = wide ? stop.at.y : stop.at.x;
+    return (wide ? dy : dx) >= 0 ? own : -own;
+  };
+  ordering::UnstableSort(
+    std::span{_stops}, [&](const Stop& left, const Stop& right) {
+      if (left.edge != right.edge) {
+        return left.edge < right.edge;
+      }
+      return left.along != right.along ? left.along < right.along
+                                       : across(left) < across(right);
+    });
   pieces.Clear(lines.HasZ());
   pieces.Reserve(size_t{lines.VertexCount()} + 2 * _stops.size());
   _split.clear();
@@ -357,17 +386,6 @@ void Noder::Emit(LineSet& pieces, bool whole) {
   }
 }
 
-Noder::SplitEdge Noder::PiecesOf(uint32_t edge) const {
-  if ((_marks[edge] & kStops) == 0) {
-    const auto at = _placed[edge];
-    return {.edge = edge, .first = at, .last = at + 1, .rounded = false};
-  }
-  return *absl::c_lower_bound(_split, edge,
-                              [](const SplitEdge& split, uint32_t wanted) {
-                                return split.edge < wanted;
-                              });
-}
-
 bool Noder::Fit(const LineSet& pieces, uint32_t left, uint32_t right) const {
   const auto from = pieces.At(left);
   const auto to = pieces.At(left + 1);
@@ -380,6 +398,22 @@ bool Noder::Fit(const LineSet& pieces, uint32_t left, uint32_t right) const {
   const auto other_box = Box::Of(other_from, other_to);
   if (!box.Meets(other_box)) {
     return true;
+  }
+  const bool turns = to == other_from || to == other_to;
+  const bool other_turns = other_to == from || other_to == to;
+  const auto& shared = turns ? to : from;
+  if (shared == (other_turns ? other_to : other_from)) {
+    const auto& end = turns ? from : to;
+    const auto& other_end = other_turns ? other_from : other_to;
+    if (_ends[left + turns] != _ends[right + other_turns]) {
+      return false;
+    }
+    if (end == other_end) {
+      return _ends[left + !turns] == _ends[right + !other_turns];
+    }
+    return Side(shared, end, other_end) != 0 ||
+           (!Box::Of(shared, end).Covers(other_end) &&
+            !Box::Of(shared, other_end).Covers(end));
   }
   const auto side_from = Side(from, to, other_from);
   const auto side_to = Side(from, to, other_to);
@@ -411,13 +445,57 @@ bool Noder::Fit(const LineSet& pieces, uint32_t left, uint32_t right) const {
           fits(left + 1, to, right, other_from, other_to));
 }
 
+bool Noder::Fit(const LineSet& pieces, const SplitEdge& left,
+                const SplitEdge& right) const {
+  const auto box_of = [&](const SplitEdge& split) {
+    auto box = Box::Of(pieces.At(split.first), pieces.At(split.last));
+    box.low = {box.low.x - split.slack.x, box.low.y - split.slack.y};
+    box.high = {box.high.x + split.slack.x, box.high.y + split.slack.y};
+    return box;
+  };
+  if (!box_of(left).Meets(box_of(right))) {
+    return true;
+  }
+  const auto left_size = left.last - left.first;
+  const auto right_size = right.last - right.first;
+  if (left_size == 1 && right_size == 1) {
+    return Fit(pieces, left.first, right.first);
+  }
+  const auto in_halves = [](const SplitEdge& split, auto&& fits) {
+    auto low = split;
+    auto high = split;
+    low.last = high.first = std::midpoint(split.first, split.last);
+    return fits(low) && fits(high);
+  };
+  if (left_size >= right_size) {
+    return in_halves(
+      left, [&](const SplitEdge& half) { return Fit(pieces, half, right); });
+  }
+  return in_halves(
+    right, [&](const SplitEdge& half) { return Fit(pieces, left, half); });
+}
+
+Noder::SplitEdge Noder::PiecesOf(uint32_t edge) const {
+  if ((_marks[edge] & kStops) == 0) {
+    const auto at = _placed[edge];
+    return {.edge = edge, .first = at, .last = at + 1, .rounded = false};
+  }
+  return *absl::c_lower_bound(_split, edge,
+                              [](const SplitEdge& split, uint32_t wanted) {
+                                return split.edge < wanted;
+                              });
+}
+
 bool Noder::CrossAgain(const LineSet& pieces) {
+  for (auto& split : _split) {
+    split.slack = StepsBack(pieces, split.first, split.last);
+  }
   _ends.assign(pieces.VertexCount(), 0);
   for (const auto& piece : pieces.Lines()) {
     _ends[piece.first] = 1;
     _ends[piece.Last()] = 1;
   }
-  bool crosses = false;
+  bool fit = true;
   for (const auto& split : _split) {
     if (!split.rounded) {
       continue;
@@ -425,26 +503,18 @@ bool Noder::CrossAgain(const LineSet& pieces) {
     const auto edge = split.edge;
     const auto box = _pairs.BoxOf(edge);
     _tree.ForEachLeaf(
-      _open_nodes,
-      [&](const Box& other) { return !crosses && box.Meets(other); },
+      _open_nodes, [&](const Box& other) { return fit && box.Meets(other); },
       [&](const EdgeTree::Leaf& leaf) {
         for (auto other = leaf.first; other != leaf.first + leaf.edges;
              ++other) {
-          if (other == edge || !box.Meets(_pairs.BoxOf(other))) {
+          if (!fit || other == edge || !box.Meets(_pairs.BoxOf(other))) {
             continue;
           }
           const auto parts = PiecesOf(other);
-          if (parts.rounded && other < edge) {
-            continue;
-          }
-          for (auto left = split.first; left != split.last; ++left) {
-            for (auto right = parts.first; right != parts.last; ++right) {
-              crosses |= !Fit(pieces, left, right);
-            }
-          }
+          fit = (parts.rounded && other < edge) || Fit(pieces, split, parts);
         }
       });
-    if (crosses) {
+    if (!fit) {
       return true;
     }
   }

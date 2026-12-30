@@ -28,6 +28,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/containers/disjoint_sets.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/plane.hpp"
@@ -38,17 +39,7 @@
 
 namespace irs::geo {
 
-class Clusters {
- public:
-  static constexpr int32_t kNone = -1;
-
-  void Reset(uint32_t count);
-  uint32_t Find(uint32_t member) noexcept;
-  void Unite(uint32_t left, uint32_t right) noexcept;
-
- private:
-  std::vector<uint32_t> _parents;
-};
+inline constexpr int32_t kNoCluster = -1;
 
 class NearShapes {
  public:
@@ -85,7 +76,7 @@ class NearShapes {
   std::vector<uint8_t> _is_dense;
   std::vector<uint32_t> _owner;
   std::vector<int32_t> _numbers;
-  Clusters _clusters;
+  containers::DisjointSets _clusters;
   EdgeTree _tree;
   std::vector<EdgeTree::Node> _open;
   PlaneShape _shape;

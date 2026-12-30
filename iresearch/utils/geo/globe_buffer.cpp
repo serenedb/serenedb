@@ -230,15 +230,17 @@ void GlobeBuffer::AddArea(const Plane& plane, std::span<const Run> rings,
 }
 
 void GlobeBuffer::AddPiece(const Plane& plane, std::span<const Point> line,
-                           const BufferStyle& style) {
+                           const BufferStyle& style, PlaneShape& into) {
   const Plane local{*_spheroid, line[line.size() / 2]};
   _places.assign(line.begin(), line.end());
   local.Draw(_places);
   _plane.Clear();
   _plane.Begin({GeometryType::LINESTRING, VertexType::XY}, 1);
   _plane.Part(VerticesOf(_places));
-  Compute(_plane, InPlane(std::abs(_radius)), style);
-  MovingSink sink{_bands, _places,
+  const auto radius = InPlane(_radius);
+  Compute(_plane, style.side == BufferSide::Both ? std::abs(radius) : radius,
+          style);
+  MovingSink sink{into, _places,
                   Straight(kPieceMetres) * _spheroid->MeanRadius(),
                   [&](std::vector<Point>& places) {
                     local.Lift(places);
@@ -247,21 +249,23 @@ void GlobeBuffer::AddPiece(const Plane& plane, std::span<const Point> line,
   _result.Write(sink, PartOrder::AreasLinesPoints);
 }
 
-void GlobeBuffer::AddBand(const Plane& plane, const Run& run) {
+void GlobeBuffer::AddBand(const Plane& plane, const Run& run,
+                          PlaneShape& into) {
   _line.clear();
   Split(run, Straight(kPieceMetres));
   constexpr size_t kSmallestRing = 4;
-  const bool closes =
-    run.IsRing() || (!_style.is_single_sided && run.size >= kSmallestRing &&
-                     _line.front() == _line.back());
+  const bool closes = run.IsRing() || (run.size >= kSmallestRing &&
+                                       _line.front() == _line.back());
   if (closes) {
     _line.push_back(_line[1]);
   }
   auto inner = _style;
-  inner.cap = _style.join == LineJoin::Round && !_style.is_single_sided
-                ? EndCap::Round
-                : EndCap::Flat;
-  inner.is_single_sided = _style.is_single_sided && !closes;
+  if (run.IsRing()) {
+    inner.side = BufferSide::Both;
+  }
+  const bool is_flat = _style.cap == EndCap::Flat && !closes;
+  inner.cap =
+    _style.join == LineJoin::Round && !is_flat ? EndCap::Round : EndCap::Flat;
   const auto longest = 2 * kPieceMetres / _spheroid->MeanRadius();
   const auto last = _line.size() - 1;
   for (size_t from = 0; from < last;) {
@@ -281,7 +285,8 @@ void GlobeBuffer::AddBand(const Plane& plane, const Run& run) {
     if (is_end) {
       style.cap = _style.cap;
     }
-    AddPiece(plane, std::span{_line}.subspan(start, end + 1 - start), style);
+    AddPiece(plane, std::span{_line}.subspan(start, end + 1 - start), style,
+             into);
     from = to;
   }
 }
@@ -290,12 +295,14 @@ void GlobeBuffer::Large(const Point& center, ShapeWriter& writer) {
   const Plane plane{*_spheroid, center};
   _bodies.Clear();
   _bands.Clear();
+  _cuts.Clear();
   const bool shrinks = _radius < 0;
   _shape.ForEachPart([&](std::span<const Run> runs) {
     const auto& first = runs[0];
-    if (first.role == Role::Shell) {
+    const bool is_area = first.role == Role::Shell;
+    if (is_area) {
       AddArea(plane, runs, shrinks ? _bodies : _bands);
-    } else if (shrinks) {
+    } else if (!Grows(first.role)) {
       return;
     }
     if (first.role == Role::Point) {
@@ -305,20 +312,28 @@ void GlobeBuffer::Large(const Point& center, ShapeWriter& writer) {
       }
     } else if (_radius != 0) {
       for (const auto& run : runs) {
-        AddBand(plane, run);
+        AddBand(plane, run, is_area && shrinks ? _cuts : _bands);
       }
     }
   });
-  Compute(_bands, 0, _style);
-  if (shrinks) {
-    _plane.Clear();
-    _result.Write(_plane, PartOrder::AreasLinesPoints);
-    Compute(_bodies, 0, _style);
-    _bands.Clear();
+  if (!_bodies.IsEmpty()) {
+    const auto unite = [&](PlaneShape& shape) {
+      Compute(shape, 0, _style);
+      shape.Clear();
+      _result.Write(shape, PartOrder::AreasLinesPoints);
+    };
+    unite(_cuts);
+    unite(_bodies);
+    _overlay.ComputePair(OverlayKind::Difference, _bodies, _cuts, -1, _result);
     _result.Write(_bands, PartOrder::AreasLinesPoints);
-    _overlay.ComputePair(OverlayKind::Difference, _bands, _plane, -1, _result);
   }
+  Compute(_bands, 0, _style);
   WriteLifted(plane, Straight(kPieceMetres), writer);
+}
+
+bool GlobeBuffer::Grows(Role role) const noexcept {
+  return role == Role::Shell || _radius > 0 ||
+         (role == Role::Line && _radius < 0 && _style.side != BufferSide::Both);
 }
 
 duckdb::string_t GlobeBuffer::Compute(const GeometryRow& row, double radius,
@@ -338,7 +353,8 @@ duckdb::string_t GlobeBuffer::Compute(const GeometryRow& row, double radius,
                             std::floor(quarter / 1000), " km"));
   }
   _result.Clear(/*has_z=*/false);
-  if (!_shape.IsEmpty() && (_shape.HasAreas() || radius > 0)) {
+  if (!_shape.IsEmpty() &&
+      (_shape.HasAreas() || radius > 0 || style.side != BufferSide::Both)) {
     if (_shape.IsPoint()) {
       AroundPoint(_shape.DegreesAt(0), writer, [](std::vector<Point>&) {});
     } else {

@@ -39,25 +39,6 @@ constexpr uint32_t kRowsPerCheck = 1024;
 
 }  // namespace
 
-void Clusters::Reset(uint32_t count) {
-  _parents.resize(count);
-  absl::c_iota(_parents, 0U);
-}
-
-uint32_t Clusters::Find(uint32_t member) noexcept {
-  while (_parents[member] != member) {
-    _parents[member] = _parents[_parents[member]];
-    member = _parents[member];
-  }
-  return member;
-}
-
-void Clusters::Unite(uint32_t left, uint32_t right) noexcept {
-  left = Find(left);
-  right = Find(right);
-  _parents[std::max(left, right)] = std::min(left, right);
-}
-
 void NearShapes::Clear() {
   _boxes.clear();
   _is_shape.clear();
@@ -392,15 +373,15 @@ std::span<const int32_t> NearShapes::Cluster(duckdb::ClientContext& context,
 }
 
 void NearShapes::Number() {
-  std::vector<int32_t> number_of(_owner.size(), Clusters::kNone);
-  _numbers.assign(_owner.size(), Clusters::kNone);
+  std::vector<int32_t> number_of(_owner.size(), kNoCluster);
+  _numbers.assign(_owner.size(), kNoCluster);
   int32_t next = 0;
   for (size_t row = 0; row != _owner.size(); ++row) {
     if (_owner[row] == kNone) {
       continue;
     }
     auto& number = number_of[_owner[row]];
-    if (number == Clusters::kNone) {
+    if (number == kNoCluster) {
       number = next++;
     }
     _numbers[row] = number;
@@ -575,7 +556,7 @@ bool CenterClusters::SplitWide(double max_radius) {
 std::span<const int32_t> CenterClusters::Cluster(duckdb::ClientContext& context,
                                                  uint32_t count,
                                                  double max_radius) {
-  _numbers.assign(_rows.size(), Clusters::kNone);
+  _numbers.assign(_rows.size(), kNoCluster);
   if (_places.empty()) {
     return _numbers;
   }
@@ -585,14 +566,14 @@ std::span<const int32_t> CenterClusters::Cluster(duckdb::ClientContext& context,
          SplitWide(max_radius)) {
     Settle(context);
   }
-  std::vector<int32_t> number_of(_centers.size(), Clusters::kNone);
+  std::vector<int32_t> number_of(_centers.size(), kNoCluster);
   int32_t next = 0;
   for (size_t row = 0; row != _rows.size(); ++row) {
     if (_rows[row] == kNowhere) {
       continue;
     }
     auto& number = number_of[_center_of[_rows[row]]];
-    if (number == Clusters::kNone) {
+    if (number == kNoCluster) {
       number = next++;
     }
     _numbers[row] = number;

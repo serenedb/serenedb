@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -41,25 +42,35 @@ enum class LineJoin : uint8_t {
   Bevel,
 };
 
+enum class BufferSide : uint8_t {
+  Both,
+  Left,
+  Right,
+};
+
 struct BufferStyle {
   int32_t quadrant_segments = 8;
   EndCap cap = EndCap::Round;
   LineJoin join = LineJoin::Round;
+  BufferSide side = BufferSide::Both;
   double mitre_limit = 5;
-  bool is_single_sided = false;
 };
 
 class OffsetCurves {
  public:
-  OffsetCurves(const BufferStyle& style, double distance) noexcept;
+  OffsetCurves(const BufferStyle& style, double distance,
+               bool is_exact = false) noexcept;
 
   void AroundPoint(const Point& center);
   void AroundLine(std::span<const Point> line);
-  void BesideLine(std::span<const Point> line, bool on_right);
   void AlongLine(std::span<const Point> line, bool on_right);
-  void BesideRing(std::span<const Point> ring, bool on_left);
+  void BesideRing(std::span<const Point> ring, bool on_left, bool is_exact);
 
   std::span<const Point> Curve() const noexcept { return _curve; }
+  bool MissesPartsAtEnds() const noexcept { return _misses_parts; }
+
+  void Keep(std::span<const Point> line, double tolerance,
+            std::vector<uint32_t>& kept);
 
  private:
   struct Edge {
@@ -67,6 +78,7 @@ class OffsetCurves {
     Point to;
   };
 
+  bool Drop(std::span<const Point> line, double tolerance, bool is_ring);
   std::span<const Point> Simplified(std::span<const Point> line,
                                     double tolerance, bool is_ring);
 
@@ -82,6 +94,7 @@ class OffsetCurves {
   void TurnBack(bool adds_start);
   void TurnOutside(int side, bool adds_start);
   void TurnInside();
+  bool IsNearFlatEnd(const Point& corner, double reach) const noexcept;
   void JoinMitre();
   void JoinLimitedMitre(double limit);
   void JoinBevel();
@@ -93,7 +106,6 @@ class OffsetCurves {
   BufferStyle _style;
   double _distance;
   double _quantum;
-  int32_t _closing_factor;
   std::vector<Point> _curve;
   std::vector<Point> _simplified;
   std::vector<uint8_t> _dropped;
@@ -102,7 +114,12 @@ class OffsetCurves {
   Point _after{};
   Edge _incoming{};
   Edge _outgoing{};
+  std::array<Point, 2> _ends{};
+  int32_t _closing_factor;
   bool _on_left = true;
+  bool _is_exact;
+  bool _has_flat_ends = false;
+  bool _misses_parts = false;
 };
 
 }  // namespace irs::geo

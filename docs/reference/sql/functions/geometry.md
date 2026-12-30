@@ -1059,7 +1059,7 @@ A string sets several options, as `name=value` pairs separated by spaces:
 | `endcap` | How a line ends: `round`, `flat` (or `butt`) at its last vertex, or `square`, a radius after it | `round` |
 | `join` | The corners: `round`, `mitre` (or `miter`), which extends both sides until they meet, or `bevel`, which cuts the corner off | `round` |
 | `mitre_limit` | How far a `mitre` corner may reach, in multiples of the radius, before it is cut off | `5` |
-| `side` | `left` or `right` for only one side of a line, `both` for both. Points and polygons ignore it | `both` |
+| `side` | `left` or `right` for only one side of a line, `both` for both. The area on one side ends where the line itself is in its way. Points and polygons ignore it | `both` |
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_buffer_options" />
 
@@ -1473,7 +1473,7 @@ Returns the point at `fraction` along a line and, when `repeat` is true, another
 
 #### `ST_LineSubstring(line, start_fraction, end_fraction)` {#st_linesubstring-function}
 
-Returns the part of a line between two fractions of its length.
+Returns the part of a line between two fractions of its length. The fractions of a `MULTILINESTRING` run along all of its lines. Where the part touches one of them only at a point, the result is a `GEOMETRYCOLLECTION` with that point. An empty line gives `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_linesubstring" />
 
@@ -1865,7 +1865,7 @@ Calling one of these reports that the function does not exist.
 -   **`ST_MemCollect`** is the same as `ST_Collect`, also for a single geometry.
 -   **`ST_MakeValid`** reports an option it doesn't know, which PostGIS ignores. A `MULTILINESTRING` that has a line without length loses only that line, and its other lines aren't split.
 -   **`ST_IsValidReason` and `ST_IsValidDetail`** give the place of the problem with `flags` too.
--   **`ST_Buffer`** applies `side` to lines only, where PostGIS changes polygons too, and keeps every part of a `GEOMETRYCOLLECTION`. `ST_OffsetCurve` of a closed line is closed.
+-   **`ST_Buffer`** applies `side` to lines only, where PostGIS changes polygons too, and keeps every part of a `GEOMETRYCOLLECTION`. With `side` or flat ends it covers everything within the distance also where a line bends more tightly than the distance or crosses itself, and a closed line has no ends. `ST_OffsetCurve` of a closed line is closed.
 -   **`ST_Split`** returns the parts of a line in their order along it, and splits it every time it passes the point.
 -   **`ST_Subdivide`** cuts at vertices where it can and puts a point into one part only, so its parts differ.
 -   **`ST_Snap`** gives a vertex it adds the height and measure the edge has there when `reference` has no Z.

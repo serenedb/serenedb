@@ -19,6 +19,7 @@
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/geo/orientation.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 
@@ -59,6 +60,8 @@ bool LineGraph::Merge(uint32_t into, uint32_t half) {
     claim.kind = std::max(claim.kind, added.kind);
     claim.area_on_right +=
       same_way ? added.area_on_right : -added.area_on_right;
+    claim.grows_right |= same_way ? added.grows_right : added.grows_left;
+    claim.grows_left |= same_way ? added.grows_left : added.grows_right;
   }
   return true;
 }
@@ -94,9 +97,12 @@ void LineGraph::Compact(bool drops_inner) {
   auto& renumbered = _node_of;
   renumbered.resize(_edges.size());
   uint32_t kept = 0;
+  const auto is_inner = [](const EdgeClaim& claim) {
+    return claim.area_on_right == 0 && !claim.grows_right && !claim.grows_left;
+  };
   for (uint32_t at = 0; at != _edges.size(); ++at) {
     if (_is_merged[at] != 0 ||
-        (drops_inner && _edges[at].claims[0].area_on_right == 0)) {
+        (drops_inner && is_inner(_edges[at].claims[0]))) {
       renumbered[at] = kNone;
       continue;
     }
@@ -127,7 +133,8 @@ bool LineGraph::Build(const LineSet& pieces, bool drops_inner) {
     claim = {.area_on_right = piece.source.area_on_right,
              .kind = piece.source.is_ring ? EdgeClaim::Kind::Area
                                           : EdgeClaim::Kind::Line,
-             .is_hole = piece.source.is_hole};
+             .is_hole = piece.source.is_hole,
+             .grows_right = piece.source.grows_right};
     const bool returns =
       piece.size == 3 && pieces.At(piece.first) == pieces.At(piece.Last());
     if (returns) {
@@ -144,9 +151,10 @@ bool LineGraph::Build(const LineSet& pieces, bool drops_inner) {
   for (uint32_t half = 0; half != HalfCount(); ++half) {
     _spokes.push_back(SpokeOf(half));
   }
-  absl::c_sort(_spokes, [](const Spoke& left, const Spoke& right) {
-    return left.origin < right.origin;
-  });
+  ordering::UnstableSort(std::span{_spokes},
+                         [](const Spoke& left, const Spoke& right) {
+                           return left.origin < right.origin;
+                         });
   const auto for_each_node = [&](auto&& on_node) {
     for (size_t at = 0; at != _spokes.size();) {
       auto end = at + 1;

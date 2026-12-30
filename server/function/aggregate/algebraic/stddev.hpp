@@ -53,7 +53,7 @@ struct STDDevBaseOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput&, idx_t count) {
-    CombineStates(STATE{count, input, input - input}, state);
+    Merge(state, {.count = count, .mean_x = input, .squares_x = input - input});
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
@@ -68,43 +68,32 @@ struct STDDevBaseOperation {
     }
   }
 
-  template<typename STATE>
-  static void CombineStates(const STATE& source, STATE& target) {
-    if (target.count == 0) {
-      target = source;
-    } else if (source.count > 0) {
-      const auto count = target.count + source.count;
-      D_ASSERT(count >= target.count);
-      const double target_count = static_cast<double>(target.count);
-      const double source_count = static_cast<double>(source.count);
-      const double total_count = static_cast<double>(count);
-      const auto delta = source.mean - target.mean;
-      const auto mean =
-        std::fma(source_count / total_count, delta, target.mean);
-      target.dsquared =
-        source.dsquared + target.dsquared +
-        delta * delta * source_count * target_count / total_count;
-      target.mean = mean;
-      target.count = count;
-    }
-  }
-
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    CombineStates(source, target);
+    Merge(target, Moments(source));
   }
 
   static bool IgnoreNull() { return true; }
 
  private:
   template<typename STATE>
+  static PairMoments Moments(const STATE& state) {
+    return {
+      .count = state.count, .mean_x = state.mean, .squares_x = state.dsquared};
+  }
+
+  template<typename STATE>
+  static void Merge(STATE& state, const PairMoments& added) {
+    auto moments = Moments(state);
+    moments.Merge(added);
+    state = {moments.count, moments.mean_x, moments.squares_x};
+  }
+
+  template<typename STATE>
   static void AddRun(STATE& state, const double* values, idx_t count) {
-    if (count == 0) {
-      return;
+    if (count != 0) {
+      Merge(state, PairMoments::Of(values, count));
     }
-    const auto moments = PairMoments::Of(values, count);
-    CombineStates(STATE{moments.count, moments.mean_x, moments.squares_x},
-                  state);
   }
 };
 

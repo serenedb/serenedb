@@ -56,7 +56,7 @@ static bool ComparesArguments(const Expression& expr) {
   }
 }
 
-static bool AgreesOnEqualValues(const Expression& expr) {
+bool FilterPushdown::AgreesOnEqualValues(const Expression& expr) {
   const bool compares = ComparesArguments(expr);
   return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
     if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {

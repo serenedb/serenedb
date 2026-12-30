@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..servers import Server
-from . import box, pgwire
+from . import box, counters, pgwire
 from .scale import scale_factor
 
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
@@ -180,6 +180,21 @@ def _rounded(value):
         return f"{float(value):.9g}".encode()
     except ValueError:
         return value
+
+
+def background(pids):
+    total, idle = box._cpu_ticks()
+    cpu = sum(counters.cpu_time(pid) or 0 for pid in pids)
+    used = time.process_time_ns() + cpu
+    return time.monotonic(), (total - idle) / os.sysconf("SC_CLK_TCK") - used / 1e9, cpu / 1e9
+
+
+def io_bytes(pid):
+    try:
+        rows = Path(f"/proc/{pid}/io").read_text().splitlines()
+    except OSError:
+        return {}
+    return {k.rstrip(":"): int(v) for k, v in (r.split() for r in rows) if k.endswith("_bytes:")}
 
 
 def directory_size(path):
@@ -573,10 +588,25 @@ class SqlBenchmark(Benchmark):
         for phase, files in self.phases:
             statements = [s for name in files for s in self.statements(env, side, name)]
             env.log(f"{side.name}: {phase} ({len(statements)} statements)")
-            started = time.perf_counter()
-            for statement in statements:
-                inst.query(statement)
-            setup[phase] = {"time": time.perf_counter() - started}
+            pid = getattr(inst, "pid", None)
+            monitor = counters.open_counters(pid)[0] if isinstance(pid, int) and pid > 0 else None
+            try:
+                reads = io_bytes(pid)
+                begin, before, cpu = background([pid])
+                if monitor:
+                    monitor.start()
+                started = time.perf_counter()
+                for statement in statements:
+                    inst.query(statement)
+                setup[phase] = {"time": time.perf_counter() - started}
+                events = monitor.stop() if monitor else {}
+                end, after, used = background([pid])
+                events.update({k: v - reads[k] for k, v in io_bytes(pid).items() if k in reads})
+                events.update(ambient=(after - before) / (end - begin), cpu=used - cpu, **setup[phase])
+                env.log(f"phase-stats {self.name} {side.name} {phase} {json.dumps(events)}")
+            finally:
+                if monitor:
+                    monitor.close()
         wait_idle(inst.conn)
         setup["size"] = {"size": directory_size(server.datadir)}
         inst.setup = setup

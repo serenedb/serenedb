@@ -1,7 +1,6 @@
 import copy
 import difflib
 import json
-import os
 import random
 import re
 import shutil
@@ -254,10 +253,7 @@ class Run:
         return [i for i in self.order if all(self.has(n, i) and i not in self.errors[n] for n in names)]
 
     def background(self):
-        total, idle = box._cpu_ticks()
-        used = time.process_time_ns() + sum((counters.cpu_time(getattr(inst, "pid", None)) or 0)
-                                           for inst in self.inst.values())
-        return time.monotonic(), (total - idle) / os.sysconf("SC_CLK_TCK") - used / 1e9
+        return api.background(getattr(inst, "pid", None) for inst in self.inst.values())[:2]
 
     def round(self, rnd, case_ids, names):
         order = list(case_ids)

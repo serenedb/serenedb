@@ -20,11 +20,9 @@
 
 #pragma once
 
-#include <cstdint>
-#include <string>
 #include <string_view>
-#include <vector>
 
+#include "iresearch/utils/json/builder.hpp"
 #include "server/formats/otlp/model.hpp"
 
 namespace sdb::otel {
@@ -33,9 +31,19 @@ namespace sdb::otel {
 inline constexpr std::string_view kServiceNameKey = "service.name";
 inline constexpr std::string_view kEventNameKey = "event.name";
 
-std::string AttributesToJson(const KeyValueList& attributes);
+std::string_view ToJson(utils::JsonBuilder& builder,
+                        const KeyValueList& attributes);
 
-std::string BodyToText(const AnyValue* body);
+std::string_view ToJson(utils::JsonBuilder& builder,
+                        const duckdb::ArenaSpan<SpanEvent>& events);
+
+std::string_view ToJson(utils::JsonBuilder& builder,
+                        const duckdb::ArenaSpan<SpanLink>& links);
+
+std::string_view ToJson(utils::JsonBuilder& builder,
+                        const duckdb::ArenaSpan<Exemplar>& exemplars);
+
+std::string_view BodyToText(utils::JsonBuilder& builder, const AnyValue& body);
 
 const AnyValue* FindAttribute(const KeyValueList& attributes,
                               std::string_view key);
@@ -45,11 +53,5 @@ std::string_view SpanKindName(SpanKind kind);
 std::string_view StatusCodeName(StatusCode code);
 
 std::string_view TemporalityName(AggregationTemporality temporality);
-
-std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events);
-
-std::string LinksToJson(const duckdb::ArenaSpan<SpanLink>& links);
-
-std::string ExemplarsToJson(const duckdb::ArenaSpan<Exemplar>& exemplars);
 
 }  // namespace sdb::otel

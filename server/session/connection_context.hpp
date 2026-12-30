@@ -273,7 +273,6 @@ class ConnectionContext final
   };
 
   bool IsExecuting() const noexcept;
-  std::shared_ptr<const duckdb::PreparedStatementData> ActiveStatement() const;
   duckdb::optional_ptr<const duckdb::StatementProperties>
   ActiveStatementProperties() const;
   void CheckFileAccess(const std::string& path,
@@ -368,6 +367,8 @@ class ConnectionContext final
   }
 
   bool IsActiveResult(ConnectionLock& lock, duckdb::BaseQueryResult& result);
+  std::shared_ptr<const duckdb::PreparedStatementData> StatementOf(
+    duckdb::BaseQueryResult& result);
   bool HasActiveQuery() const noexcept { return !!_active_query; }
   void ResumeQuery(bool failure_keeps_block);
   duckdb::Executor& GetExecutor();

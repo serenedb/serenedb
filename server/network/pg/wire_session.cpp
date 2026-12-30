@@ -2006,8 +2006,9 @@ void PgWireSession::DescribePortal(Portal& portal) {
     return;
   }
   Session().OpenImplicitBlock();
-  auto shape =
-    IsSuspended(portal.exec) ? _connection_ctx->ActiveStatement() : nullptr;
+  auto shape = portal.exec.pending
+                 ? _connection_ctx->StatementOf(*portal.exec.pending)
+                 : nullptr;
   if (!shape) {
     shape =
       ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values)

@@ -488,11 +488,6 @@ bool ConnectionContext::IsExecuting() const noexcept {
   return !planned_properties && _active_query && _active_query->prepared;
 }
 
-std::shared_ptr<const duckdb::PreparedStatementData>
-ConnectionContext::ActiveStatement() const {
-  return IsExecuting() ? _active_query->prepared : nullptr;
-}
-
 duckdb::optional_ptr<const duckdb::StatementProperties>
 ConnectionContext::ActiveStatementProperties() const {
   return IsExecuting() ? &_active_query->prepared->properties
@@ -502,6 +497,12 @@ ConnectionContext::ActiveStatementProperties() const {
 bool ConnectionContext::IsActiveResult(ConnectionLock& lock,
                                        duckdb::BaseQueryResult& result) {
   return _active_query && _active_query->IsOpenResult(result);
+}
+
+std::shared_ptr<const duckdb::PreparedStatementData>
+ConnectionContext::StatementOf(duckdb::BaseQueryResult& result) {
+  auto lock = LockContext();
+  return IsActiveResult(lock, result) ? _active_query->prepared : nullptr;
 }
 
 std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(

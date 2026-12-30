@@ -5478,6 +5478,23 @@ def test_a_portal_that_failed_is_not_described(conn, query):
         _simple(conn, "ROLLBACK")
 
 
+def test_a_portal_is_described_with_its_own_columns(conn):
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        conn.parse("sp_done", "SELECT * FROM range($1::int)")
+        conn.bind("sp_done", "sp_done", params=(b"1",))
+        assert not errors(_page(conn, "sp_done"))
+        _suspend(conn, "sp_first", "SELECT i AS mine FROM generate_series(1, 9) g(i)")
+        conn.describe("P", "sp_done")
+        _suspend(conn, "sp_second", "SELECT i AS theirs, i AS more FROM generate_series(1, 9) g(i)")
+        conn.describe("P", "sp_first")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert [name for name, *_ in described_columns(m)] == ["mine"], errors(m)
+    finally:
+        _simple(conn, "ROLLBACK")
+
+
 def test_an_error_in_the_rest_belongs_to_its_portal(conn):
     try:
         assert statuses(_simple(conn, "BEGIN")) == ["T"]

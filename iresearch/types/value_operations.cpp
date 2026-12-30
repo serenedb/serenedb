@@ -15,6 +15,7 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -104,6 +105,9 @@ static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
     }
     D_ASSERT(left_copy->type() == right_copy->type());
     return TemplatedBooleanOperation<OP>(*left_copy, *right_copy);
+  }
+  if (left_type.IsNested()) {
+    StackDepth::Check();
   }
   switch (left_type.InternalType()) {
     case PhysicalType::BOOL:

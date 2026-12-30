@@ -54,7 +54,7 @@ void ParserTokenizerBehavior::CheckName(idx_t start, idx_t end) {
   std::string decoded;
   if (HasUnicodePrefix(name)) {
     decoded.resize(name.size());
-    decoded.resize(ParseResultAllocator::CopyUnicode(name, 3, decoded.data()));
+    decoded.resize(ParseResultAllocator::CopyUnicode(name, decoded.data()));
     name = decoded;
   } else if (name.starts_with('"')) {
     name = name.substr(1, name.size() - 2);

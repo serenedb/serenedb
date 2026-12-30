@@ -201,7 +201,7 @@ bool BaseSelectBinder::IsDeterminedByGroups(const Expression& value) {
                             return false;
                           }
                           if (auto recorder = binder.GetRecorder()) {
-                            recorder->Uses(key.constraint);
+                            recorder->GroupedBy(table.node, key.constraint);
                           }
                           return true;
                         });

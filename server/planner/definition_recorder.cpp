@@ -201,10 +201,7 @@ void DefinitionRecorder::Meets(sdb::catalog::Oid oid) {
 }
 
 void DefinitionRecorder::Uses(const sdb::catalog::Object& object) {
-  Uses(ReferenceTo(object).oid);
-}
-
-void DefinitionRecorder::Uses(sdb::catalog::Oid oid) {
+  const auto oid = ReferenceTo(object).oid;
   if (!sdb::catalog::IsBuiltin(oid) && !absl::c_linear_search(_used, oid)) {
     _used.push_back(oid);
   }
@@ -245,6 +242,7 @@ void DefinitionRecorder::Found(uint32_t node, Reference reference,
     answer.read.assign(seen.columns.size(), false);
   }
   seen.complete = answer.seen.complete;
+  seen.grouped_key = answer.seen.grouped_key;
   answer.seen = std::move(seen);
 }
 
@@ -279,6 +277,10 @@ void DefinitionRecorder::Read(uint32_t node, uint32_t column) {
   if (auto& read = _answers[node].read; column < read.size()) {
     read[column] = true;
   }
+}
+
+void DefinitionRecorder::GroupedBy(uint32_t node, sdb::catalog::Oid key) {
+  _answers[node].seen.grouped_key = key;
 }
 
 void DefinitionRecorder::ReadVirtual(uint32_t node, std::string_view name,
@@ -445,6 +447,7 @@ SeenRelation DefinitionRecorder::SeenOf(uint32_t node) const {
     .schema = answer.seen.schema,
     .name = answer.seen.name,
     .complete = answer.seen.complete,
+    .grouped_key = answer.seen.grouped_key,
   };
   for (size_t i = 0; i < answer.read.size(); ++i) {
     if (answer.read[i]) {

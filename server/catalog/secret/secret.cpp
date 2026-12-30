@@ -72,7 +72,7 @@ const SecretProvider& ProviderOf(std::string_view type,
 }
 
 SecretValues::Ptr Fetch(duckdb::ClientContext* context, std::string_view name,
-                        SecretDefinition definition) {
+                        SecretDefinition definition, bool creating = false) {
   const auto& provider = ProviderOf(definition.type, definition.provider);
   duckdb::CreateSecretInput input{
     .type{std::move(definition.type)},
@@ -80,6 +80,7 @@ SecretValues::Ptr Fetch(duckdb::ClientContext* context, std::string_view name,
     .name{name},
     .scope = std::move(definition.scope),
     .options = std::move(definition.options),
+    .creating = creating,
   };
   if (context) {
     return provider.create(*context, input);
@@ -148,7 +149,7 @@ SecretValues::Ptr SecretValues::Known() const {
 
 SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
                                     const Object& secret) {
-  if (auto known = Known()) {
+  if (auto known = Known(); known && !known->pending) {
     return RenewInTime(std::move(known),
                        [&](const duckdb::KeyValueSecret& seen) {
                          return Renew(context, secret, seen);
@@ -156,7 +157,7 @@ SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
   }
   const duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{_mutex};
-  if (!_values) {
+  if (!_values || _values->pending) {
     _values = Fetch(context, secret.header.name, secret.As<SecretDefinition>());
   }
   return _values;
@@ -369,7 +370,7 @@ SecretDefinition BindSecret(std::string_view type, std::string_view provider,
 
 ObjectPtr MakeSecret(duckdb::ClientContext& context, Header header,
                      SecretDefinition definition) {
-  auto values = Fetch(&context, header.name, definition);
+  auto values = Fetch(&context, header.name, definition, /*creating=*/true);
   definition.scope = values->GetScope();
   for (const auto& [option, value] : definition.options) {
     if (values->redact_keys.contains(option)) {

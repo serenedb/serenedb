@@ -244,7 +244,7 @@ A secret with `PROVIDER credential_chain` finds credentials the way the server f
 | `ASSUME_ROLE_ARN`, `EXTERNAL_ID`, `SESSION_NAME` | A role to assume with the credentials the chain found first; needs a `CHAIN`. |
 | `WEB_IDENTITY_TOKEN_FILE` | The token file of the `web_identity` source, in place of `AWS_WEB_IDENTITY_TOKEN_FILE`. |
 | `REGION` | Defaults to `AWS_REGION`, `AWS_DEFAULT_REGION` or the profile's `region`. |
-| `VALIDATION` | `'exists'` (default) fails `CREATE SECRET` when no source gives credentials; `'none'` creates the secret anyway. |
+| `VALIDATION` | `'exists'` (default) fails `CREATE SECRET` when no source gives credentials; `'none'` creates the secret without looking for them, which its first use does. |
 | `REFRESH` | `'auto'` (default) runs the chain again five minutes before the stored credentials expire, and when a request with them is refused; `'none'` keeps them. |
 
 The options of `CONFIG` secrets that are not about keys (`ENDPOINT`, `URL_STYLE`, `USE_SSL`, `KMS_KEY_ID`, `SSE_C_KEY`, ...) work as well, and so does `ENDPOINT` from the profile's `services` section. With `REFRESH 'auto'` the secret keeps working past the lifetime of temporary credentials, background work included; `sdb_secrets()` shows when the stored ones expire as `expiration_epoch_ms`.

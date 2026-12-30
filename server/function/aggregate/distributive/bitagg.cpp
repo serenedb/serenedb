@@ -10,7 +10,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/bit.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/executor.hpp"
@@ -28,64 +30,10 @@ struct BitState {
   bool is_set;
 };
 
-static AggregateFunction NameArgParameter(AggregateFunction fun) {
-  fun.GetSignature().GetParameter(0).SetName("arg");
-  return fun;
-}
-
-static void IgnoreRepeats(AggregateFunction& fun) {
-  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-  fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
-}
-
-template<typename OP>
-AggregateFunction GetBitfieldUnaryAggregate(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uint8_t>, int8_t, int8_t,
-                                          OP>(type, type));
-    case LogicalTypeId::SMALLINT:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uint16_t>, int16_t, int16_t,
-                                          OP>(type, type));
-    case LogicalTypeId::INTEGER:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uint32_t>, int32_t, int32_t,
-                                          OP>(type, type));
-    case LogicalTypeId::BIGINT:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uint64_t>, int64_t, int64_t,
-                                          OP>(type, type));
-    case LogicalTypeId::HUGEINT:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<hugeint_t>, hugeint_t,
-                                          hugeint_t, OP>(type, type));
-    case LogicalTypeId::UTINYINT:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uint8_t>, uint8_t, uint8_t,
-                                          OP>(type, type));
-    case LogicalTypeId::USMALLINT:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uint16_t>, uint16_t,
-                                          uint16_t, OP>(type, type));
-    case LogicalTypeId::UINTEGER:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uint32_t>, uint32_t,
-                                          uint32_t, OP>(type, type));
-    case LogicalTypeId::UBIGINT:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uint64_t>, uint64_t,
-                                          uint64_t, OP>(type, type));
-    case LogicalTypeId::UHUGEINT:
-      return NameArgParameter(
-        AggregateFunction::UnaryAggregate<BitState<uhugeint_t>, uhugeint_t,
-                                          uhugeint_t, OP>(type, type));
-    default:
-      throw InternalException(
-        "Unimplemented bitfield type for unary aggregate");
-  }
-}
+template<typename T>
+using BitStateOf =
+  BitState<std::conditional_t<sizeof(T) == sizeof(hugeint_t), T,
+                              typename MakeUnsigned<T>::type>>;
 
 struct BitwiseOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
@@ -177,6 +125,8 @@ struct SimpleBitwiseOperation
 using BitAndOperation = SimpleBitwiseOperation<BitAnd>;
 using BitOrOperation = SimpleBitwiseOperation<BitOr>;
 
+constexpr idx_t StepsOf(idx_t count) { return count == 0 ? 0 : 2 - count % 2; }
+
 struct BitXorOperation : public NumericBitwiseOperation<BitXorOperation> {
   using NumericBitwiseOperation<BitXorOperation>::UpdateClusteredLocal;
 
@@ -201,7 +151,7 @@ struct BitXorOperation : public NumericBitwiseOperation<BitXorOperation> {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
+    for (idx_t i = 0; i < StepsOf(count); i++) {
       Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
     }
   }
@@ -267,70 +217,69 @@ struct BitStringBitwiseOperation : public BitwiseOperation {
 struct BitStringAndOperation : public BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::BitwiseAnd(input, state.value, state.value);
+    Bit::Bitwise<std::bit_and<>, "AND">(input, state.value, state.value);
   }
 };
 
 struct BitStringOrOperation : public BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::BitwiseOr(input, state.value, state.value);
+    Bit::Bitwise<std::bit_or<>, "OR">(input, state.value, state.value);
   }
 };
 
 struct BitStringXorOperation : public BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::BitwiseXor(input, state.value, state.value);
+    Bit::Bitwise<std::bit_xor<>, "XOR">(input, state.value, state.value);
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
+    for (idx_t i = 0; i < StepsOf(count); i++) {
       Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
     }
   }
 };
 
+template<typename OP, typename STRING_OP>
+AggregateFunctionSet BitAggregates() {
+  AggregateFunctionSet result;
+  for (const auto& type : LogicalType::Integral()) {
+    result.AddFunction(
+      irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
+        return AggregateFunction::UnaryAggregate<BitStateOf<T>, T, T, OP>(
+          type, type, "arg");
+      }));
+  }
+  result.AddFunction(AggregateFunction::UnaryAggregate<BitStringState, string_t,
+                                                       string_t, STRING_OP>(
+    LogicalType::BIT, LogicalType::BIT, "arg"));
+  return result;
+}
+
+AggregateFunctionSet IgnoreRepeats(AggregateFunctionSet functions) {
+  functions.ApplyToFunctions([](AggregateFunction& function) {
+    function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    function.SetDistinctDependent(
+      AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
+  });
+  return functions;
+}
+
 }  // namespace
 
 AggregateFunctionSet BitAndFun::GetFunctions() {
-  AggregateFunctionSet bit_and;
-  for (auto& type : LogicalType::Integral()) {
-    bit_and.AddFunction(GetBitfieldUnaryAggregate<BitAndOperation>(type));
-  }
-  bit_and.AddFunction(NameArgParameter(
-    AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
-                                      BitStringAndOperation>(
-      LogicalType::BIT, LogicalType::BIT)));
-  bit_and.ApplyToFunctions(IgnoreRepeats);
-  return bit_and;
+  return IgnoreRepeats(BitAggregates<BitAndOperation, BitStringAndOperation>());
 }
 
 AggregateFunctionSet BitOrFun::GetFunctions() {
-  AggregateFunctionSet bit_or;
-  for (auto& type : LogicalType::Integral()) {
-    bit_or.AddFunction(GetBitfieldUnaryAggregate<BitOrOperation>(type));
-  }
-  bit_or.AddFunction(NameArgParameter(
-    AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
-                                      BitStringOrOperation>(LogicalType::BIT,
-                                                            LogicalType::BIT)));
-  bit_or.ApplyToFunctions(IgnoreRepeats);
-  return bit_or;
+  return IgnoreRepeats(BitAggregates<BitOrOperation, BitStringOrOperation>());
 }
 
 AggregateFunctionSet BitXorFun::GetFunctions() {
-  AggregateFunctionSet bit_xor;
-  for (auto& type : LogicalType::Integral()) {
-    bit_xor.AddFunction(GetBitfieldUnaryAggregate<BitXorOperation>(type));
-  }
-  bit_xor.AddFunction(NameArgParameter(
-    AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
-                                      BitStringXorOperation>(
-      LogicalType::BIT, LogicalType::BIT)));
-  return bit_xor;
+  return BitAggregates<BitXorOperation, BitStringXorOperation>();
 }
 
 }  // namespace duckdb

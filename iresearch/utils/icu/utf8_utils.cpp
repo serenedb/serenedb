@@ -166,15 +166,6 @@ size_t MakeValid(char* s, size_t len, char special_flag) {
   return out;
 }
 
-std::string RemoveInvalid(const char* s, size_t len) {
-  std::string result;
-  result.reserve(len);
-  ForEachValidRun(
-    s, len, [&](const char* run, size_t length) { result.append(run, length); },
-    [] {});
-  return result;
-}
-
 size_t InvalidSequenceLength(const char* s, size_t len) noexcept {
   const auto lead = ClassifyLead(static_cast<uint8_t>(s[0]));
   if (lead.low > lead.high) {
@@ -266,9 +257,7 @@ bool FindNextLegalUtf8(std::string& str) {
     }();
     str.resize(last_start);
     if (codepoint <= static_cast<int32_t>(kMaxChar32)) {
-      char encoded[kMaxCharSize];
-      str.append(encoded,
-                 FromChar32(static_cast<uint32_t>(codepoint), encoded));
+      AppendChar32(str, static_cast<uint32_t>(codepoint));
       return true;
     }
   }

@@ -52,9 +52,6 @@ using qualified_column_set_t =
                                QualifiedColumnEquality>;
 
 template<typename T>
-using qualified_name_map_t = irs::containers::FlatHashMap<QualifiedName, T>;
-
-template<typename T>
 using qualified_column_map_t = irs::containers::FlatHashMap<
   QualifiedColumnName, T, QualifiedColumnHashFunction, QualifiedColumnEquality>;
 

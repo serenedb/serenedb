@@ -430,13 +430,13 @@ TEST_F(ColumnReaderTest, CopiedBlocksReadBackBetweenAppendedRows) {
 }
 
 TEST_F(ColumnReaderTest, MergeStopsCopyingBlocksOnceProgressFails) {
-  constexpr uint64_t kRows = 2 * DEFAULT_ROW_GROUP_SIZE;
+  constexpr uint64_t kRows = 2 * duckdb::DEFAULT_ROW_GROUP_SIZE;
   constexpr irs::field_id kA = 1;
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{dir.Tracker("src")};
     auto& cw = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
-                            {.row_group_size = DEFAULT_ROW_GROUP_SIZE});
+                            {.row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
@@ -464,7 +464,7 @@ TEST_F(ColumnReaderTest, MergeStopsCopyingBlocksOnceProgressFails) {
 }
 
 TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
-  constexpr uint64_t kRows = DEFAULT_ROW_GROUP_SIZE;
+  constexpr uint64_t kRows = duckdb::DEFAULT_ROW_GROUP_SIZE;
   constexpr uint64_t kWidth = 8;
   constexpr irs::field_id kId = 1;
   const auto type =
@@ -473,7 +473,7 @@ TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
   {
     irs::ColWriter w{dir.Tracker("src")};
     auto& cw = w.OpenColumn(kId, type,
-                            {.row_group_size = DEFAULT_ROW_GROUP_SIZE,
+                            {.row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE,
                              .compression = COMPRESSION_UNCOMPRESSED});
     for (uint64_t first = 0; first < kRows; first += STANDARD_VECTOR_SIZE) {
       duckdb::Vector batch{type, STANDARD_VECTOR_SIZE};
@@ -506,7 +506,7 @@ TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
 }
 
 TEST_F(ColumnReaderTest, MergeCopiesFullyLiveRowGroupsOfSourcesWithDeletes) {
-  constexpr uint64_t kGroup = DEFAULT_ROW_GROUP_SIZE;
+  constexpr uint64_t kGroup = duckdb::DEFAULT_ROW_GROUP_SIZE;
   constexpr uint64_t kRows = 2 * kGroup;
   constexpr uint64_t kDeleted = 10;
   constexpr irs::field_id kA = 1;
@@ -7172,17 +7172,19 @@ TEST_F(ColumnReaderTest, DeferredWritersCopyRowsByDecodingThem) {
 }
 
 TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
-  constexpr uint64_t kRows = DEFAULT_ROW_GROUP_SIZE;
+  constexpr uint64_t kRows = duckdb::DEFAULT_ROW_GROUP_SIZE;
   constexpr uint64_t kShort = 100;
   constexpr irs::field_id kFull = 1;
   constexpr irs::field_id kSparse = 2;
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{dir.Tracker("src")};
-    auto& full = w.OpenColumn(kFull, duckdb::LogicalType::BIGINT,
-                              {.row_group_size = DEFAULT_ROW_GROUP_SIZE});
-    auto& sparse = w.OpenColumn(kSparse, duckdb::LogicalType::BIGINT,
-                                {.row_group_size = DEFAULT_ROW_GROUP_SIZE});
+    auto& full =
+      w.OpenColumn(kFull, duckdb::LogicalType::BIGINT,
+                   {.row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE});
+    auto& sparse =
+      w.OpenColumn(kSparse, duckdb::LogicalType::BIGINT,
+                   {.row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
@@ -7845,7 +7847,8 @@ TEST_F(ColumnReaderTest, ListGathersAcrossDictionariesOfSeveralEndsBlocks) {
   {
     const tests::ScopedSetting forced{"force_compression",
                                       duckdb::Value{"uncompressed"}};
-    WriteColumn(dir, kId, type, kRows, DEFAULT_ROW_GROUP_SIZE, value_of);
+    WriteColumn(dir, kId, type, kRows, duckdb::DEFAULT_ROW_GROUP_SIZE,
+                value_of);
   }
   irs::SegmentReader r = tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);

@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/math/blas.hpp"

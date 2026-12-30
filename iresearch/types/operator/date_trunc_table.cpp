@@ -23,15 +23,11 @@
 namespace duckdb {
 
 DateTruncTable::DateTruncTable() {
-  D_ASSERT(DateTrunc::YearStart(FIRST_YEAR) == FIRST_DAY);
+  static_assert(CivilToDays(FIRST_YEAR, 1) == FIRST_DAY);
   for (int32_t month = 0; month <= MONTH_COUNT; month++) {
-    const int32_t year = FIRST_YEAR + month / Interval::MONTHS_PER_YEAR;
-    const int32_t month_of_year = month % Interval::MONTHS_PER_YEAR;
-    const auto days =
-      (Date::IsLeapYear(year) ? Date::CUMULATIVE_LEAP_DAYS
-                              : Date::CUMULATIVE_DAYS)[month_of_year];
     month_start[month] =
-      UnsafeNumericCast<int32_t>(DateTrunc::YearStart(year) + days);
+      CivilToDays(FIRST_YEAR + month / Interval::MONTHS_PER_YEAR,
+                  month % Interval::MONTHS_PER_YEAR + 1);
   }
   for (int32_t month = 0; month < MONTH_COUNT; month++) {
     for (auto day = month_start[month]; day < month_start[month + 1]; day++) {

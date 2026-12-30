@@ -199,8 +199,7 @@ bool PushIntoStruct(ClientContext& context, std::unique_ptr<Expression>& source,
     type.id() == LogicalTypeId::STRUCT ? "struct_pack" : "row",
     std::move(values));
   auto is_null = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
-  is_null->GetChildrenMutable().push_back(element->Copy());
+    ExpressionType::OPERATOR_IS_NULL, element->Copy());
   auto null_value =
     std::make_unique<BoundConstantExpression>(Value(value->GetReturnType()));
   auto alias = source->GetAlias();

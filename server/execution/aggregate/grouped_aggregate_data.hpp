@@ -59,7 +59,7 @@ class GroupedAggregateData {
   Value minimum_value;
 
  public:
-  idx_t GroupCount() const;
+  idx_t GroupCount() const { return groups.size(); }
   bool StopsAtLimit() const {
     return aggregates.empty() && group_limit.TakesFirstGroups();
   }
@@ -68,7 +68,10 @@ class GroupedAggregateData {
     return group_reads.empty() || group_reads[group] != GroupRead::NONE;
   }
 
-  const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions() const;
+  const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions()
+    const {
+    return grouping_functions;
+  }
 
   static bool CanLimitGroups(
     std::span<const std::unique_ptr<Expression>> groups,

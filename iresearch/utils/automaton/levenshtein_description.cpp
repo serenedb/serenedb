@@ -25,6 +25,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
 
+#include <algorithm>
+
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
@@ -272,9 +274,7 @@ uint32_t Distance(const ParametricState& state, const uint32_t max_distance,
   for (const auto& pos : state) {
     const uint32_t dist = pos.distance + AbsDiff(offset, pos.offset);
 
-    if (dist < min_dist) {
-      min_dist = dist;
-    }
+    min_dist = std::min(min_dist, dist);
   }
 
   return min_dist;

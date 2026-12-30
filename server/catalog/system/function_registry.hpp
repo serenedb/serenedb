@@ -102,7 +102,7 @@ struct StoredOf<uint64_t> {
 };
 
 template<typename T>
-using StoredAs = typename StoredOf<T>::Type;
+using StoredAs = StoredOf<T>::Type;
 
 template<typename T>
 T FromStored(const StoredAs<T>& stored) {
@@ -152,7 +152,7 @@ void Call(duckdb::DataChunk& args, duckdb::Vector& result, const Of& of) {
     const auto row = [&](const StoredAs<Args>&... stored) {
       return Answer(result, of(FromStored<Args>(stored)...));
     };
-    using Out = typename AnswerOf<
+    using Out = AnswerOf<
       std::invoke_result_t<decltype(row), const StoredAs<Args>&...>>::Type;
     if constexpr (sizeof...(Args) == 1) {
       duckdb::UnaryExecutor::Execute<StoredAs<Args>..., Out>(

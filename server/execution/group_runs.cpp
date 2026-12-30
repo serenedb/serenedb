@@ -25,11 +25,12 @@
 #include <algorithm>
 #include <type_traits>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/unified_format.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 #include "server/execution/run_starts.hpp"
 
 namespace duckdb {
@@ -57,7 +58,7 @@ IRS_NO_INLINE void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
   MarkRunStarts(values, validity, count, starts);
 }
 
-using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
+using RunKeyAxis = IntegralTypes::With<bool, string_t>;
 constexpr idx_t kMostSkipped = 8;
 constexpr idx_t kLooksPerSkip = 8;
 constexpr idx_t kFirstRows = ValidityMask::BITS_PER_VALUE + 1;

@@ -262,7 +262,7 @@ class AIFunctionsTest : public ::testing::Test {
   MockHandler& Mock(std::string_view path, MockHandler::Script script) {
     auto handler = std::make_unique<MockHandler>(std::move(script));
     auto& mock = *handler;
-    _router.Add(network::HttpMethod::Post, path, std::move(handler));
+    _router.Add(irs::http::Method::Post, path, std::move(handler));
     return mock;
   }
 

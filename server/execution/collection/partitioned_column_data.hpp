@@ -42,8 +42,8 @@ struct PartitionedColumnDataAppendState {
 
  public:
   template<bool fixed>
-  typename std::conditional<fixed, fixed_size_map_t<list_entry_t>,
-                            perfect_map_t<list_entry_t>>::type&
+  std::conditional_t<fixed, fixed_size_map_t<list_entry_t>,
+                     perfect_map_t<list_entry_t>>&
   GetMap() {
     throw NotImplementedException(
       "PartitionedColumnDataAppendState::GetMap for boolean value");
@@ -94,7 +94,7 @@ struct PartitionColumnDataAllocators {
 class PartitionedColumnData {
  public:
   std::unique_ptr<PartitionedColumnData> CreateShared();
-  virtual ~PartitionedColumnData();
+  virtual ~PartitionedColumnData() = default;
 
  public:
   //! Initializes a local state for parallel partitioning that can be merged
@@ -108,7 +108,9 @@ class PartitionedColumnData {
   //! Combine another PartitionedColumnData into this PartitionedColumnData
   void Combine(PartitionedColumnData& other);
   //! Get the partitions in this PartitionedColumnData
-  std::vector<std::unique_ptr<ColumnDataCollection>>& GetPartitions();
+  std::vector<std::unique_ptr<ColumnDataCollection>>& GetPartitions() {
+    return partitions;
+  }
 
  protected:
   //===--------------------------------------------------------------------===//
@@ -142,10 +144,14 @@ class PartitionedColumnData {
   //! PartitionedColumnData can only be instantiated by derived classes
   PartitionedColumnData(PartitionedColumnDataType type, ClientContext& context,
                         std::vector<LogicalType> types);
-  PartitionedColumnData(const PartitionedColumnData& other);
+  PartitionedColumnData(const PartitionedColumnData& other)
+    : type(other.type),
+      context(other.context),
+      types(other.types),
+      allocators(other.allocators) {}
 
   //! If the buffer is half full, we append to the partition
-  inline idx_t HalfBufferSize() const {
+  idx_t HalfBufferSize() const {
     D_ASSERT(std::has_single_bit(BufferSize()));
     return BufferSize() / 2;
   }

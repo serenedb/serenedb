@@ -22,7 +22,9 @@ class QueryGraphManager;
 class CostModel {
  public:
   explicit CostModel(QueryGraphManager& query_graph_manager,
-                     CardinalityEstimator& cardinality_estimator);
+                     CardinalityEstimator& cardinality_estimator)
+    : query_graph_manager(query_graph_manager),
+      cardinality_estimator(cardinality_estimator) {}
 
  public:
   //! Compute cost of a join relation set
@@ -30,7 +32,9 @@ class CostModel {
                      JoinRelationSet& combination,
                      const std::vector<std::reference_wrapper<NeighborInfo>>&
                        possible_connections);
-  CardinalityEstimator& GetCardinalityEstimator();
+  CardinalityEstimator& GetCardinalityEstimator() {
+    return cardinality_estimator;
+  }
 
  private:
   //! query graph storing relation manager information

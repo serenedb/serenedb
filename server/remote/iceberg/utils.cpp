@@ -60,8 +60,8 @@ int64_t IcebergUtils::ParseBytes(std::string_view name, std::string_view text) {
   return static_cast<int64_t>(bytes);
 }
 
-std::string IcebergUtils::FileToString(const std::string& path,
-                                       FileSystem& fs) {
+std::string IcebergUtils::FileToString(const std::string& path, FileSystem& fs,
+                                       CachingMode caching) {
   // This function is used to read table metadata files (e.g., metadata.json).
   //
   // We intentionally avoid calling GetFileSize() to pre-allocate the result
@@ -74,7 +74,9 @@ std::string IcebergUtils::FileToString(const std::string& path,
   //
   // We read directly into the result string's buffer to avoid an intermediate
   // copy, growing the buffer 2x when space runs out (amortized O(1) per byte).
-  auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ);
+  FileOpenFlags flags = FileFlags::FILE_FLAGS_READ;
+  flags.SetCachingMode(caching);
+  auto handle = fs.OpenFile(path, flags);
   std::string result;
   idx_t capacity = 32768;
   idx_t size = 0;
@@ -97,9 +99,9 @@ std::string IcebergUtils::FileToString(const std::string& path,
 
 // Function to decompress a gz file content string
 std::string IcebergUtils::GzFileToString(const std::string& path,
-                                         FileSystem& fs) {
+                                         FileSystem& fs, CachingMode caching) {
   // Initialize zlib variables
-  std::string gzipped_string = FileToString(path, fs);
+  std::string gzipped_string = FileToString(path, fs, caching);
   return GZipFileSystem::UncompressGZIPString(gzipped_string);
 }
 

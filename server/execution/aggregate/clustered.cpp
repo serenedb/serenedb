@@ -11,9 +11,6 @@
 
 #include "server/execution/aggregate/clustered.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <array>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -23,6 +20,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -82,13 +80,9 @@ static_assert((1 << SLOT_GRP_BITS) >= STANDARD_VECTOR_SIZE,
 struct Slot {  // really just a 64-bits integer
   union {
     struct {
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-      uint64_t cursor : SLOT_CURSOR_BITS, idx : SLOT_GRP_BITS,
-                                                gid : SLOT_GID_BITS;
-#else  // reverse order
-      uint64_t gid : SLOT_GID_BITS, idx : SLOT_GRP_BITS,
-                                          cursor : SLOT_CURSOR_BITS;
-#endif
+      uint64_t cursor : SLOT_CURSOR_BITS;
+      uint64_t idx : SLOT_GRP_BITS;
+      uint64_t gid : SLOT_GID_BITS;
     } bitfields;
     uint64_t i64;  // allows to increment cursor without bit extraction logic
   } val;
@@ -328,11 +322,7 @@ void ClusteredAggr::AdvanceStates(idx_t payload_size) {
 }
 
 static const sel_t* EachRow() {
-  static const auto rows = [] {
-    std::array<sel_t, STANDARD_VECTOR_SIZE> result;
-    absl::c_iota(result, sel_t(0));
-    return result;
-  }();
+  static const auto rows = SelectionVector::Incremental(STANDARD_VECTOR_SIZE);
   return rows.data();
 }
 
@@ -345,7 +335,7 @@ const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
     return nullptr;
   }
   const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (dict_data == nullptr) {
+  if (!dict_data) {
     return nullptr;
   }
   auto run_range = runs();

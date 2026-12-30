@@ -25,9 +25,23 @@ FROM range(4097) p(i) JOIN BY (TYPE SINGLE) range(4097) b(k) ON p.i = b.k;
 total	matched	ids
 4097	4097	8390656
 
-statement error More than one row returned by a subquery used as an expression
+skipif duckdb
+statement error
 SELECT p.i, b.n FROM candidates p JOIN BY (TYPE SINGLE) choices b
 ON p.k = b.k AND p.i % 5 >= b.n;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+onlyif duckdb
+statement error
+SELECT p.i, b.n FROM candidates p JOIN BY (TYPE SINGLE) choices b
+ON p.k = b.k AND p.i % 5 >= b.n;
+----
+Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+Use "SET scalar_subquery_error_on_multiple_rows=false" to revert to previous behavior of returning a random row.
+
 
 skipif duckdb
 statement error
@@ -39,6 +53,30 @@ db error: ERROR: More than one row returned by a subquery used as an expression 
 
 statement ok
 PRAGMA disable_optimizer;
+
+query
+SELECT count(v) AS matched, sum(i * v) AS weighted
+FROM (SELECT i, 'match' AS k FROM range(4097) t(i)) p
+JOIN BY (TYPE SINGLE) (VALUES ('match', 0), ('match', 1), ('match', 2), ('match', 3)) b(k, v)
+ON p.k = b.k AND (p.i + b.v) % 4 = 0;
+----
+matched	weighted
+4097	12580864
+
+query
+SELECT count(b.id) AS matched, sum(p.i * b.id) AS weighted
+FROM (
+    SELECT f.i, d.label
+    FROM range(4096) f(i)
+    JOIN (SELECT j, 'code_' || j AS label FROM range(25) t(j)) d ON f.i % 25 = d.j
+    UNION ALL
+    SELECT i + 4096, 'code_1' FROM range(2049) t(i)
+) p
+JOIN BY (TYPE SINGLE) (SELECT id, 'code_' || id AS label FROM range(20) t(id)) b
+ON p.label = b.label;
+----
+matched	weighted
+5329	74384460
 
 query
 SELECT count(*) AS total, count(i) AS probes, sum(i) AS ids, sum(v) AS vals

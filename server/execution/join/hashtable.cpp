@@ -2276,6 +2276,7 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
     ResolveProbeKeys(scan_structure, unique_values, probe_state,
                      {dict_state.dictionary_results.get(), dict_size},
                      unique_entries);
+    unique_values.data[0].SetBuffer(nullptr);
   }
 
   ExpandProbeResults(scan_structure, keys, key_state,

@@ -249,7 +249,8 @@
     ],
     "constructor": [
       "seed"
-    ]
+    ],
+    "verify": "VerifySize"
   },
   {
     "class": "MatchRecognizeSubset",

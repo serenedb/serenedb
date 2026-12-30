@@ -222,6 +222,33 @@ TEST(vector_test, copying_lists_reuses_the_child_capacity) {
   EXPECT_EQ(duckdb::ListVector::GetListCapacity(lists), capacity);
 }
 
+TEST(vector_test, copying_lists_across_null_words) {
+  constexpr auto kCount = 2 * duckdb::ValidityMask::BITS_PER_VALUE + 3;
+  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
+  duckdb::Vector source{type};
+  duckdb::FlatVector::SetSize(source, kCount);
+  duckdb::FlatVector::ValidityMutable(source).SetAllInvalid(kCount);
+  source.SetValue(0, duckdb::Value::LIST({1}));
+  source.SetValue(1, duckdb::Value::LIST({2}));
+  source.SetValue(kCount - 1, duckdb::Value::LIST({3}));
+  auto rows = duckdb::SelectionVector::Incremental(kCount);
+  for (const bool swap : {false, true}) {
+    rows.set_index(0, swap ? 1 : 0);
+    rows.set_index(1, swap ? 0 : 1);
+    duckdb::Vector target{type};
+    duckdb::FlatVector::SetSize(target, kCount + 1);
+    target.SetValue(0, duckdb::Value::LIST({0}));
+    target.Copy(source, rows, 0, 1, kCount);
+    EXPECT_EQ(duckdb::ListVector::GetListSize(target), 4);
+    EXPECT_EQ(target.GetValue(0), duckdb::Value::LIST({0}));
+    for (duckdb::idx_t i = 0; i < kCount; ++i) {
+      ASSERT_TRUE(duckdb::Value::NotDistinctFrom(
+        target.GetValue(i + 1), source.GetValue(rows.get_index(i))))
+        << i;
+    }
+  }
+}
+
 TEST(vector_test, array_copies_of_dictionary_elements) {
   constexpr duckdb::idx_t kCount = 3;
   constexpr duckdb::idx_t kArraySize = 2;

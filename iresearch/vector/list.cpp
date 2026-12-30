@@ -13,12 +13,15 @@
 
 #include <absl/container/fixed_array.h>
 
+#include <bit>
 #include <numeric>
 #include <span>
 
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/validity_range.hpp"
 
 namespace duckdb {
 
@@ -207,25 +210,43 @@ void VectorListBuffer::CopyInternal(const Vector& source,
   const auto* entries = FlatVector::GetData<list_entry_t>(source);
   std::span target{reinterpret_cast<list_entry_t*>(data_ptr) + target_offset,
                    copy_count};
+  const auto visit = [&](idx_t begin, auto&& copy) {
+    if (validity.CannotHaveNull()) {
+      while (begin < copy_count && copy(begin)) {
+        ++begin;
+      }
+      return begin;
+    }
+    for (const auto word : ValidityWords(validity, target_offset + begin,
+                                         target_offset + copy_count)) {
+      for (auto bits = word.valid; bits; bits = irs::PopBit(bits)) {
+        const auto i = word.row - target_offset + std::countr_zero(bits);
+        if (!copy(i)) {
+          return i;
+        }
+      }
+    }
+    return copy_count;
+  };
+  const auto entry_at = [&](idx_t i) {
+    return entries[source_sel.get_index(source_offset + i)];
+  };
   const auto base = child->size();
   idx_t first = 0;
   idx_t count = 0;
-  idx_t i = 0;
-  for (; i < copy_count; ++i) {
-    if (!validity.RowIsValid(target_offset + i)) {
-      continue;
-    }
-    const auto entry = entries[source_sel.get_index(source_offset + i)];
+  const auto copied = visit(0, [&](idx_t i) {
+    const auto entry = entry_at(i);
     if (!count) {
       first = entry.offset;
     }
     if (entry.length && entry.offset != first + count) {
-      break;
+      return false;
     }
     target[i] = {base + count, entry.length};
     count += entry.length;
-  }
-  if (i == copy_count) {
+    return true;
+  });
+  if (copied == copy_count) {
     if (count) {
       Reserve(base + count);
       child->Copy(source_child, *FlatVector::IncrementalSelectionVector(),
@@ -236,22 +257,23 @@ void VectorListBuffer::CopyInternal(const Vector& source,
   }
 
   const auto prefix = count;
-  for (idx_t row = i; row < copy_count; ++row) {
-    target[row] = validity.RowIsValid(target_offset + row)
-                    ? entries[source_sel.get_index(source_offset + row)]
-                    : list_entry_t{0, 0};
+  visit(copied, [&](idx_t row) {
+    target[row] = entry_at(row);
     count += target[row].length;
-  }
+    return true;
+  });
   absl::FixedArray<sel_t> rows(count);
   std::iota(rows.data(), rows.data() + prefix, UnsafeNumericCast<sel_t>(first));
   idx_t next = prefix;
-  for (auto& entry : target.subspan(i)) {
+  visit(copied, [&](idx_t row) {
+    auto& entry = target[row];
     const auto offset = entry.offset;
     entry.offset = base + next;
     for (idx_t j = 0; j < entry.length; ++j) {
       rows[next++] = UnsafeNumericCast<sel_t>(offset + j);
     }
-  }
+    return true;
+  });
   AppendToChild(source_child, SelectionVector(rows.data(), count), count);
 }
 

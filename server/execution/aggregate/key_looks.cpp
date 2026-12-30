@@ -39,7 +39,13 @@ KeyLook::KeyLook(duckdb::ClientContext& context, const GroupKeys& keys,
   : _top{top}, _keys{context, keys} {}
 
 size_t KeyLook::Add(duckdb::DataChunk& chunk) {
-  _runs.Hash(_keys.Read(chunk), _hashes);
+  auto& keys = _runs.Reduce(_keys.Read(chunk));
+  for (auto& column : keys.data) {
+    if (column.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR) {
+      column.Flatten();
+    }
+  }
+  keys.Hash(_hashes);
   const bool is_constant =
     _hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
   const auto* const hashes =
@@ -95,7 +101,7 @@ size_t KeyLooks::RunsOfTop(const KeyLook& look, const KeysMet& met) {
   return std::accumulate(frequent.begin(), frequent.begin() + count, size_t{0});
 }
 
-KeysMet KeyLooks::Add(KeyLook& look) {
+KeysMet KeyLooks::Add(const KeyLook& look) {
   for (size_t word = 0; word < look._met.size(); ++word) {
     uint64_t keys = look._met[word];
     for (size_t times = 0; keys != 0 && times < _met.size(); ++times) {
@@ -119,7 +125,6 @@ KeysMet KeyLooks::Add(KeyLook& look) {
     met.twice += std::popcount(twice & ~often);
   }
   met.runs_of_top = static_cast<double>(RunsOfTop(look, met));
-  look.Restart();
   return met;
 }
 

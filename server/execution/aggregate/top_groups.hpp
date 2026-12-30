@@ -109,7 +109,6 @@ class TopGroups {
     std::atomic<size_t> chunks{0};
     std::atomic<size_t> rows{0};
     std::atomic<size_t> passed_windows{0};
-    std::atomic<size_t> looks_taken{0};
     std::atomic<size_t> next_look{0};
     KeyLooks looks;
   };

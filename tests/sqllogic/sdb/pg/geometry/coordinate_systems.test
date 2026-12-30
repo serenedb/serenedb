@@ -218,3 +218,38 @@ system	moved
 EPSG:22300	NULL
 EPSG:3857	POINT(1113194.9 4163881.1)
 nonsense	NULL
+
+
+# Systems without a code are the same when they define the same, however it is
+# written, and not because both are called "unknown".
+statement ok
+CREATE TABLE nameless AS SELECT ST_SetCRS('POINT(1 1)'::geometry, 'GEOGCRS["unknown",DATUM["A",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]') AS a, ST_SetCRS('POINT(1 1)'::geometry, 'GEOGCRS["unknown", DATUM["A", ELLIPSOID["WGS 84", 6378137, 298.257223563]], CS[ellipsoidal,2], AXIS["lat",north], AXIS["lon",east], ANGLEUNIT["degree",0.0174532925199433]]') AS spaced, ST_SetCRS('POINT(1 1)'::geometry, '{"type":"GeographicCRS","name":"unknown","datum":{"type":"GeodeticReferenceFrame","name":"A","ellipsoid":{"name":"WGS 84","semi_major_axis":6378137,"inverse_flattening":298.257223563}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Latitude","abbreviation":"lat","direction":"north","unit":"degree"},{"name":"Longitude","abbreviation":"lon","direction":"east","unit":"degree"}]}}') AS json, ST_SetCRS('POINT(1 1)'::geometry, 'GEOGCRS["unknown",DATUM["B",ELLIPSOID["Bessel 1841",6377397.155,299.1528128]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]') AS b, ST_SetCRS('POINT(1 1)'::geometry, 'PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]]],CONVERSION["unknown",METHOD["Transverse Mercator"],PARAMETER["Latitude of natural origin",1],PARAMETER["Longitude of natural origin",9],PARAMETER["Scale factor at natural origin",0.9996],PARAMETER["False easting",500000],PARAMETER["False northing",0]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]') AS north_of_1, ST_SetCRS('POINT(1 1)'::geometry, 'PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]]],CONVERSION["unknown",METHOD["Transverse Mercator"],PARAMETER["Latitude of natural origin",2],PARAMETER["Longitude of natural origin",9],PARAMETER["Scale factor at natural origin",0.9996],PARAMETER["False easting",500000],PARAMETER["False northing",0]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]') AS north_of_2;
+
+
+query
+SELECT ST_Intersects(a, spaced) AS spaced, ST_Intersects(a, json) AS json, a = json AS equal, ST_AsText(ST_Collect(a, json)) AS together FROM nameless;
+----
+spaced	json	equal	together
+t	t	t	MULTIPOINT((1 1),(1 1))
+
+
+query error
+SELECT ST_Intersects(a, b) FROM nameless;
+----
+db error: ERROR: Cannot call function "st_intersects" with geometries of different coordinate reference systems (CRS).
+First geometry type is in 'GEOGCRS["unknown",DATUM["A",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]' which is not compatible with 'GEOGCRS["unknown",DATUM["B",ELLIPSOID["Bessel 1841",6377397.155,299.1528128]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]'.
+ * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without performing a transformation.
+
+
+query error
+SELECT a FROM nameless UNION ALL SELECT b FROM nameless;
+----
+db error: ERROR: Cannot cast GEOMETRY with CRS 'GEOGCRS["unknown",DATUM["B",ELLIPSOID["Bessel 1841",6377397.155,299.1528128]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]' to GEOMETRY with different CRS 'GEOGCRS["unknown",DATUM["A",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]'
+
+
+statement error Cannot call function "st_distance" with geometries of different coordinate reference systems
+SELECT ST_Distance(north_of_1, north_of_2) FROM nameless;
+
+
+statement ok
+DROP TABLE nameless;

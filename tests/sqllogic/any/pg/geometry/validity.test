@@ -120,3 +120,17 @@ statement error
 SELECT ST_IsRing('POINT(1 1)'::geometry);
 ----
 db error: ERROR: ST_IsRing takes only lines
+
+
+query
+SELECT split_part(ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 0, 5 2, 2 5, 0 0), (5 2, 10 10, 9 5, 5 2))'::geometry), '[', 1) AS chain_of_holes, split_part(ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 5, 5 10, 10 5, 5 0, 0 5))'::geometry), '[', 1) AS touches_all_sides, ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 5, 5 9, 9 5, 5 1, 0 5), (10 5, 9.5 6, 9.5 4, 10 5))'::geometry) AS touches_twice;
+----
+chain_of_holes	touches_all_sides	touches_twice
+Interior is disconnected	Interior is disconnected	Valid Geometry
+
+
+query
+SELECT split_part(ST_IsValidReason('MULTIPOLYGON(((0 0, 10 0, 10 10, 0 10, 0 0)), ((0 0, 10 0, 10 10, 0 10, 0 0)))'::geometry), '[', 1) AS twice, split_part(ST_IsValidReason('MULTIPOLYGON(((0 0, 10 0, 10 10, 0 10, 0 0)), ((0 0, 5 2, 2 5, 0 0)))'::geometry), '[', 1) AS inside, split_part(ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (1 1, 9 1, 9 9, 1 9, 1 1), (1 1, 5 2, 2 5, 1 1))'::geometry), '[', 1) AS hole_in_a_hole;
+----
+twice	inside	hole_in_a_hole
+Self-intersection	Nested shells	Holes are nested

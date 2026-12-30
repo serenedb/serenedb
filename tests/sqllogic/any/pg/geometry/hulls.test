@@ -148,3 +148,18 @@ statement error
 SELECT ST_SimplifyPolygonHull('LINESTRING(0 0, 1 1)'::geometry, 0.5);
 ----
 db error: ERROR: ST_SimplifyPolygonHull takes only polygons
+
+
+# A hull with holes.
+query
+WITH ring AS (SELECT ST_Collect(ST_Point(r * cos(i * pi() / 30), r * sin(i * pi() / 30))) AS g FROM generate_series(1, 60) i, (VALUES (20), (18), (16)) v(r)) SELECT ST_NumInteriorRings(ST_ConcaveHull(g, 0.1, true)) AS holes, ST_NumInteriorRings(ST_ConcaveHull(g, 0.1, false)) AS none, ST_Area(ST_ConcaveHull(g, 0.1, true)) BETWEEN 440 AND 460 AS is_ring, ST_IsValid(ST_ConcaveHull(g, 0.1, true)) AS is_valid FROM ring;
+----
+holes	none	is_ring	is_valid
+1	0	t	t
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOINT(0 0, 11 0, 10 12, 0 9, 5 1.5, 4 8, 1.2 5, 8 6, 2 2.1, 7 2.5, 7.5 8.5, 2.5 7)'::geometry, 0.2, true))) AS star, ST_AsText(ST_ConcaveHull('LINESTRING(0 0, 5 5, 10 10)'::geometry, 0.3, true)) AS flat;
+----
+star	flat
+POLYGON((0 0,1.2 5,2.5 7,0 9,4 8,7.5 8.5,10 12,8 6,7 2.5,11 0,5 1.5,2 2.1,0 0))	LINESTRING(0 0,10 10)

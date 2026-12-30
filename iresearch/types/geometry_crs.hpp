@@ -61,6 +61,13 @@ class CoordinateReferenceSystem {
     return identifier.empty() ? definition : identifier;
   }
 
+  //! How an error names this system beside another one
+  const std::string& GetNameBeside(
+    const CoordinateReferenceSystem& other) const {
+    return GetIdentifier() == other.GetIdentifier() ? definition
+                                                    : GetIdentifier();
+  }
+
   //! Is this a fully-defined coordinate system?
   bool IsComplete() const {
     switch (GetType()) {
@@ -108,34 +115,15 @@ class CoordinateReferenceSystem {
   static bool IsProjected(uint32_t srid);
   bool IsWgs84() const { return srid == kWgs84; }
 
-  //! Attempt to determine if this CRS is equivalent to another CRS
-  //! This is currently not very precise, and may yield false negatives
-  //! We consider two CRSs equal if one of the following is true:
-  //! - Their identifiers match
-  //! - Their type and full text definitions match, character-for-character
+  //! Two systems are equal when an authority gave them the same code or their
+  //! definitions are the same text. A name alone says nothing: every system
+  //! somebody made up is called "unknown"
   bool Equals(const CoordinateReferenceSystem& other) const {
-    // Whatever the definitions are, if the identifiers match we consider them
-    // equal
-    if (!identifier.empty() && identifier == other.identifier) {
-      return true;
-    }
-
-    // Fall back to comparing the full definitions
-    // This is not ideal, because the same CRS (in the same format!) can often
-    // be expressed in multiple ways E.g. field order, whitespace differences,
-    // casing, etc. But it's better than nothing for now.
-
-    // In the future we should:
-    // 1. Implement proper normalization for each CRS format, and make
-    // _structured_ comparisons
-    // 2. Allow extensions to inject a CRS handling library (e.g. PROJ) to
-    // perform proper _semantic_ comparisons
-    return type == other.type && definition == other.definition;
+    return (has_code && other.has_code && identifier == other.identifier) ||
+           (type == other.type && definition == other.definition);
   }
 
-  bool SharesCoordinates(const CoordinateReferenceSystem& other) const {
-    return (srid != 0 && srid == other.srid) || Equals(other);
-  }
+  bool SharesCoordinates(const CoordinateReferenceSystem& other) const;
 
   //! Serialize this CRS to a binary format
   void Serialize(Serializer& serializer) const;
@@ -167,6 +155,9 @@ class CoordinateReferenceSystem {
   std::string identifier;
 
   uint32_t srid = 0;
+
+  //! Is the identifier an authority with its code, and not just a name?
+  bool has_code = false;
 };
 
 }  // namespace duckdb

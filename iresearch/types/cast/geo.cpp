@@ -230,8 +230,6 @@ bool GeometryIntoGeographyColumn(Vector& source, Vector& result, idx_t count,
 void CheckCRS(const LogicalType& source, const LogicalType& target) {
   const auto* from = GeoType::GetCRS(source);
   const auto* to = GeoType::GetCRS(target);
-  // TODO: Use client context (and allow extensions) to determine if the
-  // cast is okay (crs's are equivalent)
   if (from && to && !from->SharesCoordinates(*to)) {
     const bool names_srid =
       to->GetSrid() != 0 &&
@@ -244,8 +242,8 @@ void CheckCRS(const LogicalType& source, const LogicalType& target) {
     }
     throw BinderException(absl::StrCat(
       "Cannot cast ", magic_enum::enum_name(source.id()), " with CRS '",
-      from->GetIdentifier(), "' to ", magic_enum::enum_name(target.id()),
-      " with different CRS '", to->GetIdentifier(), "'"));
+      from->GetNameBeside(*to), "' to ", magic_enum::enum_name(target.id()),
+      " with different CRS '", to->GetNameBeside(*from), "'"));
   }
 }
 

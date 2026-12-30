@@ -778,9 +778,6 @@ class Generator:
         def flag(value):
             return "true" if value else "false"
 
-        versions = " and ".join((f"EPSG {self.metadata['EPSG.VERSION']}", self.metadata["ESRI.VERSION"]))
-        out.append(f'inline constexpr std::string_view kRegistries = "{versions}, from PROJ '
-                   f'{self.metadata["PROJ.VERSION"]}";\n')
         out.append("inline constexpr char kNames[] =")
         for piece in pieces:
             quoted = piece.replace("\\", "\\\\").replace('"', '\\"')

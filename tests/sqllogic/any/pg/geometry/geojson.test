@@ -233,3 +233,11 @@ SELECT ST_AsGeoJSON('SRID=3857;POINT(1 2)') AS text, ST_AsGeoJSON('SRID=3857;POI
 ----
 text	long_name	short_name
 {"type":"Point","coordinates":[1,2]}	{"type":"Point","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::3857"}},"coordinates":[1,2]}	{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}
+
+
+# Rings without positions are left out.
+query
+SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[]]}')) AS shell, ST_AsText(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]],[]]}')) AS hole;
+----
+shell	hole
+POLYGON EMPTY	POLYGON((0 0,1 0,1 1,0 0))

@@ -1213,6 +1213,16 @@ std::optional<CoordinateSystem> WrittenSystem::Identify() const {
   return Search{*this, *datum_row}.Find();
 }
 
+bool WrittenSystem::SharesCoordinates(const WrittenSystem& other) const {
+  if (!spec || !other.spec || datum_row != other.datum_row ||
+      (!datum_row && datum_name != other.datum_name)) {
+    return false;
+  }
+  auto theirs = *other.spec;
+  theirs.area = spec->area;
+  return *spec == theirs;
+}
+
 std::expected<WrittenSystem, std::string> ReadCoordinateSystem(
   std::string_view text) {
   text = absl::StripAsciiWhitespace(text);

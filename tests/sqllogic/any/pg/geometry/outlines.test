@@ -64,3 +64,47 @@ statement error
 SELECT ST_SimplifyPreserveTopology('LINESTRING(0 0, 1 0.1, 2 0)'::geometry, -1);
 ----
 db error: ERROR: ST_SimplifyPreserveTopology takes no negative tolerance
+
+
+# A simplified ring keeps what lies beside it on its side, also what only touches
+# it, and what starts on an edge.
+query
+SELECT name, tolerance, ST_AsText(ST_SimplifyPreserveTopology(g, tolerance)) AS simple, ST_IsValid(ST_SimplifyPreserveTopology(g, tolerance)) AS is_valid FROM (VALUES
+ ('a hole in the bulge', 'POLYGON((0 0, 10 0, 10 10, 6 10, 5 13, 4 10, 0 10, 0 0), (4.8 11, 5.2 11, 5 11.8, 4.8 11))'::geometry),
+ ('a neighbour in the notch', 'MULTIPOLYGON(((0 0, 10 0, 10 10, 6 10, 5 7, 4 10, 0 10, 0 0)), ((4.8 9, 5.2 9, 5 8.2, 4.8 9)))'),
+ ('a neighbour that touches the notch', 'MULTIPOLYGON(((0 0, 10 0, 10 10, 6 10, 5 7, 4 10, 0 10, 0 0)), ((5 7, 5.2 9, 4.8 9, 5 7)))'),
+ ('a hole that touches the bulge', 'POLYGON((0 0, 10 0, 10 10, 6 10, 5 13, 4 10, 0 10, 0 0), (5 13, 5.2 11, 4.8 11, 5 13))'),
+ ('two that share a corner', 'MULTIPOLYGON(((0 0, 4 0, 4.4 2, 5 5, 0 5, 0 0)), ((5 5, 5.6 8, 6 10, 10 10, 10 5, 5 5)))'),
+ ('a corner between two', 'MULTIPOLYGON(((0 0, 5 1, 10 0, 10 -5, 0 -5, 0 0)), ((5 1, 6 5, 4 5, 5 1)))'),
+ ('a ring that starts on an edge', 'POLYGON((5 0, 10 0, 10 10, 0 10, 0 0, 5 0))'),
+ ('a ring that starts near an edge', 'POLYGON((5 -0.3, 10 0, 10 10, 0 10, 0 0, 5 -0.3))'),
+ ('a start with a neighbour below', 'MULTIPOLYGON(((5 0.3, 10 0, 10 10, 0 10, 0 0, 5 0.3)), ((5 0.05, 5.2 0.15, 4.8 0.15, 5 0.05)))'),
+ ('lines that would cross', 'MULTILINESTRING((0 0, 5 3, 10 0), (5 2, 5 1, 8 1))'),
+ ('a line back to its start', 'LINESTRING(0 0, 5 0.1, 10 0, 5 -0.1, 0 0)'),
+ ('nothing', 'POLYGON EMPTY')) shapes(name, g), (VALUES (1), (4)) t(tolerance) ORDER BY name, tolerance;
+----
+name	tolerance	simple	is_valid
+a corner between two	1	MULTIPOLYGON(((0 0,10 0,10 -5,0 -5,0 0)),((5 1,6 5,4 5,5 1)))	t
+a corner between two	4	MULTIPOLYGON(((0 0,10 0,10 -5,0 -5,0 0)),((5 1,6 5,4 5,5 1)))	t
+a hole in the bulge	1	POLYGON((0 0,10 0,10 10,6 10,5 13,4 10,0 10,0 0),(4.8 11,5.2 11,5 11.8,4.8 11))	t
+a hole in the bulge	4	POLYGON((0 0,10 0,10 10,5 13,0 10,0 0),(4.8 11,5.2 11,5 11.8,4.8 11))	t
+a hole that touches the bulge	1	POLYGON((0 0,10 0,10 10,6 10,5 13,4 10,0 10,0 0),(5 13,5.2 11,4.8 11,5 13))	t
+a hole that touches the bulge	4	POLYGON((0 0,10 0,10 10,5 13,0 10,0 0),(5 13,5.2 11,4.8 11,5 13))	t
+a line back to its start	1	LINESTRING(0 0,5 0.1,10 0,5 -0.1,0 0)	t
+a line back to its start	4	LINESTRING(0 0,5 0.1,10 0,5 -0.1,0 0)	t
+a neighbour in the notch	1	MULTIPOLYGON(((0 0,10 0,10 10,6 10,5 7,4 10,0 10,0 0)),((4.8 9,5.2 9,5 8.2,4.8 9)))	t
+a neighbour in the notch	4	MULTIPOLYGON(((0 0,10 0,10 10,5 7,0 10,0 0)),((4.8 9,5.2 9,5 8.2,4.8 9)))	t
+a neighbour that touches the notch	1	MULTIPOLYGON(((0 0,10 0,10 10,6 10,5 7,4 10,0 10,0 0)),((5 7,5.2 9,4.8 9,5 7)))	t
+a neighbour that touches the notch	4	MULTIPOLYGON(((0 0,10 0,10 10,5 7,0 10,0 0)),((5 7,5.2 9,4.8 9,5 7)))	t
+a ring that starts near an edge	1	POLYGON((0 0,10 0,10 10,0 10,0 0))	t
+a ring that starts near an edge	4	POLYGON((0 0,10 0,10 10,0 10,0 0))	t
+a ring that starts on an edge	1	POLYGON((0 0,10 0,10 10,0 10,0 0))	t
+a ring that starts on an edge	4	POLYGON((0 0,10 0,10 10,0 10,0 0))	t
+a start with a neighbour below	1	MULTIPOLYGON(((5 0.3,10 0,10 10,0 10,0 0,5 0.3)),((5 0.05,5.2 0.15,4.8 0.15,5 0.05)))	t
+a start with a neighbour below	4	MULTIPOLYGON(((5 0.3,10 0,10 10,0 10,0 0,5 0.3)),((5 0.05,5.2 0.15,4.8 0.15,5 0.05)))	t
+lines that would cross	1	MULTILINESTRING((0 0,5 3,10 0),(5 2,8 1))	t
+lines that would cross	4	MULTILINESTRING((0 0,5 3,10 0),(5 2,8 1))	t
+nothing	1	POLYGON EMPTY	t
+nothing	4	POLYGON EMPTY	t
+two that share a corner	1	MULTIPOLYGON(((0 0,4 0,5 5,0 5,0 0)),((5 5,6 10,10 10,10 5,5 5)))	t
+two that share a corner	4	MULTIPOLYGON(((0 5,4 0,5 5,0 5)),((10 5,6 10,10 10,10 5)))	t

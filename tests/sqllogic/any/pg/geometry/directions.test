@@ -60,3 +60,17 @@ statement error
 SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);
 ----
 db error: ERROR: ST_Azimuth takes only points
+
+
+query
+SELECT ST_Angle('LINESTRING EMPTY'::geometry, 'LINESTRING(0 0, 1 1)'::geometry) IS NULL AS no_line, ST_AsText(ST_Project('POINT(1 2)'::geometry, 'POINT(1 2)'::geometry, 3)) AS no_direction;
+----
+no_line	no_direction
+t	POINT(1 2)
+
+
+query
+SELECT ST_AsText(ST_Project('POINT(1 2)'::geometry, 'POINT(4 6)'::geometry, 5)) AS further, ST_AsText(ST_Project('POINT(1 2)'::geometry, 5, 0), 9) AS north, ST_Angle('LINESTRING(0 0, 1 0)'::geometry, 'LINESTRING(0 0, 0 1)'::geometry) = 3 * pi() / 2 AS quarter;
+----
+further	north	quarter
+POINT(7 10)	POINT(1 7)	t

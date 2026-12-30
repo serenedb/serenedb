@@ -52,7 +52,8 @@ void PropagateTypes(BoundSimpleFunction& function,
             "'%s'.\n"
             " * Use 'ST_SetCRS' to explicitly override the CRS of a geometry "
             "expression, without performing a transformation.\n",
-            function.GetName(), shared->GetIdentifier(), crs->GetIdentifier());
+            function.GetName(), shared->GetNameBeside(*crs),
+            crs->GetNameBeside(*shared));
         }
         shared = shared ? shared : crs;
         return false;

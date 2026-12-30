@@ -68,12 +68,14 @@ class ShapeWriter {
   char* Reserve(size_t bytes);
   void Header(duckdb::GeometryShape shape);
   void Count(uint32_t count);
+  void DropRing() noexcept;
   void Coordinates(const Vertices& vertices, duckdb::idx_t first,
                    duckdb::idx_t count);
 
   duckdb::StringHeap& _heap;
   ScratchVector<char> _bytes;
   std::array<double, kAxes> _missing{};
+  size_t _parts_at = 0;
   duckdb::GeometryShape _shape{};
 };
 

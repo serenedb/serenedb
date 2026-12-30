@@ -129,3 +129,17 @@ statement error
 SELECT ST_TileEnvelope(-1, 0, 0);
 ----
 db error: ERROR: ST_TileEnvelope: there is no zoom level -1
+
+
+query
+SELECT ST_AsLatLonText('POINT(10 100)'::geometry) AS over_the_pole, ST_AsLatLonText('POINT(-200 -95)'::geometry) AS under_the_other, ST_AsLatLonText('POINT(370 -100)'::geometry) AS around;
+----
+over_the_pole	under_the_other	around
+80°0'0.000"N 170°0'0.000"W	85°0'0.000"S 20°0'0.000"W	80°0'0.000"S 170°0'0.000"W
+
+
+query
+SELECT ST_AsText(ST_LineFromEncodedPolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@')) AS polyline, ST_AsEncodedPolyline('SRID=4326;LINESTRING(-120.2 38.5, -120.95 40.7, -126.453 43.252)'::geometry) AS back, ST_AsEncodedPolyline('SRID=4326;MULTIPOINT(-120.2 38.5, -120.95 40.7)'::geometry, 6) AS of_points;
+----
+polyline	back	of_points
+LINESTRING(-120.2 38.5,-120.95 40.7,-126.453 43.252)	_p~iF~ps|U_ulLnnqC_mqNvxq`@	_izlhA~rlgdF_{geC~ywl@

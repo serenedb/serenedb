@@ -37,10 +37,6 @@ class ShapeJoiner {
 
   void Add(const GeometryRow& row);
 
-  void Add(const duckdb::string_t& blob);
-
-  void Add(const ShapeJoiner& other);
-
   std::optional<duckdb::string_t> Finish(ShapeWriter& writer) const;
 
  private:

@@ -434,7 +434,7 @@ As an aggregate, returns the rows of a group as a [Geobuf](https://github.com/ma
 | [`ST_ZMin(geom)`](#st_zmin-function) | Returns the smallest Z of the geometry's extent | |
 | [`ST_ZMax(geom)`](#st_zmax-function) | Returns the largest Z of the geometry's extent | |
 | [`ST_MMin(geom)`, `ST_MMax(geom)`](#st_zmax-function) | Returns the smallest and the largest M | |
-| [`ST_NPoints(geom)`](#st_npoints-function) | Returns the number of vertices | `ST_NumPoints` |
+| [`ST_NPoints(geom)`](#st_npoints-function), `ST_NumPoints(line)` | Returns the number of vertices | |
 | [`ST_NumGeometries(geom)`](#st_numgeometries-function) | Returns the number of geometries in a collection | |
 | [`ST_GeometryN(geom, n)`](#st_geometryn-function) | Returns the nth geometry of a collection | |
 | [`ST_IsCollection(geom)`](#st_geometryn-function) | Reports whether a geometry is a collection or a multi-geometry | |
@@ -519,7 +519,7 @@ Returns the largest Y of the geometry's extent. See the `ST_XMin` example.
 
 #### `ST_ZMin(geom)` {#st_zmin-function}
 
-Returns the smallest Z of the geometry's extent, or `NULL` when it has no Z.
+Returns the smallest Z of the geometry's extent, 0 for a geometry without Z and `NULL` for an empty one.
 
 #### `ST_ZMax(geom)` {#st_zmax-function}
 
@@ -527,19 +527,19 @@ Returns the largest Z of the geometry's extent. `ST_MMin` and `ST_MMax` do the s
 
 #### `ST_NPoints(geom)` {#st_npoints-function}
 
-Returns the number of vertices in the geometry. Alias: `ST_NumPoints`.
+Returns the number of vertices in the geometry. `ST_NumPoints` counts the vertices of a line, and gives `NULL` for any other geometry.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_npoints" />
 
 #### `ST_NumGeometries(geom)` {#st_numgeometries-function}
 
-Returns the number of geometries in a collection. A single geometry counts as one, an empty one as none.
+Returns the number of geometries in a collection. A single geometry counts as one. A geometry that is empty counts as none, also when it is a collection of empty geometries.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_numgeometries" />
 
 #### `ST_GeometryN(geom, n)` {#st_geometryn-function}
 
-Returns the nth geometry of a collection, counted from 1, or `NULL` when there is none.
+Returns the nth geometry of a collection, counted from 1, or `NULL` when there is none or all of them are empty.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geometryn" />
 
@@ -579,7 +579,7 @@ Returns the last vertex of a line. See the `ST_StartPoint` example.
 
 #### `ST_Dump(geom)` {#st_dump-function}
 
-Returns a row for each part of a collection, down to the innermost ones, with the `path` that locates it and the part as `geom`. A single geometry has an empty path.
+Returns a row for each part of a collection, down to the innermost ones, with the `path` that locates it and the part as `geom`. A single geometry has an empty path, and a geometry that is empty gives no rows.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_dump" />
 
@@ -1456,8 +1456,8 @@ Splits a geometry into parts of at most `maxvertices` vertices each, 256 by defa
 | [`ST_LineLocatePoint(line, point)`](#st_linelocatepoint-function) | Returns the fraction along a line closest to a point |
 | [`ST_AddMeasure(line, start_measure, end_measure)`](#st_addmeasure-function) | Gives a line measures that grow along it |
 | [`ST_LocateAlong(line, measure[, offset])`](#st_locatealong-function) | Returns the positions on a measured line at a measure |
-| [`ST_LocateBetween(line, start_measure, end_measure[, offset])`](#st_locatebetween-function) | Returns the part of a measured line between two measures |
-| [`ST_LocateBetweenElevations(line, start, end)`](#st_addmeasure-function) | Returns the part of a line between two heights |
+| [`ST_LocateBetween(geom, start_measure, end_measure[, offset])`](#st_locatebetween-function) | Returns the part of a measured geometry between two measures |
+| [`ST_LocateBetweenElevations(geom, start, end)`](#st_addmeasure-function) | Returns the part of a geometry between two heights |
 | [`ST_InterpolatePoint(line, point)`](#st_interpolatepoint-function) | Returns the measure of a line at the position closest to a point |
 | [`ST_3DLineInterpolatePoint(line, fraction)`](#st_addmeasure-function) | Returns the point at a fraction of the length in space |
 
@@ -1485,7 +1485,7 @@ Returns the fraction along a line at which it passes closest to the given point.
 
 #### `ST_AddMeasure(line, start_measure, end_measure)` {#st_addmeasure-function}
 
-Gives the vertices of a line an M that grows evenly along it, from `start_measure` to `end_measure`. `ST_LocateBetweenElevations(line, start, end)` does for Z what [`ST_LocateBetween`](#st_locatebetween-function) does for M, and `ST_3DLineInterpolatePoint(line, fraction)` measures the length of the line in space.
+Gives the vertices of a line an M that grows evenly along it, from `start_measure` to `end_measure`. `ST_LocateBetweenElevations(geom, start, end)` does for Z what [`ST_LocateBetween`](#st_locatebetween-function) does for M, and `ST_3DLineInterpolatePoint(line, fraction)` measures the length of the line in space.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_addmeasure" />
 
@@ -1495,9 +1495,13 @@ Returns the positions on a line carrying M values where the measure equals `meas
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_locatealong" />
 
-#### `ST_LocateBetween(line, start_measure, end_measure[, offset])` {#st_locatebetween-function}
+#### `ST_LocateBetween(geom, start_measure, end_measure[, offset])` {#st_locatebetween-function}
 
-Returns the part of a line carrying M values that falls between two measures. A line that passes through the range more than once gives a `MULTILINESTRING`. Where the line only touches the range the result is a point, and lines and points together are a `GEOMETRYCOLLECTION`. `offset` works as in `ST_LocateAlong`.
+Returns the part of a geometry carrying M values that falls between two measures. A line that passes through the range more than once gives a `MULTILINESTRING`. Where the line only touches the range the result is a point, and lines and points together are a `GEOMETRYCOLLECTION`. With two equal measures it returns the positions that `ST_LocateAlong` does.
+
+The rings of a polygon are cut where the measure along their edges reaches a bound, and the result is a `MULTIPOLYGON`. A polygon that isn't convex, or has holes, can give one that isn't valid, which [`ST_MakeValid`](#st_makevalid-function) repairs. A collection gives a collection of the parts of its members.
+
+`offset` works as in `ST_LocateAlong`, for points and lines only.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_locatebetween" />
 

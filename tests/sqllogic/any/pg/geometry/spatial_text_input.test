@@ -287,3 +287,15 @@ by_count	by_tag
 
 statement ok
 DROP TABLE text_rows, copied_text, copied_csv, inserted;
+
+
+# Hexadecimal WKB may follow an SRID, which wins over the one inside.
+query
+SELECT ST_AsEWKT('SRID=4326;0101000000000000000000F03F0000000000000040'::geometry) AS given, ST_AsEWKT('SRID=3857;0101000020E6100000000000000000F03F0000000000000040'::geometry) AS wins, ST_AsEWKT(ST_GeomFromEWKT('SRID=4326;0101000000000000000000F03F0000000000000040')) AS by_function;
+----
+given	wins	by_function
+SRID=4326;POINT(1 2)	SRID=3857;POINT(1 2)	SRID=4326;POINT(1 2)
+
+
+query error odd|even|multiple of two
+SELECT 'SRID=4326;0101000000000000000000F03F000000000000004'::geometry;

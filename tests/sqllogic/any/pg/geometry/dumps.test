@@ -144,3 +144,25 @@ statement error
 SELECT ST_DumpRings('POINT(1 1)'::geometry);
 ----
 db error: ERROR: ST_DumpRings takes only polygons
+
+
+# A shape whose parts are all empty has none.
+query
+SELECT (SELECT count(*) FROM ST_Dump('GEOMETRYCOLLECTION(POINT EMPTY, LINESTRING EMPTY)'::geometry)) AS collection, (SELECT count(*) FROM ST_Dump('POINT EMPTY'::geometry)) AS point, (SELECT count(*) FROM ST_Dump('MULTIPOINT(EMPTY, 1 1)'::geometry)) AS with_one, ST_NumGeometries('MULTIPOINT(EMPTY, EMPTY)'::geometry) AS points, ST_NumGeometries('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT EMPTY), MULTIPOINT(EMPTY))'::geometry) AS nested, ST_NumGeometries('GEOMETRYCOLLECTION(POINT EMPTY, POINT(1 1))'::geometry) AS two, ST_GeometryN('MULTIPOINT(EMPTY)'::geometry, 1) IS NULL AS no_first, ST_AsText(ST_GeometryN('MULTIPOINT(EMPTY, 1 1)'::geometry, 1)) AS first;
+----
+collection	point	with_one	points	nested	two	no_first	first
+0	0	2	0	0	2	t	POINT EMPTY
+
+
+query
+SELECT path, ST_AsText(geom) AS geom FROM ST_Dump('GEOMETRYCOLLECTION(POINT EMPTY, POINT(1 1), GEOMETRYCOLLECTION(POINT EMPTY), GEOMETRYCOLLECTION(POINT EMPTY, LINESTRING(0 0, 1 1)), MULTIPOINT(EMPTY, EMPTY), MULTIPOINT EMPTY, MULTIPOLYGON(EMPTY))'::geometry) ORDER BY path;
+----
+path	geom
+{1}	POINT EMPTY
+{2}	POINT(1 1)
+{3,1}	POINT EMPTY
+{4,1}	POINT EMPTY
+{4,2}	LINESTRING(0 0,1 1)
+{5,1}	POINT EMPTY
+{5,2}	POINT EMPTY
+{7,1}	POLYGON EMPTY

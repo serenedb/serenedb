@@ -18,8 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <optional>
+#include <span>
+#include <vector>
 
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
@@ -270,39 +274,45 @@ void UniteLists(const Vector& lists, idx_t count, Vector& result,
 
 void IntersectLists(const Vector& lists, idx_t count, Vector& result,
                     const FunctionData*) {
-  const irs::geo::GeometryRows rows{ListVector::GetChild(lists)};
+  const auto& shapes = ListVector::GetChild(lists);
+  const irs::geo::GeometryRows rows{shapes};
+  const auto blobs = shapes.Values<string_t>();
   const auto entries = lists.Values<list_entry_t>();
   irs::geo::ResultColumn<string_t> out{result};
-  auto& heap = StringVector::GetStringHeap(result);
-  ShapeWriter writer{heap};
+  ShapeWriter writer{StringVector::GetStringHeap(result)};
   Overlay overlay{NameOf(OverlayKind::Intersection)};
   Vector shared{LogicalType::GEOMETRY(), 1};
+  std::vector<idx_t> smallest_first;
   for (idx_t row = 0; row != count; ++row) {
-    const auto entry = entries[row];
-    std::optional<string_t> common;
-    if (entry.IsValid()) {
+    smallest_first.clear();
+    if (const auto entry = entries[row]; entry.IsValid()) {
       const auto [offset, length] = entry.GetValue();
       for (auto at = offset; at != offset + length; ++at) {
-        if (!rows.IsValid(at)) {
-          continue;
+        if (rows.IsValid(at)) {
+          smallest_first.push_back(at);
         }
-        const GeometryRow own{rows, at};
-        if (!common) {
-          own.Read(writer);
-          common = writer.Finish();
-          continue;
-        }
-        FlatVector::GetDataMutable<string_t>(shared)[0] = *common;
-        const irs::geo::GeometryRows before{shared};
-        common = overlay.Compute(OverlayKind::Intersection, {before, 0}, own,
-                                 -1, writer);
       }
     }
-    if (common) {
-      out.Set(row, *common);
-    } else {
+    if (smallest_first.empty()) {
       out.SetNull(row);
+      continue;
     }
+    absl::c_sort(smallest_first, [&](idx_t left_row, idx_t right_row) {
+      const auto& left = blobs[left_row].GetValueUnsafe();
+      const auto& right = blobs[right_row].GetValueUnsafe();
+      return left.GetSize() != right.GetSize()
+               ? left.GetSize() < right.GetSize()
+               : left < right;
+    });
+    GeometryRow{rows, smallest_first.front()}.Read(writer);
+    auto common = writer.Finish();
+    for (const auto at : std::span{smallest_first}.subspan(1)) {
+      FlatVector::GetDataMutable<string_t>(shared)[0] = common;
+      const irs::geo::GeometryRows before{shared};
+      common = overlay.Compute(OverlayKind::Intersection, {before, 0},
+                               {rows, at}, -1, writer);
+    }
+    out.Set(row, common);
   }
 }
 

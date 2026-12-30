@@ -144,15 +144,17 @@ void BoundsOfRows(const duckdb::Vector& vector, size_t axis, bool max,
   if (ReferencesAxis(vector, axis, count, result)) {
     return;
   }
+  constexpr size_t kZ = 2;
   Evaluate<double, GeometryRow>(
     {&vector, 1}, count, result,
     [&](const GeometryRow& row) -> std::optional<double> {
-      AxisSink sink{.axis = axis};
+      const bool is_flat = axis == kZ && !HasAxis(row.Shape().vertex, kZ);
+      AxisSink sink{.axis = is_flat ? 0 : axis};
       row.Read(sink);
       if (sink.range.IsEmpty()) {
         return std::nullopt;
       }
-      return max ? sink.range.max : sink.range.min;
+      return is_flat ? 0 : max ? sink.range.max : sink.range.min;
     });
 }
 

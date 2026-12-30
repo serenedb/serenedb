@@ -973,7 +973,7 @@ GeometryType SimpleOf(GeometryType type) noexcept {
 void Extract(const GeometryTree& tree, GeometryType wanted,
              ShapeWriter& writer) {
   const auto& root = tree.Root();
-  if (SimpleOf(root.Type()) == wanted) {
+  if (root.Type() == wanted) {
     tree.Write(root, writer);
     return;
   }

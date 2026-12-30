@@ -77,3 +77,43 @@ SELECT round((1e9 * ST_Area('POLYGON((-82.03623 29.60482, -82.0357 29.605, -82.0
 ----
 area
 5.15
+
+
+# Between places that lie almost opposite each other on the globe, on poles and next to each other.
+query
+SELECT i, round(ST_Distance(a::geography, b::geography)::numeric, 4) AS distance, round(ST_Azimuth(a::geography, b::geography)::numeric, 7) AS azimuth, round(ST_DistanceSpheroid(a::geometry, b::geometry, 'SPHEROID["round",6378137,298.257223563]')::numeric, 4) AS on_spheroid FROM (VALUES
+ (1, 'POINT(0 0)', 'POINT(180 0)'), (2, 'POINT(0 0)', 'POINT(179.9 0)'), (3, 'POINT(0 0)', 'POINT(179.5 0.5)'), (4, 'POINT(0 0)', 'POINT(179.3 0)'),
+ (5, 'POINT(0 0)', 'POINT(179.4 0)'), (6, 'POINT(0 30)', 'POINT(179.9 -30)'), (7, 'POINT(0 30)', 'POINT(180 -30)'), (8, 'POINT(0 30)', 'POINT(179.99999 -30.00001)'),
+ (9, 'POINT(0 90)', 'POINT(0 -90)'), (10, 'POINT(20 89.999)', 'POINT(-160.001 -89.9991)'), (11, 'POINT(0 0.1)', 'POINT(179.8 -0.12)'), (12, 'POINT(-90 45)', 'POINT(89.99 -45.2)'),
+ (13, 'POINT(0 0)', 'POINT(180 1e-9)'), (14, 'POINT(5 10)', 'POINT(-175.3 -10.05)'), (15, 'POINT(0 0)', 'POINT(1e-12 1e-12)'), (16, 'POINT(0 89.99999)', 'POINT(180 89.99999)'),
+ (17, 'POINT(0 60)', 'POINT(179.7 -60)'), (18, 'POINT(0 -1e-10)', 'POINT(179.99 1e-10)')) t(i, a, b) ORDER BY i;
+----
+i	distance	azimuth	on_spheroid
+1	20003931.4586	0.0000000	20003931.4586
+2	20003008.4215	0.1666034	20003008.4215
+3	19936288.5790	0.4480587	19936288.5790
+4	19959584.6992	1.5707963	19959584.6992
+5	19970715.5166	1.4630448	19970715.5166
+6	20003008.4215	0.1925150	20003008.4215
+7	20003931.4586	0.0000000	20003931.4586
+8	20003930.3501	3.1415735	20003930.3501
+9	20003931.4586	3.1415927	20003931.4586
+10	20003920.2892	3.1414356	20003920.2892
+11	19998148.7814	2.8153344	19998148.7814
+12	19981699.1597	3.1275079	19981699.1597
+13	20003931.4585	0.0000000	20003931.4585
+14	19990780.4763	2.6625442	19990780.4763
+15	0.0000	0.7887572	0.0000
+16	2.2339	0.0000000	2.2339
+17	19995624.8900	1.4467708	19995624.8900
+18	20003922.2281	3.1250081	20003922.2281
+
+
+query
+SELECT flattening, round(ST_DistanceSpheroid(a, b, ('SPHEROID["s",6378137,' || flattening || ']')::spheroid)::numeric, 4) AS distance, round(ST_DistanceSpheroid(a, c, ('SPHEROID["s",6378137,' || flattening || ']')::spheroid)::numeric, 4) AS almost_opposite FROM (SELECT 'POINT(10 20)'::geometry AS a, 'POINT(70 -40)'::geometry AS b, 'POINT(-170.3 -20.1)'::geometry AS c) shapes, (VALUES ('150'), ('60'), ('298.257223563'), ('1000000')) f(flattening) ORDER BY flattening;
+----
+flattening	distance	almost_opposite
+1000000	9122369.3016	20004217.8511
+150	9071152.6602	19955943.5612
+298.257223563	9096555.9282	19985919.9675
+60	8995210.5773	19858435.7021

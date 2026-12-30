@@ -72,15 +72,7 @@ beside	beyond
 0.25	1
 
 
-# An empty point is nowhere on a line
-onlyif postgres
-query
-SELECT ST_LineLocatePoint('LINESTRING(0 0, 10 0, 10 10)'::geometry, 'POINT EMPTY'::geometry) AS of_empty;
-----
-of_empty
-0
-
-
+# An empty point is nowhere on a line. PostGIS answers with whatever its memory holds.
 skipif postgres
 query
 SELECT ST_LineLocatePoint('LINESTRING(0 0, 10 0, 10 10)'::geometry, 'POINT EMPTY'::geometry) AS of_empty;
@@ -317,3 +309,83 @@ statement error
 SELECT ST_Scroll('LINESTRING(0 0, 1 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
 ----
 db error: ERROR: ST_Scroll takes only closed lines
+
+
+# A line without a length: its measures rise from point to point.
+query
+SELECT ST_AsText(ST_AddMeasure('LINESTRING(1 2, 1 2, 1 2)'::geometry, 1, 3)) AS line, ST_AsText(ST_AddMeasure('MULTILINESTRING((0 0, 0 0), (0 0, 1 0, 4 0))'::geometry, 10, 20)) AS lines, ST_LineLocatePoint('LINESTRING(1 1, 1 1)'::geometry, 'POINT(1 1)'::geometry) AS place;
+----
+line	lines	place
+LINESTRING M (1 2 1,1 2 2,1 2 3)	MULTILINESTRING M ((0 0 10,0 0 10),(0 0 10,1 0 12.5,4 0 20))	1
+
+
+query
+SELECT ST_AsText(ST_LocateAlong('MULTIPOINT M ((0 0 1), (1 0 2), (2 0 2))'::geometry, 2)) AS points, ST_AsText(ST_LocateAlong('POINT M (0 0 1)'::geometry, 1)) AS point, ST_AsText(ST_LocateAlong('POINT M (0 0 1)'::geometry, 3)) AS none, ST_AsText(ST_LocateAlong('LINESTRING M (0 0 1, 0 0 5)'::geometry, 3, 1)) AS beside_nothing, ST_AsText(ST_LocateAlong('LINESTRING M (0 0 1, 10 0 5)'::geometry, 3, 1)) AS beside;
+----
+points	point	none	beside_nothing	beside
+MULTIPOINT M ((1 0 2),(2 0 2))	MULTIPOINT M ((0 0 1))	MULTIPOINT M EMPTY	MULTIPOINT M ((0 1 3))	MULTIPOINT M ((5 1 3))
+
+
+query
+SELECT ST_AsText(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10)'::geometry, 7, 3)) AS downwards, ST_AsText(ST_LocateBetween('MULTIPOINT M ((0 0 1), (1 0 2), (2 0 5))'::geometry, 1, 2)) AS points, ST_AsText(ST_LocateBetween('POINT M (0 0 1)'::geometry, 1, 2)) AS point;
+----
+downwards	points	point
+MULTILINESTRING M ((3 0 3,7 0 7))	MULTIPOINT M ((0 0 1),(1 0 2))	MULTIPOINT M ((0 0 1))
+
+
+query
+SELECT ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0, 10 0)'::geometry, 1)) AS at_end, ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, 10 0)'::geometry, 0.3)) AS many, ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, 10 0)'::geometry, 0.3, false)) AS one, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0)'::geometry, 0)) AS not_moved, ST_AsText(ST_OffsetCurve('LINESTRING(5 5, 5 5)'::geometry, 1)) AS no_line;
+----
+at_end	many	one	not_moved	no_line
+POINT(10 0)	MULTIPOINT((3 0),(6 0),(9 0))	POINT(3 0)	LINESTRING(0 0,10 0)	LINESTRING EMPTY
+
+
+query
+SELECT ST_InterpolatePoint('LINESTRING M (0 0 0, 10 0 20)'::geometry, 'POINT(5 5)'::geometry) AS beside, ST_InterpolatePoint('LINESTRING M (1 1 5, 1 1 7)'::geometry, 'POINT(1 2)'::geometry) AS without_length;
+----
+beside	without_length
+10	5
+
+
+# Between two equal measures lies what is at one.
+query
+SELECT ST_AsText(ST_LocateBetween(g, 5, 5)) AS five, ST_AsText(ST_LocateBetween(g, 10, 10)) AS ten, ST_AsText(ST_LocateBetween(g, 11, 11)) AS none, ST_AsText(ST_LocateBetween(g, 5, 5, 1)) AS beside FROM (SELECT 'LINESTRING M (0 0 0, 10 0 10, 20 0 10, 30 0 0)'::geometry AS g) s;
+----
+five	ten	none	beside
+MULTIPOINT M ((5 0 5),(25 0 5))	MULTIPOINT M ((10 0 10),(15 0 10),(20 0 10))	MULTIPOINT M EMPTY	MULTIPOINT M ((5 1 5),(25 1 5))
+
+
+# Areas are cut ring by ring, collections part by part.
+query
+SELECT low, high, ST_AsText(ST_LocateBetween('POLYGON M ((0 0 0, 10 0 10, 10 10 10, 0 10 0, 0 0 0), (4 4 4, 4 6 4, 6 6 6, 6 4 6, 4 4 4))'::geometry, low, high)) AS part FROM (VALUES (2, 8), (5, 8), (6, 8), (0, 10), (10, 12), (11, 12), (8, 2)) t(low, high) ORDER BY low, high;
+----
+low	high	part
+0	10	MULTIPOLYGON M (((0 0 0,10 0 10,10 10 10,0 10 0,0 0 0),(4 4 4,4 6 4,6 6 6,6 4 6,4 4 4)))
+2	8	MULTIPOLYGON M (((2 0 2,8 0 8,8 10 8,2 10 2,2 0 2),(4 4 4,4 6 4,6 6 6,6 4 6,4 4 4)))
+5	8	MULTIPOLYGON M (((5 0 5,8 0 8,8 10 8,5 10 5,5 0 5),(5 6 5,6 6 6,6 4 6,5 4 5,5 6 5)))
+6	8	MULTIPOLYGON M (((6 0 6,8 0 8,8 10 8,6 10 6,6 0 6)))
+8	2	MULTIPOLYGON M (((2 0 2,8 0 8,8 10 8,2 10 2,2 0 2),(4 4 4,4 6 4,6 6 6,6 4 6,4 4 4)))
+10	12	MULTIPOLYGON M EMPTY
+11	12	MULTIPOLYGON M EMPTY
+
+
+query
+SELECT ST_AsText(ST_LocateBetween('MULTIPOLYGON M (((0 0 0, 10 0 10, 10 10 10, 0 10 0, 0 0 0)), ((20 0 20, 30 0 30, 30 10 30, 20 0 20)), ((40 0 0, 50 0 10, 50 10 10, 40 0 0)))'::geometry, 2, 8)) AS polygons, ST_AsText(ST_LocateBetween('POLYGON M ((0 0 0, 2 0 10, 4 0 0, 6 0 10, 8 0 0, 8 5 0, 0 5 0, 0 0 0))'::geometry, 5, 20)) AS two_peaks, ST_AsText(ST_LocateBetween('POLYGON M ((0 0 5, 10 0 5, 10 10 5, 0 10 5, 0 0 5))'::geometry, 5, 5.5)) AS level, ST_AsText(ST_LocateBetween('POLYGON M EMPTY'::geometry, 5, 20)) AS nothing;
+----
+polygons	two_peaks	level	nothing
+MULTIPOLYGON M (((2 0 2,8 0 8,8 10 8,2 10 2,2 0 2)),((42 0 2,48 0 8,48 8 8,42 2 2,42 0 2)))	MULTIPOLYGON M (((1 0 5,2 0 10,3 0 5,5 0 5,6 0 10,7 0 5,1 0 5)))	MULTIPOLYGON M (((0 0 5,10 0 5,10 10 5,0 10 5,0 0 5)))	MULTIPOLYGON M EMPTY
+
+
+query
+SELECT ST_AsText(ST_LocateBetween('GEOMETRYCOLLECTION M (POINT M (1 1 5), LINESTRING M (0 0 0, 10 0 10), POLYGON M ((0 0 0, 10 0 10, 10 10 10, 0 0 0)), POINT M (3 3 50))'::geometry, 5, 8)) AS collection, ST_AsText(ST_LocateBetween('GEOMETRYCOLLECTION M (GEOMETRYCOLLECTION M (POINT M (3 3 6), LINESTRING M (0 0 0, 10 0 10)), MULTIPOINT M ((3 3 6), (4 4 9)))'::geometry, 5, 8)) AS nested, ST_AsText(ST_LocateBetweenElevations('POLYGON ZM ((0 0 0 1, 10 0 10 2, 10 10 10 3, 0 10 0 4, 0 0 0 1))'::geometry, 5, 8)) AS by_height;
+----
+collection	nested	by_height
+GEOMETRYCOLLECTION M (POINT M (1 1 5),LINESTRING M (5 0 5,8 0 8),POLYGON M ((5 0 5,8 0 8,8 8 8,5 5 5,5 0 5)))	GEOMETRYCOLLECTION M (POINT M (3 3 6),LINESTRING M (5 0 5,8 0 8),POINT M (3 3 6))	MULTIPOLYGON ZM (((5 0 5 1.5,8 0 8 1.8,8 10 8 3.2,5 10 5 3.5,5 0 5 1.5)))
+
+
+query error areas|linear|points and lines
+SELECT ST_LocateBetween('POLYGON M ((0 0 1, 4 0 2, 4 4 3, 0 0 1))'::geometry, 2, 2);
+
+
+query error offset
+SELECT ST_LocateBetween('POLYGON M ((0 0 1, 4 0 2, 4 4 3, 0 0 1))'::geometry, 1, 2, 1);

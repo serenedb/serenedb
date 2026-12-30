@@ -64,7 +64,6 @@ class CoordinateSystem {
   static uint32_t SridOf(std::string_view identifier) noexcept;
   static size_t Count() noexcept;
   static CoordinateSystem At(size_t index) noexcept;
-  static std::string_view Registries() noexcept;
 
   Kind GetKind() const noexcept { return _kind; }
   uint32_t Srid() const noexcept;

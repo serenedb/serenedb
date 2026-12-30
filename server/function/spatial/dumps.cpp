@@ -53,10 +53,11 @@ struct Members {
   template<typename OnItem>
   static void ForEach(const GeometryTree& tree, Path& path, OnItem&& on_item) {
     const auto& root = tree.Root();
+    if (tree.IsEmpty(root)) {
+      return;
+    }
     if (root.Type() < MULTIPOINT) {
-      if (!tree.IsEmpty(root)) {
-        on_item(Member{.node = &root, .shape = root.shape});
-      }
+      on_item(Member{.node = &root, .shape = root.shape});
       return;
     }
     Visit(tree, root, path, on_item);

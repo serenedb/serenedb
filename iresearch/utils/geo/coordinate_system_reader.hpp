@@ -26,6 +26,7 @@ namespace irs::geo {
 
 struct WrittenSystem {
   std::optional<CoordinateSystem> Identify() const;
+  bool SharesCoordinates(const WrittenSystem& other) const;
 
   std::string name;
   std::string identifier;

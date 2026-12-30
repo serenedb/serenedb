@@ -114,6 +114,16 @@ bool CoordinateReferenceSystem::IsProjected(uint32_t srid) {
   return system && !system->IsLonLat();
 }
 
+bool CoordinateReferenceSystem::SharesCoordinates(
+  const CoordinateReferenceSystem& other) const {
+  if (Equals(other) || srid != 0 || other.srid != 0) {
+    return srid == other.srid;
+  }
+  const auto own = irs::geo::ReadCoordinateSystem(definition);
+  const auto theirs = irs::geo::ReadCoordinateSystem(other.definition);
+  return own && theirs && own->SharesCoordinates(*theirs);
+}
+
 std::optional<CoordinateReferenceSystem> CoordinateReferenceSystem::Identify(
   std::string_view text) {
   CoordinateReferenceSystem source{text};
@@ -202,7 +212,8 @@ bool CoordinateReferenceSystem::TryParseWKT2(
   }
   result.type = CoordinateReferenceSystemType::WKT2_2019;
   result.identifier = named->Identifier();
-  if (result.identifier.empty()) {
+  result.has_code = !result.identifier.empty();
+  if (!result.has_code) {
     result.identifier = named->TextAt(0);
   }
   result.definition = absl::StripAsciiWhitespace(text);
@@ -275,6 +286,7 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(
       result.identifier = auth_val.GetString();
 
       auto code_val = id_val.GetMember("code");
+      result.has_code = code_val.IsInteger() || code_val.IsString();
       if (code_val.IsInteger()) {
         absl::StrAppend(&result.identifier, ":", code_val.GetSignedInteger());
       }

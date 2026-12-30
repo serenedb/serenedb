@@ -84,11 +84,17 @@ void ShapeWriter::Coordinates(const Vertices& vertices, idx_t first,
   }
 }
 
+void ShapeWriter::DropRing() noexcept {
+  auto* const parts = _bytes.data() + _parts_at;
+  absl::little_endian::Store32(parts, absl::little_endian::Load32(parts) - 1);
+}
+
 void ShapeWriter::Begin(GeometryShape shape, uint32_t parts) {
   _shape = shape;
   Header(shape);
   if (shape.type != GeometryType::POINT &&
       shape.type != GeometryType::LINESTRING) {
+    _parts_at = _bytes.size();
     Count(parts);
   }
 }
@@ -108,7 +114,15 @@ void ShapeWriter::Part(const Vertices& vertices) {
     case MULTILINESTRING:
       Header({LINESTRING, _shape.vertex});
       [[fallthrough]];
+    case LINESTRING:
+      Count(static_cast<uint32_t>(vertices.size()));
+      Coordinates(vertices, 0, vertices.size());
+      break;
     default:
+      if (vertices.size() == 0) {
+        DropRing();
+        break;
+      }
       Count(static_cast<uint32_t>(vertices.size()));
       Coordinates(vertices, 0, vertices.size());
   }

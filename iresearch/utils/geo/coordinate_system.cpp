@@ -179,10 +179,6 @@ CoordinateSystem CoordinateSystem::At(size_t index) noexcept {
   return {Kind::Compound, index - std::size(tables::kProjecteds)};
 }
 
-std::string_view CoordinateSystem::Registries() noexcept {
-  return tables::kRegistries;
-}
-
 uint32_t CoordinateSystem::Srid() const noexcept {
   switch (_kind) {
     case Kind::Projected:

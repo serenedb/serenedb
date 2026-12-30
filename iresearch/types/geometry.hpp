@@ -290,6 +290,7 @@ struct WKBTypeCode {
   static constexpr uint32_t EXTENDED_Z = 0x80000000;
   static constexpr uint32_t EXTENDED_M = 0x40000000;
   static constexpr uint32_t EXTENDED_SRID = 0x20000000;
+  static constexpr uint32_t BASE_BITS = 0x0FFFFFFF;
 
   static constexpr uint32_t Encode(GeometryType type, VertexType vertex_type) {
     return static_cast<uint32_t>(type) +
@@ -306,9 +307,10 @@ struct WKBTypeCode {
   explicit constexpr WKBTypeCode(uint32_t code)
     : type_id(code), vertex_type_id(0), has_srid(false) {
     if (code >= 1000) {
-      type_id = (code & 0xFFFF) % 1000;
-      vertex_type_id = (code & 0xFFFF) / 1000 | (code & EXTENDED_Z ? 1 : 0) |
-                       (code & EXTENDED_M ? 2 : 0);
+      const auto base = code & BASE_BITS;
+      type_id = base % 1000;
+      vertex_type_id =
+        base / 1000 | (code & EXTENDED_Z ? 1 : 0) | (code & EXTENDED_M ? 2 : 0);
       has_srid = (code & EXTENDED_SRID) != 0;
     }
   }

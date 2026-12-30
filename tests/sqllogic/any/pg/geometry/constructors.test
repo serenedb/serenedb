@@ -146,3 +146,10 @@ SELECT ST_AsText(ST_Collect(ARRAY['POINT(1 2)'::geometry, NULL, 'POINT(3 4)'::ge
 ----
 list	nested	of_nulls	of_nothing	of_empty
 MULTIPOINT((1 2),(3 4))	GEOMETRYCOLLECTION(POINT(1 2),GEOMETRYCOLLECTION(POINT(1 2),LINESTRING(3 4,5 6)))	NULL	NULL	MULTIPOINT(EMPTY)
+
+
+query
+SELECT ST_AsText(ST_Collect(ARRAY['POINT(1 1)'::geometry, NULL, 'LINESTRING(0 0, 4 4)'::geometry])) AS array_with_null, ST_AsText(ST_Collect('POINT(1 1)'::geometry, NULL)) AS one, ST_Collect(NULL::geometry, NULL::geometry) IS NULL AS nothing, ST_AsText(ST_MakeLine(ARRAY['MULTIPOINT(0 0, 1 1)'::geometry, 'LINESTRING(2 2, 3 3)'::geometry, NULL, 'POINT(4 4)'::geometry])) AS line, ST_AsText(ST_LineFromMultiPoint('MULTIPOINT(0 0, 1 1, 2 0)'::geometry)) AS of_points;
+----
+array_with_null	one	nothing	line	of_points
+GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,4 4))	POINT(1 1)	t	LINESTRING(0 0,1 1,2 2,3 3,4 4)	LINESTRING(0 0,1 1,2 0)

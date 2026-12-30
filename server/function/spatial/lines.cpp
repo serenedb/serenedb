@@ -25,6 +25,8 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <span>
+#include <tuple>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -259,6 +261,11 @@ class PointInterpolator {
     track.Follow(*line, function);
     _points.Clear();
     const auto points = repeat && fraction > 0 ? std::floor(1 / fraction) : 1.0;
+    constexpr double kMostPoints = 1e8;
+    if (points > kMostPoints) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(function, ": the fraction is too small"));
+    }
     for (double at = 1; at <= points; ++at) {
       _points.Add(track.AtPart(std::min(at * fraction, 1.0)));
     }
@@ -504,30 +511,25 @@ void RequireLinear(const GeometryTree& tree, const char* function) {
   }
 }
 
-void LocateAlong(DataChunk& args, ExpressionState&, Vector& result) {
-  constexpr const char* kName = "ST_LocateAlong";
-  constexpr size_t kM = 3;
-  GeometryTree tree;
-  Columns points;
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  const auto add = [&](const Values& point) {
-    if (points.size() == 0 ||
-        Columns::At(points.View(), points.size() - 1) != point) {
-      points.Add(point);
-    }
-  };
-  const auto locate = [&](const GeometryRow& row, double measure,
-                          double offset) {
-    RequireAxis(row, kM, kName);
-    tree.Read(row);
-    RequireLinear(tree, kName);
-    const auto [type, axes] = tree.Root().shape;
-    points.Clear();
-    for (const auto& run : tree.RunsOf(tree.Root())) {
+constexpr size_t kM = 3;
+
+class MeasureLocator {
+ public:
+  explicit MeasureLocator(Vector& result)
+    : _writer{StringVector::GetStringHeap(result)} {}
+
+  string_t Locate(const GeometryRow& row, double measure, double offset,
+                  const char* function) {
+    RequireAxis(row, kM, function);
+    _tree.Read(row);
+    RequireLinear(_tree, function);
+    const auto [type, axes] = _tree.Root().shape;
+    _points.Clear();
+    for (const auto& run : _tree.RunsOf(_tree.Root())) {
       if (type == POINT || type == MULTIPOINT) {
         for (idx_t at = 0; at != run.size(); ++at) {
           if (run.At(kM, at) == measure) {
-            points.Add(run, at);
+            _points.Add(run, at);
           }
         }
         continue;
@@ -544,16 +546,35 @@ void LocateAlong(DataChunk& args, ExpressionState&, Vector& result) {
         auto point = Mixed(from, to, part);
         point[kM] = measure;
         OffsetPoint(point, from, to, offset);
-        add(point);
+        Add(point);
       }
     }
-    writer.Begin({MULTIPOINT, axes}, static_cast<uint32_t>(points.size()));
-    writer.Part(points.View());
-    writer.End();
-    return writer.Finish();
-  };
-  Evaluate<string_t, GeometryRow, double, double>(ArgumentsOf(args),
-                                                  args.size(), result, locate);
+    _writer.Begin({MULTIPOINT, axes}, static_cast<uint32_t>(_points.size()));
+    _writer.Part(_points.View());
+    _writer.End();
+    return _writer.Finish();
+  }
+
+ private:
+  void Add(const Values& point) {
+    if (_points.size() == 0 ||
+        Columns::At(_points.View(), _points.size() - 1) != point) {
+      _points.Add(point);
+    }
+  }
+
+  GeometryTree _tree;
+  Columns _points;
+  ShapeWriter _writer;
+};
+
+void LocateAlong(DataChunk& args, ExpressionState&, Vector& result) {
+  MeasureLocator locator{result};
+  Evaluate<string_t, GeometryRow, double, double>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, double measure, double offset) {
+      return locator.Locate(row, measure, offset, "ST_LocateAlong");
+    });
 }
 
 class RangeCutter {
@@ -565,56 +586,84 @@ class RangeCutter {
                double offset, const char* function) {
     RequireAxis(row, axis, function);
     _tree.Read(row);
-    RequireLinear(_tree, function);
-    if (from > to) {
-      std::swap(from, to);
-    }
     _axis = axis;
-    _low = from;
-    _high = to;
+    std::tie(_low, _high) = std::minmax(from, to);
     _offset = offset;
     _vertices.Clear();
     _ends.clear();
-    const auto [type, axes] = _tree.Root().shape;
-    const bool points = type == POINT || type == MULTIPOINT;
-    for (const auto& run : _tree.RunsOf(_tree.Root())) {
-      if (points) {
-        for (idx_t at = 0; at != run.size(); ++at) {
-          if (Has(Columns::At(run, at))) {
-            _vertices.Add(run, at);
-          }
-        }
-      } else {
-        CutLine(run);
+    _pieces.clear();
+    ForEachLeaf(_tree, _tree.Root(), [&](const irs::geo::Member& member) {
+      const auto runs = member.node ? _tree.RunsOf(*member.node)
+                                    : std::span{&member.vertices, 1};
+      switch (member.shape.type) {
+        case POINT:
+          CutPoint(runs[0]);
+          break;
+        case LINESTRING:
+          CutLine(runs[0]);
+          break;
+        default:
+          CutArea(runs, function);
       }
-    }
-    if (points) {
-      _writer.Begin({MULTIPOINT, axes},
-                    static_cast<uint32_t>(_vertices.size()));
-      _writer.Part(_vertices.View());
-      _writer.End();
-      return _writer.Finish();
-    }
-    return Write(axes);
+    });
+    return Write(_tree.Root().shape);
   }
 
  private:
+  struct Piece {
+    GeometryType type;
+    uint32_t runs;
+  };
+
   bool Has(const Values& vertex) const noexcept {
     return vertex[_axis] >= _low && vertex[_axis] <= _high;
   }
 
+  idx_t RunStart() const noexcept {
+    return _ends.empty() ? idx_t{0} : _ends.back();
+  }
+
   void Add(Values vertex, const Values& from, const Values& to) {
     OffsetPoint(vertex, from, to, _offset);
-    const auto start = _ends.empty() ? idx_t{0} : _ends.back();
-    if (_vertices.size() == start ||
+    if (_vertices.size() == RunStart() ||
         Columns::At(_vertices.View(), _vertices.size() - 1) != vertex) {
       _vertices.Add(vertex);
     }
   }
 
-  void Close() {
-    if (_vertices.size() != (_ends.empty() ? idx_t{0} : _ends.back())) {
+  bool AddEdge(const Values& from, const Values& to) {
+    const auto start = from[_axis];
+    const auto end = to[_axis];
+    if (!std::isfinite(start) || !std::isfinite(end) ||
+        std::max(start, end) < _low || std::min(start, end) > _high) {
+      return false;
+    }
+    const auto within = [&](const Values& vertex) {
+      if (Has(vertex)) {
+        return vertex;
+      }
+      const auto border = vertex[_axis] < _low ? _low : _high;
+      auto crossing = Mixed(from, to, (border - start) / (end - start));
+      crossing[_axis] = border;
+      return crossing;
+    };
+    Add(within(from), from, to);
+    Add(within(to), from, to);
+    return true;
+  }
+
+  void CloseLine() {
+    const auto size = _vertices.size() - RunStart();
+    if (size != 0) {
       _ends.push_back(_vertices.size());
+      _pieces.push_back({size > 1 ? LINESTRING : POINT, 1});
+    }
+  }
+
+  void CutPoint(const Vertices& point) {
+    if (const auto at = Columns::At(point, 0); Has(at)) {
+      _vertices.Add(at);
+      CloseLine();
     }
   }
 
@@ -622,51 +671,96 @@ class RangeCutter {
     for (idx_t at = 1; at < line.size(); ++at) {
       const auto from = Columns::At(line, at - 1);
       const auto to = Columns::At(line, at);
-      const auto start = from[_axis];
-      const auto end = to[_axis];
-      if (!std::isfinite(start) || !std::isfinite(end) ||
-          std::max(start, end) < _low || std::min(start, end) > _high) {
-        Close();
-        continue;
-      }
-      const auto at_value = [&](double value) {
-        auto vertex = Mixed(from, to, (value - start) / (end - start));
-        vertex[_axis] = value;
-        return vertex;
-      };
       if (!Has(from)) {
-        Close();
+        CloseLine();
       }
-      Add(Has(from) ? from : at_value(start < _low ? _low : _high), from, to);
-      Add(Has(to) ? to : at_value(end < _low ? _low : _high), from, to);
-      if (!Has(to)) {
-        Close();
+      if (!AddEdge(from, to) || !Has(to)) {
+        CloseLine();
       }
     }
-    Close();
+    CloseLine();
   }
 
-  string_t Write(VertexType axes) {
-    const auto size_of = [&](size_t part) {
-      return _ends[part] - (part == 0 ? 0 : _ends[part - 1]);
-    };
-    bool only_lines = true;
-    for (size_t part = 0; part != _ends.size(); ++part) {
-      only_lines &= size_of(part) > 1;
+  void CutArea(std::span<const Vertices> rings, const char* function) {
+    if (_offset != 0) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(function, " can't offset an area"));
     }
-    _writer.Begin({only_lines ? MULTILINESTRING : GEOMETRYCOLLECTION, axes},
-                  static_cast<uint32_t>(_ends.size()));
-    const auto view = _vertices.View();
-    for (size_t part = 0; part != _ends.size(); ++part) {
-      const auto size = size_of(part);
-      const auto vertices = Slice(view, _ends[part] - size, size);
-      if (only_lines) {
-        _writer.Part(vertices);
-        continue;
+    uint32_t kept = 0;
+    for (const auto& ring : rings) {
+      if (CutRing(ring)) {
+        ++kept;
+      } else if (kept == 0) {
+        return;
       }
-      _writer.Begin({size > 1 ? LINESTRING : POINT, axes}, 1);
+    }
+    if (kept != 0) {
+      _pieces.push_back({POLYGON, kept});
+    }
+  }
+
+  bool CutRing(const Vertices& ring) {
+    constexpr idx_t kLeastVertices = 4;
+    const auto start = RunStart();
+    for (idx_t at = 1; at < ring.size(); ++at) {
+      AddEdge(Columns::At(ring, at - 1), Columns::At(ring, at));
+    }
+    if (_vertices.size() != start) {
+      const auto first = Columns::At(_vertices.View(), start);
+      if (Columns::At(_vertices.View(), _vertices.size() - 1) != first) {
+        _vertices.Add(first);
+      }
+    }
+    if (_vertices.size() - start < kLeastVertices) {
+      _vertices.Resize(start);
+      return false;
+    }
+    _ends.push_back(_vertices.size());
+    return true;
+  }
+
+  GeometryType TypeFor(GeometryType whole) const noexcept {
+    switch (whole) {
+      case POINT:
+      case MULTIPOINT:
+        return MULTIPOINT;
+      case POLYGON:
+      case MULTIPOLYGON:
+        return MULTIPOLYGON;
+      case GEOMETRYCOLLECTION:
+        return GEOMETRYCOLLECTION;
+      default:
+        return absl::c_all_of(
+                 _pieces,
+                 [](const Piece& piece) { return piece.type == LINESTRING; })
+                 ? MULTILINESTRING
+                 : GEOMETRYCOLLECTION;
+    }
+  }
+
+  string_t Write(const GeometryShape& whole) {
+    const auto type = TypeFor(whole.type);
+    const auto vertices = _vertices.View();
+    _writer.Begin({type, whole.vertex}, static_cast<uint32_t>(_pieces.size()));
+    if (type == MULTIPOINT) {
       _writer.Part(vertices);
       _writer.End();
+      return _writer.Finish();
+    }
+    size_t run = 0;
+    idx_t start = 0;
+    for (const auto& piece : _pieces) {
+      if (type != MULTILINESTRING) {
+        _writer.Begin({piece.type, whole.vertex}, piece.runs);
+      }
+      for (uint32_t of_piece = 0; of_piece != piece.runs; ++of_piece) {
+        const auto end = _ends[run++];
+        _writer.Part(Slice(vertices, start, end - start));
+        start = end;
+      }
+      if (type != MULTILINESTRING) {
+        _writer.End();
+      }
     }
     _writer.End();
     return _writer.Finish();
@@ -676,6 +770,7 @@ class RangeCutter {
   ShapeWriter _writer;
   Columns _vertices;
   std::vector<idx_t> _ends;
+  std::vector<Piece> _pieces;
   size_t _axis = 0;
   double _low = 0;
   double _high = 0;
@@ -683,11 +778,14 @@ class RangeCutter {
 };
 
 void LocateBetween(DataChunk& args, ExpressionState&, Vector& result) {
+  constexpr const char* kName = "ST_LocateBetween";
+  MeasureLocator locator{result};
   RangeCutter cutter{result};
   Evaluate<string_t, GeometryRow, double, double, double>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double from, double to, double offset) {
-      return cutter.Cut(row, 3, from, to, offset, "ST_LocateBetween");
+      return from == to ? locator.Locate(row, from, offset, kName)
+                        : cutter.Cut(row, kM, from, to, offset, kName);
     });
 }
 
@@ -703,7 +801,6 @@ void LocateBetweenElevations(DataChunk& args, ExpressionState&,
 
 void InterpolateMeasure(DataChunk& args, ExpressionState&, Vector& result) {
   constexpr const char* kName = "ST_InterpolatePoint";
-  constexpr size_t kM = 3;
   GeometryTree tree;
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
@@ -729,7 +826,6 @@ void InterpolateMeasure(DataChunk& args, ExpressionState&, Vector& result) {
 
 void AddMeasure(DataChunk& args, ExpressionState&, Vector& result) {
   constexpr const char* kName = "ST_AddMeasure";
-  constexpr size_t kM = 3;
   GeometryTree tree;
   Columns columns;
   std::vector<double> ends;
@@ -759,9 +855,12 @@ void AddMeasure(DataChunk& args, ExpressionState&, Vector& result) {
         columns.Clear();
         columns.Add(line);
         for (idx_t at = 0; at != line.size(); ++at) {
-          columns.Axis(kM)[at] =
-            total > 0 ? from + (to - from) * ((start + ends[at]) / total)
-                      : from;
+          const auto part =
+            total > 0
+              ? (start + ends[at]) / total
+              : static_cast<double>(at) /
+                  static_cast<double>(std::max<idx_t>(line.size(), 2) - 1);
+          columns.Axis(kM)[at] = from + (to - from) * part;
         }
         writer.Part(columns.View());
         start += track.Length();

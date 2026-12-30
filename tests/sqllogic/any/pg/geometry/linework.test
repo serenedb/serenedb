@@ -160,3 +160,25 @@ statement error
 SELECT ST_Split('POINT(0 0)'::geometry, 'POINT(0 0)'::geometry);
 ----
 db error: ERROR: ST_Split cannot split points
+
+
+# A box cuts areas, also one that crosses itself.
+query
+SELECT ST_AsText(ST_Normalize(ST_ClipByBox2D('POLYGON((0 0, 10 10, 10 0, 0 10, 0 0))'::geometry, ST_MakeBox2D(ST_Point(-1, 2), ST_Point(4, 8))))) AS crossed, ST_AsText(ST_Normalize(ST_ClipByBox2D('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 8 2, 8 8, 2 8, 2 2))'::geometry, ST_MakeBox2D(ST_Point(1, 1), ST_Point(5, 5))))) AS beside_a_hole, ST_IsEmpty(ST_ClipByBox2D('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 8 2, 8 8, 2 8, 2 2))'::geometry, ST_MakeBox2D(ST_Point(3, 3), ST_Point(5, 5)))) AS in_a_hole;
+----
+crossed	beside_a_hole	in_a_hole
+POLYGON((0 2,0 8,2 8,4 6,4 4,2 2,0 2))	POLYGON((1 1,1 5,2 5,2 2,5 2,5 1,1 1))	t
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_ClipByBox2D('MULTIPOLYGON(((0 0, 10 0, 10 10, 0 10, 0 0)), ((5 5, 15 5, 15 15, 5 15, 5 5)))'::geometry, ST_MakeBox2D(ST_Point(4, 4), ST_Point(12, 6))))) AS overlapping;
+----
+overlapping
+MULTIPOLYGON(((5 5,5 6,12 6,12 5,5 5)),((4 4,4 6,10 6,10 4,4 4)))
+
+
+query
+SELECT ST_AsText(ST_LineMerge('MULTILINESTRING((0 0, 1 1), (1 1, 1 1), (1 1, 2 0))'::geometry)) AS merged, ST_AsText(ST_Node('LINESTRING EMPTY'::geometry)) AS nothing, ST_AsText(ST_Normalize(ST_Node('MULTILINESTRING((0 0, 0 0), (0 0, 2 2), (0 2, 2 0))'::geometry))) AS noded, ST_AsText(ST_Subdivide('LINESTRING(0 0, 1 1)'::geometry, 8)) AS whole;
+----
+merged	nothing	noded	whole
+LINESTRING(0 0,1 1,2 0)	LINESTRING EMPTY	MULTILINESTRING((1 1,2 2),(1 1,2 0),(0 2,1 1),(0 0,1 1))	LINESTRING(0 0,1 1)

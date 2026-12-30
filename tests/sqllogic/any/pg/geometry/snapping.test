@@ -71,3 +71,17 @@ statement error
 SELECT ST_Subdivide('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 4);
 ----
 db error: ERROR: ST_Subdivide makes parts of at least 5 vertices
+
+
+query
+SELECT ST_AsText(ST_Snap('LINESTRING(0 0, 10 0, 10 10, 0 0)'::geometry, 'POINT(0.1 0.1)'::geometry, 1)) AS ring, ST_AsText(ST_Snap('LINESTRING(0 0, 10 0)'::geometry, 'POINT(5 0)'::geometry, 1)) AS on_the_line, ST_AsText(ST_Snap('LINESTRING(0 0, 10 0)'::geometry, 'POINT(12 0)'::geometry, 3)) AS behind, ST_AsText(ST_Snap('LINESTRING(0 0, 10 0)'::geometry, 'POINT(-2 0)'::geometry, 3)) AS before;
+----
+ring	on_the_line	behind	before
+LINESTRING(0.1 0.1,10 0,10 10,0.1 0.1)	LINESTRING(0 0,5 0,10 0)	LINESTRING(0 0,12 0)	LINESTRING(-2 0,10 0)
+
+
+query
+SELECT ST_AsText(ST_SharedPaths('LINESTRING(0 0, 1 0, 2 0, 2 1)'::geometry, 'LINESTRING(2 0, 1 0, 1 1)'::geometry)) AS backwards, ST_AsText(ST_SharedPaths('LINESTRING(0 0, 1 0, 2 0, 2 1)'::geometry, 'LINESTRING(1 0, 2 0, 3 0)'::geometry)) AS forwards;
+----
+backwards	forwards
+GEOMETRYCOLLECTION(MULTILINESTRING EMPTY,MULTILINESTRING((1 0,2 0)))	GEOMETRYCOLLECTION(MULTILINESTRING((1 0,2 0)),MULTILINESTRING EMPTY)

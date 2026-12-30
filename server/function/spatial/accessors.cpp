@@ -20,6 +20,8 @@
 
 #include "iresearch/utils/geo/accessors.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <optional>
 #include <string_view>
@@ -224,8 +226,9 @@ constexpr bool IsCollection(GeometryType type) noexcept {
 void MemberCount(DataChunk& args, ExpressionState&, Vector& result) {
   OfRow<int32_t>(args, result, [](const GeometryRow& row) {
     const auto sink = Count(row);
-    return IsCollection(sink.top) ? static_cast<int32_t>(sink.parts)
-                                  : static_cast<int32_t>(!sink.empty);
+    return sink.empty
+             ? 0
+             : static_cast<int32_t>(IsCollection(sink.top) ? sink.parts : 1);
   });
 }
 
@@ -311,17 +314,15 @@ bool WriteLine(const Vertices& vertices, VertexType axes, ShapeWriter& writer) {
 }
 
 bool WriteStart(const GeometryTree& tree, ShapeWriter& writer) {
-  for (const auto& node : tree.Nodes()) {
-    for (const auto& run : tree.RunsOf(node)) {
-      const bool points = node.Type() == POINT || node.Type() == MULTIPOINT;
-      for (idx_t at = 0; at != run.size(); ++at) {
-        if (!points || !run.IsEmpty(at)) {
-          return WritePoint(run, at, node.shape.vertex, writer);
-        }
-      }
-    }
-  }
-  return false;
+  const auto nodes = tree.Nodes();
+  const auto first = absl::c_find_if(nodes, [](const GeometryTree::Node& node) {
+    return node.Type() < MULTIPOLYGON || node.parts == 0;
+  });
+  const auto runs = tree.RunsOf(*first);
+  const bool points = first->Type() == POINT || first->Type() == MULTIPOINT;
+  return !runs.empty() && runs[0].size() != 0 &&
+         !(points && runs[0].IsEmpty(0)) &&
+         WritePoint(runs[0], 0, first->shape.vertex, writer);
 }
 
 bool WritePointN(const GeometryTree& tree, int64_t n, ShapeWriter& writer) {
@@ -354,7 +355,7 @@ void GeometryN(DataChunk& args, ExpressionState&, Vector& result) {
   NumberedPartOfRow(
     args, result, [](const GeometryTree& tree, int32_t n, ShapeWriter& writer) {
       const auto& root = tree.Root();
-      if (!IsCollection(root.Type()) && tree.IsEmpty(root)) {
+      if (tree.IsEmpty(root)) {
         return false;
       }
       int32_t at = 0;

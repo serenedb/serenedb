@@ -52,20 +52,6 @@ void ShapeJoiner::Add(const GeometryRow& row) {
   _parts.push_back(_writer.Finish());
 }
 
-void ShapeJoiner::Add(const duckdb::string_t& blob) {
-  const auto [type, vertex] =
-    duckdb::WKBReader{blob.GetData(), static_cast<uint32_t>(blob.GetSize())}
-      .ReadHeader();
-  Start({type, vertex});
-  _parts.push_back(_heap.AddBlob(blob.AsView()));
-}
-
-void ShapeJoiner::Add(const ShapeJoiner& other) {
-  for (const auto& part : other._parts) {
-    Add(part);
-  }
-}
-
 std::optional<duckdb::string_t> ShapeJoiner::Finish(ShapeWriter& writer) const {
   if (_parts.empty()) {
     return std::nullopt;

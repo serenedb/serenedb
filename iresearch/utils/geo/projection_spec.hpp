@@ -70,6 +70,12 @@ struct DatumShift {
 struct Datum {
   const DatumShift* MainShift(const Area& area) const noexcept;
 
+  bool operator==(const Datum& other) const noexcept {
+    return radius == other.radius && flattening == other.flattening &&
+           meridian == other.meridian && known.data() == other.known.data() &&
+           own == other.own;
+  }
+
   double radius = 6378137;
   double flattening = 1 / 298.257223563;
   double meridian = 0;
@@ -156,6 +162,8 @@ struct ProjectionSpec {
     PeirceSquare,
     PeirceDiamond,
   };
+
+  bool operator==(const ProjectionSpec&) const = default;
 
   Kind kind = Kind::LonLat;
   Datum datum;

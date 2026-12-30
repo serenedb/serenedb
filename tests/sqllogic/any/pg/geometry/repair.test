@@ -142,3 +142,17 @@ statement error
 SELECT ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry, 'structure');
 ----
 db error: ERROR: ST_MakeValid takes options as name=value, not "structure"
+
+
+query
+SELECT ST_AsText(ST_MakeValid('GEOMETRYCOLLECTION(POINT(1 1), MULTIPOINT(1 1, 2 2), LINESTRING(0 0, 1 1, 0 0))'::geometry)) AS collection, ST_AsText(ST_MakeValid('POLYGON((0 0, 0 0, 0 0, 0 0))'::geometry, 'method=structure keepcollapsed=true')) AS kept, ST_AsText(ST_MakeValid('POLYGON((0 0, 0 0, 0 0, 0 0))'::geometry, 'method=structure keepcollapsed=false')) AS dropped, ST_AsText(ST_MakeValid('POLYGON((0 0, 1 1, 2 2, 0 0))'::geometry, 'method=linework')) AS linework;
+----
+collection	kept	dropped	linework
+GEOMETRYCOLLECTION(POINT(1 1),MULTIPOINT((1 1),(2 2)),LINESTRING(0 0,1 1,0 0))	POINT(0 0)	POLYGON EMPTY	LINESTRING(0 0,1 1,2 2)
+
+
+query
+SELECT ST_AsText(ST_MakeValid('POLYGON Z ((0 0 1, 4 0 2, 4 4 3, 0 4 4, 0 0 1), (1 1 5, 5 1 6, 5 3 7, 1 3 8, 1 1 5))'::geometry, 'method=structure')) AS with_heights;
+----
+with_heights
+POLYGON Z ((0 0 1,0 4 4,4 4 3,4 3 5,1 3 8,1 1 5,4 1 4,4 0 2,0 0 1))

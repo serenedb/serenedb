@@ -1,5 +1,3 @@
-inline constexpr std::string_view kRegistries = "EPSG v13.102 and ArcGIS Pro 3.6, from PROJ 9.9.0";
-
 inline constexpr char kNames[] =
   "Systém Jednotné trigonometrické sítě katastrální"
   "Jednotné Trigonometrické Síte Katastrální"

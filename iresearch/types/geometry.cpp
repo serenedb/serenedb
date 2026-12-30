@@ -20,6 +20,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
+#include <cstddef>
+#include <utility>
 
 #include "fast_float/fast_float.h"
 #include "iresearch/types/blob.hpp"
@@ -100,6 +102,15 @@ class GeometryTextParser {
   std::string& GetErrorMessage() { return error_message; }
 
   bool HasTrailingText() const { return has_trailing_text; }
+
+  std::string_view HexAfterSRID() {
+    SkipWhitespace();
+    if (TryMatch("SRID") && ReadSRID() && pos != end && *pos == '0') {
+      return {pos, end};
+    }
+    pos = beg;
+    return {};
+  }
 
   [[noreturn]] IRS_NO_INLINE void ThrowError(
     QueryLocation query_location) const {
@@ -530,11 +541,13 @@ class WKBParser {
     switch (header.type) {
       case GeometryType::POINT:
         return ParseVertices(sink, header, 1);
-      case GeometryType::LINESTRING:
-        return ParseVertices(sink, header);
+      case GeometryType::LINESTRING: {
+        uint32_t count;
+        return Read(count, header.is_little_endian) &&
+               ParseLine(sink, header, count);
+      }
       case GeometryType::POLYGON:
-        return ParseList(sink, header,
-                         [&] { return ParseVertices(sink, header); });
+        return ParseRings(sink, header);
       case GeometryType::GEOMETRYCOLLECTION:
         StackDepth::Check();
         [[fallthrough]];
@@ -614,11 +627,32 @@ class WKBParser {
   }
 
   template<typename SINK>
-  bool ParseVertices(SINK& sink, const WKBHeader& header) {
+  bool ParseRings(SINK& sink, const WKBHeader& header) {
     uint32_t count;
     if (!Read(count, header.is_little_endian)) {
       return false;
     }
+    const auto place = sink.ReserveCount();
+    uint32_t rings = 0;
+    for (uint32_t i = 0; i < count; i++) {
+      uint32_t vertices;
+      if (!Read(vertices, header.is_little_endian)) {
+        return false;
+      }
+      if (vertices == 0) {
+        continue;
+      }
+      if (!ParseLine(sink, header, vertices)) {
+        return false;
+      }
+      ++rings;
+    }
+    sink.StoreCount(place, count, rings);
+    return true;
+  }
+
+  template<typename SINK>
+  bool ParseLine(SINK& sink, const WKBHeader& header, uint32_t count) {
     sink.WriteCount(count);
     const auto* vertices = pos;
     return ParseVertices(sink, header, count) &&
@@ -691,6 +725,13 @@ struct WKBMeasure {
     is_normalized &= header.is_normalized;
   }
   void WriteCount(uint32_t) { size += sizeof(uint32_t); }
+  std::nullptr_t ReserveCount() {
+    size += sizeof(uint32_t);
+    return nullptr;
+  }
+  void StoreCount(std::nullptr_t, uint32_t count, uint32_t kept) {
+    is_normalized &= kept == count;
+  }
   void WriteVertices(const WKBHeader& header, const char*, idx_t count) {
     size += count * GetDimensions(header.vertex_type) * sizeof(double);
   }
@@ -707,6 +748,10 @@ struct WKBNormalizer {
   void WriteCount(uint32_t count) {
     absl::little_endian::Store32(out, count);
     out += sizeof(uint32_t);
+  }
+  char* ReserveCount() { return std::exchange(out, out + sizeof(uint32_t)); }
+  void StoreCount(char* place, uint32_t, uint32_t kept) {
+    absl::little_endian::Store32(place, kept);
   }
   void WriteVertices(const WKBHeader& header, const char* vertices,
                      idx_t count) {
@@ -791,6 +836,10 @@ bool TryParseText(const string_t& text, GeometryTextParser& parser,
   if (first == '{') {
     return irs::geo::GeoJsonReader{}.ReadText(text.AsView(), heap, result,
                                               parser.GetErrorMessage());
+  }
+  if (const auto hex = parser.HexAfterSRID(); !hex.empty()) {
+    return Geometry::TryFromHexBinary(string_t{hex}, result, heap,
+                                      parser.GetErrorMessage());
   }
   return parser.Parse(result);
 }

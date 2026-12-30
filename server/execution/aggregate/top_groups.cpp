@@ -200,48 +200,38 @@ void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
 bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
   static const bool kLog = std::getenv("RULE_LOG");
   static const char* const kWay = std::getenv("WAY");
-  static const auto knob = [](const char* name, double usual) {
-    const char* const value = std::getenv(name);
-    return value ? std::atof(value) : usual;
-  };
-  static const double kGroupsOfTable = knob("GROUPS_OF_TABLE", 43690);
-  static const double kManyGroups = knob("MANY_GROUPS", 250000);
-  static const double kRareKey = knob("RARE_KEY", 4);
-  static const double kRareKeyOfMany = knob("RARE_KEY_OF_MANY", 6);
-  static const double kAggregate = knob("AGGREGATE", 0.2);
-  static const double kText = knob("TEXT", 1);
-  static const double kWinner = knob("WINNER", 4);
-  static const double kThread = knob("ROWS_PER_THREAD", 200000);
+  static constexpr double kRowsPerRareKey = 4;
+  static constexpr double kRowsPerAggregate = 0.3;
+  static constexpr double kRowsPerText = 0.5;
+  static constexpr double kRowsPerWinner = 2;
+  static constexpr double kLeastGain = 0.1;
+  static constexpr double kRowsPerThread = 200000;
   const bool has_texts = absl::c_any_of(_keys.types, [](const auto& type) {
     return type.InternalType() == duckdb::PhysicalType::VARCHAR;
   });
-  const double rare = sample.groups < kManyGroups ? kRareKey : kRareKeyOfMany;
-  const double saved = rare * sample.rare_keys +
-                       kText * has_texts * sample.runs +
-                       kAggregate * static_cast<double>(_aggregates) *
-                         (sample.rows - sample.rows_of_winners);
-  const double read = (sample.rows + sample.runs) / 2;
-  const double gain =
-    sample.rows == 0
-      ? 0
-      : (saved - read - kWinner * sample.rows_of_winners) / sample.rows;
+  const double saved = kRowsPerRareKey * sample.rare_keys +
+                       kRowsPerAggregate * static_cast<double>(_aggregates) *
+                         (sample.rows - sample.rows_of_winners) +
+                       kRowsPerText * has_texts * sample.runs;
+  const double read =
+    (sample.rows + sample.runs) / 2 + kRowsPerWinner * sample.rows_of_winners;
+  const double gain = sample.rare_keys == 0 ? 0 : (saved - read) / sample.rows;
   if (kLog) {
     fprintf(stderr,
-            "seen places %.0f rows %.0f runs %.0f once %.0f toprows %.0f table "
-            "%.0f groups %.0f threads %zu aggregates %zu texts %d gain %.3f "
-            "twice %.0f thrice %.0f\n",
-            sample.places, sample.rows, sample.runs, sample.rare_keys,
-            sample.rows_of_winners, sample.rows_of_table, sample.groups,
-            threads, _aggregates, static_cast<int>(has_texts), gain,
-            sample.twice, sample.thrice);
+            "seen rows %.0f runs %.0f rare %.0f toprows %.0f table %.0f "
+            "threads %zu aggregates %zu texts %d gain %.3f once %.0f twice "
+            "%.0f thrice %.0f places %.0f\n",
+            sample.rows, sample.runs, sample.rare_keys, sample.rows_of_winners,
+            sample.rows_of_table, threads, _aggregates,
+            static_cast<int>(has_texts), gain, sample.raw[0], sample.raw[1],
+            sample.raw[2], sample.raw[3]);
     fflush(stderr);
   }
   if (kWay) {
     return kWay[0] == 'c' && sample.rows > 0;
   }
-  return sample.places >= KeySampler::kLeastPlaces &&
-         sample.groups >= kGroupsOfTable &&
-         gain * sample.rows_of_table >= kThread * static_cast<double>(threads);
+  return gain >= kLeastGain && gain * sample.rows_of_table >=
+                                 kRowsPerThread * static_cast<double>(threads);
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

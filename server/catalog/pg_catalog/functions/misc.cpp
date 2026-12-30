@@ -407,6 +407,17 @@ duckdb::Value TransactionId(const Session& session) {
     ConnectionContext::Get(*session.context).Transaction().Id());
 }
 
+int32_t TransactionAge(const Session& session, uint64_t id) {
+  constexpr uint64_t kFirstNormal = 3;
+  const auto now = ConnectionContext::Get(*session.context).Transaction().Id();
+  return id < kFirstNormal ? 0 : static_cast<int32_t>(now - id);
+}
+
+int32_t MultixactAge(uint64_t id) {
+  constexpr uint64_t kNext = 1;
+  return id == 0 ? 0 : static_cast<int32_t>(kNext - id);
+}
+
 void NotSupportedFunction(duckdb::DataChunk&, duckdb::ExpressionState&,
                           duckdb::Vector&) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -525,6 +536,7 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
   const auto oid = OID();
   const auto regclass = irs::pg::REGCLASS();
   const auto name = irs::pg::NAME();
+  const auto xid = irs::pg::XID();
   const auto xid8 = irs::pg::XID8();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
@@ -584,6 +596,8 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
        .stability = VOLATILE,
        .fallible = true},
       {"pg_current_xact_id", Scalar<&TransactionId>({}, xid8)},
+      {"age", Scalar<&TransactionAge>({xid}, int4)},
+      {"mxid_age", Scalar<&MultixactAge>({xid}, int4)},
       {.name = "pg_xact_status",
        .function = duckdb::ScalarFunction{{xid8}, text, NotSupportedFunction},
        .stability = VOLATILE,

@@ -1,0 +1,12 @@
+# Nothing has to be frozen: the ids in the catalogs are 0, and so is their age.
+query
+SELECT DISTINCT datfrozenxid, age(datfrozenxid), datminmxid, mxid_age(datminmxid) FROM pg_database;
+----
+datfrozenxid	age	datminmxid	mxid_age
+0	0	0	0
+
+query
+SELECT age(txid_current()::text::xid) AS age;
+----
+age
+0

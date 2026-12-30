@@ -355,7 +355,6 @@ sdb_unity_sources(
     scalar/string/concat_ws.cpp
     scalar/string/contains.cpp
     scalar/string/fast_reverse.cpp
-    scalar/string/fast_trim.cpp
     scalar/string/format_bytes.cpp
     scalar/string/hex.cpp
     scalar/string/hive_partition_component.cpp

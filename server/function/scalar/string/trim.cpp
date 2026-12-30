@@ -9,132 +9,176 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <string.h>
+#include <absl/algorithm/container.h>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include <algorithm>
+#include <bit>
+#include <vector>
+
+#include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
-#include "iresearch/vector/operations/operations.hpp"
-#include "server/function/scalar/string/fast_trim.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 
 namespace duckdb {
+namespace {
 
-template<bool LTRIM, bool RTRIM>
-static void UnaryTrimFunction(DataChunk& args, ExpressionState& state,
-                              Vector& result) {
-  FastTrim::Execute(args.data[0], result, LTRIM, RTRIM);
-}
+struct SpaceSeparators {
+  bool HasAscii(uint8_t character) const { return character == ' '; }
 
-static void GetIgnoredCodepoints(
-  const string_t& ignored,
-  irs::containers::FlatHashSet<int32_t>& ignored_codepoints) {
-  auto dataptr = ignored.GetData();
-  auto size = ignored.GetSize();
-  idx_t pos = 0;
-  while (pos < size) {
-    int32_t codepoint;
-    pos += DecodeCodepoint(dataptr + pos, size - pos, codepoint);
-    ignored_codepoints.insert(codepoint);
+  uint32_t AsciiInlined(const string_t& text) const {
+    return irs::simd::MoveMask(std::bit_cast<irs::simd::U8x16>(text) ==
+                               uint8_t{' '});
   }
+
+  bool Has(int32_t codepoint) const {
+    return irs::utf8_utils::CharGeneralCategory(static_cast<uint32_t>(
+             codepoint)) == irs::utf8_utils::GeneralCategory('Z', 's');
+  }
+};
+
+class TrimmedCharacters {
+ public:
+  void Load(const string_t& characters) {
+    if (characters == _characters) {
+      return;
+    }
+    _characters = characters;
+    _ascii = {};
+    _others.clear();
+    const char* const data = characters.GetData();
+    const idx_t size = characters.GetSize();
+    for (idx_t at = 0; at < size;) {
+      int32_t codepoint;
+      at += DecodeCodepoint(data + at, size - at, codepoint);
+      if (codepoint < 0x80) {
+        _ascii.Add(static_cast<uint8_t>(codepoint));
+      } else {
+        _others.push_back(codepoint);
+      }
+    }
+  }
+
+  bool HasAscii(uint8_t character) const { return _ascii.Contains(character); }
+
+  uint32_t AsciiInlined(const string_t& text) const {
+    return irs::ClassifyByteSet16(
+      reinterpret_cast<const irs::byte_type*>(&text), _ascii);
+  }
+
+  bool Has(int32_t codepoint) const {
+    return absl::c_linear_search(_others, codepoint);
+  }
+
+ private:
+  string_t _characters{uint32_t{0}};
+  irs::ByteSet _ascii;
+  std::vector<int32_t> _others;
+};
+
+template<bool LTRIM, bool RTRIM, typename Trimmed>
+string_t TrimText(const string_t& text, const Trimmed& trimmed) {
+  const char* const data = text.GetData();
+  const idx_t size = text.GetSize();
+  const auto may_be_trimmed = [&](char character) {
+    const auto byte = static_cast<uint8_t>(character);
+    return byte >= 0x80 || trimmed.HasAscii(byte);
+  };
+  if (size == 0 || !((LTRIM && may_be_trimmed(data[0])) ||
+                     (RTRIM && may_be_trimmed(data[size - 1])))) {
+    return text;
+  }
+  const auto trimmed_bytes = [&](idx_t begin, idx_t end) -> idx_t {
+    if (const auto byte = static_cast<uint8_t>(data[begin]); byte < 0x80) {
+      return trimmed.HasAscii(byte);
+    }
+    int32_t codepoint;
+    const auto bytes = DecodeCodepoint(data + begin, end - begin, codepoint);
+    return trimmed.Has(codepoint) ? bytes : 0;
+  };
+  idx_t begin = 0;
+  idx_t end = size;
+  if (text.IsInlined()) {
+    constexpr auto LENGTH_BYTES = sizeof(string_t) - string_t::INLINE_LENGTH;
+    const auto ends_at = uint32_t{1} << size;
+    const auto kept =
+      ~(trimmed.AsciiInlined(text) >> LENGTH_BYTES) & (ends_at - 1);
+    begin = LTRIM ? std::countr_zero(kept | ends_at) : 0;
+    end = RTRIM ? std::max<idx_t>(begin, std::bit_width(kept)) : size;
+  }
+  while (LTRIM && begin < end) {
+    const auto bytes = trimmed_bytes(begin, end);
+    if (bytes == 0) {
+      break;
+    }
+    begin += bytes;
+  }
+  while (RTRIM && begin < end) {
+    idx_t last = end - 1;
+    while (last > begin && irs::utf8_utils::IsContinuation(data[last])) {
+      --last;
+    }
+    if (trimmed_bytes(last, end) == 0) {
+      break;
+    }
+    end = last;
+  }
+  return end - begin == size
+           ? text
+           : string_t(data + begin, UnsafeNumericCast<uint32_t>(end - begin));
 }
 
 template<bool LTRIM, bool RTRIM>
-static void BinaryTrimFunction(DataChunk& input, ExpressionState& state,
-                               Vector& result) {
-  BinaryExecutor::Execute<string_t, string_t, string_t>(
-    input.data[0], input.data[1], result,
-    [&](const string_t& input, const string_t& ignored) {
-      auto data = input.GetData();
-      auto size = input.GetSize();
-
-      irs::containers::FlatHashSet<int32_t> ignored_codepoints;
-      GetIgnoredCodepoints(ignored, ignored_codepoints);
-
-      int32_t codepoint;
-
-      // Find the first character that is not left trimmed
-      idx_t begin = 0;
-      if (LTRIM) {
-        while (begin < size) {
-          auto bytes = DecodeCodepoint(data + begin, size - begin, codepoint);
-          if (ignored_codepoints.find(codepoint) == ignored_codepoints.end()) {
-            break;
-          }
-          begin += bytes;
-        }
-      }
-
-      // Find the last character that is not right trimmed
-      idx_t end;
-      if (RTRIM) {
-        end = begin;
-        for (auto next = begin; next < size;) {
-          next += DecodeCodepoint(data + next, size - next, codepoint);
-          if (ignored_codepoints.find(codepoint) == ignored_codepoints.end()) {
-            end = next;
-          }
-        }
-      } else {
-        end = size;
-      }
-
-      // Copy the trimmed string
-      auto target = StringVector::EmptyString(result, end - begin);
-      auto output = target.GetDataWriteable();
-      memcpy(output, data + begin, end - begin);
-
-      target.Finalize();
-      return target;
+void TrimSpacesFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  StringVector::AddHeapReference(result, args.data[0]);
+  UnaryExecutor::Execute<string_t, string_t>(
+    args.data[0], result, [](const string_t& text) {
+      return TrimText<LTRIM, RTRIM>(text, SpaceSeparators{});
     });
 }
 
-ScalarFunctionSet TrimFun::GetFunctions() {
-  ScalarFunctionSet trim;
-  ScalarFunction unary({}, LogicalType::VARCHAR, UnaryTrimFunction<true, true>);
-  unary.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  trim.AddFunction(unary);
+template<bool LTRIM, bool RTRIM>
+void TrimCharactersFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  TrimmedCharacters set;
+  StringVector::AddHeapReference(result, args.data[0]);
+  BinaryExecutor::Execute<string_t, string_t, string_t>(
+    args.data[0], args.data[1], result,
+    [&](const string_t& text, const string_t& characters) {
+      set.Load(characters);
+      return TrimText<LTRIM, RTRIM>(text, set);
+    });
+}
 
-  ScalarFunction binary({}, LogicalType::VARCHAR,
-                        BinaryTrimFunction<true, true>);
-  binary.GetSignature()
+template<bool LTRIM, bool RTRIM>
+ScalarFunctionSet TrimFunctions() {
+  ScalarFunctionSet set;
+  ScalarFunction spaces({}, LogicalType::VARCHAR,
+                        TrimSpacesFunction<LTRIM, RTRIM>);
+  spaces.GetSignature().AddParameter("string", LogicalType::VARCHAR);
+  set.AddFunction(std::move(spaces));
+  ScalarFunction characters({}, LogicalType::VARCHAR,
+                            TrimCharactersFunction<LTRIM, RTRIM>);
+  characters.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
     .AddParameter("characters", LogicalType::VARCHAR);
-  trim.AddFunction(binary);
-  return trim;
+  set.AddFunction(std::move(characters));
+  return set;
+}
+
+}  // namespace
+
+ScalarFunctionSet TrimFun::GetFunctions() {
+  return TrimFunctions<true, true>();
 }
 
 ScalarFunctionSet LtrimFun::GetFunctions() {
-  ScalarFunctionSet ltrim;
-  ScalarFunction unary({}, LogicalType::VARCHAR,
-                       UnaryTrimFunction<true, false>);
-  unary.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  ltrim.AddFunction(unary);
-
-  ScalarFunction binary({}, LogicalType::VARCHAR,
-                        BinaryTrimFunction<true, false>);
-  binary.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("characters", LogicalType::VARCHAR);
-  ltrim.AddFunction(binary);
-  return ltrim;
+  return TrimFunctions<true, false>();
 }
 
 ScalarFunctionSet RtrimFun::GetFunctions() {
-  ScalarFunctionSet rtrim;
-  ScalarFunction unary({}, LogicalType::VARCHAR,
-                       UnaryTrimFunction<false, true>);
-  unary.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  rtrim.AddFunction(unary);
-
-  ScalarFunction binary({}, LogicalType::VARCHAR,
-                        BinaryTrimFunction<false, true>);
-  binary.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("characters", LogicalType::VARCHAR);
-  rtrim.AddFunction(binary);
-  return rtrim;
+  return TrimFunctions<false, true>();
 }
 
 }  // namespace duckdb

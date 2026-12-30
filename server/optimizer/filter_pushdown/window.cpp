@@ -174,7 +174,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
   // investigate the partitions if a filter applies to a partition in each
   // window expression then you can push the filter into the children.
   std::vector<column_binding_set_t> window_exprs_partition_bindings;
-  expression_map_t<idx_t> window_partition_funcs;
+  expression_set_t shared_funcs;
   for (auto& expr : window.expressions) {
     if (expr->GetExpressionClass() != ExpressionClass::BOUND_WINDOW) {
       continue;
@@ -207,15 +207,21 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
             auto& partition_func =
               downCast<BoundFunctionExpression>(*partition_expr);
             auto& children = partition_func.GetChildren();
-            if (children.size() == 1 &&
-                partition_funcs.insert(partition_func).second) {
-              window_partition_funcs[partition_func]++;
+            if (children.size() == 1) {
+              partition_funcs.insert(partition_func);
             }
           }
           break;
         default:
           break;
       }
+    }
+    if (window_exprs_partition_bindings.empty()) {
+      shared_funcs = std::move(partition_funcs);
+    } else {
+      absl::erase_if(shared_funcs, [&](const auto& func) {
+        return !partition_funcs.contains(func);
+      });
     }
     window_exprs_partition_bindings.push_back(std::move(partition_bindings));
   }
@@ -238,13 +244,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
     // Now look for filters of the form b 𝜃 c, 𝜃 𝜖 { < <= = >= > IDF INDF}, b 𝜖
     // P If the partition expression e(b) is order-preserving, we can inject
     // (not push down!) a predicate of the form e(b) 𝜃' e(c)
-    for (const auto& p : window_partition_funcs) {
-      // Skip partition functions that are not in all window functions
-      if (p.second != window_exprs_partition_bindings.size()) {
-        continue;
-      }
+    for (const auto& func : shared_funcs) {
       auto aux_filter =
-        CreateAuxiliaryFilter(optimizer.context, p.first, *filters.at(i));
+        CreateAuxiliaryFilter(optimizer.context, func, *filters.at(i));
       if (aux_filter) {
         pushdown.filters.push_back(std::move(aux_filter));
       }

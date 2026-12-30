@@ -9,8 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <type_traits>
@@ -1576,20 +1578,56 @@ ScalarFunction SqrtFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
+double RoughCubeRoot(double x) {
+  constexpr uint32_t kTwoThirdsOfTheBias = 715094000;
+  const auto high = static_cast<uint32_t>(std::bit_cast<uint64_t>(x) >> 32);
+  return std::bit_cast<double>(
+    static_cast<uint64_t>(high / 3 + kTwoThirdsOfTheBias) << 32);
+}
+
+double InverseCubeRootNearOne(double x) {
+  return 1.872832129662107 +
+         x * (-1.8726451049980797 +
+              x * (1.6031669229310235 +
+                   x * (-0.7463968388343367 + x * 0.14304288164928303)));
+}
+
+double CubeRootOfPositive(double x) {
+  const double inverse = 1 / x;
+  double y = RoughCubeRoot(x);
+  y *= InverseCubeRootNearOne(y * y * y * inverse);
+  const double square = y * y;
+  const double cube = square * y;
+  const double excess =
+    (cube - x) + std::fma(square, y, -cube) + std::fma(y, y, -square) * y;
+  const double error = excess * inverse;
+  return y + y * error * (error * (2.0 / 9) - 1.0 / 3);
+}
+
 struct CbRtOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
-    return std::cbrt(left);
+  static inline TR Operation(TA input) {
+    constexpr double kSmall = 0x1p-700;
+    constexpr double kLarge = 0x1p700;
+    const double size = std::fabs(input);
+    const double up = size < kSmall ? 0x1p300 : size > kLarge ? 0x1p-300 : 1;
+    const double down = size < kSmall ? 0x1p-100 : size > kLarge ? 0x1p100 : 1;
+    const double root = CubeRootOfPositive(size * up) * down;
+    return size > 0 && size <= std::numeric_limits<double>::max()
+             ? std::copysign(root, input)
+             : input;
   }
 };
 
 }  // namespace
 
 ScalarFunction CbrtFun::GetFunction() {
-  return NameXArgument(
+  auto func = NameXArgument(
     ScalarFunction({}, LogicalType::DOUBLE,
                    ScalarFunction::UnaryFunction<double, double, CbRtOperator>),
     LogicalType::DOUBLE);
+  func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
+  return func;
 }
 
 //===--------------------------------------------------------------------===//

@@ -189,21 +189,22 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
         info.lut ? ICUScalarFast::Moment::Of(*info.lut, second) : std::nullopt;
       added.reset();
     }
-    if (!added || *added != shift) {
-      timestamp_tz_t at;
-      const bool simple = moment && moment->TryAdd(shift, at.value);
-      if (!simple && (!info.lut ||
-                      !ICUScalarFast::TryAddInterval(
-                        *info.lut, timestamp_tz_t{second}, shift, at.value))) {
-        if (!calendar) {
-          calendar.emplace(*info.calendar, info.cal_setting);
+    timestamp_tz_t at;
+    if (!moment || !moment->TryAddWithinPeriod(shift, at.value)) {
+      if (!added || *added != shift) {
+        if (!moment || !moment->TryAdd(*info.lut, shift, at.value)) {
+          if (!calendar) {
+            calendar.emplace(*info.calendar, info.cal_setting);
+          }
+          at = ICUDateFunc::Add(*calendar, timestamp_tz_t{second}, shift);
         }
-        at = ICUDateFunc::Add(*calendar, timestamp_tz_t{second}, shift);
+        offset = at.value - second;
+        added = shift;
       }
-      offset = at.value - second;
-      added = shift;
+      at.value = second + offset;
     }
-    const auto millis = static_cast<uint64_t>(now.value + offset) /
+    const auto millis = (static_cast<uint64_t>(at.value) +
+                         static_cast<uint64_t>(now.value - second)) /
                         static_cast<uint64_t>(Interval::MICROS_PER_MSEC);
     if (millis >= uint64_t{1} << 48) {
       THROW_SQL_ERROR(

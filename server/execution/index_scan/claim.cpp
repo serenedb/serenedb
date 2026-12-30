@@ -684,8 +684,8 @@ static void ChooseFirstUnits(ScanGlobalState& g,
     return;
   }
   const size_t places =
-    std::clamp(units / kUnitsPerPlace, irs::KeySampler::kLeastPlaces,
-               irs::KeySampler::kMostPlaces);
+    std::clamp(std::min<size_t>(units / kUnitsPerPlace, g.workers),
+               irs::KeySampler::kLeastPlaces, irs::KeySampler::kMostPlaces);
   static const char* const kOffset = std::getenv("PLACE_OFFSET");
   const double offset = kOffset ? std::atof(kOffset) : 0;
   for (size_t place = 0; place < places; ++place) {

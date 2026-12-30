@@ -57,10 +57,10 @@
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/col_filter_verify.hpp"
 #include "server/execution/index_scan/function.hpp"
@@ -137,8 +137,6 @@ class ScanUnits {
       .second_round = (next & kSecondRound) != 0,
     };
   }
-
-  ~ScanUnits() { delete[] _marks.load(std::memory_order_relaxed); }
 
   void Reserve(size_t runs) { _runs.reserve(runs); }
   bool Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
@@ -404,7 +402,7 @@ class ScanUnits {
   std::vector<OrderEntry> _sorted_runs;
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
-  std::atomic<std::atomic_uint64_t*> _marks{nullptr};
+  irs::Lazy<std::unique_ptr<std::atomic_uint64_t[]>> _marks;
   bool _allows_second_round = false;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
@@ -625,8 +623,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint32_t workers = 1;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
-  std::vector<irs::field_id> ahead_fields;
-  std::vector<irs::field_id> ahead_projections;
+  std::vector<irs::field_id> read_fields;
+  size_t filter_fields = 0;
+  std::span<const irs::field_id> ahead_fields;
+  std::span<const irs::field_id> ahead_projections;
   bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
@@ -736,17 +736,6 @@ struct RowGroupChecks {
   bool Empty() const noexcept { return columns.empty() && multi.empty(); }
 };
 
-struct AskedColumns {
-  struct Column {
-    const irs::ColumnReader* reader;
-    irs::BlockWindow window;
-  };
-
-  uint32_t seg = std::numeric_limits<uint32_t>::max();
-  irs::containers::SmallVector<Column, 4> columns;
-  std::vector<duckdb::FileRange> blocks;
-};
-
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
   duckdb::DataChunk scan_chunk;
   uint32_t worker = std::numeric_limits<uint32_t>::max();
@@ -766,7 +755,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanOrderBound order_bound;
   irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   ScanUnits::OrderCursor order_cursor;
-  AskedColumns asked;
   bool one_reader = false;
   bool is_reading = false;
   bool has_unit = false;
@@ -923,6 +911,9 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
+void ListReadFields(ScanGlobalState& g);
+bool SomethingIsInMemory(const ScanGlobalState& g);
+bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

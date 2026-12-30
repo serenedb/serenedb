@@ -11,26 +11,37 @@
 
 #include "iresearch/types/expression_type.hpp"
 
-#include <absl/strings/strip.h>
-
+#include <array>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <utility>
 
 #include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
+namespace {
 
-std::string_view ExpressionTypeToString(ExpressionType type) {
-  if (type == ExpressionType::GROUPING_FUNCTION) {
-    return "GROUPING";
-  }
-  auto name = magic_enum::enum_name(type);
-  for (const std::string_view kind :
-       {"OPERATOR_", "COMPARE_", "CONJUNCTION_", "VALUE_", "WINDOW_"}) {
-    if (absl::ConsumePrefix(&name, kind)) {
-      break;
+constexpr auto TYPE_NAMES = [] {
+  std::array<std::string_view, std::numeric_limits<uint8_t>::max() + 1> names;
+  for (const auto type : magic_enum::enum_values<ExpressionType>()) {
+    auto& name = names[std::to_underlying(type)];
+    name = magic_enum::enum_name(type);
+    for (const std::string_view kind :
+         {"OPERATOR_", "COMPARE_", "CONJUNCTION_", "VALUE_", "WINDOW_"}) {
+      if (name.starts_with(kind)) {
+        name.remove_prefix(kind.size());
+        break;
+      }
     }
   }
-  return name;
+  names[std::to_underlying(ExpressionType::GROUPING_FUNCTION)] = "GROUPING";
+  return names;
+}();
+
+}  // namespace
+
+std::string_view ExpressionTypeToString(ExpressionType type) {
+  return TYPE_NAMES[std::to_underlying(type)];
 }
 
 std::string_view ExpressionTypeToOperator(ExpressionType type) {

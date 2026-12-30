@@ -26,6 +26,7 @@
 #include <absl/strings/strip.h>
 
 #include <iterator>
+#include <ranges>
 #include <span>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -429,8 +430,8 @@ TableClause PEGTransformerFactory::TransformCreateColumnList(
                        result.conflict = std::move(column.conflict);
                      }
                      info->columns.push_back(std::move(column.column));
-                     absl::c_move(column.constraints,
-                                  std::back_inserter(info->constraints));
+                     info->constraints.append_range(
+                       std::views::as_rvalue(column.constraints));
                    },
                    [&](ParsedConstraint& constraint) {
                      info->constraints.push_back(std::move(constraint));
@@ -716,7 +717,7 @@ std::vector<std::string> PEGTransformerFactory::TransformDottedIdentifier(
   parts.reserve(labels ? labels->size() + 1 : 1);
   parts.push_back(name.GetIdentifierName());
   if (labels) {
-    absl::c_copy(*labels, std::back_inserter(parts));
+    parts.append_range(*labels);
   }
   return parts;
 }

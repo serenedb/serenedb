@@ -35,7 +35,8 @@ class CaseExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::CASE;
 
  public:
-  CaseExpression();
+  CaseExpression()
+    : ParsedExpression(ExpressionType::CASE_EXPR, ExpressionClass::CASE) {}
 
  public:
   const std::vector<CaseCheck>& CaseChecks() const { return case_checks; }
@@ -46,7 +47,9 @@ class CaseExpression : public ParsedExpression {
   std::unique_ptr<ParsedExpression>& OperandMutable() { return operand; }
 
  public:
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return ToString<CaseExpression, ParsedExpression>(*this, operand.get());
+  }
 
   bool Equals(const ParsedExpression& other) const override;
 

@@ -76,34 +76,34 @@ class BinarySerializer final : public Serializer {
   void OnOptionalPropertyBegin(const field_id_t field_id, const char* tag,
                                bool present) final;
   void OnOptionalPropertyEnd(bool present) final;
-  void OnListBegin(idx_t count) final;
-  void OnListEnd() final;
+  void OnListBegin(idx_t count) final { VarIntEncode(count); }
+  void OnListEnd() final {}
   void OnObjectBegin() final;
   void OnObjectEnd() final;
-  void OnNullableBegin(bool present) final;
-  void OnNullableEnd() final;
+  void OnNullableBegin(bool present) final { WriteValue(present); }
+  void OnNullableEnd() final {}
 
   //-------------------------------------------------------------------------
   // Primitive Types
   //-------------------------------------------------------------------------
   void WriteNull() final;
-  void WriteValue(char value) final;
-  void WriteValue(uint8_t value) final;
-  void WriteValue(int8_t value) final;
-  void WriteValue(uint16_t value) final;
-  void WriteValue(int16_t value) final;
-  void WriteValue(uint32_t value) final;
-  void WriteValue(int32_t value) final;
-  void WriteValue(uint64_t value) final;
-  void WriteValue(int64_t value) final;
+  void WriteValue(char value) final { Write(value); }
+  void WriteValue(uint8_t value) final { VarIntEncode(value); }
+  void WriteValue(int8_t value) final { VarIntEncode(value); }
+  void WriteValue(uint16_t value) final { VarIntEncode(value); }
+  void WriteValue(int16_t value) final { VarIntEncode(value); }
+  void WriteValue(uint32_t value) final { VarIntEncode(value); }
+  void WriteValue(int32_t value) final { VarIntEncode(value); }
+  void WriteValue(uint64_t value) final { VarIntEncode(value); }
+  void WriteValue(int64_t value) final { VarIntEncode(value); }
   void WriteValue(hugeint_t value) final;
   void WriteValue(uhugeint_t value) final;
-  void WriteValue(float value) final;
-  void WriteValue(double value) final;
+  void WriteValue(float value) final { Write(value); }
+  void WriteValue(double value) final { Write(value); }
   void WriteValue(const string_t value) final;
   void WriteValue(const std::string& value) final;
   void WriteValue(const char* value) final;
-  void WriteValue(bool value) final;
+  void WriteValue(bool value) final { Write<uint8_t>(value); }
   void WriteDataPtr(const_data_ptr_t ptr, idx_t count) final;
   optional_ptr<WriteStream> BeginDataParts(idx_t size) final;
 

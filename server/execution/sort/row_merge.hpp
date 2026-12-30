@@ -182,7 +182,9 @@ class RowMerge {
       return _inputs[input].begin + row;
     }
     size_t First() const;
-    size_t RoundRows() const;
+    size_t RoundRows() const {
+      return RoundRowsOf(_merge._row_bytes, _inputs.size(), _merge._threads);
+    }
     bool Borders(std::vector<Border>& borders) const;
     Item Least(size_t input) const;
     void Prefetch(const Item* items, size_t count) const;
@@ -240,7 +242,9 @@ class RowMerge {
   void LoadHeldWords(const SortedPiece& piece, size_t at, size_t count,
                      Item* to) const;
   void LoadWords(Item* items, size_t count) const;
-  bool IsBefore(const Border& row, const Border& border) const;
+  bool IsBefore(const Border& row, const Border& border) const {
+    return ordering::BorderOrder(_plan.SortKeys().LessFrom(0))(row, border);
+  }
   Slices AllRows() const;
   static size_t CountRows(const Slices& slices);
   bool HasPagesThatStartAlike() const;

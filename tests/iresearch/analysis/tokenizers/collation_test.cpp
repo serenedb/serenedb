@@ -47,10 +47,10 @@ inline irs::analysis::Tokenizer::ptr MakeCollation(
 irs::bstring ReferenceKey(std::string_view locale_name, std::string_view data) {
   std::string collation;
   duckdb::text::Locale::FromName(locale_name).GetCollation(collation);
-  const duckdb::collation::Collator collator{collation};
+  const auto& collator = duckdb::collation::Collator::Get(collation);
   duckdb::collation::CollationBuffer buffer;
-  collator.GetSortKey(data.data(), data.size(), buffer);
-  return irs::bstring{buffer.key.data(), buffer.key.size() - 1};
+  const auto key = collator.GetSortKey(data, buffer);
+  return irs::bstring{key.data(), key.size()};
 }
 
 irs::bstring BlockTerm(irs::analysis::Tokenizer& stream,

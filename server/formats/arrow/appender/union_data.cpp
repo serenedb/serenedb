@@ -33,7 +33,7 @@ void ArrowUnionData::Initialize(ArrowAppendData& result,
 }
 
 void ArrowUnionData::Append(ArrowAppendData& append_data, const Vector& input,
-                            idx_t from, idx_t to, idx_t input_size) {
+                            idx_t from, idx_t to) {
   const auto size = to - from;
   auto& types_buffer = append_data.GetMainBuffer();
   const auto appended = types_buffer.size();
@@ -45,8 +45,9 @@ void ArrowUnionData::Append(ArrowAppendData& append_data, const Vector& input,
     type_ids[i] = tag.IsValid() ? tag.GetValue() : union_tag_t{0};
   }
   for (idx_t i = 0; i < append_data.child_data.size(); ++i) {
-    append_data.child_data[i]->AppendChild(UnionVector::GetMember(input, i),
-                                           from, to, input_size);
+    auto& child_data = *append_data.child_data[i];
+    child_data.append_vector(child_data, UnionVector::GetMember(input, i), from,
+                             to);
   }
   append_data.row_count += size;
 }
@@ -56,15 +57,9 @@ void ArrowUnionData::Finalize(ArrowAppendData& append_data,
   result->n_buffers = 1;
   result->buffers[0] = append_data.GetMainBuffer().data();
 
-  auto& child_types = UnionType::CopyMemberTypes(type);
-  ArrowAppender::AddChildren(append_data, child_types.size());
-  result->children = append_data.child_pointers.data();
-  result->n_children = NumericCast<int64_t>(child_types.size());
-  for (idx_t i = 0; i < child_types.size(); i++) {
-    auto& child_type = child_types[i].second;
-    append_data.child_arrays[i] = *ArrowAppender::FinalizeChild(
-      child_type, std::move(append_data.child_data[i]));
-  }
+  append_data.FinalizeChildren(*result, [&](idx_t i) -> const LogicalType& {
+    return UnionType::GetMemberType(type, i);
+  });
 }
 
 }  // namespace duckdb

@@ -32,6 +32,9 @@ class LogicalLookupJoin : public LogicalUnconditionalJoin {
 
  public:
   LogicalGet& GetSource() { return downCast<LogicalGet>(*children[1]); }
+  const LogicalGet& GetSource() const {
+    return downCast<LogicalGet>(*children[1]);
+  }
 
   idx_t EstimateCardinality(ClientContext& context) override;
 

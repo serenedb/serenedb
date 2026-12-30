@@ -77,9 +77,7 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
       payload_types_filters.push_back(aggr.GetFilter()->GetReturnType());
     }
   }
-  for (const auto& pay_filters : payload_types_filters) {
-    payload_types.push_back(pay_filters);
-  }
+  payload_types.append_range(payload_types_filters);
   aggregate_objects = AggregateObject::CreateAggregateObjects(bindings);
 
   // filter_indexes must be pre-built, not lazily instantiated in parallel...
@@ -334,10 +332,10 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateState : public GlobalSourceState {
  public:
-  PerfectHashAggregateState() : ht_scan_position(0) {}
+  PerfectHashAggregateState() {}
 
   //! The current position to scan the HT for output tuples
-  idx_t ht_scan_position;
+  idx_t ht_scan_position{0};
   std::atomic<idx_t> scanned_slots{0};
 };
 
@@ -351,8 +349,7 @@ ProgressData PhysicalPerfectHashAggregate::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
   auto& state = downCast<PerfectHashAggregateState>(gstate_p);
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(*sink_state);
-  return ProgressData{double(state.scanned_slots.load()),
-                      double(gstate.ht->Capacity()), false};
+  return ProgressData::Of(state.scanned_slots.load(), gstate.ht->Capacity());
 }
 
 void PhysicalPerfectHashAggregate::SourceFinished(

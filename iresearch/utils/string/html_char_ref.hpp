@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -54,7 +55,7 @@ inline HtmlCharRef ParseHtmlNumericRef(const char* p,
     uint32_t digit;
     if (*p >= '0' && *p <= '9') {
       digit = static_cast<uint32_t>(*p - '0');
-    } else if (hex && absl::ascii_isxdigit(static_cast<unsigned char>(*p))) {
+    } else if (hex && absl::IsHexDigit(*p)) {
       digit = static_cast<uint32_t>((*p | 0x20) - 'a' + 10);
     } else {
       break;

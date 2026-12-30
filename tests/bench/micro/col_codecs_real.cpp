@@ -273,7 +273,7 @@ uint32_t RowGroupSize() {
     if (const char* e = std::getenv("SDB_BENCH_ROW_GROUP")) {
       return static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
     }
-    return static_cast<uint32_t>(DEFAULT_ROW_GROUP_SIZE);
+    return static_cast<uint32_t>(duckdb::DEFAULT_ROW_GROUP_SIZE);
   }();
   return size;
 }

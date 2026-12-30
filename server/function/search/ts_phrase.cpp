@@ -755,10 +755,8 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
     std::string bare_text;
     std::unique_ptr<duckdb::Expression> structured;
     const duckdb::Expression* part = &part_expr_ref;
-    if (part->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-      const auto& val =
-        irs::utils::downCast<duckdb::BoundConstantExpression>(*part).GetValue();
-      if (auto parts = TryGetTSQueryParts(val)) {
+    if (const auto* val = duckdb::BoundConstantExpression::TryGet(*part)) {
+      if (auto parts = TryGetTSQueryParts(*val)) {
         if (parts->boost != irs::kNoBoost || !parts->tokenizer.empty()) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -773,10 +771,10 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         } else {
           bare_text = std::move(parts->text);
         }
-      } else if (!val.IsNull() &&
-                 (val.type().id() == duckdb::LogicalTypeId::VARCHAR ||
-                  val.type().id() == duckdb::LogicalTypeId::BLOB)) {
-        bare_text = duckdb::StringValue::Get(val);
+      } else if (!val->IsNull() &&
+                 (val->type().id() == duckdb::LogicalTypeId::VARCHAR ||
+                  val->type().id() == duckdb::LogicalTypeId::BLOB)) {
+        bare_text = duckdb::StringValue::Get(*val);
       } else {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("## part must be a VARCHAR constant"),

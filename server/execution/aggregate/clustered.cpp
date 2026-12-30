@@ -82,13 +82,9 @@ static_assert((1 << SLOT_GRP_BITS) >= STANDARD_VECTOR_SIZE,
 struct Slot {  // really just a 64-bits integer
   union {
     struct {
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-      uint64_t cursor : SLOT_CURSOR_BITS, idx : SLOT_GRP_BITS,
-                                                gid : SLOT_GID_BITS;
-#else  // reverse order
-      uint64_t gid : SLOT_GID_BITS, idx : SLOT_GRP_BITS,
-                                          cursor : SLOT_CURSOR_BITS;
-#endif
+      uint64_t cursor : SLOT_CURSOR_BITS;
+      uint64_t idx : SLOT_GRP_BITS;
+      uint64_t gid : SLOT_GID_BITS;
     } bitfields;
     uint64_t i64;  // allows to increment cursor without bit extraction logic
   } val;
@@ -336,11 +332,11 @@ const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
     return nullptr;
   }
   const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (dict_data == nullptr) {
+  if (!dict_data) {
     return nullptr;
   }
   auto run_range = runs();
-  if (run_range.size() == 1 && run_range[0].sel == nullptr) {
+  if (run_range.size() == 1 && !run_range[0].sel) {
     return dict_data;
   }
   D_ASSERT(state);

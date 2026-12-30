@@ -41,8 +41,7 @@ DictionaryDecoder::DictionaryDecoder(ColumnReader& reader)
   : reader(reader),
     offset_buffer(reader.encoding_buffers[0]),
     valid_sel(STANDARD_VECTOR_SIZE),
-    dictionary_selection_vector(STANDARD_VECTOR_SIZE),
-    dictionary_size(0) {}
+    dictionary_selection_vector(STANDARD_VECTOR_SIZE) {}
 
 void DictionaryDecoder::InitializeDictionary(
   idx_t new_dictionary_size, optional_ptr<TableFilterState> filter_state,
@@ -167,10 +166,6 @@ void DictionaryDecoder::Skip(uint8_t* defines, idx_t skip_count) {
   idx_t valid_count = reader.GetValidCount(defines, skip_count);
   // skip past the valid offsets
   dict_decoder->Skip(NumericCast<uint32_t>(valid_count));
-}
-
-bool DictionaryDecoder::CanFilter(const TableFilterState& filter_state) {
-  return dictionary_size > 0 && filter_state.can_cache;
 }
 
 void DictionaryDecoder::CreateFilterCache(TableFilterState& state) {

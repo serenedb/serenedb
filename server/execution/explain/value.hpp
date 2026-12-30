@@ -76,7 +76,7 @@ class ExplainValue {
 //! flat form from ExplainValue::ToString.
 struct ExplainNode {
   ExplainNode() = default;
-  explicit ExplainNode(std::string label_p);
+  explicit ExplainNode(std::string label_p) : label(std::move(label_p)) {}
 
   std::string label;
   InsertionOrderPreservingMap<ExplainValue> attributes;

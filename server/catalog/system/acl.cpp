@@ -86,10 +86,10 @@ std::string ReadAclName(std::string_view& text) {
   return name;
 }
 
-irs::pg::SqlErrorData AclSyntaxError(std::string message,
+irs::pg::SqlErrorData AclSyntaxError(std::string_view message,
                                      std::string_view hint = {}) {
   return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                        ERR_MSG(std::move(message)), ERR_HINT(hint));
+                        ERR_MSG(message), ERR_HINT(hint));
 }
 
 std::optional<Oid> AclRole(const catalog::CatalogView& view,

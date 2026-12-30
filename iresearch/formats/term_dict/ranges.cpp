@@ -31,6 +31,8 @@
 
 #include "iresearch/formats/term_dict/cursor.hpp"
 #include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 
@@ -350,7 +352,7 @@ void RangeWriter::Push(size_t level, const Child& child) {
     group.meta = child.meta;
   }
   if (level != 0) {
-    group.docs.insert(group.docs.end(), child.docs.begin(), child.docs.end());
+    group.docs.append_range(child.docs);
   }
   group.docs_count += child.docs_count;
   const uint32_t fanout = level == 0 ? kLeafFanout : kFanout;
@@ -385,8 +387,7 @@ void RangeWriter::Release(size_t level) {
                                ordering::OneWord{[](doc_id_t doc) {
                                  return static_cast<uint32_t>(doc);
                                }});
-    posting.docs.erase(std::ranges::unique(posting.docs).begin(),
-                       posting.docs.end());
+    containers::Unique(posting.docs);
     PostingRecord record;
     _pw->WritePostings(
       PostingRows{

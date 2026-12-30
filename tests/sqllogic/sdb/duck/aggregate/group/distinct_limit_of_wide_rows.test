@@ -1,0 +1,44 @@
+control substitution on
+
+# with a LIMIT of at most 2048, a table of groups grows and keeps its rows when a thread divides them into more partitions
+
+statement ok
+CREATE TABLE dlw_pages AS SELECT i, md5((i % 2000)::TEXT) AS a, md5((i % 2000 + 1)::TEXT) AS b, md5((i % 2000 + 2)::TEXT) AS c, CASE WHEN i % 2000 <> 7 THEN md5((i % 2000 + 3)::TEXT) END AS d FROM range(300000) t(i);
+
+
+foreach threads 1 2 3 4 8
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT count(*) AS groups, count(DISTINCT a) AS keys, count(d) AS known FROM (SELECT DISTINCT a, b, c, d FROM dlw_pages LIMIT 2048) q;
+----
+groups	keys	known
+2000	2000	1999
+
+
+query
+SELECT count(*) AS groups, count(DISTINCT a) AS keys FROM (SELECT a, b, c, d, a || b AS e, c || a AS f, b || a AS g, a || c AS h FROM dlw_pages GROUP BY ALL LIMIT 2048) q;
+----
+groups	keys
+2000	2000
+
+
+query
+SELECT count(*) AS groups, count(DISTINCT i) AS keys, count(*) FILTER (WHERE a = md5((i % 2000)::TEXT)) AS right_rows FROM (SELECT DISTINCT a, b, c, d, i FROM dlw_pages LIMIT 2048) q;
+----
+groups	keys	right_rows
+2048	2048	2048
+
+
+endloop
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP TABLE dlw_pages;

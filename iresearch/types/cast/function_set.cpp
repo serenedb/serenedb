@@ -37,7 +37,9 @@ BoundCastInfo BindCastInput::GetCastFunction(const LogicalType& source,
   GetCastFunctionInput input(context);
   input.scope = scope;
   input.query_location = query_location;
-  return function_set.GetCastFunction(source, target, input);
+  auto cast = function_set.GetCastFunction(source, target, input);
+  parallel_unsafe |= cast.IsParallelUnsafe();
+  return cast;
 }
 
 BindCastFunction::BindCastFunction(bind_cast_function_t function_p,
@@ -79,7 +81,11 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     BindCastInput input(*this, bind_function.info.get(), get_input.context);
     input.scope = get_input.scope;
     input.query_location = get_input.query_location;
-    return bind_function.function(input, source, target);
+    auto cast = bind_function.function(input, source, target);
+    if (input.parallel_unsafe) {
+      cast.SetParallelUnsafe();
+    }
+    return cast;
   };
 
   // Registered casts can have different semantics, so only their own statistics

@@ -33,6 +33,7 @@
 #include "server/formats/values/parsers.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
+#include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
 
@@ -150,6 +151,10 @@ static std::unique_ptr<FunctionData> JSONTransformBind(
     JSONTreeParser parser(JSONCommon::READ_FLAG);
     auto& root = JSONCommon::ReadDocument(parser, structure_string);
     bound_function.SetReturnType(StructureStringToType(root, input));
+    bound_function.SetParallelUnsafe(BoundCastExpression::IsParallelUnsafe(
+      input.GetClientContext(),
+      input.HasBinder() ? &input.GetBinder() : nullptr,
+      bound_function.GetReturnType()));
   }
   return std::make_unique<VariableReturnBindData>(
     bound_function.GetReturnType());

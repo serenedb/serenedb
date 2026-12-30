@@ -45,7 +45,9 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder/row.hpp"
+#include "server/planner/index/expression.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -67,6 +69,21 @@ bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
     uses->NoteRight(role, table, kUse);
   }
   return allowed;
+}
+
+bool IndexesUseTypesOrFunctions(const catalog::CatalogView& view,
+                                const catalog::Object& table) {
+  bool found = false;
+  const auto oid = table.header.oid;
+  view.VersionOf(oid).ForEachIndex(oid, [&](const catalog::Object& index) {
+    found |= absl::c_any_of(
+      index.As<catalog::IndexDefinition>().used, [&](catalog::Oid used) {
+        const auto& object = view.Find(used);
+        return object && (object->header.kind == catalog::Kind::Type ||
+                          object->header.kind == catalog::Kind::Function);
+      });
+  });
+  return found;
 }
 
 std::string Shown(duckdb::ClientContext& context, const duckdb::Value& value) {
@@ -172,6 +189,17 @@ RowRules::RowRules(duckdb::ClientContext& context,
   absl::c_sort(checks, [](const Computed& left, const Computed& right) {
     return left.name < right.name;
   });
+  const auto unsafe = [](const Computed& rule) {
+    return rule.value->IsParallelUnsafe();
+  };
+  parallel_unsafe =
+    absl::c_any_of(domains,
+                   [](const auto& cast) { return cast->IsParallelUnsafe(); }) ||
+    absl::c_any_of(generated, unsafe) || absl::c_any_of(checks, unsafe) ||
+    (IndexesUseTypesOrFunctions(ConnectionContext::Get(context).View(),
+                                object) &&
+     IsParallelUnsafe(
+       context, *object.RunningAs<search::Store>().CurrentLayout()->Config()));
 }
 
 RowChecker::RowChecker(duckdb::ClientContext& context, const RowRules& rules)

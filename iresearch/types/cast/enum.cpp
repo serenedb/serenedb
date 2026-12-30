@@ -34,7 +34,7 @@ static bool EnumEnumCast(Vector& source, Vector& result, idx_t count,
           HandleCastError::AssignError(
             CastExceptionText<string_t>(dictionary_data[value],
                                         source.GetType(), res_enum_type),
-            vector_cast_data.parameters);
+            vector_cast_data.parameters, ERRCODE_INVALID_TEXT_REPRESENTATION);
           vector_cast_data.all_converted = false;
         }
         return std::nullopt;

@@ -25,7 +25,10 @@
 
 #include <type_traits>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin_text.hpp"
 #include "server/catalog/types/oids.hpp"
 #include "server/function/builtin/list.hpp"
@@ -114,8 +117,9 @@ D& BuiltinFunctions::Merge(Set functions, std::string_view alias_of) {
     }
   }
   if (!definition->functions.Merge(std::move(functions))) {
-    throw InternalException(
-      "A function %s with the same parameters is already registered", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("A function ", SQLQuotedIdentifier::ToString(name),
+                            " with the same parameters is already registered"));
   }
   return *definition;
 }

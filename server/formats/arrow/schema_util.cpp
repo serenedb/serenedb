@@ -22,7 +22,7 @@
 
 #include <cstring>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 namespace duckdb {
 namespace {

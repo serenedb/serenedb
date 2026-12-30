@@ -20,7 +20,7 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -159,8 +159,8 @@ struct MakeTimestampOperator {
   static RESULT_TYPE Operation(T value) {
     const auto result = RESULT_TYPE(value);
     if (!result.IsFinite()) {
-      throw ConversionException("Timestamp microseconds out of range: %ld",
-                                value);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Timestamp microseconds out of range: ", value));
     }
     return RESULT_TYPE(value);
   }

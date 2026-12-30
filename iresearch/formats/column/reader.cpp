@@ -408,6 +408,24 @@ ColumnReader::BlockBytes ColumnReader::BytesOf(
   };
 }
 
+bool ColumnReader::HasReadHeader(size_t block,
+                                 const duckdb::InputFile& file) const noexcept {
+  const auto& m = _segments[block];
+  const auto bytes = std::min(m.byte_size, codecs::kMostHeaderBytes);
+  return file.IsPaged() &&
+         _notes[block].different_rows.load(std::memory_order_relaxed) != 0 &&
+         file.Warm(m.file_offset, bytes) == bytes;
+}
+
+duckdb::FileRange ColumnReader::CodesOf(size_t block,
+                                        const duckdb::InputFile& file,
+                                        const ScanColumn& column) const {
+  const auto& m = _segments[block];
+  return Functions(block, column)
+    .codes_range(file.Data() + m.file_offset, m.byte_size, m.tuple_count,
+                 m.codec->type);
+}
+
 ColumnReader::BlockBytes ColumnReader::GuessBytes(size_t block,
                                                   const duckdb::InputFile& file,
                                                   BlockReads reads,
@@ -415,6 +433,10 @@ ColumnReader::BlockBytes ColumnReader::GuessBytes(size_t block,
   constexpr uint64_t kRequest = duckdb::InputFile::HINT_CHUNK;
   const auto& m = _segments[block];
   const auto& codes = s.ahead.Codes();
+  if (!reads.codes && HasReadHeader(block, file)) {
+    const auto known = CodesOf(block, file, s.column);
+    return BytesOf(block, known.offset, known.offset + known.size, reads);
+  }
   if (file.IsPaged() && !reads.All() && codes.end != 0) {
     double begin = 0;
     auto end = std::ceil(m.tuple_count * codes.row_bytes);
@@ -584,8 +606,7 @@ void ColumnReader::SeeCodes(size_t block, ReadContext& ctx,
       return false;
     }
     const auto& m = _segments[b];
-    const auto codes = Functions(b, column).codes_range(
-      file->Data() + m.file_offset, m.byte_size, m.tuple_count, m.codec->type);
+    const auto codes = CodesOf(b, *file, column);
     const auto end = codes.offset + codes.size;
     if (s) {
       s->ahead.Codes() = {

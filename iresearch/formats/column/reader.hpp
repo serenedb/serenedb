@@ -536,6 +536,10 @@ class ColumnReader {
                      const ScanState* s) const noexcept;
   BlockBytes BytesOf(size_t block, uint64_t codes_begin, uint64_t codes_end,
                      BlockReads reads) const noexcept;
+  bool HasReadHeader(size_t block,
+                     const duckdb::InputFile& file) const noexcept;
+  duckdb::FileRange CodesOf(size_t block, const duckdb::InputFile& file,
+                            const ScanColumn& column) const;
   BlockBytes GuessBytes(size_t block, const duckdb::InputFile& file,
                         BlockReads reads, ScanState& s) const noexcept;
   size_t InMemoryUntil(size_t block, size_t end_block,

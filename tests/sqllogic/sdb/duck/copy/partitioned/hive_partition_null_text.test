@@ -75,3 +75,25 @@ code=%4EULL
 code=%4Eull
 code=__HIVE_DEFAULT_PARTITION__
 code=nullable
+
+query
+SELECT id, hive_partition_component(k, v) AS folder
+FROM (VALUES
+  (1, 'a/b c', 'é=100%'),
+  (2, '__HIVE_DEFAULT_PARTITION__', '__hive_default_partition__'),
+  (3, 'NULL', 'nuLL'),
+  (4, '', ''),
+  (5, 'a=b', NULL),
+  (6, NULL, 'ignored'),
+  (7, 'a/b c', '%4EULL')
+) t(id, k, v)
+ORDER BY id;
+----
+id	folder
+1	a%2Fb%20c=%C3%A9%3D100%25
+2	__HIVE_DEFAULT_PARTITION__=%5F_hive_default_partition__
+3	NULL=%6EuLL
+4	=
+5	a%3Db=__HIVE_DEFAULT_PARTITION__
+6	NULL
+7	a%2Fb%20c=%254EULL

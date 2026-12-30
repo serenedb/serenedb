@@ -9,8 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/str_cat.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
 
+#include <cstring>
+#include <optional>
+
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -23,28 +28,50 @@ namespace {
 void HivePartitionComponentFunction(DataChunk& args, ExpressionState& state,
                                     Vector& result) {
   const auto count = args.size();
-  Vector value_text(LogicalType::VARCHAR, count);
-  VectorOperations::DefaultCast(args.data[1], value_text, count);
+  auto& input = args.data[1];
+  std::optional<Vector> cast;
+  if (input.GetType() != LogicalType::VARCHAR) {
+    cast.emplace(LogicalType::VARCHAR, count);
+    VectorOperations::DefaultCast(input, *cast, count);
+  }
   auto names = args.data[0].Values<string_t>();
-  auto values = value_text.Values<string_t>();
+  auto values = (cast ? *cast : input).Values<string_t>();
   auto writer = FlatVector::Writer<string_t>(result, count);
+  constexpr std::string_view null_name =
+    HivePartitioning::DEFAULT_PARTITION_NAME;
   for (idx_t row = 0; row < count; row++) {
     auto name = names[row];
     if (!name.IsValid()) {
       writer.WriteNull();
       continue;
     }
-    auto value = values[row];
-    // the name and the value are escaped the same way url_encode does
-    const auto escaped_name =
-      HivePartitioning::Escape(name.GetValue().AsView());
-    const auto component =
-      value.IsValid()
-        ? absl::StrCat(escaped_name, "=",
-                       HivePartitioning::EscapeValue(value.GetValue().AsView()))
-        : absl::StrCat(escaped_name, "=",
-                       HivePartitioning::DEFAULT_PARTITION_NAME);
-    writer.WriteValue(string_t::Safe(component));
+    const auto key = name.GetValue().AsView();
+    const auto key_size = StringUtil::URLEncodeSize(key.data(), key.size());
+    const auto value = values[row];
+    const auto text = value.IsValid() ? value.GetValue().AsView() : null_name;
+    const bool escape_first =
+      value.IsValid() && (HivePartitioning::IsNull(text) ||
+                          absl::EqualsIgnoreCase(text, null_name));
+    const auto value_size =
+      !value.IsValid() ? null_name.size()
+      : escape_first   ? text.size() + 2
+                       : StringUtil::URLEncodeSize(text.data(), text.size());
+    auto& component = writer.WriteEmptyString(key_size + 1 + value_size);
+    auto* out = component.GetDataWriteable();
+    StringUtil::URLEncodeBuffer(key.data(), key.size(), out);
+    out[key_size] = '=';
+    out += key_size + 1;
+    if (!value.IsValid()) {
+      std::memcpy(out, null_name.data(), null_name.size());
+    } else if (escape_first) {
+      *out = '%';
+      const auto first = static_cast<unsigned char>(text.front());
+      absl::BytesToHexStringInternal<true>(&first, out + 1, 1);
+      std::memcpy(out + 3, text.data() + 1, text.size() - 1);
+    } else {
+      StringUtil::URLEncodeBuffer(text.data(), text.size(), out);
+    }
+    component.Finalize();
   }
 }
 

@@ -9,7 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
 #include <optional>
+#include <span>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -35,6 +37,8 @@ using regexp_util::TryParseConstantPattern;
 
 namespace {
 
+constexpr int kInlineGroups = 10;
+
 struct DynamicExtractAllState final : FunctionLocalState {
   explicit DynamicExtractAllState(const RegexpBaseBindData& info)
     : cache(info.options) {}
@@ -50,7 +54,7 @@ std::unique_ptr<FunctionLocalState> RegexpExtractAll::InitLocalState(
   FunctionData* bind_data) {
   auto& info = downCast<RegexpBaseBindData>(*bind_data);
   if (info.constant_pattern) {
-    return std::make_unique<RegexLocalState>(info, true);
+    return std::make_unique<RegexLocalState>(info);
   }
   return std::make_unique<DynamicExtractAllState>(info);
 }
@@ -65,29 +69,37 @@ std::unique_ptr<FunctionLocalState> RegexpExtractAllStruct::InitLocalState(
   return nullptr;
 }
 
-template<typename CB>
-idx_t ExtractAllMatches(ExpressionState& state, const string_t& string,
-                        re2::RE2& pattern, int32_t group,
-                        RegexStringPieceArgs& args, CB&& emit) {
-  if (group < 0) {
-    return 0;
-  }
-  auto input = CreateStringPiece(string);
-  // If the requested group index is out of bounds
-  // we want to throw only if there is a match
-  bool throw_on_group_found = (idx_t)group > args.size;
+[[noreturn]] IRS_NO_INLINE static void ThrowGroupError(int count, int group) {
+  throw InvalidInputException("Pattern has %d groups. Cannot access group %d",
+                              count, group);
+}
 
+template<typename CB>
+void ExtractAllMatches(ExpressionState& state, const string_t& string,
+                       const re2::RE2& pattern, int32_t group,
+                       RegexStringPieceArgs& args,
+                       std::span<re2::StringPiece>& storage, CB&& emit) {
+  if (group < 0) {
+    return;
+  }
+  const auto input = CreateStringPiece(string);
+  const auto index = UnsafeNumericCast<idx_t>(group);
+  const auto available = pattern.NumberOfCapturingGroups();
+  const auto size = available < kInlineGroups
+                      ? UnsafeNumericCast<idx_t>(available + 1)
+                    : group <= available ? index + 1
+                                         : 1;
+  if (size > storage.size()) {
+    storage = args.SetSize(UnsafeNumericCast<idx_t>(available));
+  }
+  const auto groups = storage.first(size);
   idx_t startpos = 0;
   idx_t count = 0;
-  for (idx_t iteration = 0;
-       NextMatch(pattern, input, startpos, args.group_buffer,
-                 UnsafeNumericCast<int>(args.size + 1));
-       iteration++) {
-    if (!iteration && throw_on_group_found) {
-      throw InvalidInputException(
-        "Pattern has %d groups. Cannot access group %d", args.size, group);
+  while (NextMatch(pattern, input, startpos, groups)) {
+    if (index >= groups.size()) [[unlikely]] {
+      ThrowGroupError(available, group);
     }
-    emit(args.group_buffer[group]);
+    emit(groups[index]);
     if (++count % MATCHES_PER_INTERRUPT_CHECK == 0) {
       state.InterruptCheck();
     }
@@ -96,7 +108,6 @@ idx_t ExtractAllMatches(ExpressionState& state, const string_t& string,
       break;
     }
   }
-  return count;
 }
 
 void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
@@ -133,6 +144,8 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
     groups = &dynamic.group_buffer;
   }
 
+  std::array<re2::StringPiece, kInlineGroups> local_groups;
+  std::span<re2::StringPiece> storage{local_groups};
   auto list_writer =
     FlatVector::Writer<VectorListType<string_t>>(result, args.size());
   for (idx_t row = 0; row < args.size(); row++) {
@@ -143,8 +156,6 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
         pattern_valid = false;
       } else {
         stored_re = &cache->Get(CreateStringPiece(pattern_entry.GetValue()));
-        groups->SetSize(
-          UnsafeNumericCast<idx_t>(stored_re->NumberOfCapturingGroups()));
       }
     }
     auto string_entry = strings_entries[row];
@@ -159,7 +170,7 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
     auto& string_val = string_entry.GetValue();
     auto list = list_writer.WriteDynamicList();
     ExtractAllMatches(
-      state, string_val, re, group_index, *groups,
+      state, string_val, re, group_index, *groups, storage,
       [&](const re2::StringPiece& match_group) {
         auto& child_writer = list.WriteElement();
         if (match_group.empty()) {
@@ -196,8 +207,7 @@ static list_entry_t ExtractStructAllSingleTuple(
 
   auto input_piece = CreateStringPiece(string_val);
   idx_t startpos = 0;
-  while (NextMatch(re, input_piece, startpos, group_spans.data(),
-                   UnsafeNumericCast<int>(group_count + 1))) {
+  while (NextMatch(re, input_piece, startpos, group_spans)) {
     // Ensure capacity
     if (current_list_size + 1 >= ListVector::GetListCapacity(result)) {
       ListVector::Reserve(result, ListVector::GetListCapacity(result) * 2);

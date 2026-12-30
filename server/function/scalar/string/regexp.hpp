@@ -13,6 +13,7 @@
 
 #include <span>
 
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
@@ -41,10 +42,9 @@ static constexpr idx_t MATCHES_PER_INTERRUPT_CHECK = 1 << 10;
 
 idx_t AdvanceOneUTF8Basic(const re2::StringPiece& input, idx_t base);
 inline bool NextMatch(const re2::RE2& pattern, const re2::StringPiece& input,
-                      idx_t& position, re2::StringPiece* groups,
-                      int group_count) {
+                      idx_t& position, std::span<re2::StringPiece> groups) {
   if (!pattern.Match(input, position, input.size(), re2::RE2::UNANCHORED,
-                     groups, group_count)) {
+                     groups.data(), UnsafeNumericCast<int>(groups.size()))) {
     return false;
   }
   position =
@@ -163,50 +163,14 @@ struct RegexpExtractBindData : public RegexpBaseBindData {
   bool Equals(const FunctionData& other_p) const override;
 };
 
-struct RegexStringPieceArgs {
-  RegexStringPieceArgs() : size(0), capacity(0), group_buffer(nullptr) {}
-  void Init(idx_t size) {
-    this->size = size;
-    // Allocate for one extra, for the all-encompassing match group
-    this->capacity = size + 1;
-    group_buffer = AllocateArray<re2::StringPiece>(capacity);
+class RegexStringPieceArgs {
+ public:
+  std::span<re2::StringPiece> SetSize(idx_t count) {
+    return {irs::RoomFor(_groups, count + 1), count + 1};
   }
-  std::span<re2::StringPiece> SetSize(idx_t size) {
-    this->size = size;
-    if (size + 1 > capacity) {
-      Clear();
-      Init(size);
-    }
-    return {group_buffer, size + 1};
-  }
-
-  RegexStringPieceArgs& operator=(RegexStringPieceArgs&& other) noexcept {
-    this->size = other.size;
-    this->capacity = other.capacity;
-    this->group_buffer = other.group_buffer;
-    other.size = 0;
-    other.capacity = 0;
-    other.group_buffer = nullptr;
-    return *this;
-  }
-
-  ~RegexStringPieceArgs() { Clear(); }
 
  private:
-  void Clear() {
-    DeleteArray<re2::StringPiece>(group_buffer, capacity);
-    group_buffer = nullptr;
-
-    size = 0;
-    capacity = 0;
-  }
-
- public:
-  idx_t size;
-  //! The currently allocated capacity for the groups
-  idx_t capacity;
-  //! Used by ExtractAll to pre-allocate the storage for the groups
-  re2::StringPiece* group_buffer;
+  irs::ScratchVector<re2::StringPiece> _groups;
 };
 
 class RegexLiteral {
@@ -264,18 +228,12 @@ class RegexLiteral {
 };
 
 struct RegexLocalState : public FunctionLocalState {
-  explicit RegexLocalState(RegexpBaseBindData& info, bool extract_all = false)
+  explicit RegexLocalState(const RegexpBaseBindData& info)
     : constant_pattern(re2::StringPiece(info.constant_string.c_str(),
                                         info.constant_string.size()),
                        info.options) {
     if (!constant_pattern.ok()) {
       regexp_util::ThrowPatternError(constant_pattern);
-    }
-    if (extract_all) {
-      auto group_count_p = constant_pattern.NumberOfCapturingGroups();
-      if (group_count_p != -1) {
-        group_buffer.Init(NumericCast<idx_t>(group_count_p));
-      }
     }
     D_ASSERT(info.constant_pattern);
     literal = RegexLiteral::FromPattern(constant_pattern);
@@ -292,7 +250,6 @@ struct RegexLocalState : public FunctionLocalState {
 
   RE2 constant_pattern;
   std::optional<RegexLiteral> literal;
-  //! Used by regexp_extract_all to pre-allocate the args
   RegexStringPieceArgs group_buffer;
   std::string rewrite;
   std::string replaced;
@@ -344,7 +301,7 @@ class RegexRowPattern {
     if (!literal) {
       return func([&regex = Get(pattern)](const auto& input, auto& position,
                                           auto& match) IRS_FORCE_INLINE {
-        return regexp_util::NextMatch(regex, input, position, &match, 1);
+        return regexp_util::NextMatch(regex, input, position, {&match, 1});
       });
     }
     if (literal->IsAnchored()) {

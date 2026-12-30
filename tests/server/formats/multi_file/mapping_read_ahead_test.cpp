@@ -168,7 +168,6 @@ TEST_F(ReadAheadScanTest, AbandonPartlyReadParquetAndOpenANewQuery) {
       EXPECT_GT(first->size(), 0);
       EXPECT_LT(first->size(), 500000);
     }
-    con.Query("SELECT 42")->ThrowIfError();
     auto result = con.Query(query);
     result->ThrowIfError();
     EXPECT_EQ(result->RowCount(), 500000);

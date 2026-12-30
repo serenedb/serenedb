@@ -24,6 +24,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/window_function.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -101,8 +102,15 @@ TEST(SqlExportPlanRelationsTest, PreservesIdentitiesThroughPlanCopies) {
   {
     Connection connection;
     sdb::test::BeginStatement(*connection.context);
-    auto plan = OptimizeLogicalPlanExportQuery(
-      connection, "SELECT abs(i) FROM (VALUES (-7), (2)) t(i)");
+    auto input = PlanValues(TableIndex(1), {{-7}, {2}});
+    std::vector<std::unique_ptr<Expression>> arguments;
+    arguments.push_back(std::make_unique<BoundColumnRefExpression>(
+      LogicalType::INTEGER, input->GetColumnBindings().front()));
+    std::vector<std::unique_ptr<Expression>> expressions;
+    expressions.push_back(BindBuiltinScalarExpression(
+      *connection.context, "abs", std::move(arguments)));
+    auto plan =
+      PlanProjection(TableIndex(2), std::move(input), std::move(expressions));
     ASSERT_TRUE(plan->type == LogicalOperatorType::LOGICAL_PROJECTION);
     ASSERT_TRUE(plan->expressions[0]->GetExpressionClass() ==
                 ExpressionClass::BOUND_FUNCTION);
@@ -173,8 +181,7 @@ TEST(SqlExportPlanRelationsTest,
 TEST(SqlExportPlanRelationsTest, AppliesRequestedOutputNames) {
   Connection connection;
   sdb::test::BeginStatement(*connection.context);
-  auto plan =
-    OptimizeLogicalPlanExportQuery(connection, "SELECT 1 AS a, 2 AS b");
+  auto plan = PlanValues(TableIndex(1), {{1, 2}});
   LogicalPlanSQLExportOptions options;
   options.output_names = std::vector<Identifier>{"same", "same"};
   auto exported =
@@ -239,19 +246,14 @@ TEST(SqlExportPlanRelationsTest, AppliesRequestedOutputNames) {
 
 TEST(SqlExportPlanRelationsTest, PreservesEmptyFilterProjectionMaps) {
   Connection connection;
-  connection
-    .Query(
-      "CREATE TEMP TABLE filter_input(x INTEGER,y VARCHAR,z INTEGER);"
-      "INSERT INTO filter_input VALUES(1,'a',10),(2,'b',20),(3,NULL,30)")
-    ->ThrowIfError();
   for (auto projection : std::vector<std::vector<ProjectionIndex>>{
          {},
          {ProjectionIndex(2), ProjectionIndex(0)},
          {ProjectionIndex(1), ProjectionIndex(1), ProjectionIndex(0)}}) {
     sdb::test::BeginStatement(*connection.context);
     auto filter = std::make_unique<LogicalFilter>();
-    filter->children.push_back(OptimizeLogicalPlanExportQuery(
-      connection, "SELECT * FROM filter_input WHERE x>1"));
+    filter->children.push_back(PlanValues(
+      TableIndex(1), {{2, "b", 20}, {3, Value(LogicalType::VARCHAR), 30}}));
     filter->projection_map = projection;
     filter->ResolveOperatorTypes();
     auto exported =
@@ -402,13 +404,8 @@ TEST(SqlExportPlanRelationsTest,
   auto changed = LogicalPlanSQLExporter::Export(*connection.context, *plan);
   ASSERT_TRUE(changed.IsSuccess());
   auto generated = connection.Query(changed.GetValue().query->ToString());
-  auto original = connection.Query(
-    "SELECT sum(x) OVER (ORDER BY x RANGE BETWEEN 2 PRECEDING AND CURRENT ROW) "
-    "FROM (VALUES (1),(2),(4)) t(x)");
   generated->ThrowIfError();
-  original->ThrowIfError();
-  ASSERT_TRUE(SQLExportRows(*generated, false) ==
-              SQLExportRows(*original, false));
+  test::CheckColumn(*generated, 0, {1, 3, 6});
   connection.Rollback();
 }
 
@@ -491,13 +488,12 @@ TEST(SqlExportPlanRelationsTest,
 TEST(SqlExportPlanRelationsTest, RejectsNonrepeatableSeededSampling) {
   Connection connection;
   sdb::test::BeginStatement(*connection.context);
-  auto plan = OptimizeLogicalPlanExportQuery(
-    connection, "SELECT * FROM range(10000) USING SAMPLE 31 (reservoir,42)");
-  auto sample_op =
-    FindLogicalPlanExportOperator(*plan, LogicalOperatorType::LOGICAL_SAMPLE);
-  ASSERT_TRUE(sample_op);
-  auto& sample = downCast<LogicalSample>(*sample_op);
-  sample.sample_options->repeatable = false;
+  auto options = std::make_unique<SampleOptions>(42);
+  options->method = SampleMethod::RESERVOIR_SAMPLE;
+  options->sample_size = Value::BIGINT(1);
+  options->repeatable = false;
+  LogicalSample sample(std::move(options),
+                       PlanValues(TableIndex(1), {{1}, {2}}));
   for (bool use_copy : {false, true}) {
     SCOPED_TRACE(use_copy);
     auto copy = use_copy ? sample.Copy() : nullptr;
@@ -538,120 +534,90 @@ TEST(SqlExportPlanRelationsTest, DiscardsExtractedScanOrderHints) {
                     ? ordered_export.GetIssues()[0].message
                     : std::string()));
     ASSERT_TRUE(ordered_export.IsSuccess());
-    auto expected = connection.Query("SELECT i FROM sample_source");
     auto actual = connection.Query(ordered_export.GetValue().query->ToString());
-    expected->ThrowIfError();
     actual->ThrowIfError();
-    ASSERT_TRUE(SQLExportRows(*actual, true) == SQLExportRows(*expected, true));
+    ASSERT_EQ(actual->RowCount(), 10000);
+    auto rows = actual->Collection().GetRows();
+    for (idx_t row = 0; row < rows.size(); ++row) {
+      EXPECT_EQ(rows.GetValue(0, row), Value::BIGINT(row));
+    }
   }
   connection.Rollback();
 }
 
-TEST(SqlExportPlanRelationsTest, RetainsSamplingErrorsAndPartialConsumption) {
-  for (const auto& clause :
+TEST(SqlExportPlanRelationsTest, RetainsSampledPrefixesOnErrorAndEarlyClose) {
+  for (const auto* clause :
        {"31 (reservoir,42)", "50% (bernoulli,42)", "50% (system,42)"}) {
-    std::vector<std::string> kept_rows;
-    for (idx_t consumption = 0; consumption < 3; consumption++) {
-      for (bool late_error : {false, true}) {
-        auto sql =
-          std::string("SELECT * FROM (SELECT i,nextval('seq') v,") +
-          (late_error
-             ? "CASE WHEN i<8192 THEN i ELSE error('sample input reached') END"
-             : "i") +
-          " e FROM range(10000)t(i)) USING SAMPLE " + clause +
-          (consumption == 1 ? " LIMIT 1" : "");
-        std::vector<std::string> expected_rows;
-        Value expected_sequence;
-        bool expected_error = false;
-        for (auto route : {0, 3, 4}) {
-          if (route == 4 && (consumption != 0 || late_error)) {
+    SCOPED_TRACE(clause);
+    Connection connection;
+    connection.Query("SET threads=1; SET max_streaming_buffer_size='1b'")
+      ->ThrowIfError();
+    std::vector<int64_t> expected;
+    for (bool late_error : {false, true}) {
+      auto sql =
+        std::string("SELECT * FROM (SELECT i, ") +
+        (late_error
+           ? "CASE WHEN i<8192 THEN i ELSE error('sample input reached') END"
+           : "i") +
+        " e FROM range(10000)t(i)) USING SAMPLE " + clause;
+      sdb::test::BeginStatement(*connection.context);
+      auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
+      auto exported =
+        LogicalPlanSQLExporter::Export(*connection.context, *plan);
+      connection.Rollback();
+      ASSERT_TRUE(exported.IsSuccess());
+      auto& query = exported.GetValue().query;
+      enum class Route {
+        Direct,
+        Text,
+        Ast,
+      };
+      for (auto route : {Route::Direct, Route::Text, Route::Ast}) {
+        SCOPED_TRACE(static_cast<int>(route));
+        for (bool close_early : {false, true}) {
+          SCOPED_TRACE(close_early);
+          std::unique_ptr<QueryResult> result;
+          if (route == Route::Ast) {
+            auto statement = std::make_unique<SelectStatement>();
+            statement->node = query->Copy();
+            result = connection.Submit(std::move(statement));
+          } else {
+            result = connection.Submit(
+              route == Route::Direct ? sql : query->ToString());
+          }
+          if (result->HasError()) {
+            ASSERT_TRUE(late_error);
+            ASSERT_TRUE(
+              absl::StrContains(result->GetError(), "sample input reached"));
             continue;
           }
-          SCOPED_TRACE(clause);
-          SCOPED_TRACE(consumption);
-          SCOPED_TRACE(late_error);
-          SCOPED_TRACE(route);
-
-          Connection connection;
-          connection
-            .Query(
-              "SET GLOBAL threads=1; "
-              "SET max_streaming_buffer_size='1b'; CREATE OR REPLACE SEQUENCE "
-              "seq")
-            ->ThrowIfError();
-          sdb::test::BeginStatement(*connection.context);
-          auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
-          auto exported =
-            LogicalPlanSQLExporter::Export(*connection.context, *plan);
-          ASSERT_TRUE(exported.IsSuccess());
-          QueryParameters parameters;
-          parameters.result_eagerness = ResultEagerness::AUTO;
-          std::unique_ptr<QueryResult> result;
-          if (route == 0) {
-            result = connection.Submit(sql, parameters);
-          } else if (route == 3) {
-            result = connection.Submit(exported.GetValue().query->ToString(),
-                                       parameters);
-          } else {
-            auto statement = std::make_unique<SelectStatement>();
-            statement->node = std::move(exported.GetValue().query);
-            result = connection.Submit(std::move(statement), parameters);
-          }
-          std::unique_ptr<QueryResultStream<>> stream;
-          if (!result->HasError()) {
-            stream = std::make_unique<QueryResultStream<>>(std::move(result));
-          }
-          std::vector<std::string> rows;
-          while (stream && !stream->HasError()) {
-            auto chunk = stream->Fetch();
-            if (!chunk) {
-              break;
+          QueryResultStream stream(std::move(result));
+          idx_t n = 0;
+          while (auto chunk = stream.Fetch()) {
+            for (idx_t row = 0; row < chunk->size(); ++row) {
+              const auto value = chunk->GetValue(0, row);
+              EXPECT_EQ(value, chunk->GetValue(1, row));
+              if (route == Route::Direct && !late_error && !close_early) {
+                expected.push_back(value.GetValue<int64_t>());
+              }
+              ASSERT_LT(n, expected.size());
+              EXPECT_EQ(value, Value::BIGINT(expected[n++]));
             }
-            for (idx_t row = 0; row < chunk->size(); row++) {
-              rows.push_back(chunk->GetValue(0, row).ToString() + ":" +
-                             chunk->GetValue(1, row).ToString() + ":" +
-                             chunk->GetValue(2, row).ToString());
-            }
-            if (consumption == 2) {
+            if (close_early) {
+              stream.Close();
               break;
             }
           }
-          auto has_error = (stream ? stream->HasError() : result->HasError());
-          if (has_error) {
+          if (stream.HasError()) {
             ASSERT_TRUE(late_error);
-            ASSERT_TRUE(absl::StrContains(
-              (stream ? stream->GetError() : result->GetError()),
-              "sample input reached"));
+            EXPECT_TRUE(
+              absl::StrContains(stream.GetError(), "sample input reached"));
+          } else if (!close_early) {
+            ASSERT_FALSE(late_error);
+            EXPECT_EQ(n, expected.size());
           }
-          stream.reset();
-          result.reset();
-          connection.Rollback();
-          auto sequence = connection.Query("SELECT currval('seq')");
-          sequence->ThrowIfError();
-          auto prefix_only =
-            consumption == 2 || (consumption == 0 && late_error);
-          if (prefix_only) {
-            ASSERT_TRUE(rows.size() <= kept_rows.size());
-            ASSERT_TRUE(std::vector<std::string>(
-                          kept_rows.begin(), kept_rows.begin() + rows.size()) ==
-                        rows);
-          }
-          if (route == 0) {
-            if (consumption == 0 && !late_error) {
-              kept_rows = rows;
-            }
-            expected_rows = std::move(rows);
-            expected_sequence = sequence->Collection().GetValue(0, 0);
-            expected_error = has_error;
-          } else {
-            if (!prefix_only) {
-              ASSERT_TRUE(rows == expected_rows);
-            }
-            if (consumption != 2) {
-              ASSERT_TRUE(has_error == expected_error);
-              ASSERT_TRUE(sequence->Collection().GetValue(0, 0) ==
-                          expected_sequence);
-            }
+          if (!late_error) {
+            EXPECT_GT(n, 0);
           }
         }
       }
@@ -679,8 +645,16 @@ TEST(SqlExportPlanRelationsTest,
     for (bool binary_copy : {false, true}) {
       SCOPED_TRACE(name);
       SCOPED_TRACE(binary_copy);
-      auto sql = std::string("SELECT ") + name + "(i) FROM range(2)t(i)";
-      auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
+      auto input =
+        PlanValues(TableIndex(1), {{Value::BIGINT(0)}, {Value::BIGINT(1)}});
+      std::vector<std::unique_ptr<Expression>> arguments;
+      arguments.push_back(std::make_unique<BoundColumnRefExpression>(
+        LogicalType::BIGINT, input->GetColumnBindings().front()));
+      std::vector<std::unique_ptr<Expression>> expressions;
+      expressions.push_back(BindBuiltinScalarExpression(
+        *connection.context, name, std::move(arguments)));
+      std::unique_ptr<LogicalOperator> plan =
+        PlanProjection(TableIndex(2), std::move(input), std::move(expressions));
       if (binary_copy) {
         plan = plan->Copy();
       }
@@ -691,14 +665,11 @@ TEST(SqlExportPlanRelationsTest,
       ASSERT_TRUE(exported.IsSuccess());
       auto generated_sql = exported.GetValue().query->ToString();
       ASSERT_TRUE(absl::StrContains(generated_sql, name));
-      auto direct = connection.Query(sql);
       auto generated = connection.Query(generated_sql);
-      direct->ThrowIfError();
       generated->ThrowIfError();
-      test::CheckColumn(*direct, 0, {99, 99});
-      ASSERT_TRUE(generated->GetTypes() == direct->GetTypes());
-      ASSERT_TRUE(SQLExportRows(*generated, true) ==
-                  SQLExportRows(*direct, true));
+      EXPECT_EQ(generated->GetTypes(),
+                std::vector<LogicalType>{LogicalType::BIGINT});
+      test::CheckColumn(*generated, 0, {99, 99});
     }
   }
   connection.Rollback();

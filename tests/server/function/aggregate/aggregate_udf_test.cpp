@@ -21,14 +21,23 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <initializer_list>
+#include <memory>
+#include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "server/catalog/builtin.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/aggregate_function.hpp"
+#include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/result/query_result.hpp"
 #include "tests/server/test_functions.hpp"
@@ -185,13 +194,31 @@ TEST(AggregateUdfTest, binary_aggregates_skip_a_pair_if_either_input_is_null) {
 
 TEST(AggregateUdfTest, invalid_arguments_are_rejected_at_bind_time) {
   Connection connection;
-  for (auto sql :
-       {"SELECT udf_avg_time(1)", "SELECT udf_avg_int(TIME '01:00:00')",
-        "SELECT udf_avg_double(1,2)", "SELECT udf_covar_pop_int(1)",
-        "SELECT udf_covar_pop_double(TIME '01:00:00', 1)",
-        "SELECT udf_covar_pop_double(1, TIME '01:00:00')"}) {
-    EXPECT_TRUE(connection.Query(sql)->HasError()) << sql;
-  }
+  FunctionBinder binder{*connection.context};
+  const auto reject = [&](std::string_view name,
+                          std::initializer_list<Value> values) {
+    SCOPED_TRACE(name);
+    const auto* function =
+      sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Aggregate, name);
+    ASSERT_NE(function, nullptr);
+    std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> args;
+    for (const auto& value : values) {
+      args.emplace_back(Identifier{},
+                        std::make_unique<BoundConstantExpression>(value));
+    }
+    ErrorData error;
+    EXPECT_FALSE(
+      binder.BindAggregateFunction(*function, std::move(args), error));
+    EXPECT_TRUE(error.HasError());
+  };
+  const auto one = Value::INTEGER(1);
+  const auto hour = Value::TIME(dtime_t{3600000000});
+  reject("udf_avg_time", {one});
+  reject("udf_avg_int", {hour});
+  reject("udf_avg_double", {one, Value::INTEGER(2)});
+  reject("udf_covar_pop_int", {one});
+  reject("udf_covar_pop_double", {hour, one});
+  reject("udf_covar_pop_double", {one, hour});
 }
 
 }  // namespace

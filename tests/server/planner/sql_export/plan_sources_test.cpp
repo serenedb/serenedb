@@ -42,6 +42,7 @@
 #include "server/planner/sql_export/helpers.hpp"
 #include "server/planner/sql_export/plan_exporter.hpp"
 #include "server/session/connection.hpp"
+#include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/planner/sql_export/plan.hpp"
 #include "tests/server/planner/sql_export/query.hpp"
@@ -200,8 +201,6 @@ TEST(SqlExportPlanSourcesTest,
       sql = "SELECT id FROM export_wrapped_parquet('" + directory +
             "/*.parquet', filename=true) WHERE filename LIKE '%/a.parquet'";
     }
-    auto native = connection.Query(sql);
-    native->ThrowIfError();
     sdb::test::BeginStatement(*connection.context);
     auto explain =
       OptimizeLogicalPlanExportQuery(connection, "EXPLAIN (SQL) " + sql);
@@ -233,15 +232,13 @@ TEST(SqlExportPlanSourcesTest,
       }
       auto generated = connection.Query(generated_sql);
       generated->ThrowIfError();
-      ASSERT_TRUE(generated->GetTypes() == native->GetTypes());
-      ASSERT_TRUE(generated->RowCount() == native->RowCount());
-      auto generated_rows = generated->Collection().GetRows();
-      auto native_rows = native->Collection().GetRows();
-      for (idx_t row = 0; row < native_rows.size(); row++) {
-        for (idx_t column = 0; column < native->ColumnCount(); column++) {
-          ASSERT_TRUE(
-            Value::NotDistinctFrom(generated_rows.GetValue(column, row),
-                                   native_rows.GetValue(column, row)));
+      ASSERT_EQ(generated->GetTypes(), plan->types);
+      if (scenario == 2) {
+        test::CheckColumn(*generated, 0, {1});
+      } else {
+        test::CheckColumn(*generated, 0, {0, 1, 2});
+        if (ordinal) {
+          test::CheckColumn(*generated, 1, {1, 2, 3});
         }
       }
     }
@@ -255,11 +252,8 @@ TEST(SqlExportPlanSourcesTest, ReopensCSVAfterRepeatedColumnPruning) {
   auto csv_path = ExportPath("generic_source.csv");
   auto cleanup = absl::MakeCleanup([&] { std::filesystem::remove(csv_path); });
   connection
-    .Query(
-      "CREATE TEMP TABLE csv_source(i INTEGER, s VARCHAR);"
-      "INSERT INTO csv_source VALUES (1, 'a'), (2, NULL);"
-      "COPY csv_source TO " +
-      Value(csv_path).ToSQLString() + " (HEADER, DELIMITER '|')")
+    .Query("COPY (SELECT * FROM (VALUES (1, 'a'), (2, NULL)) t(i,s)) TO " +
+           Value(csv_path).ToSQLString() + " (HEADER, DELIMITER '|')")
     ->ThrowIfError();
   const auto count_sql = "SELECT count(*) FROM read_csv(" +
                          Value(csv_path).ToSQLString() +
@@ -273,13 +267,9 @@ TEST(SqlExportPlanSourcesTest, ReopensCSVAfterRepeatedColumnPruning) {
   auto count_export =
     LogicalPlanSQLExporter::Export(*connection.context, *count_plan);
   ASSERT_TRUE(count_export.IsSuccess());
-  auto count_direct = connection.Query(count_sql);
   auto count_rebound =
     connection.Query(count_export.GetValue().query->ToString());
-  count_direct->ThrowIfError();
-  count_rebound->ThrowIfError();
-  ASSERT_TRUE(SQLExportRows(*count_rebound, true) ==
-              SQLExportRows(*count_direct, true));
+  test::CheckColumn(*count_rebound, 0, {2});
   connection.Rollback();
 }
 
@@ -317,40 +307,44 @@ TEST(SqlExportPlanSourcesTest, RendersTheRetainedTableATClause) {
 }
 
 TEST(SqlExportPlanSourcesTest, TableRowNumberSQLExportRetainsStreamEffects) {
-  for (auto consumption : {0, 1, 2}) {
+  Connection connection;
+  connection
+    .Query(
+      "SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'; "
+      "SET SESSION preserve_insertion_order=true; "
+      "CREATE TEMP TABLE stream_numbers AS SELECT i FROM range(10000)t(i); "
+      "DELETE FROM stream_numbers WHERE i%5=1")
+    ->ThrowIfError();
+  enum class Route {
+    Direct,
+    Text,
+    Copy,
+    Ast,
+  };
+  for (bool close : {false, true}) {
     for (bool late_error : {false, true}) {
       std::vector<std::string> expected_rows;
       Value expected_sequence;
       bool expected_error = false;
-      for (auto route : {0, 3, 4, 5}) {
-        if (route >= 4 && (consumption != 0 || late_error)) {
+      for (auto route : {Route::Direct, Route::Text, Route::Copy, Route::Ast}) {
+        if ((route == Route::Copy || route == Route::Ast) &&
+            (close || late_error)) {
           continue;
         }
-        SCOPED_TRACE(consumption);
+        SCOPED_TRACE(close);
         SCOPED_TRACE(late_error);
-        SCOPED_TRACE(route);
+        SCOPED_TRACE(static_cast<int>(route));
 
-        Connection connection;
-        connection
-          .Query(
-            "SET GLOBAL threads=1; "
-            "SET max_streaming_buffer_size='1b'; SET SESSION "
-            "preserve_insertion_order=true; CREATE OR REPLACE SEQUENCE "
-            "seq; "
-            "CREATE TEMP TABLE stream_numbers AS SELECT i FROM "
-            "range(10000)t(i); "
-            "DELETE FROM stream_numbers WHERE i%5=1")
-          ->ThrowIfError();
+        connection.Query("CREATE OR REPLACE SEQUENCE seq")->ThrowIfError();
         sdb::test::BeginStatement(*connection.context);
         auto sql =
           std::string("SELECT i,n,nextval('seq'),") +
           (late_error
              ? "CASE WHEN n>4096 THEN error('row number stream') ELSE 'ok' END"
              : "'ok'") +
-          " FROM (SELECT i,row_number() OVER () n FROM stream_numbers)" +
-          (consumption == 1 ? " LIMIT 1" : "");
+          " FROM (SELECT i,row_number() OVER () n FROM stream_numbers)";
         auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
-        if (route == 4) {
+        if (route == Route::Copy) {
           plan = plan->Copy();
           ASSERT_TRUE(plan);
           plan->ResolveOperatorTypes();
@@ -362,9 +356,9 @@ TEST(SqlExportPlanSourcesTest, TableRowNumberSQLExportRetainsStreamEffects) {
         parameters.result_eagerness = ResultEagerness::AUTO;
         std::unique_ptr<QueryResult> result;
         plan.reset();
-        if (route == 0) {
+        if (route == Route::Direct) {
           result = connection.Submit(sql, parameters);
-        } else if (route == 3 || route == 4) {
+        } else if (route == Route::Text || route == Route::Copy) {
           result = connection.Submit(exported.GetValue().query->ToString(),
                                      parameters);
         } else {
@@ -389,7 +383,7 @@ TEST(SqlExportPlanSourcesTest, TableRowNumberSQLExportRetainsStreamEffects) {
             }
             rows.push_back(std::move(value));
           }
-          if (consumption == 2) {
+          if (close) {
             break;
           }
         }
@@ -405,23 +399,20 @@ TEST(SqlExportPlanSourcesTest, TableRowNumberSQLExportRetainsStreamEffects) {
         auto sequence = connection.Query("SELECT currval('seq')");
         sequence->ThrowIfError();
         auto last_value = sequence->Collection().GetValue(0, 0);
-        if (consumption == 2) {
-          auto total = connection.Query("SELECT count(*) FROM stream_numbers");
-          total->ThrowIfError();
+        if (close) {
           if (!has_error) {
             ASSERT_FALSE(rows.empty());
           }
           auto drawn = last_value.GetValue<int64_t>();
           ASSERT_TRUE(drawn >= NumericCast<int64_t>(rows.size()));
-          ASSERT_TRUE(drawn <
-                      total->Collection().GetValue(0, 0).GetValue<int64_t>());
+          ASSERT_LT(drawn, 8000);
         }
-        if (route == 0) {
+        if (route == Route::Direct) {
           expected_rows = std::move(rows);
           expected_sequence = last_value;
           expected_error = has_error;
         } else {
-          if (consumption == 2 || has_error) {
+          if (close || has_error) {
             auto prefix = expected_rows;
             prefix.resize(std::min<idx_t>(rows.size(), prefix.size()));
             rows.resize(prefix.size());
@@ -429,7 +420,7 @@ TEST(SqlExportPlanSourcesTest, TableRowNumberSQLExportRetainsStreamEffects) {
           } else {
             ASSERT_TRUE(rows == expected_rows);
           }
-          if (consumption != 2) {
+          if (!close) {
             ASSERT_TRUE(has_error == expected_error);
             ASSERT_TRUE(Value::NotDistinctFrom(last_value, expected_sequence));
           }
@@ -544,6 +535,9 @@ TEST(SqlExportPlanSourcesTest,
        {"SELECT i,v FROM hinted_scan WHERE i>v AND nextval('hint_calls')>0",
         "SELECT i,v FROM hinted_scan WHERE i<v"}) {
     auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
+    auto original = plan->Copy();
+    ASSERT_TRUE(original);
+    original->ResolveOperatorTypes();
     auto& get = downCast<LogicalGet>(
       *FindLogicalPlanExportOperator(*plan, LogicalOperatorType::LOGICAL_GET));
     auto donor = OptimizeLogicalPlanExportQuery(
@@ -554,7 +548,8 @@ TEST(SqlExportPlanSourcesTest,
     auto exported = LogicalPlanSQLExporter::Export(*connection.context, *plan);
     ASSERT_TRUE(exported.IsSuccess());
     auto generated = connection.Query(exported.GetValue().query->ToString());
-    auto fresh = connection.Query(sql);
+    auto fresh = connection.Query(
+      std::make_unique<LogicalPlanStatement>(std::move(original)));
     generated->ThrowIfError();
     fresh->ThrowIfError();
     ASSERT_TRUE(generated->GetTypes() == fresh->GetTypes());
@@ -603,13 +598,9 @@ TEST(SqlExportPlanSourcesTest, PreservesSecureViewCastsThroughRepeatedPruning) {
   auto text = exported.GetValue().query->ToString();
   plan.reset();
   connection.Rollback();
-  auto direct = connection.Query(sql);
   auto generated = connection.Query(text);
-  SCOPED_TRACE(direct->GetError());
   SCOPED_TRACE(generated->GetError());
-  ASSERT_TRUE(direct->HasError());
   ASSERT_TRUE(generated->HasError());
-  ASSERT_TRUE(absl::StrContains(direct->GetError(), "bad"));
   ASSERT_TRUE(absl::StrContains(generated->GetError(), "bad"));
   auto statement = std::make_unique<SelectStatement>();
   statement->node = exported.GetValue().query->Copy();
@@ -624,7 +615,7 @@ TEST(SqlExportPlanSourcesTest, RejectsIncompleteSecureViewMetadata) {
   {
     SCOPED_TRACE("legacy display-only node");
     auto view = std::make_unique<LogicalSecureView>(
-      "legacy", IntegerValues(TableIndex(8400), {{1}}));
+      "legacy", PlanValues(TableIndex(8400), {{1}}));
     view->ResolveOperatorTypes();
     auto result = LogicalPlanSQLExporter::Export(*connection.context, *view);
     RequirePlanExportIssue(

@@ -32,7 +32,6 @@
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/session/connection.hpp"
@@ -190,7 +189,7 @@ TEST_F(ScanProgressTest, GeneratorsReportProgressBeforeCompletion) {
     for (const auto* sql : {"CALL dbgen(sf=0.01, suffix='_progress')",
                             "CALL dsdgen(sf=0.01, suffix='_progress')"}) {
       SCOPED_TRACE(absl::StrCat(sql, " threads=", count));
-      con.Query("BEGIN")->ThrowIfError();
+      con.BeginTransaction();
       auto result = con.Submit(sql, {.caller_drives = true});
       result->ThrowIfError();
       double previous = -1;
@@ -216,7 +215,7 @@ TEST_F(ScanProgressTest, GeneratorsReportProgressBeforeCompletion) {
       result->Complete();
       result->ThrowIfError();
       EXPECT_TRUE(intermediate);
-      con.Query("ROLLBACK")->ThrowIfError();
+      con.Rollback();
     }
   }
 }
@@ -243,7 +242,6 @@ TEST_F(ScanProgressTest, WorkersReportProgressBeforeTheClientCollects) {
   EXPECT_LE(percentage, 100);
   result->Complete();
   result->ThrowIfError();
-  EXPECT_EQ(result->Collection().GetValue(0, 0).ToString(), "499999500000");
 
   for (const auto* threads : {"1", "2"}) {
     con.Query(absl::StrCat("SET threads=", threads))->ThrowIfError();

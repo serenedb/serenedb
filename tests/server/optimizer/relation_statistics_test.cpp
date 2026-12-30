@@ -303,18 +303,10 @@ TEST_F(RelationStatisticsTest, CachesByOperator) {
 }
 
 TEST_F(RelationStatisticsTest, ScanFilterAndProjectionPreserveSqlBindings) {
-  _connection.Query("CREATE SCHEMA relation_statistics_test")->ThrowIfError();
-  absl::Cleanup drop_schema = [&] {
-    const auto result =
-      _connection.Query("DROP SCHEMA relation_statistics_test CASCADE");
-    EXPECT_FALSE(result->HasError()) << result->GetError();
-  };
-  _connection.Query("SET search_path = relation_statistics_test")
-    ->ThrowIfError();
   _connection
     .Query(
-      "CREATE TABLE stats_scan AS SELECT i % 10 AS k, i AS v FROM range(100) "
-      "t(i)")
+      "CREATE TEMP TABLE stats_scan AS SELECT i % 10 AS k, i AS v "
+      "FROM range(100) t(i)")
     ->ThrowIfError();
   _connection.Query("ANALYZE stats_scan")->ThrowIfError();
   _connection.BeginTransaction();

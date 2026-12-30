@@ -10,22 +10,23 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/projection/projection.hpp"
+#include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -33,12 +34,12 @@
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/select.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/column_data_get.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/cross_product.hpp"
-#include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/projection.hpp"
@@ -53,7 +54,46 @@
 
 namespace duckdb::plan_test {
 
-using irs::utils::downCast;
+static std::unique_ptr<ColumnDataCollection> MakeChunks(
+  const std::vector<LogicalType>& types, idx_t rows, const auto& value,
+  idx_t split = 0) {
+  auto make_part = [&](idx_t begin, idx_t end) {
+    auto part = std::make_unique<ColumnDataCollection>(
+      Allocator::DefaultAllocator(), types);
+    DataChunk chunk;
+    part->InitializeScanChunk(chunk);
+    while (begin < end) {
+      chunk.Reset();
+      const auto count = std::min<idx_t>(end - begin, STANDARD_VECTOR_SIZE);
+      for (idx_t row = 0; row < count; ++row) {
+        for (idx_t col = 0; col < types.size(); ++col) {
+          chunk.data[col].SetValue(row, value(col, begin + row));
+        }
+      }
+      chunk.SetChildCardinality(count);
+      part->Append(chunk);
+      begin += count;
+    }
+    return part;
+  };
+  auto result = make_part(0, split ? split : rows);
+  if (split) {
+    auto second = make_part(split, rows);
+    result->Combine(*second);
+  }
+  return result;
+}
+
+static std::unique_ptr<ColumnDataCollection> BigIntRange(idx_t rows,
+                                                         idx_t split = 0,
+                                                         int64_t start = 0) {
+  return MakeChunks(
+    {LogicalType::BIGINT}, rows,
+    [start](idx_t, idx_t row) {
+      return Value::BIGINT(start + NumericCast<int64_t>(row));
+    },
+    split);
+}
 
 class SQLExportOpaqueProjection : public SQLExportExtensionOperator {
  public:
@@ -114,6 +154,17 @@ void RegisterValuesCounter(BuiltinFunctions& loader) {
   loader.AddFunction(std::move(peek));
 }
 SDB_TEST_FUNCTIONS kValuesCounter{"values counter", &RegisterValuesCounter};
+
+static std::vector<std::unique_ptr<Expression>> Counters(
+  ClientContext& context) {
+  FunctionBinder binder(context);
+  std::vector<std::unique_ptr<Expression>> result;
+  for (auto name : {"sql_export_values_next", "sql_export_values_peek"}) {
+    result.push_back(binder.BindScalarFunction(name, {}));
+  }
+  return result;
+}
+
 static std::unique_ptr<LogicalOperator> OrderValues(
   std::unique_ptr<LogicalOperator> child) {
   std::vector<BoundOrderByNode> orders;
@@ -136,14 +187,23 @@ TEST(SqlExportPlanChunksTest, CopiesOwnedChunkDataAndSelectedColumns) {
     for (bool use_copy : {false, true}) {
       SCOPED_TRACE(rows);
       SCOPED_TRACE(use_copy);
-      auto result = connection.Query(
-        "SELECT i::SMALLINT, CASE WHEN i%3=0 THEN NULL ELSE [i,NULL] END xs, "
-        "CASE WHEN i%2=0 THEN NULL ELSE 'a''b' END s FROM range(" +
-        absl::StrCat(rows) + ") t(i)");
-      result->ThrowIfError();
+      const std::vector<LogicalType> types{
+        LogicalType::SMALLINT, LogicalType::LIST(LogicalType::BIGINT),
+        LogicalType::VARCHAR};
+      auto collection = MakeChunks(types, rows, [&](idx_t col, idx_t row) {
+        if (col == 0) {
+          return Value::SMALLINT(NumericCast<int16_t>(row));
+        }
+        if (col == 1 && row % 3) {
+          return Value::LIST(LogicalType::BIGINT,
+                             {Value::BIGINT(NumericCast<int64_t>(row)),
+                              Value(LogicalType::BIGINT)});
+        }
+        return col == 2 && row % 2 ? Value("a'b") : Value(types[col]);
+      });
       sdb::test::BeginStatement(*connection.context);
-      auto get = std::make_unique<LogicalColumnDataGet>(
-        TableIndex(1001), result->GetTypes(), result->TakeCollection());
+      auto get = std::make_unique<LogicalColumnDataGet>(TableIndex(1001), types,
+                                                        std::move(collection));
       get->SetColumnIds({2, 0, 2, 1});
       std::unique_ptr<LogicalOperator> plan = std::move(get);
       if (use_copy) {
@@ -175,11 +235,10 @@ TEST(SqlExportPlanChunksTest, CopiesOwnedChunkDataAndSelectedColumns) {
       connection.Rollback();
     }
   }
-  auto result = connection.Query("SELECT 42::BIGINT");
-  result->ThrowIfError();
+  auto collection = BigIntRange(1, 0, 42);
   sdb::test::BeginStatement(*connection.context);
   auto borrowed = std::make_unique<LogicalColumnDataGet>(
-    TableIndex(1002), result->GetTypes(), result->Collection());
+    TableIndex(1002), collection->Types(), *collection);
   auto exported =
     LogicalPlanSQLExporter::Export(*connection.context, *borrowed);
   RequirePlanExportIssue(exported,
@@ -208,38 +267,26 @@ TEST(SqlExportPlanChunksTest,
       SCOPED_TRACE(combined);
 
       Connection connection;
-      connection
-        .Query("SET threads=1; CREATE TEMP TABLE chunk_export_input(x BIGINT)")
-        ->ThrowIfError();
+      connection.Query("SET threads=1")->ThrowIfError();
       values_counter = 0;
-      auto first =
-        connection.Query("SELECT * FROM range(" +
-                         absl::StrCat(combined ? count : count * 2) + ")");
-      first->ThrowIfError();
-      auto collection = first->TakeCollection();
-      if (combined) {
-        auto second =
-          connection.Query("SELECT * FROM range(" + absl::StrCat(count) + "," +
-                           absl::StrCat(count * 2) + ")");
-        second->ThrowIfError();
-        auto other = second->TakeCollection();
-        collection->Combine(*other);
-      }
+      auto collection = BigIntRange(count * 2, combined ? count : 0);
       ASSERT_TRUE(collection->ChunkCount() ==
                   (combined ? 2
                             : (count * 2 + STANDARD_VECTOR_SIZE - 1) /
                                 STANDARD_VECTOR_SIZE));
       sdb::test::BeginStatement(*connection.context);
-      auto plan = OptimizeLogicalPlanExportQuery(
-        connection,
-        "SELECT x,sql_export_values_next(),sql_export_values_peek() FROM "
-        "chunk_export_input");
-      auto& projection = downCast<LogicalProjection>(*plan);
-      auto table_index =
-        downCast<LogicalGet>(*projection.children[0]).table_index;
-      projection.children[0] = std::make_unique<LogicalColumnDataGet>(
-        table_index, std::vector<LogicalType>{LogicalType::BIGINT},
-        std::move(collection));
+      auto expressions = Counters(*connection.context);
+      expressions.insert(
+        expressions.begin(),
+        std::make_unique<BoundColumnRefExpression>(
+          LogicalType::BIGINT,
+          ColumnBinding(TableIndex(1000), ProjectionIndex(0))));
+      std::unique_ptr<LogicalOperator> plan = PlanProjection(
+        TableIndex(1001),
+        std::make_unique<LogicalColumnDataGet>(
+          TableIndex(1000), std::vector<LogicalType>{LogicalType::BIGINT},
+          std::move(collection)),
+        std::move(expressions));
       plan->ResolveOperatorTypes();
       auto exported =
         LogicalPlanSQLExporter::Export(*connection.context, *plan);
@@ -296,37 +343,30 @@ TEST(SqlExportPlanChunksTest,
                           STANDARD_VECTOR_SIZE + STANDARD_VECTOR_SIZE / 2}) {
     Connection connection;
     connection
-      .Query(
-        "SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'; CREATE "
-        "TEMP TABLE chunk_input(x VARCHAR)")
+      .Query("SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'")
       ->ThrowIfError();
-    auto good = connection.Query("SELECT '1'::VARCHAR FROM range(" +
-                                 absl::StrCat(count) + ")");
-    auto bad = connection.Query("SELECT 'bad'::VARCHAR FROM range(" +
-                                absl::StrCat(count) + ")");
-    good->ThrowIfError();
-    bad->ThrowIfError();
-    auto collection = good->TakeCollection();
-    auto second = bad->TakeCollection();
-    collection->Combine(*second);
+    auto collection = MakeChunks(
+      {LogicalType::VARCHAR}, count * 2,
+      [count](idx_t, idx_t row) { return Value(row < count ? "1" : "bad"); },
+      count);
     sdb::test::BeginStatement(*connection.context);
-    auto plan = OptimizeLogicalPlanExportQuery(
-      connection, "SELECT x::INTEGER FROM chunk_input");
-    auto& projection = downCast<LogicalProjection>(*plan);
-    auto table_index =
-      downCast<LogicalGet>(*projection.children[0]).table_index;
-    projection.children[0] = std::make_unique<LogicalColumnDataGet>(
-      table_index, std::vector<LogicalType>{LogicalType::VARCHAR},
-      std::move(collection));
+    std::vector<std::unique_ptr<Expression>> expressions;
+    expressions.push_back(BoundCastExpression::AddCastToType(
+      *connection.context,
+      std::make_unique<BoundColumnRefExpression>(
+        LogicalType::VARCHAR,
+        ColumnBinding(TableIndex(1000), ProjectionIndex(0))),
+      LogicalType::INTEGER));
+    auto plan = PlanProjection(
+      TableIndex(1001),
+      std::make_unique<LogicalColumnDataGet>(
+        TableIndex(1000), std::vector<LogicalType>{LogicalType::VARCHAR},
+        std::move(collection)),
+      std::move(expressions));
     plan->ResolveOperatorTypes();
-    auto pure = LogicalPlanSQLExporter::Export(*connection.context,
-                                               *projection.children[0]);
+    auto pure =
+      LogicalPlanSQLExporter::Export(*connection.context, *plan->children[0]);
     ASSERT_TRUE(pure.IsSuccess());
-    auto pure_result = connection.Query(pure.GetValue().query->ToString());
-    pure_result->ThrowIfError();
-    ASSERT_TRUE(pure_result->RowCount() == count * 2);
-    ASSERT_TRUE(pure_result->Collection().GetValue(0, count - 1) == Value("1"));
-    ASSERT_TRUE(pure_result->Collection().GetValue(0, count) == Value("bad"));
     auto exported = LogicalPlanSQLExporter::Export(*connection.context, *plan);
     if (count == STANDARD_VECTOR_SIZE) {
       ASSERT_TRUE(exported.IsSuccess());
@@ -370,7 +410,11 @@ TEST(SqlExportPlanChunksTest,
       statement->node = std::move(exported.GetValue().query);
       drain(connection.Submit(std::move(statement), parameters));
     }
-    connection.Query("SELECT 42")->ThrowIfError();
+    auto pure_result = connection.Query(pure.GetValue().query->ToString());
+    pure_result->ThrowIfError();
+    ASSERT_TRUE(pure_result->RowCount() == count * 2);
+    ASSERT_TRUE(pure_result->Collection().GetValue(0, count - 1) == Value("1"));
+    ASSERT_TRUE(pure_result->Collection().GetValue(0, count) == Value("bad"));
   }
 }
 
@@ -380,21 +424,10 @@ TEST(SqlExportPlanChunksTest,
     Connection connection;
     connection.Query("SET threads=1")->ThrowIfError();
     values_counter = 0;
-    auto first = connection.Query(combined ? "SELECT 0::BIGINT"
-                                           : "SELECT * FROM range(2)");
-    first->ThrowIfError();
-    auto collection = first->TakeCollection();
-    if (combined) {
-      auto second = connection.Query("SELECT 1::BIGINT");
-      second->ThrowIfError();
-      auto part = second->TakeCollection();
-      collection->Combine(*part);
-    }
+    auto collection = BigIntRange(2, combined ? 1 : 0);
     sdb::test::BeginStatement(*connection.context);
-    auto seed = OptimizeLogicalPlanExportQuery(
-      connection, "SELECT sql_export_values_next(),sql_export_values_peek()");
-    auto op =
-      std::make_unique<SQLExportOpaqueProjection>(std::move(seed->expressions));
+    auto op = std::make_unique<SQLExportOpaqueProjection>(
+      Counters(*connection.context));
     op->children.push_back(std::make_unique<LogicalColumnDataGet>(
       TableIndex(2000), std::vector<LogicalType>{LogicalType::BIGINT},
       std::move(collection)));
@@ -483,22 +516,13 @@ TEST(SqlExportPlanChunksTest,
           "SESSION preserve_insertion_order=true")
         ->ThrowIfError();
 
-      auto first = connection.Query(
-        combined
-          ? "SELECT 0::BIGINT FROM range(" + absl::StrCat(count) + ")"
-          : "SELECT (i=" + absl::StrCat(count) + ")::BIGINT FROM range(" +
-              absl::StrCat(count + 1) + ")t(i)");
-      first->ThrowIfError();
-      auto left = first->TakeCollection();
-      if (combined) {
-        auto last = connection.Query("SELECT 1::BIGINT");
-        last->ThrowIfError();
-        auto part = last->TakeCollection();
-        left->Combine(*part);
-      }
-      auto right =
-        connection.Query("SELECT x::BIGINT FROM (VALUES(0),(1),(1))t(x)");
-      right->ThrowIfError();
+      auto left = MakeChunks(
+        {LogicalType::BIGINT}, count + 1,
+        [count](idx_t, idx_t row) { return Value::BIGINT(row == count); },
+        combined ? count : 0);
+      auto right = MakeChunks({LogicalType::BIGINT}, 3, [](idx_t, idx_t row) {
+        return Value::BIGINT(row != 0);
+      });
       sdb::test::BeginStatement(*connection.context);
       auto join = std::make_unique<LogicalComparisonJoin>(JoinType::SINGLE);
       join->children.push_back(std::make_unique<LogicalColumnDataGet>(
@@ -506,7 +530,7 @@ TEST(SqlExportPlanChunksTest,
         std::move(left)));
       join->children.push_back(std::make_unique<LogicalColumnDataGet>(
         TableIndex(1002), std::vector<LogicalType>{LogicalType::BIGINT},
-        right->TakeCollection()));
+        std::move(right)));
       join->conditions.emplace_back(
         std::make_unique<BoundColumnRefExpression>(
           LogicalType::BIGINT,
@@ -518,6 +542,9 @@ TEST(SqlExportPlanChunksTest,
       join->ResolveOperatorTypes();
       ASSERT_FALSE(join->conditions[0].GetLHS().CanThrow());
       ASSERT_FALSE(join->conditions[0].GetRHS().CanThrow());
+      auto keys =
+        LogicalPlanSQLExporter::Export(*connection.context, *join->children[1]);
+      ASSERT_TRUE(keys.IsSuccess());
       auto exported =
         LogicalPlanSQLExporter::Export(*connection.context, *join);
       bool sensitive = combined && count != STANDARD_VECTOR_SIZE;
@@ -573,7 +600,8 @@ TEST(SqlExportPlanChunksTest,
         statement->node = std::move(exported.GetValue().query);
         drain(connection.Submit(std::move(statement), parameters));
       }
-      connection.Query("SELECT 42")->ThrowIfError();
+      auto key_rows = connection.Query(keys.GetValue().query->ToString());
+      test::CheckColumn(*key_rows, 0, {0, 1, 1});
     }
   }
 }
@@ -590,27 +618,15 @@ TEST(SqlExportPlanChunksTest,
         .Query(
           "SET threads=1; SET disabled_optimizers='compressed_materialization'")
         ->ThrowIfError();
-      auto first = connection.Query(combined ? "SELECT 0::BIGINT"
-                                             : "SELECT * FROM range(2)");
-      first->ThrowIfError();
-      auto left = first->TakeCollection();
-      if (combined) {
-        auto last = connection.Query("SELECT 1::BIGINT");
-        last->ThrowIfError();
-        auto part = last->TakeCollection();
-        left->Combine(*part);
-      }
-      auto right = connection.Query("SELECT range+10 FROM range(2)");
-      right->ThrowIfError();
       sdb::test::BeginStatement(*connection.context);
       std::unique_ptr<LogicalOperator> plan =
         std::make_unique<LogicalCrossProduct>(
           std::make_unique<LogicalColumnDataGet>(
             TableIndex(1001), std::vector<LogicalType>{LogicalType::BIGINT},
-            std::move(left)),
+            BigIntRange(2, combined ? 1 : 0)),
           std::make_unique<LogicalColumnDataGet>(
             TableIndex(1002), std::vector<LogicalType>{LogicalType::BIGINT},
-            right->TakeCollection()));
+            BigIntRange(2, 0, 10)));
       plan->ResolveOperatorTypes();
       if (consumer == 2) {
         plan = OrderValues(std::move(plan));

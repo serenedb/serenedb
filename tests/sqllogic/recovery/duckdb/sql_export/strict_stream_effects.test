@@ -2,13 +2,13 @@ statement ok
 SET threads = 1;
 
 statement ok
+SET max_streaming_buffer_size = '1b';
+
+statement ok
 SET preserve_insertion_order = true;
 
 statement ok
 CREATE TABLE stream_numbers AS SELECT i FROM range(10000) t(i);
-
-statement ok
-CREATE SEQUENCE numbers_seq;
 
 statement ok
 CREATE SEQUENCE union_seq;
@@ -29,6 +29,34 @@ i
 statement ok
 DELETE FROM stream_numbers WHERE i % 5 = 1;
 
+statement ok
+RESET sdb_faults;
+
+foreach mode direct strict
+
+onlyif mode=strict
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+statement ok
+CREATE OR REPLACE SEQUENCE numbers_seq;
+
+query
+SELECT i, n, nextval('numbers_seq') AS seq, 'ok' AS status
+FROM (SELECT i, row_number() OVER () AS n FROM stream_numbers) t LIMIT 1;
+----
+i	n	seq	status
+0	1	1	ok
+
+query
+SELECT currval('numbers_seq') AS drawn;
+----
+drawn
+1
+
+statement ok
+CREATE OR REPLACE SEQUENCE numbers_seq;
+
 query
 SELECT i, n, nextval('numbers_seq') AS seq,
        CASE WHEN n > 4096 THEN error('row number stream') ELSE 'ok' END AS status
@@ -36,6 +64,28 @@ FROM (SELECT i, row_number() OVER () AS n FROM stream_numbers) t LIMIT 1;
 ----
 i	n	seq	status
 0	1	1	ok
+
+query
+SELECT currval('numbers_seq') AS drawn;
+----
+drawn
+1
+
+statement ok
+CREATE OR REPLACE SEQUENCE numbers_seq;
+
+query nosort numbered_rows
+SELECT i, n, nextval('numbers_seq') AS seq, 'ok' AS status
+FROM (SELECT i, row_number() OVER () AS n FROM stream_numbers) t ORDER BY n;
+----
+
+query
+SELECT currval('numbers_seq') AS drawn;
+----
+drawn
+8000
+
+endloop
 
 query
 SELECT count(*) AS rows_, min(n) AS first_n, max(n) AS last_n, sum(n) AS total, sum(i) AS values_sum

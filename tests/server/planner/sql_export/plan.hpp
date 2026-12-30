@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/planner/operator/expression_get.hpp"
@@ -58,9 +59,8 @@ void RequirePlanExportIssue(const PlanExportResult& result,
 
 std::unique_ptr<Expression> PlanIntegerConstant(int32_t value);
 
-std::unique_ptr<LogicalExpressionGet> IntegerValues(
-  TableIndex table_index,
-  std::initializer_list<std::initializer_list<int32_t>> input_rows);
+std::unique_ptr<LogicalExpressionGet> PlanValues(
+  TableIndex table_index, std::vector<std::vector<Value>> input_rows);
 
 std::unique_ptr<LogicalProjection> PlanProjection(
   TableIndex table_index, std::unique_ptr<LogicalOperator> child,

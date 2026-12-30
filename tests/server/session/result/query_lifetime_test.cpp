@@ -19,19 +19,24 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <absl/synchronization/notification.h>
 #include <absl/time/time.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "server/catalog/session.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/planner/operator/operator.hpp"
 #include "server/session/connection.hpp"
@@ -50,12 +55,14 @@ namespace duckdb {
 namespace {
 
 TEST(QueryLifetimeTest, ChunkUnitsCountTheirActualBytes) {
-  Connection con;
+  const LogicalType types[] = {LogicalType::BIGINT, LogicalType::VARCHAR};
   for (const int64_t rows : {0, 100}) {
-    auto chunk =
-      con.Query("SELECT i, repeat('x', i::integer) FROM range(100) t(i)")
-        ->Fetch();
-    ASSERT_TRUE(chunk);
+    auto chunk = std::make_unique<DataChunk>();
+    chunk->Initialize(Allocator::DefaultAllocator(), types);
+    for (int i = 0; i < 100; ++i) {
+      chunk->data[0].Append(Value::BIGINT(i));
+      chunk->data[1].Append(Value{std::string(i, 'x')});
+    }
     chunk->SetChildCardinality(rows);
     const auto bytes = chunk->GetDataSize();
     const ChunkUnit unit{std::move(chunk)};
@@ -67,22 +74,31 @@ TEST(QueryLifetimeTest, ChunkUnitsCountTheirActualBytes) {
 
 TEST(QueryLifetimeTest, LocalCollectionsCombineAndReleaseIndependentChunks) {
   Connection con;
+  const std::vector<LogicalType> types{LogicalType::BIGINT,
+                                       LogicalType::VARCHAR};
   for (auto memory : {QueryResultMemoryType::IN_MEMORY,
                       QueryResultMemoryType::BUFFER_MANAGED}) {
     for (bool ordered : {false, true}) {
-      auto rows = con.Query(
-        "SELECT i, 'long payload number ' || i FROM range_st(5000) t(i)");
-      rows->ThrowIfError();
       std::unique_ptr<DataChunk> first;
       {
-        const auto& types = rows->GetTypes();
         ChunkRetainedCollection left{*con.context, types, memory, ordered};
         ChunkRetainedCollection right{*con.context, types, memory, ordered};
         ChunkRetainedCollection empty{*con.context, types, memory, ordered};
         ChunkRetainedCollection result{*con.context, types, memory, ordered};
-        while (auto chunk = rows->Fetch()) {
-          left.Append(*chunk, 0);
-          right.Append(*chunk, 1);
+        DataChunk input;
+        input.Initialize(*con.context, types);
+        for (size_t start = 0; start < 5000; start += STANDARD_VECTOR_SIZE) {
+          input.Reset();
+          const auto count =
+            std::min<size_t>(5000 - start, STANDARD_VECTOR_SIZE);
+          for (size_t i = start; i < start + count; ++i) {
+            input.data[0].Append(Value::BIGINT(i));
+            input.data[1].Append(
+              Value{absl::StrCat("long payload number ", i)});
+          }
+          input.SetChildCardinality(count);
+          left.Append(input, 0);
+          right.Append(input, 1);
         }
         result.Combine(right);
         result.Combine(empty);
@@ -180,16 +196,20 @@ TEST(QueryLifetimeTest, AbandoningOrRefusingAStreamReleasesItsQuery) {
                InvalidInputException);
   EXPECT_THROW(QueryResultStream<>{con.Query("SELECT 1")},
                InvalidInputException);
-  EXPECT_THROW(QueryResultStream<>{con.Submit(
-                 "CREATE TEMP TABLE refused AS SELECT 42 AS i")},
-               InvalidInputException);
+  auto ddl = con.Submit("CREATE TEMP TABLE refused AS SELECT 42 AS i");
+  ddl->Complete();
+  ddl->ThrowIfError();
+  ASSERT_EQ(ddl->GetStatementProperties().result_eagerness,
+            ResultEagerness::FORCED);
+  EXPECT_THROW(QueryResultStream<>{std::move(ddl)}, InvalidInputException);
   con.Submit("SELECT * FROM range(500000)")->ThrowIfError();
   {
     QueryResultStream stream{con.Submit("SELECT * FROM range(500000)")};
     ASSERT_TRUE(stream.Fetch());
   }
-  EXPECT_EQ(con.Query("SELECT i FROM refused")->Collection().GetValue(0, 0),
-            Value::INTEGER(42));
+  auto retained = con.Query("SELECT i FROM refused");
+  retained->ThrowIfError();
+  EXPECT_EQ(retained->Collection().GetValue(0, 0), Value::INTEGER(42));
 }
 
 TEST(QueryLifetimeTest,
@@ -333,9 +353,10 @@ TEST(QueryLifetimeTest, ExecutionFailureEndsTheStreamAndAbortsTheTransaction) {
   }
   ASSERT_TRUE(stream.HasError());
   EXPECT_TRUE(stream.GetError().contains("boom"));
-  EXPECT_TRUE(con.Query("SELECT 42")->HasError());
+  EXPECT_TRUE(con.context->Session().Aborted());
   con.Rollback();
-  EXPECT_EQ(con.Query("SELECT 42")->RowCount(), 1);
+  EXPECT_FALSE(con.context->Session().Aborted());
+  EXPECT_TRUE(con.context->Session().AutoCommit());
 }
 
 TEST(QueryLifetimeTest, InterruptWhileIdleOrAfterAPartialDrain) {
@@ -374,9 +395,9 @@ TEST(QueryLifetimeTest, CommitDiscardsLateInterruptsUntilTheNextStatement) {
     context.ClearInterrupt();
     EXPECT_NO_THROW(context.InterruptCheck());
   }
-  con.Query("BEGIN")->ThrowIfError();
+  con.BeginTransaction();
   con.Query("CREATE TEMP TABLE committed(i INTEGER)")->ThrowIfError();
-  con.Query("COMMIT")->ThrowIfError();
+  con.Commit();
   con.Interrupt();
   EXPECT_FALSE(context.IsInterrupted());
   EXPECT_NO_THROW(context.InterruptCheck());

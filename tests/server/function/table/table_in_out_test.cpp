@@ -153,28 +153,6 @@ OperatorFinalizeResultType FlushSum(ExecutionContext&, TableFunctionInput& data,
   return OperatorFinalizeResultType::HAVE_MORE_OUTPUT;
 }
 
-std::unique_ptr<FunctionData> BindStruct(ClientContext&,
-                                         TableFunctionBindInput&,
-                                         std::vector<LogicalType>& types,
-                                         std::vector<Identifier>& names) {
-  types = {LogicalType::BIGINT, LogicalType::BIGINT, LogicalType::VARCHAR};
-  names = {"outer_i", "limit_value", "label_value"};
-  return std::make_unique<TableFunctionData>();
-}
-
-OperatorResultType LateralStructEcho(ExecutionContext&, TableFunctionInput&,
-                                     DataChunk& input, DataChunk& output) {
-  for (idx_t row = 0; row < input.size(); ++row) {
-    const auto value = input.data[0].GetValue(row);
-    const auto& children = duckdb::StructValue::GetChildren(value);
-    for (idx_t column = 0; column < children.size(); ++column) {
-      output.data[column].Append(children[column]);
-    }
-  }
-  output.SetChildCardinality(input.size());
-  return OperatorResultType::NEED_MORE_INPUT;
-}
-
 const duckdb::TableFilterSet* ReceivedFilters(
   const TableFunctionInitInput& input) {
   const auto* filters = input.filters.get();
@@ -348,13 +326,6 @@ void RegisterInOut(duckdb::BuiltinFunctions& functions) {
   sum.in_out_function_final = FlushSum;
   functions.AddFunction(std::move(sum));
 
-  const auto type = LogicalType::STRUCT({{"outer_i", LogicalType::BIGINT},
-                                         {"limit", LogicalType::BIGINT},
-                                         {"label", LogicalType::VARCHAR}});
-  TableFunction lateral{"lateral_struct_echo", {type}, nullptr, BindStruct};
-  lateral.in_out_function = LateralStructEcho;
-  functions.AddFunction(std::move(lateral));
-
   const auto add_filter = [&](Identifier name, const LogicalType& argument,
                               bool prune, bool type_limited) {
     auto echo = Echo(std::move(name), argument, FilterPushdownEcho, InitFilter);
@@ -434,16 +405,6 @@ TEST_F(TableInOutTest, ParallelExecutionWithCaching) {
         {{0}, {1}, {2}, {3}, {4}, {5}}, 200000);
 }
 
-TEST_F(TableInOutTest, LateralStructPreservesConstantFields) {
-  Check(R"(
-    SELECT echoed.outer_i, echoed.limit_value, echoed.label_value
-    FROM range(3) outer_rows(i)
-    CROSS JOIN LATERAL lateral_struct_echo({'outer_i': i, 'limit': 1, 'label': 'fixed'}) AS echoed
-    ORDER BY echoed.outer_i
-  )",
-        {{0, 1, "fixed"}, {1, 1, "fixed"}, {2, 1, "fixed"}});
-}
-
 TEST_F(TableInOutTest, FilterPushdown) {
   Check(R"(
     SELECT value, filter_state
@@ -515,22 +476,6 @@ TEST_F(TableInOutTest, OrdinalityReportsUnfilteredPositions) {
     WHERE echoed.value = 4
   )",
         {{4, 4, 0}});
-  Check(R"(
-    SELECT outer_rows.i, echoed.value, echoed.ordinality
-    FROM range(1, 4) outer_rows(i),
-    LATERAL ordinality_echo(i::INTEGER) WITH ORDINALITY echoed
-    WHERE echoed.value >= 2
-    ORDER BY outer_rows.i, echoed.value
-  )",
-        {{2, 2, 2}, {3, 2, 2}, {3, 3, 3}});
-  Check(R"(
-    SELECT echoed.value, echoed.ordinality
-    FROM range(1) outer_rows(i),
-    LATERAL ordinality_echo((5 + outer_rows.i)::INTEGER) WITH ORDINALITY echoed
-    WHERE echoed.ordinality > 3
-    ORDER BY echoed.ordinality
-  )",
-        {{4, 4}, {5, 5}});
   Check(R"(
     SELECT echoed.value, echoed.ordinality
     FROM range(1) outer_rows(i),

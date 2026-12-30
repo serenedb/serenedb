@@ -270,65 +270,39 @@ TEST(UncheckedCastTest,
      OptimizerSpecializationRespectsExactIntegerCastBoundaries) {
   Connection connection;
   connection
-    .Query(
-      "CREATE TEMP TABLE signed_safe AS SELECT * FROM (VALUES (-128::BIGINT), "
-      "(127)) t(i)")
-    ->ThrowIfError();
-  connection
-    .Query(
-      "CREATE TEMP TABLE signed_low AS SELECT * FROM (VALUES (-129::BIGINT), "
-      "(127)) "
-      "t(i)")
-    ->ThrowIfError();
-  connection
-    .Query(
-      "CREATE TEMP TABLE signed_high AS SELECT * FROM (VALUES (-128::BIGINT), "
-      "(128)) t(i)")
-    ->ThrowIfError();
-  connection
-    .Query(
-      "CREATE TEMP TABLE unsigned_safe AS SELECT * FROM (VALUES (0::BIGINT), "
-      "(255)) "
-      "t(i)")
-    ->ThrowIfError();
-  connection
-    .Query(
-      "CREATE TEMP TABLE unsigned_low AS SELECT * FROM (VALUES (-1::BIGINT), "
-      "(255)) "
-      "t(i)")
-    ->ThrowIfError();
-  connection
-    .Query(
-      "CREATE TEMP TABLE unsigned_high AS SELECT * FROM (VALUES (0::BIGINT), "
-      "(256)) "
-      "t(i)")
-    ->ThrowIfError();
-  connection
-    .Query(
-      "CREATE TEMP TABLE boolean_values AS SELECT * FROM (VALUES (0::INTEGER), "
-      "(1)) "
-      "t(i)")
+    .Query(R"(
+      CREATE TEMP TABLE bounds AS SELECT * FROM (VALUES
+        (-128::BIGINT, -129::BIGINT, -128::BIGINT, 0::BIGINT, -1::BIGINT, 0::BIGINT, 0),
+        (127, 127, 128, 255, 255, 256, 1)
+      ) t(signed_safe, signed_low, signed_high, unsigned_safe, unsigned_low, unsigned_high, flag)
+    )")
     ->ThrowIfError();
 
   sdb::test::BeginStatement(*connection.context);
   RequireSingleCast(
-    *OptimizeQuery(connection, "SELECT i::TINYINT FROM signed_safe"), true);
-  RequireSingleCast(
-    *OptimizeQuery(connection,
-                   "SELECT TRY_CAST(i AS TINYINT) FROM signed_safe"),
+    *OptimizeQuery(connection, "SELECT signed_safe::TINYINT FROM bounds"),
     true);
   RequireSingleCast(
-    *OptimizeQuery(connection, "SELECT i::TINYINT FROM signed_low"), false);
+    *OptimizeQuery(connection,
+                   "SELECT TRY_CAST(signed_safe AS TINYINT) FROM bounds"),
+    true);
   RequireSingleCast(
-    *OptimizeQuery(connection, "SELECT i::TINYINT FROM signed_high"), false);
+    *OptimizeQuery(connection, "SELECT signed_low::TINYINT FROM bounds"),
+    false);
   RequireSingleCast(
-    *OptimizeQuery(connection, "SELECT i::UTINYINT FROM unsigned_safe"), true);
+    *OptimizeQuery(connection, "SELECT signed_high::TINYINT FROM bounds"),
+    false);
   RequireSingleCast(
-    *OptimizeQuery(connection, "SELECT i::UTINYINT FROM unsigned_low"), false);
+    *OptimizeQuery(connection, "SELECT unsigned_safe::UTINYINT FROM bounds"),
+    true);
   RequireSingleCast(
-    *OptimizeQuery(connection, "SELECT i::UTINYINT FROM unsigned_high"), false);
+    *OptimizeQuery(connection, "SELECT unsigned_low::UTINYINT FROM bounds"),
+    false);
   RequireSingleCast(
-    *OptimizeQuery(connection, "SELECT i::BOOLEAN FROM boolean_values"), false);
+    *OptimizeQuery(connection, "SELECT unsigned_high::UTINYINT FROM bounds"),
+    false);
+  RequireSingleCast(
+    *OptimizeQuery(connection, "SELECT flag::BOOLEAN FROM bounds"), false);
   connection.Rollback();
 }
 

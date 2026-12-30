@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
@@ -74,23 +75,26 @@ TEST(RowIdDeduplicationTest, CompositeKeysAcrossChunksIgnoreThePayload) {
 
 TEST(RowIdDeduplicationTest, SlicedCompositeKeysReferToInputPositions) {
   Connection con;
-  auto source =
-    con
-      .Query(
-        "VALUES ('file-a.parquet', 0::bigint), ('file-b.parquet', 0::bigint)")
-      ->Fetch();
-  ASSERT_TRUE(source);
-  RowIdDeduplicator ids{*con.context, source->GetTypes()};
+  DataChunk source;
+  const std::vector<LogicalType> types{LogicalType::VARCHAR,
+                                       LogicalType::BIGINT};
+  source.Initialize(*con.context, types);
+  for (const auto* path : {"file-a.parquet", "file-b.parquet"}) {
+    source.data[0].Append(Value{path});
+    source.data[1].Append(Value::BIGINT(0));
+  }
+  source.SetChildCardinality(2);
+  RowIdDeduplicator ids{*con.context, types};
   DataChunk part;
-  part.InitializeEmpty(source->GetTypes());
-  part.Slice(*source, 0, 1);
+  part.InitializeEmpty(types);
+  part.Slice(source, 0, 1);
   ASSERT_EQ(ids.Register(part, 0), 1);
   SelectionVector reverse{2};
   reverse.set_index(0, 1);
   reverse.set_index(1, 0);
   DataChunk sliced;
-  sliced.InitializeEmpty(source->GetTypes());
-  sliced.Slice(*source, reverse, 2);
+  sliced.InitializeEmpty(types);
+  sliced.Slice(source, reverse, 2);
   SelectionVector selected{2};
   ASSERT_EQ(ids.Register(sliced, 0, selected), 1);
   EXPECT_EQ(selected.get_index(0), 0);
@@ -99,20 +103,21 @@ TEST(RowIdDeduplicationTest, SlicedCompositeKeysReferToInputPositions) {
 TEST(RowIdDeduplicationTest,
      PrefixRegistrationAndHashCollisionsKeepInputOrder) {
   Connection con;
-  auto source = con
-                  .Query(
-                    "VALUES (10::bigint), (11::bigint), (2589199::bigint), "
-                    "(9044771::bigint)")
-                  ->Fetch();
-  ASSERT_TRUE(source);
-  RowIdDeduplicator ids{*con.context, source->GetTypes()};
+  DataChunk source;
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  source.Initialize(*con.context, types);
+  for (const auto key : {10, 11, 2589199, 9044771}) {
+    source.data[0].Append(Value::BIGINT(key));
+  }
+  source.SetChildCardinality(4);
+  RowIdDeduplicator ids{*con.context, types};
   DataChunk first;
-  first.InitializeEmpty(source->GetTypes());
-  first.Slice(*source, 0, 1);
+  first.InitializeEmpty(types);
+  first.Slice(source, 0, 1);
   SelectionVector selected{1};
   ASSERT_EQ(ids.Register(first, 0, selected), 1);
   EXPECT_EQ(selected.get_index(0), 0);
-  ASSERT_EQ(ids.Register(*source, 0, selected), 3);
+  ASSERT_EQ(ids.Register(source, 0, selected), 3);
   EXPECT_EQ(selected.get_index(0), 1);
   EXPECT_EQ(selected.get_index(1), 2);
   EXPECT_EQ(selected.get_index(2), 3);

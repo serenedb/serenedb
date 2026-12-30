@@ -124,8 +124,7 @@ TEST(SqlExportPlanExtensionsTest,
       "positional_child", bindings,
       std::vector<LogicalType>(2, LogicalType::INTEGER),
       std::vector<TableIndex>{}, std::move(expressions));
-    plan->children.push_back(
-      IntegerValues(TableIndex(85), {{10, 20}, {10, 20}}));
+    plan->children.push_back(PlanValues(TableIndex(85), {{10, 20}, {10, 20}}));
     plan->export_sql = ExportExtensionProjection;
     auto result = LogicalPlanSQLExporter::Export(*connection.context, *plan);
     ASSERT_TRUE(result.IsSuccess());

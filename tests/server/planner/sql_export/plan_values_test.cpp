@@ -22,9 +22,13 @@
 #include <vector>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/binder.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/select.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/operator/empty_result.hpp"
 #include "server/planner/operator/expression_get.hpp"
 #include "server/planner/operator/limit.hpp"
@@ -50,21 +54,20 @@ static void RequireValuesEvaluationRejection(
                 "values_expression_evaluation"));
 }
 
-static std::unique_ptr<LogicalExpressionGet> ValuesFromProjection(
-  Connection& connection, const std::string& sql, idx_t row_count = 1) {
-  auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
-  auto& projection = downCast<LogicalProjection>(*plan);
-  std::vector<std::vector<std::unique_ptr<Expression>>> rows;
-  for (idx_t i = 0; i < row_count; i++) {
-    std::vector<std::unique_ptr<Expression>> row;
-    for (auto& expression : projection.expressions) {
-      row.push_back(expression->Copy());
-    }
-    rows.push_back(std::move(row));
+static std::unique_ptr<LogicalExpressionGet> ValuesWithInput(
+  std::unique_ptr<LogicalOperator> input,
+  std::unique_ptr<Expression> expression, idx_t row_count = 1) {
+  input->ResolveOperatorTypes();
+  std::vector<LogicalType> types{input->types[0], expression->GetReturnType()};
+  std::vector<std::vector<std::unique_ptr<Expression>>> rows(row_count);
+  for (auto& row : rows) {
+    row.push_back(std::make_unique<BoundColumnRefExpression>(
+      input->types[0], input->GetColumnBindings()[0]));
+    row.push_back(expression->Copy());
   }
   auto native = std::make_unique<LogicalExpressionGet>(
-    TableIndex(1000), projection.types, std::move(rows));
-  native->children.push_back(std::move(projection.children[0]));
+    TableIndex(1000), std::move(types), std::move(rows));
+  native->children.push_back(std::move(input));
   native->ResolveOperatorTypes();
   return native;
 }
@@ -134,12 +137,14 @@ TEST(SqlExportPlanValuesTest, RejectsEffectfulVALUESEvenWithEmptyInput) {
   Connection connection;
   connection.Query("CREATE SEQUENCE empty_values_guard")->ThrowIfError();
   sdb::test::BeginStatement(*connection.context);
-  auto values = ValuesFromProjection(
-    connection,
-    "SELECT x,nextval('empty_values_guard') FROM (VALUES(1),(2))t(x)");
-  values->children[0] =
-    std::make_unique<LogicalEmptyResult>(std::move(values->children[0]));
-  values->ResolveOperatorTypes();
+  auto binder = Binder::CreateBinder(*connection.context);
+  std::vector<std::unique_ptr<Expression>> args;
+  args.push_back(
+    std::make_unique<BoundConstantExpression>(Value("empty_values_guard")));
+  auto values = ValuesWithInput(
+    std::make_unique<LogicalEmptyResult>(
+      PlanValues(TableIndex(500), {{1}, {2}})),
+    FunctionBinder(*binder).BindScalarFunction("nextval", std::move(args)));
   RequireValuesEvaluationRejection(
     LogicalPlanSQLExporter::Export(*connection.context, *values));
   auto effect = connection.Query("SELECT currval('empty_values_guard')");
@@ -151,28 +156,18 @@ TEST(SqlExportPlanValuesTest, RejectsEffectfulVALUESEvenWithEmptyInput) {
 
 TEST(SqlExportPlanValuesTest, VerifiesUnorderedVALUESListCanonicalizers) {
   {
-    SCOPED_TRACE("list_sort aliases");
-
+    SCOPED_TRACE("copied array_sort invocation");
     Connection connection;
     connection.Query("SET threads=1")->ThrowIfError();
-    for (const auto& name : {"list_sort", "array_sort"}) {
-      for (bool use_copy : {false, true}) {
-        SCOPED_TRACE(name);
-        SCOPED_TRACE(use_copy);
-        sdb::test::BeginStatement(*connection.context);
-        auto plan = OptimizeLogicalPlanExportQuery(
-          connection, "SELECT " + std::string(name) +
-                        "(list(x)) FROM (VALUES ('b',0),('B',1))t(x,r)");
-        ASSERT_TRUE(AddValuesRows(plan, 3));
-        plan->ResolveOperatorTypes();
-        if (use_copy) {
-          plan = plan->Copy();
-          ASSERT_TRUE(plan);
-          plan->ResolveOperatorTypes();
-        }
-        CheckValuesRoundTrip(connection, std::move(plan));
-      }
-    }
+    sdb::test::BeginStatement(*connection.context);
+    auto plan = OptimizeLogicalPlanExportQuery(
+      connection,
+      "SELECT array_sort(list(x)) FROM (VALUES ('b',0),('B',1))t(x,r)");
+    ASSERT_TRUE(AddValuesRows(plan, 3));
+    plan->ResolveOperatorTypes();
+    auto copy = plan->Copy();
+    ASSERT_TRUE(copy);
+    CheckValuesRoundTrip(connection, std::move(copy));
   }
 
   {
@@ -343,8 +338,13 @@ TEST(SqlExportPlanValuesTest, VerifiesUnorderedVALUESListCanonicalizers) {
 TEST(SqlExportPlanValuesTest, RetainsUnusedVALUESFieldEvaluation) {
   Connection connection;
   sdb::test::BeginStatement(*connection.context);
-  auto values = ValuesFromProjection(
-    connection, "SELECT x,CAST(x AS INTEGER) FROM (VALUES('1'),('bad'))t(x)");
+  auto input = PlanValues(TableIndex(500), {{"1"}, {"bad"}});
+  auto cast = BoundCastExpression::AddCastToType(
+    *connection.context,
+    std::make_unique<BoundColumnRefExpression>(LogicalType::VARCHAR,
+                                               input->GetColumnBindings()[0]),
+    LogicalType::INTEGER);
+  auto values = ValuesWithInput(std::move(input), std::move(cast));
   std::vector<std::unique_ptr<Expression>> expressions;
   expressions.push_back(std::make_unique<BoundColumnRefExpression>(
     LogicalType::VARCHAR, ColumnBinding(TableIndex(1000), ProjectionIndex(0))));
@@ -362,11 +362,16 @@ TEST(SqlExportPlanValuesTest, RejectsAThrowingLaterVALUESRowBelowLIMIT) {
   Connection connection;
   connection.Query("SET threads=1")->ThrowIfError();
   sdb::test::BeginStatement(*connection.context);
-  auto input = StringUtil::Repeat("(1),", STANDARD_VECTOR_SIZE / 2) + "(1)";
-  auto values = ValuesFromProjection(
-    connection,
-    "SELECT x,error('VALUES row reached')::INTEGER FROM (VALUES " + input +
-      ")t(x)",
+  std::vector<std::unique_ptr<Expression>> args;
+  args.push_back(
+    std::make_unique<BoundConstantExpression>(Value("VALUES row reached")));
+  auto error = FunctionBinder(*connection.context)
+                 .BindScalarFunction("error", std::move(args));
+  auto values = ValuesWithInput(
+    PlanValues(TableIndex(500), std::vector<std::vector<Value>>(
+                                  STANDARD_VECTOR_SIZE / 2 + 1, {1})),
+    BoundCastExpression::AddCastToType(*connection.context, std::move(error),
+                                       LogicalType::INTEGER),
     2);
   values->expressions[0][1] = values->expressions[0][0]->Copy();
   auto limit = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1),

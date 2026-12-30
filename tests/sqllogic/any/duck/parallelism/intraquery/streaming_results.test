@@ -57,6 +57,12 @@ SET enable_progress_bar_print = false;
 statement ok
 CREATE TEMP TABLE progress_rows AS SELECT i, i % 10 AS j FROM range(1000000) AS t(i);
 
+query
+SELECT sum(i) AS total FROM progress_rows;
+----
+total
+499999500000
+
 foreach workers 1 2
 
 statement ok

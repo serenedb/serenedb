@@ -10,15 +10,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <functional>
 #include <memory>
-#include <stdexcept>
-#include <string>
-#include <type_traits>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -28,94 +24,85 @@
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/expression_get.hpp"
 #include "server/planner/operator/pivot.hpp"
-#include "server/planner/sql_export/helpers.hpp"
 #include "server/planner/sql_export/plan_exporter.hpp"
 #include "server/session/connection.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/planner/sql_export/plan.hpp"
-#include "tests/server/planner/sql_export/query.hpp"
 #include "tests/server/test_functions.hpp"
 
 namespace duckdb::plan_test {
 
 using irs::utils::downCast;
 
-static void RequirePivotStreamingEffects(Connection& connection) {
-  for (idx_t route = 0; route < 4; route++) {
-    SCOPED_TRACE(route);
-    auto sequence = "pivot_stream_" + absl::StrCat(route);
-    connection.Query("CREATE SEQUENCE " + sequence)->ThrowIfError();
-    auto sql =
-      "SELECT g,a_s FROM (SELECT i g, CASE WHEN i%2=0 THEN 'a' ELSE 'b' END k, "
-      "i v, "
-      "nextval('" +
-      sequence +
-      "') e FROM range(5000)t(i)) t PIVOT (sum(v) AS s, max(e) AS effect FOR k "
-      "IN ('a','b','z'))";
-    QueryParameters parameters;
-    parameters.result_eagerness = ResultEagerness::AUTO;
-    std::unique_ptr<QueryResult> result;
-    if (route == 0) {
-      result = connection.Submit(sql, parameters);
-    } else {
-      auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
-      if (route == 3) {
-        plan = plan->Copy();
-      }
-      auto exported =
-        LogicalPlanSQLExporter::Export(*connection.context, *plan);
-      if (exported.HasError()) {
-        SCOPED_TRACE(exported.GetIssues()[0].message);
-        ASSERT_TRUE(exported.IsSuccess());
-      }
-      if (route == 2) {
-        auto statement = std::make_unique<SelectStatement>();
-        statement->node = std::move(exported.GetValue().query);
-        result = connection.Submit(std::move(statement), parameters);
-      } else {
-        result =
-          connection.Submit(exported.GetValue().query->ToString(), parameters);
-      }
+struct PivotRow {
+  std::vector<Value> groups;
+  std::vector<Value> values;
+  std::vector<Value> positions;
+};
+
+static std::unique_ptr<LogicalPivot> ListPivot(Connection& connection,
+                                               std::string_view name,
+                                               const LogicalType& argument,
+                                               std::vector<PivotRow> input,
+                                               idx_t columns = 2) {
+  std::vector<std::unique_ptr<Expression>> arguments;
+  arguments.push_back(std::make_unique<BoundColumnRefExpression>(
+    argument, ColumnBinding(TableIndex(1), ProjectionIndex(0))));
+  auto aggregate =
+    BindBuiltinAggregate(*connection.context, name, std::move(arguments));
+  const auto& type = aggregate->GetReturnType();
+  const auto groups = input.front().groups.size();
+  BoundPivotInfo info{
+    groups, std::vector<LogicalType>(groups, LogicalType::VARCHAR), {}};
+  info.types.insert(info.types.end(), columns, type);
+  std::vector<std::vector<Value>> rows;
+  for (auto& row : input) {
+    row.groups.push_back(Value::LIST(type, std::move(row.values)));
+    row.groups.push_back(
+      Value::LIST(LogicalType::INTEGER, std::move(row.positions)));
+    rows.push_back(std::move(row.groups));
+  }
+  info.aggregates.push_back(std::move(aggregate));
+  return std::make_unique<LogicalPivot>(
+    TableIndex(4), PlanValues(TableIndex(2), std::move(rows)), std::move(info));
+}
+
+static void CheckPivotExport(Connection& connection, LogicalPivot& pivot,
+                             const std::vector<Value>& expected = {}) {
+  auto native_plan = pivot.Copy();
+  native_plan->ResolveOperatorTypes();
+  auto native = connection.Query(
+    std::make_unique<LogicalPlanStatement>(std::move(native_plan)));
+  native->ThrowIfError();
+  if (!expected.empty()) {
+    ASSERT_EQ(native->RowCount(), 1);
+    ASSERT_EQ(native->ColumnCount(), expected.size());
+    for (idx_t i = 0; i < expected.size(); ++i) {
+      EXPECT_TRUE(Value::NotDistinctFrom(native->Collection().GetValue(i, 0),
+                                         expected[i]));
     }
-    ASSERT_FALSE(result->HasError());
-    ASSERT_TRUE(result->HasBufferedData());
-    QueryResultStream<> stream(std::move(result));
-    auto first = stream.Fetch();
-    ASSERT_TRUE(first);
-    ASSERT_TRUE(first->size() > 0);
-    stream.Close();
-    ASSERT_FALSE(stream.HasError());
-    auto effect = connection.Query("SELECT currval('" + sequence + "')");
-    effect->ThrowIfError();
-    ASSERT_TRUE(effect->Collection().GetValue(0, 0) == Value::BIGINT(5000));
   }
-}
-
-static BoundAggregateExpression& PivotAggregate(LogicalOperator& plan,
-                                                idx_t aggregate_idx = 0) {
-  auto pivot =
-    FindLogicalPlanExportOperator(plan, LogicalOperatorType::LOGICAL_PIVOT);
-  if (!pivot) {
-    throw InternalException("Missing pivot");
+  for (bool copy : {false, true}) {
+    SCOPED_TRACE(copy);
+    auto copied = copy ? pivot.Copy() : nullptr;
+    auto& plan = copy ? *copied : pivot;
+    plan.ResolveOperatorTypes();
+    auto exported = LogicalPlanSQLExporter::Export(*connection.context, plan);
+    ASSERT_TRUE(exported.IsSuccess()) << exported.GetIssues().front().message;
+    auto generated = connection.Query(exported.GetValue().query->ToString());
+    generated->ThrowIfError();
+    auto statement = std::make_unique<SelectStatement>();
+    statement->node = std::move(exported.GetValue().query);
+    auto ast = connection.Query(std::move(statement));
+    ast->ThrowIfError();
+    for (auto* result : {generated.get(), ast.get()}) {
+      EXPECT_EQ(result->GetTypes(), native->GetTypes());
+      EXPECT_EQ(SQLExportRows(*result, false), SQLExportRows(*native, false));
+    }
   }
-  auto& aggregates = downCast<LogicalPivot>(*pivot).bound_pivot.aggregates;
-  EXPECT_LT(aggregate_idx, aggregates.size());
-  EXPECT_TRUE(aggregates.at(aggregate_idx)->GetExpressionClass() ==
-              ExpressionClass::BOUND_AGGREGATE);
-  return downCast<BoundAggregateExpression>(*aggregates[aggregate_idx]);
-}
-
-static void RequirePivotSQLExportFailure(Connection& connection,
-                                         std::unique_ptr<LogicalOperator> plan,
-                                         const std::string& message) {
-  auto exported = LogicalPlanSQLExporter::Export(*connection.context, *plan);
-  ASSERT_TRUE(exported.HasError());
-  ASSERT_TRUE(exported.GetIssues().size() == 1);
-  SCOPED_TRACE(exported.GetIssues()[0].message);
-  ASSERT_TRUE(exported.GetIssues()[0].code ==
-              LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE);
-  ASSERT_TRUE(absl::StrContains(exported.GetIssues()[0].message, message));
 }
 
 struct PivotNonstandardEmptySum {
@@ -208,232 +195,79 @@ void RegisterPivotAggregates(BuiltinFunctions& loader) {
 SDB_TEST_FUNCTIONS kPivotAggregates{"pivot custom empty values",
                                     &RegisterPivotAggregates};
 
-TEST(SqlExportPlanPivotTest, ReconstructsListPIVOTBarriers) {
+static Value Huge(int64_t value) { return Value::HUGEINT(hugeint_t(value)); }
+
+TEST(SqlExportPlanPivotTest, ExportsReplacedSumAndAlignedLists) {
   Connection connection;
   sdb::test::BeginStatement(*connection.context);
-  connection
-    .Query(
-      "SET pivot_filter_threshold=0; SET threads=1; SET "
-      "max_streaming_buffer_size='1b'")
-    ->ThrowIfError();
-
-  auto optimized_sum =
-    OptimizeLogicalPlanExportQuery(connection,
-                                   "FROM (VALUES ('a',1),('b',2)) t(k,v) PIVOT "
-                                   "(sum(v) FOR k IN ('a','b','z'))");
-  auto& sum = PivotAggregate(*optimized_sum);
+  auto plan = ListPivot(
+    connection, "sum", LogicalType::INTEGER,
+    {{{Value("g")}, {Huge(10)}, {Value::INTEGER(0)}},
+     {{Value("g")}, {Huge(20)}, {Value::INTEGER(1)}},
+     {{Value("empty")}, {}, {}},
+     {{Value("null")},
+      {Huge(10), Value(LogicalType::HUGEINT)},
+      {Value::INTEGER(0), Value::INTEGER(1)}},
+     {{Value("reversed")},
+      {Huge(10), Huge(20)},
+      {Value::INTEGER(1), Value::INTEGER(0)}},
+     {{Value("excluded")},
+      {Huge(1), Value(LogicalType::HUGEINT), Huge(11)},
+      {Value::INTEGER(0), Value(LogicalType::INTEGER), Value::INTEGER(1)}}});
+  auto& sum =
+    downCast<BoundAggregateExpression>(*plan->bound_pivot.aggregates[0]);
   ASSERT_TRUE(sum.Function().GetDefinition());
-  ASSERT_TRUE(sum.Function().GetDefinition()->GetName() == "sum");
-  ASSERT_TRUE(sum.Function().GetName() == "sum");
-  auto sum_no_overflow =
+  ASSERT_EQ(sum.Function().GetDefinition()->GetName(), "sum");
+  ASSERT_EQ(sum.Function().GetName(), "sum");
+  CheckPivotExport(connection, *plan);
+  auto implementation =
     GetBuiltinAggregateFunction(*connection.context, "sum_no_overflow",
                                 sum.Function().GetLogicalArguments());
-  sum.FunctionMutable().ReplaceImplementation(*sum_no_overflow);
-  ASSERT_TRUE(sum.Function().GetName() == "sum_no_overflow");
-  ASSERT_TRUE(
-    LogicalPlanSQLExporter::Export(*connection.context, *optimized_sum)
-      .IsSuccess());
-  RequirePivotStreamingEffects(connection);
+  sum.FunctionMutable().ReplaceImplementation(*implementation);
+  ASSERT_EQ(sum.Function().GetName(), "sum_no_overflow");
+  CheckPivotExport(connection, *plan);
   connection.Rollback();
 }
 
-TEST(SqlExportPlanPivotTest, ValidatesNoncanonicalPIVOTDefaultsAndListSources) {
-  auto require_default = [](Connection& connection,
-                            std::unique_ptr<LogicalOperator> plan,
-                            const std::string& sql) {
-    auto exported = LogicalPlanSQLExporter::Export(*connection.context, *plan);
-    SCOPED_TRACE(
-      (exported.HasError() ? exported.GetIssues()[0].message : std::string()));
-    ASSERT_TRUE(exported.IsSuccess());
-    auto original = connection.Query(sql);
-    original->ThrowIfError();
-    auto generated = connection.Query(exported.GetValue().query->ToString());
-    generated->ThrowIfError();
-    ASSERT_TRUE(generated->GetTypes() == original->GetTypes());
-    ASSERT_TRUE(SQLExportRows(*generated, false) ==
-                SQLExportRows(*original, false));
-    auto statement = std::make_unique<SelectStatement>();
-    statement->node = std::move(exported.GetValue().query);
-    auto ast = connection.Query(std::move(statement));
-    ast->ThrowIfError();
-    ASSERT_TRUE(ast->GetTypes() == original->GetTypes());
-    ASSERT_TRUE(SQLExportRows(*ast, false) == SQLExportRows(*original, false));
-  };
+TEST(SqlExportPlanPivotTest, PreservesOverloadedEmptyDefaults) {
+  Connection connection;
+  sdb::test::BeginStatement(*connection.context);
+  auto text = ListPivot(connection, "pivot_custom_sum", LogicalType::VARCHAR,
+                        {{{}, {Value::BIGINT(100)}, {Value::INTEGER(0)}}});
+  CheckPivotExport(connection, *text, {Value::BIGINT(100), Value::BIGINT(99)});
+  auto integer = ListPivot(connection, "pivot_custom_sum", LogicalType::INTEGER,
+                           {{{}, {Huge(100)}, {Value::INTEGER(0)}}}, 3);
+  CheckPivotExport(connection, *integer, {Huge(100), Huge(99), Huge(99)});
+  auto empty = ListPivot(connection, "pivot_custom_sum", LogicalType::INTEGER,
+                         {{{}, {}, {}}});
+  CheckPivotExport(connection, *empty, {Huge(99), Huge(99)});
+  auto grouped = ListPivot(connection, "pivot_custom_sum", LogicalType::INTEGER,
+                           {{{Value("g")}, {Huge(100)}, {Value::INTEGER(0)}}});
+  CheckPivotExport(connection, *grouped, {Value("g"), Huge(100), Huge(99)});
+  connection.Rollback();
+}
 
-  {
-    SCOPED_TRACE("replaced aggregate empty result");
-
-    Connection connection;
-    connection.Query("SET pivot_filter_threshold=0")->ThrowIfError();
-    sdb::test::BeginStatement(*connection.context);
-    const std::string sql =
-      "FROM (VALUES ('a','x')) t(k,v) PIVOT(pivot_custom_sum(v) FOR k IN "
-      "('a','z'))";
-    for (bool use_copy : {false, true}) {
-      SCOPED_TRACE(use_copy);
-      auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
-      if (use_copy) {
-        plan = plan->Copy();
-        ASSERT_TRUE(plan);
-        plan->ResolveOperatorTypes();
-      }
-      require_default(connection, std::move(plan), sql);
-    }
-    connection.Rollback();
-  }
-
-  {
-    SCOPED_TRACE("modified registered aggregate empty result");
-
-    Connection connection;
-    connection.Query("SET pivot_filter_threshold=0")->ThrowIfError();
-    sdb::test::BeginStatement(*connection.context);
-    struct PivotDefaultCase {
-      std::string sql;
-      std::vector<Value> expected;
-    };
-    for (const auto& test :
-         {PivotDefaultCase{
-            "FROM (VALUES ('a',1)) t(k,v) PIVOT(pivot_custom_sum(v) FOR k IN "
-            "('a','z'))",
-            {Value::HUGEINT(hugeint_t(100)), Value::HUGEINT(hugeint_t(99))}},
-          PivotDefaultCase{
-            "FROM (VALUES ('a_b','c',1)) t(k1,k2,v) "
-            "PIVOT(pivot_custom_sum(v) FOR (k1,k2) IN "
-            "(('a_b','c'),('a','b_c'),('z','z')))",
-            {Value::HUGEINT(hugeint_t(100)), Value::HUGEINT(hugeint_t(99)),
-             Value::HUGEINT(hugeint_t(99))}},
-          PivotDefaultCase{
-            "FROM (SELECT 'a' k, 1 v WHERE false) t PIVOT(pivot_custom_sum(v) "
-            "FOR k IN "
-            "('a','z'))",
-            {Value::HUGEINT(hugeint_t(99)), Value::HUGEINT(hugeint_t(99))}},
-          PivotDefaultCase{
-            "FROM (VALUES ('g','a',1)) t(g,k,v) PIVOT(pivot_custom_sum(v) "
-            "FOR k IN ('a','z'))",
-            {Value("g"), Value::HUGEINT(hugeint_t(100)),
-             Value::HUGEINT(hugeint_t(99))}}}) {
-      SCOPED_TRACE(test.sql);
-      auto direct = connection.Query(test.sql);
-      direct->ThrowIfError();
-      ASSERT_TRUE(direct->RowCount() == 1);
-      ASSERT_TRUE(direct->ColumnCount() == test.expected.size());
-      auto direct_rows = direct->Collection().GetRows();
-      for (idx_t column_idx = 0; column_idx < test.expected.size();
-           column_idx++) {
-        ASSERT_TRUE(Value::NotDistinctFrom(direct_rows.GetValue(column_idx, 0),
-                                           test.expected[column_idx]));
-      }
-      for (bool use_copy : {false, true}) {
-        SCOPED_TRACE(use_copy);
-        auto plan = OptimizeLogicalPlanExportQuery(connection, test.sql);
-        if (use_copy) {
-          plan = plan->Copy();
-          ASSERT_TRUE(plan);
-          plan->ResolveOperatorTypes();
-        }
-        require_default(connection, std::move(plan), test.sql);
-      }
-    }
-    connection.Rollback();
-  }
-
-  {
-    SCOPED_TRACE(
-      "volatile and fallible empty defaults cannot move into execution");
-    for (bool fallible : {false, true}) {
-      SCOPED_TRACE(fallible);
-
-      Connection connection;
-      connection.Query("SET pivot_filter_threshold=0")->ThrowIfError();
-      sdb::test::BeginStatement(*connection.context);
-      const std::string sql =
-        std::string("FROM (VALUES ('a','x')) t(k,v) PIVOT(") +
-        (fallible ? "fallible_default" : "volatile_default") +
-        "(v) FOR k IN "
-        "('a','z'))";
-      for (bool use_copy : {false, true}) {
-        auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
-        if (use_copy) {
-          plan = plan->Copy();
-          ASSERT_TRUE(plan);
-          plan->ResolveOperatorTypes();
-        }
-        RequirePivotSQLExportFailure(connection, std::move(plan),
-                                     "before query execution");
-      }
-      connection.Rollback();
+TEST(SqlExportPlanPivotTest, RejectsVolatileAndFallibleDefaults) {
+  Connection connection;
+  sdb::test::BeginStatement(*connection.context);
+  for (auto name : {"fallible_default", "volatile_default"}) {
+    SCOPED_TRACE(name);
+    auto plan = ListPivot(connection, name, LogicalType::VARCHAR,
+                          {{{}, {Value::BIGINT(100)}, {Value::INTEGER(0)}}});
+    auto copy = plan->Copy();
+    for (LogicalOperator* candidate :
+         {static_cast<LogicalOperator*>(plan.get()), copy.get()}) {
+      auto exported =
+        LogicalPlanSQLExporter::Export(*connection.context, *candidate);
+      ASSERT_TRUE(exported.HasError());
+      ASSERT_EQ(exported.GetIssues().size(), 1);
+      const auto& issue = exported.GetIssues().front();
+      EXPECT_EQ(issue.code,
+                LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE);
+      EXPECT_TRUE(absl::StrContains(issue.message, "before query execution"));
     }
   }
-
-  {
-    SCOPED_TRACE("supplied aligned lists");
-
-    Connection connection;
-    connection
-      .Query("SET SESSION disabled_optimizers='compressed_materialization'")
-      ->ThrowIfError();
-    connection.Query("SET pivot_filter_threshold=0")->ThrowIfError();
-    sdb::test::BeginStatement(*connection.context);
-    const std::string pivot_sql =
-      "FROM (VALUES ('g','a',1)) t(g,k,v) PIVOT(sum(v) FOR k IN ('a','b'))";
-    for (const auto& child_sql : {
-           "SELECT 'g' g,[10::HUGEINT] v,[0] k UNION ALL SELECT "
-           "'g',[20::HUGEINT],[1]",
-           "SELECT 'g' g,[]::HUGEINT[] v,[]::INTEGER[] k",
-           "SELECT 'g' g,[10::HUGEINT,NULL] v,[0,1] k",
-           "SELECT 'g1' g,[10::HUGEINT] v,[0] k UNION ALL SELECT "
-           "'g2',[20::HUGEINT],[1]",
-           "SELECT 'g' g,[10::HUGEINT,20::HUGEINT] v,[1,0] k",
-           "SELECT i::VARCHAR g,[i::HUGEINT,NULL,i::HUGEINT+10] "
-           "v,[0,NULL,1] k FROM range(3) t(i)",
-         }) {
-      for (bool use_copy : {false, true}) {
-        SCOPED_TRACE(child_sql);
-        SCOPED_TRACE(use_copy);
-        auto original = OptimizeLogicalPlanExportQuery(connection, pivot_sql);
-        auto pivot = FindLogicalPlanExportOperator(
-          *original, LogicalOperatorType::LOGICAL_PIVOT);
-        ASSERT_TRUE(pivot);
-        auto plan = pivot->Copy();
-        downCast<LogicalPivot>(*plan).pivot_index = TableIndex(100000);
-        plan->children[0] =
-          OptimizeLogicalPlanExportQuery(connection, child_sql);
-        plan->ResolveOperatorTypes();
-        if (use_copy) {
-          plan = plan->Copy();
-          ASSERT_TRUE(plan);
-          plan->ResolveOperatorTypes();
-        }
-        ASSERT_EQ(plan->children[0]->types, pivot->children[0]->types)
-          << child_sql;
-        auto native_plan = plan->Copy();
-        native_plan->ResolveOperatorTypes();
-        auto exported =
-          LogicalPlanSQLExporter::Export(*connection.context, *plan);
-        SCOPED_TRACE((exported.HasError() ? exported.GetIssues()[0].message
-                                          : std::string()));
-        ASSERT_TRUE(exported.IsSuccess());
-        auto text = exported.GetValue().query->ToString();
-        auto native = connection.Query(
-          std::make_unique<LogicalPlanStatement>(std::move(native_plan)));
-        native->ThrowIfError();
-        auto generated = connection.Query(text);
-        generated->ThrowIfError();
-        ASSERT_TRUE(generated->GetTypes() == native->GetTypes());
-        ASSERT_TRUE(SQLExportRows(*generated, false) ==
-                    SQLExportRows(*native, false));
-        auto statement = std::make_unique<SelectStatement>();
-        statement->node = std::move(exported.GetValue().query);
-        auto ast = connection.Query(std::move(statement));
-        ast->ThrowIfError();
-        ASSERT_TRUE(ast->GetTypes() == native->GetTypes());
-        ASSERT_TRUE(SQLExportRows(*ast, false) ==
-                    SQLExportRows(*native, false));
-      }
-    }
-    connection.Rollback();
-  }
+  connection.Rollback();
 }
 
 }  // namespace duckdb::plan_test

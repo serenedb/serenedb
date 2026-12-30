@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -186,17 +187,20 @@ TEST(UnitFormatTest, ErrorResultsHaveTheDefaultFormat) {
 
 TEST(UnitFormatTest,
      BatchChangesAndFinalizationFlushPartialUnitsInStableOrder) {
-  Connection con;
   NumberFormat format{100};
   NumberState state{ResultFormatContext{}};
   DefaultRetainedCollection<NumberFormat> first{format, state};
   DefaultRetainedCollection<NumberFormat> second{format, state};
   DefaultRetainedCollection<NumberFormat> empty{format, state};
   DefaultRetainedCollection<NumberFormat> merged{format, state};
+  DataChunk chunk;
+  const LogicalType types[] = {LogicalType::BIGINT};
+  chunk.Initialize(Allocator::DefaultAllocator(), types);
   const auto append = [&](auto& target, int64_t value, size_t batch) {
-    auto chunk = con.Query("SELECT $1::bigint", value)->Fetch();
-    ASSERT_TRUE(chunk);
-    target.Append(*chunk, batch);
+    chunk.Reset();
+    chunk.data[0].Append(Value::BIGINT(value));
+    chunk.SetChildCardinality(1);
+    target.Append(chunk, batch);
   };
   append(first, 100, 0);
   append(first, 101, 0);

@@ -157,11 +157,12 @@ const BoundFunctionInfo& RequireIdentityFunction(
 
 }  // namespace
 
-TEST(BoundFunctionIdentityTest,
-     LIKERewritesKeepTheDefinitionOfTheBuiltInTheyIntroduce) {
+TEST(BoundFunctionIdentityTest, StringRewritesKeepTheirDefinitions) {
   Connection con;
-  con.Query("CREATE TEMP TABLE strings(s VARCHAR)")->ThrowIfError();
-  con.Query("INSERT INTO strings VALUES ('abc'), ('cab'), (NULL)")
+  con
+    .Query(
+      "CREATE TEMP TABLE strings AS SELECT * FROM "
+      "(VALUES ('abc'), ('cab'), (NULL)) t(s)")
     ->ThrowIfError();
 
   sdb::test::BeginStatement(*con.context);
@@ -170,7 +171,11 @@ TEST(BoundFunctionIdentityTest,
          {"SELECT s LIKE '%abc' FROM strings", "suffix"},
          {"SELECT s LIKE '%abc%' FROM strings", "contains"},
          {"SELECT s NOT LIKE 'abc%' FROM strings", "prefix"},
-         {"SELECT s GLOB 'abc*' FROM strings", "prefix"}}) {
+         {"SELECT s GLOB 'abc*' FROM strings", "prefix"},
+         {"SELECT regexp_matches(s, 'abc') FROM strings", "contains"},
+         {"SELECT regexp_matches(s, '^abc') FROM strings", "prefix"},
+         {"SELECT left(s, 3) = 'abc' FROM strings", "prefix"},
+         {"SELECT instr(s, 'abc') = 1 FROM strings", "prefix"}}) {
     SCOPED_TRACE(entry.first);
     auto functions = PlanIdentityFunctions(con, entry.first);
     auto& fun = RequireIdentityFunction(functions, Identifier(entry.second));
@@ -180,35 +185,6 @@ TEST(BoundFunctionIdentityTest,
     ASSERT_TRUE(fun.return_type == LogicalType::BOOLEAN);
     ASSERT_TRUE(!fun.is_aggregate);
   }
-  con.Rollback();
-}
-
-TEST(BoundFunctionIdentityTest,
-     RegexRewritesKeepTheDefinitionOfTheBuiltInTheyIntroduce) {
-  Connection con;
-  con.Query("CREATE TEMP TABLE strings(s VARCHAR)")->ThrowIfError();
-
-  sdb::test::BeginStatement(*con.context);
-  RequireIdentityFunction(
-    PlanIdentityFunctions(con, "SELECT regexp_matches(s, 'abc') FROM strings"),
-    "contains");
-  RequireIdentityFunction(
-    PlanIdentityFunctions(con, "SELECT regexp_matches(s, '^abc') FROM strings"),
-    "prefix");
-  con.Rollback();
-}
-
-TEST(BoundFunctionIdentityTest, StringPrefixRewritesKeepTheDefinitionOfPrefix) {
-  Connection con;
-  con.Query("CREATE TEMP TABLE strings(s VARCHAR)")->ThrowIfError();
-
-  sdb::test::BeginStatement(*con.context);
-  RequireIdentityFunction(
-    PlanIdentityFunctions(con, "SELECT left(s, 3) = 'abc' FROM strings"),
-    "prefix");
-  RequireIdentityFunction(
-    PlanIdentityFunctions(con, "SELECT instr(s, 'abc') = 1 FROM strings"),
-    "prefix");
   con.Rollback();
 }
 
@@ -228,8 +204,10 @@ TEST(BoundFunctionIdentityTest,
 TEST(BoundFunctionIdentityTest,
      AggregateRewritesKeepTheDefinitionOfTheAggregatesTheyIntroduce) {
   Connection con;
-  con.Query("CREATE TEMP TABLE integers(g INTEGER, i INTEGER)")->ThrowIfError();
-  con.Query("INSERT INTO integers VALUES (1, 1), (1, NULL), (2, 3)")
+  con
+    .Query(
+      "CREATE TEMP TABLE integers AS SELECT * FROM "
+      "(VALUES (1, 1), (1, NULL), (2, 3)) t(g, i)")
     ->ThrowIfError();
 
   sdb::test::BeginStatement(*con.context);
@@ -269,23 +247,21 @@ TEST(BoundFunctionIdentityTest, ColumnPruningKeepsTheDefinitionOfCountStar) {
 
 TEST(BoundFunctionIdentityTest, AggregateReuseKeepsTheDefinitionOfCombineAggr) {
   Connection con;
-  con.Query("CREATE TEMP TABLE reuse_dim(id INTEGER, label VARCHAR)")
+  con
+    .Query(
+      "CREATE TEMP TABLE reuse_dim AS SELECT * FROM "
+      "(VALUES (10, 'x'), (20, 'b'), (30, 'x'), (40, 'd')) t(id, label)")
     ->ThrowIfError();
   con
     .Query(
-      "INSERT INTO reuse_dim VALUES (10, 'x'), (20, 'b'), (30, 'x'), (40, 'd')")
-    ->ThrowIfError();
-  con.Query("CREATE TEMP TABLE reuse_owner(k INTEGER, dim_id INTEGER)")
-    ->ThrowIfError();
-  con
-    .Query("INSERT INTO reuse_owner VALUES (1, 10), (2, 20), (3, 30), (4, 40)")
-    ->ThrowIfError();
-  con.Query("CREATE TEMP TABLE reuse_fact(k INTEGER, v INTEGER, w INTEGER)")
+      "CREATE TEMP TABLE reuse_owner AS SELECT * FROM "
+      "(VALUES (1, 10), (2, 20), (3, 30), (4, 40)) t(k, dim_id)")
     ->ThrowIfError();
   con
     .Query(
-      "INSERT INTO reuse_fact VALUES (1, 10, 1), (1, 20, 2), (2, 5, 3), (3, "
-      "40, 4), (3, 50, 5), (4, NULL, 6)")
+      "CREATE TEMP TABLE reuse_fact AS SELECT * FROM "
+      "(VALUES (1, 10, 1), (1, 20, 2), (2, 5, 3), (3, 40, 4), "
+      "(3, 50, 5), (4, NULL, 6)) t(k, v, w)")
     ->ThrowIfError();
 
   sdb::test::BeginStatement(*con.context);
@@ -384,27 +360,19 @@ TEST(BoundFunctionIdentityTest, PlannerIntroducedRowNumberKeepsItsDefinition) {
   con
     .Query(
       "CREATE TEMP TABLE t AS SELECT i::INTEGER AS v, (i % 5)::INTEGER AS g "
-      "FROM "
-      "range(50) x(i)")
+      "FROM range(50) x(i)")
     ->ThrowIfError();
 
   sdb::test::BeginStatement(*con.context);
-  for (auto& query : std::vector<std::string>{
-         "SELECT * FROM range(3) WITH ORDINALITY",
-         "SELECT v, (SELECT g FROM t x WHERE x.v = t.v LIMIT 1) FROM t",
-         "SELECT v FROM t UNION SELECT v FROM t"}) {
+  for (const auto* query :
+       {"SELECT * FROM range(3) WITH ORDINALITY",
+        "SELECT v, (SELECT g FROM t x WHERE x.v = t.v LIMIT 1) FROM t"}) {
     SCOPED_TRACE(query);
     auto functions = PlanIdentityFunctions(con, query);
-    if (!FindIdentityFunction(functions, "row_number").IsValid()) {
-      continue;
-    }
     auto& row_number = RequireIdentityFunction(functions, "row_number");
     ASSERT_TRUE(!row_number.is_aggregate);
     ASSERT_TRUE(row_number.return_type == LogicalType::BIGINT);
   }
-  RequireIdentityFunction(
-    PlanIdentityFunctions(con, "SELECT * FROM range(3) WITH ORDINALITY"),
-    "row_number");
   con.Rollback();
 }
 

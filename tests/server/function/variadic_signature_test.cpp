@@ -30,6 +30,7 @@
 #include "server/catalog/builtin.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/function.hpp"
+#include "server/function/overloads.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/set.hpp"
 #include "server/function/table_function.hpp"
@@ -370,22 +371,25 @@ TEST(SignatureTest, TypedOptions) {
   EXPECT_EQ(options_probe.at("columns").type().id(), LogicalTypeId::STRUCT);
   con.Query("SELECT * FROM options_probe('x', header := NULL)")->ThrowIfError();
   ASSERT_TRUE(options_probe.at("header").IsNull());
-  auto result = con.Query("SELECT * FROM options_probe('x', heder := true)");
-  ASSERT_TRUE(result->HasError());
-  ASSERT_TRUE(result->GetError().contains("Invalid named parameter \"heder\""));
-  ASSERT_TRUE(result->GetError().contains("header"));
-  result =
-    con.Query("SELECT * FROM options_probe('x', sample_size := 1.5::DOUBLE)");
-  result->ThrowIfError();
+  con.Query("SELECT * FROM options_probe('x', sample_size := 1.5::DOUBLE)")
+    ->ThrowIfError();
   EXPECT_EQ(options_probe.at("sample_size").type(), LogicalType::BIGINT);
-  result =
-    con.Query("SELECT * FROM options_probe('x', sample_size := '1' || '0')");
-  result->ThrowIfError();
+  con.Query("SELECT * FROM options_probe('x', sample_size := '1' || '0')")
+    ->ThrowIfError();
   EXPECT_EQ(options_probe.at("sample_size").type(), LogicalType::BIGINT);
-  result =
-    con.Query("SELECT * FROM options_probe('x', delim := ',', sep := '|')");
-  ASSERT_TRUE(result->HasError());
-  ASSERT_TRUE(result->GetError().contains("Duplicate named argument"));
+}
+
+TEST(SignatureTest, AliasAndOptionUseTheSameName) {
+  FunctionSignature signature;
+  signature.AddTypedKwargs(
+    "options", TypedKwargs().Add("delim", LogicalType::VARCHAR).Alias("sep"));
+  NamedPlaces arguments{signature, 0, 2};
+  const auto delim = arguments.Take("delim");
+  ASSERT_NE(delim.option, nullptr);
+  ASSERT_EQ(delim.conflict, NameConflict::None);
+  const auto sep = arguments.Take("sep");
+  EXPECT_EQ(sep.option, delim.option);
+  EXPECT_EQ(sep.conflict, NameConflict::GivenTwice);
 }
 
 TEST(SignatureTest, OptionOrder) {

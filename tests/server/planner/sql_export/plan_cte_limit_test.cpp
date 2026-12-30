@@ -117,7 +117,12 @@ TEST(SqlExportPlanCteLimitTest, PreservesPartialCTEStreamsAndErrors) {
       EXPECT_EQ(text_count, native_count);
       EXPECT_EQ(ast_count, native_count);
     }
-    connection.Query("SELECT 42")->ThrowIfError();
+    auto follow_up = PlanValues(TableIndex(1), {{42}});
+    follow_up->ResolveOperatorTypes();
+    auto resumed = MaterializeSQLExportStream(connection.Submit(
+      std::make_unique<LogicalPlanStatement>(std::move(follow_up)),
+      parameters));
+    test::CheckColumn(*resumed, 0, {42});
   }
 }
 

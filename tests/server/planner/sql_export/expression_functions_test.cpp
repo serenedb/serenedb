@@ -36,7 +36,6 @@
 #include "server/planner/sql_export/expression_exporter.hpp"
 #include "server/planner/sql_export/helpers.hpp"
 #include "server/session/connection.hpp"
-#include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/planner/sql_export/expression.hpp"
 #include "tests/server/test_functions.hpp"
@@ -411,8 +410,6 @@ TEST(SqlExportExpressionFunctionsTest,
                                              std::move(aggregate_children));
   ASSERT_EQ(aggregate->Function().GetName(), "sum");
   ASSERT_EQ(EvaluateAggregate(*aggregate), Value::BIGINT(8));
-  test::CheckColumn(*connection.Query("SELECT abs(-7::INTEGER)"), 0, {7});
-  test::CheckColumn(*connection.Query("SELECT sum(7::INTEGER)"), 0, {7});
   connection.Rollback();
 }
 
@@ -556,8 +553,8 @@ TEST(SqlExportExpressionFunctionsTest,
              "struct_insert";
   });
   ASSERT_TRUE(expression);
-  auto expected = connection.Query(query);
-  expected->ThrowIfError();
+  auto expected =
+    ExpressionExecutor::EvaluateScalar(*connection.context, *expression);
   BoundExpressionSQLExportContext context;
 
   auto exported = BoundExpressionSQLExporter::Export(*expression, context);
@@ -568,8 +565,9 @@ TEST(SqlExportExpressionFunctionsTest,
   expression = nullptr;
   auto retained = connection.Query("SELECT " + retained_ast->ToString());
   retained->ThrowIfError();
-  ASSERT_TRUE(retained->GetTypes() == expected->GetTypes());
-  test::CheckRows(*retained, *expected);
+  ASSERT_EQ(retained->GetTypes(), std::vector<LogicalType>{expected.type()});
+  ASSERT_EQ(retained->RowCount(), 1);
+  EXPECT_EQ(retained->Collection().GetValue(0, 0), expected);
   connection.Rollback();
 }
 
@@ -617,18 +615,13 @@ TEST(SqlExportExpressionFunctionsTest,
      RetainsBoundAliasNamesAcrossCopiesAndRenamedInputs) {
   Connection connection;
   sdb::test::BeginStatement(*connection.context);
-  connection.Query("CREATE TEMP TABLE names(\"MiXeD' name\" INTEGER)")
-    ->ThrowIfError();
-  connection.Query("INSERT INTO names VALUES (1),(NULL),(1)")->ThrowIfError();
-  auto plan =
-    BindExportQuery(connection, "SELECT alias(\"MiXeD' name\") FROM names");
-  auto expression = FindExpression(*plan, [](const Expression& candidate) {
-    return candidate.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-           downCast<BoundFunctionExpression>(candidate).Function().GetName() ==
-             "alias";
-  });
-  ASSERT_TRUE(expression);
-  auto renamed = expression->Copy();
+  auto column = std::make_unique<BoundColumnRefExpression>(
+    "MiXeD' name", LogicalType::INTEGER,
+    ColumnBinding(TableIndex(1), ProjectionIndex(0)));
+  std::vector<std::unique_ptr<Expression>> arguments;
+  arguments.push_back(std::move(column));
+  auto renamed = BindBuiltinScalarFunction(*connection.context, "alias",
+                                           std::move(arguments));
   downCast<BoundFunctionExpression>(*renamed).GetChildren()[0]->SetAlias(
     Identifier("discarded display name"));
   for (bool binary : {false, true}) {
@@ -639,8 +632,7 @@ TEST(SqlExportExpressionFunctionsTest,
       downCast<BoundColumnRefExpression>(*function.GetChildren()[0]).Binding();
     auto context =
       ResolveBinding(binding, {Identifier("renamed")}, LogicalType::INTEGER);
-    const std::string from =
-      " FROM (SELECT \"MiXeD' name\" AS renamed FROM names)";
+    const std::string from = " FROM (VALUES (1), (NULL), (1)) t(renamed)";
     RequireRoundTrip(connection, function, context, from, "'MiXeD'' name'");
     function.SetAlias(Identifier("explicit"));
     RequireRoundTrip(connection, function, context, from, "'explicit'");

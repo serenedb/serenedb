@@ -29,6 +29,22 @@ n
 1
 
 statement ok
+PREPARE text_matches AS
+SELECT count(*) AS n FROM (VALUES (NULL), ('test')) AS t(s) WHERE s = $1;
+
+query
+EXECUTE text_matches('test');
+----
+n
+1
+
+query
+EXECUTE text_matches(NULL);
+----
+n
+0
+
+statement ok
 PREPARE increment AS SELECT 1 + $1 AS n;
 
 query
@@ -46,6 +62,21 @@ EXECUTE decimals(1.1::double precision, 100.1::double precision, 1401.123::doubl
 ----
 d4	d9	d18	d38
 1.1	100.1	1401.123	12481204981084098124.12398000
+
+statement ok
+CREATE TEMP TABLE payload(b BYTEA, d DATE);
+
+statement ok
+PREPARE add_payload AS INSERT INTO payload VALUES ($1::BYTEA, $2);
+
+statement ok
+EXECUTE add_payload('\x610062ff'::BYTEA, DATE '1992-01-03');
+
+query
+SELECT octet_length(b) AS bytes, encode(b, 'hex') AS data, d FROM payload;
+----
+bytes	data	d
+4	610062ff	1992-01-03
 
 statement ok
 CREATE TEMP TABLE effects(v VARCHAR);
@@ -73,6 +104,12 @@ EXECUTE append_returning('prepared_2');
 ----
 v
 prepared_2
+
+query
+SELECT string_agg(v, ',' ORDER BY v) AS inserted FROM effects WHERE v LIKE 'prepared%';
+----
+inserted
+prepared_1,prepared_2
 
 query
 SELECT v FROM effects ORDER BY v;

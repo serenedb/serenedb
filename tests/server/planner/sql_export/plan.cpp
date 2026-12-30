@@ -84,20 +84,20 @@ std::unique_ptr<Expression> PlanIntegerConstant(int32_t value) {
   return std::make_unique<BoundConstantExpression>(Value::INTEGER(value));
 }
 
-std::unique_ptr<LogicalExpressionGet> IntegerValues(
-  TableIndex table_index,
-  std::initializer_list<std::initializer_list<int32_t>> input_rows) {
-  std::vector<std::vector<std::unique_ptr<Expression>>> rows;
-  idx_t column_count = 0;
-  for (auto& input_row : input_rows) {
-    std::vector<std::unique_ptr<Expression>> row;
-    for (auto value : input_row) {
-      row.push_back(PlanIntegerConstant(value));
-    }
-    column_count = row.size();
-    rows.push_back(std::move(row));
+std::unique_ptr<LogicalExpressionGet> PlanValues(
+  TableIndex table_index, std::vector<std::vector<Value>> input_rows) {
+  std::vector<LogicalType> types;
+  for (const auto& value : input_rows.front()) {
+    types.push_back(value.type());
   }
-  std::vector<LogicalType> types(column_count, LogicalType::INTEGER);
+  std::vector<std::vector<std::unique_ptr<Expression>>> rows;
+  for (auto& input : input_rows) {
+    auto& row = rows.emplace_back();
+    for (auto& value : input) {
+      row.push_back(
+        std::make_unique<BoundConstantExpression>(std::move(value)));
+    }
+  }
   auto result = std::make_unique<LogicalExpressionGet>(
     table_index, std::move(types), std::move(rows));
   result->children.push_back(

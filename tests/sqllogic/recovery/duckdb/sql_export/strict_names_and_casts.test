@@ -11,6 +11,12 @@ statement ok
 SET sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
+SELECT abs(-7::INTEGER) AS magnitude, sum(7::INTEGER) AS total;
+----
+magnitude	total
+7	7
+
+query
 SELECT alias("MiXeD' name"), alias("MiXeD' name") AS "explicit" FROM names;
 ----
 alias	explicit

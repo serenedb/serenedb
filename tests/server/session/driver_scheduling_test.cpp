@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/synchronization/notification.h>
 #include <absl/time/time.h>
@@ -35,8 +34,10 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/partition_info.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -254,27 +255,30 @@ TEST(DriverSchedulingTest, AsyncPoolFollowsSessionOverrides) {
 TEST(DriverSchedulingTest, OrderedBatchesKeepSourceParallelism) {
   const tests::ScopedSetting threads{"threads", Value::BIGINT(8)};
   Connection con;
-  const auto parallelism = [&](QueryResult& result,
-                               const OperatorPartitionInfo& partition) {
+  ColumnDataCollection rows{irs::Runtime::Get().Buffers(),
+                            {LogicalType::BIGINT}};
+  DataChunk chunk;
+  rows.InitializeScanChunk(chunk);
+  chunk.data[0].Sequence(0, 1, STANDARD_VECTOR_SIZE);
+  chunk.SetChildCardinality(STANDARD_VECTOR_SIZE);
+  const auto parallelism = [&](const OperatorPartitionInfo& partition) {
     PhysicalPlan plan{con.context->memory};
     auto& scan = plan.Make<PhysicalColumnDataScan>(
-      result.GetTypes(), PhysicalOperatorType::COLUMN_DATA_SCAN,
-      result.Collection().Count(), result.Collection());
+      rows.Types(), PhysicalOperatorType::COLUMN_DATA_SCAN, rows.Count(), rows);
     return scan.GetGlobalSourceState(*con.context, partition)->MaxThreads();
   };
-  auto small = con.Query(
-    absl::StrCat("SELECT i FROM range(", STANDARD_VECTOR_SIZE * 16, ") t(i)"));
-  small->ThrowIfError();
-  EXPECT_EQ(parallelism(*small, OperatorPartitionInfo::NoPartitionInfo()), 16);
-  EXPECT_EQ(parallelism(*small, OperatorPartitionInfo::BatchIndex()), 8);
-  EXPECT_EQ(parallelism(*small, OperatorPartitionInfo::BatchIndex(
-                                  DEFAULT_ROW_GROUP_SIZE)),
-            8);
-  auto large = con.Query(
-    absl::StrCat("SELECT i FROM range(",
-                 DEFAULT_ROW_GROUP_SIZE * 8 + STANDARD_VECTOR_SIZE, ") t(i)"));
-  large->ThrowIfError();
-  EXPECT_EQ(parallelism(*large, OperatorPartitionInfo::BatchIndex()), 9);
+  for (size_t i = 0; i < 16; ++i) {
+    rows.Append(chunk);
+  }
+  EXPECT_EQ(parallelism(OperatorPartitionInfo::NoPartitionInfo()), 16);
+  EXPECT_EQ(parallelism(OperatorPartitionInfo::BatchIndex()), 8);
+  EXPECT_EQ(
+    parallelism(OperatorPartitionInfo::BatchIndex(DEFAULT_ROW_GROUP_SIZE)), 8);
+  for (size_t i = 16; i <= DEFAULT_ROW_GROUP_SIZE * 8 / STANDARD_VECTOR_SIZE;
+       ++i) {
+    rows.Append(chunk);
+  }
+  EXPECT_EQ(parallelism(OperatorPartitionInfo::BatchIndex()), 9);
 }
 
 }  // namespace

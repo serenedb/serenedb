@@ -26,7 +26,9 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -311,11 +313,11 @@ TEST(SqlExportExpressionStructureTest,
 
   loader.RegisterCastFunction(LogicalType::VARCHAR, LogicalType::INTEGER,
                               CountCastBinding, 0);
-  auto enum_result = connection.Query("SELECT '7'::ENUM('7')");
-  enum_result->ThrowIfError();
+  Vector labels(LogicalType::VARCHAR, 1);
+  labels.SetValue(0, Value("7"));
+  auto enum_type = LogicalType::ENUM(labels, 1);
   cast_bind_calls = 0;
-  ASSERT_TRUE(casts.CanOverrideDefaultCast(enum_result->GetTypes()[0],
-                                           LogicalType::INTEGER));
+  ASSERT_TRUE(casts.CanOverrideDefaultCast(enum_type, LogicalType::INTEGER));
   ASSERT_TRUE(cast_bind_calls == 0);
 
   loader.RegisterCastFunction(LogicalType::LIST(LogicalType::ANY),
@@ -372,17 +374,11 @@ TEST(SqlExportExpressionStructureTest, RejectsTRYAroundVolatileChildren) {
   LogicalPlanVerificationPath path;
   path.root = LogicalPlanVerificationPathRoot::STANDALONE_EXPRESSION;
 
-  auto random_plan = BindExportQuery(connection, "SELECT random()");
-  auto random = FindExpression(*random_plan, [](const Expression& expression) {
-    return expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-           expression.IsVolatile() &&
-           downCast<BoundFunctionExpression>(expression).Function().GetName() ==
-             "random";
-  });
-  ASSERT_TRUE(random);
+  auto random = BindBuiltinScalarExpression(*connection.context, "random", {});
+  ASSERT_TRUE(random->IsVolatile());
   BoundOperatorExpression volatile_try(ExpressionType::OPERATOR_TRY,
                                        LogicalType::DOUBLE);
-  volatile_try.GetChildrenMutable().push_back(random->Copy());
+  volatile_try.GetChildrenMutable().push_back(std::move(random));
   auto volatile_result =
     BoundExpressionSQLExporter::Export(volatile_try, context);
   RequireIssue(volatile_result,
@@ -417,17 +413,11 @@ TEST(SqlExportExpressionStructureTest,
   Connection connection;
   sdb::test::BeginStatement(*connection.context);
 
-  auto random_plan = OptimizeExportQuery(connection, "SELECT random()");
-  auto random_expression = FindExpression(*random_plan, [](const Expression&
-                                                             expression) {
-    return expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-           downCast<BoundFunctionExpression>(expression).Function().GetName() ==
-             "random";
-  });
-  ASSERT_TRUE(random_expression);
+  auto random = BindBuiltinScalarExpression(*connection.context, "random", {});
+  ASSERT_TRUE(random->IsVolatile());
   auto volatile_between = BoundBetweenExpression::Create(
-    random_expression->Copy(), Constant(Value::DOUBLE(0)),
-    Constant(Value::DOUBLE(1)), false, false);
+    std::move(random), Constant(Value::DOUBLE(0)), Constant(Value::DOUBLE(1)),
+    false, false);
   BoundExpressionSQLExportContext empty_context;
   auto volatile_result =
     BoundExpressionSQLExporter::Export(*volatile_between, empty_context);

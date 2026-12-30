@@ -201,9 +201,9 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
     ArraySource<BuiltinType>{&LoadBuiltinTypes, kBuiltinKeys, kBuiltinFacts},
     CatalogSource{
       .scope = SystemScope::Schemas,
+      .of_all_sessions = true,
       .kinds = kWithType,
       .indexes = kIndexes,
-      .of_all_sessions = true,
     }};
 
   static constexpr SystemVisibility kVisibility{kSql["oid"],

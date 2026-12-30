@@ -52,9 +52,9 @@ class PgRewrite final : public SystemTableScan<kPgRewriteSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Schemas,
+    .builtin = true,
     .kinds = kWithRules,
     .indexes = kRewriteIndexes,
-    .builtin = true,
   }};
 
   static constexpr auto kRule = Shape<kSql, const Object>(

@@ -49,9 +49,9 @@ class PgShdepend final : public SystemTableScan<kPgShdependSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Instance,
+    .builtin = true,
     .kinds = kRoles,
     .indexes = kIndexes,
-    .builtin = true,
   }};
 
   static constexpr auto kDependency = Shape<kSql, const SharedDependency>(

@@ -1726,8 +1726,7 @@ static void KeepWithinLimit(ClientContext& context,
   if (gstate.IsOverLimit(total_size)) {
     if (gstate.config.SetRadixBitsToExternal()) {
       SDB_IF_FAILURE("groups_leave_memory") {
-        throw OutOfMemoryException("groups of %llu bytes leave memory",
-                                   total_size);
+        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
       }
       // We're approaching the memory limit, unpin the data
       const auto external_radix_bits = config.GetRadixBits();

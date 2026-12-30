@@ -30,7 +30,6 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/formats/csv/reader/option.hpp"
@@ -226,18 +225,8 @@ std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
   const Value& kv_struct, const std::string& what, bool text);
 int64_t CopyOptionInteger(const Value& value, const Identifier& key);
 
-InvalidInputException CopyError(std::string_view sqlstate,
-                                std::string_view message,
-                                std::string_view context = {},
-                                std::string_view detail = {},
-                                std::string_view hint = {});
-
-[[noreturn]] void ThrowCopyError(std::string_view sqlstate,
-                                 std::string_view message);
-
-[[noreturn]] void ThrowCopyError(std::string_view sqlstate,
-                                 std::string_view message,
-                                 std::string_view context,
+[[noreturn]] void ThrowCopyError(int errcode, std::string_view message,
+                                 std::string_view context = {},
                                  std::string_view detail = {},
                                  std::string_view hint = {});
 

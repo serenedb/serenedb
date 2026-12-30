@@ -20,6 +20,8 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/scan/state.hpp"
@@ -100,8 +102,9 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
   virtual bool UseExpressionMap() const { return false; }
   //! Adds a virtual column to be projected at the end
   virtual void AddVirtualColumn(column_t virtual_column_id) {
-    throw InternalException("Reader %s does not support AddVirtualColumn",
-                            GetReaderType());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Reader ", GetReaderType(),
+                            " does not support AddVirtualColumn"));
   }
 
  public:

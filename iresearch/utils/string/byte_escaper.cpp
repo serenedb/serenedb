@@ -20,7 +20,8 @@
 
 #include "iresearch/utils/string/byte_escaper.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -57,8 +58,9 @@ void ByteSet::Build(const Members& next) {
     }
     if (group == count) {
       if (count == 8) {
-        throw InternalException(
-          "ByteSet holds at most eight different low-nibble patterns");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ByteSet holds at most eight different low-nibble patterns"));
       }
       groups[count++] = lows;
       for (idx_t value = 0; value < 16; value++) {
@@ -89,8 +91,9 @@ static std::string_view EntityText(char byte, std::string_view apostrophe) {
     case '\r':
       return "&#x0d;";
     default:
-      throw InternalException("No entity is known for the byte %d",
-                              static_cast<uint8_t>(byte));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No entity is known for the byte ",
+                              static_cast<uint8_t>(byte)));
   }
 }
 

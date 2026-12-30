@@ -20,6 +20,8 @@
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/utils/containers/bit_tree.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "server/execution/join/range_join.hpp"
 
@@ -107,7 +109,8 @@ struct IEJoinUnion {
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
         return false;
       default:
-        throw InternalException("Unimplemented comparison type for IEJoin!");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented comparison type for IEJoin!"));
     }
   }
 

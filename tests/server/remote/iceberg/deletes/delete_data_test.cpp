@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/iceberg/deletes/data.hpp"
 #include "server/remote/iceberg/deletes/deletion_vector.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -213,20 +214,19 @@ TEST(IcebergDeletionVectorTest, RefusesAVectorThatIsCutOrChanged) {
 
   for (size_t size = 0; size < blob.size(); ++size) {
     SCOPED_TRACE(size);
-    EXPECT_THROW(ReadVector(blob.substr(0, size)),
-                 duckdb::InvalidConfigurationException);
+    EXPECT_THROW(ReadVector(blob.substr(0, size)), irs::BadCopyFileFormat);
     auto changed = blob;
     changed[size] ^= 1;
-    EXPECT_THROW(ReadVector(changed), duckdb::InvalidConfigurationException);
+    EXPECT_THROW(ReadVector(changed), irs::BadCopyFileFormat);
   }
   for (size_t size = 0; size < content.size(); ++size) {
     SCOPED_TRACE(size);
     EXPECT_THROW(ReadVector(WithLengthAndChecksum(content.substr(0, size))),
-                 duckdb::InvalidConfigurationException);
+                 irs::BadCopyFileFormat);
   }
-  EXPECT_THROW(ReadVector(blob + 'x'), duckdb::InvalidConfigurationException);
+  EXPECT_THROW(ReadVector(blob + 'x'), irs::BadCopyFileFormat);
   EXPECT_THROW(ReadVector(WithLengthAndChecksum(content + 'x')),
-               duckdb::InvalidConfigurationException);
+               irs::BadCopyFileFormat);
 }
 
 }  // namespace

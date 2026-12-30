@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -177,6 +178,7 @@ struct ParquetColumnSchema {
   //! Whether the column can be recognized as a GEOMETRY type
   bool allow_geometry = false;
   bool boxes_cover_arcs = false;
+  GeometryType encoding = GeometryType::INVALID;
 };
 
 }  // namespace duckdb

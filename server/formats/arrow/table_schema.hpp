@@ -13,6 +13,8 @@
 
 #include <memory>
 #include <span>
+#include <string_view>
+#include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -94,6 +96,12 @@ class ArrowType {
   bool RunEndEncoded() const;
   void SetRunEndEncoded();
 
+  void SetExtension(LogicalType extension_type,
+                    std::shared_ptr<ArrowTypeExtensionData> data) {
+    type = std::move(extension_type);
+    extension_data = std::move(data);
+  }
+
   template<typename T>
   const T& GetTypeInfo() const {
     return downCast<T>(*type_info);
@@ -102,18 +110,21 @@ class ArrowType {
 
   static std::unique_ptr<ArrowType> GetTypeFromFormat(std::string& format);
   static std::unique_ptr<ArrowType> GetTypeFromFormat(ClientContext& context,
-                                                      ArrowSchema& schema,
+                                                      const ArrowSchema& schema,
                                                       std::string& format);
 
-  static std::unique_ptr<ArrowType> GetTypeFromSchema(ClientContext& context,
-                                                      ArrowSchema& schema);
+  static std::unique_ptr<ArrowType> GetTypeFromSchema(
+    ClientContext& context, const ArrowSchema& schema);
+
+  static std::unique_ptr<ArrowUnionInfo> CreateUnionInfo(
+    std::string_view format, std::vector<std::shared_ptr<ArrowType>> children);
+  static std::vector<int8_t> UnionTypeIds(std::string_view format);
 
   static std::unique_ptr<ArrowType> CreateListType(
-    ClientContext& context, ArrowSchema& child, ArrowVariableSizeType size_type,
-    bool view);
+    std::shared_ptr<ArrowType> child, std::string_view format);
 
-  static std::unique_ptr<ArrowType> GetArrowLogicalType(ClientContext& context,
-                                                        ArrowSchema& schema);
+  static std::unique_ptr<ArrowType> GetArrowLogicalType(
+    ClientContext& context, const ArrowSchema& schema);
 
   bool HasExtension() const;
 

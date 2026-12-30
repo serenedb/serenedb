@@ -39,7 +39,6 @@ struct IcebergColumnDefinition {
     const LogicalType& type,
     const rest_api_objects::PrimitiveTypeValue& primitive_value,
     std::string_view field_name);
-  bool IsIcebergPrimitiveType() const;
 
   rest_api_objects::StructField ToRESTObject() const;
   MultiFileColumnDefinition GetMultiFileColumnDefinition() const;

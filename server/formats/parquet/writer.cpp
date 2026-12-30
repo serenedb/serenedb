@@ -378,8 +378,7 @@ void ParquetWriter::SetSchemaProperties(
           return;
         }
         const auto& crs = *GeoType::GetCRS(duckdb_type);
-        const auto projjson =
-          crs.ConvertTo(CoordinateReferenceSystemType::PROJJSON);
+        const auto projjson = crs.ToProjJson();
         geo_type.crs = KeepString(projjson ? projjson->GetDefinition()
                                            : crs.GetDefinition());
       };
@@ -591,6 +590,19 @@ void ParquetWriter::InitializeColumnWriters() {
 
   // V1 GeoParquet stores geometries as blobs, no logical type
   auto allow_geometry = options.geoparquet_version != GeoParquetVersion::V1;
+
+  if (options.geoparquet_version != GeoParquetVersion::NONE &&
+      absl::c_any_of(types,
+                     [](const auto& type) { return GeoType::IsGeo(type); }) &&
+      GeoParquetFileMetadata::IsConversionEnabled(context)) {
+    geoparquet_data =
+      std::make_unique<GeoParquetMetadataWriter>(options.geoparquet_version);
+    for (idx_t i = 0; i < types.size(); i++) {
+      if (GeoType::IsGeo(types[i])) {
+        geoparquet_data->AddColumn(unique_names[i], types[i]);
+      }
+    }
+  }
 
   // construct the column writers
   column_writers.clear();
@@ -1550,14 +1562,13 @@ void ParquetWriter::WriteFooter() {
     batch->WriteData(const_data_ptr_cast(bytes.data()), bytes.size());
   }
 
-  // Add geoparquet metadata to the file metadata
-  if (geoparquet_data &&
-      GeoParquetFileMetadata::IsGeoParquetConversionEnabled(context) &&
-      GetGeoParquetVersion() != GeoParquetVersion::NONE) {
-    duckdb_parquet::KeyValue geo;
-    if (geoparquet_data->MetadataEntry(*this, geo)) {
-      key_values.push_back(geo);
-    }
+  if (const auto geo =
+        geoparquet_data ? geoparquet_data->Write() : std::string{};
+      !geo.empty()) {
+    duckdb_parquet::KeyValue entry;
+    entry.__set_key("geo");
+    entry.__set_value(KeepString(geo));
+    key_values.push_back(entry);
   }
   file_meta_data.schema = KeepList(schema);
   file_meta_data.row_groups = KeepList(row_groups);
@@ -1585,14 +1596,6 @@ void ParquetWriter::WriteFooter() {
     written_stats->extra_info["row_group_count"] =
       Value::UBIGINT(NumberOfRowGroups());
   }
-}
-
-GeoParquetFileMetadata& ParquetWriter::GetGeoParquetData() {
-  if (!geoparquet_data) {
-    geoparquet_data =
-      std::make_unique<GeoParquetFileMetadata>(GetGeoParquetVersion());
-  }
-  return *geoparquet_data;
 }
 
 void ParquetWriter::BufferBloomFilter(

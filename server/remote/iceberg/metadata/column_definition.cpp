@@ -19,13 +19,13 @@
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
-#include <array>
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -168,6 +168,17 @@ LogicalType IcebergColumnDefinition::ParseDecimalType(
   return LogicalType::DECIMAL(width, scale);
 }
 
+static std::string_view UnquotedParameter(std::string_view text) {
+  text = absl::StripAsciiWhitespace(text);
+  for (const std::string_view quote : {"'", "\""}) {
+    if (auto inner = text; absl::ConsumePrefix(&inner, quote) &&
+                           absl::ConsumeSuffix(&inner, quote)) {
+      return absl::StripAsciiWhitespace(inner);
+    }
+  }
+  return text;
+}
+
 static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
                                 std::string_view parameters) {
   if (parameters.empty()) {
@@ -177,19 +188,14 @@ static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
                               absl::ConsumeSuffix(&parameters, ")");
   if (const auto comma = parameters.rfind(',');
       id == LogicalTypeId::GEOGRAPHY && comma != std::string_view::npos) {
-    constexpr std::array<std::string_view, 5> kEdgeAlgorithms = {
-      "spherical", "vincenty", "thomas", "andoyer", "karney"};
-    const auto algorithm =
-      absl::StripAsciiWhitespace(parameters.substr(comma + 1));
-    if (absl::c_none_of(kEdgeAlgorithms, [&](std::string_view known) {
-          return absl::EqualsIgnoreCase(algorithm, known);
-        })) {
+    const auto algorithm = UnquotedParameter(parameters.substr(comma + 1));
+    if (Geometry::ModelOfEdges(algorithm) != GeometryModel::SPHERE) {
       throw InvalidConfigurationException("Unknown edge algorithm '%s' in %s",
                                           algorithm, type_str);
     }
     parameters.remove_suffix(parameters.size() - comma);
   }
-  const auto crs = absl::StripAsciiWhitespace(parameters);
+  const auto crs = UnquotedParameter(parameters);
   if (!in_parentheses || crs.empty()) {
     throw InvalidConfigurationException("Invalid %s type format: %s",
                                         magic_enum::enum_name(id), type_str);
@@ -357,36 +363,6 @@ IcebergColumnDefinition::ParseStructField(
   }
 
   return res;
-}
-
-bool IcebergColumnDefinition::IsIcebergPrimitiveType() const {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BOOLEAN:
-    case LogicalTypeId::VARCHAR:
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::UUID:
-    case LogicalTypeId::BLOB:
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::VARIANT:
-    case LogicalTypeId::GEOMETRY:
-    case LogicalTypeId::GEOGRAPHY:
-    case LogicalTypeId::SQLNULL:
-      return true;
-    default:
-      return false;
-  }
 }
 
 std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Copy() const {

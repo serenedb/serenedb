@@ -128,6 +128,13 @@ void ShredVector(duckdb::Vector& rows, duckdb::idx_t count);
 void MakePoints(duckdb::VertexType vertex, std::span<const duckdb::Vector> axes,
                 duckdb::idx_t count, duckdb::Vector& result);
 
+void MakeShapes(duckdb::GeometryType type, duckdb::Vector shapes,
+                duckdb::idx_t count, duckdb::Vector& result);
+
+void ChooseShapes(std::span<const duckdb::Vector> choices,
+                  const uint8_t* choice_of, const duckdb::ValidityMask& valid,
+                  duckdb::idx_t count, duckdb::Vector& result);
+
 void Unshred(const ShreddedRows& rows, duckdb::idx_t count,
              duckdb::Vector& blobs, duckdb::idx_t at);
 

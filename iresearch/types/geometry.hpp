@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -151,6 +153,8 @@ class GeometryExtent {
   bool IsEmptyXY() const {
     return !(x_min <= x_max || HasX()) || !(y_min <= y_max);
   }
+
+  GeometryExtent KnownAxes(GeometryModel model) const;
 
   irs::geo::Longitudes GetLongitudes() const { return {x_min, x_max}; }
   void SetLongitudes(const irs::geo::Longitudes& longitudes) {
@@ -470,8 +474,19 @@ class Geometry {
                             std::string& error_message);
   static bool TryFromHexBinary(const string_t& hex, string_t& result,
                                StringHeap& heap, std::string& error_message);
+
   static void FromStoredBinary(const Vector& source, Vector& result,
                                idx_t count);
+  static void FromStoredText(const Vector& source, Vector& result, idx_t count);
+  static void FromStoredShapes(GeometryShape shape, Vector& source,
+                               Vector& result, idx_t count);
+  static void FromStoredUnion(const Vector& source, Vector& result,
+                              idx_t count);
+  static void FromStoredCollections(VertexType vertex, const Vector& source,
+                                    Vector& result, idx_t count);
+
+  static std::optional<GeometryModel> ModelOfEdges(std::string_view edges);
+  static GeometryType TypeOfEncoding(std::string_view encoding);
 
   //! Convert to WKB
   static void ToBinary(const Vector& source, Vector& result);

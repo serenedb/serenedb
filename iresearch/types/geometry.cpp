@@ -34,7 +34,6 @@
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
-#include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/string.hpp"
@@ -864,6 +863,30 @@ bool Geometry::TryFromBinary(const string_t& wkb, string_t& result,
   return true;
 }
 
+GeometryExtent GeometryExtent::KnownAxes(GeometryModel model) const {
+  const auto on_globe = [](double longitude) {
+    return longitude >= irs::geo::kWestmost && longitude <= irs::geo::kEastmost;
+  };
+  auto known = Unknown();
+  if (model == GeometryModel::SPHERE ? on_globe(x_min) && on_globe(x_max)
+                                     : x_min <= x_max) {
+    known.SetLongitudes(GetLongitudes());
+  }
+  if (y_min <= y_max) {
+    known.y_min = y_min;
+    known.y_max = y_max;
+  }
+  if (z_min <= z_max) {
+    known.z_min = z_min;
+    known.z_max = z_max;
+  }
+  if (m_min <= m_max) {
+    known.m_min = m_min;
+    known.m_max = m_max;
+  }
+  return known;
+}
+
 bool Geometry::FromBinary(const string_t& wkb, string_t& result,
                           StringHeap& heap, bool strict) {
   std::string error_message;
@@ -874,20 +897,6 @@ bool Geometry::FromBinary(const string_t& wkb, string_t& result,
     throw InvalidInputException(error_message);
   }
   return false;
-}
-
-void Geometry::FromStoredBinary(const Vector& source, Vector& result,
-                                idx_t count) {
-  auto& heap = StringVector::GetStringHeap(result);
-  std::string error_message;
-  UnaryExecutor::Execute<string_t, string_t>(
-    source, result, count, [&](const string_t& wkb) {
-      string_t geom;
-      if (!TryFromBinary(wkb, geom, heap, BrokenShapes::KEEP, error_message)) {
-        throw InvalidInputException(error_message);
-      }
-      return geom;
-    });
 }
 
 bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,

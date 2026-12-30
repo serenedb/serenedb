@@ -244,3 +244,17 @@ CREATE TABLE __docs_noop_biglake_006 (i INTEGER);
 
 statement ok
 CREATE TABLE __docs_noop_biglake_007 (i INTEGER);
+
+# DOCS_TEST: geometry_table
+
+# DOCS_TEST_RAW
+#| CREATE TABLE lake.geo.places (
+#|     id INTEGER,
+#|     place GEOMETRY('OGC:CRS84'),
+#|     route GEOGRAPHY
+#| ) WITH ('format-version' = '3');
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceberg_geometry (i INTEGER);

@@ -11,13 +11,16 @@
 
 #include "server/formats/arrow/table_schema.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/string_view.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/schema_metadata.hpp"
@@ -38,6 +41,10 @@ T ParseArrowFormatInteger(std::string_view text, std::string_view format) {
                                 format);
   }
   return value;
+}
+
+bool IsListFormat(std::string_view format) noexcept {
+  return format == "+l" || format == "+L" || format == "+vl" || format == "+vL";
 }
 
 }  // namespace
@@ -302,26 +309,16 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
   return nullptr;
 }
 
-std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
-                                                        ArrowSchema& schema,
-                                                        std::string& format) {
+std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
+  ClientContext& context, const ArrowSchema& schema, std::string& format) {
   auto type = GetTypeFromFormat(format);
 
   if (type) {
     return type;
   }
-  if (format == "+l") {
-    return CreateListType(context, *schema.children[0],
-                          ArrowVariableSizeType::NORMAL, false);
-  } else if (format == "+L") {
-    return CreateListType(context, *schema.children[0],
-                          ArrowVariableSizeType::SUPER_SIZE, false);
-  } else if (format == "+vl") {
-    return CreateListType(context, *schema.children[0],
-                          ArrowVariableSizeType::NORMAL, true);
-  } else if (format == "+vL") {
-    return CreateListType(context, *schema.children[0],
-                          ArrowVariableSizeType::SUPER_SIZE, true);
+  if (IsListFormat(format)) {
+    return CreateListType(GetArrowLogicalType(context, *schema.children[0]),
+                          format);
   } else if (format[0] == '+' && format[1] == 'w') {
     // Arrow C Data Interface spec: fixed-size list is "+w:NN", colon always at
     // position 2
@@ -353,15 +350,6 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
       LogicalType::STRUCT(std::move(child_types)), std::move(type_info));
     return struct_type;
   } else if (format[0] == '+' && format[1] == 'u') {
-    if (format[2] != 's') {
-      throw NotImplementedException(
-        "Unsupported Internal Arrow Type: \"%c\" Union", format[2]);
-    }
-    if (format[3] != ':') {
-      throw InvalidInputException(
-        "Invalid Arrow sparse union format string: \"%s\"", format);
-    }
-
     child_list_t<LogicalType> members;
     std::vector<std::shared_ptr<ArrowType>> children;
     if (schema.n_children == 0) {
@@ -377,10 +365,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
                            children.back()->GetDuckType());
     }
 
-    auto type_info = std::make_unique<ArrowStructInfo>(std::move(children));
-    auto union_type = std::make_unique<ArrowType>(LogicalType::UNION(members),
-                                                  std::move(type_info));
-    return union_type;
+    return std::make_unique<ArrowType>(
+      LogicalType::UNION(members),
+      CreateUnionInfo(format, std::move(children)));
   } else if (format == "+r") {
     child_list_t<LogicalType> members;
     std::vector<std::shared_ptr<ArrowType>> children;
@@ -427,19 +414,57 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
   throw NotImplementedException("Unsupported Internal Arrow Type %s", format);
 }
 
-std::unique_ptr<ArrowType> ArrowType::CreateListType(
-  ClientContext& context, ArrowSchema& child, ArrowVariableSizeType size_type,
-  bool view) {
-  auto child_type = GetArrowLogicalType(context, child);
-
-  std::unique_ptr<ArrowTypeInfo> type_info;
-  auto type = LogicalType::LIST(child_type->GetDuckType());
-  if (view) {
-    type_info = ArrowListInfo::ListView(std::move(child_type), size_type);
-  } else {
-    type_info = ArrowListInfo::List(std::move(child_type), size_type);
+std::vector<int8_t> ArrowType::UnionTypeIds(std::string_view format) {
+  const auto invalid = [&] {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Invalid Arrow union format string: \"", format, "\""));
+  };
+  auto text = format;
+  if (!absl::ConsumePrefix(&text, "+us:") &&
+      !absl::ConsumePrefix(&text, "+ud:")) {
+    invalid();
   }
-  return std::make_unique<ArrowType>(type, std::move(type_info));
+  std::vector<int8_t> ids;
+  for (const auto id : absl::StrSplit(text, ',')) {
+    const auto parsed = ParseArrowFormatInteger<int32_t>(id, format);
+    if (parsed < 0 || parsed >= int32_t{ArrowUnionInfo::TYPE_IDS} ||
+        absl::c_linear_search(ids, parsed)) {
+      invalid();
+    }
+    ids.push_back(static_cast<int8_t>(parsed));
+  }
+  return ids;
+}
+
+std::unique_ptr<ArrowUnionInfo> ArrowType::CreateUnionInfo(
+  std::string_view format, std::vector<std::shared_ptr<ArrowType>> children) {
+  const auto ids = UnionTypeIds(format);
+  if (ids.size() != children.size()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Arrow union \"", format, "\" has ",
+                            children.size(), " members"));
+  }
+  ArrowUnionInfo::MemberIds members;
+  members.fill(ArrowUnionInfo::NO_MEMBER);
+  for (size_t member = 0; member != ids.size(); ++member) {
+    members[static_cast<size_t>(ids[member])] = static_cast<uint8_t>(member);
+  }
+  return std::make_unique<ArrowUnionInfo>(std::move(children), members,
+                                          format.starts_with("+ud"));
+}
+
+std::unique_ptr<ArrowType> ArrowType::CreateListType(
+  std::shared_ptr<ArrowType> child, std::string_view format) {
+  if (!IsListFormat(format)) {
+    return nullptr;
+  }
+  const auto type = LogicalType::LIST(child->GetDuckType());
+  const auto size = format.back() == 'L' ? ArrowVariableSizeType::SUPER_SIZE
+                                         : ArrowVariableSizeType::NORMAL;
+  return std::make_unique<ArrowType>(
+    type, format[1] == 'v' ? ArrowListInfo::ListView(std::move(child), size)
+                           : ArrowListInfo::List(std::move(child), size));
 }
 
 LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
@@ -511,7 +536,7 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
 }
 
 std::unique_ptr<ArrowType> ArrowType::GetArrowLogicalType(
-  ClientContext& context, ArrowSchema& schema) {
+  ClientContext& context, const ArrowSchema& schema) {
   auto arrow_type = ArrowType::GetTypeFromSchema(context, schema);
   if (schema.dictionary) {
     auto dictionary = GetArrowLogicalType(context, *schema.dictionary);
@@ -532,27 +557,26 @@ ArrowArrayPhysicalType ArrowType::GetPhysicalType() const {
   return ArrowArrayPhysicalType::DEFAULT;
 }
 
-std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(ClientContext& context,
-                                                        ArrowSchema& schema) {
+std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(
+  ClientContext& context, const ArrowSchema& schema) {
   auto format = std::string(schema.format);
   // Let's first figure out if this type is an extension type
   ArrowSchemaMetadata schema_metadata(schema.metadata);
-  auto arrow_type = GetTypeFromFormat(context, schema, format);
   if (schema_metadata.HasExtension()) {
     auto extension_info = schema_metadata.GetExtensionInfo(std::string(format));
     if (HasArrowExtension(extension_info)) {
       auto extension = GetArrowExtension(extension_info);
-      arrow_type = extension.GetType(context, schema, schema_metadata);
+      auto arrow_type = extension.GetType(context, schema, schema_metadata);
       if (!arrow_type->extension_data) {
         // GetType may have attached per-column extension data (e.g. to record
         // the incoming schema's field order); fall back to the registered
         // instance otherwise
         arrow_type->extension_data = extension.GetTypeExtension();
       }
+      return arrow_type;
     }
   }
-
-  return arrow_type;
+  return GetTypeFromFormat(context, schema, format);
 }
 
 LogicalType ArrowTypeExtensionData::GetInternalType() const {

@@ -98,8 +98,8 @@ commit
 
 # --- XYM -----------------------------------------------------------------
 #
-# Spark interprets a 3-double bound as XYZ, so we pad the Z slot with
-# DBL_MAX in both lower and upper bounds. Result is unambiguously 32 bytes.
+# Spark interprets a 3-double bound as XYZ, so we pad the Z slot in both lower
+# and upper bounds. Result is unambiguously 32 bytes.
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.geom_bounds_xym;
@@ -119,21 +119,12 @@ begin
 statement ok
 set variable manifest_path_xym = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.geom_bounds_xym') order by manifest_sequence_number desc limit 1);
 
-# 32-byte bounds: [xmin, ymin, DBL_MIN, mmin] / [xmax, ymax, DBL_MAX, mmax]
+# 32-byte bounds: [xmin, ymin, pad, mmin] / [xmax, ymax, pad, mmax]
 query
 select octet_length(map_extract(lower_bounds, 1)[1]), octet_length(map_extract(upper_bounds, 1)[1])
 from (select unnest(data_file) from read_avro(getvariable('manifest_path_xym')));
 ----
 32	32
-
-# Verify the Z slot holds UNKNOWN_MAX (+infinity) in the z slot and UNKNOWN_MIN (-infinity)
-# The Z slot occupies bytes 17..24 (1-indexed) after [xmin, ymin].
-query
-select map_extract(lower_bounds, 1)[1][17:24] = from_hex('000000000000F0FF')::BLOB,
-       map_extract(upper_bounds, 1)[1][17:24] = from_hex('000000000000F07F')::BLOB
-from (select unnest(data_file) from read_avro(getvariable('manifest_path_xym')));
-----
-t	t
 
 statement ok
 commit

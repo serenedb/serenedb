@@ -269,3 +269,28 @@ statement error
 COPY harvest FROM STDIN (FORMAT arrow);
 ----
 db error: ERROR: COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow file format requires a regular file; use FORMAT arrows
+
+
+# DOCS_TEST: geometry_columns
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT 1 AS id, 'POINT(1492273 6894701)'::GEOMETRY('EPSG:3857') AS place
+#| ) TO 'places.arrow';
+#|
+#| SELECT id, typeof(place) AS type, ST_AsText(place) AS place
+#| FROM 'places.arrow';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT 1 AS id, 'POINT(1492273 6894701)'::GEOMETRY('EPSG:3857') AS place
+) TO '${__TEST_DIR__}/places.arrow';
+
+query
+SELECT id, typeof(place) AS type, ST_AsText(place) AS place
+FROM '${__TEST_DIR__}/places.arrow';
+----
+id	type	place
+1	GEOMETRY('EPSG:3857')	POINT(1492273 6894701)

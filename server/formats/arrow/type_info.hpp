@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -60,6 +62,26 @@ struct ArrowStructInfo : public ArrowTypeInfo {
 
  private:
   std::vector<std::shared_ptr<ArrowType>> children;
+};
+
+struct ArrowUnionInfo final : public ArrowStructInfo {
+ public:
+  static constexpr uint8_t NO_MEMBER = 0xFF;
+  static constexpr size_t TYPE_IDS = 128;
+
+  using MemberIds = std::array<uint8_t, TYPE_IDS>;
+
+  ArrowUnionInfo(std::vector<std::shared_ptr<ArrowType>> children,
+                 const MemberIds& members, bool is_dense);
+
+  bool IsDense() const { return is_dense; }
+  uint8_t MemberOf(int8_t type_id) const {
+    return type_id < 0 ? NO_MEMBER : members[static_cast<size_t>(type_id)];
+  }
+
+ private:
+  MemberIds members;
+  bool is_dense;
 };
 
 struct ArrowDateTimeInfo : public ArrowTypeInfo {

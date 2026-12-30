@@ -38,6 +38,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/shredded.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 
@@ -483,7 +484,8 @@ void WriteAlike(const ShapeArrays& arrays, uint8_t code, idx_t count,
 
 class BlobRows {
  public:
-  explicit BlobRows(const duckdb::Vector& blobs) : _blobs{blobs} {}
+  explicit BlobRows(const duckdb::Vector& blobs)
+    : _source{&blobs}, _blobs{blobs} {}
 
   uint8_t CodeAt(idx_t row) const {
     const auto blob = _blobs[row];
@@ -501,7 +503,12 @@ class BlobRows {
       level);
   }
 
+  void ShareHeap(duckdb::Vector& others) const {
+    duckdb::StringVector::AddHeapReference(others, *_source);
+  }
+
  private:
+  const duckdb::Vector* _source;
   duckdb::VectorIterator<duckdb::string_t> _blobs;
 };
 
@@ -556,6 +563,8 @@ class ArrayRows {
     return true;
   }
 
+  void ShareHeap(duckdb::Vector& others) const { _others.ShareHeap(others); }
+
   const ShapeArrays& Arrays() const noexcept { return _arrays; }
 
  private:
@@ -564,6 +573,41 @@ class ArrayRows {
   duckdb::UnifiedVectorFormat _kinds;
   const uint8_t* _codes;
   bool _one_kind;
+};
+
+class ChosenRows {
+ public:
+  ChosenRows(std::span<const ShreddedRows> choices, const uint8_t* choice_of,
+             const duckdb::ValidityMask& valid)
+    : _choices{choices.begin(), choices.end()},
+      _choice_of{choice_of},
+      _valid{&valid} {}
+
+  uint8_t CodeAt(idx_t row) const {
+    return _valid->RowIsValid(row) ? Of(row).CodeAt(row) : uint8_t{0};
+  }
+
+  const duckdb::string_t* Other(idx_t row) const {
+    return _valid->RowIsValid(row) ? Of(row).Other(row) : nullptr;
+  }
+
+  template<GeometryShape SHAPE, typename Out>
+  bool Read(idx_t row, Out& out, typename Out::Level* level) const {
+    return Of(row).template Read<SHAPE>(row, out, level);
+  }
+
+  void ShareHeap(duckdb::Vector& others) const {
+    for (const auto& choice : _choices) {
+      choice.ShareHeap(others);
+    }
+  }
+
+ private:
+  const ArrayRows& Of(idx_t row) const { return _choices[_choice_of[row]]; }
+
+  std::vector<ArrayRows> _choices;
+  const uint8_t* _choice_of;
+  const duckdb::ValidityMask* _valid;
 };
 
 template<uint32_t LISTS>
@@ -621,7 +665,7 @@ duckdb::Vector NoOthers(const duckdb::LogicalType& type, idx_t count) {
 }
 
 template<typename Rows>
-ShreddedRows ShredRows(const Rows& rows, const duckdb::Vector& others_of,
+ShreddedRows ShredRows(const Rows& rows, const duckdb::LogicalType& type,
                        idx_t count, GeometryLayout layout) {
   duckdb::Vector kinds{duckdb::LogicalType::UTINYINT, count};
   duckdb::FlatVector::SetSize(kinds, count);
@@ -663,7 +707,6 @@ ShreddedRows ShredRows(const Rows& rows, const duckdb::Vector& others_of,
       }
     });
 
-  const auto& type = others_of.GetType();
   auto others = [&] {
     if (!has_others) {
       return NoOthers(type, count);
@@ -678,7 +721,7 @@ ShreddedRows ShredRows(const Rows& rows, const duckdb::Vector& others_of,
         writer.WriteNull();
       }
     }
-    duckdb::StringVector::AddHeapReference(out, others_of);
+    rows.ShareHeap(out);
     return out;
   }();
   if (std::popcount(codes) > 1) {
@@ -867,12 +910,12 @@ void ShapeCensus::Add(const ShreddedRows& rows, idx_t count) {
 
 ShreddedRows Shred(const duckdb::Vector& blobs, idx_t count,
                    GeometryLayout layout) {
-  return ShredRows(BlobRows{blobs}, blobs, count, layout);
+  return ShredRows(BlobRows{blobs}, blobs.GetType(), count, layout);
 }
 
 ShreddedRows Shred(const ShreddedRows& rows, idx_t count,
                    GeometryLayout layout) {
-  return ShredRows(ArrayRows{rows}, rows.others, count, layout);
+  return ShredRows(ArrayRows{rows}, rows.others.GetType(), count, layout);
 }
 
 void ShredVector(duckdb::Vector& rows, idx_t count) {
@@ -900,13 +943,53 @@ void MakePoints(duckdb::VertexType vertex, std::span<const duckdb::Vector> axes,
     entries[axis].Flatten();
     valid.Combine(duckdb::FlatVector::Validity(entries[axis]), count);
   }
-  const GeometryShape point{duckdb::GeometryType::POINT, vertex};
+  MakeShapes(GeometryType::POINT, std::move(shapes), count, result);
+}
+
+void MakeShapes(GeometryType type, duckdb::Vector shapes, idx_t count,
+                duckdb::Vector& result) {
+  const auto data_type = ShreddedType(result.GetType(), shapes.GetType());
+  const GeometryShape shape{type, LayoutOf(shapes.GetType()).vertex};
   ShreddedRows rows{std::move(shapes),
-                    duckdb::Vector{duckdb::Value::UTINYINT(point.Code()),
+                    duckdb::Vector{duckdb::Value::UTINYINT(shape.Code()),
                                    duckdb::count_t{count}},
                     NoOthers(result.GetType(), count)};
-  auto data =
-    std::move(rows).Assemble(ShreddedType(result.GetType(), shape_type), count);
+  auto data = std::move(rows).Assemble(data_type, count);
+  result.Shred(data, count);
+}
+
+void ChooseShapes(std::span<const duckdb::Vector> choices,
+                  const uint8_t* choice_of, const duckdb::ValidityMask& valid,
+                  idx_t count, duckdb::Vector& result) {
+  std::array<bool, std::numeric_limits<uint8_t>::max() + 1> is_chosen{};
+  for (idx_t row = 0; row != count; ++row) {
+    is_chosen[choice_of[row]] = true;
+  }
+  if (absl::c_count(is_chosen, true) == 1 && valid.CheckAllValid(count)) {
+    result.Reference(choices[choice_of[0]]);
+    return;
+  }
+  ShapeCensus census;
+  std::vector<ShreddedRows> shapes;
+  shapes.reserve(choices.size());
+  for (size_t choice = 0; choice != choices.size(); ++choice) {
+    const auto& rows = choices[choice];
+    const auto& chosen = shapes.emplace_back([&] {
+      if (rows.GetVectorType() == duckdb::VectorType::SHREDDED_VECTOR) {
+        return ShreddedRows{duckdb::ShreddedVector::GetData(rows)};
+      }
+      ShapeCensus own;
+      own.Add(rows, count);
+      return Shred(rows, count, own.Layout());
+    }());
+    if (is_chosen[choice]) {
+      census.Add(chosen, count);
+    }
+  }
+  auto merged = ShredRows(ChosenRows{shapes, choice_of, valid},
+                          result.GetType(), count, census.Layout());
+  const auto type = ShreddedType(result.GetType(), merged.shapes.GetType());
+  auto data = std::move(merged).Assemble(type, count);
   result.Shred(data, count);
 }
 

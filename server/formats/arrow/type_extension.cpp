@@ -12,7 +12,18 @@
 #include "server/formats/arrow/type_extension.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/string_view.h>
+
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
@@ -21,8 +32,11 @@
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/shape_text.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/arrow/schema_metadata.hpp"
@@ -30,9 +44,52 @@
 #include "server/formats/arrow/to_arrow_schema.hpp"
 #include "server/formats/arrow/type_info.hpp"
 #include "server/formats/parquet/variant_iterator.hpp"
+#include "server/function/types/geometric.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
+namespace {
+
+std::unique_ptr<ArrowStringInfo> StringInfoOf(std::string_view format,
+                                              char data,
+                                              std::string_view type) {
+  const auto size = [&] -> std::optional<ArrowVariableSizeType> {
+    if (format == std::string_view{&data, 1}) {
+      return ArrowVariableSizeType::NORMAL;
+    }
+    if (format.size() == 1 && absl::ascii_tolower(format[0]) == data) {
+      return ArrowVariableSizeType::SUPER_SIZE;
+    }
+    if (format.size() == 2 && format[0] == 'v' && format[1] == data) {
+      return ArrowVariableSizeType::VIEW;
+    }
+    return std::nullopt;
+  }();
+  if (!size) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Arrow extension type \"", format,
+                            "\" not supported for ", type));
+  }
+  return std::make_unique<ArrowStringInfo>(*size);
+}
+
+const char* BinaryFormat(ClientContext& context) {
+  const auto options =
+    sdb::ConnectionContext::Get(context).GetClientProperties();
+  if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
+    // >= 1.4 appends the binary view (4-buffer) layout; declare it to match.
+    return "vz";
+  }
+  return options.arrow_offset_size == ArrowOffsetSize::LARGE ? "Z" : "z";
+}
+
+void SetMetadata(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& schema,
+                 const ArrowSchemaMetadata& metadata) {
+  root_holder.metadata_info.emplace_back(metadata.SerializeMetadata());
+  schema.metadata = root_holder.metadata_info.back().get();
+}
+
+}  // namespace
 
 ArrowTypeExtension::ArrowTypeExtension(
   std::string extension_name, std::string arrow_format,
@@ -175,8 +232,7 @@ void ArrowTypeExtension::PopulateArrowSchema(
       extension.extension_metadata.GetTypeName(),
       extension.extension_metadata.GetVendorName());
   }
-  root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
-  child.metadata = root_holder.metadata_info.back().get();
+  SetMetadata(root_holder, child, schema_metadata);
 }
 
 namespace {
@@ -242,33 +298,17 @@ struct ArrowJson {
   static std::unique_ptr<ArrowType> GetType(
     ClientContext& context, const ArrowSchema& schema,
     const ArrowSchemaMetadata& schema_metadata) {
-    const std::string_view format = schema.format;
-    if (format == "u") {
-      return std::make_unique<ArrowType>(
-        LogicalType::JSON(),
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
-    } else if (format == "U") {
-      return std::make_unique<ArrowType>(
-        LogicalType::JSON(),
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
-    } else if (format == "vu") {
-      return std::make_unique<ArrowType>(
-        LogicalType::JSON(),
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
-    }
-    throw InvalidInputException(
-      "Arrow extension type \"%s\" not supported for arrow.json", format);
+    return std::make_unique<ArrowType>(
+      LogicalType::JSON(), StringInfoOf(schema.format, 'u', "arrow.json"));
   }
 
   static void PopulateSchema(DuckDBArrowSchemaHolder& root_holder,
                              ArrowSchema& schema, const LogicalType& type,
                              ClientContext& context,
                              const ArrowTypeExtension& extension) {
-    const ArrowSchemaMetadata schema_metadata =
-      ArrowSchemaMetadata::ArrowCanonicalType(
-        extension.GetInfo().GetExtensionName());
-    root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
-    schema.metadata = root_holder.metadata_info.back().get();
+    SetMetadata(root_holder, schema,
+                ArrowSchemaMetadata::ArrowCanonicalType(
+                  extension.GetInfo().GetExtensionName()));
     const auto options =
       sdb::ConnectionContext::Get(context).GetClientProperties();
     if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
@@ -283,43 +323,19 @@ struct ArrowBit {
   static std::unique_ptr<ArrowType> GetType(
     ClientContext& context, const ArrowSchema& schema,
     const ArrowSchemaMetadata& schema_metadata) {
-    const std::string_view format = schema.format;
-    if (format == "z") {
-      return std::make_unique<ArrowType>(
-        LogicalType::BIT,
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
-    } else if (format == "Z") {
-      return std::make_unique<ArrowType>(
-        LogicalType::BIT,
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
-    } else if (format == "vz") {
-      return std::make_unique<ArrowType>(
-        LogicalType::BIT,
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
-    }
-    throw InvalidInputException(
-      "Arrow extension type \"%s\" not supported for BIT type", format);
+    return std::make_unique<ArrowType>(
+      LogicalType::BIT, StringInfoOf(schema.format, 'z', "BIT type"));
   }
 
   static void PopulateSchema(DuckDBArrowSchemaHolder& root_holder,
                              ArrowSchema& schema, const LogicalType& type,
                              ClientContext& context,
                              const ArrowTypeExtension& extension) {
-    const ArrowSchemaMetadata schema_metadata =
-      ArrowSchemaMetadata::NonCanonicalType(
-        extension.GetInfo().GetTypeName(), extension.GetInfo().GetVendorName());
-    root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
-    schema.metadata = root_holder.metadata_info.back().get();
-    const auto options =
-      sdb::ConnectionContext::Get(context).GetClientProperties();
-    if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-      // >= 1.4 appends the binary view (4-buffer) layout; declare it to match.
-      schema.format = "vz";
-    } else if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-      schema.format = "Z";
-    } else {
-      schema.format = "z";
-    }
+    SetMetadata(root_holder, schema,
+                ArrowSchemaMetadata::NonCanonicalType(
+                  extension.GetInfo().GetTypeName(),
+                  extension.GetInfo().GetVendorName()));
+    schema.format = BinaryFormat(context);
   }
 };
 
@@ -327,43 +343,19 @@ struct ArrowBignum {
   static std::unique_ptr<ArrowType> GetType(
     ClientContext& context, const ArrowSchema& schema,
     const ArrowSchemaMetadata& schema_metadata) {
-    const std::string_view format = schema.format;
-    if (format == "z") {
-      return std::make_unique<ArrowType>(
-        LogicalType::BIGNUM,
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
-    } else if (format == "Z") {
-      return std::make_unique<ArrowType>(
-        LogicalType::BIGNUM,
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
-    } else if (format == "vz") {
-      return std::make_unique<ArrowType>(
-        LogicalType::BIGNUM,
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
-    }
-    throw InvalidInputException(
-      "Arrow extension type \"%s\" not supported for Bignum", format);
+    return std::make_unique<ArrowType>(
+      LogicalType::BIGNUM, StringInfoOf(schema.format, 'z', "Bignum"));
   }
 
   static void PopulateSchema(DuckDBArrowSchemaHolder& root_holder,
                              ArrowSchema& schema, const LogicalType& type,
                              ClientContext& context,
                              const ArrowTypeExtension& extension) {
-    const ArrowSchemaMetadata schema_metadata =
-      ArrowSchemaMetadata::NonCanonicalType(
-        extension.GetInfo().GetTypeName(), extension.GetInfo().GetVendorName());
-    root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
-    schema.metadata = root_holder.metadata_info.back().get();
-    const auto options =
-      sdb::ConnectionContext::Get(context).GetClientProperties();
-    if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-      // >= 1.4 appends the binary view (4-buffer) layout; declare it to match.
-      schema.format = "vz";
-    } else if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-      schema.format = "Z";
-    } else {
-      schema.format = "z";
-    }
+    SetMetadata(root_holder, schema,
+                ArrowSchemaMetadata::NonCanonicalType(
+                  extension.GetInfo().GetTypeName(),
+                  extension.GetInfo().GetVendorName()));
+    schema.format = BinaryFormat(context);
   }
 };
 
@@ -392,76 +384,284 @@ struct ArrowBool8 {
 };
 
 struct ArrowGeometry {
+  static LogicalType TypeOf(const ArrowSchemaMetadata& schema_metadata) {
+    const auto text =
+      schema_metadata.GetOption(ArrowSchemaMetadata::ARROW_METADATA_KEY);
+    if (text.empty()) {
+      return LogicalType::GEOMETRY();
+    }
+    JSONParseError error;
+    const auto doc = JSONDocument::TryParse(text.data(), text.size(), error);
+    if (!doc) {
+      throw SerializationException("Invalid JSON in GeoArrow metadata");
+    }
+    const auto metadata = doc->GetRoot();
+    if (!metadata.IsObject()) {
+      throw SerializationException(
+        "Invalid GeoArrow metadata: not a JSON object");
+    }
+    const auto model = [&] {
+      const auto edges = metadata.GetMember("edges");
+      if (!edges.IsValid() || edges.IsNull()) {
+        return GeometryModel::PLANE;
+      }
+      const auto known = edges.IsString()
+                           ? Geometry::ModelOfEdges(edges.GetString())
+                           : std::nullopt;
+      if (!known) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid GeoArrow metadata: unknown edges ",
+                                edges.ToString()));
+      }
+      return *known;
+    }();
+    const auto system = [&] -> std::optional<CoordinateReferenceSystem> {
+      const auto crs = metadata.GetMember("crs");
+      if (crs.IsString()) {
+        return CoordinateReferenceSystem::Identify(crs.GetString());
+      }
+      if (crs.IsObject()) {
+        return CoordinateReferenceSystem::Identify(crs.ToString());
+      }
+      return std::nullopt;
+    }();
+    auto type = model == GeometryModel::SPHERE ? LogicalType::GEOGRAPHY()
+                                               : LogicalType::GEOMETRY();
+    return system ? GeoType::WithCRS(type, *system) : type;
+  }
+
+  static std::unique_ptr<ArrowType> StorageOf(ClientContext& context,
+                                              const ArrowSchema& schema) {
+    auto format = std::string{schema.format};
+    return ArrowType::GetTypeFromFormat(context, schema, format);
+  }
+
+  static void SetStorage(ArrowType& arrow_type, const LogicalType& type,
+                         const LogicalType& storage, cast_arrow_duck_t cast) {
+    arrow_type.SetExtension(
+      type, std::make_shared<ArrowTypeExtensionData>(type, storage, cast));
+  }
+
+  [[noreturn]] IRS_NO_INLINE static void ThrowStorage(
+    std::string_view name, const LogicalType& storage) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Arrow extension type geoarrow.", absl::AsciiStrToLower(name),
+              " can't be stored as ", storage.ToString()));
+  }
+
+  static std::optional<VertexType> VertexOf(const LogicalType& vertices,
+                                            const ArrowSchema& schema,
+                                            std::optional<VertexType> known) {
+    const bool are_separate = vertices.id() == LogicalTypeId::STRUCT;
+    const bool are_doubles =
+      are_separate ? absl::c_all_of(StructType::GetChildTypes(vertices),
+                                    [](const auto& axis) {
+                                      return axis.second == LogicalType::DOUBLE;
+                                    })
+                   : vertices.id() == LogicalTypeId::ARRAY &&
+                       ArrayType::GetChildType(vertices) == LogicalType::DOUBLE;
+    if (!are_doubles) {
+      return std::nullopt;
+    }
+    const auto dimensions = are_separate ? StructType::GetChildCount(vertices)
+                                         : ArrayType::GetSize(vertices);
+    const auto name_of = [&](uint64_t child) {
+      return absl::NullSafeStringView(schema.children[child]->name);
+    };
+    const auto vertex = [&] -> std::optional<VertexType> {
+      if (known) {
+        return GetDimensions(*known) == dimensions ? known : std::nullopt;
+      }
+      switch (dimensions) {
+        case 2:
+          return VertexType::XY;
+        case 3:
+          return (are_separate ? name_of(2) == "m" : name_of(0) == "xym")
+                   ? VertexType::XYM
+                   : VertexType::XYZ;
+        case 4:
+          return VertexType::XYZM;
+        default:
+          return std::nullopt;
+      }
+    }();
+    if (!vertex || !are_separate) {
+      return vertex;
+    }
+    const auto axes = irs::geo::ShapeType({.lists = 0, .vertex = *vertex});
+    for (uint64_t axis = 0; axis != dimensions; ++axis) {
+      const auto name = name_of(axis);
+      const bool is_axis = name.size() == 1 && absl::StrContains("xyzm", name);
+      if (is_axis && StructType::GetChildName(axes, axis) != name) {
+        return std::nullopt;
+      }
+    }
+    return vertex;
+  }
+
+  static std::unique_ptr<ArrowType> ShapesType(
+    ClientContext& context, const ArrowSchema& schema, const LogicalType& type,
+    GeometryType shape, std::optional<VertexType> known_vertex) {
+    auto result = StorageOf(context, schema);
+    const auto stored = result->GetDuckType(true);
+    const auto* vertices = &stored;
+    const auto* field = &schema;
+    uint8_t lists = 0;
+    for (; vertices->id() == LogicalTypeId::LIST; ++lists) {
+      vertices = &ListType::GetChildType(*vertices);
+      field = field->children[0];
+    }
+    const auto vertex = lists == irs::geo::ListsOf(shape)
+                          ? VertexOf(*vertices, *field, known_vertex)
+                          : std::nullopt;
+    if (!vertex) {
+      ThrowStorage(irs::geo::NameOf(shape), stored);
+    }
+    const auto cast = irs::Resolve(shape, [&]<GeometryType SHAPE> {
+      return irs::Resolve(*vertex, [&]<VertexType VERTEX> -> cast_arrow_duck_t {
+        return ShapesToDuck<SHAPE, VERTEX>;
+      });
+    });
+    SetStorage(*result, type,
+               vertices->id() == LogicalTypeId::STRUCT
+                 ? irs::geo::ShapeType({.lists = lists, .vertex = *vertex})
+                 : stored,
+               cast);
+    return result;
+  }
+
+  static bool IsUnion(const ArrowSchema& schema) {
+    return absl::StartsWith(schema.format, "+u");
+  }
+
+  static std::unique_ptr<ArrowType> UnionType(ClientContext& context,
+                                              const ArrowSchema& schema,
+                                              const LogicalType& type) {
+    if (!IsUnion(schema)) {
+      ThrowStorage("geometry", StorageOf(context, schema)->GetDuckType(true));
+    }
+    const auto ids = ArrowType::UnionTypeIds(schema.format);
+    std::vector<std::shared_ptr<ArrowType>> children;
+    child_list_t<LogicalType> members;
+    const auto count =
+      std::min(ids.size(), static_cast<size_t>(schema.n_children));
+    children.reserve(count);
+    members.reserve(count);
+    for (size_t i = 0; i != count; ++i) {
+      const auto& child = *schema.children[i];
+      const auto shape = ShapeOfId(ids[i]);
+      children.push_back(
+        shape.type == GeometryType::GEOMETRYCOLLECTION
+          ? CollectionType(context, child, LogicalType::GEOMETRY())
+          : ShapesType(context, child, LogicalType::GEOMETRY(), shape.type,
+                       shape.vertex));
+      members.emplace_back(absl::StrCat(ids[i]), LogicalType::GEOMETRY());
+    }
+    const auto storage = LogicalType::UNION(std::move(members));
+    auto result = std::make_unique<ArrowType>(
+      storage, ArrowType::CreateUnionInfo(schema.format, std::move(children)));
+    SetStorage(*result, type, storage, UnionToDuck);
+    return result;
+  }
+
+  static std::unique_ptr<ArrowType> CollectionType(ClientContext& context,
+                                                   const ArrowSchema& schema,
+                                                   const LogicalType& type) {
+    auto result =
+      schema.n_children == 1 && IsUnion(*schema.children[0])
+        ? ArrowType::CreateListType(
+            UnionType(context, *schema.children[0], LogicalType::GEOMETRY()),
+            schema.format)
+        : nullptr;
+    if (!result) {
+      ThrowStorage("geometrycollection",
+                   StorageOf(context, schema)->GetDuckType(true));
+    }
+    const auto ids = ArrowType::UnionTypeIds(schema.children[0]->format);
+    const auto cast = irs::Resolve(ShapeOfId(ids[0]).vertex,
+                                   [&]<VertexType VERTEX> -> cast_arrow_duck_t {
+                                     return CollectionToDuck<VERTEX>;
+                                   });
+    SetStorage(*result, type, LogicalType::LIST(LogicalType::GEOMETRY()), cast);
+    return result;
+  }
+
+  static GeometryShape ShapeOfId(int8_t id) {
+    constexpr int8_t kIdsPerVertex = 10;
+    const GeometryShape shape{
+      .type = GeometryType{static_cast<uint8_t>(id % kIdsPerVertex)},
+      .vertex = VertexType{static_cast<uint8_t>(id / kIdsPerVertex)},
+    };
+    if (shape.type == GeometryType::INVALID ||
+        shape.type > GeometryType::GEOMETRYCOLLECTION ||
+        shape.vertex > VertexType::XYZM) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Arrow extension type geoarrow.geometry can't "
+                              "hold shapes with the type id ",
+                              static_cast<int>(id)));
+    }
+    return shape;
+  }
+
   static std::unique_ptr<ArrowType> GetType(
     ClientContext& context, const ArrowSchema& schema,
     const ArrowSchemaMetadata& schema_metadata) {
-    // Validate extension metadata. This metadata also contains a CRS, which we
-    // drop because the GEOMETRY type does not implement a CRS at the type level
-    // (yet).
-    const auto extension_metadata =
-      schema_metadata.GetOption(ArrowSchemaMetadata::ARROW_METADATA_KEY);
+    auto result = std::make_unique<ArrowType>(
+      LogicalType::BLOB, StringInfoOf(schema.format, 'z', "geoarrow.wkb"));
+    SetStorage(*result, TypeOf(schema_metadata), LogicalType::BLOB,
+               ArrowToDuck);
+    return result;
+  }
 
-    std::optional<CoordinateReferenceSystem> duckdb_crs;
-    auto geo_type = LogicalType::GEOMETRY();
+  static std::unique_ptr<ArrowType> GetTextType(
+    ClientContext& context, const ArrowSchema& schema,
+    const ArrowSchemaMetadata& schema_metadata) {
+    auto result = std::make_unique<ArrowType>(
+      LogicalType::VARCHAR, StringInfoOf(schema.format, 'u', "geoarrow.wkt"));
+    SetStorage(*result, TypeOf(schema_metadata), LogicalType::VARCHAR,
+               TextToDuck);
+    return result;
+  }
 
-    if (!extension_metadata.empty()) {
-      JSONParseError error;
-      auto doc = JSONDocument::TryParse(extension_metadata.data(),
-                                        extension_metadata.size(), error);
-      if (!doc) {
-        throw SerializationException("Invalid JSON in GeoArrow metadata");
+  template<GeometryType SHAPE>
+  static std::unique_ptr<ArrowType> GetShapesType(
+    ClientContext& context, const ArrowSchema& schema,
+    const ArrowSchemaMetadata& schema_metadata) {
+    return ShapesType(context, schema, TypeOf(schema_metadata), SHAPE,
+                      std::nullopt);
+  }
+
+  static std::unique_ptr<ArrowType> GetUnionType(
+    ClientContext& context, const ArrowSchema& schema,
+    const ArrowSchemaMetadata& schema_metadata) {
+    return UnionType(context, schema, TypeOf(schema_metadata));
+  }
+
+  static std::unique_ptr<ArrowType> GetCollectionType(
+    ClientContext& context, const ArrowSchema& schema,
+    const ArrowSchemaMetadata& schema_metadata) {
+    return CollectionType(context, schema, TypeOf(schema_metadata));
+  }
+
+  static std::unique_ptr<ArrowType> GetBoxType(
+    ClientContext& context, const ArrowSchema& schema,
+    const ArrowSchemaMetadata& schema_metadata) {
+    auto result = StorageOf(context, schema);
+    const auto stored = result->GetDuckType(true);
+    for (const auto& box : {irs::pg::BOX2D(), irs::pg::BOX3D()}) {
+      if (stored == LogicalType::STRUCT(StructType::GetChildTypes(box))) {
+        result->SetExtension(box,
+                             std::make_shared<ArrowTypeExtensionData>(box));
+        break;
       }
-
-      auto val = doc->GetRoot();
-      if (!val.IsObject()) {
-        throw SerializationException(
-          "Invalid GeoArrow metadata: not a JSON object");
-      }
-
-      auto edges = val.GetMember("edges");
-      if (edges.IsString() && edges.GetString() != "planar") {
-        geo_type = LogicalType::GEOGRAPHY();
-      }
-
-      // Pick out the CRS if present
-      auto crs = val.GetMember("crs");
-      if (crs.IsString()) {
-        duckdb_crs = CoordinateReferenceSystem::Identify(crs.GetString());
-      } else if (crs.IsObject()) {
-        // Stringify the object
-        duckdb_crs = CoordinateReferenceSystem::Identify(
-          crs.ToString(JSONWriteFlags::NONE));
-      }
     }
-
-    if (duckdb_crs) {
-      geo_type = GeoType::WithCRS(geo_type, *duckdb_crs);
-    }
-
-    const std::string_view format = schema.format;
-    if (format == "z") {
-      return std::make_unique<ArrowType>(
-        std::move(geo_type),
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
-    }
-    if (format == "Z") {
-      return std::make_unique<ArrowType>(
-        std::move(geo_type),
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
-    }
-    if (format == "vz") {
-      return std::make_unique<ArrowType>(
-        std::move(geo_type),
-        std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
-    }
-    throw InvalidInputException(
-      "Arrow extension type \"%s\" not supported for geoarrow.wkb", format);
+    return result;
   }
 
   static void WriteCRS(JSONStringWriter& writer,
                        const CoordinateReferenceSystem& crs) {
-    const auto converted =
-      crs.ConvertTo(CoordinateReferenceSystemType::PROJJSON);
+    const auto converted = crs.ToProjJson();
     const auto& crs_def =
       converted ? converted->GetDefinition() : crs.GetDefinition();
     const auto& crs_type = converted ? converted->GetType() : crs.GetType();
@@ -530,31 +730,35 @@ struct ArrowGeometry {
     schema_metadata.AddOption(ArrowSchemaMetadata::ARROW_METADATA_KEY,
                               writer.ToString());
 
-    root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
-    schema.metadata = root_holder.metadata_info.back().get();
-
-    const auto options =
-      sdb::ConnectionContext::Get(context).GetClientProperties();
-    if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-      // >= 1.4 appends the binary view (4-buffer) layout; declare it to match.
-      schema.format = "vz";
-    } else if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-      schema.format = "Z";
-    } else {
-      schema.format = "z";
-    }
+    SetMetadata(root_holder, schema, schema_metadata);
+    schema.format = BinaryFormat(context);
   }
 
   static void ArrowToDuck(ClientContext&, Vector& source, Vector& result,
                           idx_t count) {
-    if (result.GetType().id() == LogicalTypeId::GEOMETRY) {
-      Geometry::FromStoredBinary(source, result, count);
-      return;
-    }
-    Vector geometries{LogicalType::GEOMETRY(), count};
-    Geometry::FromStoredBinary(source, geometries, count);
-    irs::geo::OntoGlobe(geometries, count, result,
-                        [](std::string_view) { irs::geo::ThrowOffGlobe(); });
+    Geometry::FromStoredBinary(source, result, count);
+  }
+
+  static void TextToDuck(ClientContext&, Vector& source, Vector& result,
+                         idx_t count) {
+    Geometry::FromStoredText(source, result, count);
+  }
+
+  template<GeometryType SHAPE, VertexType VERTEX>
+  static void ShapesToDuck(ClientContext&, Vector& source, Vector& result,
+                           idx_t count) {
+    Geometry::FromStoredShapes({SHAPE, VERTEX}, source, result, count);
+  }
+
+  static void UnionToDuck(ClientContext&, Vector& source, Vector& result,
+                          idx_t count) {
+    Geometry::FromStoredUnion(source, result, count);
+  }
+
+  template<VertexType VERTEX>
+  static void CollectionToDuck(ClientContext&, Vector& source, Vector& result,
+                               idx_t count) {
+    Geometry::FromStoredCollections(VERTEX, source, result, count);
   }
 
   static void DuckToArrow(ClientContext& context, const Vector& source,
@@ -584,10 +788,9 @@ struct ArrowVariant {
                              ArrowSchema& schema, const LogicalType& type,
                              ClientContext& context,
                              const ArrowTypeExtension& extension) {
-    const auto schema_metadata = ArrowSchemaMetadata::ArrowCanonicalType(
-      extension.GetInfo().GetExtensionName());
-    root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
-    schema.metadata = root_holder.metadata_info.back().get();
+    SetMetadata(root_holder, schema,
+                ArrowSchemaMetadata::ArrowCanonicalType(
+                  extension.GetInfo().GetExtensionName()));
 
     auto release_child = [](ArrowSchema* child) { child->release = nullptr; };
 
@@ -605,16 +808,7 @@ struct ArrowVariant {
     // The appender picks the binary layout from the session settings -- declare
     // the same one, or the schema and the produced buffers disagree (same rule
     // as SetArrowFormat's BLOB case).
-    const auto options =
-      sdb::ConnectionContext::Get(context).GetClientProperties();
-    const char* binary_format;
-    if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-      binary_format = "vz";
-    } else if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-      binary_format = "Z";
-    } else {
-      binary_format = "z";
-    }
+    const auto* binary_format = BinaryFormat(context);
 
     const char* child_names[] = {"metadata", "value"};
     for (idx_t i = 0; i < 2; i++) {
@@ -846,6 +1040,30 @@ const ArrowTypeExtensionSet& ArrowExtensions() {
                 std::make_shared<ArrowTypeExtensionData>(
                   LogicalType::GEOGRAPHY(), LogicalType::BLOB,
                   ArrowGeometry::ArrowToDuck, ArrowGeometry::DuckToArrow)});
+
+    const auto add_read = [&](std::string name, get_type_t get_type) {
+      result.Add({std::move(name), nullptr, get_type,
+                  std::make_shared<ArrowTypeExtensionData>(
+                    LogicalType{LogicalTypeId::INVALID})});
+    };
+    add_read("ogc.wkb", ArrowGeometry::GetType);
+    add_read("ogc.wkt", ArrowGeometry::GetTextType);
+    add_read("geoarrow.wkt", ArrowGeometry::GetTextType);
+    add_read("geoarrow.point",
+             ArrowGeometry::GetShapesType<GeometryType::POINT>);
+    add_read("geoarrow.linestring",
+             ArrowGeometry::GetShapesType<GeometryType::LINESTRING>);
+    add_read("geoarrow.polygon",
+             ArrowGeometry::GetShapesType<GeometryType::POLYGON>);
+    add_read("geoarrow.multipoint",
+             ArrowGeometry::GetShapesType<GeometryType::MULTIPOINT>);
+    add_read("geoarrow.multilinestring",
+             ArrowGeometry::GetShapesType<GeometryType::MULTILINESTRING>);
+    add_read("geoarrow.multipolygon",
+             ArrowGeometry::GetShapesType<GeometryType::MULTIPOLYGON>);
+    add_read("geoarrow.geometry", ArrowGeometry::GetUnionType);
+    add_read("geoarrow.geometrycollection", ArrowGeometry::GetCollectionType);
+    add_read("geoarrow.box", ArrowGeometry::GetBoxType);
 
     // Types that are 1:n
     result.Add({"arrow.json", &ArrowJson::PopulateSchema, &ArrowJson::GetType,

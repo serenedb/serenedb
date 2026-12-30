@@ -192,6 +192,19 @@ All token-based methods get their first token during `CREATE SECRET`, so a wrong
     Persistent secrets are stored <strong>unencrypted</strong> in the server's files. Sensitive fields (<code>private_key</code>, <code>client_secret</code>, <code>refresh_token</code>, tokens) are redacted in <code>sdb_secrets()</code> output, but the files on disk are not. Protect the server's data directory and its backups as you would any credential store, and prefer methods that store little (SigV4 keys, client credentials) or nothing (an attached service account) over ones that store broad personal credentials.
 </DocCallout>
 
+## Geometry columns
+
+The types `geometry` and `geography` of Iceberg read and write as [`GEOMETRY`](../../reference/sql/types/geometry.md) and [`GEOGRAPHY`](../../reference/sql/types/geography.md). They need a table with format version 3, which `CREATE TABLE` makes with `WITH ('format-version' = '3')`:
+
+<SqlLogicTest id="data/formats/iceberg/geometry_table" hideResult />
+
+- The type of a column names its coordinate reference system, and stands for `OGC:CRS84` when it names none. A `GEOMETRY` column without a coordinate reference system becomes `geometry(srid:0)`. A type such as `GEOMETRY(Point, 3857)` keeps its coordinate reference system but not the limit to points, and a coordinate reference system given by a definition without an identifier keeps only its name.
+- A `geography` column can have any of Iceberg's edge algorithms. SereneDB writes `spherical`.
+- A query with a condition on the shapes, such as `&&` or `ST_Intersects`, skips the data files whose bounding boxes can't match.
+- A geometry column has no default value but `NULL`, and a table can't be partitioned by it.
+
+In a table with format version 1 or 2, shapes are WKB in a `binary` column: `ST_GeomFromWKB` reads them, and a `GEOMETRY` value inserted into the column becomes WKB.
+
 ## Connect to Google BigLake
 
 These steps connect SereneDB to a [BigLake Iceberg REST catalog](https://cloud.google.com/biglake/docs/blms-rest-catalog), Google's managed Iceberg catalog, also called the Lakehouse catalog, with full read **and write** access: `CREATE TABLE`, `INSERT` and atomic commits. The connection maintains itself after the setup, because SereneDB gets a new catalog token each hour for as long as the server runs.

@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/blob.hpp"
@@ -93,13 +94,17 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
     }
     case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::GEOGRAPHY: {
+      const bool on_globe = type.id() == LogicalTypeId::GEOGRAPHY;
       const auto* crs = GeoType::GetCRS(type);
       const std::string_view name =
         crs ? std::string_view{crs->GetIdentifier()}
             : CoordinateReferenceSystem::kUnknownInFiles;
-      return type.id() == LogicalTypeId::GEOGRAPHY
-               ? absl::StrCat("geography(", name, ", spherical)")
-               : absl::StrCat("geometry(", name, ")");
+      if (absl::EqualsIgnoreCase(
+            name, CoordinateReferenceSystem::Wgs84().GetIdentifier())) {
+        return on_globe ? "geography" : "geometry";
+      }
+      return on_globe ? absl::StrCat("geography(", name, ", spherical)")
+                      : absl::StrCat("geometry(", name, ")");
     }
     case LogicalTypeId::SQLNULL: {
       return "unknown";

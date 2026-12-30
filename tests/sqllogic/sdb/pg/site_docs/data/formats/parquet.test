@@ -995,3 +995,30 @@ This means the Parquet schema does not match the schema of the table.
 Possible solutions:
 * Insert by name instead of by position using "INSERT INTO tbl BY NAME SELECT * FROM read_parquet(...)"
 * Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"
+
+
+# DOCS_TEST: geometry_columns
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT 1 AS id, 'POINT(13.4 52.5)'::GEOMETRY('OGC:CRS84') AS place, 'LINESTRING(13.4 52.5, -0.1 51.5)'::GEOGRAPHY AS route
+#| ) TO '/data/places.parquet' (GEOPARQUET_VERSION 'BOTH');
+#|
+#| SELECT typeof(place) AS place_type, typeof(route) AS route_type, ST_AsText(place) AS place
+#| FROM '/data/places.parquet'
+#| WHERE place && ST_MakeEnvelope(13, 52, 14, 53);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT 1 AS id, 'POINT(13.4 52.5)'::GEOMETRY('OGC:CRS84') AS place, 'LINESTRING(13.4 52.5, -0.1 51.5)'::GEOGRAPHY AS route
+) TO '${__TEST_DIR__}/places.parquet' (GEOPARQUET_VERSION 'BOTH');
+
+query
+SELECT typeof(place) AS place_type, typeof(route) AS route_type, ST_AsText(place) AS place
+FROM '${__TEST_DIR__}/places.parquet'
+WHERE place && ST_MakeEnvelope(13, 52, 14, 53);
+----
+place_type	route_type	place
+GEOMETRY('OGC:CRS84')	GEOGRAPHY	POINT(13.4 52.5)

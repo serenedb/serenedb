@@ -11,8 +11,8 @@ CREATE FUNCTION isc_metadata(fields TEXT, identifiers TEXT) RETURNS BLOB LANGUAG
      "default-sort-order-id": 0, "sort-orders": [{"order-id": 0, "fields": []}], "properties": {}, "snapshots": []}')::BLOB;
 
 
-# A coordinate system is the same one in any letter case, and every edge
-# algorithm reads as a geography.
+# A coordinate system is the same one in any letter case and in quotes, as
+# pyiceberg writes it, and every edge algorithm reads as a geography.
 statement ok
 COPY (
   SELECT isc_metadata('{"id": 1, "name": "plain", "required": false, "type": "geometry"},
@@ -22,7 +22,10 @@ COPY (
                        {"id": 5, "name": "named", "required": false, "type": "geography( ogc:crs84 , spherical )"},
                        {"id": 6, "name": "ellipsoid", "required": false, "type": "geography(srid:4326, KaRnEy)"},
                        {"id": 7, "name": "crs_only", "required": false, "type": "geography(OGC:CRS83)"},
-                       {"id": 8, "name": "unknown", "required": false, "type": "geometry(SRID:0)"}', '')
+                       {"id": 8, "name": "unknown", "required": false, "type": "geometry(SRID:0)"},
+                       {"id": 9, "name": "quoted", "required": false, "type": "geometry(''EPSG:3857'')"},
+                       {"id": 10, "name": "quoted_both", "required": false, "type": "geography(''OGC:CRS83'', ''karney'')"},
+                       {"id": 11, "name": "quoted_default", "required": false, "type": "geography(''OGC:CRS84'', ''spherical'')"}', '')
 ) TO '${__TEST_DIR__}/isc_types.metadata.json' (FORMAT blob);
 
 
@@ -38,6 +41,9 @@ named	GEOGRAPHY
 ellipsoid	GEOGRAPHY
 crs_only	GEOGRAPHY('OGC:CRS83')
 unknown	GEOMETRY
+quoted	GEOMETRY('EPSG:3857')
+quoted_both	GEOGRAPHY('OGC:CRS83')
+quoted_default	GEOGRAPHY
 
 
 statement ok
@@ -46,6 +52,16 @@ COPY (SELECT isc_metadata('{"id": 1, "name": "g", "required": false, "type": "ge
 
 statement error Unknown edge algorithm 'bogus' in geography\(OGC:CRS84, bogus\)
 SELECT * FROM iceberg_scan('${__TEST_DIR__}/isc_algorithm.metadata.json');
+
+
+statement ok
+COPY (SELECT isc_metadata('{"id": 1, "name": "g", "required": false, "type": "geography(''OGC:CRS84'', ''planar'')"}', '')) TO '${__TEST_DIR__}/isc_planar.metadata.json' (FORMAT blob);
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/isc_planar.metadata.json');
+----
+db error: ERROR: Unknown edge algorithm 'planar' in geography('OGC:CRS84', 'planar')
 
 
 statement ok

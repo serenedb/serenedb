@@ -49,7 +49,11 @@ idx_t BaseAggregateHashTable::CountAggregatesClustered(
   std::span<const AggregateObject> aggregates) {
   idx_t count = 0;
   for (auto& aggregate : aggregates) {
-    if (!aggregate.filter &&
+    const bool compares_every_text =
+      aggregate.return_type == PhysicalType::VARCHAR &&
+      aggregate.function.GetOrderDependent() ==
+        AggregateOrderDependent::NOT_ORDER_DEPENDENT;
+    if (!aggregate.filter && !compares_every_text &&
         aggregate.function.GetStateClusterUpdateCallback()) {
       count++;
     }

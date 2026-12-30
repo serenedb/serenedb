@@ -11,9 +11,8 @@
 
 #pragma once
 
-#include <memory>
-
 #include "iresearch/formats/column/filter/cache.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -21,7 +20,7 @@ class BooleanFilterCache final : public TableFilterCache {
  public:
   BooleanFilterCache(const SelectionVector& selected, idx_t selected_count,
                      idx_t count)
-    : matches(std::make_unique<bool[]>(count)),
+    : matches(irs::MakeTrackedArray<bool>(count)),
       match_count(selected_count),
       value_count(count) {
     for (idx_t i = 0; i < selected_count; i++) {
@@ -59,7 +58,7 @@ class BooleanFilterCache final : public TableFilterCache {
  private:
   bool MatchesNothing() const final { return match_count == 0; }
 
-  std::unique_ptr<bool[]> matches;
+  irs::TrackedArray<bool> matches;
   idx_t match_count;
   idx_t value_count;
   SelectionVector result;

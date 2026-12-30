@@ -299,7 +299,7 @@ class MergePlan {
   TrackedVector<TrackedVector<MergeKeptRange>> _kept;
   std::unique_ptr<ColWriter> _col_writer;
   std::unique_ptr<ColumnMerger> _columns;
-  std::unique_ptr<std::atomic_uint64_t[]> _row_bytes;
+  TrackedArray<std::atomic_uint64_t> _row_bytes;
   containers::FlatHashMap<field_id, ColumnParts> _parts;
   MergedNormIdMap _merged_norm_ids;
   std::vector<PrepGroup> _prep_groups;

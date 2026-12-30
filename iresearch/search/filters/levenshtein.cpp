@@ -29,7 +29,6 @@
 #include <memory>
 #include <optional>
 #include <type_traits>
-#include <vector>
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/automaton.hpp"
@@ -475,7 +474,7 @@ TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicateOver(
   if (!terms) {
     return nullptr;
   }
-  std::vector<bstring> kept;
+  TrackedVector<TrackedBytes> kept;
   while (terms->next()) {
     kept.emplace_back(terms->value());
   }

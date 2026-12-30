@@ -247,11 +247,11 @@ SlotLimit::SlotLimit(size_t slots, size_t limit, Key key,
     _key{std::move(key)},
     _values{(size_t{1} << _key.bits) - 1},
     _filter{std::move(filter)},
-    _found{std::make_unique<std::atomic<uint64_t>[]>(
+    _found{MakeTrackedArray<std::atomic<uint64_t>>(
       math::DivCeil64(slots, kWordBits))},
-    _groups_at{std::make_unique<std::atomic<uint32_t>[]>(_values + 1)},
+    _groups_at{MakeTrackedArray<std::atomic<uint32_t>>(_values + 1)},
     _groups_in_block{
-      std::make_unique<std::atomic<uint32_t>[]>(_values / kRanksPerBlock + 1)},
+      MakeTrackedArray<std::atomic<uint32_t>>(_values / kRanksPerBlock + 1)},
     _last{_values},
     _groups_at_next_look{limit} {
   SDB_ASSERT(limit != 0);
@@ -464,7 +464,7 @@ CountingRound::CountingRound(duckdb::Allocator& allocator, size_t limit,
 
 void CountingRound::MarkNew(std::span<const duckdb::hash_t> hashes,
                             std::span<uint8_t> is_new,
-                            std::vector<size_t>& refused) {
+                            TrackedVector<size_t>& refused) {
   using Answer = LimitedGroups::Answer;
   refused.clear();
   absl::c_fill(is_new, uint8_t{0});

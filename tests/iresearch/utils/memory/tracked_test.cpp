@@ -21,6 +21,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -73,6 +75,40 @@ TEST_F(TrackedTest, ScratchVectorHonorsTheSuppliedBudget) {
     EXPECT_THROW(scratch.resize(9 * kMiB), duckdb::OutOfMemoryException);
     EXPECT_EQ(kMiB, account.Used());
   }
+  EXPECT_EQ(0, account.Used());
+}
+
+TEST_F(TrackedTest, TrackedArraysKeepUniqueArrayAccessAndInitialization) {
+  EXPECT_FALSE(irs::MakeTrackedArray<Line>(0, allocator));
+  {
+    const auto lines = irs::MakeTrackedArray<Line>(2, allocator);
+    EXPECT_EQ(2 * sizeof(Line), account.Used());
+    EXPECT_EQ(0, reinterpret_cast<uintptr_t>(lines.get()) % alignof(Line));
+    EXPECT_EQ(0, lines[1].words[0]);
+    lines[1].words[0] = 9;
+    EXPECT_EQ(9, lines[1].words[0]);
+  }
+  EXPECT_EQ(0, account.Used());
+  EXPECT_THROW(irs::MakeTrackedArray<Line>(9 * kMiB / sizeof(Line), allocator),
+               duckdb::OutOfMemoryException);
+  EXPECT_THROW(
+    irs::MakeTrackedArray<Line>(std::numeric_limits<size_t>::max(), allocator),
+    std::bad_array_new_length);
+  EXPECT_EQ(0, account.Used());
+}
+
+TEST_F(TrackedTest, TrackedArraysDestroyTheirElementsOnRelease) {
+  using Values = irs::TrackedVector<uint64_t>;
+  {
+    auto arrays = irs::MakeTrackedArrayForOverwrite<Values>(2, allocator);
+    arrays[1] = Values(128, 7, allocator);
+    EXPECT_EQ(2 * sizeof(Values) + 128 * sizeof(uint64_t), account.Used());
+  }
+  EXPECT_EQ(0, account.Used());
+  struct Failing {
+    Failing() { throw std::bad_alloc{}; }
+  };
+  EXPECT_THROW(irs::MakeTrackedArray<Failing>(2, allocator), std::bad_alloc);
   EXPECT_EQ(0, account.Used());
 }
 

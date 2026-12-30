@@ -43,6 +43,7 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::detail {
@@ -53,7 +54,7 @@ struct Found {
   PosAttr::value_t pos;
 };
 
-using FoundParts = std::vector<std::vector<Found>>;
+using FoundParts = TrackedVector<TrackedVector<Found>>;
 
 IRS_FORCE_INLINE bool Has(const BitsetStorage& docs, uint32_t doc) noexcept {
   return CheckBit(docs.Words()[doc / kWindowBits], doc % kWindowBits);
@@ -118,7 +119,8 @@ class WordPositions {
   WordPositions() = default;
 
   WordPositions(const FoundParts& found, const DocNumbers& numbers)
-    : _starts(numbers.Count() + 2) {
+    : _starts(numbers.Count() + 2, found.get_allocator()),
+      _positions{found.get_allocator()} {
     auto* const next = _starts.data() + 1;
     size_t count = 0;
     for (const auto& part : found) {
@@ -161,7 +163,7 @@ class WordPositions {
   }
 
  private:
-  std::vector<size_t> _starts;
+  TrackedVector<size_t> _starts;
   ScratchVector<PosAttr::value_t> _positions;
 };
 
@@ -284,13 +286,14 @@ class ListReader {
 
   template<typename Read>
   FoundParts InParts(Read&& read) const {
-    FoundParts parts((_end - _begin + kPartLists - 1) / kPartLists);
+    const auto memory = _state.metas.get_allocator();
+    FoundParts parts((_end - _begin + kPartLists - 1) / kPartLists, memory);
     On(_client)(parts.size(), [&](size_t part) {
       const auto first = _begin + static_cast<uint32_t>(part) * kPartLists;
       uint32_t lists[kPartLists];
       const std::span all{lists, std::min(kPartLists, _end - first)};
       absl::c_iota(all, first);
-      std::vector<Found> found;
+      TrackedVector<Found> found{memory};
       read(all, found);
       parts[part] = std::move(found);
     });
@@ -349,13 +352,14 @@ PhraseHits MatchPhrase(const PhraseQuery& query,
                        const DocNumbers& numbers) {
   return ResolveMatcher<M, PositionCursor, HasFreq>(
     query, [&]<typename Matcher>(auto&&... args) {
-      std::vector<PositionCursor> cursors(words.size());
+      const auto memory = query.state.metas.get_allocator();
+      TrackedVector<PositionCursor> cursors(words.size(), memory);
       Matcher matcher{words.size(), args...};
       for (size_t i = 0; i != words.size(); ++i) {
         matcher.Position(i) = {&cursors[i], query.positions[i]};
       }
       matcher.Finish();
-      PhraseHits hits;
+      PhraseHits hits{.docs{memory}, .freqs{memory}, .scales{memory}};
       const auto on = [&](uint32_t number) {
         for (auto i = order.size(); i-- != 0;) {
           const auto positions = words[order[i]].Of(number);
@@ -382,9 +386,9 @@ PhraseHits MatchPhrase(const PhraseQuery& query,
     });
 }
 
-std::vector<uint32_t> OrderOf(const PhraseQuery& query) {
+TrackedVector<uint32_t> OrderOf(const PhraseQuery& query) {
   const auto& offsets = query.state.offsets;
-  std::vector<uint32_t> order(query.state.Slots());
+  TrackedVector<uint32_t> order(query.state.Slots(), offsets.get_allocator());
   absl::c_iota(order, 0U);
   std::swap(order.front(), order[query.rarest]);
   std::sort(order.begin() + 1, order.end(), [&](uint32_t lhs, uint32_t rhs) {
@@ -405,7 +409,7 @@ PhraseHits Read(const PhraseQuery& query) {
   };
   auto found = ListReader<Leaf>{query, rarest}.All(keep_all);
   const DocNumbers numbers{DocsOf(docs_count, found)};
-  std::vector<WordPositions> words(order.size());
+  TrackedVector<WordPositions> words(order.size(), found.get_allocator());
   words[rarest] = WordPositions{found, numbers};
 
   std::optional<BitsetStorage> left;

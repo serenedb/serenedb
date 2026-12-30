@@ -27,7 +27,6 @@
 #include <memory>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -124,7 +123,7 @@ class TopNRows {
   bool _is_cut = false;
 
   BatchKeys _batch_keys;
-  std::vector<KnownRows::Point> _points;
+  TrackedVector<KnownRows::Point> _points{_allocator};
   size_t _shared = 0;
   Published<std::string>::Reader _bound;
 };

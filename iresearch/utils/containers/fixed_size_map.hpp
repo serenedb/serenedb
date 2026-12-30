@@ -14,6 +14,7 @@
 #include <bit>
 
 #include "iresearch/utils/containers/perfect_map_set.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 
 namespace duckdb {
@@ -47,7 +48,7 @@ class fixed_size_map_t {  // NOLINT: match stl case
   void resize(idx_t capacity_p) {  // NOLINT: match stl case
     capacity = capacity_p;
     occupied = occupied_mask(capacity);
-    values = std::make_unique_for_overwrite<mapped_type[]>(capacity + 1);
+    values = irs::MakeTrackedArrayForOverwrite<mapped_type>(capacity + 1);
     clear();
   }
 
@@ -112,7 +113,7 @@ class fixed_size_map_t {  // NOLINT: match stl case
   idx_t max_occupied_key;
 
   occupied_mask occupied;
-  std::unique_ptr<mapped_type[]> values;
+  irs::TrackedArray<mapped_type> values;
 };
 
 template<typename T, bool is_const>

@@ -29,7 +29,7 @@
 
 namespace irs::memory {
 
-template<typename Alloc>
+template<typename Alloc, bool Destroy = false>
 class AllocatorArrayDeallocator {
   using traits_t = std::allocator_traits<Alloc>;
 
@@ -40,12 +40,16 @@ class AllocatorArrayDeallocator {
   static_assert(std::is_nothrow_move_constructible_v<allocator_type>);
   static_assert(std::is_nothrow_move_assignable_v<allocator_type>);
 
+  AllocatorArrayDeallocator() noexcept = default;
   AllocatorArrayDeallocator(const allocator_type& alloc, size_t size) noexcept
     : _alloc{alloc}, _size{size} {}
   AllocatorArrayDeallocator(allocator_type&& alloc, size_t size) noexcept
     : _alloc{std::move(alloc)}, _size{size} {}
 
   void operator()(pointer p) noexcept {
+    if constexpr (Destroy) {
+      std::destroy_n(p, _size);
+    }
     traits_t::deallocate(_alloc, p, _size);
   }
 
@@ -66,7 +70,7 @@ class AllocatorArrayDeallocator {
 
  private:
   [[no_unique_address]] allocator_type _alloc;
-  size_t _size;
+  size_t _size = 0;
 };
 
 // do not construct objects in a block

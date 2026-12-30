@@ -22,13 +22,13 @@
 
 #include <cstdint>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/parser_buffers.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/json/reader_options.hpp"
 #include "server/function/scalar/json/structure.hpp"
 
@@ -61,8 +61,8 @@ class JSONStructureSample {
   };
 
   struct Leaf {
-    std::vector<Text> sampled;
-    std::string earlier;
+    irs::TrackedVector<Text> sampled;
+    irs::TrackedString earlier;
     idx_t candidates;
     uint32_t fitting_formats = JSONStructureDescription::EVERY_FORMAT;
     TimestampOffsetState offset = TimestampOffsetState::UNKNOWN;
@@ -98,11 +98,11 @@ class JSONStructureSample {
   JSONParserBuffers buffers;
   simdjson::ondemand::parser parser;
   ArenaAllocator copies;
-  std::vector<Frame> frames;
-  std::vector<Leaf> leaves;
-  std::vector<uint32_t> touched;
-  std::vector<uint32_t> full;
-  std::vector<std::string_view> texts;
+  irs::TrackedVector<Frame> frames;
+  irs::TrackedVector<Leaf> leaves;
+  irs::TrackedVector<uint32_t> touched;
+  irs::TrackedVector<uint32_t> full;
+  irs::TrackedVector<std::string_view> texts;
   idx_t records = 0;
   idx_t trees = 0;
 };

@@ -25,6 +25,8 @@
 #include <random>
 #include <vector>
 
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/utils/bits/swar.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -120,6 +122,26 @@ void CheckSelectedCopy(std::mt19937_64& rng, bool source_allocated,
 }
 
 }  // namespace
+
+TEST(validity_mask_test, charges_the_byte_and_packed_masks_until_released) {
+  const auto& pool = duckdb::BufferPool::Get();
+  constexpr auto kTag = duckdb::MemoryTag::ALLOCATOR;
+  constexpr auto kRows = 3 * duckdb::ValidityMask::BITS_PER_VALUE + 1;
+  const auto before = pool.GetTagMemory(kTag);
+  {
+    duckdb::ValidityArray rows;
+    rows.Initialize(kRows, false);
+    rows.SetValid(kRows - 1);
+    EXPECT_EQ(before + kRows, pool.GetTagMemory(kTag));
+    duckdb::ValidityMask packed;
+    rows.Pack(packed, kRows);
+    EXPECT_EQ(before + kRows + packed.ValidityMaskSize(kRows),
+              pool.GetTagMemory(kTag));
+    EXPECT_TRUE(packed.RowIsValid(kRows - 1));
+    EXPECT_FALSE(packed.RowIsValid(kRows - 2));
+  }
+  EXPECT_EQ(before, pool.GetTagMemory(kTag));
+}
 
 TEST(validity_mask_test, flags_follow_byte_order_in_memory) {
   for (uint32_t flags = 0; flags < 256; ++flags) {

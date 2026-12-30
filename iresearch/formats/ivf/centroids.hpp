@@ -26,7 +26,6 @@
 #include <cstdint>
 #include <functional>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/index_meta.hpp"
 #include "iresearch/formats/vector_distance.hpp"
@@ -60,7 +59,7 @@ struct LayerBuffers {
 struct CentroidsNode {
   TrackedVector<float> centroids;
   TrackedVector<float> norms;
-  std::vector<size_t> child_offsets;
+  TrackedVector<size_t> child_offsets;
   size_t size;
   size_t level;
   size_t d;

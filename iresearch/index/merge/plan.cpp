@@ -407,7 +407,7 @@ uint64_t MergePlan::AddColumns() {
       : 0;
   const auto ids = _columns->Columns();
   const uint64_t row_group_size = _columns->RowGroupSize();
-  _row_bytes = std::make_unique<std::atomic_uint64_t[]>(ids.size());
+  _row_bytes = MakeTrackedArray<std::atomic_uint64_t>(ids.size());
   for (uint32_t slot = 0; slot != ids.size(); ++slot) {
     const auto id = ids[slot];
     _row_bytes[slot].store(_columns->RowBytes(id), std::memory_order_relaxed);

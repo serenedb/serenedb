@@ -24,6 +24,7 @@
 #include <span>
 
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
@@ -69,7 +70,7 @@ class PerfectHashJoinTable {
                               idx_t& count, Vector& pointers,
                               SelectionVector& matches) const = 0;
   virtual idx_t ProbeMembership(const Vector& keys,
-                                std::unique_ptr<bool[]>& found_match) const = 0;
+                                irs::TrackedArray<bool>& found_match) const = 0;
   virtual idx_t ProbeDictionary(const Vector& keys, SelectionVector& probe_sel,
                                 SelectionVector& build_sel) const = 0;
   //! Select retained rows by their equality group's match state.

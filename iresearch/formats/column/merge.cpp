@@ -972,7 +972,7 @@ ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
   if (_ids.empty()) {
     return;
   }
-  _kept_rows = std::make_unique<KeptRows[]>(sources.size());
+  _kept_rows = MakeTrackedArray<KeptRows>(sources.size());
 }
 
 uint64_t ColumnMerger::StoredBytes(field_id column) const {

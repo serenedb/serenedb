@@ -112,7 +112,7 @@ class SortedRows {
   std::atomic<size_t> _held_bytes{0};
   TrackedVector<TrackedVector<Page>> _part_pages;
   TrackedVector<Page> _pages;
-  std::unique_ptr<absl::Mutex[]> _page_locks;
+  TrackedArray<absl::Mutex> _page_locks;
 };
 
 class SortedRows::Reader {

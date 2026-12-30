@@ -233,8 +233,8 @@ void PhysicalLookupJoin::FetchBatches(ExecutionContext& context,
   ids.InitializeEmpty(sink.ids.GetTypes());
   DataChunk fetched;
   fetched.Initialize(context.client, source.GetTypes());
-  auto survivors =
-    std::make_unique_for_overwrite<idx_t[]>(STANDARD_VECTOR_SIZE);
+  auto survivors = irs::MakeTrackedArrayForOverwrite<idx_t>(
+    STANDARD_VECTOR_SIZE, Allocator::Get(context.client));
   for (auto batch = sink.next_batch++; batch < sink.batch_count;
        batch = sink.next_batch++) {
     const auto begin = batch * sink.batch_size;

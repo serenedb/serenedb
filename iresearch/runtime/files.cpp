@@ -30,6 +30,7 @@
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -140,7 +141,7 @@ class RemoteFileWriter final : public FileWriter {
       }
     }
     if (!buffer) {
-      buffer = std::make_unique_for_overwrite<data_t[]>(
+      buffer = irs::MakeTrackedArrayForOverwrite<data_t>(
         ExternalFileCache::DEFAULT_BLOCK_SIZE);
     }
     window = {buffer.get(), ExternalFileCache::DEFAULT_BLOCK_SIZE};
@@ -227,7 +228,7 @@ class RemoteFileWriter final : public FileWriter {
   std::unique_ptr<FileHandle> handle;
   std::optional<ExternalFileCacheAppender> appender;
   //! The window of a write that got no block
-  std::unique_ptr<data_t[]> buffer;
+  irs::TrackedArray<data_t> buffer;
   FileWriteWindow window;
   idx_t size = 0;
 };

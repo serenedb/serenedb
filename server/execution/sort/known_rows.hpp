@@ -27,7 +27,6 @@
 #include <span>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/keys.hpp"
@@ -53,12 +52,12 @@ class KnownRows {
   size_t Limit() const { return _limit; }
   duckdb::SortKeyBoundary& Boundary() { return _boundary; }
 
-  void TryAdd(std::vector<Point>& points);
-  void Add(std::vector<Point>& points);
+  void TryAdd(TrackedVector<Point>& points);
+  void Add(TrackedVector<Point>& points);
   void Reset();
 
  private:
-  void AddLocked(std::vector<Point>& points)
+  void AddLocked(TrackedVector<Point>& points)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void AddLocked(Point& point) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
@@ -87,7 +86,7 @@ class BatchKeys {
     const duckdb::DataChunk& rows);
   double PartUpTo(const duckdb::DataChunk& rows, double quantile_of_others,
                   std::span<const uint8_t> are_asked);
-  std::vector<duckdb::sel_t> SortFirst(
+  TrackedVector<duckdb::sel_t> SortFirst(
     const duckdb::DataChunk& rows, size_t begin,
     ordering::StopCheck check_stop = ordering::kNeverStops);
 

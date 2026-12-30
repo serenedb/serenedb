@@ -37,9 +37,10 @@
 #include "iresearch/search/filters/vector_exact.hpp"
 #include "iresearch/search/filters/vector_similarity.hpp"
 #include "iresearch/search/scorers/vector_similarity.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -62,8 +63,8 @@ struct AnnJoinGlobalState final : duckdb::GlobalTableFunctionState {
   uint32_t batch_rows = 0;
   bool rescore = false;
   bool left_join = false;
-  std::vector<uint32_t> indexed_segments;
-  std::vector<uint32_t> exact_segments;
+  irs::TrackedVector<uint32_t> indexed_segments;
+  irs::TrackedVector<uint32_t> exact_segments;
   std::vector<std::unique_ptr<duckdb::Expression>> outputs;
 
   duckdb::idx_t MaxThreads() const final { return scan.workers; }
@@ -88,12 +89,12 @@ constexpr uint32_t kRescoreRound = 8;
 
 struct AnnJoinLocalState final : VectorScanLocalState {
   duckdb::idx_t next_row = 0;
-  std::vector<float> vectors;
-  std::vector<uint32_t> ends;
-  std::vector<uint32_t> rows;
+  irs::TrackedVector<float> vectors;
+  irs::TrackedVector<uint32_t> ends;
+  irs::TrackedVector<uint32_t> rows;
   irs::ann::BatchCollectors top;
   irs::TrackedVector<irs::TrackedVector<irs::ScoreDoc>> pools;
-  std::vector<Candidate> candidates;
+  irs::TrackedVector<Candidate> candidates;
   irs::TrackedVector<irs::doc_id_t> hinted;
   irs::TrackedVector<size_t> cursors;
   irs::TrackedVector<irs::ordering::TopValues<irs::score_t>> best;
@@ -101,14 +102,19 @@ struct AnnJoinLocalState final : VectorScanLocalState {
   irs::TrackedVector<irs::ScoreDoc> row_hits;
   irs::TrackedFlatHashMap<uint64_t, uint32_t> answer_row;
   irs::TrackedVector<Emit> answer;
-  std::vector<bool> answered;
+  irs::TrackedVector<bool> answered;
   duckdb::DataChunk batch;
   duckdb::DataChunk rows_chunk;
   duckdb::Vector scores{duckdb::LogicalType::FLOAT};
   duckdb::ExpressionExecutor executor;
 
   explicit AnnJoinLocalState(duckdb::ClientContext& context)
-    : executor{context} {}
+    : vectors{duckdb::Allocator::Get(context)},
+      ends{vectors.get_allocator()},
+      rows{vectors.get_allocator()},
+      candidates{vectors.get_allocator()},
+      answered{vectors.get_allocator()},
+      executor{context} {}
 };
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(

@@ -164,7 +164,7 @@ class ColumnMerger {
   uint32_t _row_group_size;
   std::vector<field_id> _ids;
   containers::FlatHashMap<field_id, ColumnSlot> _slots;
-  std::unique_ptr<KeptRows[]> _kept_rows;
+  TrackedArray<KeptRows> _kept_rows;
 };
 
 std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(

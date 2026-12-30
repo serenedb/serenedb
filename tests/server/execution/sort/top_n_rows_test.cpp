@@ -38,6 +38,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -407,12 +408,13 @@ TEST(SortKeyBoundaryTest, TheFilterEndsWithTheTightestBound) {
 TEST(KnownRowsTest, TheBoundIsTheFirstKeyWithEnoughRows) {
   auto boundary = AscendingBoundary();
   irs::KnownRows known{16, boundary};
-  const auto bound_after = [&](std::vector<irs::KnownRows::Point> points) {
-    known.Add(points);
-    EXPECT_TRUE(points.empty());
-    const auto bound = boundary.Key().Newest();
-    return bound ? *bound : "none";
-  };
+  const auto bound_after =
+    [&](irs::TrackedVector<irs::KnownRows::Point> points) {
+      known.Add(points);
+      EXPECT_TRUE(points.empty());
+      const auto bound = boundary.Key().Newest();
+      return bound ? *bound : "none";
+    };
   EXPECT_EQ("none", bound_after({{"m", 9}, {"x", 6}}));
   EXPECT_EQ("x", bound_after({{"z", 5}, {"p", 2}}));
   EXPECT_EQ("x", bound_after({{"y", 100}, {"x", 100}}));

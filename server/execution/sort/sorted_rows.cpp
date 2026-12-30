@@ -28,6 +28,7 @@
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -234,7 +235,8 @@ void SortedRows::JoinPages() {
       _pages.push_back(std::move(page));
     }
   }
-  _page_locks = std::make_unique<absl::Mutex[]>(_pages.size());
+  _page_locks = MakeTrackedArray<absl::Mutex>(_pages.size(),
+                                              _context.memory->sort_allocator);
   _merging = {};
 }
 

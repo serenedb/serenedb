@@ -28,14 +28,16 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/select.hpp"
 
 namespace irs {
 
-void KnownRows::TryAdd(std::vector<Point>& points) {
+void KnownRows::TryAdd(TrackedVector<Point>& points) {
   if (points.empty()) {
     return;
   }
@@ -45,7 +47,7 @@ void KnownRows::TryAdd(std::vector<Point>& points) {
   }
 }
 
-void KnownRows::Add(std::vector<Point>& points) {
+void KnownRows::Add(TrackedVector<Point>& points) {
   if (points.empty()) {
     return;
   }
@@ -53,7 +55,7 @@ void KnownRows::Add(std::vector<Point>& points) {
   AddLocked(points);
 }
 
-void KnownRows::AddLocked(std::vector<Point>& points) {
+void KnownRows::AddLocked(TrackedVector<Point>& points) {
   constexpr size_t kBoundsPerLimit = 64;
   for (Point& point : points) {
     AddLocked(point);
@@ -213,7 +215,7 @@ std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
   return items;
 }
 
-std::vector<duckdb::sel_t> BatchKeys::SortFirst(
+TrackedVector<duckdb::sel_t> BatchKeys::SortFirst(
   const duckdb::DataChunk& rows, size_t begin, ordering::StopCheck check_stop) {
   const auto items = Load(rows, begin);
   const auto keys = _keys.SortKeys();
@@ -228,7 +230,7 @@ std::vector<duckdb::sel_t> BatchKeys::SortFirst(
   }
   const auto sorted =
     is_in_order ? items.first(count) : _items.Sort(count, keys, check_stop);
-  std::vector<duckdb::sel_t> order;
+  TrackedVector<duckdb::sel_t> order;
   order.reserve(count);
   for (const ordering::WordRow& item : sorted) {
     order.push_back(static_cast<duckdb::sel_t>(item.row));

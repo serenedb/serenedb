@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <deque>
+#include <memory>
 #include <new>
 #include <string>
 #include <type_traits>
@@ -29,6 +30,7 @@
 
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/memory.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
@@ -79,6 +81,34 @@ using TrackedVector = std::vector<T, TrackedAllocator<T>>;
 
 template<typename T>
 using TrackedDeque = std::deque<T, TrackedAllocator<T>>;
+
+template<typename T>
+using TrackedArray =
+  std::unique_ptr<T[],
+                  memory::AllocatorArrayDeallocator<TrackedAllocator<T>, true>>;
+
+template<typename T, bool ForOverwrite = false>
+TrackedArray<T> MakeTrackedArray(size_t size, TrackedAllocator<T> alloc = {}) {
+  if (size == 0) {
+    return {};
+  }
+  if (size > std::allocator_traits<TrackedAllocator<T>>::max_size(alloc)) {
+    throw std::bad_array_new_length();
+  }
+  auto raw = memory::AllocateUnique<T[]>(alloc, size, memory::kAllocateOnly);
+  if constexpr (ForOverwrite) {
+    std::uninitialized_default_construct_n(raw.get(), size);
+  } else {
+    std::uninitialized_value_construct_n(raw.get(), size);
+  }
+  return {raw.release(), {alloc, size}};
+}
+
+template<typename T>
+TrackedArray<T> MakeTrackedArrayForOverwrite(size_t size,
+                                             TrackedAllocator<T> alloc = {}) {
+  return MakeTrackedArray<T, true>(size, alloc);
+}
 
 using TrackedString =
   std::basic_string<char, std::char_traits<char>, TrackedAllocator<char>>;

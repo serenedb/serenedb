@@ -1211,7 +1211,7 @@ TEST(KnownGroupsTest, ARoundCountsEachGroupOnce) {
       std::vector<std::vector<duckdb::hash_t>> counted(kThreads);
       OnThreads(kThreads, [&](size_t worker) {
         round->Prepare();
-        std::vector<size_t> refused;
+        irs::TrackedVector<size_t> refused;
         VisitChunks(rows, worker, kThreads, [&](auto chunk) {
           std::vector<uint8_t> is_new(chunk.size(), 2);
           round->MarkNew(chunk, is_new, refused);
@@ -1245,7 +1245,7 @@ TEST(KnownGroupsTest, AFailedAllocationFailsEveryThreadThatNeedsIt) {
   OnThreads(kThreads, [&](size_t worker) {
     round->Prepare();
     Rng rng{worker};
-    std::vector<size_t> refused;
+    irs::TrackedVector<size_t> refused;
     std::vector<uint8_t> is_new(STANDARD_VECTOR_SIZE);
     const auto count_until_full = [&] {
       while (true) {
@@ -1266,7 +1266,7 @@ TEST(KnownGroupsTest, AFullRoundIsForgottenOnceTheNextOneStarts) {
   EXPECT_EQ(first, known.RoundAfter(nullptr));
   first->Prepare();
   Rng rng{12};
-  std::vector<size_t> refused;
+  irs::TrackedVector<size_t> refused;
   std::vector<uint8_t> is_new(STANDARD_VECTOR_SIZE);
   while (!first->IsFull()) {
     first->MarkNew(RandomRows(is_new.size(), is_new.size(), rng), is_new,

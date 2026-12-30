@@ -13,12 +13,13 @@
 
 #include <algorithm>
 #include <bit>
+#include <memory>
 #include <string>
-#include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/size.hpp"
 
 namespace duckdb {
@@ -33,11 +34,11 @@ struct TemplatedValidityData {
 
  public:
   explicit TemplatedValidityData(idx_t count) : capacity(count) {
-    owned_data = std::make_unique_for_overwrite<V[]>(EntryCount(count));
+    owned_data = irs::MakeTrackedArrayForOverwrite<V>(EntryCount(count));
     SetAllValid(count);
   }
   TemplatedValidityData(const idx_t count, const V entry) : capacity(count) {
-    owned_data = std::make_unique_for_overwrite<V[]>(EntryCount(count));
+    owned_data = irs::MakeTrackedArrayForOverwrite<V>(EntryCount(count));
     std::fill_n(owned_data.get(), EntryCount(count), entry);
   }
   inline void SetAllValid(idx_t count) {
@@ -51,13 +52,13 @@ struct TemplatedValidityData {
     : capacity(count) {
     D_ASSERT(validity_mask);
     auto entry_count = EntryCount(count);
-    owned_data = std::make_unique_for_overwrite<V[]>(entry_count);
+    owned_data = irs::MakeTrackedArrayForOverwrite<V>(entry_count);
     for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
       owned_data[entry_idx] = validity_mask[entry_idx];
     }
   }
 
-  std::unique_ptr<V[]> owned_data;
+  irs::TrackedArray<V> owned_data;
   idx_t capacity;
 
  public:
@@ -433,9 +434,9 @@ struct ValidityArray {
 
   inline void Initialize(idx_t count, bool initial = true) {
     capacity = count;
-    validity_data = std::make_unique<bool[]>(count);
+    validity_data = irs::MakeTrackedArray<bool>(count);
     validity_mask = validity_data.get();
-    memset(validity_mask, initial, sizeof(bool) * count);
+    std::fill_n(validity_mask, count, initial);
   }
   void InitializeEmpty(idx_t count) { capacity = count; }
 
@@ -522,7 +523,7 @@ struct ValidityArray {
 
  private:
   bool* validity_mask = nullptr;
-  std::unique_ptr<bool[]> validity_data;
+  irs::TrackedArray<bool> validity_data;
   idx_t capacity = 0;
 };
 

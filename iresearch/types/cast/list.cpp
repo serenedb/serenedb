@@ -18,6 +18,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -154,7 +155,7 @@ void ListCast::WriteText(const Vector& elements,
 
   static constexpr idx_t SEP_LENGTH = 2;
   static constexpr idx_t NULL_LENGTH = 4;
-  std::unique_ptr<bool[]> needs_quotes;
+  irs::TrackedArray<bool> needs_quotes;
   idx_t needs_quotes_length = DConstants::INVALID_INDEX;
 
   auto result_data = FlatVector::Writer<string_t>(result, count);
@@ -167,7 +168,7 @@ void ListCast::WriteText(const Vector& elements,
     auto list = list_entry.GetValue();
     // figure out how long the result needs to be
     if (!needs_quotes || list.length > needs_quotes_length) {
-      needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
+      needs_quotes = irs::MakeTrackedArrayForOverwrite<bool>(list.length);
       needs_quotes_length = list.length;
     }
     idx_t list_length = 2;  // "[" and "]"

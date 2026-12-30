@@ -13,6 +13,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/encoding/decode.hpp"
 
@@ -43,7 +44,7 @@ struct CSVEncoderBuffer {
  private:
   //! The encoded buffer, we only have one per file, so we cache it and make
   //! sure to pass over unused bytes.
-  std::unique_ptr<char[]> encoded_buffer;
+  irs::TrackedArray<char> encoded_buffer;
   //! The encoded buffer size is defined as buffer_size/GetRatio()
   idx_t encoded_buffer_size{0};
 };

@@ -229,7 +229,8 @@ class ScanUnits {
     auto operator<=>(const OrderEntry&) const = default;
   };
   struct OrderCursor {
-    std::priority_queue<OrderEntry, std::vector<OrderEntry>, std::greater<>>
+    std::priority_queue<OrderEntry, irs::TrackedVector<OrderEntry>,
+                        std::greater<>>
       runs;
     size_t next_run = 0;
   };
@@ -366,10 +367,10 @@ class ScanUnits {
   uint32_t _size = 0;
   irs::TrackedVector<uint32_t> _slices;
   irs::TrackedVector<uint32_t> _slice_runs;
-  std::unique_ptr<SlotCell[]> _slots;
+  irs::TrackedArray<SlotCell> _slots;
   irs::TrackedVector<OrderEntry> _sorted_runs;
-  std::unique_ptr<RunOrder[]> _orders;
-  std::unique_ptr<std::atomic_uint32_t[]> _left;
+  irs::TrackedArray<RunOrder> _orders;
+  irs::TrackedArray<std::atomic_uint32_t> _left;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
@@ -596,7 +597,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::atomic_uint32_t worker_count{0};
 
   irs::TrackedVector<uint32_t> segment_order;
-  std::unique_ptr<ScanSegment[]> segments;
+  irs::TrackedArray<ScanSegment> segments;
   ScanUnits units;
   bool ordered = false;
   bool in_order = false;
@@ -629,7 +630,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
       std::numeric_limits<irs::score_t>::lowest()};
     uint32_t pool = 0;
     irs::TrackedVector<irs::ScoreDoc> hits;
-    std::unique_ptr<std::atomic_uint32_t[]> accepted;
+    irs::TrackedArray<std::atomic_uint32_t> accepted;
     std::atomic_uint32_t claimers{0};
     std::atomic_uint32_t published{0};
     std::atomic_bool merge_taken{false};
@@ -780,7 +781,7 @@ struct ColScanLocalState final : public ScanLocalState {
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;
-  std::vector<std::unique_ptr<FullScanner>> full_scanners;
+  irs::TrackedVector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
 };
@@ -824,7 +825,7 @@ struct TopKLocalState final : public RankedLocalState {
 };
 
 struct VectorScanLocalState : public RankedLocalState {
-  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
+  irs::TrackedVector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
   irs::ann::MaxSimCandidates maxsim;
 
   irs::detail::RawVectorReader* Rescorer(const ScanGlobalState& g,

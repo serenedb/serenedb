@@ -40,6 +40,7 @@
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/select.hpp"
 
 namespace irs {
@@ -122,7 +123,7 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
   }
   if (_exact_rows != 0) {
     _parts = math::DivCeil64(Rows(), _exact_rows);
-    _edges = std::make_unique<SharedEdge[]>(_parts - 1);
+    _edges = MakeTrackedArray<SharedEdge>(_parts - 1, _allocator);
   } else {
     SplitInto(parts.count);
   }
@@ -160,7 +161,7 @@ void RowMerge::SplitInto(size_t parts) {
                                        _plan.SortKeys().LessFrom(0));
   }
   _parts = _borders.size() + 1;
-  _edges = std::make_unique<SharedEdge[]>(_parts - 1);
+  _edges = MakeTrackedArray<SharedEdge>(_parts - 1, _allocator);
 }
 
 template<typename Row, typename ItemOf>
@@ -846,7 +847,7 @@ size_t RowMerge::PartSource::First() const {
   return absl::c_accumulate(_from->rows, size_t{0});
 }
 
-bool RowMerge::PartSource::Borders(std::vector<Border>& borders) const {
+bool RowMerge::PartSource::Borders(TrackedVector<Border>& borders) const {
   constexpr size_t kSamplesPerRound = 4;
   if (_merge._pages_start_alike) {
     return false;

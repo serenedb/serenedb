@@ -78,7 +78,7 @@ const std::shared_ptr<DictionaryEntry>& DictionaryOwnershipCache::GetEntry(
   D_ASSERT(column < column_count);
   if (!entries) {
     entries =
-      std::make_unique<std::shared_ptr<DictionaryEntry>[]>(column_count);
+      irs::MakeTrackedArray<std::shared_ptr<DictionaryEntry>>(column_count);
   }
   auto& local_entry = entries[column];
   if (local_entry.get() != entry.get()) {
@@ -105,9 +105,9 @@ JoinHashTable::ProbeState::ProbeState()
     rows_to_probe_sel(STANDARD_VECTOR_SIZE),
     rows_found_sel(STANDARD_VECTOR_SIZE),
     dense_entries(
-      std::make_unique_for_overwrite<ht_entry_t[]>(STANDARD_VECTOR_SIZE)),
-    is_match(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)),
-    needs_next(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)) {}
+      irs::MakeTrackedArrayForOverwrite<ht_entry_t>(STANDARD_VECTOR_SIZE)),
+    is_match(irs::MakeTrackedArrayForOverwrite<bool>(STANDARD_VECTOR_SIZE)),
+    needs_next(irs::MakeTrackedArrayForOverwrite<bool>(STANDARD_VECTOR_SIZE)) {}
 
 void JoinHashTable::ProbeState::Reset() {
   probe_filter_stats.reset();
@@ -2357,7 +2357,7 @@ ScanStructure::ScanStructure(JoinHashTable& ht_p,
     sel_vector(STANDARD_VECTOR_SIZE),
     chain_match_sel_vector(STANDARD_VECTOR_SIZE),
     chain_no_match_sel_vector(STANDARD_VECTOR_SIZE),
-    found_match(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)),
+    found_match(irs::MakeTrackedArrayForOverwrite<bool>(STANDARD_VECTOR_SIZE)),
     ht(ht_p),
     rhs_pointers(LogicalType::POINTER),
     lhs_sel_vector(STANDARD_VECTOR_SIZE),

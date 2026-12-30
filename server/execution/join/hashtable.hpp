@@ -20,6 +20,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -67,7 +68,7 @@ class DictionaryOwnershipCache {
   const idx_t column_count;
   //! Allocated once on first use; resetting owners does not invalidate
   //! references to these slots.
-  std::unique_ptr<std::shared_ptr<DictionaryEntry>[]> entries;
+  irs::TrackedArray<std::shared_ptr<DictionaryEntry>> entries;
   SelectionVector null_selection;
 };
 
@@ -262,7 +263,7 @@ class JoinHashTable {
     SelectionVector dictionary_selection;
 
     // whether or not the given tuple has found a match
-    std::unique_ptr<bool[]> found_match;
+    irs::TrackedArray<bool> found_match;
     JoinHashTable& ht;
     bool finished{false};
     bool is_null{true};
@@ -401,9 +402,9 @@ class JoinHashTable {
     SelectionVector rows_to_probe_sel;
     SelectionVector rows_found_sel;
     //! Loaded ht entry and probe flags per dense row
-    std::unique_ptr<ht_entry_t[]> dense_entries;
-    std::unique_ptr<bool[]> is_match;
-    std::unique_ptr<bool[]> needs_next;
+    irs::TrackedArray<ht_entry_t> dense_entries;
+    irs::TrackedArray<bool> is_match;
+    irs::TrackedArray<bool> needs_next;
     DataChunk spill_hashes;
     SelectionVector spill_false_sel;
     SelectionVector probe_filter_sel;

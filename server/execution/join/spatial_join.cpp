@@ -21,6 +21,8 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
@@ -963,7 +965,7 @@ class SpatialJoinLocalOperatorState final : public CachingOperatorState {
   uint8_t left_outer_marker[STANDARD_VECTOR_SIZE] = {};
 
   idx_t build_side_match_offset = 0;
-  std::unique_ptr<data_ptr_t[]> build_side_pointers = nullptr;
+  irs::TrackedArray<data_ptr_t> build_side_pointers = nullptr;
 
   explicit SpatialJoinLocalOperatorState(ClientContext& context)
     : join_probe_executor(context),
@@ -974,7 +976,8 @@ class SpatialJoinLocalOperatorState final : public CachingOperatorState {
       build_side_target_sel(STANDARD_VECTOR_SIZE),
       match_sel(STANDARD_VECTOR_SIZE),
       lhs_match_sel(STANDARD_VECTOR_SIZE) {
-    build_side_pointers = std::make_unique<data_ptr_t[]>(STANDARD_VECTOR_SIZE);
+    build_side_pointers = irs::MakeTrackedArray<data_ptr_t>(
+      STANDARD_VECTOR_SIZE, Allocator::Get(context));
   }
 
   Box2D<float> ProbeBox(idx_t geom_idx) const {

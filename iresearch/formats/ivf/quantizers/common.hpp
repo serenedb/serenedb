@@ -28,7 +28,6 @@
 #include <cstring>
 #include <memory>
 #include <span>
-#include <vector>
 
 #if defined(__x86_64__)
 #include <immintrin.h>
@@ -148,8 +147,8 @@ struct FastScanChunk {
   uint32_t lut_off;
 };
 
-inline std::vector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
-  std::vector<FastScanChunk> out;
+inline TrackedVector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
+  TrackedVector<FastScanChunk> out;
   out.reserve((m + kTurboQuantLutChunk - 1) / kTurboQuantLutChunk);
   uint32_t code_off = 0;
   uint32_t lut_off = 0;
@@ -234,7 +233,7 @@ class JointFastScan {
   }
 
  private:
-  std::vector<const uint8_t*> _luts;
+  TrackedVector<const uint8_t*> _luts;
 };
 
 inline constexpr size_t kGatherAhead = 4;

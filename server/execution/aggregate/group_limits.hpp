@@ -103,9 +103,9 @@ class SlotLimit {
   const Key _key;
   const size_t _values;
   const std::shared_ptr<duckdb::DynamicFilterData> _filter;
-  const std::unique_ptr<std::atomic<uint64_t>[]> _found;
-  const std::unique_ptr<std::atomic<uint32_t>[]> _groups_at;
-  const std::unique_ptr<std::atomic<uint32_t>[]> _groups_in_block;
+  const TrackedArray<std::atomic<uint64_t>> _found;
+  const TrackedArray<std::atomic<uint32_t>> _groups_at;
+  const TrackedArray<std::atomic<uint32_t>> _groups_in_block;
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _last;
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _groups{0};
   std::atomic<size_t> _groups_at_next_look;
@@ -267,9 +267,9 @@ class CountingRound {
   void Prepare() { _few.Prepare(); }
   bool IsFull() const { return _is_full.load(std::memory_order_relaxed); }
   void MarkNew(std::span<const duckdb::hash_t> hashes,
-               std::span<uint8_t> is_new, std::vector<size_t>& refused);
-  void TryAdd(std::vector<KnownRows::Point>& points) { _rows.TryAdd(points); }
-  void Add(std::vector<KnownRows::Point>& points) { _rows.Add(points); }
+               std::span<uint8_t> is_new, TrackedVector<size_t>& refused);
+  void TryAdd(TrackedVector<KnownRows::Point>& points) { _rows.TryAdd(points); }
+  void Add(TrackedVector<KnownRows::Point>& points) { _rows.Add(points); }
 
  private:
   duckdb::Allocator& _allocator;
@@ -324,8 +324,8 @@ class GroupCounter {
   KnownGroups& _known;
   KnownGroups::Round _round;
   ScratchVector<uint8_t> _is_new;
-  std::vector<size_t> _refused;
-  std::vector<KnownRows::Point> _points;
+  TrackedVector<size_t> _refused;
+  TrackedVector<KnownRows::Point> _points;
 };
 
 class GroupSample {
@@ -706,11 +706,11 @@ class BoundedGroups {
   duckdb::DataChunk _batch;
   ScratchVector<duckdb::hash_t> _hashes;
   ScratchVector<duckdb::hash_t> _counted;
-  std::vector<GroupCounter::Step> _steps;
-  std::vector<size_t> _ranks;
+  TrackedVector<GroupCounter::Step> _steps{_allocator};
+  TrackedVector<size_t> _ranks{_allocator};
   DifferentKeys _seen;
   BatchKeys _batch_keys;
-  std::vector<KnownRows::Point> _points_in_ranges;
+  TrackedVector<KnownRows::Point> _points_in_ranges{_allocator};
   std::string _first_key;
   std::string _last_key;
   bool _knows_first_key = true;

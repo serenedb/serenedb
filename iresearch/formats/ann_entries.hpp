@@ -25,7 +25,6 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -65,7 +64,7 @@ class AnnEntries {
 
   const ColumnReader* _vectors = nullptr;
   std::unique_ptr<ColumnReader> _hot;
-  std::vector<Range> _ranges;
+  TrackedVector<Range> _ranges;
   TrackedVector<doc_id_t> _invalid;
   TrackedVector<uint32_t> _list_first;
   TrackedVector<uint32_t> _rows_first;

@@ -60,7 +60,9 @@ class VectorQueryInput {
     return duckdb::list_entry_t{row, 1};
   }
 
-  void Append(duckdb::list_entry_t row, std::vector<float>& out) const {
+  template<typename Allocator>
+  void Append(duckdb::list_entry_t row,
+              std::vector<float, Allocator>& out) const {
     const auto end = row.offset + row.length;
     if (!_arrays.sel->IsSet() && !_values.sel->IsSet()) {
       if (!_arrays.validity.CheckAllValid(end, row.offset) ||

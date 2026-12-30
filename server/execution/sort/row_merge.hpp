@@ -191,7 +191,7 @@ class RowMerge {
     size_t RoundRows() const {
       return RoundRowsOf(_merge._row_bytes, _inputs.size(), _merge._threads);
     }
-    bool Borders(std::vector<Border>& borders) const;
+    bool Borders(TrackedVector<Border>& borders) const;
     Item Least(size_t input) const;
     void Prefetch(const Item* items, size_t count) const;
     void Forget();
@@ -310,9 +310,9 @@ class RowMerge {
   size_t _parts = 1;
   std::shared_ptr<const Edge> _first;
   std::shared_ptr<const Edge> _last;
-  std::vector<Border> _borders;
+  TrackedVector<Border> _borders;
   bool _holds_words;
-  std::unique_ptr<SharedEdge[]> _edges;
+  TrackedArray<SharedEdge> _edges;
   const std::unique_ptr<Finished> _finished;
   std::atomic<size_t> _freed_bytes{0};
 };

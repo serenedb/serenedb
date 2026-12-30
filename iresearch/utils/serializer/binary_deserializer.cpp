@@ -11,6 +11,7 @@
 
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
@@ -72,7 +73,7 @@ std::string BinaryDeserializer::ReadString() {
   if (len == 0) {
     return std::string();
   }
-  auto buffer = std::make_unique_for_overwrite<data_t[]>(len);
+  auto buffer = irs::MakeTrackedArrayForOverwrite<data_t>(len);
   ReadData(buffer.get(), len);
   return std::string(const_char_ptr_cast(buffer.get()), len);
 }

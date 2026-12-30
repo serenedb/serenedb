@@ -18,6 +18,7 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -434,7 +435,7 @@ static void StructComparator(
   // step 2: compare child vectors one by one
   // child results are written densely, then scattered back to the correct
   // output positions
-  auto child_result = std::make_unique<int8_t[]>(remaining_count);
+  auto child_result = irs::MakeTrackedArray<int8_t>(remaining_count);
   ValidityMask child_validity(remaining_count);
   for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining_count > 0;
        child_idx++) {
@@ -545,7 +546,7 @@ static void UnionComparator(
   // step 2: compare child vectors one by one
   // child results are written densely, then scattered back to the correct
   // output positions
-  auto child_result = std::make_unique<int8_t[]>(remaining_count);
+  auto child_result = irs::MakeTrackedArray<int8_t>(remaining_count);
   ValidityMask child_validity(remaining_count);
   for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining_count > 0;
        child_idx++) {
@@ -711,7 +712,7 @@ static void ListOrArrayComparator(
   SelectionVector left_child_sel(remaining_count);
   SelectionVector right_child_sel(remaining_count);
   ValidityMask child_validity(remaining_count);
-  auto child_result = std::make_unique<int8_t[]>(remaining_count);
+  auto child_result = irs::MakeTrackedArray<int8_t>(remaining_count);
 
   for (idx_t index_in_list = 0; remaining_count > 0; index_in_list++) {
     // resolve the rows whose list ran out of elements, and compact the

@@ -491,7 +491,8 @@ void InitTopKGlobal(ScanGlobalState& g, duckdb::ClientContext& context) {
   t.pool = ClampCandidates(k, k, g.view.version->LiveDocs());
   t.hits = irs::TrackedVector<irs::ScoreDoc>(size_t{g.workers} * t.pool,
                                              duckdb::Allocator::Get(context));
-  t.accepted = std::make_unique<std::atomic_uint32_t[]>(g.workers);
+  t.accepted = irs::MakeTrackedArray<std::atomic_uint32_t>(
+    g.workers, duckdb::Allocator::Get(context));
   for (uint32_t w = 0; w < g.workers; ++w) {
     t.accepted[w].store(0, std::memory_order_relaxed);
   }

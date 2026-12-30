@@ -24,6 +24,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -157,7 +158,7 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
                        << absl::c_accumulate(op.required_bits, idx_t(0));
     if (op.StopsAtLimit()) {
       most_groups = group_limit.limit.GetIndex();
-      is_found = std::make_unique<std::atomic<bool>[]>(slots);
+      is_found = irs::MakeTrackedArray<std::atomic<bool>>(slots);
     } else if (group_limit.limit.IsValid()) {
       const auto column = group_limit.columns[0];
       const auto bits = std::span(op.required_bits).subspan(column);
@@ -195,7 +196,7 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
     ABSL_GUARDED_BY(lock);
 
   idx_t most_groups = 0;
-  std::unique_ptr<std::atomic<bool>[]> is_found;
+  irs::TrackedArray<std::atomic<bool>> is_found;
   std::optional<irs::SlotLimit> limit;
   ABSL_CACHELINE_ALIGNED std::atomic<idx_t> found_groups{0};
 };

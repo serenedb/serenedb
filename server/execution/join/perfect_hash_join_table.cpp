@@ -26,6 +26,7 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
@@ -214,7 +215,7 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
   }
 
   idx_t ProbeMembership(const Vector& keys,
-                        std::unique_ptr<bool[]>& found_match) const final {
+                        irs::TrackedArray<bool>& found_match) const final {
     D_ASSERT(IsBitmap());
     const auto count = keys.size();
     Slots slots;

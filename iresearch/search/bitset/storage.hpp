@@ -31,6 +31,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/memory.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
 
@@ -73,7 +74,7 @@ class BitsetStorage {
   struct Windows {
     uint32_t used = 0;
     uint32_t count = 0;
-    std::unique_ptr<uint64_t[]> filled;
+    TrackedArray<uint64_t> filled;
   };
 
   const Windows* FilledWindows() const {
@@ -107,7 +108,7 @@ class BitsetStorage {
     Windows found{
       .used = used,
       .count = static_cast<uint32_t>(used / kWindowWords / kBits + 1)};
-    found.filled = std::make_unique<uint64_t[]>(found.count);
+    found.filled = MakeTrackedArray<uint64_t>(found.count);
     for (uint32_t w = 0, i = 0; w < used; w += kWindowWords, ++i) {
       uint64_t any = 0;
       for (const auto word :

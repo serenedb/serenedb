@@ -58,10 +58,10 @@ void HnswSearchEach(const HnswIndex& hnsw, const SegmentView& segment,
   const auto limit =
     batch.tokens ? batch.tokens->entries.Count() : segment.Docs();
   HnswSearchScratch scratch;
-  TrackedVector<score_t> widened;
-  TrackedVector<doc_id_t> docs;
-  TrackedVector<score_t> scores;
-  TrackedVector<score_t> spreads;
+  TrackedVector<score_t> widened{ctx.memory};
+  TrackedVector<doc_id_t> docs{ctx.memory};
+  TrackedVector<score_t> scores{ctx.memory};
+  TrackedVector<score_t> spreads{ctx.memory};
   for (uint32_t i = 0; i < batch.Size(); ++i) {
     if (i != 0) {
       search.SetQuery(batch.Query(i));

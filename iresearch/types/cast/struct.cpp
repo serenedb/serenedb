@@ -17,6 +17,7 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -179,9 +180,9 @@ static bool StructToVarcharCast(Vector& source, Vector& result, idx_t count,
   static constexpr idx_t NAME_SEP_LENGTH = 2;
   static constexpr idx_t NULL_LENGTH = 4;
   auto key_needs_quotes =
-    std::make_unique_for_overwrite<bool[]>(children.size());
+    irs::MakeTrackedArrayForOverwrite<bool>(children.size());
   auto value_needs_quotes =
-    std::make_unique_for_overwrite<bool[]>(children.size());
+    irs::MakeTrackedArrayForOverwrite<bool>(children.size());
   auto& child_texts = cast_data.child_texts;
   idx_t keys_length = 0;
   for (idx_t c = 0; c < children.size(); c++) {

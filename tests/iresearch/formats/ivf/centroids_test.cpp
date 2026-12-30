@@ -36,6 +36,8 @@
 #include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/index/segment/reader.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
@@ -278,11 +280,17 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
 
   const CentroidsTree tree{meta, 0, *input};
+  const auto& pool = duckdb::BufferPool::Get();
+  const auto before = pool.GetTagMemory(duckdb::MemoryTag::ALLOCATOR);
   const auto& root = tree.Root();
   EXPECT_EQ(meta.level, root.level);
   ASSERT_LT(0, root.size);
   EXPECT_EQ(root.size * d, root.centroids.size());
   EXPECT_EQ(root.size + 1, root.child_offsets.size());
+  const auto bytes = root.centroids.capacity() * sizeof(float) +
+                     root.norms.capacity() * sizeof(float) +
+                     root.child_offsets.capacity() * sizeof(size_t);
+  EXPECT_EQ(before + bytes, pool.GetTagMemory(duckdb::MemoryTag::ALLOCATOR));
   EXPECT_EQ(&root, &tree.Root());
 
   auto shorter = meta;

@@ -78,8 +78,8 @@ class PieceDecompressor {
 struct StreamData {
   // various buffers & pointers
   bool write = false;
-  std::unique_ptr<data_t[]> in_buff;
-  std::unique_ptr<data_t[]> out_buff;
+  irs::TrackedArray<data_t> in_buff;
+  irs::TrackedArray<data_t> out_buff;
   data_ptr_t out_buff_start = nullptr;
   data_ptr_t out_buff_end = nullptr;
   data_ptr_t out_buff_limit = nullptr;
@@ -198,7 +198,7 @@ class CompressedFile : public FileHandle {
   std::unique_ptr<StreamWrapper> stream_wrapper;
   std::unique_ptr<PiecedFile> pieced;
   std::unique_ptr<PieceCompressor> compressor;
-  std::unique_ptr<data_t[]> pending;
+  irs::TrackedArray<data_t> pending;
   idx_t pending_size = 0;
   CompressedPiece piece;
 };

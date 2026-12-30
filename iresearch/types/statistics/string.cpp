@@ -22,6 +22,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/error_manager.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -499,13 +500,13 @@ void StringStats::FromConstant(BaseStatistics& stats, string_t value) {
 }
 
 struct StringData {
-  std::unique_ptr<data_t[]> data;
+  irs::TrackedArray<data_t> data;
   idx_t capacity = 0;
 
   string_t AssignString(const string_t& value) {
     if (value.GetSize() > capacity) {
       auto next_capacity = std::bit_ceil(value.GetSize());
-      data = std::make_unique_for_overwrite<data_t[]>(next_capacity);
+      data = irs::MakeTrackedArrayForOverwrite<data_t>(next_capacity);
       capacity = next_capacity;
     }
     memcpy(data.get(), value.GetData(), value.GetSize());

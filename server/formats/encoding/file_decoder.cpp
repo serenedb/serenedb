@@ -16,13 +16,14 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/encoding/decode.hpp"
 
 namespace duckdb {
 
 void CSVEncoderBuffer::Initialize(idx_t encoded_size) {
   encoded_buffer_size = encoded_size;
-  encoded_buffer = std::make_unique_for_overwrite<char[]>(encoded_size);
+  encoded_buffer = irs::MakeTrackedArrayForOverwrite<char>(encoded_size);
 }
 
 void CSVEncoderBuffer::SetSize(const idx_t buffer_size) {

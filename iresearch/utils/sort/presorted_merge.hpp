@@ -69,7 +69,7 @@ struct PresortedRun {
 using KeyBorder = ordering::Border<ordering::WordRow>;
 
 struct PresortedSamples {
-  std::vector<std::unique_ptr<KeyChunk>> keys;
+  TrackedVector<std::unique_ptr<KeyChunk>> keys;
   TrackedVector<uint64_t> rows;
 
   KeyBorder At(size_t input, size_t i) const {
@@ -81,10 +81,10 @@ struct PresortedSamples {
 struct PresortedPartitionState {
   uint64_t max_partitions;
   bool sampling;
-  std::vector<std::unique_ptr<PresortedMergeReader>> readers;
-  std::vector<PresortedSamples> samples;
-  std::vector<KeyBorder> splits;
-  std::vector<TrackedVector<uint64_t>> located;
+  TrackedVector<std::unique_ptr<PresortedMergeReader>> readers;
+  TrackedVector<PresortedSamples> samples;
+  TrackedVector<KeyBorder> splits;
+  TrackedVector<TrackedVector<uint64_t>> located;
 };
 
 class PresortedMergeState {
@@ -114,7 +114,7 @@ class PresortedMergeState {
       uint64_t end;
       std::unique_ptr<PresortedMergeReader> reader;
       std::unique_ptr<KeyChunk> probe;
-      std::vector<std::unique_ptr<KeyChunk>> chunks;
+      TrackedVector<std::unique_ptr<KeyChunk>> chunks;
     };
 
     Source(const KeyLayout& layout,
@@ -145,7 +145,7 @@ class PresortedMergeState {
     const KeyChunk& ReadChunk(Cursor& cursor, uint64_t kept, uint64_t row);
 
     const KeyLayout& _layout;
-    std::vector<Cursor> _cursors;
+    TrackedVector<Cursor> _cursors;
     duckdb::DataChunk _rows;
   };
 
@@ -186,7 +186,7 @@ class PresortedMerge {
  private:
   std::vector<std::shared_ptr<PresortedMergeInput>> _inputs;
   KeyLayout _layout;
-  std::vector<TrackedVector<uint64_t>> _bounds;
+  TrackedVector<TrackedVector<uint64_t>> _bounds;
 };
 
 }  // namespace irs

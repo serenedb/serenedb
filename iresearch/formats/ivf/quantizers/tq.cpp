@@ -980,10 +980,10 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
     return _stats;
   }
   std::span<const float> Query() const noexcept { return _query; }
-  const std::vector<FastScanChunk>& Chunks1() const noexcept {
+  const TrackedVector<FastScanChunk>& Chunks1() const noexcept {
     return _chunks1;
   }
-  const std::vector<FastScanChunk>& Chunks2() const noexcept {
+  const TrackedVector<FastScanChunk>& Chunks2() const noexcept {
     return _chunks2;
   }
   const FastScanLut& Lut1() const noexcept { return _lut1; }
@@ -1097,8 +1097,8 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
   TrackedVector<float> _query;
   TrackedVector<float> _rot_query;
   TrackedVector<float> _mix;
-  std::vector<FastScanChunk> _chunks1;
-  std::vector<FastScanChunk> _chunks2;
+  TrackedVector<FastScanChunk> _chunks1;
+  TrackedVector<FastScanChunk> _chunks2;
   FastScanLut _lut1;
   FastScanLut _lut2;
   std::array<TurboQuantInt8Seg, 2> _segs;

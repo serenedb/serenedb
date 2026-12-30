@@ -631,7 +631,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
 
   std::shared_ptr<const ScalarQuantizerCodebook<M>> _cb;
   ScalarWeights _weights;
-  std::vector<const ScalarWeights*> _peers;
+  TrackedVector<const ScalarWeights*> _peers;
   TrackedVector<float> _own_query;
   std::span<const float> _query;
   TrackedVector<float> _level_bias;

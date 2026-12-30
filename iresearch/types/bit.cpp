@@ -23,6 +23,7 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
@@ -140,7 +141,7 @@ bool Bit::ToBit(string_t str, bitstring_t& output_str,
 
 std::string Bit::ToBit(string_t str) {
   const auto size = BitStringSize(str);
-  const auto buffer = std::make_unique_for_overwrite<char[]>(size);
+  const auto buffer = irs::MakeTrackedArrayForOverwrite<char>(size);
   bitstring_t bits(buffer.get(), UnsafeNumericCast<uint32_t>(size));
   ToBit(str, bits, nullptr);
   return bits.GetString();

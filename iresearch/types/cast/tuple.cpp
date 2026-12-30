@@ -13,6 +13,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -40,7 +41,7 @@ static bool TupleToVarcharCast(Vector& source, Vector& result, idx_t count,
   static constexpr idx_t SEP_LENGTH = 2;
   static constexpr idx_t NULL_LENGTH = 4;
   auto value_needs_quotes =
-    std::make_unique_for_overwrite<bool[]>(children.size());
+    irs::MakeTrackedArrayForOverwrite<bool>(children.size());
   auto& child_texts = cast_data.child_texts;
 
   auto result_data = FlatVector::Writer<string_t>(result, count);

@@ -11,7 +11,9 @@
 
 #include "server/function/scalar/json/functions.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -47,11 +49,10 @@ JSONPathType JSONReadFunctionData::CheckPath(const Value& path_val,
       case JSONPathForm::INDEX:
         path = absl::StrCat("$[", text, "]");
         break;
-      case JSONPathForm::POINTER_KEY:
-        path = absl::StrCat("/", text);
-        break;
-      case JSONPathForm::QUOTED_KEY:
-        path = absl::StrCat("$.\"", text, "\"");
+      case JSONPathForm::KEY:
+        path = absl::StrCat(
+          "$.\"", absl::StrReplaceAll(text, {{"\\", "\\\\"}, {"\"", "\\\""}}),
+          "\"");
         break;
       default:
         path = text;
@@ -344,10 +345,11 @@ static bool CastVarcharToJSON(Vector& source, Vector& result, idx_t count,
   return success;
 }
 
-static bool CastJSONListToVarchar(Vector& source, Vector& result, idx_t count,
-                                  CastParameters&) {
-  static constexpr const char* NULL_STRING = "NULL";
-  static constexpr idx_t NULL_STRING_LENGTH = 4;
+template<bool IS_JSON>
+static bool CastJSONList(Vector& source, Vector& result, idx_t count,
+                         CastParameters&) {
+  static constexpr std::string_view NULL_STRING = IS_JSON ? "null" : "NULL";
+  static constexpr std::string_view SEPARATOR = IS_JSON ? "," : ", ";
 
   auto input_jsons = source.Values<VectorListType<string_t>>();
   auto result_data = FlatVector::Writer<string_t>(result, count);
@@ -362,12 +364,12 @@ static bool CastJSONListToVarchar(Vector& source, Vector& result, idx_t count,
     bool seen_value = false;
     for (auto child : entry.GetChildValues()) {
       if (seen_value) {
-        len += 2;
+        len += SEPARATOR.size();
       }
       if (child.IsValid()) {
         len += child.GetValue().GetSize();
       } else {
-        len += NULL_STRING_LENGTH;
+        len += NULL_STRING.size();
       }
       seen_value = true;
     }
@@ -381,16 +383,14 @@ static bool CastJSONListToVarchar(Vector& source, Vector& result, idx_t count,
     seen_value = false;
     for (auto child : entry.GetChildValues()) {
       if (seen_value) {
-        *ptr++ = ',';
-        *ptr++ = ' ';
+        ptr = absl::c_copy(SEPARATOR, ptr);
       }
       if (child.IsValid()) {
         auto& input_json = child.GetValue();
         memcpy(ptr, input_json.GetData(), input_json.GetSize());
         ptr += input_json.GetSize();
       } else {
-        memcpy(ptr, NULL_STRING, NULL_STRING_LENGTH);
-        ptr += NULL_STRING_LENGTH;
+        ptr = absl::c_copy(NULL_STRING, ptr);
       }
       seen_value = true;
     }
@@ -537,11 +537,11 @@ void JSONFunctions::RegisterSimpleCastFunctions(BuiltinFunctions& loader) {
   // quotes)
   const auto json_list_to_varchar_cost =
     casts.ImplicitCastCost(json_list, LogicalTypeId::VARCHAR) - 1;
-  loader.AddCastFunction(json_list, LogicalTypeId::VARCHAR,
-                         CastJSONListToVarchar, json_list_to_varchar_cost);
+  loader.AddCastFunction(json_list, LogicalTypeId::VARCHAR, CastJSONList<false>,
+                         json_list_to_varchar_cost);
 
   // JSON[] to JSON is allowed implicitly
-  loader.AddCastFunction(json_list, LogicalType::JSON(), CastJSONListToVarchar,
+  loader.AddCastFunction(json_list, LogicalType::JSON(), CastJSONList<true>,
                          100);
 
   // VARCHAR to JSON[] (also needs a special case otherwise we get a VARCHAR ->

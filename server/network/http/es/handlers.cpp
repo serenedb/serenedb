@@ -27,7 +27,6 @@
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
-#include <chrono>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -40,6 +39,7 @@
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/builder.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "server/function/table/es.hpp"
 #include "server/function/types/float.hpp"
 #include "server/network/http/common.hpp"
@@ -78,12 +78,6 @@ std::optional<std::string> ReadTextBody(const HttpRequest& request,
     return std::nullopt;
   }
   return body;
-}
-
-int64_t TookMs(std::chrono::steady_clock::time_point start) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-           std::chrono::steady_clock::now() - start)
-    .count();
 }
 
 void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
@@ -185,7 +179,7 @@ class BulkHandler final : public HttpHandler {
                  "metadata");
       co_return {};
     }
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = duckdb::TimePoint::Tick();
 
     const auto sql =
       absl::StrCat("INSERT INTO \"es\".", SqlIdentifier(index),
@@ -209,7 +203,7 @@ class BulkHandler final : public HttpHandler {
       WriteSqlError(writer, result->GetErrorObject(), index);
       co_return {};
     }
-    const std::string head = absl::StrCat("{\"took\":", TookMs(start),
+    const std::string head = absl::StrCat("{\"took\":", start.ElapsedMillis(),
                                           ",\"errors\":false,\"items\":[");
     static constexpr std::string_view kTail = "]}";
     sdb::utils::JsonBuilder index_json;
@@ -712,7 +706,7 @@ class SearchHandler final : public HttpHandler {
                 R"("hits":[]}})");
       co_return {};
     }
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = duckdb::TimePoint::Tick();
 
     SearchRequest spec;
     for (const auto param : {"size", "from"}) {
@@ -840,7 +834,7 @@ class SearchHandler final : public HttpHandler {
     }
     sdb::utils::JsonBuilder sb;
     sb.AppendRaw("{\"took\":");
-    sb.Append(TookMs(start));
+    sb.Append(start.ElapsedMillis());
     sb.AppendRaw(R"(,"timed_out":false,"_shards":{"total":1,)"
                  R"("successful":1,"skipped":0,"failed":0},"hits":{)");
     if (request.Query("rest_total_hits_as_int") == "true") {
@@ -928,7 +922,7 @@ class SearchHandler final : public HttpHandler {
   yaclib::Task<> HandleScroll(RequestContext& ctx, const HttpRequest& request,
                               http::HttpResponseWriter& writer,
                               std::string_view index, SearchRequest& spec,
-                              std::chrono::steady_clock::time_point start) {
+                              duckdb::TimePoint start) {
     for (const auto& [key, value] : request.query) {
       if (key == "sort" && value != "_doc" && value != "_doc:asc") {
         WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
@@ -965,7 +959,7 @@ class SearchHandler final : public HttpHandler {
     if (!result) {
       co_return {};
     }
-    WriteScrollPage(writer, state, result.get(), TookMs(start));
+    WriteScrollPage(writer, state, result.get(), start.ElapsedMillis());
     co_return {};
   }
 };
@@ -976,7 +970,7 @@ class ScrollHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = duckdb::TimePoint::Tick();
     std::string scroll_id{request.Query("scroll_id")};
     if (scroll_id.empty() &&
         !ParseScrollIdBody(FlattenBody(request.body), scroll_id)) {
@@ -992,7 +986,7 @@ class ScrollHandler final : public HttpHandler {
       co_return {};
     }
     if (state.done) {
-      WriteScrollPage(writer, state, nullptr, TookMs(start));
+      WriteScrollPage(writer, state, nullptr, start.ElapsedMillis());
       co_return {};
     }
     FieldTypes fields;
@@ -1010,7 +1004,7 @@ class ScrollHandler final : public HttpHandler {
     if (!result) {
       co_return {};
     }
-    WriteScrollPage(writer, state, result.get(), TookMs(start));
+    WriteScrollPage(writer, state, result.get(), start.ElapsedMillis());
     co_return {};
   }
 

@@ -71,8 +71,8 @@ duckdb::IcebergSnapshotScanInfo CurrentSnapshot(
 }
 
 int64_t RowsOf(const duckdb::IcebergManifestFile& manifest) {
-  return static_cast<int64_t>(*manifest.counts->added_rows_count +
-                              *manifest.counts->existing_rows_count);
+  return static_cast<int64_t>(*manifest.counts.added_rows_count +
+                              *manifest.counts.existing_rows_count);
 }
 
 bool Merges(duckdb::ClientContext& context,
@@ -232,7 +232,7 @@ IcebergManifests LoadManifests(duckdb::ClientContext& context,
                                                  manifests.entries);
   std::vector<IcebergManifestListEntry*> without_counts;
   for (auto& manifest : manifests.entries) {
-    if (!manifest.file.counts || !manifest.file.counts->Complete()) {
+    if (!manifest.file.counts.Complete()) {
       without_counts.push_back(&manifest);
     }
   }

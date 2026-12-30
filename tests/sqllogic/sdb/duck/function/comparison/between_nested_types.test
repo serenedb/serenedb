@@ -1,0 +1,27 @@
+# BETWEEN as a condition over maps, structs and arrays of a fixed size
+statement ok
+CREATE TABLE between_types AS
+SELECT i AS id, MAP {'k': i} AS m, {'x': i, 'y': 'v'} AS s, [i, 0]::INT[2] AS f FROM range(6) r(i);
+
+query
+SELECT id FROM between_types WHERE m BETWEEN MAP {'k': 1} AND MAP {'k': 2} ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM between_types WHERE s > {'x': 1, 'y': 'v'} AND s <= {'x': 3, 'y': 'v'} ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM between_types WHERE f BETWEEN [4, 0]::INT[2] AND [9, 0]::INT[2] ORDER BY id;
+----
+id
+4
+5

@@ -20,6 +20,7 @@
 
 #include "server/network/stream.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
@@ -391,7 +392,8 @@ struct Stream::FillOp {
 
   void operator()(const asio_ns::error_code& ec, size_t read) {
     got += read;
-    if (ec || got == into.size() || enough(into.first(got))) {
+    if (ec || got == into.size() || stream->_wait_canceled ||
+        enough(into.first(got))) {
       handler(ec, got);
       return;
     }
@@ -486,6 +488,11 @@ void Stream::Cancel() noexcept {
   _socket.cancel(ignored);
 }
 
+void Stream::CancelWait() noexcept {
+  _wait_canceled = true;
+  Cancel();
+}
+
 bool Stream::Fail(std::string_view what) {
   _error.assign(what);
   return false;
@@ -508,8 +515,9 @@ bool Stream::FailErrno(std::string_view what, int error) {
 template<typename Arm>
 asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
                                        size_t& bytes, bool& expired) {
+  _wait_canceled = false;
   const auto waited = AwaitIo(
-    _socket.get_executor(), std::forward<Arm>(arm), [this] { Cancel(); },
+    _socket.get_executor(), std::forward<Arm>(arm), [this] { CancelWait(); },
     deadline);
   expired = waited.timed_out;
   bytes = waited.bytes;
@@ -954,9 +962,15 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
       ERR_clear_error();
       _io_errno = 0;
       size_t written = 0;
-      const int result =
-        SSL_write_ex(_ssl, static_cast<const char*>(piece.data()) + skip,
-                     std::min(piece.size() - skip, kInputSize), &written);
+      const size_t left = piece.size() - skip;
+      size_t bytes = std::min(left, kInputSize);
+      if (bytes == left && bytes > _last_record &&
+          absl::c_all_of(rest.subspan(1),
+                         [](const auto& next) { return next.size() == 0; })) {
+        bytes -= _last_record;
+      }
+      const int result = SSL_write_ex(
+        _ssl, static_cast<const char*>(piece.data()) + skip, bytes, &written);
       if (result != 1) {
         const auto status = RunTls(result);
         if (status != Status::End) {
@@ -1124,7 +1138,7 @@ void Stream::PostWakeCancel() {
   asio_ns::post(_socket.get_executor(), [this] {
     absl::MutexLock lock{&_wake_mutex};
     if (_waiting || (_blocked && _interrupted)) {
-      Cancel();
+      CancelWait();
     }
     --_wake_cancels;
   });

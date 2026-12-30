@@ -108,3 +108,48 @@ id	p_rows
 3	3
 5	3
 NULL	3
+
+
+# The row of a function that returns values is the value
+query
+SELECT count(s.*) AS star, count(s) AS row FROM unnest(ARRAY[NULL::int, 1, NULL]) s;
+----
+star	row
+1	1
+
+
+query
+SELECT count(s.*) OVER () AS n FROM unnest(ARRAY[NULL::int, 1, NULL]) s;
+----
+n
+1
+1
+1
+
+
+query
+SELECT (SELECT count(s.*) FROM unnest(ARRAY[NULL::int, 1, NULL]) s) AS n;
+----
+n
+1
+
+
+query
+SELECT count(s.*) AS n FROM (VALUES (1), (2)) v(x), LATERAL unnest(ARRAY[NULL::int, x]) s;
+----
+n
+2
+
+
+query
+SELECT count(s.*) AS n FROM (VALUES (1), (2), (3)) v(x) LEFT JOIN unnest(ARRAY[NULL::int, 1, 2]) s ON s = v.x;
+----
+n
+2
+
+
+query
+SELECT count(s.*) AS n FROM unnest(ARRAY[NULL::int, 1, NULL], ARRAY[1, NULL, NULL]) s;
+----
+n
+3

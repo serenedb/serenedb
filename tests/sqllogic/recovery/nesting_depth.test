@@ -1,8 +1,16 @@
+control substitution on
+
+
 query
 SELECT * FROM query('SELECT ' || repeat('abs(', 200) || '-67' || repeat(')', 200) || ' AS v')
 ----
 v
 67
+
+
+statement ok
+COPY (SELECT from_hex('504152311502' || '19FCA28D06' || '480172150200' || repeat('3500180161150200', 100000) || '1502250018016100' || '1600190C00' || '1A350C0050415231') AS file)
+TO '${__TEST_DIR__}/deep_groups.parquet' (FORMAT blob);
 
 
 statement ok
@@ -19,18 +27,12 @@ PREPARE transform_deep AS
 SELECT count(json_transform(doc, repeat('[', 5000) || '"INTEGER"' || repeat(']', 5000))) FROM transform_docs;
 
 
-control substitution on
-
-
 statement ok
 COPY (SELECT (repeat('[', 5000) || '1' || repeat(']', 5000))::JSON AS j) TO '${__TEST_DIR__}/deep_array.json' (FORMAT json);
 
 
 statement ok
 COPY (SELECT (repeat('{"a":', 5000) || '1' || repeat('}', 5000))::JSON AS j) TO '${__TEST_DIR__}/deep_object.json' (FORMAT json);
-
-
-control substitution off
 
 
 statement ok
@@ -80,6 +82,24 @@ db error: ERROR: stack depth limit exceeded
 
 
 statement error
+SELECT json_transform('1', repeat('[', 100000) || '"INT"' || repeat(']', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_transform('1', repeat('{"a":', 100000) || '"INT"' || repeat('}', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/deep_groups.parquet')
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
 SELECT json_contains(repeat('[', 100000) || '1' || repeat(']', 100000), '1')
 ----
 db error: ERROR: stack depth limit exceeded
@@ -117,9 +137,6 @@ EXECUTE transform_deep
 db error: ERROR: stack depth limit exceeded
 
 
-control substitution on
-
-
 statement error
 SELECT j IS NULL FROM read_json('${__TEST_DIR__}/deep_array.json')
 ----
@@ -130,9 +147,6 @@ statement error
 SELECT j IS NULL FROM read_json('${__TEST_DIR__}/deep_object.json')
 ----
 db error: ERROR: stack depth limit exceeded
-
-
-control substitution off
 
 
 statement error
@@ -208,14 +222,32 @@ count
 1
 
 
+control substitution off
+
+
 statement error
 SELECT * FROM query('SELECT ' || repeat('NOT ', 10000) || 'true, $1, $a')
 ----
 db error: ERROR: Mixing named and positional parameters is not supported yet
 
 
+control substitution on
+
+
 statement ok
 SET sdb_faults = '-small_stack';
+
+
+statement error
+SELECT json_transform('1', repeat('[', 100000) || '"INT"' || repeat(']', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/deep_groups.parquet')
+----
+db error: ERROR: stack depth limit exceeded
 
 
 query

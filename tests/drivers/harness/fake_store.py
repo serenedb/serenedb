@@ -9,10 +9,13 @@ from __future__ import annotations
 import collections
 import email.utils
 import http.server
+import sys
 import threading
 import time
 import urllib.parse
 from typing import Self
+
+from serened import SLOWDOWN
 
 
 def http_date(seconds: float) -> str:
@@ -92,6 +95,10 @@ class _Server(http.server.ThreadingHTTPServer):
     request_queue_size = 1024
     daemon_threads = True
 
+    def handle_error(self, request, client_address) -> None:
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
+
 
 class FakeStore:
     def __init__(self, handler: type[Handler], port: int = 0) -> None:
@@ -124,7 +131,7 @@ class FakeStore:
             self.requests[kind] += 1
 
     def hold_read(self, name: str, after: int, every: bool = False,
-                  seconds: float = 10) -> None:
+                  seconds: float = 10 + SLOWDOWN) -> None:
         """The next ranged read of more than [after] bytes of an object whose name contains [name],
         or each one when [every], sets `read_held`, sends [after] of them, and sends the rest once
         `read_resumed` is set. It gives up after [seconds], before a client's deadline, and clears

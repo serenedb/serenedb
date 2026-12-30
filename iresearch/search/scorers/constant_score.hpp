@@ -23,6 +23,7 @@
 #include <string>
 
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/scorers/unscored.hpp"
 
 namespace irs {
 
@@ -82,7 +83,7 @@ inline bool NeedsTermStats(const Scorer& scorer) {
 }
 
 inline const Scorer* ResolveScorer(const Scorer* own, const Scorer* parent) {
-  if (own == nullptr) {
+  if (own == nullptr || (parent != nullptr && IsUnscored(*parent))) {
     return parent;
   }
   if (parent != nullptr && IsConstScoreSingleton(own) &&

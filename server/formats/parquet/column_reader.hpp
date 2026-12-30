@@ -22,7 +22,9 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -135,16 +137,9 @@ class ColumnReader {
   //! (according to its statistics)
   bool AllValuesAreNull() const;
 
-  void InitializeCryptoMetadata(
-    const duckdb_parquet::EncryptionAlgorithm& encryption_algorithm,
-    idx_t row_group_ordinal_p) {
-    aad_crypto_metadata.Initialize(
-      ParquetCrypto::UniqueFileIdentifier(encryption_algorithm),
-      row_group_ordinal_p, ColumnIndex());
-  }
-
   virtual idx_t FileOffset() const;
-  virtual uint64_t TotalCompressedSize();
+  virtual void GatherColumnChunks(
+    irs::containers::FlatHashSet<idx_t>& column_chunks) const;
   virtual idx_t GroupRowsAvailable();
 
   // register the range this reader will touch for prefetching
@@ -282,7 +277,7 @@ class ColumnReader {
   template<typename VALUE_TYPE, typename CONVERSION, bool HAS_DEFINES,
            bool CHECKED>
   void PlainTemplatedInternal(ByteBuffer& plain_data,
-                              const uint8_t* __restrict defines,
+                              const uint8_t* IRS_RESTRICT defines,
                               const uint64_t num_values,
                               const idx_t result_offset, Vector& result) {
     auto result_ptr = FlatVector::GetDataMutable<VALUE_TYPE>(result);
@@ -308,7 +303,7 @@ class ColumnReader {
 
   template<typename CONVERSION, bool HAS_DEFINES, bool CHECKED>
   void PlainSkipTemplatedInternal(ByteBuffer& plain_data,
-                                  const uint8_t* __restrict defines,
+                                  const uint8_t* IRS_RESTRICT defines,
                                   const uint64_t num_values,
                                   idx_t row_offset = 0) {
     if (!HAS_DEFINES && CONVERSION::PlainConstantSize() > 0) {
@@ -341,7 +336,7 @@ class ColumnReader {
   template<typename VALUE_TYPE, typename CONVERSION, bool HAS_DEFINES,
            bool CHECKED>
   void PlainSelectTemplatedInternal(ByteBuffer& plain_data,
-                                    const uint8_t* __restrict defines,
+                                    const uint8_t* IRS_RESTRICT defines,
                                     const uint64_t num_values, Vector& result,
                                     const SelectionVector& sel,
                                     idx_t approved_tuple_count,
@@ -416,6 +411,8 @@ class ColumnReader {
   void PreparePage(PageHeader& page_hdr);
   void PrepareDataPage(PageHeader& page_hdr);
   void PreparePageV2(PageHeader& page_hdr);
+  uint32_t PageBodySize(const PageHeader& page_hdr) const;
+  uint32_t StoredPageSize(const PageHeader& page_hdr) const;
   void DecompressInternal(CompressionCodec::type codec, const_data_ptr_t src,
                           idx_t src_size, data_ptr_t dst, idx_t dst_size);
   BlockDecompressor decompressor;
@@ -429,6 +426,7 @@ class ColumnReader {
   idx_t page_rows_available;
   idx_t group_rows_available;
   idx_t chunk_read_offset;
+  uint16_t page_ordinal = 0;
 
   std::shared_ptr<ResizeableBuffer> block;
   std::unique_ptr<RleBpDecoder> defined_decoder;
@@ -439,6 +437,7 @@ class ColumnReader {
   DeltaLengthByteArrayDecoder delta_length_byte_array_decoder;
   DeltaByteArrayDecoder delta_byte_array_decoder;
   ByteStreamSplitDecoder byte_stream_split_decoder;
+  bool is_encrypted = false;
   CryptoMetaData aad_crypto_metadata;
 
   //! The page header views point into the prefetched bytes, or into these where

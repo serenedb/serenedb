@@ -103,7 +103,7 @@ static inline JSONKeyReadResult ReadString(const char* ptr,
     }
     key.assign(before, NumericCast<idx_t>(ptr - before));
   }
-  return {idx_t(ptr - before), false, key == "*"};
+  return {idx_t(ptr - before), false, !escaped && key == "*"};
 }
 
 static inline idx_t ReadInteger(const char* ptr, const char* const end,
@@ -342,16 +342,10 @@ static JSONCommon::JSONPathType ReadPathElements(const char* ptr, idx_t len,
   return type;
 }
 
-static void ReadPointerElements(const char* ptr, const char* end, bool slashed,
+static void ReadPointerElements(const char* ptr, const char* end,
                                 JSONPath& path) {
-  while (slashed || ptr < end) {
-    if (!slashed) {
-      if (*ptr != '/') {
-        break;
-      }
-      ptr++;
-    }
-    slashed = false;
+  while (ptr < end && *ptr == '/') {
+    ptr++;
     auto& element = NextPathElement(path);
     if (!JSONCommon::ReadPointerToken(ptr, end, element.key)) {
       element.type = JSONPathElementType::APPEND;
@@ -388,26 +382,18 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char* ptr, idx_t len,
       }
       break;
     }
-    case JSONPathForm::POINTER_KEY:
-      ReadPointerElements(ptr, ptr + len, true, path);
+    case JSONPathForm::KEY: {
+      auto& element = NextPathElement(path);
+      element.type = JSONPathElementType::KEY;
+      element.key.assign(ptr, len);
       break;
-    case JSONPathForm::QUOTED_KEY:
-      if (!memchr(ptr, '\\', len)) {
-        auto& element = NextPathElement(path);
-        element.type = JSONPathElementType::KEY;
-        element.key.assign(ptr, len);
-      } else {
-        const auto quoted =
-          absl::StrCat("$.\"", std::string_view(ptr, len), "\"");
-        type = ReadPathElements(quoted.c_str(), quoted.size(), binder, path);
-      }
-      break;
+    }
     default:
       if (len == 0) {
         break;
       }
       if (*ptr == '/') {
-        ReadPointerElements(ptr, ptr + len, false, path);
+        ReadPointerElements(ptr, ptr + len, path);
         break;
       }
       type = ReadPathElements(ptr, len, binder, path);

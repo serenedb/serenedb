@@ -108,10 +108,11 @@ SELECT substring(d, 4294967296, 0) FROM ssp WHERE i = 1;
 db error: ERROR: Substring offset outside of supported range (> 4294967295)
 
 
-statement error
-SELECT left(d, 4294967296) FROM ssp WHERE i = 1;
+query
+SELECT left(d, 4294967296) = d AS whole FROM ssp WHERE i = 1;
 ----
-db error: ERROR: Substring length outside of supported range (> 4294967295)
+whole
+t
 
 
 query

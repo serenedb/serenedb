@@ -55,8 +55,8 @@ bool Throttled(const std::exception_ptr& error) {
 }
 
 void Interrupt(duckdb::optional_ptr<duckdb::ClientContext> context) {
-  if (context && context->IsInterrupted()) {
-    throw duckdb::InterruptException();
+  if (context) {
+    context->InterruptCheck();
   }
 }
 
@@ -142,7 +142,8 @@ ListingGlob::ListingGlob(ListTarget target, std::string pattern,
   _recursive = Setting(opener, "s3_allow_recursive_globbing", true);
 }
 
-bool ListingGlob::ExpandNextPath() const {
+bool ListingGlob::ExpandNextPath(
+  std::vector<duckdb::OpenFileInfo>& files) const {
   if (_finished) {
     return false;
   }
@@ -151,16 +152,24 @@ bool ListingGlob::ExpandNextPath() const {
   } else if (_entries.back().prefix) {
     ScanPrefix();
   }
-  std::vector<duckdb::OpenFileInfo> files;
   while (!_entries.empty() && !_entries.back().prefix) {
-    files.push_back(std::move(_entries.back().file));
+    auto& file = _entries.back().file;
+    if (MatchGlob(SplitPath(file.path), _parts, false)) {
+      file.path = absl::StrCat(_target.base, file.path, _target.suffix);
+      _target.store->Annotate(file);
+      files.push_back(std::move(file));
+    }
     _entries.pop_back();
   }
   if (_token.empty() && _entries.empty()) {
     _finished = true;
   }
-  Emit(files);
   return true;
+}
+
+double ListingGlob::ListedShare() const {
+  const auto total = _listed + _pending + (_token.empty() ? 0 : 1);
+  return total == 0 ? 0 : _listed / total;
 }
 
 uint64_t ListingGlob::Concurrency() const {
@@ -178,7 +187,7 @@ ListPage ListingGlob::List(std::string_view prefix, bool delimited,
   return page;
 }
 
-void ListingGlob::Append(ListPage& page) const {
+void ListingGlob::Append(ListPage& page, double weight) const {
   const auto start = _entries.size();
   for (auto& object : page.objects) {
     if (!object.key.empty() && object.key.back() == '/') {
@@ -186,12 +195,21 @@ void ListingGlob::Append(ListPage& page) const {
     }
     _entries.push_back({Describe(std::move(object.key), object), nullptr});
   }
+  const auto files_end = _entries.size();
   for (auto& prefix : page.prefixes) {
     const auto parts = SplitPath(prefix);
     if (MatchGlob(parts, _parts, true)) {
       _entries.push_back(
         {duckdb::OpenFileInfo{std::move(prefix)}, std::make_unique<Prefix>()});
     }
+  }
+  const auto prefixes = _entries.size() - files_end;
+  const bool has_files = files_end != start || prefixes == 0;
+  weight /= static_cast<double>(prefixes + (has_files ? 1 : 0));
+  _listed += has_files ? weight : 0;
+  _pending += weight * static_cast<double>(prefixes);
+  for (auto i = files_end; i != _entries.size(); ++i) {
+    _entries[i].weight = weight;
   }
   std::sort(_entries.begin() + static_cast<ptrdiff_t>(start), _entries.end(),
             [](const Entry& lhs, const Entry& rhs) {
@@ -270,13 +288,16 @@ void ListingGlob::ScanPrefix() const {
   auto entry = std::move(_entries.back());
   _entries.pop_back();
   --_prefetched;
+  const auto weight = entry.weight;
   auto page = std::move(entry.prefix->result->page);
-  if (!page.token.empty()) {
+  if (page.token.empty()) {
+    _pending -= weight;
+  } else {
     entry.prefix->token = std::move(page.token);
     entry.prefix->result.reset();
     _entries.push_back(std::move(entry));
   }
-  Append(page);
+  Append(page, weight);
 }
 
 bool ListingGlob::Dense(const ListPage& page) const {
@@ -284,6 +305,7 @@ bool ListingGlob::Dense(const ListPage& page) const {
   size_t files = 0;
   for (const auto& object : page.objects) {
     if (!object.key.empty() && object.key.back() == '/') {
+      directories.insert(object.key);
       continue;
     }
     ++files;
@@ -309,19 +331,7 @@ void ListingGlob::ScanTop() const {
     }
   }
   _token = std::move(page.token);
-  Append(page);
-}
-
-void ListingGlob::Emit(std::span<duckdb::OpenFileInfo> files) const {
-  for (auto& file : files) {
-    const auto parts = SplitPath(file.path);
-    if (!MatchGlob(parts, _parts, false)) {
-      continue;
-    }
-    file.path = absl::StrCat(_target.base, file.path, _target.suffix);
-    _target.store->Annotate(file);
-    expanded_files.push_back(std::move(file));
-  }
+  Append(page, 1);
 }
 
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,

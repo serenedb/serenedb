@@ -410,7 +410,8 @@ class FileSystem {
                              idx_t location);
   //! ReadScattered that tells [progress] of each target as it fills, when the
   //! file system reads the bytes in order from a response it has checked; one
-  //! that cannot tells nothing
+  //! that cannot tells nothing. The last target may be left to the return, so
+  //! that who waits for it finds the read ended and logged
   virtual void ReadStreamed(FileHandle& handle,
                             std::span<const FileReadTarget> targets,
                             idx_t location, FileReadProgress& progress);
@@ -532,11 +533,6 @@ class FileSystem {
   //! durable; a filesystem without directory entries has nothing to sync
   virtual void SyncDirectory(const std::string& directory,
                              optional_ptr<FileOpener> opener = nullptr);
-  //! Makes the bytes of the closed files at [paths] durable. A local file
-  //! system starts writing all of them back before it waits for any, so their
-  //! blocks are allocated in one journal transaction
-  virtual void SyncFiles(std::span<const std::string> paths,
-                         optional_ptr<FileOpener> opener = nullptr);
   //! Abandon an incomplete write represented by this file handle.
   virtual void AbortFileWrite(FileHandle& handle);
   //! Gets the working directory

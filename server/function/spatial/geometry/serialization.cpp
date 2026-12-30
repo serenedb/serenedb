@@ -25,7 +25,6 @@
 #include "server/function/spatial/util/math.hpp"
 
 namespace duckdb {
-
 namespace {
 
 template<typename WRITER>

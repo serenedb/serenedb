@@ -31,7 +31,6 @@
 #include "server/remote/iceberg/rest/type.hpp"
 
 namespace duckdb {
-
 namespace {
 
 struct PlainType {

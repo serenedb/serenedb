@@ -109,18 +109,20 @@ struct LikeClause {
   bool constraints = false;
   bool defaults = false;
   bool generated = false;
+  bool identity = false;
   bool indexes = false;
 };
 
 using LikePart = bool LikeClause::*;
 
-inline constexpr std::array<std::pair<std::string_view, LikePart>, 6>
+inline constexpr std::array<std::pair<std::string_view, LikePart>, 7>
   kLikeParts{{
     {"COMMENTS", &LikeClause::comments},
     {"COMPRESSION", &LikeClause::compression},
     {"CONSTRAINTS", &LikeClause::constraints},
     {"DEFAULTS", &LikeClause::defaults},
     {"GENERATED", &LikeClause::generated},
+    {"IDENTITY", &LikeClause::identity},
     {"INDEXES", &LikeClause::indexes},
   }};
 

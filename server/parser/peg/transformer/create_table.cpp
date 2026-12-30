@@ -302,8 +302,7 @@ std::vector<LikePart> LikePartsOf(std::string_view name) {
       parts.push_back(part);
     }
   }
-  if (parts.empty() && word != "IDENTITY" && word != "STATISTICS" &&
-      word != "STORAGE") {
+  if (parts.empty() && word != "STATISTICS" && word != "STORAGE") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("unrecognized LIKE option \"", name, "\""));
   }

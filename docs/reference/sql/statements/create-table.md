@@ -130,7 +130,8 @@ It is not possible to create tables using CTAS statements with constraints (prim
 | `INDEXES`                           | The primary key, unique constraints and indexes, with names that follow the new table's name.                   |
 | `COMMENTS`                          | The comments on what is copied.                                                                                 |
 | `COMPRESSION`                       | The compression method of the columns.                                                                          |
-| `IDENTITY`, `STATISTICS`, `STORAGE` | Nothing: they are accepted for PostgreSQL's statements.                                                         |
+| `IDENTITY`                          | Identity columns, each with a sequence of its own and the options of the original one.                          |
+| `STATISTICS`, `STORAGE`             | Nothing: they are accepted for PostgreSQL's statements.                                                         |
 | `ALL`                               | All of these.                                                                                                   |
 
 Rows, foreign keys, privileges, `SORTED BY` and the comment on the table itself are never copied. You need the `SELECT` privilege on the source.

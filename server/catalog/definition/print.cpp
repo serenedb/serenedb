@@ -447,10 +447,7 @@ std::string TableText(const Printer& printer, const Object& object,
       parsed.content = column.content;
       continue;
     }
-    const auto& sequence = printer.View().Get(UsesOf(*column.value).front());
-    parsed.identity.emplace(column.identity, printer.NameOf(sequence),
-                            OptionsOf(sequence.As<SequenceDefinition>()));
-    parsed.identity->options.type.reset();
+    parsed.identity = IdentityOf(printer, column);
   }
   irs::containers::FlatHashSet<Oid> primary;
   for (const auto& constraint : table.constraints) {
@@ -989,6 +986,18 @@ std::string WrapperGrantsText(const CatalogView& view, const Object& object) {
 }
 
 }  // namespace
+
+duckdb::ParsedIdentity IdentityOf(const Printer& printer,
+                                  const Column& column) {
+  const auto& sequence = printer.View().Get(UsesOf(*column.value).front());
+  duckdb::ParsedIdentity identity{
+    .kind = column.identity,
+    .sequence = printer.NameOf(sequence),
+    .options = OptionsOf(sequence.As<SequenceDefinition>()),
+  };
+  identity.options.type.reset();
+  return identity;
+}
 
 Options OptionsOf(const CatalogView& view, const ServerDefinition& server) {
   auto options = server.options;

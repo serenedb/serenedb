@@ -34,6 +34,7 @@
 #include "server/catalog/view.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/info/create_index.hpp"
+#include "server/parser/info/create_table.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node.hpp"
@@ -105,5 +106,6 @@ class Printer final {
 std::string_view WithoutParentheses(std::string_view text);
 std::string ScheduleText(const JobSchedule& schedule);
 Options OptionsOf(const CatalogView& view, const ServerDefinition& server);
+duckdb::ParsedIdentity IdentityOf(const Printer& printer, const Column& column);
 
 }  // namespace sdb::catalog

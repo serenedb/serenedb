@@ -154,7 +154,12 @@ struct TableLike {
       });
       const bool generated =
         column.content == Stored || column.content == Virtual;
-      if (column.value && (generated ? like.generated : like.defaults)) {
+      if (column.identity != sdb::catalog::Column::Identity::None) {
+        if (like.identity) {
+          copy.identity = sdb::catalog::IdentityOf(printer, column);
+          copy.identity->sequence = {};
+        }
+      } else if (column.value && (generated ? like.generated : like.defaults)) {
         copy.value = WithCurrentNames(printer, *column.value);
         copy.content = column.content;
       }

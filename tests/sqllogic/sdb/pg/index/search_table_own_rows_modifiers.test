@@ -84,3 +84,53 @@ SELECT id, v FROM own_mod WHERE (u = 40)::boost(2)
 ----
 id v
 4 44
+
+
+statement ok
+CREATE TABLE own_buffered (id INTEGER, body TEXT, pair INTEGER[2])
+WITH (compaction_interval = 0)
+
+
+statement ok
+BEGIN ISOLATION LEVEL READ COMMITTED
+
+
+statement ok
+INSERT INTO own_buffered
+SELECT i, 'original value ' || i, [i, i + 1] FROM range(12) r(i)
+
+
+statement ok
+UPDATE own_buffered SET body = 'changed value ' || id WHERE id % 3 = 1
+
+
+statement ok
+DELETE FROM own_buffered WHERE id % 3 = 0
+
+
+statement ok
+INSERT INTO own_buffered
+SELECT id + 12, body, pair FROM own_buffered WHERE id % 3 = 1
+
+
+query
+SELECT count(*) AS n, sum(id) AS total, sum(pair[1]) AS original,
+       count(*) FILTER (WHERE body LIKE 'changed%') AS changed
+FROM own_buffered
+----
+n	total	original	changed
+12	118	70	8
+
+
+statement ok
+COMMIT
+
+
+query
+SELECT id, body, pair[2] AS next_value FROM own_buffered WHERE id >= 12 ORDER BY id
+----
+id	body	next_value
+13	changed value 1	2
+16	changed value 4	5
+19	changed value 7	8
+22	changed value 10	11

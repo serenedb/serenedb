@@ -3,7 +3,7 @@
 import os
 import re
 import pytest
-from shell_harness import ShellTest, shell, TEST_RESOURCES  # noqa: F401
+from shell_harness import ShellTest, shell  # noqa: F401
 
 # Agent mode renders output for an AI coding agent that reads it through a pipe: a compact markdown table (no
 # padding, the type in the header cell) rendered whole up to 1000 rows / 10000 bytes and as a first-and-last-rows
@@ -265,15 +265,12 @@ def test_no_estimate_without_scans(shell):
     assert "estimate:" not in result.stderr
 
 @pytest.mark.skipif(os.name == 'nt', reason="Skipped on windows")
-def test_no_estimate_when_stdin_is_a_pipe(shell):
-    test = (
-        agent_shell(shell)
-        .input_file(f'{TEST_RESOURCES}/duckdb/data/csv/test/test.csv')
-        .statement("SELECT count(*) FROM read_csv('/dev/stdin')")
-        .add_argument(':memory:')
-    )
-    result = test.run()
-    result.check_stdout("| 5000 |")
+def test_estimate_when_stdin_is_a_pipe(shell):
+    test = agent_shell(shell).add_argument(
+        ":memory:", "SELECT count(*) FROM read_csv('/dev/stdin') JOIN range(2000000) r ON a = r.range")
+    result = test.run_raw("a\n1\n2\n3\n")
+    result.check_stdout("| 3 |")
+    result.check_stderr("range ~2000000")
 
 def test_no_estimate_without_agent(shell):
     test = ShellTest(shell).statement("SELECT count(*) FROM range(1000)")

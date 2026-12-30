@@ -4569,6 +4569,15 @@ def test_copy_text_rejects_unknown_option(conn):
         conn.run_ok("drop table if exists smoke_copy_txtopt")
 
 
+@pytest.mark.parametrize("copy", ["(SELECT 1 AS a, 2 AS b) TO STDOUT", "smoke_copy_query FROM STDIN"])
+def test_copy_option_that_asks_for_the_running_query(conn, copy):
+    conn.run_ok("drop table if exists smoke_copy_query")
+    conn.run_ok("create table smoke_copy_query(a int, b int)")
+    m = conn.run(f"COPY {copy} (FORMAT csv, DELIMITER (left(current_query(), 1)))")
+    assert sqlstates(m) == ["22004"], (types(m), errors(m))
+    conn.run_ok("drop table smoke_copy_query")
+
+
 def test_application_name_ascii_sanitized():
     # PG pg_clean_ascii escapes control/non-ASCII bytes in application_name to
     # \xHH before reporting it (and storing it). Verified vs PostgreSQL.

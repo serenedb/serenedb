@@ -102,17 +102,21 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      HASH_JOIN (est=800, rows=1956, time=0.000000s) Join Type: RIGHT_SEMI; Conditions: #0 = few_k, #1 < low
+      HASH_JOIN (est=800, rows=1956, time=0.000000s) Join Type: SEMI; Conditions: few_k = #0, low > #1
+        TABLE_SCAN (est=4000, rows=4000, time=0.000000s) Table: srf_many; Projections: few_k, low
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            And
+              Column {Field: few_k; Check: optional: few_k IN PRF(#0)}
+              Column {Field: low; Check: optional: (low >= 0)}
         PERFECT_HASH_GROUP_BY (est=1000, rows=400, time=0.000000s) Groups: #0; Aggregates: min(#1)
           PROJECTION (est=50000, rows=621, time=0.000000s) Projections: few_k, low
             TABLE_SCAN (est=50000, rows=621, time=0.000000s) Table: srf_big; Projections: v, k
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
               Column Filter:
                 And
-                  Column {Field: k; Check: optional: (k >= 0) AND optional: (k <= 399) AND optional: k IN PRF(few_k)}
-                  Column {Field: v; Check: (v <= 2) AND optional: (v <= 2)}
-        TABLE_SCAN (est=4000, rows=4000, time=0.000000s) Table: srf_many; Projections: few_k, low
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                  Column {Field: k; Check: k <= 399}
+                  Column {Field: v; Check: v <= 2}
 
 
 query

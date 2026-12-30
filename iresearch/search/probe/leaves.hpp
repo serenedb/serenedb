@@ -58,14 +58,17 @@ class NextDocs {
   template<typename Leaves, typename Found>
   IRS_FORCE_INLINE doc_id_t Find(Leaves& leaves, size_t from, doc_id_t target,
                                  Found&& found) {
+    auto* const all = leaves.data();
+    auto* const docs = _docs.data();
     const auto load = [&](size_t i) IRS_FORCE_INLINE {
-      return simd::Load<simd::I32x8>(_docs.data() + i);
+      return simd::Load<simd::I32x8>(docs + i);
     };
     auto least = doc_limits::kEOF;
     const auto stops = [&](size_t i) IRS_FORCE_INLINE {
-      _docs[i] = leaves[i].Probe(target);
-      least = std::min(least, _docs[i]);
-      return _docs[i] == target && found(i);
+      const auto doc = all[i].Probe(target);
+      docs[i] = doc;
+      least = std::min(least, doc);
+      return doc == target && found(i);
     };
     const auto size = leaves.size();
     SDB_ASSERT(size > kFewLeaves);
@@ -107,14 +110,16 @@ class NextDocs {
   template<typename Leaves, typename Held>
   IRS_FORCE_INLINE void GatherFew(Leaves& leaves, Held& held, doc_id_t doc,
                                   uint32_t slot) {
+    auto* const all = leaves.data();
+    auto* const docs = _docs.data();
     for (size_t i = 0, count = leaves.size(); i != count; ++i) {
-      if (_docs[i] > doc) {
+      if (docs[i] > doc) {
         continue;
       }
-      _docs[i] = leaves[i].Probe(doc);
-      if (_docs[i] == doc) {
+      docs[i] = all[i].Probe(doc);
+      if (docs[i] == doc) {
         SetBit(held[i], slot);
-        leaves[i].FetchScoreArgs(slot);
+        all[i].FetchScoreArgs(slot);
       }
     }
   }
@@ -126,10 +131,11 @@ class NextDocs {
 template<typename Leaves, typename Held>
 IRS_FORCE_INLINE void GatherHeld(Leaves& leaves, Held& held, size_t from,
                                  doc_id_t doc, uint32_t slot) {
+  auto* const all = leaves.data();
   for (size_t i = from, count = leaves.size(); i != count; ++i) {
-    if (leaves[i].Probe(doc) == doc) {
+    if (all[i].Probe(doc) == doc) {
       SetBit(held[i], slot);
-      leaves[i].FetchScoreArgs(slot);
+      all[i].FetchScoreArgs(slot);
     }
   }
 }

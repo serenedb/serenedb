@@ -18,13 +18,13 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/execution/explain/render_tree.hpp"
 #include "server/execution/explain/tree_renderer/base.hpp"
+#include "server/session/profiler/print_format.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 class QueryProfiler;
 class ProfilingNode;
-struct ProfilerPrintFormat;
 
 //! TreeRenderer renders a plan/operator tree (for EXPLAIN) or a query
 //! profiler's output in a particular format. It is the single renderer
@@ -91,6 +91,8 @@ class TreeRenderer {
                               BaseTreeRenderer& ss);
   //! The message shown (in this format) when profiling is disabled.
   virtual std::string RenderProfilerDisabled();
+
+  ExplainParts parts;
 };
 
 }  // namespace duckdb

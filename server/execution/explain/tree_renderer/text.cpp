@@ -291,7 +291,6 @@ struct ExplainTreeNode;
 struct ExplainDetail {
   std::string key;
   std::vector<std::string> values;
-  bool timing = false;
   bool section = false;
   mutable bool subtree_rendered = false;
   std::unique_ptr<ExplainTreeNode> subtree;
@@ -390,7 +389,6 @@ static ExplainDetail ConvertAttribute(const std::string& key,
   ExplainDetail detail;
   detail.key = key;
   detail.values = StringUtil::Split(value.ToString(), "\n");
-  detail.timing = value.IsTiming();
   return detail;
 }
 
@@ -502,7 +500,6 @@ static std::unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree& tree,
                        absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}))
                    : key;
     detail.values = std::move(values);
-    detail.timing = value.IsTiming();
     node->details.push_back(std::move(detail));
   }
   for (auto& child_pos : render_node.child_positions) {
@@ -520,26 +517,6 @@ static double SumOperatorTimings(const ExplainTreeNode& node) {
     total += SumOperatorTimings(*child);
   }
   return total;
-}
-
-//! Zero every operator's timing and timing details (used by the "deterministic"
-//! renderer setting so per-op times and the derived total render as 0µs /
-//! 0.0000s, making EXPLAIN ANALYZE output byte-stable in tests).
-static void ZeroOperatorTimings(ExplainTreeNode& node) {
-  if (node.timing > 0) {
-    node.timing = 0;
-  }
-  for (auto& detail : node.details) {
-    if (detail.timing) {
-      detail.values = {StringUtil::FormatTiming(0)};
-    }
-    if (detail.subtree) {
-      ZeroOperatorTimings(*detail.subtree);
-    }
-  }
-  for (auto& child : node.children) {
-    ZeroOperatorTimings(*child);
-  }
 }
 
 //===--------------------------------------------------------------------===//
@@ -1587,9 +1564,6 @@ void TextTreeRenderer::ToStreamInternal(RenderTree& root,
   if (!plan) {
     return;
   }
-  if (config.deterministic) {
-    ZeroOperatorTimings(*plan);
-  }
   ComputeSubtreeStats(*plan);
   double total_time = SumOperatorTimings(*plan);
   // condense low-impact operators when we have timing (EXPLAIN ANALYZE); merge
@@ -1623,9 +1597,6 @@ void TextTreeRenderer::Configure(
     if (name == "max_extra_lines") {
       config.max_extra_lines =
         value.DefaultCastAs(LogicalType::UBIGINT).GetValue<idx_t>();
-    } else if (name == "deterministic") {
-      config.deterministic =
-        value.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
     } else if (name == "thousand_separator") {
       auto separator = value.ToString();
       if (separator.size() > 1) {
@@ -1667,7 +1638,7 @@ void TextTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
                                       BaseTreeRenderer& ss) {
   // the text profiler output is the framed query tree (header, total time,
   // phase timings, operator tree)
-  profiler.RenderQueryTree(ss);
+  profiler.RenderQueryTree(ss, parts);
 }
 
 }  // namespace duckdb

@@ -73,7 +73,7 @@ endloop
 
 endloop
 
-foreach threads,least,starts 1,80,true 1,90,false 4,80,true 4,90,false 16,1,true 16,80,false
+foreach threads,least,starts 1,85,true 1,95,false 4,85,true 4,95,false 16,1,true 16,85,false
 
 statement ok
 SET threads = ${threads};

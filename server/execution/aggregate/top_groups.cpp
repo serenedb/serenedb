@@ -217,8 +217,9 @@ bool TopGroups::Trial::Add(size_t more_rows) {
 
 bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
                       size_t threads, LookAtGroups look_at_groups) {
+  static constexpr double kMostRead = 0.25;
   static constexpr double kMostTrial = 0.1;
-  static constexpr size_t kLooks = 8;
+  static constexpr size_t kLooks = 4;
   const auto chunks =
     static_cast<double>(Raise(_read_chunks, trial.noted_chunks, trial.chunks));
   const size_t read_rows = Raise(_read_rows, trial.noted_rows, trial.rows);
@@ -228,7 +229,7 @@ bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
   const auto trial_rows =
     static_cast<double>(std::max(query_threads, kLooks) * kRowsPerLook);
   const size_t looks = std::min(threads, kLooks);
-  if (part_read > kMostTrial || trial_rows > kMostTrial * rows ||
+  if (part_read > kMostRead || trial_rows > kMostTrial * rows ||
       trial.rows < kLooks * kRowsPerLook / looks) {
     return false;
   }

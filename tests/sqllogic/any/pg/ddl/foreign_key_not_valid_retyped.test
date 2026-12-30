@@ -1,0 +1,90 @@
+# A new type for a key leaves the old rows of a NOT VALID foreign key alone, and still checks those of a valid one.
+statement ok
+CREATE TABLE fknv_parent (k int PRIMARY KEY, code int UNIQUE);
+
+statement ok
+INSERT INTO fknv_parent VALUES (1, 10), (2, 20);
+
+statement ok
+CREATE TABLE fknv_child (id int PRIMARY KEY, ref int, valid_ref int REFERENCES fknv_parent (code));
+
+statement ok
+INSERT INTO fknv_child VALUES (1, 1, 10), (2, 9, 20);
+
+statement ok
+ALTER TABLE fknv_child ADD CONSTRAINT fknv_fk FOREIGN KEY (ref) REFERENCES fknv_parent NOT VALID;
+
+statement ok
+ALTER TABLE fknv_parent ALTER COLUMN k TYPE bigint, ALTER COLUMN code TYPE bigint;
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE conrelid = 'fknv_child'::regclass AND contype = 'f' ORDER BY conname;
+----
+conname	convalidated
+fknv_child_valid_ref_fkey	t
+fknv_fk	f
+
+statement ok
+ALTER TABLE fknv_child ALTER COLUMN ref TYPE bigint, ALTER COLUMN valid_ref TYPE bigint;
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE conrelid = 'fknv_child'::regclass AND contype = 'f' ORDER BY conname;
+----
+conname	convalidated
+fknv_child_valid_ref_fkey	t
+fknv_fk	f
+
+statement error
+INSERT INTO fknv_child VALUES (3, 9, 10);
+----
+db error: ERROR: insert or update on table "fknv_child" violates foreign key constraint "fknv_fk"
+DETAIL: Key (ref)=(9) is not present in table "fknv_parent".
+
+
+statement error
+ALTER TABLE fknv_child VALIDATE CONSTRAINT fknv_fk;
+----
+db error: ERROR: insert or update on table "fknv_child" violates foreign key constraint "fknv_fk"
+DETAIL: Key (ref)=(9) is not present in table "fknv_parent".
+
+
+statement ok
+DELETE FROM fknv_child WHERE id = 2;
+
+statement ok
+ALTER TABLE fknv_child VALIDATE CONSTRAINT fknv_fk;
+
+statement ok
+INSERT INTO fknv_child VALUES (4, 2, 20);
+
+statement error
+ALTER TABLE fknv_parent ALTER COLUMN code TYPE bigint USING code + 1;
+----
+db error: ERROR: insert or update on table "fknv_child" violates foreign key constraint "fknv_child_valid_ref_fkey"
+DETAIL: Key (valid_ref)=(10) is not present in table "fknv_parent".
+
+
+query
+SELECT id, ref, valid_ref FROM fknv_child ORDER BY id;
+----
+id	ref	valid_ref
+1	1	10
+4	2	20
+
+statement ok
+CREATE TABLE fknv_self (id int PRIMARY KEY, parent int);
+
+statement ok
+INSERT INTO fknv_self VALUES (1, NULL), (2, 7);
+
+statement ok
+ALTER TABLE fknv_self ADD CONSTRAINT fknv_self_fk FOREIGN KEY (parent) REFERENCES fknv_self NOT VALID;
+
+statement ok
+ALTER TABLE fknv_self ALTER COLUMN id TYPE bigint, ALTER COLUMN parent TYPE bigint;
+
+query
+SELECT convalidated FROM pg_constraint WHERE conname = 'fknv_self_fk';
+----
+convalidated
+f

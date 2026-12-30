@@ -20,6 +20,7 @@
 
 #include <cerrno>
 #include <exception>
+#include <limits>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -155,6 +156,16 @@ TEST(pg_errcodes_test, an_error_stored_and_thrown_again_stays_what_it_was) {
   EXPECT_EQ("stopped", error.errmsg);
   EXPECT_EQ("the detail", error.errdetail);
   EXPECT_EQ("the hint", error.errhint);
+}
+
+TEST(pg_errcodes_test, large_unsigned_numbers_keep_their_value) {
+  const auto error =
+    SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                   ERR_MSG(std::numeric_limits<unsigned>::max(), " ",
+                           std::numeric_limits<unsigned long>::max(), " ",
+                           std::numeric_limits<unsigned long long>::max()));
+  EXPECT_EQ("4294967295 18446744073709551615 18446744073709551615",
+            error.errmsg);
 }
 
 TEST(pg_errcodes_test, the_texts_of_a_raised_error_are_utf8) {

@@ -100,6 +100,8 @@ struct StructBoundCastData : public BoundCastData {
 
   static std::unique_ptr<BoundCastData> BindStructToStructCast(
     BindCastInput& input, const LogicalType& source, const LogicalType& target);
+  static std::unique_ptr<BoundCastData> BindChildTexts(
+    BindCastInput& input, const LogicalType& source);
   static std::unique_ptr<FunctionLocalState> InitStructCastLocalState(
     CastLocalStateParameters& parameters);
   //! The shared (positional/by-name) value cast - used by both the STRUCT and

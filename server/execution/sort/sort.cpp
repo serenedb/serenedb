@@ -32,11 +32,6 @@ namespace duckdb {
 
 Sort::Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
            std::span<const LogicalType> input_types,
-           std::span<const idx_t> projection_map)
-  : Sort(context, orders, input_types, projection_map, std::nullopt) {}
-
-Sort::Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
-           std::span<const LogicalType> input_types,
            std::span<const idx_t> projection_map, std::optional<SortTop> top_p)
   : rows(orders, input_types, projection_map, irs::KeyedRows::Texts::Packed),
     format(context, rows),
@@ -233,11 +228,6 @@ idx_t Sort::MostRowsInOrder() const {
                              : std::numeric_limits<idx_t>::max();
 }
 
-std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(
-  ClientContext&, GlobalSinkState& sink) const {
-  return GetBatchedSourceState(sink, optional_idx());
-}
-
 std::unique_ptr<GlobalSourceState> Sort::GetBatchedSourceState(
   GlobalSinkState& sink, optional_idx batch_size) const {
   const bool makes_batches =
@@ -348,11 +338,8 @@ ProgressData Sort::GetSinkProgress(const GlobalSinkState& gstate_p,
 ProgressData Sort::GetProgress(ClientContext&,
                                GlobalSourceState& gstate_p) const {
   auto& gstate = downCast<SortGlobalSourceState>(gstate_p);
-  ProgressData progress;
-  progress.done =
-    static_cast<double>(gstate.given_rows.load(std::memory_order_relaxed));
-  progress.total = static_cast<double>(gstate.rows);
-  return progress;
+  return ProgressData::Of(gstate.given_rows.load(std::memory_order_relaxed),
+                          gstate.rows);
 }
 
 OperatorPartitionData Sort::GetPartitionData(

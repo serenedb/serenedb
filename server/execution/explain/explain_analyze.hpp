@@ -55,7 +55,9 @@ class PhysicalExplainAnalyze : public PhysicalOperator {
  public:
   // Sink Interface
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
-                      OperatorSinkInput& input) const override;
+                      OperatorSinkInput& input) const override {
+    return SinkResultType::NEED_MORE_INPUT;
+  }
   SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
                             ClientContext& context,
                             OperatorSinkFinalizeInput& input) const override;

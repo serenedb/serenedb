@@ -31,6 +31,7 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/numeric_cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -382,8 +383,7 @@ class IntervalReader {
     for (const char digit : digits) {
       value = value * 10 + (digit - '0');
     }
-    return value *
-           NumericHelper::POWERS_OF_TEN[MICROSECOND_DIGITS - digits.size()];
+    return value * kPowersOfTen<int64_t>[MICROSECOND_DIGITS - digits.size()];
   }
 
   static double FractionOf(std::string_view point_and_digits) {
@@ -815,29 +815,6 @@ int64_t Interval::GetMilli(const interval_t& val) {
   return milli;
 }
 
-bool Interval::TryGetMicro(const interval_t& val, int64_t& micro_total) {
-  int64_t micro_month, micro_day;
-  micro_total = val.micros;
-  if (!TryMultiplyOperator::Operation(
-        (int64_t)val.months, Interval::MICROS_PER_MONTH, micro_month)) {
-    return false;
-  }
-  if (!TryMultiplyOperator::Operation((int64_t)val.days,
-                                      Interval::MICROS_PER_DAY, micro_day)) {
-    return false;
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        micro_total, micro_month, micro_total)) {
-    return false;
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        micro_total, micro_day, micro_total)) {
-    return false;
-  }
-
-  return true;
-}
-
 int64_t Interval::GetMicro(const interval_t& val) {
   int64_t micro_month, micro_day, micro_total;
   micro_total = val.micros;
@@ -914,12 +891,10 @@ interval_t Interval::GetAge(TimestampComponents ts1, TimestampComponents ts2,
   }
   while (day_diff < 0) {
     if (is_negative) {
-      day_diff += Date::IsLeapYear(ts1.year) ? Date::LEAP_DAYS[ts1.month]
-                                             : Date::NORMAL_DAYS[ts1.month];
+      day_diff += Date::MonthDays(ts1.year, ts1.month);
       month_diff--;
     } else {
-      day_diff += Date::IsLeapYear(ts2.year) ? Date::LEAP_DAYS[ts2.month]
-                                             : Date::NORMAL_DAYS[ts2.month];
+      day_diff += Date::MonthDays(ts2.year, ts2.month);
       month_diff--;
     }
   }
@@ -1035,10 +1010,6 @@ dtime_t Interval::Add(dtime_t left, interval_t right, date_t& date) {
     date.days--;
   }
   return left;
-}
-
-dtime_tz_t Interval::Add(dtime_tz_t left, interval_t right, date_t& date) {
-  return dtime_tz_t(Interval::Add(left.time(), right, date), left.offset());
 }
 
 timestamp_t Interval::AddCalendar(timestamp_t left, interval_t right) {

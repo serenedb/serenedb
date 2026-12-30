@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/scalar/string/functions.hpp"
@@ -18,14 +19,12 @@ namespace duckdb {
 struct URLEncodeOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
   static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    auto input_str = input.GetData();
-    auto input_size = input.GetSize();
-    idx_t result_length = StringUtil::URLEncodeSize(input_str, input_size);
-    auto result_str = heap.EmptyString(result_length);
-    StringUtil::URLEncodeBuffer(input_str, input_size,
-                                result_str.GetDataWriteable());
-    result_str.Finalize();
-    return result_str;
+    const auto text = input.AsView();
+    auto result =
+      heap.EmptyString(irs::url::EncodedSize(text, irs::url::kUnreserved));
+    irs::url::Encode(text, irs::url::kUnreserved, result.GetDataWriteable());
+    result.Finalize();
+    return result;
   }
 };
 
@@ -44,14 +43,14 @@ ScalarFunction UrlEncodeFun::GetFunction() {
 struct URLDecodeOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
   static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    auto input_str = input.GetData();
-    auto input_size = input.GetSize();
-    idx_t result_length = StringUtil::URLDecodeSize(input_str, input_size);
-    auto result_str = heap.EmptyString(result_length);
-    StringUtil::URLDecodeBuffer(input_str, input_size,
-                                result_str.GetDataWriteable());
-    result_str.Finalize();
-    return result_str;
+    const auto text = input.AsView();
+    auto result = heap.EmptyString(text.size());
+    auto* begin = result.GetDataWriteable();
+    const auto size =
+      static_cast<uint32_t>(irs::url::Decode(text, false, begin) - begin);
+    StringUtil::CheckURLDecoded({begin, size}, text);
+    result.SetSizeAndFinalize(size, text.size());
+    return result;
   }
 };
 

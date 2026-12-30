@@ -29,11 +29,8 @@
 
 namespace duckdb {
 
-class BlockHandle;
 class GroupedAggregateHashTable;
 class RowBins;
-
-struct FlushMoveState;
 
 //! GroupedAggregateHashTable is a linear probing HT that is used for computing
 //! aggregates
@@ -53,7 +50,13 @@ struct AggregateHTScanState {
 //! Scratch shared by mutable append probes and task-local read-only lookups.
 struct AggregateHTProbeState {
  public:
-  AggregateHTProbeState();
+  AggregateHTProbeState()
+    : hashes(LogicalType::HASH),
+      ht_offsets(LogicalType::UBIGINT),
+      hash_salts(LogicalType::HASH),
+      addresses(LogicalType::POINTER),
+      group_compare_vector(STANDARD_VECTOR_SIZE),
+      no_match_vector(STANDARD_VECTOR_SIZE) {}
 
   Vector hashes;
   Vector ht_offsets;
@@ -69,7 +72,7 @@ struct AggregateHTProbeState {
 //! Task-local scratch state for read-only group lookups.
 struct AggregateHTLookupState : public AggregateHTProbeState {
  public:
-  AggregateHTLookupState();
+  AggregateHTLookupState() : missing_vector(STANDARD_VECTOR_SIZE) {}
 
   SelectionVector missing_vector;
   TupleDataChunkState chunk_state;
@@ -161,25 +164,29 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
  public:
   //! The hash table load factor, when a resize is triggered
-  constexpr static double LOAD_FACTOR = 1.5;
+  static constexpr double LOAD_FACTOR = 1.5;
 
   //! Get the layout of this HT
-  std::shared_ptr<TupleDataLayout> GetLayoutPtr();
+  std::shared_ptr<TupleDataLayout> GetLayoutPtr() {
+    return partitioned_data->GetLayoutPtr();
+  }
   const TupleDataLayout& GetLayout() const {
     return partitioned_data->GetLayout();
   }
   //! Number of groups in the HT
   idx_t Count() const { return count; }
   //! Initial capacity of the HT
-  static idx_t InitialCapacity();
+  static idx_t InitialCapacity() { return STANDARD_VECTOR_SIZE * 2ULL; }
   //! Capacity that can hold 'count' entries without resizing
   static idx_t GetCapacityForCount(idx_t count);
   static idx_t GetRoomyCapacity(idx_t count, idx_t cached_bytes);
   //! Current capacity of the HT
   idx_t Capacity() const { return capacity; }
   //! Threshold at which to resize the HT
-  idx_t ResizeThreshold() const;
-  static idx_t ResizeThreshold(idx_t capacity);
+  idx_t ResizeThreshold() const { return ResizeThreshold(Capacity()); }
+  static idx_t ResizeThreshold(const idx_t capacity) {
+    return LossyNumericCast<idx_t>(static_cast<double>(capacity) / LOAD_FACTOR);
+  }
   static idx_t RoomyThreshold(idx_t capacity, idx_t cached_bytes);
 
   //! Add the given data to the HT, computing the aggregates grouped by the
@@ -317,19 +324,24 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                     const SelectionVector& groups, idx_t group_count,
                     DataChunk& result) const;
 
-  const PartitionedTupleData& GetPartitionedData() const;
+  const PartitionedTupleData& GetPartitionedData() const {
+    return *partitioned_data;
+  }
   std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(
     std::unique_ptr<PartitionedTupleData> replacement = nullptr);
   std::unique_ptr<PartitionedTupleData> TakePinnedData();
   void Abandon();
   void Abandon(idx_t capacity);
-  void Repartition();
-  std::shared_ptr<ArenaAllocator> GetAggregateAllocator();
+  void Repartition(TupleDataPinProperties properties =
+                     TupleDataPinProperties::UNPIN_AFTER_DONE);
+  std::shared_ptr<ArenaAllocator> GetAggregateAllocator() {
+    return aggregate_allocator;
+  }
 
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
   //! Resets the pointer table of the HT to all 0's
-  void ClearPointerTable();
+  void ClearPointerTable() { std::fill_n(entries, capacity, ht_entry_t()); }
   std::vector<data_ptr_t> AllRows();
   void KeepRows(const data_ptr_t* rows, idx_t row_count, idx_t new_capacity);
   std::span<const data_t> OldestRows();
@@ -339,20 +351,20 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                    idx_t row_count, idx_t new_capacity);
   void CopyRows(data_ptr_t* rows, idx_t row_count);
   //! Set the radix bits for this HT
-  void SetRadixBits(idx_t radix_bits);
+  void SetRadixBits(idx_t radix_bits_p) { radix_bits = radix_bits_p; }
   //! Get the radix bits for this HT
-  idx_t GetRadixBits() const;
+  idx_t GetRadixBits() const { return radix_bits; }
   //! Get the total number of tuples sunk into this HT
   idx_t GetSinkCount() const { return sink_count; }
   idx_t GetLookupCount() const { return lookup_count; }
   //! Get the total number of tuples materialized currently in this HT
   idx_t GetMaterializedCount() const { return partitioned_data->Count(); }
   //! Skips lookups from here on out
-  void SkipLookups();
+  void SkipLookups() { skip_lookups = true; }
   bool SkipsLookups() const { return skip_lookups; }
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
   //! Enable/disable HLL
-  void EnableHLL(bool enable);
+  void EnableHLL(bool enable) { enable_hll = enable; }
   //! Get HLL count
   idx_t GetHLLUpperBound() const;
 
@@ -399,7 +411,10 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   RowMatcher row_matcher;
 
   struct AggregateDictionaryState {
-    AggregateDictionaryState();
+    AggregateDictionaryState()
+      : hashes(LogicalType::HASH),
+        new_dictionary_pointers(LogicalType::POINTER),
+        unique_entries(STANDARD_VECTOR_SIZE) {}
 
     //! The current dictionary vector id (if any)
     std::string dictionary_id;
@@ -471,7 +486,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
   //! Append state
   struct AggregateHTAppendState : public AggregateHTProbeState {
-    explicit AggregateHTAppendState(ArenaAllocator& allocator);
+    explicit AggregateHTAppendState(ArenaAllocator& allocator)
+      : new_groups(STANDARD_VECTOR_SIZE), row_state(allocator) {}
 
     SelectionVector new_groups;
     AggregateDictionaryState dict_state;
@@ -494,7 +510,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void InitializePartitionedData();
   void AppendGroups(const SelectionVector& sel, idx_t count);
   //! Apply bitmask to get the entry in the HT
-  inline idx_t ApplyBitMask(hash_t hash) const;
+  inline idx_t ApplyBitMask(hash_t hash) const { return hash & bitmask; }
   void InsertRow(data_ptr_t row_location);
   struct RowKeys {
     explicit RowKeys(const TupleDataLayout& layout);

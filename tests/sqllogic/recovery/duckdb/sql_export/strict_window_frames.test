@@ -1,0 +1,41 @@
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT x, count(*) OVER (ORDER BY x RANGE BETWEEN 0 PRECEDING AND CURRENT ROW) AS n
+FROM (VALUES (1), (2)) t(x) ORDER BY x;
+----
+x	n
+1	1
+2	1
+
+query
+SELECT x, count(*) OVER (ORDER BY x RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) AS n,
+       lead(x) OVER (ORDER BY x) AS next_value
+FROM (VALUES (1), (2)) t(x) ORDER BY x;
+----
+x	n	next_value
+1	1	2
+2	2	NULL
+
+query
+SELECT x, count(*) OVER (ORDER BY x RANGE BETWEEN INTERVAL 1 DAY PRECEDING AND CURRENT ROW) AS by_date,
+       count(*) OVER (ORDER BY CAST(x AS TIMESTAMP) RANGE BETWEEN INTERVAL 1 DAY PRECEDING AND CURRENT ROW) AS by_timestamp
+FROM (VALUES (DATE '2024-02-28'), (DATE '2024-02-29')) t(x) ORDER BY x;
+----
+x	by_date	by_timestamp
+2024-02-28	1	1
+2024-02-29	2	2
+
+query
+SELECT x, sum(x) OVER (ORDER BY x RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) AS last_one,
+       sum(x) OVER (ORDER BY x RANGE BETWEEN 2 PRECEDING AND CURRENT ROW) AS last_two
+FROM (VALUES (1), (2), (4)) t(x) ORDER BY x;
+----
+x	last_one	last_two
+1	1	1
+2	3	3
+4	4	6
+
+statement ok
+RESET sdb_faults;

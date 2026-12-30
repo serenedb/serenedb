@@ -22,6 +22,7 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {

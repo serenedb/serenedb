@@ -44,7 +44,7 @@ enum class PEGParseState {
 class PEGExpressionParser {
  public:
   explicit PEGExpressionParser(const std::vector<PEGToken>& tokens_p)
-    : tokens(tokens_p), pos(0) {}
+    : tokens(tokens_p) {}
 
   PEGExpression Parse() {
     auto root = ParseChoice();
@@ -56,7 +56,7 @@ class PEGExpressionParser {
 
  private:
   const std::vector<PEGToken>& tokens;
-  idx_t pos;
+  idx_t pos{0};
 
   bool HasNext() const { return pos < tokens.size(); }
   const PEGToken& Peek() const { return tokens[pos]; }
@@ -167,7 +167,7 @@ class PEGExpressionParser {
   }
 };
 
-static PEGExpression BuildExpression(const std::vector<PEGToken>& tokens) {
+PEGExpression BuildExpression(const std::vector<PEGToken>& tokens) {
   PEGExpressionParser parser(tokens);
   return parser.Parse();
 }
@@ -255,10 +255,10 @@ void PEGParser::ParseRules(const char* grammar) {
               "Failed to parse grammar - expected a parameter at position %d",
               c);
           }
-          parameters.insert(std::make_pair(
+          parameters.emplace(
             string_t(grammar + parameter_start,
                      UnsafeNumericCast<uint32_t>(c - parameter_start)),
-            parameters.size()));
+            parameters.size());
           if (grammar[c] != ')') {
             throw InternalException(
               "Failed to parse grammar - expected closing bracket at position "

@@ -33,6 +33,7 @@
 #include "iresearch/search/top/phrase_bound.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -73,9 +74,11 @@ class PrunedPhrase : public Root {
         doc = MatchFirst(doc, max, collector, batch);
         continue;
       }
-      if (doc > _block_last) {
-        doc = SkipBlocks(doc, threshold);
-        continue;
+      if constexpr (Slots::kHasLeaves) {
+        if (doc > _block_last) {
+          doc = SkipBlocks(doc, threshold);
+          continue;
+        }
       }
       const auto end = _block_last < max ? _block_last + 1 : max;
       if (_skip != 0) {
@@ -170,7 +173,7 @@ class PrunedPhrase : public Root {
                       LoserScoreCollector& collector, Batch& batch) {
     FlushBatch(collector, batch);
     doc = Resolve(_slots.Gating(), [&]<bool Gating> IRS_FORCE_INLINE {
-      return Bound<Gating>(doc, end, collector);
+      return Bound < Gating && Slots::kHasLeaves > (doc, end, collector);
     });
     if (_seen >= kWindow) {
       if (_passed * kPassShare > _seen) {
@@ -255,8 +258,9 @@ class PrunedPhrase : public Root {
   IRS_NO_INLINE void RaiseLeastFreq(score_t threshold) {
     if (_bound.Bounded()) {
       for (; _least_freq != kLeastFreqCap; ++_least_freq) {
-        _least_score = _bound.ScoreOf(
-          {.freq = _least_freq, .norm = _normed ? _least_freq : 1});
+        _least_score =
+          _bound.ScoreOf({.freq = _least_freq,
+                          .norm = _normed ? _slots.LeastNorm(_least_freq) : 1});
         if (_least_score > threshold) {
           return;
         }
@@ -283,7 +287,8 @@ class PrunedPhrase : public Root {
   ScoreFunction _score;
   PhraseBound _bound;
   ColumnArgsFetcher& _fetcher;
-  doc_id_t _block_last = doc_limits::kInvalid;
+  doc_id_t _block_last =
+    Slots::kHasLeaves ? doc_limits::kInvalid : doc_limits::kEOF;
   uint32_t _run = std::numeric_limits<uint32_t>::max();
   uint32_t _hint_at = 0;
   score_t _run_score = 0;

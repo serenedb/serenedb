@@ -197,11 +197,7 @@ class ExactChain : public Root {
 namespace irs {
 
 ann::Root::ptr ExactVectorQuery::PlanAnn(const ann::Context& ctx) const {
-  const auto record = Stats(ann::ScoredOf(ctx));
-  const detail::ScoreArgs score{.scorer = record.scorer,
-                                .stats = record.stats,
-                                .fetcher = &ctx.fetcher,
-                                .boost = Boost()};
+  const auto score = detail::ArgsOf(*this, ann::ScoredOf(ctx));
   return std::make_unique<ann::ExactChain>(*this, score,
                                            ann::ExactRouteOf(*this, ctx));
 }

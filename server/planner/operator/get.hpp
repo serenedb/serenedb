@@ -44,7 +44,14 @@ class LogicalGet : public LogicalOperator {
              std::unique_ptr<FunctionData> bind_data,
              std::vector<LogicalType> returned_types,
              std::vector<Identifier> returned_names,
-             virtual_column_map_t virtual_columns = virtual_column_map_t());
+             virtual_column_map_t virtual_columns_p = virtual_column_map_t())
+    : LogicalOperator(LogicalOperatorType::LOGICAL_GET),
+      table_index(table_index),
+      function(std::move(function)),
+      bind_data(std::move(bind_data)),
+      returned_types(std::move(returned_types)),
+      names(std::move(returned_names)),
+      virtual_columns(std::move(virtual_columns_p)) {}
 
   //! Whether the source invocation requested an ordinality column
   OrdinalityType source_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
@@ -84,6 +91,7 @@ class LogicalGet : public LogicalOperator {
   std::vector<Identifier> input_table_names;
   //! For a table-in-out function, the set of projected input columns
   std::vector<column_t> projected_input;
+  idx_t estimated_rows_per_input = 1;
   //! Currently stores File Filters (as strings) applied by hive
   //! partitioning/complex filter pushdown and sample rate pushed down into the
   //! table scan Stored so the can be included in explain output
@@ -121,16 +129,22 @@ class LogicalGet : public LogicalOperator {
   const Identifier& GetColumnName(const ColumnIndex& column_index) const;
 
  public:
-  void SetColumnIds(std::vector<ColumnIndex>&& column_ids);
+  void SetColumnIds(std::vector<ColumnIndex>&& column_ids) {
+    this->column_ids = std::move(column_ids);
+  }
   ProjectionIndex AddColumnId(column_t column_id);
   ProjectionIndex TryGetProjectionIndex(idx_t col_idx) const;
-  const std::vector<ColumnIndex>& GetColumnIds() const;
-  std::vector<ColumnIndex>& GetMutableColumnIds();
+  const std::vector<ColumnIndex>& GetColumnIds() const { return column_ids; }
+  std::vector<ColumnIndex>& GetMutableColumnIds() { return column_ids; }
   std::vector<ColumnBinding> GetColumnBindings() override;
   idx_t EstimateCardinality(ClientContext& context) override;
   //! Estimate cardinality from the source without using this operator's cached
   //! estimate.
   idx_t EstimateSourceCardinality(ClientContext& context);
+  idx_t EstimateInOutCardinality(idx_t input_rows) const;
+  bool ProjectsAllInput() const {
+    return !children.empty() && !expressions.empty();
+  }
   bool TryGetStorageIndex(const ColumnIndex& column_index,
                           StorageIndex& out_index) const;
   void SetScanOrder(ClientContext& context,
@@ -148,7 +162,9 @@ class LogicalGet : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
 
   const ColumnIndex& GetColumnIndex(ColumnBinding binding) const;
-  const ColumnIndex& GetColumnIndex(ProjectionIndex proj_index) const;
+  const ColumnIndex& GetColumnIndex(ProjectionIndex proj_index) const {
+    return GetColumnIndex(ColumnBinding(table_index, proj_index));
+  }
 
   static optional_ptr<LogicalGet> TopNConsumer(LogicalOperator& input,
                                                idx_t order_count,

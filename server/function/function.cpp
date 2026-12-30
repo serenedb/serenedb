@@ -26,6 +26,7 @@
 
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -61,10 +62,6 @@ bool IsUnresolved(const Expression& argument) {
 
 }  // namespace
 
-std::unique_ptr<FunctionData> TableFunctionData::Copy() const {
-  return nullptr;
-}
-
 std::string FunctionParameter::ToString() const {
   const std::string_view prefix =
     _kind == FunctionParameterKind::VAR_POSITIONAL ? "*"
@@ -85,10 +82,9 @@ TypedKwargs TypedKwargs::Merge(const TypedKwargs& other) const {
 }
 
 const TypedKwarg* TypedKwargs::Find(std::string_view name) const noexcept {
-  const auto option = absl::c_find_if(_options, [&](const TypedKwarg& each) {
+  return irs::FindIf(_options, [&](const TypedKwarg& each) {
     return each.name == name || absl::c_linear_search(each.aliases, name);
   });
-  return option == _options.end() ? nullptr : &*option;
 }
 
 std::vector<std::string_view> TypedKwargs::GetNames() const {
@@ -118,10 +114,9 @@ FunctionSignature::FunctionSignature(std::vector<LogicalType> arguments,
 
 const FunctionParameter* FunctionSignature::Find(
   FunctionParameterKind kind) const noexcept {
-  const auto parameter = absl::c_find_if(
-    _parameters,
-    [&](const FunctionParameter& each) { return each.GetKind() == kind; });
-  return parameter == _parameters.end() ? nullptr : &*parameter;
+  return irs::FindIf(_parameters, [&](const FunctionParameter& each) {
+    return each.GetKind() == kind;
+  });
 }
 
 FunctionSignature& FunctionSignature::AddTypedKwargs(Identifier name,
@@ -202,7 +197,7 @@ std::string FunctionSignature::ToString() const {
   if (positional_only != 0 && positional_only == _parameters.size()) {
     result += ", /";
   }
-  result += ")";
+  result += ')';
   if (_return_type.IsValid()) {
     absl::StrAppend(&result, " -> ", _return_type.ToString());
   }
@@ -343,10 +338,6 @@ SimpleFunction::SimpleFunction(Identifier name,
   }
 }
 
-std::string SimpleFunction::ToString() const {
-  return absl::StrCat(SQLIdentifier::ToString(name), signature.ToString());
-}
-
 BoundSimpleFunction::BoundSimpleFunction(const SimpleFunction& function)
   : name{function.GetName()},
     return_type{function.GetReturnType()},
@@ -408,7 +399,7 @@ std::unique_ptr<Expression> BindFunctionInput::CastToParameter(
 }
 
 Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   _requires_constant = true;
 #endif
   SDB_ENSURE(index < _arguments.size(), "function ", _function.GetName(),

@@ -21,8 +21,6 @@
 
 namespace duckdb {
 
-class ClientContext;
-class FileSystem;
 class IcebergScanOrder;
 struct IcebergTableFilters;
 
@@ -72,7 +70,9 @@ class ClientSideScanPlanProvider final : public IcebergScanPlanProvider {
                              idx_t filter_count) override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
   void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
-                           idx_t filter_count) override;
+                           idx_t filter_count) override {
+    store.ReadDeleteManifests(manifest_indexes, filter_count);
+  }
   std::vector<IcebergDeleteFileReference> GetDeleteFiles(
     std::span<const idx_t> manifest_indexes) override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
@@ -87,7 +87,9 @@ class ClientSideScanPlanProvider final : public IcebergScanPlanProvider {
   }
   bool DeleteFileAppliesToDataFile(
     const std::string& data_file_path,
-    const IcebergFileIdentity& delete_file) const override;
+    const IcebergFileIdentity& delete_file) const override {
+    return true;
+  }
   const std::vector<IcebergManifestListEntry>& DataManifests() override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
   const std::vector<IcebergManifestListEntry>& DeleteManifests() override
@@ -105,22 +107,29 @@ class ClientSideScanPlanProvider final : public IcebergScanPlanProvider {
 
 class ServerSideScanPlanProvider final : public IcebergScanPlanProvider {
  public:
-  explicit ServerSideScanPlanProvider(IcebergServerSideScanPlan plan);
+  explicit ServerSideScanPlanProvider(IcebergServerSideScanPlan plan_p)
+    : plan(std::move(plan_p)) {}
 
-  void LoadManifestList() override;
+  void LoadManifestList() override {}
   void StartDataManifestScan(const std::vector<bool>& matching_manifests,
                              idx_t filter_count) override;
   void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
-                           idx_t filter_count) override;
+                           idx_t filter_count) override {}
   std::vector<IcebergDeleteFileReference> GetDeleteFiles(
     std::span<const idx_t> manifest_indexes) override;
-  bool TryGetNextBatch(IcebergDataViewCursor& cursor) override;
-  void FinishScanTasks() override;
+  bool TryGetNextBatch(IcebergDataViewCursor& cursor) override {
+    return cursor.has_current_batch || read_state.TryReadBatch(cursor);
+  }
+  void FinishScanTasks() override {}
   bool DeleteFileAppliesToDataFile(
     const std::string& data_file_path,
     const IcebergFileIdentity& delete_file) const override;
-  const std::vector<IcebergManifestListEntry>& DataManifests() override;
-  const std::vector<IcebergManifestListEntry>& DeleteManifests() override;
+  const std::vector<IcebergManifestListEntry>& DataManifests() override {
+    return plan.data_manifests;
+  }
+  const std::vector<IcebergManifestListEntry>& DeleteManifests() override {
+    return plan.delete_manifests;
+  }
 
  private:
   //! Declared before parsed delete data so its manifest-entry references are

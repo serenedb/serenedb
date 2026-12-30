@@ -76,8 +76,7 @@ bool DocsCompletions(const char* line, duckdb::idx_t length,
   static constexpr const char* kPrefixes[] = {".docs ", ".doc "};
   for (auto* prefix : kPrefixes) {
     const std::string marker(prefix);
-    if (text.size() < marker.size() ||
-        text.compare(0, marker.size(), marker) != 0) {
+    if (text.size() < marker.size() || !text.starts_with(marker)) {
       continue;
     }
     argument_start = marker.size();

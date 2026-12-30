@@ -62,10 +62,6 @@ void JSONScanData::SetKeys(const std::vector<Identifier>& names,
     });
 }
 
-void JSONScanData::InitializeFormats() {
-  InitializeFormats(options.auto_detect);
-}
-
 void JSONScanData::InitializeFormats(bool auto_detect_p) {
   type_id_map_t<std::vector<StrpTimeFormat>> candidate_formats;
   // Initialize date_format_map if anything was specified
@@ -402,7 +398,7 @@ void JSONScan::BindSchema(
 
   // Reading GeoJSON is opt-in, but a .geojson / .geojsonl file name is opt-in
   // enough
-  if (!options.geojson.has_value()) {
+  if (!options.geojson) {
     const auto first_file = files.GetFirstFile().path;
     options.geojson = absl::EndsWithIgnoreCase(first_file, ".geojson") ||
                       absl::EndsWithIgnoreCase(first_file, ".geojsonl");

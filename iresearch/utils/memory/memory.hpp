@@ -34,8 +34,8 @@ class AllocatorArrayDeallocator {
   using traits_t = std::allocator_traits<Alloc>;
 
  public:
-  using allocator_type = typename traits_t::allocator_type;
-  using pointer = typename traits_t::pointer;
+  using allocator_type = traits_t::allocator_type;
+  using pointer = traits_t::pointer;
 
   static_assert(std::is_nothrow_move_constructible_v<allocator_type>);
   static_assert(std::is_nothrow_move_assignable_v<allocator_type>);
@@ -77,8 +77,8 @@ template<typename T, typename Alloc>
 auto AllocateUnique(Alloc&& alloc, size_t size, AllocateOnlyTag /*tag*/) {
   static_assert(std::is_array_v<T> && std::extent_v<T> == 0);
   using traits_t = std::allocator_traits<std::remove_cvref_t<Alloc>>;
-  using pointer = typename traits_t::pointer;
-  using allocator_type = typename traits_t::allocator_type;
+  using pointer = traits_t::pointer;
+  using allocator_type = traits_t::allocator_type;
   using deleter_t = AllocatorArrayDeallocator<allocator_type>;
   using unique_ptr_t = std::unique_ptr<T, deleter_t>;
 

@@ -153,6 +153,8 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
   // this file with that of other files when this function is wrapped into a
   // multi-file function. This is only needed when the columns are not known
   result->keep_structure = options.name_list.empty();
+  result->has_unseen_files =
+    file_input.multi_file_scan && !file_input.multi_file_options->union_by_name;
 
   SimpleMultiFileList file_list(std::vector<OpenFileInfo>{result->file});
   std::vector<std::shared_ptr<JsonSource>> sampled_sources;
@@ -203,9 +205,9 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(
     for (auto& column_index : input.column_indexes) {
       const auto col_id = column_index.GetPrimaryIndex();
       if (col_id == MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-        result->scanned_types.push_back(LogicalType::BIGINT);
+        result->scanned_types.emplace_back(LogicalType::BIGINT);
       } else if (IsVirtualColumn(col_id)) {
-        result->scanned_types.push_back(LogicalType::BOOLEAN);
+        result->scanned_types.emplace_back(LogicalType::BOOLEAN);
       } else {
         result->scanned_types.push_back(json_data.types[col_id]);
       }
@@ -312,6 +314,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     return std::move(result);
   }
   JSONStructureNode merged;
+  bool saw_every_record = input.has_every_file;
   optional_ptr<const ReadSingleJSONFileData> first_file;
   for (auto& bind_data : input.bind_data) {
     auto& json_data = downCast<ReadSingleJSONFileData>(bind_data.get());
@@ -321,6 +324,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
       return nullptr;
     }
     JSONStructure::MergeNodes(merged, *json_data.structure, true);
+    saw_every_record &= json_data.saw_every_record;
     if (!first_file) {
       first_file = json_data;
     }
@@ -346,7 +350,8 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   return_types.clear();
   names.clear();
   JSONScan::StructureToColumns(context, result->options, merged,
-                               result->feature_columns, return_types, names);
+                               saw_every_record, result->feature_columns,
+                               return_types, names);
 
   result->SetKeys(names, return_types);
   JSONScan::DeduplicateColumnNames(names);

@@ -334,6 +334,44 @@ TEST(HttpfsTest, SignsGcssPathsForCloudStorage) {
   }
 }
 
+TEST(HttpfsTest, AsksForTheTokenOfASecretOnce) {
+  tests::Environment env;
+  tests::Directory directory;
+  Server tokens{[](const std::string&, const std::string&) {
+    return Reply{
+      http::test::Ok(R"({"access_token": "ya29.once", "expires_in": 3599})")};
+  }};
+  env.Set(
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    directory.Write(
+      "adc.json", absl::StrCat(R"({"type": "authorized_user", "client_id": "c",
+                             "client_secret": "s", "refresh_token": "r",
+                             "token_uri": ")",
+                               tokens.Url("/token"), R"("})")));
+  Objects store;
+  auto connection = std::make_unique<duckdb::Connection>();
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_token (TYPE gcs, PROVIDER "
+                 "credential_chain, ENDPOINT '",
+                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
+  for (const auto* name : {"a", "b", "c"}) {
+    store.Add(absl::StrCat("/bucket/", name), name);
+    const auto output =
+      Execute(*connection, absl::StrCat("SELECT content || '!' FROM "
+                                        "read_text('gcss://bucket/",
+                                        name, "')"));
+    EXPECT_TRUE(absl::StrContains(output, absl::StrCat(name, "!"))) << output;
+  }
+  Execute(*connection, "DROP SECRET httpfs_token");
+  EXPECT_EQ(tokens.Requests(), 1);
+  const auto requests = store.Requests();
+  EXPECT_GE(requests.size(), 3);
+  for (const auto& seen : requests) {
+    EXPECT_TRUE(Has(seen, "Authorization: Bearer ya29.once")) << seen.head;
+  }
+}
+
 TEST(HttpfsTest, ReopensAGcsObjectAtTheGenerationOfItsVersionTag) {
   Objects store;
   for (const auto* name : {"/bucket/a.bin", "/bucket/b.bin", "/bucket/c.bin"}) {

@@ -18,6 +18,7 @@
 #include <span>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -76,20 +77,6 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(
   return &get;
 }
 
-LogicalGet::LogicalGet(TableIndex table_index, BoundTableFunction function,
-                       std::unique_ptr<FunctionData> bind_data,
-                       std::vector<LogicalType> returned_types,
-                       std::vector<Identifier> returned_names,
-                       virtual_column_map_t virtual_columns_p)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_GET),
-    table_index(table_index),
-    function(std::move(function)),
-    bind_data(std::move(bind_data)),
-    returned_types(std::move(returned_types)),
-    names(std::move(returned_names)),
-    virtual_columns(std::move(virtual_columns_p)),
-    extra_info() {}
-
 const sdb::catalog::TableDefinition* LogicalGet::GetTable() const {
   const auto* local =
     relation ? std::get_if<sdb::catalog::LocalRelation>(&*relation) : nullptr;
@@ -123,21 +110,7 @@ void LogicalGet::AddScanParams(MAP& result) const {
   }
   result["Column Filter"] = std::move(filters_info);
 
-  if (extra_info.sample_options) {
-    result["Sample Method"] = absl::StrCat(
-      "System: ", extra_info.sample_options->sample_size.ToString(),
-      extra_info.sample_options->is_percentage ? "%" : " rows");
-  }
-
-  if (!extra_info.file_filters.empty()) {
-    result["File Filters"] = extra_info.file_filters;
-    if (extra_info.filtered_files.IsValid() &&
-        extra_info.total_files.IsValid()) {
-      result["Scanning Files"] =
-        absl::StrCat(extra_info.filtered_files.GetIndex(), "/",
-                     extra_info.total_files.GetIndex());
-    }
-  }
+  extra_info.AddParams(result);
 }
 
 InsertionOrderPreservingMap<std::string> LogicalGet::ParamsToString() const {
@@ -169,22 +142,10 @@ InsertionOrderPreservingMap<ExplainValue> LogicalGet::ParamsToValue() const {
   return result;
 }
 
-void LogicalGet::SetColumnIds(std::vector<ColumnIndex>&& column_ids) {
-  this->column_ids = std::move(column_ids);
-}
-
 ProjectionIndex LogicalGet::AddColumnId(column_t column_id) {
   ProjectionIndex result(column_ids.size());
   column_ids.emplace_back(column_id);
   return result;
-}
-
-const std::vector<ColumnIndex>& LogicalGet::GetColumnIds() const {
-  return column_ids;
-}
-
-std::vector<ColumnIndex>& LogicalGet::GetMutableColumnIds() {
-  return column_ids;
 }
 
 ProjectionIndex LogicalGet::TryGetProjectionIndex(idx_t col_idx) const {
@@ -205,17 +166,11 @@ const ColumnIndex& LogicalGet::GetColumnIndex(ColumnBinding binding) const {
   return column_ids[binding.column_index];
 }
 
-const ColumnIndex& LogicalGet::GetColumnIndex(
-  ProjectionIndex proj_index) const {
-  return GetColumnIndex(ColumnBinding(table_index, proj_index));
-}
-
 std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {
-  if (column_ids.empty()) {
-    return {ColumnBinding(table_index, ProjectionIndex(0))};
-  }
   std::vector<ColumnBinding> result;
-  if (projection_ids.empty()) {
+  if (column_ids.empty()) {
+    result.emplace_back(table_index, ProjectionIndex(0));
+  } else if (projection_ids.empty()) {
     for (auto col_idx : ProjectionIndex::GetIndexes(column_ids.size())) {
       result.emplace_back(table_index, ProjectionIndex(col_idx));
     }
@@ -224,7 +179,9 @@ std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {
       result.emplace_back(table_index, proj_id);
     }
   }
-  if (!projected_input.empty()) {
+  if (ProjectsAllInput()) {
+    result.append_range(children[0]->GetColumnBindings());
+  } else if (!projected_input.empty()) {
     if (children.size() != 1) {
       throw InternalException(
         "LogicalGet::project_input can only be set for table-in-out functions");
@@ -296,7 +253,9 @@ void LogicalGet::ResolveTypes() {
       types.push_back(GetColumnType(index));
     }
   }
-  if (!projected_input.empty()) {
+  if (ProjectsAllInput()) {
+    types.append_range(children[0]->types);
+  } else if (!projected_input.empty()) {
     if (children.size() != 1) {
       throw InternalException(
         "LogicalGet::project_input can only be set for table-in-out functions");
@@ -352,9 +311,17 @@ idx_t LogicalGet::EstimateSourceCardinality(ClientContext& context) {
     }
   }
   if (!children.empty()) {
-    return children[0]->EstimateCardinality(context);
+    return EstimateInOutCardinality(children[0]->EstimateCardinality(context));
   }
   return 1;
+}
+
+idx_t LogicalGet::EstimateInOutCardinality(idx_t input_rows) const {
+  idx_t rows;
+  return TryMultiplyOperator::Operation(input_rows, estimated_rows_per_input,
+                                        rows)
+           ? rows
+           : std::numeric_limits<idx_t>::max();
 }
 
 void LogicalGet::SetScanOrder(ClientContext& context,
@@ -445,7 +412,7 @@ void LogicalGet::Serialize(Serializer& serializer) const {
 }
 
 std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
-  if (bind_info) {
+  if (bind_info || ProjectsAllInput()) {
     return nullptr;
   }
   auto data = irs::utils::CopyOf(bind_data);

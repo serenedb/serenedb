@@ -1,0 +1,332 @@
+statement ok
+CREATE TABLE variant_documents AS SELECT id, v::JSON::VARIANT AS v FROM (VALUES
+  (1, '[1, 2]'),
+  (2, '["3"]'),
+  (3, '["x", 5]'),
+  (4, '"[7, 8]"'),
+  (5, '{"a": 1, "b": "x"}'),
+  (6, '{"a": 1}'),
+  (7, '{"b": 1, "a": 2, "c": 3}'),
+  (8, '{"a": "y", "b": 2}'),
+  (9, '{"A": 4}'),
+  (10, '{"c": 5}'),
+  (11, '[1, "x"]'),
+  (12, '[1]'),
+  (13, '[{"a": 1}, null]'),
+  (14, '[{"a": 1}, {"b": 2}]'),
+  (15, '[{"a": 1}, {"a": 2, "b": 2}]'),
+  (16, '[]'),
+  (17, '7'),
+  (18, '"8"'),
+  (19, 'null'),
+  (20, NULL),
+  (21, '[[1, 2], [3]]'),
+  (22, '[["4"], null, []]'),
+  (23, '[{"key": "k", "value": 1}, {"key": "l", "value": 2}]'),
+  (24, '[{"key": "k", "value": 1}, {"key": "k", "value": 2}]'),
+  (25, '[{"key": null, "value": 1}]'),
+  (26, '{"a": [1, 2], "b": null}')) t(id, v);
+
+query
+SELECT id, TRY_CAST(v AS INTEGER) AS r FROM variant_documents ORDER BY id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	NULL
+12	NULL
+13	NULL
+14	NULL
+15	NULL
+16	NULL
+17	7
+18	8
+19	NULL
+20	NULL
+21	NULL
+22	NULL
+23	NULL
+24	NULL
+25	NULL
+26	NULL
+
+query
+SELECT id, TRY_CAST(v AS INTEGER[]) AS r FROM variant_documents ORDER BY id;
+----
+id	r
+1	{1,2}
+2	{3}
+3	NULL
+4	{7,8}
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	NULL
+12	{1}
+13	NULL
+14	NULL
+15	NULL
+16	{}
+17	NULL
+18	NULL
+19	NULL
+20	NULL
+21	NULL
+22	NULL
+23	NULL
+24	NULL
+25	NULL
+26	NULL
+
+query
+SELECT id, TRY_CAST(v AS INTEGER[2]) AS r FROM variant_documents ORDER BY id;
+----
+id	r
+1	{1,2}
+2	NULL
+3	NULL
+4	{7,8}
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	NULL
+12	NULL
+13	NULL
+14	NULL
+15	NULL
+16	NULL
+17	NULL
+18	NULL
+19	NULL
+20	NULL
+21	NULL
+22	NULL
+23	NULL
+24	NULL
+25	NULL
+26	NULL
+
+query
+SELECT id, TRY_CAST(v AS INTEGER[][])::VARCHAR AS r FROM variant_documents ORDER BY id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	NULL
+12	NULL
+13	NULL
+14	NULL
+15	NULL
+16	[]
+17	NULL
+18	NULL
+19	NULL
+20	NULL
+21	[[1, 2], [3]]
+22	[[4], NULL, []]
+23	NULL
+24	NULL
+25	NULL
+26	NULL
+
+query
+SELECT id, TRY_CAST(v AS STRUCT(a INTEGER, b VARCHAR)) AS r FROM variant_documents ORDER BY id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	(1,x)
+6	(1,)
+7	(2,1)
+8	NULL
+9	(4,)
+10	NULL
+11	NULL
+12	NULL
+13	NULL
+14	NULL
+15	NULL
+16	NULL
+17	NULL
+18	NULL
+19	NULL
+20	NULL
+21	NULL
+22	NULL
+23	NULL
+24	NULL
+25	NULL
+26	NULL
+
+query
+SELECT id, TRY_CAST(v AS STRUCT(a INTEGER)[]) AS r FROM variant_documents ORDER BY id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	NULL
+12	NULL
+13	{(1),NULL}
+14	NULL
+15	{(1),(2)}
+16	{}
+17	NULL
+18	NULL
+19	NULL
+20	NULL
+21	NULL
+22	NULL
+23	NULL
+24	NULL
+25	NULL
+26	NULL
+
+query
+SELECT id, TRY_CAST(v AS TUPLE(INTEGER, VARCHAR)) AS r FROM variant_documents ORDER BY id;
+----
+id	r
+1	(1,2)
+2	NULL
+3	NULL
+4	NULL
+5	(1,x)
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	(1,x)
+12	NULL
+13	NULL
+14	NULL
+15	NULL
+16	NULL
+17	NULL
+18	NULL
+19	NULL
+20	NULL
+21	NULL
+22	NULL
+23	NULL
+24	NULL
+25	NULL
+26	NULL
+
+query
+SELECT id, TRY_CAST(v AS MAP(VARCHAR, INTEGER)) AS r FROM variant_documents ORDER BY id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	{"(a,1)"}
+7	{"(a,2)","(b,1)","(c,3)"}
+8	NULL
+9	{"(A,4)"}
+10	{"(c,5)"}
+11	NULL
+12	NULL
+13	NULL
+14	NULL
+15	NULL
+16	{}
+17	NULL
+18	NULL
+19	NULL
+20	NULL
+21	NULL
+22	NULL
+23	{"(k,1)","(l,2)"}
+24	NULL
+25	NULL
+26	NULL
+
+query
+SELECT id, v::STRUCT(a INTEGER, b VARCHAR) AS r FROM (SELECT * FROM variant_documents ORDER BY id DESC) WHERE id IN (5, 6, 7, 9);
+----
+id	r
+9	(4,)
+7	(2,1)
+6	(1,)
+5	(1,x)
+
+query
+SELECT id, v::INTEGER[][]::VARCHAR AS r FROM (SELECT * FROM variant_documents ORDER BY id DESC) WHERE id IN (16, 21, 22);
+----
+id	r
+22	[[4], NULL, []]
+21	[[1, 2], [3]]
+16	[]
+
+query
+SELECT ([NULL, {'a': 1}]::VARIANT)::STRUCT(a JSON)[] AS r;
+----
+r
+{NULL,(1)}
+
+query
+SELECT count(*) AS lists, sum(len(x)) AS elements FROM (SELECT (CASE WHEN i % 3 = 0 THEN [NULL, {'a': i}] ELSE [{'a': i}, NULL, NULL] END::VARIANT)::STRUCT(a JSON)[] AS x FROM range(5000) t(i));
+----
+lists	elements
+5000	13333
+
+statement error
+SELECT v::MAP(VARCHAR, INTEGER) FROM variant_documents WHERE id = 24;
+----
+db error: ERROR: Map keys must be unique, can't convert VARIANT to 'MAP(VARCHAR, INTEGER)'
+
+
+statement error
+SELECT v::MAP(VARCHAR, INTEGER) FROM variant_documents WHERE id = 25;
+----
+db error: ERROR: Map keys can not be NULL, can't convert VARIANT to 'MAP(VARCHAR, INTEGER)'
+
+
+statement error
+SELECT v::TUPLE(INTEGER, VARCHAR) FROM variant_documents WHERE id = 6;
+----
+db error: ERROR: Expected to find VARIANT(ARRAY), found VARIANT(OBJECT) instead, can't convert to 'TUPLE(INTEGER, VARCHAR)'
+
+
+statement error
+SELECT v::INTEGER FROM (VALUES ('5'::VARIANT), ('a'::VARIANT), ('b'::VARIANT)) t(v);
+----
+db error: ERROR: Can't convert VARIANT(VARCHAR) value 'a' to 'INTEGER'
+
+
+statement ok
+DROP TABLE variant_documents;

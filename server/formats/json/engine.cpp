@@ -40,6 +40,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/map.hpp"
@@ -228,12 +229,11 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
   }
   auto& function = downCast<BoundFunctionExpression>(expr);
   auto& children = function.GetChildren();
-  if (children.size() != 2 ||
-      children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  auto& key = downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (key.IsNull() || key.type().id() != LogicalTypeId::VARCHAR) {
+  const auto* key = children.size() != 2
+                      ? nullptr
+                      : BoundConstantExpression::TryGetNotNull(
+                          *children[1], LogicalTypeId::VARCHAR);
+  if (!key) {
     return false;
   }
   auto& name = function.Function().GetName();
@@ -241,7 +241,7 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
     if (!PathOf(*children[0], path, text) || text) {
       return false;
     }
-    const auto& field = StringValue::Get(key);
+    const auto& field = StringValue::Get(*key);
     path.push_back(field);
     return absl::c_count_if(
              StructType::GetChildTypes(children[0]->GetReturnType()),
@@ -259,7 +259,7 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
     return false;
   }
   text = true;
-  return is_member ? ParseMemberName(key, path) : ParseJsonPath(key, path);
+  return is_member ? ParseMemberName(*key, path) : ParseJsonPath(*key, path);
 }
 
 LogicalTypeId WalkLeaf(const LogicalType& type) {
@@ -367,12 +367,11 @@ bool CollectWalk(const Expression& expr, idx_t column,
       } else if (type == ExpressionType::COMPARE_IN) {
         predicate.check = JsonPathCheck::IN_LIST;
         for (idx_t i = 1; i < children.size(); i++) {
-          if (children[i]->GetExpressionClass() !=
-              ExpressionClass::BOUND_CONSTANT) {
+          const auto* value = BoundConstantExpression::TryGet(*children[i]);
+          if (!value) {
             return false;
           }
-          predicate.constants.push_back(
-            downCast<BoundConstantExpression>(*children[i]).GetValue());
+          predicate.constants.push_back(*value);
         }
       } else {
         return false;
@@ -383,32 +382,24 @@ bool CollectWalk(const Expression& expr, idx_t column,
     }
     case ExpressionClass::BOUND_FUNCTION: {
       auto& function = downCast<BoundFunctionExpression>(expr);
-      auto type = function.GetExpressionType();
-      if (!BoundComparisonExpression::IsComparison(type) ||
-          ComparisonAcceptsNulls(type)) {
+      if (!BoundComparisonExpression::IsComparison(function) ||
+          ComparisonAcceptsNulls(function.GetExpressionType())) {
         return false;
       }
-      auto& children = function.GetChildren();
-      idx_t side = 0;
-      if (children[0]->GetExpressionClass() ==
-          ExpressionClass::BOUND_CONSTANT) {
-        side = 1;
-        type = FlipComparisonExpression(type);
-      }
-      if (children[1 - side]->GetExpressionClass() !=
-            ExpressionClass::BOUND_CONSTANT ||
-          !WalkLeafType(children[side]->GetReturnType())) {
+      const auto [input, constant, type] =
+        BoundComparisonExpression::ConstantOnTheRight(function);
+      const auto* value = BoundConstantExpression::TryGet(constant);
+      if (!value || !WalkLeafType(input.GetReturnType())) {
         return false;
       }
       JsonPathPredicate predicate{
         column, {}, false, JsonPathCheck::COMPARE, type};
-      if (!PathOf(*children[side], predicate.path, predicate.text) ||
+      if (!PathOf(input, predicate.path, predicate.text) ||
           predicate.path.empty()) {
         return false;
       }
-      predicate.constants.push_back(
-        downCast<BoundConstantExpression>(*children[1 - side]).GetValue());
-      FinishWalk(predicate, children[side]->GetReturnType());
+      predicate.constants.push_back(*value);
+      FinishWalk(predicate, input.GetReturnType());
       out.push_back(std::move(predicate));
       return true;
     }
@@ -447,18 +438,12 @@ T LeafConstant(const JsonPathPredicate& predicate, idx_t index) {
 template<typename T>
 bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
   if (predicate.check == JsonPathCheck::IN_LIST) {
-    idx_t low = 0;
-    idx_t high = LeafConstantCount<T>(predicate);
-    while (low < high) {
-      const idx_t middle = low + (high - low) / 2;
-      if (LessThan::Operation(LeafConstant<T>(predicate, middle), leaf)) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    return low < LeafConstantCount<T>(predicate) &&
-           Equals::Operation(leaf, LeafConstant<T>(predicate, low));
+    const auto count = LeafConstantCount<T>(predicate);
+    const auto index = irs::PartitionIndex(0, count, [&](size_t i) {
+      return LessThan::Operation(LeafConstant<T>(predicate, i), leaf);
+    });
+    return index < count &&
+           Equals::Operation(leaf, LeafConstant<T>(predicate, index));
   }
   if (predicate.never) {
     return false;
@@ -488,7 +473,7 @@ std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,
     return complete ? std::optional<bool>(true) : std::nullopt;
   }
   const auto line_end = NextNewline(data + offset, size - offset);
-  if (line_end == nullptr && !complete) {
+  if (!line_end && !complete) {
     return std::nullopt;
   }
   JSONParseError error;
@@ -503,7 +488,7 @@ bool JsonDetectFormat(const char* data, idx_t size, bool complete,
                       bool ignore_errors, JSONTreeParser& parser,
                       JSONFormat& format, JSONRecordType& record_type) {
   auto line_end = NextNewline(data, size);
-  if (line_end != nullptr) {
+  if (line_end) {
     idx_t line_size = line_end - data;
     SkipWhitespace(data, line_size, size);
     JSONParseError error;
@@ -522,7 +507,7 @@ bool JsonDetectFormat(const char* data, idx_t size, bool complete,
       return true;
     }
   }
-  const bool decided = complete || line_end != nullptr;
+  const bool decided = complete || line_end;
   idx_t offset = 0;
   SkipWhitespace(data, offset, size);
   auto remaining = size - offset;
@@ -532,7 +517,7 @@ bool JsonDetectFormat(const char* data, idx_t size, bool complete,
     idx_t read_size = 0;
     const auto record_end =
       ignore_errors ? NextNewline(data + offset, remaining) : nullptr;
-    if (record_end != nullptr &&
+    if (record_end &&
         !parser.ParsePrefix(data + offset, remaining, read_size, error)) {
       const auto by_line = FollowsBrokenLine(
         record_end, data + size - record_end, complete, parser);
@@ -580,13 +565,14 @@ static std::shared_ptr<CSVBufferManager> OpenJsonFile(
   ClientContext& context, const OpenFileInfo& file,
   FileCompressionType compression) {
   CSVReaderOptions options;
-  options.compression = compression;
+  options.compression = std::move(compression);
   return CSVBufferManager::Open(context, options, file);
 }
 
-JsonSource::JsonSource(ClientContext& context, OpenFileInfo file_p,
+JsonSource::JsonSource(ClientContext& context, const OpenFileInfo& file_p,
                        FileCompressionType compression)
-  : ScanFile(context, file_p, OpenJsonFile(context, file_p, compression)) {}
+  : ScanFile(context, file_p,
+             OpenJsonFile(context, file_p, std::move(compression))) {}
 
 JsonScanGlobal::JsonScanGlobal(ClientContext& context_p,
                                const JSONScanData& bind_p,
@@ -773,10 +759,6 @@ idx_t JsonScanGlobal::MaxThreads() const {
     return bind.max_threads.GetIndex();
   }
   return ranges->MaxThreads(context);
-}
-
-idx_t JsonScanGlobal::BufferCapacity() const {
-  return options.maximum_object_size * 2;
 }
 
 void JsonScanGlobal::Publish(idx_t range, JsonRangeOrigin origin,
@@ -1018,7 +1000,8 @@ void JsonScan::Begin() {
   if (first) {
     after_comma = false;
     Fill(3);
-    StringUtil::SkipBOM(data, size, cursor);
+    cursor += StringUtil::ByteOrderMarkSize(
+      std::string_view(data, size).substr(cursor));
     if (global.format == JSONFormat::ARRAY) {
       SkipArrayStart();
     }
@@ -1026,8 +1009,6 @@ void JsonScan::Begin() {
   line_start = file_offset + cursor;
   loaded = true;
 }
-
-void JsonScan::Release() { claimed = false; }
 
 bool JsonScan::ReadMore(bool may_idle) {
   if (Last()) {
@@ -1533,7 +1514,7 @@ bool JsonScan::WalkRejects(idx_t column,
         if (null) {
           return true;
         }
-        const auto kept = [&]() -> bool {
+        const auto kept = [&] -> bool {
           switch (predicate.leaf) {
             case LogicalTypeId::VARCHAR:
               return CompareLeaf(
@@ -1929,10 +1910,11 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
       if (!found[column]) {
         if constexpr (!CHECKS) {
           return JsonRecordResult::RETRY;
+        } else {
+          pending = JsonObjectError::MISSING;
+          pending_key = global.key_names[column];
+          break;
         }
-        pending = JsonObjectError::MISSING;
-        pending_key = global.key_names[column];
-        break;
       }
     }
   }
@@ -1979,7 +1961,7 @@ JsonRecordResult JsonScan::Rewrite(const char* json, idx_t len, idx_t row,
   return DecodeOwned(std::move(bytes), size, row, pass, vectors);
 }
 
-JsonRecordResult JsonScan::DecodeOwned(std::shared_ptr<RowBytes> bytes,
+JsonRecordResult JsonScan::DecodeOwned(const std::shared_ptr<RowBytes>& bytes,
                                        idx_t len, idx_t row,
                                        JsonDirectPass pass,
                                        std::span<Vector* const> vectors) {

@@ -37,7 +37,11 @@ class SegmentSession {
   SegmentSession() = default;
   SegmentSession(std::shared_ptr<const SegmentDirectory> directory,
                  const SegmentWriterOptions& options, std::atomic_uint64_t& ids,
-                 SegmentLimits limits);
+                 SegmentLimits limits)
+    : _directory{std::move(directory)},
+      _options{options},
+      _ids{&ids},
+      _limits{limits} {}
   SegmentSession(SegmentSession&&) noexcept = default;
   SegmentSession& operator=(SegmentSession&&) noexcept = default;
 

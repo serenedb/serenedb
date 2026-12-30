@@ -9,6 +9,7 @@ import urllib.parse
 WORKFLOWS = {"build-manual.yml": True, "jobs-schedule.yml": True, "bench-cloud-manual.yml": False}
 LOST = ("lost communication with the server", "received a shutdown signal")
 LOST_IN_LOG = "##[error]The runner has received a shutdown signal"
+NO_MACHINE = "was not acquired by Runner"
 RERUNS = 5
 WAIT = 600
 POLL = 10
@@ -37,16 +38,25 @@ def on_aws_failed(job):
     return job.get("conclusion") == "failure" and (job.get("runner_name") or "").startswith("aws-")
 
 
-def vm_lost(repo, job_id, api):
+def noted(repo, job_id, texts, api):
     notes = api(f"repos/{repo}/check-runs/{job_id}/annotations")
-    return (any(text in (a.get("message") or "") for a in notes for text in LOST)
+    return any(text in (a.get("message") or "") for a in notes for text in texts)
+
+
+def vm_lost(repo, job_id, api):
+    return (noted(repo, job_id, LOST, api)
             or LOST_IN_LOG in api(f"repos/{repo}/actions/jobs/{job_id}/logs", text=True))
+
+
+def got_no_machine(repo, job, api):
+    return (job.get("conclusion") == "cancelled" and not job.get("runner_name")
+            and noted(repo, job["id"], (NO_MACHINE,), api))
 
 
 def decide(run, newer, jobs, lost):
     if run.get("conclusion") != "failure" or run.get("run_attempt", 1) > RERUNS or newer:
         return None
-    failed = [j for j in jobs if j.get("conclusion") == "failure"]
+    failed = [j for j in jobs if j.get("conclusion") == "failure" or j["id"] in lost]
     gone = [j for j in failed if j["id"] in lost]
     if not gone:
         return None
@@ -74,13 +84,14 @@ def plan(repo, run_id, attempt, api, sleep=time.sleep):
         r["id"] != run["id"] and r["created_at"] > run["created_at"]
         for r in api(f"repos/{repo}/actions/workflows/{workflow}/runs?branch={branch}&per_page=100")["workflow_runs"])
     jobs = list(pages(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest", "jobs", api))
-    lost = {j["id"] for j in jobs if on_aws_failed(j) and vm_lost(repo, j["id"], api)}
+    lost = {j["id"] for j in jobs
+            if on_aws_failed(j) and vm_lost(repo, j["id"], api) or got_no_machine(repo, j, api)}
     return run, decide(run, newer, jobs, lost)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="rerun the jobs of a failed CI run that lost their AWS VM, such as a spot "
-                                             "VM that AWS took back")
+                                             "VM that AWS took back, or that GitHub found no machine for")
     ap.add_argument("--repo", required=True)
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--attempt", type=int, required=True)

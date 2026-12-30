@@ -23,11 +23,6 @@
 
 namespace duckdb {
 
-#ifdef DUCKDB_HASH_ZERO
-hash_t Hash(const char* val, size_t size) { return 0; }
-
-hash_t Hash(uint8_t* val, size_t size) { return 0; }
-#else
 template<>
 hash_t Hash(hugeint_t val) {
   return MurmurHash64(val.lower) ^
@@ -53,7 +48,7 @@ struct FloatingPointEqualityTransform {
 
 template<>
 hash_t Hash(float val) {
-  static_assert(sizeof(float) == sizeof(uint32_t), "");
+  static_assert(sizeof(float) == sizeof(uint32_t));
   FloatingPointEqualityTransform<float>::OP(val);
   uint32_t uval = Load<uint32_t>(const_data_ptr_cast(&val));
   return MurmurHash64(uval);
@@ -61,7 +56,7 @@ hash_t Hash(float val) {
 
 template<>
 hash_t Hash(double val) {
-  static_assert(sizeof(double) == sizeof(uint64_t), "");
+  static_assert(sizeof(double) == sizeof(uint64_t));
   FloatingPointEqualityTransform<double>::OP(val);
   uint64_t uval = Load<uint64_t>(const_data_ptr_cast(&val));
   return MurmurHash64(uval);
@@ -99,7 +94,7 @@ hash_t HashBytes(const_data_ptr_t ptr, const idx_t len) noexcept {
   }
 
   if (remainder != 0) {
-    if (AT_LEAST_8_BYTES) {
+    if constexpr (AT_LEAST_8_BYTES) {
       D_ASSERT(len >= 8);
       // Load remaining (<8) bytes (with a Load instead of a memcpy)
       const auto inv_rem = 8U - remainder;
@@ -168,6 +163,5 @@ hash_t Hash(const char* val, size_t size) {
 hash_t Hash(uint8_t* val, size_t size) {
   return HashBytes(const_data_ptr_cast(val), size);
 }
-#endif
 
 }  // namespace duckdb

@@ -41,8 +41,9 @@ enum class PipelineScheduleGraph : uint8_t {
 };
 
 struct PipelineScheduleStage {
-  PipelineScheduleStage(PipelineScheduleStageType type,
-                        std::shared_ptr<Pipeline> pipeline);
+  PipelineScheduleStage(PipelineScheduleStageType type_p,
+                        std::shared_ptr<Pipeline> pipeline_p)
+    : type(type_p), pipeline(std::move(pipeline_p)) {}
 
   PipelineScheduleStageType type;
   std::shared_ptr<Pipeline> pipeline;
@@ -83,7 +84,9 @@ struct PipelineSchedule {
     external_input_dependencies;
 
   bool HasCycle(
-    PipelineScheduleGraph graph = PipelineScheduleGraph::WITH_ANALYSIS) const;
+    PipelineScheduleGraph graph = PipelineScheduleGraph::WITH_ANALYSIS) const {
+    return !GetCycle(graph).empty();
+  }
   std::vector<PipelineScheduleEdge> GetCycle(
     PipelineScheduleGraph graph = PipelineScheduleGraph::WITH_ANALYSIS) const;
 };

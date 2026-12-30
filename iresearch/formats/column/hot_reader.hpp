@@ -31,6 +31,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace irs {
 
@@ -48,8 +49,7 @@ class HotChunkStats final {
 
  private:
   containers::FlatHashMap<const void*, duckdb::BaseStatistics> _full;
-  containers::FlatHashMap<const void*,
-                          std::unique_ptr<duckdb::DistinctStatistics>>
+  containers::NodeHashMap<const void*, duckdb::DistinctStatistics>
     _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
@@ -74,6 +74,7 @@ class HotColumnReader final : public ColumnReader {
                   std::vector<std::unique_ptr<ColumnReader>> children);
 
   size_t Bytes() const noexcept;
+  std::span<const WriteChunk> Chunks() const noexcept { return _chunks; }
 
   bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset) const final;

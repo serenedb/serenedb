@@ -21,14 +21,17 @@
 
 namespace duckdb {
 
+class PhysicalOperator;
+class PhysicalTableScan;
+
 class TableFilterSet {
  public:
   void PushFilter(ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter);
   void PushMultiColumnFilter(std::unique_ptr<TableFilter> filter);
   void RemoveRepeatedConjuncts();
-  bool HasFilters() const;
-  idx_t FilterCount() const;
-  bool HasMultiColumnFilters() const;
+  bool HasFilters() const { return !filters.empty(); }
+  idx_t FilterCount() const { return filters.size(); }
+  bool HasMultiColumnFilters() const { return !multi_column_filters.empty(); }
   bool HasFilter(ProjectionIndex col_idx) const {
     return filters.contains(col_idx);
   }
@@ -39,11 +42,17 @@ class TableFilterSet {
   optional_ptr<const TableFilter> TryGetFilterByColumnIndex(
     ProjectionIndex col_idx) const;
   void SetFilterByColumnIndex(ProjectionIndex col_idx,
-                              std::unique_ptr<TableFilter> filter);
-  void RemoveFilterByColumnIndex(ProjectionIndex col_idx);
+                              std::unique_ptr<TableFilter> filter) {
+    filters[col_idx] = std::move(filter);
+  }
+  void RemoveFilterByColumnIndex(ProjectionIndex col_idx) {
+    filters.erase(col_idx);
+  }
   void ClearFilters();
   const std::vector<std::unique_ptr<TableFilter>>& GetMultiColumnFilters()
-    const;
+    const {
+    return multi_column_filters;
+  }
 
   std::unique_ptr<TableFilterSet> Copy() const;
 
@@ -53,12 +62,15 @@ class TableFilterSet {
   class TableFilterIteratorEntry {
    public:
     explicit TableFilterIteratorEntry(
-      std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator);
+      std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator it)
+      : iterator(it) {}
 
-    ProjectionIndex GetIndex() const;
-    TableFilter& Filter();
-    const TableFilter& Filter() const;
-    std::unique_ptr<TableFilter> TakeFilter();
+    ProjectionIndex GetIndex() const { return iterator->first; }
+    TableFilter& Filter() { return *iterator->second; }
+    const TableFilter& Filter() const { return *iterator->second; }
+    std::unique_ptr<TableFilter> TakeFilter() {
+      return std::move(iterator->second);
+    }
 
    public:
     std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator iterator;
@@ -67,10 +79,12 @@ class TableFilterSet {
   class ConstTableFilterIteratorEntry {
    public:
     explicit ConstTableFilterIteratorEntry(
-      std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator);
+      std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator
+        it)
+      : iterator(it) {}
 
-    ProjectionIndex GetIndex() const;
-    const TableFilter& Filter() const;
+    ProjectionIndex GetIndex() const { return iterator->first; }
+    const TableFilter& Filter() const { return *iterator->second; }
 
    public:
     std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator

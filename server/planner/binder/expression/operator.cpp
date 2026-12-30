@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
+
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -43,12 +45,10 @@ bool ReadsAsLambda(const OperatorExpression& op) {
     *op.GetChildren()[0], [&](const ColumnRefExpression& name) {
       names.insert(name.GetColumnName());
     });
-  bool used = false;
-  ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
+  return ParsedExpressionIterator::AnyExpression<ColumnRefExpression>(
     *op.GetChildren()[1], [&](const ColumnRefExpression& name) {
-      used |= names.contains(name.ColumnNames().front());
+      return names.contains(name.ColumnNames().front());
     });
-  return used;
 }
 
 }  // namespace
@@ -121,11 +121,6 @@ LogicalType ExpressionBinder::ResolveOperatorType(
   }
 }
 
-BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression& op,
-                                                  idx_t depth) {
-  return BindResult("GROUPING function is not supported here");
-}
-
 BindResult ExpressionBinder::BindOperatorAsFunction(
   OperatorExpression& op, std::string_view builtin,
   std::vector<std::unique_ptr<Expression>> children) {
@@ -179,7 +174,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
     if (!binder.GetEnclosingScopes().empty()) {
       std::vector<std::reference_wrapper<ParsedExpression>> children;
       for (auto& child : op.GetChildrenMutable()) {
-        children.push_back(*child);
+        children.emplace_back(*child);
       }
       auto owner = ResolveOuterGroup(children, 0);
       if (owner.IsValid() && owner.GetIndex() != 0) {
@@ -343,9 +338,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
 
   auto result = std::make_unique<BoundOperatorExpression>(
     op.GetExpressionType(), result_type);
-  for (auto& child : children) {
-    result->GetChildrenMutable().push_back(std::move(child));
-  }
+  result->GetChildrenMutable().append_range(std::views::as_rvalue(children));
   return BindResult(std::move(result));
 }
 

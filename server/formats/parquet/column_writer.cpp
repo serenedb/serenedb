@@ -64,14 +64,6 @@ using duckdb_parquet::Type;
 // ColumnWriterStatistics
 //===--------------------------------------------------------------------===//
 
-std::string ColumnWriterStatistics::GetMin() { return {}; }
-
-std::string ColumnWriterStatistics::GetMax() { return {}; }
-
-std::string ColumnWriterStatistics::GetMinValue() { return {}; }
-
-std::string ColumnWriterStatistics::GetMaxValue() { return {}; }
-
 void ColumnWriterStatistics::WriteGeoStats(
   ParquetWriter& writer, duckdb_parquet::GeospatialStatistics& stats) {
   D_ASSERT(false);  // this should never be called
@@ -478,8 +470,9 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ:
       if (parquet_write_timestamp_as_int96) {
-        return std::make_unique<
-          StandardColumnWriter<int64_t, Int96, ParquetTimestampInt96Operator>>(
+        return std::make_unique<StandardColumnWriter<
+          int64_t, Int96,
+          ParquetInt96Operator<Timestamp::FromEpochMicroSeconds>>>(
           writer, std::move(schema), path_in_schema);
       }
       return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
@@ -487,7 +480,8 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     case LogicalTypeId::TIMESTAMP_MS:
       if (parquet_write_timestamp_as_int96) {
         return std::make_unique<StandardColumnWriter<
-          int64_t, Int96, ParquetTimestampMSInt96Operator>>(
+          int64_t, Int96,
+          ParquetInt96Operator<Timestamp::FromEpochMsPossiblyInfinite>>>(
           writer, std::move(schema), path_in_schema);
       }
       return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
@@ -502,21 +496,24 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::UHUGEINT:
       return std::make_unique<
-        StandardColumnWriter<uhugeint_t, double, ParquetUhugeintOperator>>(
+        StandardColumnWriter<uhugeint_t, double, ParquetHugeintOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::TIMESTAMP_NS:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
       if (parquet_write_timestamp_as_int96) {
         return std::make_unique<StandardColumnWriter<
-          int64_t, Int96, ParquetTimestampNSInt96Operator>>(
+          int64_t, Int96,
+          ParquetInt96Operator<
+            Timestamp::FromEpochNanoSecondsPossiblyInfinite>>>(
           writer, std::move(schema), path_in_schema);
       }
       return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::TIMESTAMP_SEC:
       if (parquet_write_timestamp_as_int96) {
-        return std::make_unique<
-          StandardColumnWriter<int64_t, Int96, ParquetTimestampSInt96Operator>>(
+        return std::make_unique<StandardColumnWriter<
+          int64_t, Int96,
+          ParquetInt96Operator<Timestamp::FromEpochSecondsPossiblyInfinite>>>(
           writer, std::move(schema), path_in_schema);
       }
       return std::make_unique<
@@ -624,8 +621,7 @@ hash_t Hash(ParquetIntervalTargetType val) {
 
 template<>
 hash_t Hash(ParquetUUIDTargetType val) {
-  return Hash(const_char_ptr_cast(val.bytes),
-              ParquetUUIDTargetType::PARQUET_UUID_SIZE);
+  return Hash(const_char_ptr_cast(val.bytes), sizeof(val.bytes));
 }
 
 template<>

@@ -36,11 +36,8 @@ void VariantShredding::WriteTypedPrimitiveValues(
   };
   const auto variant_type = VariantTypes::FromSQL(type.id());
   if (FixedVariantTypes::Contains(variant_type)) {
-    struct SizeAxis : irs::Axis<size_t{1}, 2, 4, 8, 16> {
-      static constexpr size_t Of(size_t size) noexcept { return size; }
-    };
-    irs::Resolve<SizeAxis>(
-      GetTypeIdSize(type.InternalType()), [&]<size_t SIZE> IRS_FORCE_INLINE {
+    irs::Resolve<ValueSizeAxis>(
+      GetTypeIdSize(type.InternalType()), [&]<idx_t SIZE> IRS_FORCE_INLINE {
         auto* const result_data = FlatVector::GetDataMutable(result);
         write_each([&](idx_t row, uint32_t value_index, idx_t result_row)
                      IRS_FORCE_INLINE {

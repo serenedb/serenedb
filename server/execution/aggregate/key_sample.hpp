@@ -24,8 +24,12 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
@@ -35,54 +39,63 @@ namespace irs {
 
 class KeyLook {
  public:
-  static constexpr size_t kKeys = size_t{1} << 17;
-  static constexpr size_t kRows = STANDARD_VECTOR_SIZE;
+  KeyLook(duckdb::ClientContext& context, const GroupKeys& keys)
+    : _keys{context, keys} {}
 
-  KeyLook(duckdb::ClientContext& context, const GroupKeys& keys, size_t top);
+  void Add(duckdb::DataChunk& rows);
 
-  size_t Add(duckdb::DataChunk& chunk);
-  void Restart();
+  size_t Rows() const { return _rows; }
+  HashRuns Runs() const { return _words; }
 
  private:
-  friend class KeyLooks;
-
-  static constexpr size_t kLoads = size_t{1} << 11;
-
-  const size_t _top;
   KeyReader _keys;
   duckdb::GroupRuns _runs;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
-  std::array<uint64_t, kKeys / 64> _met{};
-  std::array<uint32_t, kLoads> _loads{};
-  size_t _row_count = 0;
-  size_t _run_count = 0;
+  std::vector<uint64_t> _words;
+  size_t _rows = 0;
 };
 
-struct KeysMet {
+struct KeySample {
   double Groups() const;
 
-  double looks = 0;
+  double places = 0;
   double rows = 0;
   double runs = 0;
-  double runs_of_top = 0;
   double keys = 0;
   double once = 0;
   double twice = 0;
+  double runs_of_top = 0;
+  double rows_of_top = 0;
+  double rows_of_table = 0;
 };
 
-class KeyLooks {
+class KeySampler {
  public:
-  KeysMet Add(const KeyLook& look);
-  size_t Count() const { return _looks.load(std::memory_order_relaxed); }
+  static constexpr size_t kMostPlaces = 16;
+  static constexpr size_t kLeastPlaces = 4;
+
+  KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
+             size_t places, size_t windows)
+    : _context{context}, _keys{keys}, _places{places}, _windows{windows} {}
+
+  bool Look(size_t place, duckdb::DataChunk& rows);
+  std::optional<KeySample> Leave(size_t place, size_t windows, size_t top);
 
  private:
-  size_t RunsOfTop(const KeyLook& look, const KeysMet& met);
+  struct Place {
+    std::unique_ptr<KeyLook> look;
+    size_t windows = 0;
+    std::atomic<bool> is_over{false};
+  };
 
-  std::array<std::array<std::atomic<uint64_t>, KeyLook::kKeys / 64>, 3> _met{};
-  std::array<std::atomic<uint64_t>, KeyLook::kLoads> _loads{};
-  std::atomic<size_t> _rows{0};
-  std::atomic<size_t> _runs{0};
-  std::atomic<size_t> _looks{0};
+  KeySample Summarize(size_t top) const;
+
+  duckdb::ClientContext& _context;
+  const GroupKeys& _keys;
+  const size_t _places;
+  const size_t _windows;
+  std::array<Place, kMostPlaces> _looks;
+  std::atomic<size_t> _over{0};
 };
 
 }  // namespace irs

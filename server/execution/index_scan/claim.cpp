@@ -40,6 +40,8 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
+#include "server/execution/aggregate/key_sample.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
@@ -667,6 +669,32 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
 
 }  // namespace
 
+static void ChooseFirstUnits(ScanGlobalState& g,
+                             duckdb::ClientContext& context) {
+  static constexpr size_t kUnitsPerPlace = 16;
+  static constexpr size_t kStep = 5;
+  const size_t units = g.units.Size();
+  if (units < 2 * irs::KeySampler::kLeastPlaces ||
+      (g.workers == 1 && g.trial->DependsOnOrder())) {
+    g.trial = nullptr;
+    return;
+  }
+  const size_t places =
+    std::clamp(units / kUnitsPerPlace, irs::KeySampler::kLeastPlaces,
+               irs::KeySampler::kMostPlaces);
+  const size_t parts = std::bit_ceil(places);
+  for (size_t place = 0; place < places; ++place) {
+    const size_t part = place * kStep % parts;
+    g.first_units.push_back(
+      static_cast<uint32_t>((2 * part + 1) * units / (2 * parts)));
+  }
+  size_t windows = 0;
+  for (const auto& segment : g.reader) {
+    windows += irs::math::DivCeil64(segment.Docs(), STANDARD_VECTOR_SIZE);
+  }
+  g.trial->StartTrial(context, places, windows, g.view.version);
+}
+
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   const auto& bind = g.Bind();
   const bool ordered = bind.scan_order && EmitsUnits(g.shape) && !g.in_order;
@@ -851,6 +879,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   } else if (!g.in_order) {
     g.units.Slice();
   }
+  if (g.trial) {
+    ChooseFirstUnits(g, context);
+  }
   const auto certain =
     ordered || g.in_order
       ? 1.0
@@ -871,6 +902,24 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 }
 
+bool ClaimFirstUnit(ScanGlobalState& g, ScanLocalState& l) {
+  if (g.next_first_unit.load(std::memory_order_relaxed) >=
+      g.first_units.size()) {
+    return false;
+  }
+  const auto first = g.next_first_unit.fetch_add(1, std::memory_order_relaxed);
+  if (first >= g.first_units.size()) {
+    return false;
+  }
+  const auto unit = g.first_units[first];
+  l.claimed_run = g.units.RunOf(unit);
+  l.unit = g.units.At(l.claimed_run, unit);
+  l.first_unit = first;
+  l.has_unit = true;
+  l.rg_units += l.unit.live;
+  return true;
+}
+
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
   if (l.units_exhausted) {
@@ -879,8 +928,16 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (l.bound_keeper) {
     l.bound_keeper->Tighten();
   }
+  if (g.trial && ClaimFirstUnit(g, l)) {
+    return true;
+  }
   auto& claimed = l.claimed;
-  if (claimed.next == claimed.end) {
+  while (claimed.next == claimed.end ||
+         absl::c_linear_search(g.first_units, claimed.next)) {
+    if (claimed.next != claimed.end) {
+      ++claimed.next;
+      continue;
+    }
     bool more = false;
     if (g.Ordered()) {
       g.units.Finished(std::exchange(l.finished, 0));
@@ -1075,8 +1132,18 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
   return false;
 }
 
+void LeaveFirstUnit(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
+  const auto first = *std::exchange(l.first_unit, std::nullopt);
+  g.trial->Leave(
+    *g.client_context, first,
+    irs::math::DivCeil64(row - l.unit.rows.begin, STANDARD_VECTOR_SIZE));
+}
+
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
+  if (l.first_unit) {
+    LeaveFirstUnit(g, l, l.unit.rows.end);
+  }
   l.has_unit = false;
   ++l.finished;
   if (!g.units.Finish(l.unit)) {

@@ -99,19 +99,8 @@ WindowPlace PlaceOfCursor(const ScanGlobalState& g, ColScanLocalState& l) {
   };
 }
 
-void CountRows(ScanGlobalState& g, ColScanLocalState& l, WindowPlace place,
-               duckdb::DataChunk& rows) {
-  if (!l.run_writer) {
-    l.run_writer = &g.counts->NewWriter();
-  }
-  l.run_writer->Write(rows, place.window, place.offset, l.scanner->Selection());
-}
-
-duckdb::idx_t SelectWinners(ScanGlobalState& g, ColScanLocalState& l,
-                            WindowPlace place, duckdb::idx_t take) {
-  if (!l.winner_reader) {
-    l.winner_reader = &g.counts->NewReader();
-  }
+duckdb::idx_t SelectWinners(ColScanLocalState& l, WindowPlace place,
+                            duckdb::idx_t take) {
   l.live_sel.Initialize(l.live_sel_data);
   return l.winner_reader->Select(place.window, place.offset, take, l.live_sel);
 }
@@ -122,12 +111,12 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
-  const bool reads_winners = g.counts && g.counts->HasWinners();
+  const bool reads_groups = l.run_writer || l.winner_reader;
   while (l.doc_cursor < l.doc_end) {
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     WindowPlace place{};
     auto end = l.doc_end;
-    if (g.counts) {
+    if (reads_groups) {
       place = PlaceOfCursor(g, l);
       end = std::min(end, l.group_end);
     }
@@ -148,8 +137,8 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     const irs::doc_id_t first = l.doc_cursor;
     const duckdb::SelectionVector* live = nullptr;
     duckdb::idx_t live_count = take;
-    if (reads_winners) {
-      live_count = SelectWinners(g, l, place, take);
+    if (l.winner_reader) {
+      live_count = SelectWinners(l, place, take);
       if (live_count == 0) {
         l.doc_cursor += take;
         continue;
@@ -180,10 +169,11 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       DeclareProjected(g, l, l.doc_cursor);
     }
     scanner.Project(l.doc_cursor, take, produced, output);
-    if (g.counts) {
+    if (reads_groups) {
       output.SetChildCardinality(produced);
-      if (!reads_winners) {
-        CountRows(g, l, place, output);
+      if (l.run_writer) {
+        l.run_writer->Write(output, place.window, place.offset,
+                            scanner.Selection());
         l.doc_cursor += take;
         for (const auto& key : g.cs_projections) {
           output.ResetColumn(key.output_slot);
@@ -191,6 +181,12 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
         continue;
       }
       l.winner_reader->NoteKeys(output);
+    }
+    if (l.first_unit) [[unlikely]] {
+      output.SetChildCardinality(produced);
+      if (g.trial->Look(*l.first_unit, output)) {
+        LeaveFirstUnit(g, l, l.doc_cursor + take);
+      }
     }
     if (g.NumbersRows()) {
       SDB_ASSERT(produced == live_count);
@@ -208,12 +204,21 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
 
 }  // namespace
 
-void RunColScan(duckdb::ClientContext& context,
-                duckdb::TableFunctionInput& data, ScanGlobalState& g,
-                ColScanLocalState& l, duckdb::DataChunk& output) {
+void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
+                ScanGlobalState& g, ColScanLocalState& l,
+                duckdb::DataChunk& output) {
+  if (g.trial && g.trial->EndsTrial()) {
+    output.SetChildCardinality(0);
+    return;
+  }
   if (!l.live_sel_data) {
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
+    if (g.counts && g.counts->HasWinners()) {
+      l.winner_reader = &g.counts->NewReader();
+    } else if (g.counts) {
+      l.run_writer = &g.counts->NewWriter();
+    }
   }
   for (;;) {
     if (l.has_unit) {
@@ -222,16 +227,10 @@ void RunColScan(duckdb::ClientContext& context,
         output.SetChildCardinality(added);
         return;
       }
-      if (g.trial) {
-        g.trial->PassWindows(irs::math::DivCeil64(l.doc_end - l.unit.rows.begin,
-                                                  STANDARD_VECTOR_SIZE));
-      }
       FinishUnit(g, l);
     }
     context.InterruptCheck();
-    if ((g.trial && data.enough_rows &&
-         data.enough_rows->load(std::memory_order_relaxed)) ||
-        !NextLiveUnit(g, l)) {
+    if (!NextLiveUnit(g, l)) {
       break;
     }
     const auto& sub = g.reader[l.unit.seg];

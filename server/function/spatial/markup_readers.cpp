@@ -272,16 +272,25 @@ class ShapeReader : public MarkupReader {
   }
 
   void EndRing() {
-    constexpr idx_t kFewest = 4;
-    const auto size = _draft.RunSize();
-    if (size < kFewest) {
-      Fail("a ring has ", size, " positions and needs at least ", kFewest);
+    if (const auto size = _draft.RunSize(); size < kFewestInRing) {
+      Fail("a ring has ", size, " positions and needs at least ",
+           kFewestInRing);
     }
-    const auto first = _draft.RunStart();
-    if (!AreSame(first, first + size - 1)) {
+    if (!IsRingClosed()) {
       Fail("a ring is not closed");
     }
     _draft.EndRun();
+  }
+
+  void CloseRing() {
+    if (_draft.RunSize() >= kFewestInRing && !IsRingClosed()) {
+      _draft.Add(Columns::At(_draft.Vertices().View(), _draft.RunStart()));
+    }
+  }
+
+  bool IsRingClosed() noexcept {
+    const auto first = _draft.RunStart();
+    return AreSame(first, first + _draft.RunSize() - 1);
   }
 
   bool AreSame(idx_t left, idx_t right) noexcept {
@@ -295,6 +304,7 @@ class ShapeReader : public MarkupReader {
   }
 
   static constexpr size_t kMostAxes = 3;
+  static constexpr idx_t kFewestInRing = 4;
 
   irs::geo::ShapeDraft _draft;
 
@@ -744,6 +754,7 @@ class KmlReader final : public ShapeReader {
             }
             shells += side == "outerBoundaryIs";
             Coordinates(ring);
+            CloseRing();
             EndRing();
           });
         });

@@ -554,3 +554,18 @@ statement error
 SELECT ST_GeomFromMARC21('<record><datafield tag="034"><subfield code="d">W004.5</subfield><subfield code="e">W004.5</subfield><subfield code="f">N054</subfield></datafield></record>');
 ----
 db error: ERROR: invalid MARC21/XML: the field 034 needs all of its subfields d, e, f and g
+
+
+# A ring of KML that isn't closed is closed.
+query
+SELECT ST_AsText(ST_GeomFromKML('<Polygon><outerBoundaryIs><LinearRing><coordinates>0,0 9,0 9,9 0,9</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,1 2,2 1,2</coordinates></LinearRing></innerBoundaryIs></Polygon>')) AS flat, ST_AsText(ST_GeomFromKML('<Polygon><outerBoundaryIs><LinearRing><coordinates>0,0,1 9,0,1 9,9,1 0,0,5</coordinates></LinearRing></outerBoundaryIs></Polygon>')) AS with_heights;
+----
+flat	with_heights
+POLYGON((0 0,9 0,9 9,0 9,0 0),(1 1,2 1,2 2,1 2,1 1))	POLYGON Z ((0 0 1,9 0 1,9 9 1,0 0 5,0 0 1))
+
+
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:Point><gml:coord><gml:X>1</gml:X><gml:Y>2</gml:Y><gml:Z>3</gml:Z></gml:coord></gml:Point>')) AS coord, ST_AsText(ST_GeomFromGML('<gml:Point><gml:coordinates cs=";" ts="|" decimal=",">1,5;2,5</gml:coordinates></gml:Point>')) AS other_separators, ST_AsText(ST_GeomFromGML('<gml:Point><gml:pos><![CDATA[1 2]]></gml:pos></gml:Point>')) AS cdata, ST_AsText(ST_GeomFromGML('<gml:Point><gml:pos>1<!-- one --> 2</gml:pos></gml:Point>')) AS comment, ST_AsText(ST_GeomFromGML('<gml:LineString></gml:LineString>')) AS nothing;
+----
+coord	other_separators	cdata	comment	nothing
+POINT Z (1 2 3)	POINT(1.5 2.5)	POINT(1 2)	POINT(1 2)	LINESTRING EMPTY

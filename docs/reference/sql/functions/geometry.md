@@ -275,7 +275,7 @@ Creates a geometry from a GeoJSON object, in EPSG:4326 unless it names another c
 
 #### `ST_GeomFromGML(gml[, srid])` {#st_geomfromgml-function}
 
-Creates a geometry from GML 2 or GML 3, in the coordinate reference system that `srsName` gives, or else `srid`. Coordinates are read as X, Y, except with an `srsName` in the form `urn:ogc:def:crs:EPSG::4326`, which has them in the order of that system. Curves are not supported. Alias: `ST_GMLToSQL`. `ST_GeomFromKML(kml)` creates a geometry from KML, which always has longitudes and latitudes.
+Creates a geometry from GML 2 or GML 3, in the coordinate reference system that `srsName` gives, or else `srid`. Coordinates are read as X, Y, except with an `srsName` in the form `urn:ogc:def:crs:EPSG::4326`, which has them in the order of that system. Curves are not supported. Alias: `ST_GMLToSQL`. `ST_GeomFromKML(kml)` creates a geometry from KML, which always has longitudes and latitudes, and closes a ring that isn't closed.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromgml" />
 

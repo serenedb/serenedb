@@ -104,8 +104,8 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
   using Type = geo::ShapeTextOptions::Part;
 
   enum class Coding : uint8_t {
-    Source,
-    Wkb,
+    Source = 5,
+    Wkb = 6,
   };
 
   struct Options {

@@ -206,16 +206,22 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
 }
 
 bool TakesMember(const Call& call) {
-  if (call.positional.size() != 2 || !call.named.empty() ||
-      !IsConstant(*call.positional[1])) {
+  if (call.positional.empty() || !call.named.empty()) {
     return false;
   }
   const auto& whole = call.positional[0]->GetReturnType();
+  if (call.positional.size() == 1) {
+    return whole.id() == LogicalTypeId::UNION;
+  }
+  if ((whole.id() != LogicalTypeId::STRUCT &&
+       whole.id() != LogicalTypeId::TUPLE &&
+       whole.id() != LogicalTypeId::UNION) ||
+      call.positional.size() != 2 || !IsConstant(*call.positional[1])) {
+    return false;
+  }
   const auto& member =
     downCast<BoundConstantExpression>(*call.positional[1]).GetValue();
-  if ((whole.id() != LogicalTypeId::STRUCT &&
-       whole.id() != LogicalTypeId::UNION) ||
-      member.IsNull()) {
+  if (member.IsNull()) {
     return false;
   }
   const auto& members = StructType::GetChildTypes(whole);

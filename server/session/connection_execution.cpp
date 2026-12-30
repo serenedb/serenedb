@@ -723,8 +723,8 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
     const auto command = pg::BuildCommandTag(executed, *this).tag;
     auto prepared = CreatePreparedStatement(std::move(statement), parameters);
     const auto& properties = prepared->properties;
-    const bool only_locks = properties.takes_lock &&
-                            !properties.reads_relation && !properties.writes;
+    const bool only_locks =
+      properties.takes_lock && !properties.reads_relation && !properties.writes;
     if (is_query && !only_locks) {
       Transaction().Queried();
     }

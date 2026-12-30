@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <array>
 #include <bit>
@@ -25,6 +26,7 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
@@ -46,6 +48,7 @@
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/sort/top_n_rows.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 
@@ -185,8 +188,6 @@ struct RadixHTConfig {
 
   //! If we have this many or less threads, we grow the HT, otherwise we abandon
   static constexpr idx_t GROW_STRATEGY_THREAD_THRESHOLD = 2;
-  //! If we fill this many blocks per partition, we trigger a repartition
-  static constexpr double BLOCK_FILL_FACTOR = 0.5;
   //! By how many bits to repartition if a repartition is triggered
   static constexpr idx_t REPARTITION_RADIX_BITS = 2;
   //! Thread-limit divisor for state export and exported partition sizing
@@ -457,6 +458,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> judged_groups{0};
   std::atomic<idx_t> judged_rows{0};
   std::atomic<idx_t> sinking_threads{0};
+  std::atomic<idx_t> stored_rows{0};
   double inverse_estimates ABSL_GUARDED_BY(lock) = 0;
   idx_t estimate_count ABSL_GUARDED_BY(lock) = 0;
   idx_t estimates_in_order ABSL_GUARDED_BY(lock) = 0;
@@ -533,6 +535,7 @@ void RadixHTGlobalSinkState::StartLimit() {
   limit_use = LimitUse::CUTS_GROUPS;
   judged_rows = DConstants::INVALID_INDEX;
   sinking_threads = 0;
+  stored_rows = 0;
   if (!first_groups && !group_bound) {
     return;
   }
@@ -814,6 +817,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   double sunk_before = 0;
   double offered_before = 0;
   idx_t expected_groups = 0;
+  idx_t counted_groups = 0;
   double planned_groups = 0;
   idx_t least_capacity = 0;
   idx_t grown_capacity = 0;
@@ -895,6 +899,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   sunk_before = 0;
   offered_before = 0;
   expected_groups = 0;
+  counted_groups = 0;
   last_judgement = 0;
   judged_groups = 0;
   if (!ht) {
@@ -1713,6 +1718,61 @@ static void KeepWithinLimit(ClientContext& context,
   }
 }
 
+static double RowsOfAllThreads(RadixHTGlobalSinkState& gstate,
+                               RadixHTLocalSinkState& lstate,
+                               const idx_t partitions, const bool grows) {
+  const auto& ht = *lstate.ht;
+  const auto groups = grows ? lstate.expected_groups : ht.Count();
+  const auto new_rows =
+    groups - std::exchange(lstate.counted_groups, grows ? groups : 0);
+  const auto stored_rows = static_cast<double>(
+    gstate.stored_rows.fetch_add(new_rows, std::memory_order_relaxed) +
+    new_rows);
+  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
+  const auto trusts_planner =
+    knows_rows || gstate.Pruning() || gstate.number_of_threads <= partitions;
+  if (!trusts_planner || gstate.radix_ht.op.StopsAtLimit()) {
+    return stored_rows;
+  }
+  const auto kept_part = static_cast<double>(ht.Count()) /
+                         (lstate.OfferedRows() - lstate.offered_before);
+  return std::max(stored_rows, gstate.input_rows * std::min(1., kept_part));
+}
+
+static void ChoosePartitions(RadixHTGlobalSinkState& gstate,
+                             RadixHTLocalSinkState& lstate, const bool grows) {
+  auto& config = gstate.config;
+  const auto& ht = *lstate.ht;
+  const auto& layout = ht.GetPartitionedData().GetLayout();
+  const auto pruning = gstate.Pruning();
+  const auto partitions =
+    RadixPartitioning::NumberOfPartitions(config.GetRadixBits());
+  const idx_t tables_per_partition = pruning ? 8 : layout.AllConstant() ? 1 : 2;
+  const auto least_rows = std::max(
+    tables_per_partition * partitions * config.sink_capacity,
+    gstate.number_of_threads *
+      GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity));
+  if (RowsOfAllThreads(gstate, lstate, partitions, grows) <=
+      static_cast<double>(least_rows)) {
+    return;
+  }
+  if (!pruning) {
+    config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
+    return;
+  }
+  const auto rows = std::max<idx_t>(ht.GetMaterializedCount(), 1);
+  const auto bytes_per_partition =
+    std::max(rows, lstate.expected_groups) * layout.GetRowWidth() / partitions;
+  if (bytes_per_partition <= gstate.block_alloc_size / 2) {
+    return;
+  }
+  const auto drops_groups =
+    double(pruning->Floor()) > pruning->MeanAmount(ht.GetSinkCount(), rows);
+  config.RaiseRadixBits(drops_groups
+                          ? RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO
+                          : ht.GetPartitionedData().SizeInBytes() / rows);
+}
+
 void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
                       RadixHTLocalSinkState& lstate, const bool combine) {
   auto& config = gstate.config;
@@ -1729,24 +1789,6 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
   const auto current_radix_bits =
     RadixPartitioning::RadixBitsOfPowerOfTwo(partition_count);
   D_ASSERT(current_radix_bits <= config.GetRadixBits());
-
-  const auto rows = lstate.ht->GetMaterializedCount();
-  const auto row_size_per_partition =
-    std::max(rows, lstate.expected_groups) *
-    ht.GetPartitionedData().GetLayout().GetRowWidth() / partition_count;
-  if (rows != 0 &&
-      row_size_per_partition >
-        LossyNumericCast<idx_t>(config.BLOCK_FILL_FACTOR *
-                                static_cast<double>(gstate.block_alloc_size))) {
-    // We crossed our block filling threshold, try to increment radix bits
-    auto width = RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO;
-    if (const auto pruning = gstate.Pruning();
-        pruning && double(pruning->Floor()) <=
-                     pruning->MeanAmount(ht.GetSinkCount(), rows)) {
-      width = ht.GetPartitionedData().SizeInBytes() / rows;
-    }
-    config.RaiseRadixBits(width);
-  }
 
   const auto global_radix_bits = config.GetRadixBits();
   if (current_radix_bits == global_radix_bits) {
@@ -1836,6 +1878,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
         lstate.adapted = true;
       }
     }
+    ChoosePartitions(gstate, lstate, grows);
     // 'Reset' the HT without taking its data, we can just keep appending to the
     // same collection This only works because we never resize the HT We don't
     // do this when running with 1 or 2 threads, it only makes sense when
@@ -2219,6 +2262,11 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   // Set size to 0 until the scan actually starts
   gstate.temporary_memory_state->SetZero();
   gstate.finalized = true;
+  DUCKDB_LOG(
+    context, PhysicalOperatorLogType, PhysicalHashAggregate::TYPE,
+    {{"Groups", absl::StrJoin(op.groups, "\n", ExpressionNameFormatter())}},
+    "RadixPartitionedHashTable", "Finalize",
+    {{"partitions", absl::StrCat(gstate.partitions.size())}});
 }
 
 //===--------------------------------------------------------------------===//

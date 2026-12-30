@@ -1534,8 +1534,9 @@ struct DictionaryScan final : DictionaryBlock {
       return;
     }
     if (accepted.empty()) {
-      first += first_entry;
-      result.Slice(dictionary.Whole()->data, first, first + count);
+      result.Dictionary(dictionary.Whole(),
+                        duckdb::SelectionVector(first + first_entry, count),
+                        count);
       return;
     }
     dictionary.Write(

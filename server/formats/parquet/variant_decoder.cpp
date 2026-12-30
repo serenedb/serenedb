@@ -13,10 +13,9 @@
 
 #include <absl/base/internal/endian.h>
 
-#include "iresearch/utils/helper.hpp"
-
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
 
 static constexpr uint8_t VERSION_MASK = 0xF;
 static constexpr uint8_t SORTED_STRINGS_MASK = 0x1;

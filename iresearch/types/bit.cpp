@@ -398,9 +398,8 @@ void Bit::LeftShift(const bitstring_t& bit_string, idx_t shift,
 }
 
 void Bit::ThrowDifferentSizes(std::string_view verb) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
-    ERR_MSG("Cannot ", verb, " bit strings of different sizes"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+                  ERR_MSG("Cannot ", verb, " bit strings of different sizes"));
 }
 
 void Bit::BitwiseNot(const bitstring_t& input, bitstring_t& result) {

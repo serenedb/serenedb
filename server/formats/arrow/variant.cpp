@@ -52,10 +52,10 @@ ArrowStorage ArrowVariant::StorageOf(const LogicalType& fields) {
                               name, "' (expected 'metadata' and 'value')"));
     }
     if (type.id() != LogicalTypeId::BLOB) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("arrow.parquet.variant field '", name,
-                              "' must be a binary type, got ",
-                              type.ToString()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("arrow.parquet.variant field '", name,
+                "' must be a binary type, got ", type.ToString()));
     }
   }
   if (children.size() != 2) {

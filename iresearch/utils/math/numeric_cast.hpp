@@ -68,11 +68,11 @@ constexpr bool SAME_INTEGER_TYPE =
 
 template<typename TO, typename FROM>
 [[noreturn]] IRS_NO_INLINE void ThrowNumericCastError(FROM value) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("Information loss on integer cast: value ", +value,
-                          " outside of target range [",
-                          +NumericLimits<TO>::Minimum(), ", ",
-                          +NumericLimits<TO>::Maximum(), "]"));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Information loss on integer cast: value ", +value,
+            " outside of target range [", +NumericLimits<TO>::Minimum(), ", ",
+            +NumericLimits<TO>::Maximum(), "]"));
 }
 
 //! Between two integers, or two values of the same type; checks the range
@@ -116,10 +116,10 @@ TO ExactNumericCast(FROM value) {
   const auto result = static_cast<TO>(value);
 #ifdef DEBUG
   if (value != static_cast<FROM>(result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Information loss on the cast of ",
-                            static_cast<double>(value), " to ",
-                            static_cast<double>(result)));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Information loss on the cast of ", static_cast<double>(value),
+              " to ", static_cast<double>(result)));
   }
 #endif
   return result;

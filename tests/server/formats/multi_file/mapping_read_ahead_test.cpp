@@ -184,9 +184,8 @@ TEST_F(ReadAheadScanTest, CancelledOpenSettlesWithoutRunning) {
   std::atomic<int> settled{0};
   {
     ScanReadAhead ahead{*con.context, 1, 0, nullptr};
-    ahead.PushError(
-      SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR),
-                     ERR_MSG("injected read-ahead error")));
+    ahead.PushError(SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR),
+                                   ERR_MSG("injected read-ahead error")));
     ahead.ScheduleFileOpen([&] { ++opened; }, [&] { ++settled; });
   }
   EXPECT_EQ(opened.load(), 0);

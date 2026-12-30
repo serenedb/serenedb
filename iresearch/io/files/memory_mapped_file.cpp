@@ -28,11 +28,10 @@ MappedRange::~MappedRange() { mapping->Release(begin, end - begin); }
 const_data_ptr_t MemoryMappedFile::GetData(idx_t location,
                                            idx_t nr_bytes) const {
   if (location + nr_bytes > size) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
-      ERR_MSG("Out-of-bounds access in memory-mapped file \"", path,
-              "\" (location=", location, ", nr_bytes=", nr_bytes,
-              ", size=", size, ")"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Out-of-bounds access in memory-mapped file \"",
+                            path, "\" (location=", location,
+                            ", nr_bytes=", nr_bytes, ", size=", size, ")"));
   }
   return data + location;
 }

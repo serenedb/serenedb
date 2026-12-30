@@ -161,11 +161,11 @@ void CheckSeriesEnds(STEP& add, typename STEP::Type value,
     if (!end.Reached(value) && add(value, step) == value) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("a step of ", Interval::ToString(step),
-                " does not advance the range from ",
-                Timestamp::ToString(timestamp_t(value)),
-                std::is_same_v<typename STEP::Type, timestamp_tz_t> ? "+00"
-                                                                    : ""));
+        ERR_MSG(
+          "a step of ", Interval::ToString(step),
+          " does not advance the range from ",
+          Timestamp::ToString(timestamp_t(value)),
+          std::is_same_v<typename STEP::Type, timestamp_tz_t> ? "+00" : ""));
     }
     if (length > std::numeric_limits<uint32_t>::max()) {
       THROW_SQL_ERROR(

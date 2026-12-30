@@ -93,9 +93,9 @@ void ParseRegexOptions(const std::string& options, re2::RE2::Options& result,
         // ignore whitespace
         break;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Unrecognized Regex option ",
-                                std::string_view(&option, 1)));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Unrecognized Regex option ", std::string_view(&option, 1)));
     }
   }
 }

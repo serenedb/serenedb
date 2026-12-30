@@ -218,8 +218,8 @@ static Value BoundValue(const LogicalType& type) {
         }
         default:
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                          ERR_MSG("Invalid Type [", type.ToString(), "]: ",
-                                  MAX ? "MaximumValue" : "MinimumValue",
+                          ERR_MSG("Invalid Type [", type.ToString(),
+                                  "]: ", MAX ? "MaximumValue" : "MinimumValue",
                                   " requires numeric type"));
       }
     });
@@ -237,8 +237,8 @@ template<bool NEGATIVE>
 static Value InfinityValue(const LogicalType& type) {
   const auto unsupported = [&] -> Value {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Invalid Type [", type.ToString(), "]: ",
-                            NEGATIVE ? "NegativeInfinity" : "Infinity",
+                    ERR_MSG("Invalid Type [", type.ToString(),
+                            "]: ", NEGATIVE ? "NegativeInfinity" : "Infinity",
                             " requires numeric type"));
   };
   return irs::ResolveOr<LogicalFixedWidthTypes>(

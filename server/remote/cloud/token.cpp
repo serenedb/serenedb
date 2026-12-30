@@ -49,10 +49,10 @@ std::string SignRs256(std::string_view private_key_pem,
     &EVP_PKEY_free,
   };
   if (!key) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Could not parse the private key (",
-                            LastOpenSslError(),
-                            "); expected a PEM private key"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Could not parse the private key (", LastOpenSslError(),
+              "); expected a PEM private key"));
   }
   if (EVP_PKEY_base_id(key.get()) != EVP_PKEY_RSA) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

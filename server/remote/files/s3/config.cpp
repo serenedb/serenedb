@@ -242,21 +242,20 @@ void ApplyGoogle(duckdb::FileOpener& opener, std::string_view path,
 containers::FlatHashMap<std::string, std::string> QueryParameters(
   std::string_view query) {
   containers::FlatHashMap<std::string, std::string> result;
-  url::ForEachParameter(
-    query, [&](std::string_view name, std::optional<std::string_view> value) {
-      if (name.empty()) {
-        return;
-      }
-      auto key = duckdb::StringUtil::URLDecode(name, true);
-      if (!result
-             .try_emplace(
-               key, duckdb::StringUtil::URLDecode(value.value_or(""), true))
-             .second) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("Duplicate S3 URL query parameter '", key, "'"));
-      }
-    });
+  url::ForEachParameter(query, [&](std::string_view name,
+                                   std::optional<std::string_view> value) {
+    if (name.empty()) {
+      return;
+    }
+    auto key = duckdb::StringUtil::URLDecode(name, true);
+    if (!result
+           .try_emplace(key,
+                        duckdb::StringUtil::URLDecode(value.value_or(""), true))
+           .second) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Duplicate S3 URL query parameter '", key, "'"));
+    }
+  });
   return result;
 }
 

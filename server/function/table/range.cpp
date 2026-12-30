@@ -101,8 +101,9 @@ class IntegerSeries {
 
   void Read(DataChunk& input) {
     if (input.ColumnCount() > 3) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unsupported parameter count for range function"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported parameter count for range function"));
     }
     _columns.clear();
     _casted.clear();

@@ -108,9 +108,9 @@ VariantLogicalType BinaryTypeId(const_data_ptr_t data) {
   const auto primitive = static_cast<uint8_t>(value_metadata.primitive_type);
   const auto type = kTypeOfPrimitive[primitive];
   if (type == VariantLogicalType::ENUM_SIZE) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Variant PrimitiveType (", primitive,
-                            ") is not supported"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Variant PrimitiveType (", primitive, ") is not supported"));
   }
   return type;
 }

@@ -537,13 +537,10 @@ std::string ScrollPageSql(const std::string& relation,
 // Appends `"name":{...}` to the aggregations fragment; each aggregation is
 // one GROUP-BY/aggregate statement over the query's relation and WHERE.
 // false = the error response is already written.
-yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
-                                  const std::string& relation,
-                                  const std::string& where,
-                                  const FieldTypes& fields,
-                                  std::string_view index,
-                                  sdb::utils::JsonBuilder& sb,
-                                  http::HttpResponseWriter& writer) {
+yaclib::Task<bool> RunAggregation(
+  RequestContext& ctx, const Aggregation& agg, const std::string& relation,
+  const std::string& where, const FieldTypes& fields, std::string_view index,
+  sdb::utils::JsonBuilder& sb, http::HttpResponseWriter& writer) {
   const auto field = duckdb::SQLQuotedIdentifier::ToString(agg.field);
   const std::string_view filter =
     where.empty() ? std::string_view{"TRUE"} : std::string_view{where};

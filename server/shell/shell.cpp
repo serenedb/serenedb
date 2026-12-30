@@ -1539,10 +1539,10 @@ void ShellState::NewTempFile(std::string_view suffix) {
     mkstemps(zTempFile.data(), static_cast<int>(suffix.size() + 1));
   if (fd < 0) {
     const int error = errno;
-    THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
-                    ERR_MSG("cannot create the temporary file '",
-                            std::exchange(zTempFile, {}),
-                            "': ", strerror(error)));
+    THROW_SQL_ERROR(
+      ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+      ERR_MSG("cannot create the temporary file '",
+              std::exchange(zTempFile, {}), "': ", strerror(error)));
   }
   close(fd);
 }

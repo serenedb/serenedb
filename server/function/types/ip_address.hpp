@@ -16,8 +16,6 @@
 #include <optional>
 #include <string_view>
 
-#include <optional>
-
 #include "iresearch/types/uhugeint_t.hpp"
 
 // Constants

@@ -89,13 +89,13 @@ std::unique_ptr<FunctionData> BindNamedField(BindScalarFunctionInput& input,
     for (const auto& each : fields) {
       candidates.emplace_back(each.first);
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("Could not find key ",
-                            SQLQuotedIdentifier::ToString(key), " in ", kind,
-                            "\n",
-                            StringUtil::CandidatesMessage(
-                              StringUtil::TopNJaroWinkler(candidates, key),
-                              "Candidate Entries")));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG(
+        "Could not find key ", SQLQuotedIdentifier::ToString(key), " in ", kind,
+        "\n",
+        StringUtil::CandidatesMessage(
+          StringUtil::TopNJaroWinkler(candidates, key), "Candidate Entries")));
   }
   bound_function.SetReturnType(field->second);
   return StructExtractAtFun::GetBindData(first_field +

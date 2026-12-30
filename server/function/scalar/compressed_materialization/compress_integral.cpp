@@ -75,9 +75,9 @@ scalar_function_t ResolveWidths(const LogicalType& wide,
         if constexpr (sizeof(NARROW) < sizeof(WIDE)) {
           return function.template operator()<WIDE, NARROW>();
         } else {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                          ERR_MSG(wide.ToString(), " is not wider than ",
-                                  narrow.ToString()));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(wide.ToString(), " is not wider than ", narrow.ToString()));
         }
       });
   });

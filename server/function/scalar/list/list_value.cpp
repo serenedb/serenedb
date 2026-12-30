@@ -107,11 +107,10 @@ void InterleaveColumns(DataChunk& args, Vector& result) {
           return;
         case PhysicalType::UNKNOWN:
         case PhysicalType::INVALID:
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG("Cannot create a list of types ",
-                    result.GetType().ToString(),
-                    " - an explicit cast is required"));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Cannot create a list of types ",
+                                  result.GetType().ToString(),
+                                  " - an explicit cast is required"));
         default:
           PopulateAnyChild(args, result);
       }

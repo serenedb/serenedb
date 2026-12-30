@@ -724,9 +724,8 @@ static void RemovePipeline(std::vector<std::weak_ptr<Pipeline>>& list,
     return RefersToSameObject(*other, pipeline);
   });
   if (it == list.end()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Attempted to remove a missing pipeline ", kind));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Attempted to remove a missing pipeline ", kind));
   }
   list.erase(it);
 }

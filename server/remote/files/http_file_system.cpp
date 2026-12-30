@@ -295,9 +295,9 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
         ERR_REMOTE(), ERR_CODE(sdb::network::http::ErrcodeOf(response.status)),
         ERR_MSG("HTTP GET error listing '", page, "' (HTTP ", response.status,
                 " ", sdb::network::http::ReasonPhrase(response.status), ")"),
-        ERR_DETAIL(body.substr(
-          0, irs::utf8_utils::ValidPrefixLength(
-               body.data(), std::min<size_t>(body.size(), 500)))));
+        ERR_DETAIL(
+          body.substr(0, irs::utf8_utils::ValidPrefixLength(
+                           body.data(), std::min<size_t>(body.size(), 500)))));
     }
     auto link = response.Find("Link");
     page = link ? NextPage(*link) : std::string{};

@@ -91,9 +91,9 @@ bool Store::Execute(const Call& call, std::string& body, Failure& failure) {
 void Store::ThrowCreate(const Call& call, const Failure& failure,
                         bool exclusive) const {
   if (exclusive && AlreadyExists(failure)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FILE),
-                    ERR_MSG("Cannot create file \"", Display(call.key),
-                            "\": File exists"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DUPLICATE_FILE),
+      ERR_MSG("Cannot create file \"", Display(call.key), "\": File exists"));
   }
   Throw(call, failure);
 }
@@ -161,12 +161,12 @@ void Store::Throw(const Call& call, const Failure& failure) const {
                     ERR_MSG(failure.error, " for HTTP ", method, " to '",
                             failure.url.empty() ? display : failure.url, "'"));
   }
-  THROW_SQL_ERROR(
-    ERR_REMOTE(), ERR_CODE(sdb::network::http::ErrcodeOf(failure.status)),
-    ERR_MSG("HTTP ", method, " error ", Verb(call.op), " '", display,
-            "' (HTTP ", failure.status, " ",
-            sdb::network::http::ReasonPhrase(failure.status), ")",
-            Explain(call, failure)));
+  THROW_SQL_ERROR(ERR_REMOTE(),
+                  ERR_CODE(sdb::network::http::ErrcodeOf(failure.status)),
+                  ERR_MSG("HTTP ", method, " error ", Verb(call.op), " '",
+                          display, "' (HTTP ", failure.status, " ",
+                          sdb::network::http::ReasonPhrase(failure.status), ")",
+                          Explain(call, failure)));
 }
 
 bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {

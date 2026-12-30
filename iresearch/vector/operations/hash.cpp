@@ -381,10 +381,9 @@ void HashTypeSwitch(const Vector& input, Vector& result,
                                                       count);
           break;
         default:
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG("Invalid Type [", input.GetType().ToString(),
-                    "]: Invalid type for hash"));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Invalid Type [", input.GetType().ToString(),
+                                  "]: Invalid type for hash"));
       }
     });
 }
@@ -510,10 +509,9 @@ void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
                                                        count);
           break;
         default:
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG("Invalid Type [", input.GetType().ToString(),
-                    "]: Invalid type for hash"));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Invalid Type [", input.GetType().ToString(),
+                                  "]: Invalid type for hash"));
       }
     });
 }

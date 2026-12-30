@@ -766,10 +766,10 @@ static void FlattenRunEndsSwitch(Vector& result,
                                       scan_offset, size);
     },
     [&] {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("RunEndEncoded value type '",
-                              magic_enum::enum_name(physical_type),
-                              "' not supported yet"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("RunEndEncoded value type '",
+                magic_enum::enum_name(physical_type), "' not supported yet"));
     });
 }
 

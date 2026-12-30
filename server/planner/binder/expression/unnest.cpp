@@ -154,9 +154,8 @@ void ThrowIfUnnestInLambda(const BoundUnnestMap& unnests,
   for (auto& [_, unnest] : unnests) {
     if (unnest.index == column_binding.table_index &&
         column_binding.column_index < unnest.expressions.size()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("UNNEST in lambda expressions is not supported"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("UNNEST in lambda expressions is not supported"));
     }
   }
 }

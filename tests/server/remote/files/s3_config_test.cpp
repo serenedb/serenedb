@@ -156,18 +156,14 @@ TEST(S3ConfigTest, upload_policy_limits) {
   EXPECT_EQ(maximum.growth_interval, policy.max_parts / 11 + 1);
   EXPECT_EQ(maximum.TargetPartSize(0), policy.min_part);
   policy.min_part++;
-  EXPECT_THROW(UploadConfig::Create(policy, 1, 1),
-               irs::InvalidParameterValue);
+  EXPECT_THROW(UploadConfig::Create(policy, 1, 1), irs::InvalidParameterValue);
   policy.min_part = 0;
-  EXPECT_THROW(UploadConfig::Create(policy, 1, 1),
-               irs::InvalidParameterValue);
+  EXPECT_THROW(UploadConfig::Create(policy, 1, 1), irs::InvalidParameterValue);
   policy.min_part = policy.max_part + 1;
-  EXPECT_THROW(UploadConfig::Create(policy, 1, 1),
-               irs::InvalidParameterValue);
+  EXPECT_THROW(UploadConfig::Create(policy, 1, 1), irs::InvalidParameterValue);
   policy.min_part = policy.max_part;
   policy.max_parts = 0;
-  EXPECT_THROW(UploadConfig::Create(policy, 1, 1),
-               irs::InvalidParameterValue);
+  EXPECT_THROW(UploadConfig::Create(policy, 1, 1), irs::InvalidParameterValue);
 }
 
 TEST(S3ConfigTest, fixed_part_size_uses_provider_limits_without_overflow) {

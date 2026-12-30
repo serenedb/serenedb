@@ -195,10 +195,9 @@ template<typename F>
 static decltype(auto) ResolveDecimalStorage(const VariantDecimalData& decimal,
                                             F&& f) {
   if (decimal.width > Decimal::MAX_WIDTH_DECIMAL) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_CANNOT_COERCE),
-      ERR_MSG("Can't convert VARIANT DECIMAL(", decimal.width, ", ",
-              decimal.scale, ") to Parquet VARIANT"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("Can't convert VARIANT DECIMAL(", decimal.width,
+                            ", ", decimal.scale, ") to Parquet VARIANT"));
   }
   using enum VariantPrimitiveType;
   return irs::Resolve<DecimalTypes>(

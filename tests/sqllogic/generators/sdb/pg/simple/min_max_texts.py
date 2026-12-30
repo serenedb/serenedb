@@ -84,6 +84,7 @@ for start, count in zip((0, SEGMENTS[0]), SEGMENTS):
 t.section("The whole table.")
 t.expect(f"SELECT {selected()} FROM texts", list(AGGREGATES), [aggregated(rows)])
 t.expect(f"SELECT {selected(' FILTER (WHERE id % 5 = 2)')} FROM texts", list(AGGREGATES), [aggregated(rows[2::5])])
+t.expect(f"SELECT {selected()} FROM texts WHERE id % 3 = 1", list(AGGREGATES), [aggregated(rows[1::3])])
 t.expect(f"SELECT {selected()} FROM (SELECT * FROM texts WHERE id >= 100 ORDER BY id DESC LIMIT 3000)",
          list(AGGREGATES), [aggregated(rows[max(100, ROWS - 3000):])])
 t.expect("SELECT '<' || max(few || '!') || '>' AS last_few, '<' || min(tied || falling) || '>' AS first_tied FROM texts",

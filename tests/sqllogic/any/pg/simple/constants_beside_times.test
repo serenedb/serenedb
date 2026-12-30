@@ -64,6 +64,22 @@ abs	ceil	sign	at	sqrt
 5.5	3	-1	5	2
 
 
+# PostgreSQL's remainder has no version for a double precision, SereneDB's has one.
+onlyif serenedb
+query
+SELECT '7.5' % '2' AS rest, mod('7.5', '-2') AS mod, pg_typeof('7' % '2') AS type;
+----
+rest	mod	type
+1.5	1.5	double precision
+
+
+onlyif postgres
+statement error
+SELECT '7.5' % '2';
+----
+<REGEX>:(?s).*operator is not unique: unknown % unknown.*
+
+
 # Where its versions take dates, intervals or addresses too, constants alone don't say which one is meant.
 foreach expression '1'+'2' '3'-'2' '6'/'2' '2024-01-02'-'2024-01-01' '10.1.0.0/16'<<'10.0.0.0/8'
 

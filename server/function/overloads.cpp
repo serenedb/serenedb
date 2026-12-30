@@ -490,7 +490,8 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
   });
   for (const auto i : constants) {
     if (absl::c_all_of(left, [&](uint32_t version) {
-          return TypeAt(signature_at(version), i).IsNumeric();
+          const auto& type = TypeAt(signature_at(version), i);
+          return type.IsNumeric() || type.id() == LogicalTypeId::BIGNUM;
         })) {
       keep_lowest([&](const FunctionSignature& signature) {
         return TypeAt(signature, i).id() != LogicalTypeId::DOUBLE;

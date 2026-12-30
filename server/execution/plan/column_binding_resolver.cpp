@@ -19,6 +19,7 @@
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/extension_operator.hpp"
+#include "server/planner/operator/merge_into.hpp"
 
 namespace duckdb {
 
@@ -158,6 +159,41 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       external_binding_updates--;
       binding_positions_valid = false;
       types.clear();
+      return;
+    }
+    case LogicalOperatorType::LOGICAL_MERGE_INTO: {
+      VisitOperatorChildren(op);
+      const auto row_bindings = bindings;
+      const auto row_types = types;
+      const auto resolve =
+        [&](std::vector<std::unique_ptr<Expression>>& values) {
+          for (auto& value : values) {
+            VisitExpression(&value);
+          }
+        };
+      for (auto& [_, actions] : downCast<LogicalMergeInto>(op).actions) {
+        for (auto& action : actions) {
+          if (action->condition) {
+            VisitExpression(&action->condition);
+          }
+          if (action->shared.empty()) {
+            resolve(action->expressions);
+            continue;
+          }
+          resolve(action->shared);
+          std::vector<LogicalType> shared_types;
+          shared_types.reserve(action->shared.size());
+          for (const auto& value : action->shared) {
+            shared_types.push_back(value->GetReturnType());
+          }
+          SetBindings(LogicalOperator::GenerateColumnBindings(
+                        action->shared_index, action->shared.size()),
+                      std::move(shared_types));
+          resolve(action->expressions);
+          SetBindings(row_bindings, row_types);
+        }
+      }
+      SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {

@@ -96,6 +96,8 @@ class MergeIntoOperator {
   //! projection by the merge into for actions that have an operator, and are
   //! only executed directly for the MERGE_ERROR action
   std::vector<std::unique_ptr<Expression>> expressions;
+  //! What several of the expressions read, computed before them
+  std::vector<std::unique_ptr<Expression>> shared;
   //! The source that feeds `op` - set up by the PhysicalMergeInto
   optional_ptr<PhysicalMergeActionSource> source;
   //! Projection that emits the RETURNING data of this action - set up by the

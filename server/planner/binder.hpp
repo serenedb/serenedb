@@ -122,6 +122,7 @@ struct CommonTableExpressionInfo;
 struct CopyInfo;
 struct CopyOption;
 struct MergeRows;
+struct MergeValues;
 struct PivotColumn;
 struct PivotColumnEntry;
 struct UnpivotEntry;
@@ -379,6 +380,10 @@ struct AssignedValues {
   std::vector<std::unique_ptr<Expression>>& values;
   std::vector<size_t> positions;
 };
+
+std::vector<std::unique_ptr<Expression>> TakeShared(
+  TableIndex row, TableIndex below,
+  std::span<std::unique_ptr<Expression>> values);
 
 using RowIndexes = IndexVector<idx_t, PhysicalIndex>;
 
@@ -1118,6 +1123,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                        BoundMergeIntoAction& result);
   std::unique_ptr<BoundMergeIntoAction> BindMergeAction(MergeIntoAction& action,
                                                         const MergeRows& rows);
+  void PlanMergeValues(MergeValues& values, const MergeRows& rows,
+                       std::unique_ptr<LogicalOperator>& root);
 
   std::shared_ptr<Binder> parent;
   std::shared_ptr<GlobalBinderState> global_binder_state;

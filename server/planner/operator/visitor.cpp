@@ -220,6 +220,9 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
           if (action->condition) {
             callback(&action->condition);
           }
+          for (auto& expr : action->shared) {
+            callback(&expr);
+          }
           for (auto& expr : action->expressions) {
             callback(&expr);
           }

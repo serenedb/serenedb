@@ -583,34 +583,35 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
   }
 }
 
-void Binder::EvaluateOnce(LogicalProjection& projection) {
+std::vector<std::unique_ptr<Expression>> TakeShared(
+  TableIndex row, TableIndex below,
+  std::span<std::unique_ptr<Expression>> values) {
   irs::containers::FlatHashMap<idx_t, idx_t> places;
-  for (const auto& expression : projection.expressions) {
+  for (const auto& expression : values) {
     ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
       *expression, [&](const BoundColumnRefExpression& reference) {
-        if (reference.Binding().table_index == projection.table_index) {
+        if (reference.Binding().table_index == row) {
           places.try_emplace(reference.Binding().column_index.GetIndex(),
                              places.size());
         }
       });
   }
-  if (places.empty()) {
-    return;
-  }
-  const auto below = GenerateTableIndex();
   std::vector<std::unique_ptr<Expression>> first(places.size());
+  if (places.empty()) {
+    return first;
+  }
   const auto reference_to = [&](idx_t place, const LogicalType& type) {
     return std::make_unique<BoundColumnRefExpression>(
       type, ColumnBinding{below, ProjectionIndex(place)});
   };
   for (const auto& [position, place] : places) {
-    auto& value = projection.expressions[position];
+    auto& value = values[position];
     auto reference = reference_to(place, value->GetReturnType());
     reference->SetAlias(value->GetAlias());
     first[place] = std::exchange(value, std::move(reference));
   }
   column_binding_map_t<idx_t> passed;
-  for (auto& expression : projection.expressions) {
+  for (auto& expression : values) {
     ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
       expression, [&](BoundColumnRefExpression& reference,
                       std::unique_ptr<Expression>& used) {
@@ -618,7 +619,7 @@ void Binder::EvaluateOnce(LogicalProjection& projection) {
         if (column.table_index == below || reference.Depth() > 0) {
           return;
         }
-        if (column.table_index == projection.table_index) {
+        if (column.table_index == row) {
           used = reference_to(places.at(column.column_index.GetIndex()),
                               reference.GetReturnType());
           return;
@@ -630,7 +631,17 @@ void Binder::EvaluateOnce(LogicalProjection& projection) {
         used = reference_to(known->second, reference.GetReturnType());
       });
   }
-  auto values = std::make_unique<LogicalProjection>(below, std::move(first));
+  return first;
+}
+
+void Binder::EvaluateOnce(LogicalProjection& projection) {
+  const auto below = GenerateTableIndex();
+  auto shared =
+    TakeShared(projection.table_index, below, projection.expressions);
+  if (shared.empty()) {
+    return;
+  }
+  auto values = std::make_unique<LogicalProjection>(below, std::move(shared));
   values->AddChild(std::move(projection.children[0]));
   projection.children[0] = std::move(values);
 }

@@ -51,8 +51,8 @@ SystemRows<IdentRow> LoadIdentMappings(duckdb::ClientContext&) {
   holder->rows.reserve(map.lines.size());
   for (uint32_t number = 0; const auto& line : map.lines) {
     holder->rows.push_back({.map_number = ++number,
-                            .file_name = map.files[line.file],
                             .line_number = line.line_number,
+                            .file_name = map.files[line.file],
                             .map_name = line.map,
                             .sys_name = line.system_user.value,
                             .pg_username = line.role.value});

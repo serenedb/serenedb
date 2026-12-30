@@ -137,6 +137,7 @@ struct JsonDirectNode {
   JsonDirectKind kind = JsonDirectKind::VALUE;
   JsonDirectFast fast = JsonDirectFast::NONE;
   bool unknown_key_error = false;
+  uint32_t fitting_formats = JSONStructureDescription::EVERY_FORMAT;
   std::vector<idx_t> children;
   std::vector<idx_t> slots;
   std::vector<idx_t> unprojected;
@@ -145,7 +146,6 @@ struct JsonDirectNode {
   idx_t child = DConstants::INVALID_INDEX;
   idx_t key = DConstants::INVALID_INDEX;
   idx_t size = 0;
-  uint32_t fitting_formats = JSONStructureDescription::EVERY_FORMAT;
 };
 
 class JsonFlags {

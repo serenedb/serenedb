@@ -272,7 +272,7 @@ RoleAttributes PEGTransformerFactory::TransformSysIdOption(
 
 RoleAttributes PEGTransformerFactory::TransformPasswordNullOption(
   PEGTransformer& transformer) {
-  return {.password = std::string{}, .null_password = true};
+  return {.null_password = true, .password = std::string{}};
 }
 
 RoleAttributes PEGTransformerFactory::TransformPasswordOption(

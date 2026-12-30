@@ -60,8 +60,8 @@ class PrunedPhrase : public Root {
       _score{_inputs.Prepare()},
       _bound{segment, field, args, stored},
       _fetcher{*args.fetcher},
-      _admit{table},
-      _normed{field_limits::valid(field.meta().norm)} {
+      _normed{field_limits::valid(field.meta().norm)},
+      _admit{table} {
     _slots.Gate();
   }
 

@@ -340,8 +340,8 @@ void Rescore(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
       for (; slot < end && pool[slot].score >= bar; ++slot) {
         l.candidates.push_back({.segment = pool[slot].segment_idx,
                                 .doc = pool[slot].doc,
-                                .slot = slot,
-                                .query = q});
+                                .query = q,
+                                .slot = slot});
       }
     }
     if (l.candidates.empty()) {

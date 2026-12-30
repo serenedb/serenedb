@@ -43,7 +43,7 @@ class Seeded : public Root {
   using MakeRest = absl::AnyInvocable<SeedRest()>;
 
   Seeded(uint32_t k, Root::ptr exact, MakeRest make_rest) noexcept
-    : _k{k}, _exact{std::move(exact)}, _make_rest{std::move(make_rest)} {}
+    : _exact{std::move(exact)}, _make_rest{std::move(make_rest)}, _k{k} {}
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
     if (!_seeded) {

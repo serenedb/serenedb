@@ -74,8 +74,8 @@ Family::Result MakeConstantRows(const MultiTermQuery& query,
     return {};
   }
   const TermScoring absorb{
-    .recipe = builder::RecipeOf<Family>(query.Segment(), ctx),
     .merge = merge,
+    .recipe = builder::RecipeOf<Family>(query.Segment(), ctx),
   };
   return builder::MakeWindowDisjunction<Family>(
     std::span<const MultiTermState::Entry>{}, &field, DocOf(field), rows,
@@ -159,9 +159,9 @@ Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx) {
     const TermScoring scoring{
       .scorer = scorer,
       .boost = boost,
+      .merge = merge,
       .uniformity = UniformityOf(*field, scorer),
       .recipe = builder::RecipeOf<Family>(segment, ctx),
-      .merge = merge,
     };
     if constexpr (kProbePlan<Family>) {
       return probe::MakeDisjunction(terms, {}, field, segment,

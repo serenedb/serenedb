@@ -155,11 +155,11 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
       _require_tls{ctx.require_tls},
       _proxy{ctx.proxy},
       _max_message{ctx.max_message_bytes},
+      _max_conn{ctx.max_connections},
       _active{ctx.active},
       _auth_timeout{ctx.auth_timeout},
       _proxy_from{ctx.proxy_from},
-      _frames{this->_recv},
-      _max_conn{ctx.max_connections} {
+      _frames{this->_recv} {
     this->_stream.LimitLastRecord(kLibpqReadSize);
   }
 

@@ -49,7 +49,7 @@ SET memory_limit = '1MB';
 statement error
 SELECT count(*) FROM read_markdown('${__TEST_DIR__}/large.md', ignore_errors = true);
 ----
-db error: ERROR: Error reading Markdown file <slt:ignore>/large.md: failed to allocate data of size 1.4 MiB (<slt:ignore>/976.5 KiB used by this session)
+db error: ERROR: failed to allocate data of size 1.4 MiB (<slt:ignore>/976.5 KiB used by this session)
 
 Possible solutions:
 * Reducing the number of threads (SET threads=X)

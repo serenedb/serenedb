@@ -567,10 +567,14 @@ RelationScan ScanOf(duckdb::ClientContext& context,
   return std::visit(
     absl::Overload{
       [&](const LocalRelation& local) {
-        RelationScan scan{
-          .function = CreateIResearchScanFunction(),
-          .bind_data = BindScan(context, local),
-        };
+        auto bound = BindScan(context, local);
+        RelationScan scan{.function = CreateIResearchScanFunction()};
+        if (const auto& view = bound->view;
+            view && view->fast_path && !view->fast_path->args.empty()) {
+          scan.files_of_view =
+            duckdb::StringValue::Get(view->fast_path->args.front());
+        }
+        scan.bind_data = std::move(bound);
         if (TableOf(local) &&
             duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(
               context)) {

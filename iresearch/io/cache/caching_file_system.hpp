@@ -107,7 +107,6 @@ struct CachingFileHandle {
   OpenFileInfo path;
   //! Flags used to open the file
   FileOpenFlags flags;
-  bool cache_raw_bytes = true;
   bool anonymous_input = false;
   //! File opener, which contains file open context.
   optional_ptr<FileOpener> opener;

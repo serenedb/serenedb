@@ -263,23 +263,25 @@ TEST_F(FileCompressionTest, CacheUsesOpenedFile) {
   auto source = std::make_unique<CountOpens>();
   auto& observed = *source;
   VirtualFileSystem vfs(std::move(source));
-  CachingFileSystem fs(vfs);
   OpenFileInfo file((test_dir() / "plain.gz").string());
   std::ofstream(file.path) << "plain";
   auto flags = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
-  auto open = [&] { return fs.OpenFile(*connection.context, file, flags); };
+  flags.SetCachingMode(CachingMode::ALWAYS_CACHE);
+  auto open = [&] { return vfs.OpenFile(file, flags); };
   auto plain = open();
-  EXPECT_TRUE(plain->CacheAllowed());
-  plain->Read(5, 0);
-  open()->Read(5, 0);
+  ASSERT_TRUE(CachedFile::HandleOf(*plain));
+  EXPECT_TRUE(CachedFile::HandleOf(*plain)->CacheAllowed());
+  char raw[5];
+  plain->Read(raw, 5, 0);
+  open()->Read(raw, 5, 0);
   EXPECT_EQ(observed.opens, 1);
   file.SetReadCompression(FileCompressionType::GZIP);
   auto compressed = open();
   EXPECT_FALSE(compressed->CanSeek());
-  EXPECT_FALSE(compressed->CacheAllowed());
+  EXPECT_FALSE(CachedFile::HandleOf(*compressed));
   file.SetReadCompression(FileCompressionType::UNCOMPRESSED);
-  EXPECT_TRUE(open()->CacheAllowed());
-  EXPECT_EQ(observed.opens, 2);
+  EXPECT_TRUE(CachedFile::HandleOf(*open())->CacheAllowed());
+  EXPECT_EQ(observed.opens, 1);
 
   file = OpenFileInfo((test_dir() / "compressed.gz").string());
   auto writer = vfs.OpenFile(file, FileFlags::FILE_FLAGS_WRITE |
@@ -289,12 +291,12 @@ TEST_F(FileCompressionTest, CacheUsesOpenedFile) {
   writer->Write(text, 5);
   writer->Close();
   file.SetReadCompression(FileCompressionType::UNCOMPRESSED);
-  open()->Read(2, 0);
+  open()->Read(raw, 2, 0);
   file.SetReadCompression(FileCompressionType::AUTO_DETECT);
   auto decoded = open();
-  EXPECT_FALSE(decoded->CacheAllowed());
+  EXPECT_FALSE(CachedFile::HandleOf(*decoded));
   char data[5];
-  ASSERT_EQ(decoded->ReadSequential(data, sizeof(data)), 5);
+  ASSERT_EQ(decoded->Read(data, sizeof(data)), 5);
   EXPECT_EQ(std::string_view(data, sizeof(data)), "hello");
 }
 

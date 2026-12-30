@@ -25,7 +25,9 @@
 #include <vector>
 
 #include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/io/files/open_flags.hpp"
+#include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/parallel/async_task.hpp"
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -2011,9 +2013,23 @@ std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(
 
 std::shared_ptr<CachingFileHandle> ParquetReader::OpenSeekable(
   ClientContext& context, FileOpenFlags flags) const {
-  flags.SetCompression(FileCompressionType::AUTO_DETECT);
+  flags.SetCompression(FileCompressionType::UNCOMPRESSED);
   auto handle = fs.OpenFile(context, file, flags);
-  if (!handle->CanSeek()) {
+  auto mode = file.ReadCompression();
+  if (mode.IsAutoDetect() && handle->CanSeek()) {
+    if (auto codec = CompressionCandidate(FileSystem::GetFileSystem(context),
+                                          file.path, mode, context)) {
+      mode = codec->GetCompressionType();
+      if (mode == FileCompressionType::GZIP ||
+          mode == FileCompressionType::ZSTD) {
+        mode = FileStreamDecoder::Verify(
+          mode, handle->GetFileSize(), [&](char* prefix, idx_t size) {
+            handle->Read(size, 0).CopyTo(data_ptr_cast(prefix), size);
+          });
+      }
+    }
+  }
+  if (!handle->CanSeek() || mode.IsCompressed()) {
     throw NotImplementedException(
       "Reading Parquet requires a seekable file because metadata is located at "
       "the end of the file: %s",

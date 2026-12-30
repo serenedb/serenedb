@@ -145,7 +145,9 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
     const auto context = !flags.MultiClientAccess()
                            ? FileOpener::TryGetClientContext(opener)
                            : QueryContext();
-    const bool fifo = file_handle->GetType() == FileType::FILE_TYPE_FIFO;
+    auto cached = CachedFile::HandleOf(*file_handle);
+    const bool fifo = (!cached || !cached->CanSeek()) &&
+                      file_handle->GetType() == FileType::FILE_TYPE_FIFO;
     const bool detect = !flags.OpenForWriting() && compression.IsAutoDetect();
     const bool anonymous = detect && file_handle->IsAnonymousInput();
     auto compression_filesystem =
@@ -160,13 +162,10 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
           return PipeFileSystem::OpenPipe(context, std::move(file_handle), this,
                                           std::move(candidate));
         }
-        char prefix[FileStreamDecoder::SIGNATURE_SIZE];
-        auto size = std::min<idx_t>(sizeof(prefix), file_handle->GetFileSize());
-        if (size) {
-          file_handle->Read(context, prefix, size, 0);
-        }
-        auto detected =
-          FileStreamDecoder::Detect({prefix, size}, true, candidate);
+        auto detected = FileStreamDecoder::Verify(
+          candidate, file_handle->GetFileSize(), [&](char* prefix, idx_t size) {
+            file_handle->Read(context, prefix, size, 0);
+          });
         compression_filesystem = FindCompressionFileSystem(detected, file.path);
       }
     }

@@ -15,7 +15,6 @@
 
 #include "iresearch/io/cache/external_file_cache_util.hpp"
 #include "iresearch/io/cache/validation_mode.hpp"
-#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
@@ -80,15 +79,8 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
                               : FileOpener::TryGetClientContext(opener_p))) {
   // If caching is disabled, or if we must validate cache entries, we always
   // have to open the file
-  const auto& mode = ReadCompression(path, flags);
-  const auto name_length =
-    mode.IsAutoDetect()
-      ? optional_idx(FileNameForRead(path.path, context).size())
-      : optional_idx();
-  bool known =
-    !mode.IsCompressed() && CacheAllowed() && !Validate() &&
-    irs::Runtime::Get().FileCache().TryGetFile(path.path, info) &&
-    (!mode.IsAutoDetect() || info.auto_detected_name_length == name_length);
+  bool known = CacheAllowed() && !Validate() &&
+               irs::Runtime::Get().FileCache().TryGetFile(path.path, info);
   const auto indexed = path.Indexed();
   if (known && indexed &&
       ExternalFileCacheUtil::ChangedSinceIndexed(*indexed, info.validation)) {
@@ -100,9 +92,6 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
     const auto observed_at = Timestamp::GetCurrentTimestamp();
     auto handle = GetFileHandle();
     anonymous_input = handle->IsAnonymousInput();
-    cache_raw_bytes =
-      handle->GetFileCompressionType().IsUncompressed() && !anonymous_input;
-    info.auto_detected_name_length = name_length;
     // Snapshot the metadata with a single Stats call, avoiding repeated
     // metadata lookups (e.g., fstat)
     info.validation = ExternalFileCacheUtil::GetValidationInfo(handle->Stats());
@@ -143,7 +132,7 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 }
 
 bool CachingFileHandle::CacheAllowed() const {
-  return cache_raw_bytes && info.can_seek &&
+  return !anonymous_input && info.can_seek &&
          CachingFileSystem::ShouldCacheFile(path.path) &&
          irs::Runtime::Get().FileCache().IsEnabled();
 }
@@ -158,6 +147,7 @@ std::shared_ptr<FileHandle> CachingFileHandle::GetFileHandle() {
   // access on it to avoid races in implementations that require explicit opt-in
   // for concurrent pread-style access (e.g., HTTPFS).
   auto internal_flags = flags | FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
+  internal_flags.SetCompression(FileCompressionType::UNCOMPRESSED);
   internal_flags.SetCachingMode(CachingMode::NO_CACHING);
   file_handle = file_system.OpenFile(path, internal_flags, opener);
   return file_handle;

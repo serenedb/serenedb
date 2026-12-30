@@ -52,7 +52,6 @@ class ExternalFileCache;
 //! What the cache knows of a file without opening it
 struct ExternalFileCacheFileInfo {
   CacheValidationInfo validation;
-  optional_idx auto_detected_name_length;
   bool can_seek = true;
   //! A file on local disk, read again as cheaply as a temporary file, so its
   //! evicted blocks are dropped

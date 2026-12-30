@@ -763,8 +763,6 @@ std::shared_ptr<InputFile> ExternalFileCache::OpenFile(
       if (!CacheValidation::HasValidationMetadata(current.validation)) {
         record.info.validation.cache_valid_until = preserved;
       }
-    } else if (current.auto_detected_name_length.IsValid()) {
-      record.info.auto_detected_name_length = current.auto_detected_name_length;
     }
     opened = record;
   }

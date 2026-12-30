@@ -31,58 +31,59 @@ short_desc
 Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
 
 
-query error
+query
 SHOW work_mem
 ----
-db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
+work_mem
+4MB
 
 
 query
 SELECT setting, unit, boot_val, reset_val FROM pg_settings WHERE name = 'work_mem'
 ----
 setting	unit	boot_val	reset_val
+4MB	NULL	4MB	4MB
 
 
-statement error
+statement ok
 SET work_mem = 262144
-----
-db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
 
 
-query error
+query
 SHOW work_mem
 ----
-db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
+work_mem
+256MB
 
 
 query
 SELECT setting, source FROM pg_settings WHERE name = 'work_mem'
 ----
 setting	source
+256MB	session
 
 
-statement error
+statement ok
 RESET work_mem
-----
-db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
 
 
 statement error
 SET work_mem = 'banana'
 ----
-db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
+db error: ERROR: invalid value for parameter "work_mem": "banana"
 
 
 statement error
 SET work_mem = '1kB'
 ----
-db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
+db error: ERROR: 1 kB is outside the valid range for parameter "work_mem" (64 kB .. 2147483647 kB)
 
 
 statement error
 SET synchronous_commit = 'banana'
 ----
-db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
+db error: ERROR: invalid value for parameter "synchronous_commit": "banana"
+HINT: Available values: local, remote_write, remote_apply, on, off.
 
 
 statement error

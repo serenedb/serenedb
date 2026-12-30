@@ -40,19 +40,10 @@ statement ok
 RESET client_min_messages;
 
 
-skipif serenedb # SereneDB has no synchronous_commit setting
 statement ok
 SET synchronous_commit = yes;
 
 
-onlyif serenedb
-statement error
-SET synchronous_commit = yes;
-----
-db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
-
-
-skipif serenedb # SereneDB has no synchronous_commit setting
 query
 SHOW synchronous_commit;
 ----
@@ -60,26 +51,10 @@ synchronous_commit
 on
 
 
-onlyif serenedb
-query error
-SHOW synchronous_commit;
-----
-db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
-
-
-skipif serenedb # SereneDB has no synchronous_commit setting
 statement ok
 SET synchronous_commit = '0';
 
 
-onlyif serenedb
-statement error
-SET synchronous_commit = '0';
-----
-db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
-
-
-skipif serenedb # SereneDB has no synchronous_commit setting
 query
 SELECT current_setting('synchronous_commit') AS value;
 ----
@@ -87,23 +62,8 @@ value
 off
 
 
-onlyif serenedb
-query error
-SELECT current_setting('synchronous_commit') AS value;
-----
-db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
-
-
-skipif serenedb # SereneDB has no synchronous_commit setting
 statement ok
 RESET synchronous_commit;
-
-
-onlyif serenedb
-statement error
-RESET synchronous_commit;
-----
-db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
 
 
 query

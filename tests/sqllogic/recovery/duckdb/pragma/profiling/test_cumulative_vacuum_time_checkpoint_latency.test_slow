@@ -17,9 +17,7 @@ PRAGMA disable_profiling;
 statement error
 SET max_vacuum_tasks = 1000;
 ----
-db error: ERROR: unrecognized configuration parameter "max_vacuum_tasks"
-
-Did you mean: "max_wal_size"
+db error: ERROR: unrecognized configuration parameter "max_vacuum_tasks"<slt:ignore>
 
 
 # With one execution thread, checkpoint latency should include the vacuum task

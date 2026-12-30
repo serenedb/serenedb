@@ -40,9 +40,7 @@ SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) FROM p;
 statement error
 SET scalar_subquery_error_on_multiple_rows=false;
 ----
-db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"
-
-Did you mean: "ca_cert_file"
+db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"<slt:ignore>
 
 
 # serened has no scalar_subquery_error_on_multiple_rows: a scalar subquery with several rows always fails.
@@ -68,9 +66,7 @@ true
 statement error
 SET scalar_subquery_error_on_multiple_rows=true;
 ----
-db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"
-
-Did you mean: "ca_cert_file"
+db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"<slt:ignore>
 
 
 statement ok

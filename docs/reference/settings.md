@@ -662,7 +662,29 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `transaction_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `xmloption` | Whether text cast to `xml`, and the argument of `xml_is_well_formed`, must be an XML `document` or may be `content`. | `VARCHAR` | `SESSION` | `user` | `content` |
 
-PostgreSQL settings missing from this page, such as `work_mem`, `deadlock_timeout` or `shared_buffers`, do not exist in SereneDB: `SET` and `SHOW` fail with `unrecognized configuration parameter`. The `SET` lines at the top of a `pg_dump` script all work.
+The `SET` lines at the top of a `pg_dump` script all work.
+
+### Settings that tune PostgreSQL
+
+These settings tune PostgreSQL's planner, memory and durability. SereneDB accepts them, so that scripts written for PostgreSQL run, and nothing else happens: `SET` checks and stores the value as PostgreSQL does, and `SHOW` returns it. The settings above do the work here, such as `memory_limit`, `threads`, `disabled_optimizers` and `fsync_mode`.
+
+| Area | Settings and their defaults |
+| --- | --- |
+| Planner methods | `enable_async_append` (`on`), `enable_bitmapscan` (`on`), `enable_distinct_reordering` (`on`), `enable_gathermerge` (`on`), `enable_group_by_reordering` (`on`), `enable_hashagg` (`on`), `enable_hashjoin` (`on`), `enable_incremental_sort` (`on`), `enable_indexonlyscan` (`on`), `enable_indexscan` (`on`), `enable_material` (`on`), `enable_memoize` (`on`), `enable_mergejoin` (`on`), `enable_nestloop` (`on`), `enable_parallel_append` (`on`), `enable_parallel_hash` (`on`), `enable_partition_pruning` (`on`), `enable_partitionwise_aggregate` (`off`), `enable_partitionwise_join` (`off`), `enable_presorted_aggregate` (`on`), `enable_self_join_elimination` (`on`), `enable_seqscan` (`on`), `enable_sort` (`on`), `enable_tidscan` (`on`) |
+| Planner costs | `cpu_index_tuple_cost` (`0.005`), `cpu_operator_cost` (`0.0025`), `cpu_tuple_cost` (`0.01`), `effective_cache_size` (`4GB`), `jit_above_cost` (`100000`), `jit_inline_above_cost` (`500000`), `jit_optimize_above_cost` (`500000`), `min_parallel_index_scan_size` (`512kB`), `min_parallel_table_scan_size` (`8MB`), `parallel_setup_cost` (`1000`), `parallel_tuple_cost` (`0.1`), `random_page_cost` (`4`), `seq_page_cost` (`1`) |
+| Other planner options | `constraint_exclusion` (`partition`), `cursor_tuple_fraction` (`0.1`), `default_statistics_target` (`100`), `from_collapse_limit` (`8`), `jit` (`on`), `join_collapse_limit` (`8`), `plan_cache_mode` (`auto`), `recursive_worktable_factor` (`10`) |
+| Genetic query optimizer | `geqo` (`on`), `geqo_effort` (`5`), `geqo_generations` (`0`), `geqo_pool_size` (`0`), `geqo_seed` (`0`), `geqo_selection_bias` (`2`), `geqo_threshold` (`12`) |
+| Memory | `gin_pending_list_limit` (`4MB`), `hash_mem_multiplier` (`2`), `logical_decoding_work_mem` (`64MB`), `maintenance_work_mem` (`64MB`), `temp_buffers` (`8MB`), `vacuum_buffer_usage_limit` (`2MB`), `work_mem` (`4MB`) |
+| Disk and I/O | `backend_flush_after` (`0`), `effective_io_concurrency` (`16`), `file_copy_method` (`copy`), `io_combine_limit` (`128kB`), `maintenance_io_concurrency` (`16`) |
+| Worker processes | `max_parallel_maintenance_workers` (`2`), `max_parallel_workers` (`8`), `parallel_leader_participation` (`on`) |
+| Write-ahead log and durability | `commit_delay` (`0`), `commit_siblings` (`5`), `synchronous_commit` (`on`), `wal_compression` (`off`), `wal_init_zero` (`on`), `wal_recycle` (`on`), `wal_skip_threshold` (`2MB`) |
+| Vacuum | `vacuum_cost_delay` (`0`), `vacuum_cost_limit` (`200`), `vacuum_cost_page_dirty` (`20`), `vacuum_cost_page_hit` (`1`), `vacuum_cost_page_miss` (`2`), `vacuum_failsafe_age` (`1600000000`), `vacuum_freeze_min_age` (`50000000`), `vacuum_freeze_table_age` (`150000000`), `vacuum_max_eager_freeze_failure_rate` (`0.03`), `vacuum_multixact_failsafe_age` (`1600000000`), `vacuum_multixact_freeze_min_age` (`5000000`), `vacuum_multixact_freeze_table_age` (`150000000`), `vacuum_truncate` (`on`) |
+
+Setting `commit_delay`, `wal_compression`, `wal_init_zero` or `wal_recycle` takes a superuser, as in PostgreSQL.
+
+`lc_messages`, `lc_monetary`, `lc_numeric` and `lc_time` take only locales that print messages, amounts, numbers and dates the way SereneDB does: `C.UTF-8`, which is the default, `C` and `POSIX`, and except for `lc_monetary` also `en_US.UTF-8`. Another one fails with `invalid value for parameter`. Setting `lc_messages` takes a superuser.
+
+PostgreSQL settings missing from this page, such as `deadlock_timeout` or `shared_buffers`, do not exist in SereneDB: `SET` and `SHOW` fail with `unrecognized configuration parameter`.
 
 ### Logical replication
 

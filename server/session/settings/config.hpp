@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,10 +76,29 @@ duckdb::ReplicationRole GetReplicationRole(duckdb::ClientContext& context);
 duckdb::Value GetGlobalSetting(const duckdb::RuntimeConfig& config,
                                std::string_view name);
 
+struct SettingUnit {
+  std::string_view name;
+  double scale;
+};
+
+inline constexpr SettingUnit kTimeUnits[] = {
+  {"us", 0.001},  {"ms", 1},      {"s", 1000},
+  {"min", 60000}, {"h", 3600000}, {"d", 86400000},
+};
+
+double ParseQuantity(std::string_view name, std::string_view text,
+                     double unitless, std::span<const SettingUnit> units);
+std::string FormatQuantity(double value, std::span<const SettingUnit> units);
+
 int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                             double unitless_ms);
 std::string FormatDuration(int64_t ms);
 
+void RequireOneOf(std::string_view name,
+                  std::span<const std::string_view> values,
+                  duckdb::Value& value);
+
+std::vector<duckdb::ConfigurationOption> TuningSettings();
 std::vector<duckdb::ConfigurationOption> ServerSettings();
 
 namespace connector {

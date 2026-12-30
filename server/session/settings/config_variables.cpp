@@ -79,17 +79,9 @@
 #include "server/storage/store_options.hpp"
 
 namespace sdb {
-namespace {
 
-constexpr std::pair<std::string_view, double> kTimeUnits[] = {
-  {"us", 0.001},  {"ms", 1},      {"s", 1000},
-  {"min", 60000}, {"h", 3600000}, {"d", 86400000},
-};
-
-}  // namespace
-
-int64_t ParseDurationMillis(std::string_view name, std::string_view text,
-                            double unitless_ms) {
+double ParseQuantity(std::string_view name, std::string_view text,
+                     double unitless, std::span<const SettingUnit> units) {
   auto trimmed = absl::StripAsciiWhitespace(text);
   const bool negative = trimmed.starts_with('-');
   if (negative || trimmed.starts_with('+')) {
@@ -123,28 +115,48 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
   }
   const auto unit = absl::StripLeadingAsciiWhitespace(
     trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
-  double ms = negative ? -number : number;
+  const double value = negative ? -number : number;
   if (unit.empty()) {
-    ms *= unitless_ms;
-  } else {
-    const auto it = absl::c_find_if(
-      kTimeUnits, [&](const std::pair<std::string_view, double>& time_unit) {
-        return time_unit.first == unit;
-      });
-    if (it == std::end(kTimeUnits)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
-        ERR_HINT("Valid units for this parameter are \"us\", "
-                 "\"ms\", \"s\", \"min\", \"h\", and \"d\"."));
-    }
-    ms *= it->second;
-    if (it != std::begin(kTimeUnits)) {
-      const auto smaller = std::prev(it)->second;
-      ms = std::rint(ms / smaller) * smaller;
+    return value * unitless;
+  }
+  const auto it = absl::c_find_if(units, [&](const SettingUnit& candidate) {
+    return candidate.name == unit;
+  });
+  if (it == units.end()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
+      ERR_HINT("Valid units for this parameter are ",
+               absl::StrJoin(units.first(units.size() - 1), ", ",
+                             [](std::string* out, const SettingUnit& valid) {
+                               absl::StrAppend(out, "\"", valid.name, "\"");
+                             }),
+               ", and \"", units.back().name, "\"."));
+  }
+  if (it == units.begin()) {
+    return value * it->scale;
+  }
+  const auto smaller = std::prev(it)->scale;
+  return std::rint(value * it->scale / smaller) * smaller;
+}
+
+std::string FormatQuantity(double value, std::span<const SettingUnit> units) {
+  if (value <= 0) {
+    return absl::StrFormat("%g", value);
+  }
+  for (const auto& unit : std::views::reverse(units)) {
+    const auto count = value / unit.scale;
+    if (std::fabs(std::rint(count) / count - 1) <= 1e-8) {
+      return absl::StrFormat("%.0f%s", count, unit.name);
     }
   }
-  ms = std::rint(ms);
+  return absl::StrFormat("%g%s", value / units.front().scale,
+                         units.front().name);
+}
+
+int64_t ParseDurationMillis(std::string_view name, std::string_view text,
+                            double unitless_ms) {
+  const auto ms = std::rint(ParseQuantity(name, text, unitless_ms, kTimeUnits));
   if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(absl::StrFormat("%g", ms),
@@ -155,16 +167,21 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
 }
 
 std::string FormatDuration(int64_t ms) {
-  if (ms == 0) {
-    return "0";
+  return FormatQuantity(static_cast<double>(ms), kTimeUnits);
+}
+
+void RequireOneOf(std::string_view name,
+                  std::span<const std::string_view> values,
+                  duckdb::Value& value) {
+  const auto text = value.ToString();
+  const auto chosen = absl::c_find_if(values, [&](std::string_view candidate) {
+    return absl::EqualsIgnoreCase(text, candidate);
+  });
+  if (chosen != values.end()) {
+    value = duckdb::Value{absl::AsciiStrToLower(*chosen)};
+    return;
   }
-  for (const auto& [unit, scale] : std::views::reverse(kTimeUnits)) {
-    const auto factor = static_cast<int64_t>(scale);
-    if (factor != 0 && ms % factor == 0) {
-      return absl::StrCat(ms / factor, unit);
-    }
-  }
-  return absl::StrCat(ms, "ms");
+  duckdb::Settings::ThrowNotOneOf(name, text, values);
 }
 
 duckdb::Value GetGlobalSetting(const duckdb::RuntimeConfig& config,
@@ -301,20 +318,6 @@ void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
       ERR_MSG("invalid value for parameter \"", std::string_view{Name},
               "\": \"", value.ToString(), "\""));
   }
-}
-
-void RequireOneOf(std::string_view name,
-                  std::span<const std::string_view> values,
-                  duckdb::Value& value) {
-  const auto text = value.ToString();
-  const auto chosen = absl::c_find_if(values, [&](std::string_view candidate) {
-    return absl::EqualsIgnoreCase(text, candidate);
-  });
-  if (chosen != values.end()) {
-    value = duckdb::Value{absl::AsciiStrToLower(*chosen)};
-    return;
-  }
-  duckdb::Settings::ThrowNotOneOf(name, text, values);
 }
 
 template<typename E, irs::utils::detail::FixedString Name>
@@ -2066,6 +2069,7 @@ std::vector<duckdb::ConfigurationOption> ServerSettings() {
   settings[duckdb::AsyncThreadsSetting::SettingIndex].set_callback =
     SetAsyncThreads;
   absl::c_move(duckdb::GeneratedSettings(), std::back_inserter(settings));
+  absl::c_move(TuningSettings(), std::back_inserter(settings));
   settings.reserve(settings.size() + std::size(kSettings));
   for (const auto& [name, setting] : kSettings) {
     settings.push_back({

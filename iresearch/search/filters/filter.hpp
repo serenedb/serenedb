@@ -216,9 +216,11 @@ class Filter {
 
   virtual ~Filter() = default;
 
-  IRS_FORCE_INLINE bool operator==(const Filter& rhs) const noexcept {
-    return equals(rhs);
+  bool operator==(const Filter& rhs) const noexcept {
+    return _boost == rhs._boost && _scorer == rhs._scorer && equals(rhs);
   }
+
+  bool SameClause(const Filter& rhs) const noexcept { return equals(rhs); }
 
   virtual QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const = 0;

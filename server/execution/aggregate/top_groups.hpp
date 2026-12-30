@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -71,6 +72,7 @@ class TopGroups {
   bool DependsOnOrder() const { return _depends_on_order; }
   void StartTrial(duckdb::ClientContext& context, size_t places, size_t windows,
                   const void* version);
+  bool IsDecided() const { return _sampler->IsOver(); }
   bool Look(size_t place, duckdb::DataChunk& rows) {
     return _sampler->Look(place, rows);
   }
@@ -98,8 +100,8 @@ class TopGroups {
     Everything,
   };
 
-  bool PaysToCount(duckdb::ClientContext& context,
-                   const KeySample& sample) const;
+  std::optional<bool> PaysToCount(duckdb::ClientContext& context,
+                                  const KeySample& sample) const;
 
   const GroupKeys _keys;
   const size_t _bytes_per_group;

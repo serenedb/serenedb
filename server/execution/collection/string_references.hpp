@@ -43,7 +43,6 @@ struct TextsSample {
   idx_t scanned_rows = 0;
   idx_t added_rows = 0;
   idx_t texts_size = 0;
-  idx_t dictionaries_size = 0;
 };
 
 class StringReferenceLimits {
@@ -56,8 +55,6 @@ class StringReferenceLimits {
                   idx_t row_width);
 
  private:
-  void Find(Pipeline& pipeline);
-
   TemporaryMemoryState& memory_state;
   const idx_t lookup_size_per_row;
   std::once_flag once;

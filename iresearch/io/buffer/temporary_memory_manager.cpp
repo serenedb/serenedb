@@ -87,16 +87,14 @@ void TemporaryMemoryState::UpdateReservation(ClientContext& context) {
 
 idx_t TemporaryMemoryState::GetReservation() const { return reservation; }
 
-idx_t TemporaryMemoryState::GetFairShare(ClientContext& context,
-                                         const idx_t competitors) {
+idx_t TemporaryMemoryState::GetFairShare(ClientContext& context) {
   auto& manager = temporary_memory_manager;
   const absl::MutexLock guard(manager.lock);
   manager.UpdateConfiguration(context);
   idx_t share = DConstants::INVALID_INDEX;
   for (const auto* level : {&manager.process, &session}) {
-    share =
-      std::min(share, manager.MaximumReservation(*level, *this) /
-                        std::max(competitors, level->active_states.size()));
+    share = std::min(share, manager.MaximumReservation(*level, *this) /
+                              level->active_states.size());
   }
   return share;
 }

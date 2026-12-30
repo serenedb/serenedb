@@ -1768,11 +1768,9 @@ static void KeepWithinLimit(ClientContext& context,
   // Check if we're approaching the memory limit
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
-  const auto& references = ht.GetStringReferences();
   const auto total_size =
     aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() +
-    GenerationBytes(lstate) + ht.Capacity() * sizeof(ht_entry_t) +
-    std::min(references.HeldSize(), references.ReferredSize());
+    GenerationBytes(lstate) + ht.Capacity() * sizeof(ht_entry_t);
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {
@@ -1788,7 +1786,7 @@ static void KeepWithinLimit(ClientContext& context,
   }
 
   if (total_size > gstate.GetThreadLimit() ||
-      (gstate.external && !references.Empty())) {
+      (gstate.external && !ht.GetStringReferences().Empty())) {
     if (gstate.config.SetRadixBitsToExternal()) {
       // We're approaching the memory limit, unpin the data
       ht.SetRadixBits(config.GetRadixBits());
@@ -2039,12 +2037,7 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
 
   if (!GetLayout().AllConstant()) {
     PrefetchTextsApart(groups);
-    const auto ends_soon =
-      gstate.found_groups &&
-      op.group_limit.limit.GetIndex() <= STANDARD_VECTOR_SIZE;
-    if (!ends_soon) {
-      lstate.ht->KeepTextHashes(groups);
-    }
+    lstate.ht->KeepTextHashes(groups);
   }
   if (gstate.pruning) {
     gstate.pruning->CheckSigns(payload);

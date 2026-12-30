@@ -132,12 +132,9 @@ class ObjectCache final {
   idx_t Occupancy() const noexcept {
     return occupancy.load(std::memory_order_relaxed);
   }
-  idx_t LastingBytes() const noexcept {
-    return lasting.load(std::memory_order_relaxed);
-  }
   void Clear();
   bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t& freed,
-             size_t keep = 0, bool only_first = false);
+             size_t keep = 0);
 
  private:
   using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
@@ -149,7 +146,6 @@ class ObjectCache final {
   std::unique_ptr<PersistentObjects> persistent;
   Lru lru;
   std::atomic<idx_t> occupancy{0};
-  std::atomic<idx_t> lasting{0};
   idx_t evicting ABSL_GUARDED_BY(mutex) = 0;
   std::atomic<bool> closed{false};
 };
@@ -169,7 +165,6 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     return;
   }
   const auto bytes = value->GetEstimatedCacheMemory();
-  const auto goes_first = value->GoesFirst();
   auto& cache = GlobalObjectCache::Get();
   auto& pool = BufferPool::Get();
   if (!bytes || bytes > cache.GetMaxMemory() ||
@@ -189,7 +184,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     };
     const auto reserved = [&] {
       try {
-        return !(goes_first ? charge() : pool.Reclaim(charge, self));
+        return !pool.Reclaim(charge, self);
       } catch (const OutOfMemoryException&) {
         return false;
       }
@@ -199,8 +194,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
       return;
     }
     scope->reclaimed = true;
-    auto pending =
-      Lru::Prepare(std::move(key), std::move(value), bytes, goes_first);
+    auto pending = Lru::Prepare(std::move(key), std::move(value), bytes);
     SDB_PARK_ONCE_ON_FAILURE("object_cache_before_insert");
     const absl::MutexLock lock(mutex);
     if (closed) {
@@ -213,7 +207,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
 }
 
 bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
-                        idx_t& freed, size_t keep, bool only_first) {
+                        idx_t& freed, size_t keep) {
   Lru::Entries removed;
   std::unique_lock<absl::Mutex> lock(mutex, std::defer_lock);
   if (wait) {
@@ -224,8 +218,8 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
   D_ASSERT(!target_bytes || *target_bytes > freed);
   const auto bytes =
     target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
-  if (const auto evicted = lru.EvictOldest(
-        bytes, removed, keep, static_cast<bool>(target_bytes), only_first)) {
+  if (const auto evicted = lru.EvictOldest(bytes, removed, keep,
+                                           static_cast<bool>(target_bytes))) {
     BufferPool::EvictionProgress::Scope scope(
       BufferPool::Get().GetCacheProgress());
     scope.reclaimed = true;
@@ -279,7 +273,6 @@ size_t ObjectCache::GetEntryCount() const {
 
 void ObjectCache::Resize(idx_t bytes) {
   auto& total = GlobalObjectCache::Get().current_memory;
-  lasting.store(bytes - lru.FirstWeight(), std::memory_order_relaxed);
   const auto old = occupancy.exchange(bytes, std::memory_order_relaxed);
   if (bytes > old) {
     total.fetch_add(bytes - old);
@@ -363,16 +356,7 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
   const auto limit = GetMaxMemory();
   const auto room = scan ? limit / 2 : limit;
   return bytes && bytes <= room && target &&
-         target.cache->LastingBytes() <= room - bytes;
-}
-
-idx_t GlobalObjectCache::ShareOfMemory() const {
-  return std::min(GetMaxMemory(),
-                  BufferPool::Get().GetMaxMemory() / MEMORY_LIMIT_DIVISOR);
-}
-
-bool GlobalObjectCache::HasRoom(const idx_t bytes) const {
-  return GetCurrentMemory() + bytes <= ShareOfMemory();
+         target.cache->Occupancy() <= room - bytes;
 }
 
 void GlobalObjectCache::Hold(idx_t& holders, const idx_t bytes,
@@ -392,7 +376,9 @@ void GlobalObjectCache::Release(idx_t& holders, const idx_t bytes,
 }
 
 bool GlobalObjectCache::HoldsTooMuch(const SessionMemory& session) const {
-  return held_memory.load(std::memory_order_relaxed) > ShareOfMemory() ||
+  const auto limit = std::min(
+    GetMaxMemory(), BufferPool::Get().GetMaxMemory() / MEMORY_LIMIT_DIVISOR);
+  return held_memory.load(std::memory_order_relaxed) > limit ||
          session.held_dictionaries.load(std::memory_order_relaxed) >
            session.budget.Limit() / MEMORY_LIMIT_DIVISOR;
 }
@@ -477,11 +463,6 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
     }
     candidates = snapshot;
     start = next++;
-  }
-  for (const auto& cache : *candidates) {
-    if (needed() && cache->LastingBytes() != cache->Occupancy()) {
-      cache->Evict(target_bytes, !target_bytes, freed, 0, true);
-    }
   }
   if (!target_bytes) {
     const auto fullest =

@@ -414,9 +414,7 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
       }
       std::move(change).Apply();
       if (converts) {
-        for (const auto table : tables) {
-          ConvertRowsOfType(context, scope.get(), table, oid);
-        }
+        ConvertRowsOfType(context, scope.get(), tables, oid);
       }
     });
 }

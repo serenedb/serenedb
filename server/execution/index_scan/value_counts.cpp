@@ -98,10 +98,9 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
 
 void OpenCounted(const ScanGlobalState& g, ColScanLocalState& l,
                  const ColRows& rows) {
-  auto& block = OpenDictionary(*CountedColumn(g, l.unit.seg),
-                               *l.scanner->OnlyColumn(rows.first), rows.first);
-  block.StartReading(false);
-  l.counter.block = &block;
+  l.counter.block =
+    &OpenDictionary(*CountedColumn(g, l.unit.seg),
+                    *l.scanner->OnlyColumn(rows.first), rows.first);
 }
 
 void OpenFiltered(const ScanGlobalState& g, ColScanLocalState& l, ColRows& rows,
@@ -157,6 +156,7 @@ void CountRows(const ScanGlobalState& g, ColScanLocalState& l,
     OpenCounted(g, l, rows);
   }
   if (c.counts.empty()) {
+    c.block->StartReading(false);
     c.counts.resize(
       duckdb::AlignValue<size_t, kCountsAlignment>(c.block->EntryCount()));
   }

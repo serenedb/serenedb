@@ -245,6 +245,12 @@ uint64_t EmptyRows::Next(uint64_t row, uint64_t end) const noexcept {
   return next == piece ? row : std::min(next * kPieceRows, end);
 }
 
+bool EmptyRows::Hold(uint64_t begin, uint64_t end) const noexcept {
+  const auto vectors = Vectors(end);
+  return end <= _rows &&
+         NextVector(begin / STANDARD_VECTOR_SIZE, vectors) >= vectors;
+}
+
 uint64_t EmptyRows::SkipVectors(uint64_t row, uint64_t end) const noexcept {
   end = std::min(end, _rows);
   const auto next = Next(row, end);

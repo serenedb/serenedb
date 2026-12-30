@@ -126,10 +126,7 @@ class EmptyRows {
 
   FilterMemory* Records() const noexcept { return _records; }
   bool Any() const noexcept { return _rows != 0; }
-  bool Hold(uint64_t begin, uint64_t end) const noexcept {
-    return end <= _rows && Next(begin, end) == end;
-  }
-
+  bool Hold(uint64_t begin, uint64_t end) const noexcept;
   uint64_t SkipVectors(uint64_t row, uint64_t end) const noexcept;
   uint64_t CountOthers(uint64_t begin, uint64_t end) const noexcept;
   Others KeepOthers(uint64_t anchor, duckdb::idx_t span,

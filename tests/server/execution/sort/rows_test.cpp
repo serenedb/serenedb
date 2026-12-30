@@ -1367,7 +1367,7 @@ TEST_F(SortTest, AFullDiskLeavesRowsInMemory) {
 
 TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
   std::mt19937_64 rng{23};
-  Run("SET memory_limit = '1GB'");
+  Run("SET memory_limit = '8GB'");
   _connection.context->config.verify_parallelism = true;
   AlwaysSpill(true);
   const auto table =

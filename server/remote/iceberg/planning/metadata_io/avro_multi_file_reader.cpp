@@ -20,7 +20,6 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/parser/tableref/table_function.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -163,469 +162,29 @@ static IcebergManifestMetadata ParseManifestMetadata(
                                  content);
 }
 
-namespace manifest_list {
+namespace {
 
-static MultiFileColumnDefinition CreateManifestFilePartitionsColumn() {
-  MultiFileColumnDefinition partitions("partitions",
-                                       IcebergManifestList::FieldSummaryType());
-  partitions.identifier = Value::INTEGER(PARTITIONS);
-  partitions.default_expression =
-    ConstantExpression::FromValue(Value(partitions.type));
-
-  MultiFileColumnDefinition field_summary(
-    "field_summary", ListType::GetChildType(partitions.type));
-  field_summary.identifier = Value::INTEGER(PARTITIONS_ELEMENT);
-
-  //! contains_null - required; map a missing field to NULL so ReadChunk can
-  //! validate it
-  field_summary.children.emplace_back("contains_null", LogicalType::BOOLEAN);
-  field_summary.children.back().identifier =
-    Value::INTEGER(FIELD_SUMMARY_CONTAINS_NULL);
-  field_summary.children.back().default_expression =
-    ConstantExpression::FromValue(Value(LogicalType::BOOLEAN));
-
-  //! contains_nan - optional
-  field_summary.children.emplace_back("contains_nan", LogicalType::BOOLEAN);
-  field_summary.children.back().identifier =
-    Value::INTEGER(FIELD_SUMMARY_CONTAINS_NAN);
-  field_summary.children.back().default_expression =
-    ConstantExpression::FromValue(Value(LogicalType::BOOLEAN));
-
-  //! lower_bound - optional
-  field_summary.children.emplace_back("lower_bound", LogicalType::BLOB);
-  field_summary.children.back().identifier =
-    Value::INTEGER(FIELD_SUMMARY_LOWER_BOUND);
-  field_summary.children.back().default_expression =
-    ConstantExpression::FromValue(Value(LogicalType::BLOB));
-
-  //! upper_bound - optional
-  field_summary.children.emplace_back("upper_bound", LogicalType::BLOB);
-  field_summary.children.back().identifier =
-    Value::INTEGER(FIELD_SUMMARY_UPPER_BOUND);
-  field_summary.children.back().default_expression =
-    ConstantExpression::FromValue(Value(LogicalType::BLOB));
-
-  partitions.children.push_back(field_summary);
-  return partitions;
-}
-
-static std::vector<MultiFileColumnDefinition> BuildManifestListSchema(
-  const IcebergTableMetadata& metadata) {
-  std::vector<MultiFileColumnDefinition> schema;
-
-  auto& iceberg_version = metadata.iceberg_version;
-  // manifest_path (required)
-  MultiFileColumnDefinition manifest_path("manifest_path",
-                                          LogicalType::VARCHAR);
-  manifest_path.identifier = Value::INTEGER(MANIFEST_PATH);
-  schema.push_back(manifest_path);
-
-  // manifest_length (required)
-  MultiFileColumnDefinition manifest_length("manifest_length",
-                                            LogicalType::BIGINT);
-  manifest_length.identifier = Value::INTEGER(MANIFEST_LENGTH);
-  schema.push_back(manifest_length);
-
-  // partition_spec_id (required)
-  MultiFileColumnDefinition partition_spec_id("partition_spec_id",
-                                              LogicalType::INTEGER);
-  partition_spec_id.identifier = Value::INTEGER(PARTITION_SPEC_ID);
-  schema.push_back(partition_spec_id);
-
-  // added_snapshot_id (required)
-  MultiFileColumnDefinition added_snapshot_id("added_snapshot_id",
-                                              LogicalType::BIGINT);
-  added_snapshot_id.identifier = Value::INTEGER(ADDED_SNAPSHOT_ID);
-  schema.push_back(added_snapshot_id);
-
-  // added_files_count (optional in V1, required in V2+)
-  MultiFileColumnDefinition added_files_count("added_files_count",
-                                              LogicalType::INTEGER);
-  added_files_count.identifier = Value::INTEGER(ADDED_FILES_COUNT);
-  added_files_count.default_expression =
-    ConstantExpression::FromValue(Value(added_files_count.type));
-  schema.push_back(added_files_count);
-
-  // existing_files_count (optional in V1, required in V2+)
-  MultiFileColumnDefinition existing_files_count("existing_files_count",
-                                                 LogicalType::INTEGER);
-  existing_files_count.identifier = Value::INTEGER(EXISTING_FILES_COUNT);
-  existing_files_count.default_expression =
-    ConstantExpression::FromValue(Value(existing_files_count.type));
-  schema.push_back(existing_files_count);
-
-  // deleted_files_count (optional in V1, required in V2+)
-  MultiFileColumnDefinition deleted_files_count("deleted_files_count",
-                                                LogicalType::INTEGER);
-  deleted_files_count.identifier = Value::INTEGER(DELETED_FILES_COUNT);
-  deleted_files_count.default_expression =
-    ConstantExpression::FromValue(Value(deleted_files_count.type));
-  schema.push_back(deleted_files_count);
-
-  // added_rows_count (optional in V1, required in V2+)
-  MultiFileColumnDefinition added_rows_count("added_rows_count",
-                                             LogicalType::BIGINT);
-  added_rows_count.identifier = Value::INTEGER(ADDED_ROWS_COUNT);
-  added_rows_count.default_expression =
-    ConstantExpression::FromValue(Value(added_rows_count.type));
-  schema.push_back(added_rows_count);
-
-  // existing_rows_count (optional in V1, required in V2+)
-  MultiFileColumnDefinition existing_rows_count("existing_rows_count",
-                                                LogicalType::BIGINT);
-  existing_rows_count.identifier = Value::INTEGER(EXISTING_ROWS_COUNT);
-  existing_rows_count.default_expression =
-    ConstantExpression::FromValue(Value(existing_rows_count.type));
-  schema.push_back(existing_rows_count);
-
-  // deleted_rows_count (optional in V1, required in V2+)
-  MultiFileColumnDefinition deleted_rows_count("deleted_rows_count",
-                                               LogicalType::BIGINT);
-  deleted_rows_count.identifier = Value::INTEGER(DELETED_ROWS_COUNT);
-  deleted_rows_count.default_expression =
-    ConstantExpression::FromValue(Value(deleted_rows_count.type));
-  schema.push_back(deleted_rows_count);
-
-  // partitions (optional in all versions)
-  schema.push_back(CreateManifestFilePartitionsColumn());
-
-  // content (v2+, default 0)
-  if (iceberg_version >= 2) {
-    MultiFileColumnDefinition content("content", LogicalType::INTEGER);
-    content.identifier = Value::INTEGER(CONTENT);
-    content.default_expression =
-      ConstantExpression::FromValue(Value::INTEGER(0));
-    schema.push_back(content);
+//! Map all the referenced partition spec ids to the partition fields that
+//! *could* be referenced, any missing fields will be NULL
+std::unique_ptr<IcebergColumnDefinition> ReadPartition(
+  const std::map<idx_t, LogicalType>& partition_field_id_to_type) {
+  auto partition = std::make_unique<IcebergColumnDefinition>();
+  if (partition_field_id_to_type.empty()) {
+    partition->type = LogicalType::SQLNULL;
+    return partition;
   }
-
-  // sequence_number (v2+, default 0 when reading V1 manifest lists)
-  if (iceberg_version >= 2) {
-    MultiFileColumnDefinition sequence_number("sequence_number",
-                                              LogicalType::BIGINT);
-    sequence_number.identifier = Value::INTEGER(SEQUENCE_NUMBER);
-    sequence_number.default_expression =
-      ConstantExpression::FromValue(Value::BIGINT(0));
-    schema.push_back(sequence_number);
+  std::vector<std::unique_ptr<IcebergColumnDefinition>> columns;
+  columns.reserve(partition_field_id_to_type.size());
+  for (const auto& [id, type] : partition_field_id_to_type) {
+    auto& column = *columns.emplace_back(sdb::remote::NewColumn(
+      absl::StrCat("r", id), static_cast<int32_t>(id), false));
+    column.type = type;
   }
-
-  // min_sequence_number (v2+, default 0)
-  if (iceberg_version >= 2) {
-    MultiFileColumnDefinition min_sequence_number("min_sequence_number",
-                                                  LogicalType::BIGINT);
-    min_sequence_number.identifier = Value::INTEGER(MIN_SEQUENCE_NUMBER);
-    min_sequence_number.default_expression =
-      ConstantExpression::FromValue(Value::BIGINT(0));
-    schema.push_back(min_sequence_number);
-  }
-
-  // first_row_id (optional in V3+)
-  if (iceberg_version >= 3) {
-    MultiFileColumnDefinition first_row_id("first_row_id", LogicalType::BIGINT);
-    first_row_id.identifier = Value::INTEGER(FIRST_ROW_ID);
-    first_row_id.default_expression =
-      ConstantExpression::FromValue(Value(first_row_id.type));
-    schema.push_back(first_row_id);
-  }
-  return schema;
-}
-
-}  // namespace manifest_list
-namespace manifest_file {
-
-static MultiFileColumnDefinition CreateManifestPartitionColumn(
-  const std::map<idx_t, LogicalType>& partition_field_id_to_type,
-  const LogicalType& partition_type) {
-  MultiFileColumnDefinition partition("partition", partition_type);
-  partition.identifier = Value::INTEGER(PARTITION);
-  irs::containers::ReserveMore(partition.children,
-                               partition_field_id_to_type.size());
-  for (auto& it : partition_field_id_to_type) {
-    auto partition_field_id = it.first;
-    auto& type = it.second;
-
-    MultiFileColumnDefinition partition_field(
-      absl::StrCat("r", partition_field_id), type);
-    partition_field.identifier = Value::INTEGER(partition_field_id);
-    partition_field.default_expression =
-      ConstantExpression::FromValue(Value(type));
-    partition.children.push_back(std::move(partition_field));
-  }
+  sdb::remote::SetStruct(*partition, std::move(columns));
   return partition;
 }
 
-static std::vector<MultiFileColumnDefinition> BuildManifestSchema(
-  const IcebergSnapshot& snapshot, const IcebergTableMetadata& metadata,
-  const std::map<idx_t, LogicalType>& partition_field_id_to_type) {
-  std::vector<MultiFileColumnDefinition> schema;
-
-  auto& iceberg_version = metadata.iceberg_version;
-  // status (required)
-  MultiFileColumnDefinition status("status", LogicalType::INTEGER);
-  status.identifier = Value::INTEGER(STATUS);
-  schema.push_back(status);
-
-  // snapshot_id (optional)
-  MultiFileColumnDefinition snapshot_id("snapshot_id", LogicalType::BIGINT);
-  snapshot_id.identifier = Value::INTEGER(SNAPSHOT_ID);
-  snapshot_id.default_expression =
-    ConstantExpression::FromValue(Value(snapshot_id.type));
-  schema.push_back(snapshot_id);
-
-  // sequence_number (optional)
-  MultiFileColumnDefinition sequence_number("sequence_number",
-                                            LogicalType::BIGINT);
-  sequence_number.identifier = Value::INTEGER(SEQUENCE_NUMBER);
-  sequence_number.default_expression =
-    ConstantExpression::FromValue(Value(sequence_number.type));
-  schema.push_back(sequence_number);
-
-  // file_sequence_number (optional)
-  MultiFileColumnDefinition file_sequence_number("file_sequence_number",
-                                                 LogicalType::BIGINT);
-  file_sequence_number.identifier = Value::INTEGER(FILE_SEQUENCE_NUMBER);
-  file_sequence_number.default_expression =
-    ConstantExpression::FromValue(Value(file_sequence_number.type));
-  schema.push_back(file_sequence_number);
-
-  //! Map all the referenced partition spec ids to the partition fields that
-  //! *could* be referenced, any missing fields will be NULL
-  auto partition_type =
-    IcebergDataFile::PartitionStructType(partition_field_id_to_type);
-
-  // data_file
-  MultiFileColumnDefinition data_file(
-    "data_file", IcebergDataFile::GetType(metadata, partition_type));
-  data_file.identifier = Value::INTEGER(DATA_FILE);
-
-  // Add children with their field IDs
-  if (iceberg_version >= 2) {
-    MultiFileColumnDefinition content("content", LogicalType::INTEGER);
-    content.identifier = Value::INTEGER(CONTENT);
-    //! Preserve missing content as NULL. ManifestReader applies the V1 default
-    //! and validates V2+ manifests.
-    content.default_expression =
-      ConstantExpression::FromValue(Value(content.type));
-    data_file.children.push_back(content);
-  }
-
-  MultiFileColumnDefinition file_path("file_path", LogicalType::VARCHAR);
-  file_path.identifier = Value::INTEGER(FILE_PATH);
-  data_file.children.push_back(file_path);
-
-  MultiFileColumnDefinition file_format("file_format", LogicalType::VARCHAR);
-  file_format.identifier = Value::INTEGER(FILE_FORMAT);
-  data_file.children.push_back(file_format);
-
-  data_file.children.push_back(
-    CreateManifestPartitionColumn(partition_field_id_to_type, partition_type));
-
-  MultiFileColumnDefinition record_count("record_count", LogicalType::BIGINT);
-  record_count.identifier = Value::INTEGER(RECORD_COUNT);
-  data_file.children.push_back(record_count);
-
-  MultiFileColumnDefinition file_size_in_bytes("file_size_in_bytes",
-                                               LogicalType::BIGINT);
-  file_size_in_bytes.identifier = Value::INTEGER(FILE_SIZE_IN_BYTES);
-  data_file.children.push_back(file_size_in_bytes);
-
-  // column_sizes
-  auto column_sizes_type =
-    LogicalType::MAP(LogicalType::INTEGER, LogicalType::BIGINT);
-  MultiFileColumnDefinition column_sizes("column_sizes", column_sizes_type);
-  column_sizes.identifier = Value::INTEGER(COLUMN_SIZES);
-  column_sizes.default_expression =
-    ConstantExpression::FromValue(Value(column_sizes_type));
-  {
-    MultiFileColumnDefinition key("key", MapType::KeyType(column_sizes_type));
-    key.identifier = Value::INTEGER(COLUMN_SIZES_KEY);
-    column_sizes.children.push_back(key);
-
-    MultiFileColumnDefinition value("value",
-                                    MapType::ValueType(column_sizes_type));
-    value.identifier = Value::INTEGER(COLUMN_SIZES_VALUE);
-    column_sizes.children.push_back(value);
-  }
-  data_file.children.push_back(column_sizes);
-
-  // value_counts
-  auto value_counts_type =
-    LogicalType::MAP(LogicalType::INTEGER, LogicalType::BIGINT);
-  MultiFileColumnDefinition value_counts("value_counts", value_counts_type);
-  value_counts.identifier = Value::INTEGER(VALUE_COUNTS);
-  value_counts.default_expression =
-    ConstantExpression::FromValue(Value(value_counts_type));
-  {
-    MultiFileColumnDefinition key("key", MapType::KeyType(value_counts_type));
-    key.identifier = Value::INTEGER(VALUE_COUNTS_KEY);
-    value_counts.children.push_back(key);
-
-    MultiFileColumnDefinition value("value",
-                                    MapType::ValueType(value_counts_type));
-    value.identifier = Value::INTEGER(VALUE_COUNTS_VALUE);
-    value_counts.children.push_back(value);
-  }
-  data_file.children.push_back(value_counts);
-
-  // null_value_counts
-  auto null_value_counts_type =
-    LogicalType::MAP(LogicalType::INTEGER, LogicalType::BIGINT);
-  MultiFileColumnDefinition null_value_counts("null_value_counts",
-                                              null_value_counts_type);
-  null_value_counts.identifier = Value::INTEGER(NULL_VALUE_COUNTS);
-  null_value_counts.default_expression =
-    ConstantExpression::FromValue(Value(null_value_counts_type));
-  {
-    MultiFileColumnDefinition key("key",
-                                  MapType::KeyType(null_value_counts_type));
-    key.identifier = Value::INTEGER(NULL_VALUE_COUNTS_KEY);
-    null_value_counts.children.push_back(key);
-
-    MultiFileColumnDefinition value("value",
-                                    MapType::ValueType(null_value_counts_type));
-    value.identifier = Value::INTEGER(NULL_VALUE_COUNTS_VALUE);
-    null_value_counts.children.push_back(value);
-  }
-  data_file.children.push_back(null_value_counts);
-
-  // nan_value_counts
-  auto nan_value_counts_type =
-    LogicalType::MAP(LogicalType::INTEGER, LogicalType::BIGINT);
-  MultiFileColumnDefinition nan_value_counts("nan_value_counts",
-                                             nan_value_counts_type);
-  nan_value_counts.identifier = Value::INTEGER(NAN_VALUE_COUNTS);
-  nan_value_counts.default_expression =
-    ConstantExpression::FromValue(Value(nan_value_counts_type));
-  {
-    MultiFileColumnDefinition key("key",
-                                  MapType::KeyType(nan_value_counts_type));
-    key.identifier = Value::INTEGER(NAN_VALUE_COUNTS_KEY);
-    nan_value_counts.children.push_back(key);
-
-    MultiFileColumnDefinition value("value",
-                                    MapType::ValueType(nan_value_counts_type));
-    value.identifier = Value::INTEGER(NAN_VALUE_COUNTS_VALUE);
-    nan_value_counts.children.push_back(value);
-  }
-  data_file.children.push_back(nan_value_counts);
-
-  // lower_bounds
-  auto lower_bounds_type =
-    LogicalType::MAP(LogicalType::INTEGER, LogicalType::BLOB);
-  MultiFileColumnDefinition lower_bounds("lower_bounds", lower_bounds_type);
-  lower_bounds.identifier = Value::INTEGER(LOWER_BOUNDS);
-  lower_bounds.default_expression =
-    ConstantExpression::FromValue(Value(lower_bounds_type));
-  {
-    MultiFileColumnDefinition key("key", MapType::KeyType(lower_bounds_type));
-    key.identifier = Value::INTEGER(LOWER_BOUNDS_KEY);
-    lower_bounds.children.push_back(key);
-
-    MultiFileColumnDefinition value("value",
-                                    MapType::ValueType(lower_bounds_type));
-    value.identifier = Value::INTEGER(LOWER_BOUNDS_VALUE);
-    lower_bounds.children.push_back(value);
-  }
-  data_file.children.push_back(lower_bounds);
-
-  // upper_bounds
-  auto upper_bounds_type =
-    LogicalType::MAP(LogicalType::INTEGER, LogicalType::BLOB);
-  MultiFileColumnDefinition upper_bounds("upper_bounds", upper_bounds_type);
-  upper_bounds.identifier = Value::INTEGER(UPPER_BOUNDS);
-  upper_bounds.default_expression =
-    ConstantExpression::FromValue(Value(upper_bounds_type));
-  {
-    MultiFileColumnDefinition key("key", MapType::KeyType(upper_bounds_type));
-    key.identifier = Value::INTEGER(UPPER_BOUNDS_KEY);
-    upper_bounds.children.push_back(key);
-
-    MultiFileColumnDefinition value("value",
-                                    MapType::ValueType(upper_bounds_type));
-    value.identifier = Value::INTEGER(UPPER_BOUNDS_VALUE);
-    upper_bounds.children.push_back(value);
-  }
-  data_file.children.push_back(upper_bounds);
-
-  // split_offsets - optional
-  auto split_offsets_type = LogicalType::LIST(LogicalType::BIGINT);
-  MultiFileColumnDefinition split_offsets("split_offsets", split_offsets_type);
-  split_offsets.identifier = Value::INTEGER(SPLIT_OFFSETS);
-  split_offsets.default_expression =
-    ConstantExpression::FromValue(Value(split_offsets.type));
-  {
-    MultiFileColumnDefinition list("list",
-                                   ListType::GetChildType(split_offsets_type));
-    list.identifier = Value::INTEGER(SPLIT_OFFSETS_ELEMENT);
-    split_offsets.children.push_back(list);
-  }
-  data_file.children.push_back(split_offsets);
-
-  // equality_ids - optional
-  auto equality_ids_type = LogicalType::LIST(LogicalType::INTEGER);
-  MultiFileColumnDefinition equality_ids("equality_ids", equality_ids_type);
-  equality_ids.identifier = Value::INTEGER(EQUALITY_IDS);
-  equality_ids.default_expression =
-    ConstantExpression::FromValue(Value(equality_ids.type));
-  {
-    MultiFileColumnDefinition list("list",
-                                   ListType::GetChildType(equality_ids_type));
-    list.identifier = Value::INTEGER(EQUALITY_IDS_ELEMENT);
-    equality_ids.children.push_back(list);
-  }
-  data_file.children.push_back(equality_ids);
-
-  // sort_order_id - optional
-  MultiFileColumnDefinition sort_order_id("sort_order_id",
-                                          LogicalType::INTEGER);
-  sort_order_id.identifier = Value::INTEGER(SORT_ORDER_ID);
-  sort_order_id.default_expression =
-    ConstantExpression::FromValue(Value(sort_order_id.type));
-  data_file.children.push_back(sort_order_id);
-
-  // first_row_id
-  if (iceberg_version >= 3) {
-    MultiFileColumnDefinition first_row_id("first_row_id", LogicalType::BIGINT);
-    first_row_id.identifier = Value::INTEGER(FIRST_ROW_ID);
-    first_row_id.default_expression =
-      ConstantExpression::FromValue(Value(first_row_id.type));
-    data_file.children.push_back(first_row_id);
-  }
-
-  // referenced_data_file - optional
-  if (iceberg_version >= 2) {
-    MultiFileColumnDefinition referenced_data_file("referenced_data_file",
-                                                   LogicalType::VARCHAR);
-    referenced_data_file.identifier = Value::INTEGER(REFERENCED_DATA_FILE);
-    referenced_data_file.default_expression =
-      ConstantExpression::FromValue(Value(referenced_data_file.type));
-    data_file.children.push_back(referenced_data_file);
-  }
-
-  // content_offset - optional
-  if (iceberg_version >= 3) {
-    MultiFileColumnDefinition content_offset("content_offset",
-                                             LogicalType::BIGINT);
-    content_offset.identifier = Value::INTEGER(CONTENT_OFFSET);
-    content_offset.default_expression =
-      ConstantExpression::FromValue(Value(content_offset.type));
-    data_file.children.push_back(content_offset);
-  }
-
-  // content_size_in_bytes - optional
-  if (iceberg_version >= 3) {
-    MultiFileColumnDefinition content_size_in_bytes("content_size_in_bytes",
-                                                    LogicalType::BIGINT);
-    content_size_in_bytes.identifier = Value::INTEGER(CONTENT_SIZE_IN_BYTES);
-    content_size_in_bytes.default_expression =
-      ConstantExpression::FromValue(Value(content_size_in_bytes.type));
-    data_file.children.push_back(content_size_in_bytes);
-  }
-
-  schema.push_back(data_file);
-  return schema;
-}
-
-}  // namespace manifest_file
+}  // namespace
 
 bool IcebergAvroMultiFileReader::Bind(MultiFileOptions& options,
                                       MultiFileList& files,
@@ -636,32 +195,23 @@ bool IcebergAvroMultiFileReader::Bind(MultiFileOptions& options,
 
   // Determine if we're reading manifest-list or manifest based on context
   auto& scan_info = *iceberg_avro_list.info;
-  auto& type = scan_info.type;
-  auto& metadata = scan_info.metadata;
-  auto& snapshot = *scan_info.snapshot_info.snapshot;
+  const auto version = scan_info.metadata.iceberg_version;
+  const auto schema =
+    scan_info.type == AvroScanInfoType::MANIFEST_LIST
+      ? sdb::remote::SchemaOf<IcebergManifestFile>(version)
+      : manifest_file::Schema(
+          version,
+          ReadPartition(downCast<IcebergManifestFileScanInfo>(scan_info)
+                          .partition_field_id_to_type));
 
-  // Build the expected schema with field IDs
-  std::vector<MultiFileColumnDefinition> schema;
-  if (type == AvroScanInfoType::MANIFEST_LIST) {
-    schema = manifest_list::BuildManifestListSchema(metadata);
-  } else {
-    auto& manifest_file_scan = downCast<IcebergManifestFileScanInfo>(scan_info);
-    auto& partition_field_id_to_type =
-      manifest_file_scan.partition_field_id_to_type;
-    schema = manifest_file::BuildManifestSchema(snapshot, metadata,
-                                                partition_field_id_to_type);
-  }
-
-  // Populate return_types and names from schema
   irs::containers::ReserveMore(names, schema.size());
   irs::containers::ReserveMore(return_types, schema.size());
-  for (auto& col : schema) {
-    return_types.push_back(col.type);
-    names.push_back(Identifier(col.name));
+  irs::containers::ReserveMore(bind_data.schema, schema.size());
+  for (const auto& column : schema) {
+    return_types.push_back(column->type);
+    names.emplace_back(column->name);
+    bind_data.schema.push_back(column->GetMultiFileColumnDefinition());
   }
-
-  // Set the schema in bind_data - framework will use this for mapping
-  bind_data.schema = std::move(schema);
   bind_data.mapping = MultiFileColumnMappingMode::BY_FIELD_ID;
   return true;
 }

@@ -2,6 +2,8 @@
 SELECT sum(pg_indexes_size('catalog_sizes' || repeat(' ', i % 1))), sum(pg_total_relation_size('catalog_sizes' || repeat(' ', i % 1))) FROM range(4096) r(i);
 -- Bits task=varbit_shift pr=5603
 SELECT sum(bit_count(bits << 5)), sum(bit_count(bits >> 11)) FROM scalars;
+-- DistinctBits task=unique_varbit_shift pr=5603
+SELECT sum(bit_count(v << 5)), sum(bit_count(v >> 11)) FROM flag_rows;
 -- ShortBits task=short_varbit pr=5603
 SELECT sum(bit_count(short_bits << 1)), sum(bit_count(short_bits >> 2)) FROM scalars;
 -- CopyBits task=packed_input pr=5603 tx=rollback verify=bits

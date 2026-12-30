@@ -25,6 +25,11 @@ VACUUM (FLUSH_TABLE) scan_cover;
 INSERT INTO scan_cover SELECT i, i%64, repeat('some payload ', 32) || i FROM range(4096,8192) t(i);
 VACUUM (FLUSH_TABLE) scan_cover;
 
+CREATE TABLE wide_cover (id INTEGER, k INTEGER, payload TEXT USING COMPRESSION uncompressed)
+    WITH (compaction_interval = 0);
+INSERT INTO wide_cover SELECT i, i % 256, repeat('some payload ', 96) || i FROM range(32768) t(i);
+VACUUM (FLUSH_TABLE) wide_cover;
+
 CREATE TABLE scan_numbers (x DOUBLE USING COMPRESSION uncompressed)
     WITH (compaction_interval = 0);
 INSERT INTO scan_numbers SELECT CASE WHEN i % 256 = 1 THEN -1.0 ELSE ((i*1193)%131071)::DOUBLE / 524288 END

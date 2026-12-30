@@ -7,6 +7,7 @@ class RepeatedInstance(api.SqlInstance):
         "arrays": "SELECT count(*), sum(v[128]) FROM array_import",
         "ips": "SELECT count(*), sum(len(v)) FROM ip_import",
         "include": "SELECT count(*) FROM scan_cover_idx",
+        "wide": "SELECT count(*) FROM wide_cover_idx",
         "alprd": "SELECT count(*) FROM scan_alprd_idx",
         "hnsw": "SELECT count(*) FROM scan_build_hnsw",
         "tq": "SELECT count(*) FROM scan_build_tq",

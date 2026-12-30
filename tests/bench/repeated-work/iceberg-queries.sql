@@ -1,6 +1,6 @@
 -- Q5614_partition_plan pr=5614 task=partition_plan
 SELECT count(*), sum(record_count)
-FROM iceberg_scan_plan('BENCH_HOME/iceberg.metadata.json', row_filter = 'p > 11 AND p < 15');
+FROM iceberg_scan_plan('BENCH_HOME/iceberg.metadata.json', row_filter = 'p < 4');
 
 -- Q5614_files pr=5614 task=files
 SELECT count(*), sum(id)

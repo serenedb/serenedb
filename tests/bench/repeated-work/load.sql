@@ -36,3 +36,9 @@ CREATE INDEX catalog_idx_14 ON catalog_sizes USING inverted (x);
 CREATE INDEX catalog_idx_15 ON catalog_sizes USING inverted (x);
 VACUUM (FLUSH_TABLE) scalars;
 VACUUM (FLUSH_TABLE) nested_values;
+CREATE TABLE flag_rows (v VARBIT USING COMPRESSION uncompressed) WITH (compaction_interval = 0);
+INSERT INTO flag_rows
+SELECT (repeat('01001111', 6) || lpad(to_base(i, 2), 16, '0') ||
+        CASE WHEN i % 2 = 0 THEN '0' ELSE '001' END)::VARBIT
+FROM range(65536) t(i);
+VACUUM (FLUSH_TABLE) flag_rows;

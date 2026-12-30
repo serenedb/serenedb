@@ -125,9 +125,12 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
     stats.lower_bound = *value;
     stats.upper_bound = *value;
 
-    auto nan_counts_it = data_file.nan_value_counts.find(field.source_id);
-    if (nan_counts_it != data_file.nan_value_counts.end()) {
-      stats.has_nan = nan_counts_it->second != 0;
+    if (field.transform.Type() == IcebergTransformType::IDENTITY &&
+        value->type().IsFloating()) {
+      stats.has_nan = !value->IsNull() && IcebergValue::IsNaN(*value);
+    } else if (auto it = data_file.nan_value_counts.find(field.source_id);
+               it != data_file.nan_value_counts.end()) {
+      stats.has_nan = it->second != 0;
     }
 
     if (!IcebergPredicate::MatchBounds(context, *bound->filter, stats,

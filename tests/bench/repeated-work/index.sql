@@ -1,6 +1,9 @@
 -- Q5594_include pr=5594 task=include tx=rollback verify=include
 CREATE INDEX scan_cover_idx ON scan_cover USING inverted (k) INCLUDE (id);
 
+-- Q5594_wide pr=5594 task=wide_include tx=rollback verify=wide
+CREATE INDEX wide_cover_idx ON wide_cover USING inverted (k) INCLUDE (id);
+
 -- Q5596_alprd pr=5596 task=alprd tx=rollback verify=alprd
 CREATE INDEX scan_alprd_idx ON scan_numbers USING inverted (
     (x + 1) included (compression='alprd'),

@@ -86,10 +86,6 @@ struct TableWriteState : duckdb::GlobalSinkState {
 
 class TableWrite : public duckdb::PhysicalOperator {
  public:
-  void ReturnOnly(std::vector<duckdb::idx_t> columns) {
-    _returned_columns = std::move(columns);
-  }
-
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return _order != InsertOrder::OneThread; }
   bool SinkOrderDependent() const final {

@@ -115,9 +115,9 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | INSERT       | Yes           |    |
 | UPDATE       | Yes           |    |
 | DELETE       | Yes           |    |
-| MERGE        | Partial       | [`MERGE INTO`](../sql/statements/merge-into.md): `RETURNING` returns the columns of the target, and the action is the column `merge_action` instead of the function `merge_action()` |
+| MERGE        | Yes           | [`MERGE INTO`](../sql/statements/merge-into.md) |
 | TRUNCATE     | Yes          |  |
-| RETURNING    | Yes           |  |
+| RETURNING    | Partial       | `OLD` and `NEW` are not available, and neither are subqueries |
 | COPY FROM    | Yes           |      |
 | COPY TO      | Yes           |      |
 | ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |

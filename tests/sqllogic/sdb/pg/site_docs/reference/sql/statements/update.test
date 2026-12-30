@@ -157,3 +157,19 @@ name	revenue	country_code
 Brussels	400	BE
 Lyon	300	FR
 Paris	800	FR
+
+# DOCS_TEST: example_011
+
+# DOCS_TEST_BODY
+
+query rowsort
+UPDATE city
+SET revenue = revenue * 2
+FROM country
+WHERE city.country_code = country.code
+RETURNING city.name, revenue, country.name AS country;
+----
+name	revenue	country
+Brussels	800	Belgium
+Lyon	600	France
+Paris	1600	France

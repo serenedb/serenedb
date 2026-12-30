@@ -231,6 +231,20 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   if (captures) {
     update->old_row_columns = BindOldRow(target, get, projected);
   }
+  const auto index = update->table_index;
+  BoundStatement result;
+  if (!node.returning_list.empty()) {
+    auto returned = target.RowColumns();
+    result = BindReturning(std::move(node.returning_list),
+                           WrittenRows(node, target, index, returned),
+                           base == bases.end() ? &get : nullptr);
+    for (auto& column : PassColumns(*update, result)) {
+      update->expressions.push_back(std::make_unique<BoundColumnRefExpression>(
+        column->GetReturnType(),
+        ColumnBinding(assigned.projection, ProjectionIndex(projected.size()))));
+      projected.push_back(std::move(column));
+    }
+  }
   BindRowId(get, projected);
   auto rows = std::make_unique<LogicalProjection>(assigned.projection,
                                                   std::move(projected));
@@ -238,13 +252,9 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   EvaluateOnce(*rows);
   update->AddChild(std::move(rows));
 
-  if (node.returning_list.empty()) {
+  if (!result.plan) {
     return CountOf(std::move(update));
   }
-  const auto index = update->table_index;
-  auto returned = target.RowColumns();
-  auto result = BindReturning(std::move(node.returning_list),
-                              WrittenRows(node, target, index, returned));
   if (captures) {
     for (size_t i = 0; i < target.rows.size(); ++i) {
       const auto& column = target.columns[target.rows[i]];

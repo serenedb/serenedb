@@ -112,6 +112,7 @@ class LogicalInsert;
 class LogicalMergeInto;
 class LogicalProjection;
 class LogicalUpdate;
+class LogicalWrite;
 class OrderBinder;
 class UpdateSetInfo;
 struct BoundCTEData;
@@ -1046,7 +1047,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                             std::vector<ColumnIndex>& columns);
   BoundStatement BindReturning(
     std::vector<std::unique_ptr<ParsedExpression>> returning_list,
-    std::unique_ptr<TableBinding> rows);
+    std::unique_ptr<TableBinding> rows,
+    optional_ptr<const LogicalGet> target = nullptr);
+  static std::vector<std::unique_ptr<Expression>> PassColumns(
+    LogicalWrite& write, BoundStatement& result);
   static void ReturnHidden(BoundStatement& result, std::string_view name,
                            const LogicalType& type, ColumnBinding column);
   void ReturnVirtual(const QueryNode& node, const WriteTarget& target,

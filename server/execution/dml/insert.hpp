@@ -32,6 +32,7 @@
 #include "server/execution/dml/row_checks.hpp"
 #include "server/execution/dml/table_write.hpp"
 #include "server/execution/index/sink_rows.hpp"
+#include "server/planner/operator/insert.hpp"
 #include "server/storage/keys/conflict_target.hpp"
 #include "server/storage/writes.hpp"
 
@@ -64,6 +65,11 @@ class SereneDBSearchInsert : public TableWrite {
     duckdb::ClientContext& context,
     duckdb::OperatorSinkFinalizeInput& input) const override;
 
+  void Return(duckdb::LogicalInsert& insert) {
+    _returned_columns = std::move(insert.returned);
+    _passed = insert.passed.size();
+  }
+
   void MarkMergeInsert(search::KeyConflict conflict) noexcept {
     _conflict = conflict;
     _order = InsertOrder::Any;
@@ -72,6 +78,7 @@ class SereneDBSearchInsert : public TableWrite {
  protected:
   search::KeyConflict _conflict = search::KeyConflict::Unique;
   const RowRules _rules;
+  size_t _passed = 0;
 };
 
 class SereneDBSearchUpsert final : public SereneDBSearchInsert {

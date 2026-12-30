@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,9 +39,25 @@ class LogicalWrite : public LogicalOperator {
   std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
   std::string GetName() const final;
   void Serialize(Serializer& serializer) const final;
+  std::span<const std::unique_ptr<Expression>> PassedInputs() const {
+    return std::span{expressions}.last(passed.size());
+  }
+  template<typename T>
+  std::vector<T> OfReturned(std::vector<T> columns) const {
+    if (returned.empty()) {
+      return columns;
+    }
+    std::vector<T> kept;
+    kept.reserve(returned.size());
+    for (const auto column : returned) {
+      kept.push_back(std::move(columns[column]));
+    }
+    return kept;
+  }
 
   bool return_chunk = false;
   std::vector<idx_t> returned;
+  std::vector<LogicalType> passed;
   sdb::catalog::Relation relation;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   TableIndex table_index;

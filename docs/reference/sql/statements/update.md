@@ -66,6 +66,10 @@ To increase the revenue of all cities in France, join the `city` and the `countr
 
 <SqlLogicTest id="reference/sql/statements/update/example_010" />
 
+`RETURNING` reads the joined tables too, and `RETURNING *` lists their columns after those of the updated table:
+
+<SqlLogicTest id="reference/sql/statements/update/example_011" />
+
 ## Upsert (Insert or Update)
 
 See the [Insert documentation](./insert.md#on-conflict-clause) for details.

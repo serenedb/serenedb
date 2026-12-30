@@ -55,6 +55,31 @@ DELETE FROM employees RETURNING name, 2025 - age AS approx_birthyear;
 name	approx_birthyear
 Kat	1993
 
+# DOCS_TEST: example_008
+
+statement ok
+CREATE TABLE sessions (id INTEGER, user_id INTEGER);
+
+statement ok
+CREATE TABLE blocked_users (user_id INTEGER, reason VARCHAR);
+
+statement ok
+INSERT INTO sessions VALUES (1, 10), (2, 20);
+
+statement ok
+INSERT INTO blocked_users VALUES (20, 'spam');
+
+# DOCS_TEST_BODY
+
+query
+DELETE FROM sessions
+USING blocked_users AS blocked
+WHERE sessions.user_id = blocked.user_id
+RETURNING sessions.id, blocked.reason;
+----
+id	reason
+2	spam
+
 # DOCS_TEST: example_004
 
 # DOCS_TEST_BODY

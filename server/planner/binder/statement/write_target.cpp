@@ -634,9 +634,15 @@ std::unique_ptr<TableBinding> Binder::WrittenRows(
 
 BoundStatement Binder::BindReturning(
   std::vector<std::unique_ptr<ParsedExpression>> returning_list,
-  std::unique_ptr<TableBinding> rows) {
+  std::unique_ptr<TableBinding> rows, optional_ptr<const LogicalGet> target) {
   const auto binder = CreateBinder(context, this);
-  binder->bind_context.AddBinding(std::move(rows));
+  auto& written = *rows;
+  if (target) {
+    bind_context.ReadWritten(target->table_index, std::move(rows));
+    binder->bind_context.AddContext(std::move(bind_context));
+  } else {
+    binder->bind_context.AddBinding(std::move(rows));
+  }
   std::vector<std::unique_ptr<ParsedExpression>> items;
   BoundStatement result;
   binder->ExpandStarExpressions(returning_list, items, result.sources);
@@ -644,7 +650,7 @@ BoundStatement Binder::BindReturning(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("RETURNING list is empty!"));
   }
-  ReturningBinder returning{*binder, context};
+  ReturningBinder returning{*binder, context, written};
   std::vector<std::unique_ptr<Expression>> values;
   values.reserve(items.size());
   result.names.reserve(items.size());
@@ -668,6 +674,31 @@ BoundStatement Binder::BindReturning(
   properties.result_eagerness = ResultEagerness::FORCED;
   properties.return_type = StatementReturnType::QUERY_RESULT;
   return result;
+}
+
+std::vector<std::unique_ptr<Expression>> Binder::PassColumns(
+  LogicalWrite& write, BoundStatement& result) {
+  std::vector<std::unique_ptr<Expression>> passed;
+  const auto first = write.GetColumnBindings().size();
+  column_binding_map_t<idx_t> places;
+  for (auto& value : result.plan->expressions) {
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      value,
+      [&](BoundColumnRefExpression& reference, std::unique_ptr<Expression>&) {
+        const auto column = reference.Binding();
+        if (column.table_index == write.table_index || reference.Depth() > 0) {
+          return;
+        }
+        const auto [place, is_new] = places.try_emplace(column, passed.size());
+        if (is_new) {
+          write.passed.push_back(reference.GetReturnType());
+          passed.push_back(reference.Copy());
+        }
+        reference.BindingMutable() = {write.table_index,
+                                      ProjectionIndex(first + place->second)};
+      });
+  }
+  return passed;
 }
 
 void Binder::ReturnHidden(BoundStatement& result, std::string_view name,

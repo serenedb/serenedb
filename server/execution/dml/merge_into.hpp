@@ -130,14 +130,15 @@ class PhysicalMergeInto : public PhysicalOperator {
                              std::vector<std::unique_ptr<MergeIntoOperator>>>
                       actions,
                     idx_t row_id_index, optional_idx source_marker,
-                    bool parallel, bool return_chunk, bool serialize_actions,
-                    sdb::catalog::Oid table);
+                    bool parallel, bool return_chunk, idx_t passed_columns,
+                    bool serialize_actions, sdb::catalog::Oid table);
 
   //! The target table, 0 when it is on a server - provides the set the matched
   //! rows are registered in
   sdb::catalog::Oid table;
   bool parallel;
   bool return_chunk;
+  idx_t passed_columns;
   //! Whether the actions must run one after the other instead of concurrently -
   //! required when multiple actions append to the same table, which their
   //! operators cannot do concurrently

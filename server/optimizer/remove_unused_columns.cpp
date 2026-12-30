@@ -734,8 +734,10 @@ bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
           update.expressions[kept++] = std::move(update.expressions[i]);
         }
       }
+      update.expressions.erase(
+        update.expressions.begin() + kept,
+        update.expressions.begin() + update.columns.size());
       update.columns.erase(update.columns.begin() + kept, update.columns.end());
-      update.expressions.resize(kept);
       return true;
     }
     case LogicalOperatorType::LOGICAL_DELETE: {
@@ -750,7 +752,8 @@ bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
         remove.expressions[kept] = std::move(remove.expressions[column]);
         column = kept++;
       }
-      remove.expressions.resize(kept);
+      remove.expressions.erase(remove.expressions.begin() + kept,
+                               remove.expressions.end() - remove.passed.size());
       return true;
     }
     default:

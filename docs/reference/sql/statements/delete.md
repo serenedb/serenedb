@@ -35,6 +35,10 @@ The `RETURNING` clause allows returning the deleted values. It uses the same syn
 
 <SqlLogicTest id="reference/sql/statements/delete/example_003" />
 
+It reads the tables of the `USING` clause too, and `RETURNING *` lists their columns after those of the deleted rows:
+
+<SqlLogicTest id="reference/sql/statements/delete/example_008" />
+
 ### Retention
 
 A [job](./create-job.md) that deletes rows older than a cutoff keeps a table to a retention period:

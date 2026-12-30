@@ -494,6 +494,19 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     projected.push_back(std::make_unique<BoundColumnRefExpression>(
       name, LogicalType::INTEGER, marker_binding));
   };
+  const auto index = merge->table_index;
+  BoundStatement result;
+  if (merge->return_chunk) {
+    const bool rows_only =
+      inserts_checked || global_binder_state->trigger_bases.contains(&node);
+    auto returned = target.RowColumns();
+    result = BindReturning(std::move(node.returning_list),
+                           WrittenRows(node, target, index, returned),
+                           rows_only ? nullptr : &get);
+    ReturnVirtual(node, target, index, returned, result);
+    merge->passed_start = projected.size();
+    absl::c_move(PassColumns(*merge, result), std::back_inserter(projected));
+  }
   if (keeps_target) {
     merge->source_marker = projected.size();
     mark(joined->children[source_side], "source_marker");
@@ -512,14 +525,9 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   values->AddChild(std::move(root));
   EvaluateOnce(*values);
   merge->AddChild(std::move(values));
-  if (node.returning_list.empty()) {
+  if (!result.plan) {
     return CountOf(std::move(merge));
   }
-  const auto index = merge->table_index;
-  auto returned = target.RowColumns();
-  auto result = BindReturning(std::move(node.returning_list),
-                              WrittenRows(node, target, index, returned));
-  ReturnVirtual(node, target, index, returned, result);
   result.plan->AddChild(std::move(merge));
   return result;
 }

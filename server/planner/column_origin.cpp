@@ -24,6 +24,7 @@
 
 #include <array>
 #include <iterator>
+#include <span>
 #include <variant>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -43,6 +44,7 @@
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/merge_into.hpp"
 #include "server/planner/operator/write.hpp"
 
 namespace sdb::pg {
@@ -224,14 +226,35 @@ class Origins final {
         case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
           break;
         default: {
-          const auto& write = static_cast<const duckdb::LogicalWrite&>(op);
+          auto& write = static_cast<duckdb::LogicalWrite&>(op);
           if (write.return_chunk) {
             origins = RowOf(write.relation);
+            AddPassed(write, origins);
           }
         }
       }
     }
     return column < origins.size() ? origins[column] : ColumnOrigin{};
+  }
+
+  void AddPassed(duckdb::LogicalWrite& write,
+                 std::vector<ColumnOrigin>& origins) {
+    if (write.passed.empty() || origins.empty()) {
+      return;
+    }
+    const auto count = write.passed.size();
+    const auto inputs =
+      write.type == LogicalOperatorType::LOGICAL_MERGE_INTO
+        ? std::span{write.children.front()->expressions}.subspan(
+            irs::utils::downCast<duckdb::LogicalMergeInto>(write).passed_start,
+            count)
+        : write.PassedInputs();
+    origins.resize(write.GetColumnBindings().size() - count);
+    for (const auto& input : inputs) {
+      origins.push_back(
+        Of(irs::utils::downCast<duckdb::BoundColumnRefExpression>(*input)
+             .Binding()));
+    }
   }
 
   const duckdb::Binder& _binder;

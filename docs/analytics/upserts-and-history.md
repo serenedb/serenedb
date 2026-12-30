@@ -66,7 +66,7 @@ Alice and Erin have another office than in the history, Carol is missing and Dav
 | `ON` | Pairs each employee of the list with the employee's current version. |
 | `WHEN MATCHED AND ...` | Applies to employees in both tables with a different name, department or office. |
 | `WHEN NOT MATCHED BY SOURCE AND ...` | Applies to employees who are missing from the list. |
-| `RETURNING merge_action, ...` | Returns the changed rows. `merge_action` is `INSERT`, `UPDATE` or `DELETE`. |
+| `RETURNING merge_action(), ...` | Returns the changed rows. `merge_action()` is `INSERT`, `UPDATE` or `DELETE`. |
 
 `IS DISTINCT FROM` compares `NULL` like any other value. Erin had no office before, and a comparison with `<>` would miss the change.
 
@@ -118,7 +118,7 @@ Other combinations of the clauses cover tables that keep only the latest state:
 
 ## Check a MERGE before you keep it
 
-- Run the statement between `BEGIN` and `ROLLBACK` with `RETURNING merge_action, *` to see which rows it would change.
+- Run the statement between `BEGIN` and `ROLLBACK` with `RETURNING merge_action(), *` to see which rows it would change.
 - Each row of the target may match one row of the source at most. Otherwise the statement fails with `MERGE INTO command cannot affect the same target row more than once`. If the source can hold several changes of one row, keep the last one with `SELECT DISTINCT ON`.
 
 ## See also

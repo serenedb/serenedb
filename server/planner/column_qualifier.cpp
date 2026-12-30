@@ -384,6 +384,10 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveUnqualified(
   const ColumnRefExpression& column) {
   const auto sought = Sought(column, 0);
   const auto& name = sought.name;
+  if (const auto* written = _binder.bind_context.Written();
+      written && written->NameOf(sought)) {
+    return ResolveInTables(column, sought);
+  }
   if (auto merged = ResolveMerged(column, name)) {
     return merged;
   }

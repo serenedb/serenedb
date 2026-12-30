@@ -133,6 +133,8 @@ class BindContext {
                         std::vector<LogicalType>& result_types) const;
 
   Binding& AddBinding(std::unique_ptr<Binding> binding);
+  void ReadWritten(TableIndex target, std::unique_ptr<Binding> rows);
+  const Binding* Written() const noexcept { return written; }
   void AddTableFunction(TableIndex index, const Identifier& alias,
                         const std::vector<Identifier>& names,
                         const std::vector<LogicalType>& types,
@@ -201,6 +203,7 @@ class BindContext {
   Binder& binder;
   std::vector<std::unique_ptr<Binding>> bindings_list;
   std::vector<OutputItem> output;
+  Binding* written = nullptr;
   InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier>
     using_columns;
   std::vector<std::unique_ptr<CTEBinding>> cte_bindings;

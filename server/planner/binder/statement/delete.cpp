@@ -20,6 +20,9 @@
 
 #include "server/parser/query_node/delete.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -87,12 +90,16 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   remove->AddChild(std::move(root));
   const auto index = remove->table_index;
   auto returned = target.RowColumns();
+  const bool for_triggers = global_binder_state->trigger_bases.contains(&node);
   auto result = BindReturning(std::move(node.returning_list),
-                              WrittenRows(node, target, index, returned));
+                              WrittenRows(node, target, index, returned),
+                              for_triggers ? nullptr : &get);
   ReturnVirtual(node, target, index, returned, result);
   for (auto i = target.rows.size(); i < returned.size(); ++i) {
     remove->returning_virtual_columns.push_back(returned[i].GetPrimaryIndex());
   }
+  absl::c_move(PassColumns(*remove, result),
+               std::back_inserter(remove->expressions));
   result.plan->AddChild(std::move(remove));
   return result;
 }

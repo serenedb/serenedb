@@ -400,6 +400,9 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
            table.SourceOf(table.GetBindingIndex(*table.NameOf(sought)))
                .column == sought.oid;
   };
+  if (written && written->NameOf(sought)) {
+    return written;
+  }
   optional_ptr<Binding> result;
   for (const auto& binding : bindings_list) {
     if (!binding->NameOf(sought)) {
@@ -467,6 +470,11 @@ bool BindContext::KnowsTable(const QualifiedNameView& table) const {
 Identifier BindContext::OtherSpelling(const SoughtColumn& sought,
                                       QueryLocation location,
                                       const QualifiedNameView& table) {
+  if (written && table.name.empty()) {
+    if (const auto match = written->OtherSpelling(sought)) {
+      return Identifier{match.name};
+    }
+  }
   Identifier name;
   optional_ptr<UsingColumnSet> set;
   bool is_ambiguous = false;
@@ -703,6 +711,9 @@ optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
   SDB_ASSERT(!table.name.empty());
   Binding* result = nullptr;
   const auto is_meant = Meant(table);
+  if (written && is_meant(*written) && written->NameOf(column)) {
+    return written;
+  }
   for (const auto& binding : bindings_list) {
     if (!is_meant(*binding) || !binding->NameOf(column)) {
       continue;
@@ -719,6 +730,9 @@ optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table) {
   SDB_ASSERT(!table.name.empty());
   Binding* result = nullptr;
   const auto is_meant = Meant(table);
+  if (written && is_meant(*written)) {
+    return written;
+  }
   for (const auto& binding : bindings_list) {
     if (!is_meant(*binding)) {
       continue;
@@ -1189,7 +1203,24 @@ void BindContext::AddCTEBinding(TableIndex index, const Identifier& name,
     name, types, ColumnNames{.bound = names}, index, cte_type));
 }
 
+void BindContext::ReadWritten(TableIndex target,
+                              std::unique_ptr<Binding> rows) {
+  auto& read = *absl::c_find_if(bindings_list, [&](const auto& binding) {
+    return binding->GetIndex() == target;
+  });
+  for (auto& item : output) {
+    if (item.table == read.get()) {
+      item.table = rows.get();
+    }
+  }
+  written = rows.get();
+  read = std::move(rows);
+}
+
 void BindContext::AddContext(BindContext other) {
+  if (other.written) {
+    written = other.written;
+  }
   absl::c_move(other.bindings_list, std::back_inserter(bindings_list));
   output.append_range(other.output);
   for (auto& [column, sets] : other.using_columns) {

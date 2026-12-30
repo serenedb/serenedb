@@ -113,14 +113,12 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     if (update.capture_old_rows) {
       row.append_range(update.old_row_columns);
     }
-    if (update.returned.empty()) {
-      _returned_columns = std::move(row);
-    } else {
-      _returned_columns.reserve(update.returned.size());
-      for (const auto column : update.returned) {
-        _returned_columns.push_back(row[column]);
-      }
+    for (const auto& column : update.PassedInputs()) {
+      row.push_back(
+        irs::utils::downCast<duckdb::BoundReferenceExpression>(*column)
+          .Index());
     }
+    _returned_columns = update.OfReturned(std::move(row));
   }
   _keeps_references =
     !_patch &&

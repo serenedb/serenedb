@@ -281,6 +281,9 @@ BoundStatement BindAlterSequence(Binder& binder, AlterSequenceInfo& info) {
   if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
     return *std::move(elsewhere);
   }
+  if (auto& type = info.change.options.type) {
+    binder.BindLogicalType(*type);
+  }
   return BindChange(
     binder, kCommand,
     [oid = found.object->header.oid, wanted = info.change](Change& change) {

@@ -4728,7 +4728,7 @@ def test_search_index_whose_dictionary_plans_a_pivot(conn):
 @pytest.mark.parametrize("ended_by", ["cancel", "time limit"])
 @pytest.mark.parametrize("step, slow_read", [("describe", 2), ("describe", 3), ("execute", 2)])
 def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_read, ended_by):
-    reads = "SELECT last_value FROM pg_sequences WHERE sequencename = 'pivot_reads'"
+    reads = "SELECT coalesce(last_value, 0) FROM pg_sequences WHERE sequencename = 'pivot_reads'"
     other = WireConn()
     try:
         conn.run_ok("DROP SEQUENCE IF EXISTS pivot_reads")

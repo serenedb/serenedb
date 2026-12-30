@@ -35,7 +35,6 @@ class ThriftFileTransport;
 class WriteStream;
 using duckdb_parquet::PageType;
 class Allocator;
-class BufferedFileWriter;
 
 class ParquetKeys {
  public:

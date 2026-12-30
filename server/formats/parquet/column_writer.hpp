@@ -41,11 +41,8 @@ namespace duckdb {
 class MemoryStream;
 class ParquetWriter;
 class ColumnWriterPageState;
-class PrimitiveColumnWriterState;
 struct ChildFieldIDs;
 struct ShreddingType;
-class ResizeableBuffer;
-class ParquetBloomFilter;
 class AllocatedData;
 class BoundReferenceExpression;
 class ClientContext;

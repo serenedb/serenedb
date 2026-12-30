@@ -76,8 +76,7 @@ const TupleDataLayout& GroupingSetTable::GetLayout() const {
 
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
   auto types = group_types;
-  types.insert(types.end(), op.aggregate_return_types.begin(),
-               op.aggregate_return_types.end());
+  types.append_range(op.aggregate_return_types);
   return types;
 }
 

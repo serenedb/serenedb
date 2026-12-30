@@ -415,7 +415,7 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   if (emits_left) {
     if (info.expanded_left) {
       auto& left_types = left.GetTypes();
-      emitted.insert(emitted.end(), left_types.begin(), left_types.end());
+      emitted.append_range(left_types);
       original_pos += info.left_map.size();
     } else {
       idx_t count = op.left_projection_map.empty()
@@ -433,7 +433,7 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   if (emits_right) {
     if (info.expanded_right) {
       auto& right_types = right.GetTypes();
-      emitted.insert(emitted.end(), right_types.begin(), right_types.end());
+      emitted.append_range(right_types);
     } else {
       emitted.insert(
         emitted.end(),

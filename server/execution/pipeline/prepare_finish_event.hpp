@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-class Executor;
-
 class PipelinePrepareFinishEvent : public BasePipelineEvent {
  public:
   explicit PipelinePrepareFinishEvent(std::shared_ptr<Pipeline> pipeline);

@@ -57,12 +57,7 @@ struct GeometryStatsData;
 using namespace duckdb_parquet;  // NOLINT
 
 using duckdb_parquet::CompressionCodec;
-using duckdb_parquet::ConvertedType;
-using duckdb_parquet::Encoding;
 using duckdb_parquet::FieldRepetitionType;
-using duckdb_parquet::FileMetaData;
-using duckdb_parquet::PageType;
-using ParquetRowGroup = duckdb_parquet::RowGroup;
 using duckdb_parquet::Type;
 
 //===--------------------------------------------------------------------===//

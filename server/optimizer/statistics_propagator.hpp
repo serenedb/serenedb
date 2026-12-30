@@ -33,7 +33,6 @@ class Optimizer;
 class ClientContext;
 class LogicalOperator;
 class TableFilter;
-struct BoundOrderByNode;
 
 enum class StatisticsPropagationMode : uint8_t {
   FILTER_SIMPLIFICATION,

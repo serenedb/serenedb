@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <ranges>
 #include <span>
 
 #include "iresearch/types/expression_type.hpp"
@@ -167,7 +168,7 @@ std::unique_ptr<ParsedExpression> InvokeOver(
   arguments.reserve(values.size() + 1);
   arguments.push_back(
     std::make_unique<LambdaExpression>(std::move(names), std::move(body)));
-  std::move(values.begin(), values.end(), std::back_inserter(arguments));
+  arguments.append_range(std::views::as_rvalue(values));
   auto invoke = FunctionExpression::Builtin("invoke", std::move(arguments));
   invoke->SetAlias(std::move(alias));
   return invoke;
@@ -1181,27 +1182,27 @@ bool ExpressionBinder::HasAggregate(const ParsedExpression& expr) {
 
 bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode& node,
                                            bool from_parameters_only) {
-  if (absl::c_any_of(node.select_list,
-                     [&](const std::unique_ptr<ParsedExpression>& item) {
-                       return HasSetReturningFunction(*item);
-                     })) {
+  if (node.groups.grouping_sets.size() > (from_parameters_only ? 1 : 0)) {
     return false;
   }
-  if (node.groups.grouping_sets.size() > 1) {
+  if (!from_parameters_only &&
+      (!node.groups.group_expressions.empty() ||
+       node.aggregate_handling != AggregateHandling::STANDARD_HANDLING)) {
     return false;
   }
-  if (from_parameters_only) {
-    return true;
+  bool one_row = from_parameters_only;
+  for (const auto& item : node.select_list) {
+    if (!from_parameters_only && item->IsWindow()) {
+      return false;
+    }
+    if (HasCall(*item, [&](const FunctionExpression& function) {
+          one_row = one_row || IsAggregate(function);
+          return IsSetReturningFunction(function);
+        })) {
+      return false;
+    }
   }
-  if (!node.groups.group_expressions.empty() ||
-      !node.groups.grouping_sets.empty() ||
-      node.aggregate_handling != AggregateHandling::STANDARD_HANDLING) {
-    return false;
-  }
-  return absl::c_none_of(node.select_list,
-                         [](const auto& item) { return item->IsWindow(); }) &&
-         absl::c_any_of(node.select_list,
-                        [&](const auto& item) { return HasAggregate(*item); });
+  return one_row;
 }
 
 std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(

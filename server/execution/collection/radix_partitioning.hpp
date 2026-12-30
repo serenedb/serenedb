@@ -18,9 +18,7 @@
 
 namespace duckdb {
 
-class BufferManager;
 class Vector;
-struct UnifiedVectorFormat;
 struct SelectionVector;
 
 //! Generic radix partitioning functions

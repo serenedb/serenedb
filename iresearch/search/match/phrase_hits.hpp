@@ -20,5 +20,27 @@
 
 #pragma once
 
-#include "server/formats/arena_span.hpp"
-#include "server/formats/parquet/thrift/compact_reader.hpp"
+#include <cstdint>
+#include <vector>
+
+#include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/basic_types.hpp"
+
+namespace irs {
+
+class PhraseQuery;
+
+}  // namespace irs
+namespace irs::detail {
+
+struct PhraseHits {
+  std::vector<doc_id_t> docs;
+  std::vector<uint32_t> freqs;
+  std::vector<score_t> scales;
+};
+
+bool ReadsOnce(const PhraseQuery& query, uint64_t interrogations) noexcept;
+
+PhraseHits ReadPhrase(const PhraseQuery& query);
+
+}  // namespace irs::detail

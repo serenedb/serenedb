@@ -21,6 +21,9 @@
 
 namespace duckdb {
 
+class PhysicalOperator;
+class PhysicalTableScan;
+
 class TableFilterSet {
  public:
   void PushFilter(ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter);

@@ -158,7 +158,7 @@ RuneSet Cross(std::span<const std::u32string> x,
 }
 
 RuneSet Union(RuneSet x, std::span<const std::u32string> y, bool suffix) {
-  x.insert(x.end(), y.begin(), y.end());
+  x.append_range(y);
   Clean(x, suffix);
   return x;
 }

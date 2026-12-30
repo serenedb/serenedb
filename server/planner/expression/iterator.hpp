@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <functional>
 #include <type_traits>
 #include <vector>
 
@@ -42,10 +43,13 @@ class ExpressionIterator {
   }
   template<typename F>
   static bool AllChild(const Expression& expression, F&& predicate) {
+    return !AnyChild(expression, std::not_fn(std::ref(predicate)));
+  }
+  template<typename F>
+  static bool AllChild(Expression& expression, F&& predicate) {
     return !VisitChildrenUntil(
-      (Expression&)expression, [&](std::unique_ptr<Expression>& child) {
-        return !predicate(static_cast<const Expression&>(*child));
-      });
+      expression,
+      [&](std::unique_ptr<Expression>& child) { return !predicate(*child); });
   }
 
   template<typename F>

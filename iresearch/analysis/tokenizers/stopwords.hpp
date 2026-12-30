@@ -27,11 +27,6 @@
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 
-namespace duckdb {
-
-class SharedObjectCache;
-
-}  // namespace duckdb
 namespace irs::analysis {
 
 // An analyzer capable of masking the input, treated as a single token,

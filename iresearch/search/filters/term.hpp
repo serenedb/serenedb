@@ -29,7 +29,6 @@
 namespace irs {
 
 class ByTerm;
-struct FilterVisitor;
 
 struct ByTermOptions {
   using FilterType = ByTerm;

@@ -11,6 +11,8 @@
 
 #include "server/planner/expression/conjunction.hpp"
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression_util.hpp"
@@ -45,6 +47,21 @@ std::unique_ptr<Expression> BoundConjunctionExpression::Combine(
   std::unique_ptr<Expression> right) {
   if (!left || !right) {
     return left ? std::move(left) : std::move(right);
+  }
+  if (left->GetExpressionType() == type) {
+    auto& children = downCast<BoundConjunctionExpression>(*left).children;
+    if (right->GetExpressionType() == type) {
+      children.append_range(std::views::as_rvalue(
+        downCast<BoundConjunctionExpression>(*right).children));
+    } else {
+      children.push_back(std::move(right));
+    }
+    return left;
+  }
+  if (right->GetExpressionType() == type) {
+    auto& children = downCast<BoundConjunctionExpression>(*right).children;
+    children.insert(children.begin(), std::move(left));
+    return right;
   }
   return std::make_unique<BoundConjunctionExpression>(type, std::move(left),
                                                       std::move(right));

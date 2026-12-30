@@ -37,7 +37,6 @@ using duckdb::LogicalOperator;
 using duckdb::LogicalOperatorType;
 using duckdb::PhysicalOperator;
 using duckdb::PhysicalOperatorType;
-using duckdb::PhysicalPositionalScan;
 using duckdb::PipelineRenderNode;
 using duckdb::RenderTreeNode;
 

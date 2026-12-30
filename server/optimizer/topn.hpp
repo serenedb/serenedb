@@ -26,7 +26,6 @@ namespace duckdb {
 class ClientContext;
 class LogicalOperator;
 class LogicalTopN;
-class Optimizer;
 
 class TopN {
  public:

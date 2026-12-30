@@ -52,7 +52,7 @@ static void GetRowidBindings(LogicalOperator& plan,
         absl::c_any_of(
           downCast<LogicalGet>(op).GetColumnIds(),
           [](const auto& column) { return column.IsRowIdColumn(); })) {
-      absl::c_copy(op.GetColumnBindings(), std::back_inserter(bindings));
+      bindings.append_range(op.GetColumnBindings());
     }
   });
 }
@@ -382,12 +382,12 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
 bool BuildProbeSideOptimizer::ContainsActiveRecursiveReference(
   const LogicalOperator& op) const {
   return !active_recursive_cte_indexes.empty() &&
-         LogicalOperatorVisitor::AnyOperator(op, [&](
-                                                   const LogicalOperator& op) {
-           return op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-                  absl::c_linear_search(active_recursive_cte_indexes,
-                                        downCast<LogicalCTERef>(op).cte_index);
-         });
+         LogicalOperatorVisitor::AnyOperator(
+           op, [&](const LogicalOperator& child) {
+             return child.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+                    active_recursive_cte_indexes.contains(
+                      downCast<LogicalCTERef>(child).cte_index);
+           });
 }
 
 RecursiveProbeSidePreference
@@ -495,9 +495,9 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
     } else {
       VisitOperator(*op.children[0]);
     }
-    active_recursive_cte_indexes.push_back(cte.table_index);
+    active_recursive_cte_indexes.insert(cte.table_index);
     VisitOperator(*op.children[1]);
-    active_recursive_cte_indexes.pop_back();
+    active_recursive_cte_indexes.erase(cte.table_index);
     return;
   }
 

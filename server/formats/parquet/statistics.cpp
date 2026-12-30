@@ -74,7 +74,6 @@
 
 namespace duckdb {
 
-using duckdb_parquet::ConvertedType;
 using duckdb_parquet::Type;
 
 static bool KnowsDeprecatedOrder(

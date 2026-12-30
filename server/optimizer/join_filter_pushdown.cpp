@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <ranges>
+
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
@@ -722,9 +724,7 @@ void FilterTargetFinder::FindJoinFilterTargets(
       // An empty build can skip the probe input, including expressions outside
       // the filtered branch.
       if (!right_targets.empty() && CanSkipSubtree(*op.children[0])) {
-        for (auto& target : right_targets) {
-          targets.push_back(std::move(target));
-        }
+        targets.append_range(std::views::as_rvalue(right_targets));
       }
       return;
     }
@@ -757,9 +757,7 @@ void FilterTargetFinder::FindJoinFilterTargets(
   // An empty build can skip the probe input, including expressions outside the
   // filtered branch.
   if (!right_targets.empty() && CanSkipSubtree(*op.children[0])) {
-    for (auto& target : right_targets) {
-      targets.push_back(std::move(target));
-    }
+    targets.append_range(std::views::as_rvalue(right_targets));
   }
 }
 
@@ -977,7 +975,7 @@ void JoinFilterPushdownOptimizer::GetCTEFilterTargets(
   finder.Find(op, columns, result);
   for (auto& target : result) {
     auto& cte_columns = targets[downCast<LogicalCTERef>(target.op)];
-    absl::c_move(target.columns, std::back_inserter(cte_columns));
+    cte_columns.append_range(std::views::as_rvalue(target.columns));
   }
 }
 

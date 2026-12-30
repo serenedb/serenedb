@@ -19,7 +19,7 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/optimizer/join_order/join_node.hpp"
@@ -52,8 +52,7 @@ class QueryGraphEdges {
   //! Contains a node with info about neighboring relations and child edge infos
   struct QueryEdge {
     std::vector<std::unique_ptr<NeighborInfo>> neighbors;
-    irs::containers::FlatHashMap<RelationIndex, std::unique_ptr<QueryEdge>>
-      children;
+    irs::containers::NodeHashMap<RelationIndex, QueryEdge> children;
   };
 
  public:
@@ -82,8 +81,8 @@ class QueryGraphEdges {
   optional_ptr<QueryEdge> GetQueryEdge(JoinRelationSet& left);
 
   void EnumerateNeighborsDFS(
-    JoinRelationSet& node, std::reference_wrapper<QueryEdge> info, idx_t index,
-    absl::FunctionRef<bool(NeighborInfo&)> callback) const;
+    JoinRelationSet& node, std::reference_wrapper<const QueryEdge> info,
+    idx_t index, absl::FunctionRef<bool(NeighborInfo&)> callback) const;
 
  private:
   QueryEdge root;

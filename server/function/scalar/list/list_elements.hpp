@@ -208,7 +208,7 @@ class ListElements {
     }
     if (_gathered.size() < list.length || _gathered.empty()) {
       _gathered.resize(std::max<size_t>(list.length, 1));
-      if (kIsText) {
+      if constexpr (kIsText) {
         _rows.resize(_gathered.size());
       }
     }
@@ -219,7 +219,7 @@ class ListElements {
     for (idx_t row = begin; values && row < end; ++row) {
       const auto at = _format.sel->get_index(row);
       gathered[count] = values[at];
-      if (kIsText) {
+      if constexpr (kIsText) {
         rows[count] = row;
       }
       count += _format.validity.RowIsValid(at);

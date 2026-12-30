@@ -15,6 +15,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -52,14 +53,14 @@ constexpr idx_t TupleDataWithinListFixedSize<string_t>() {
 
 template<typename T>
 static void TupleDataValueStore(const T& source,
-                                data_t* __restrict const& row_location,
+                                data_t* IRS_RESTRICT const& row_location,
                                 const idx_t& offset_in_row, data_ptr_t&) {
   Store<T>(source, row_location + offset_in_row);
 }
 
 template<>
 inline void TupleDataValueStore(const string_t& source,
-                                data_t* __restrict const& row_location,
+                                data_t* IRS_RESTRICT const& row_location,
                                 const idx_t& offset_in_row,
                                 data_ptr_t& heap_location) {
 #ifdef DEBUG
@@ -100,11 +101,7 @@ inline void TupleDataWithinListValueStore(const string_t& source,
 }
 
 template<typename T>
-void TupleDataValueVerify(const LogicalType&, const T&) {
-#ifdef DEBUG
-  // NOP
-#endif
-}
+void TupleDataValueVerify(const LogicalType&, const T&) {}
 
 template<>
 inline void TupleDataValueVerify(const LogicalType& type,

@@ -42,8 +42,7 @@ std::vector<ColumnBinding> LogicalSpatialJoin::GetColumnBindings() {
   if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
     return right_bindings;
   }
-  left_bindings.insert(left_bindings.end(), right_bindings.begin(),
-                       right_bindings.end());
+  left_bindings.append_range(right_bindings);
   return left_bindings;
 }
 
@@ -79,7 +78,7 @@ void LogicalSpatialJoin::ResolveTypes() {
     types = right_types;
     return;
   }
-  types.insert(types.end(), right_types.begin(), right_types.end());
+  types.append_range(right_types);
 }
 
 PhysicalOperator& LogicalSpatialJoin::CreatePlan(

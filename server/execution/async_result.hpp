@@ -24,7 +24,6 @@ namespace duckdb {
 
 class DataChunk;
 class InterruptState;
-class TaskExecutor;
 class Executor;
 
 enum class AsyncResultsExecutionMode : uint8_t {

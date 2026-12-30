@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -449,7 +450,7 @@ SeenRelation DefinitionRecorder::SeenOf(uint32_t node) const {
       column.type = WithoutRemoteName(column.type);
     }
   }
-  absl::c_copy(answer.virtual_columns, std::back_inserter(seen.columns));
+  seen.columns.append_range(answer.virtual_columns);
   return seen;
 }
 
@@ -637,8 +638,8 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
                  !ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         ThrowUnknown(function.FunctionName());
       }
-      absl::c_move(answer.arguments,
-                   std::back_inserter(function.GetArgumentsMutable()));
+      function.GetArgumentsMutable().append_range(
+        std::views::as_rvalue(answer.arguments));
       if (auto& order_bys = function.OrderByMutable()) {
         WriteOrders(order_bys->orders);
       }

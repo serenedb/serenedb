@@ -37,6 +37,8 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/flat.hpp"

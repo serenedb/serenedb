@@ -36,11 +36,7 @@ optional_ptr<QueryEdge> QueryGraphEdges::GetQueryEdge(JoinRelationSet& left) {
   // find the EdgeInfo corresponding to the left set
   optional_ptr<QueryEdge> info(&root);
   for (idx_t i = 0; i < left.count; i++) {
-    auto [entry, inserted] = info->children.try_emplace(left.relations[i]);
-    if (inserted) {
-      entry->second = std::make_unique<QueryEdge>();
-    }
-    info = entry->second;
+    info = &info->children[left.relations[i]];
   }
   return info;
 }
@@ -75,8 +71,8 @@ void QueryGraphEdges::CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
 }
 
 void QueryGraphEdges::EnumerateNeighborsDFS(
-  JoinRelationSet& node, std::reference_wrapper<QueryEdge> info, idx_t index,
-  absl::FunctionRef<bool(NeighborInfo&)> callback) const {
+  JoinRelationSet& node, std::reference_wrapper<const QueryEdge> info,
+  idx_t index, absl::FunctionRef<bool(NeighborInfo&)> callback) const {
   for (auto& neighbor : info.get().neighbors) {
     if (callback(*neighbor)) {
       return;
@@ -86,7 +82,7 @@ void QueryGraphEdges::EnumerateNeighborsDFS(
   for (idx_t node_index = index; node_index < node.count; ++node_index) {
     auto iter = info.get().children.find(node.relations[node_index]);
     if (iter != info.get().children.end()) {
-      std::reference_wrapper<QueryEdge> new_info = *iter->second;
+      std::reference_wrapper<const QueryEdge> new_info = iter->second;
       EnumerateNeighborsDFS(node, new_info, node_index + 1, callback);
     }
   }
@@ -98,7 +94,7 @@ void QueryGraphEdges::EnumerateNeighbors(
   for (idx_t j = 0; j < node.count; j++) {
     auto iter = root.children.find(node.relations[j]);
     if (iter != root.children.end()) {
-      std::reference_wrapper<QueryEdge> new_info = *iter->second;
+      std::reference_wrapper<const QueryEdge> new_info = iter->second;
       EnumerateNeighborsDFS(node, new_info, j + 1, callback);
     }
   }

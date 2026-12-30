@@ -65,7 +65,7 @@ static idx_t TemplatedMatchLoop(const TupleDataVectorFormat& lhs_format,
                               .GetValidityEntryUnsafe(entry_idx),
                             idx_in_entry))) {
       sel.set_index(match_count++, idx);
-    } else if (NO_MATCH_SEL) {
+    } else if constexpr (NO_MATCH_SEL) {
       no_match_sel->set_index(no_match_count++, idx);
     }
   }
@@ -134,7 +134,7 @@ static idx_t StructMatchEquality(Vector& lhs_vector,
                                     COMPARISON_OP::template Operation<uint32_t>(
                                       0, 0, lhs_null, rhs_null))) {
       sel.set_index(match_count++, idx);
-    } else if (NO_MATCH_SEL) {
+    } else if constexpr (NO_MATCH_SEL) {
       no_match_sel->set_index(no_match_count++, idx);
     }
   }
@@ -270,7 +270,7 @@ static idx_t GenericNestedMatch(Vector& lhs_vector,
   // Densify the input column
   Vector sliced(lhs_vector, sel, count);
 
-  if (NO_MATCH_SEL) {
+  if constexpr (NO_MATCH_SEL) {
     SelectionVector no_match_sel_offset(
       no_match_sel->data() + no_match_count,
       no_match_sel->Capacity() - no_match_count);

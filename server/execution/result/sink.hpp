@@ -20,7 +20,6 @@ namespace duckdb {
 class BufferedData;
 class ResultFormatLocalState;
 class ResultUnit;
-class RetainedResultCollection;
 
 class ResultSinkGlobalState;
 class ResultSinkLocalState;

@@ -42,7 +42,7 @@ std::shared_ptr<Pipeline>& MetaPipeline::GetBasePipeline() {
 
 void MetaPipeline::GetPipelines(std::vector<std::shared_ptr<Pipeline>>& result,
                                 bool recursive) {
-  result.insert(result.end(), pipelines.begin(), pipelines.end());
+  result.append_range(pipelines);
   if (recursive) {
     for (auto& child : children) {
       child->GetPipelines(result, true);

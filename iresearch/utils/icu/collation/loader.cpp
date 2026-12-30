@@ -13,7 +13,7 @@
 
 #include <memory>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/collation/data.hpp"
 
 namespace duckdb {
@@ -54,28 +54,25 @@ const CollationRoot& GetCollationRoot() {
 
 const CollationTailoring& GetCollationTailoring(uint32_t unit) {
   static absl::Mutex lock;
-  static irs::containers::FlatHashMap<uint32_t,
-                                      std::unique_ptr<CollationTailoring>>
-    tailorings;
+  static irs::containers::NodeHashMap<uint32_t, CollationTailoring> tailorings;
 
   absl::MutexLock guard(lock);
-  auto& tailoring = tailorings[unit];
-  if (!tailoring) {
-    auto reader = OpenUnit(unit, TAILORING_ARRAY_COUNT);
-    CollationTailoring result{};
-    result.table.ces = reader.Read<collation_element_t>();
-    result.table.expansions = reader.Read<CollationExpansion>();
-    result.table.entries = reader.Read<CollationEntry>();
-    result.table.contexts = reader.Read<CollationContext>();
-    result.table.context_chars = reader.Read<uint32_t>();
-    result.codepoints = reader.Read<uint32_t>(result.count);
-    result.values = reader.Read<uint32_t>();
-    uint32_t reorder_count;
-    const auto reorder = reader.Read<uint8_t>(reorder_count);
-    result.reorder_table = reorder_count ? reorder : nullptr;
-    tailoring = std::make_unique<CollationTailoring>(result);
+  if (const auto known = tailorings.find(unit); known != tailorings.end()) {
+    return known->second;
   }
-  return *tailoring;
+  auto reader = OpenUnit(unit, TAILORING_ARRAY_COUNT);
+  CollationTailoring result{};
+  result.table.ces = reader.Read<collation_element_t>();
+  result.table.expansions = reader.Read<CollationExpansion>();
+  result.table.entries = reader.Read<CollationEntry>();
+  result.table.contexts = reader.Read<CollationContext>();
+  result.table.context_chars = reader.Read<uint32_t>();
+  result.codepoints = reader.Read<uint32_t>(result.count);
+  result.values = reader.Read<uint32_t>();
+  uint32_t reorder_count;
+  const auto reorder = reader.Read<uint8_t>(reorder_count);
+  result.reorder_table = reorder_count ? reorder : nullptr;
+  return tailorings.emplace(unit, result).first->second;
 }
 
 }  // namespace collation

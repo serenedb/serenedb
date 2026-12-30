@@ -533,9 +533,9 @@ std::unique_ptr<duckdb::Expression> MergePaths(
   std::vector<std::unique_ptr<duckdb::Expression>> arguments;
   arguments.push_back(std::move(calls.back()->GetChildrenMutable()[0]));
   for (auto* call : calls | std::views::reverse) {
-    absl::c_copy(ConstantPath(*call)->steps, std::back_inserter(steps));
-    absl::c_move(std::span{call->GetChildrenMutable()}.subspan(1),
-                 std::back_inserter(arguments));
+    steps.append_range(ConstantPath(*call)->steps);
+    arguments.append_range(
+      std::views::as_rvalue(std::span{call->GetChildrenMutable()}.subspan(1)));
   }
   std::vector<duckdb::LogicalType> types;
   absl::c_transform(

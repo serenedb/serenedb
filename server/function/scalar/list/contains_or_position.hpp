@@ -129,7 +129,7 @@ idx_t ListSearchMapOp(const Vector& list_vec, const Vector& source_vec,
       if (entry != state.positions.end()) {
         position = entry->second;
       }
-    } else if (!FIND_NULLS) {
+    } else if constexpr (!FIND_NULLS) {
       result_data.WriteNull();
       continue;
     } else {

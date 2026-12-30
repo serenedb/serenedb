@@ -466,9 +466,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
       options.dialect_options.state_machine_options.delimiter.GetValue()[0];
     rules->options.null_str =
       options.null_str.empty() ? std::string() : options.null_str[0];
-    for (auto& name : source.names) {
-      rules->names.push_back(name);
-    }
+    rules->names.append_range(source.names);
     rules->protocol = false;
     text_rules = std::move(rules);
     copy = text_rules.get();

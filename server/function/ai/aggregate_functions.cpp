@@ -24,6 +24,7 @@
 #include <simdjson.h>
 
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -133,11 +134,9 @@ struct AggOperation {
     }
     auto& values = *source.values;
     if (input.combine_type == duckdb::AggregateCombineType::ALLOW_DESTRUCTIVE) {
-      target.values->insert(target.values->end(),
-                            std::make_move_iterator(values.begin()),
-                            std::make_move_iterator(values.end()));
+      target.values->append_range(std::views::as_rvalue(values));
     } else {
-      target.values->insert(target.values->end(), values.begin(), values.end());
+      target.values->append_range(values);
     }
   }
 

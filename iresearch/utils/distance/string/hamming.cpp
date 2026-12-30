@@ -608,7 +608,7 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
     const uint32_t size = kConstant ? constant_size : x.GetSize();
     int64_t different = kMisaligned;
     if (size != y.GetSize()) [[unlikely]] {
-      if (kBytes) {
+      if constexpr (kBytes) {
         out[at] = kImpossible;
         continue;
       }

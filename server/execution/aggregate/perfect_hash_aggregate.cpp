@@ -77,9 +77,7 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
       payload_types_filters.push_back(aggr.GetFilter()->GetReturnType());
     }
   }
-  for (const auto& pay_filters : payload_types_filters) {
-    payload_types.push_back(pay_filters);
-  }
+  payload_types.append_range(payload_types_filters);
   aggregate_objects = AggregateObject::CreateAggregateObjects(bindings);
 
   // filter_indexes must be pre-built, not lazily instantiated in parallel...

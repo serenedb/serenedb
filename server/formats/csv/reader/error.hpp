@@ -28,10 +28,6 @@
 
 namespace duckdb {
 
-class CSVFileScan;
-struct ReadCSVData;
-struct MultiFileBindData;
-
 //! Object that holds information on how many lines each csv batch read.
 class LinesPerBoundary {
  public:

@@ -167,13 +167,11 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
 #ifndef IRESEARCH_NO_VECTOR
   for (auto& [id, entry] : meta.hnsw) {
     missing();
-    _hnsw.emplace(id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw,
-                                                  *_index_file));
+    _hnsw.try_emplace(id, std::move(entry), id, hnsw, *_index_file);
   }
   for (const auto& [id, ivf] : meta.ivf) {
     missing();
-    _centroids.emplace(id,
-                       std::make_unique<CentroidsTree>(ivf, id, *_index_file));
+    _centroids.try_emplace(id, ivf, id, *_index_file);
   }
 #else
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
@@ -242,8 +240,7 @@ const HnswIndex* SegmentReader::Hnsw(
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
 #else
-  const auto it = _hnsw.find(field);
-  return it == _hnsw.end() ? nullptr : it->second.get();
+  return irs::FindIn(_hnsw, field);
 #endif
 }
 

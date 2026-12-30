@@ -21,7 +21,7 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/function.hpp"
 #include "server/function/scalar_function.hpp"

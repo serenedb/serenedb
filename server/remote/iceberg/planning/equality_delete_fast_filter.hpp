@@ -18,6 +18,7 @@
 
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sync/single_attempt.hpp"
@@ -135,8 +136,7 @@ class IcebergEqualityDeleteFastFilterCache {
   };
 
   absl::Mutex lock;
-  irs::containers::FlatHashMap<EqualityDeleteFastFilterKey,
-                               std::unique_ptr<LayoutLoadState>>
+  irs::containers::NodeHashMap<EqualityDeleteFastFilterKey, LayoutLoadState>
     layouts ABSL_GUARDED_BY(lock);
 };
 

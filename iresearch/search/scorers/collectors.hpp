@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"

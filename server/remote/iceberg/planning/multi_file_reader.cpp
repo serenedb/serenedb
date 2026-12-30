@@ -440,8 +440,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
   auto read_columns = AddEqualityDeleteColumns(
     schemas, delete_plan.equality_deletes, scan_columns, scan_column_ids,
     reader_data, context);
-  auto equality_delete_state =
-    std::make_unique<IcebergEqualityDeleteReadState>(std::move(read_columns));
+  IcebergEqualityDeleteReadState equality_delete_state(std::move(read_columns));
 
   MultiFileReader::FinalizeBind(
     reader_data, bind_data.file_options, bind_data.reader_bind, scan_columns,
@@ -468,7 +467,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
       local_field_ids.insert(entry.first);
     }
     auto built = iceberg_state.GetOrCreateEqualityDeleteFastFilter(
-      delete_plan.equality_deletes, *equality_delete_state, local_field_ids,
+      delete_plan.equality_deletes, equality_delete_state, local_field_ids,
       context, BufferAllocator::Get(context));
     if (!delete_plan.equality_deletes.empty()) {
       idx_t accelerated_count = 0;
@@ -480,12 +479,12 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
         "Accelerated %llu of %llu equality-delete files using a hash filter",
         accelerated_count, delete_plan.equality_deletes.size());
     }
-    equality_delete_state->fast_filter = std::move(built.filter);
+    equality_delete_state.fast_filter = std::move(built.filter);
     accelerated_files = std::move(built.accelerated_files);
   }
-  equality_delete_state->expression =
+  equality_delete_state.expression =
     CreateEqualityDeleteExpression(delete_plan.equality_deletes, local_columns,
-                                   *equality_delete_state, accelerated_files);
+                                   equality_delete_state, accelerated_files);
   iceberg_state.CacheEqualityDeleteReadState(file_id,
                                              std::move(equality_delete_state));
 

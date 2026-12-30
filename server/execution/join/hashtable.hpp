@@ -40,10 +40,7 @@
 namespace duckdb {
 
 class BufferManager;
-class BufferHandle;
 class ColumnDataCollection;
-struct ColumnDataAppendState;
-struct ClientConfig;
 struct ResidualPredicateInfo;
 class PhysicalHashJoin;
 

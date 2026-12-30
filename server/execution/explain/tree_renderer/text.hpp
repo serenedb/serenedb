@@ -20,10 +20,7 @@
 
 namespace duckdb {
 
-class LogicalOperator;
-class PhysicalOperator;
 class Pipeline;
-struct PipelineRenderNode;
 
 struct TextTreeRendererConfig {
   idx_t maximum_render_width = 240;

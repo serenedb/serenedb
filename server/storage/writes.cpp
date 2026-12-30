@@ -1996,7 +1996,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       continue;
     }
     auto& keys = w.statement_references[spec];
-    absl::c_copy(fresh[spec], std::back_inserter(keys));
+    keys.append_range(fresh[spec]);
     ForEachSegmentKey(
       segments, key_spec.key.field, [&](std::string_view key, size_t rows) {
         keys.insert(keys.end(), key_spec.validated ? 1 : rows,

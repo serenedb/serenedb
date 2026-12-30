@@ -279,8 +279,7 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
       }
     }
     payload_types.reserve(payload_types.size() + filter_types.size());
-    payload_types.insert(payload_types.end(), filter_types.begin(),
-                         filter_types.end());
+    payload_types.append_range(filter_types);
   }
 
   //! Whether or not the aggregate is finished

@@ -17,8 +17,6 @@
 
 namespace duckdb {
 
-class ColumnAliasBinder;
-
 //! The LATERAL binder is responsible for binding an expression within a LATERAL
 //! join
 class LateralBinder : public ExpressionBinder {

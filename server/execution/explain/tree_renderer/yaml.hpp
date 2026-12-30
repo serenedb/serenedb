@@ -16,11 +16,6 @@
 
 namespace duckdb {
 
-class LogicalOperator;
-class PhysicalOperator;
-class Pipeline;
-struct PipelineRenderNode;
-
 class YAMLTreeRenderer : public TreeRenderer {
  public:
   explicit YAMLTreeRenderer() {}

@@ -11,9 +11,6 @@
 
 #include "server/optimizer/join_order/join_node.hpp"
 
-#include "server/planner/expression/list.hpp"
-#include "server/planner/operator/list.hpp"
-
 namespace duckdb {
 
 DPJoinNode::DPJoinNode(JoinRelationSet& set)

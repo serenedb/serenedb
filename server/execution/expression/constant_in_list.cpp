@@ -38,7 +38,7 @@ bool Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
   std::vector<std::string> owned;
   bool has_null = false;
   auto& children = expr.GetChildren();
-  if (std::is_same<T, string_t>::value) {
+  if constexpr (std::is_same<T, string_t>::value) {
     owned.reserve(children.size());
   }
   for (idx_t i = 1; i < children.size(); i++) {

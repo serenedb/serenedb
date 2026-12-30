@@ -988,8 +988,8 @@ Islands UnionOf(Islands lhs, Islands rhs) {
   MoveApart(lhs, rhs_box, out);
   MoveApart(rhs, lhs_box, out);
   if (lhs.empty() || rhs.empty()) {
-    absl::c_move(lhs, std::back_inserter(out));
-    absl::c_move(rhs, std::back_inserter(out));
+    out.append_range(std::views::as_rvalue(lhs));
+    out.append_range(std::views::as_rvalue(rhs));
     return out;
   }
   auto met = Overlay(BoostOverlay::UNION,

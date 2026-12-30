@@ -367,7 +367,7 @@ struct VectorCastHelpers {
       return 2;
     }
 
-    if (STRUCT_KEY) {
+    if constexpr (STRUCT_KEY) {
       needs_quotes = true;
     } else if (absl::ascii_isspace(string_data[0])) {
       needs_quotes = true;

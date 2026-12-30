@@ -73,7 +73,6 @@ using network::RequestContext;
 using network::http::FlattenBody;
 using network::http::HttpResponseWriter;
 using network::http::HttpStatus;
-using network::http::kJsonContentType;
 
 namespace {
 

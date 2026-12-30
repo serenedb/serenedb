@@ -89,7 +89,6 @@ using irs::pg::ConstantTimeEqual;
 using irs::pg::Frame;
 using irs::pg::FrameKind;
 using irs::pg::FrameStatus;
-using irs::pg::ParseErrorResponse;
 using irs::pg::RandomBytes;
 using irs::pg::StartupCode;
 using irs::pg::WriteCopyDone;

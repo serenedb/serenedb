@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -139,14 +140,13 @@ template<typename T>
 void Append(std::vector<T>& source, std::vector<T>& target,
             const duckdb::AggregateInputData& input) {
   if (!MayMove(input)) {
-    target.insert(target.end(), source.begin(), source.end());
+    target.append_range(source);
     return;
   }
   if (target.size() < source.size()) {
     std::swap(target, source);
   }
-  target.insert(target.end(), std::make_move_iterator(source.begin()),
-                std::make_move_iterator(source.end()));
+  target.append_range(std::views::as_rvalue(source));
   source = std::vector<T>{};
 }
 

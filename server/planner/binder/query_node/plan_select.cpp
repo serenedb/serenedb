@@ -22,9 +22,15 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/cross_product.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/limit.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/unnest.hpp"
+#include "server/planner/operator/window.hpp"
 #include "server/planner/query_node/select.hpp"
 
 namespace duckdb {

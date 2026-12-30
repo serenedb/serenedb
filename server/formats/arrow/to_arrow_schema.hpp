@@ -20,8 +20,6 @@
 
 namespace duckdb {
 
-class ArrowTypeExtensionData;
-struct RuntimeConfig;
 struct ArrowConverter {
   static void ToArrowSchema(ArrowSchema* out_schema,
                             std::span<const LogicalType> types,

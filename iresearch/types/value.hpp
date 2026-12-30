@@ -417,19 +417,13 @@ struct FixedValue {
 };
 
 using BooleanValue = FixedValue<bool>;
-using TinyIntValue = FixedValue<int8_t>;
-using SmallIntValue = FixedValue<int16_t>;
 using IntegerValue = FixedValue<int32_t>;
 using BigIntValue = FixedValue<int64_t>;
-using HugeIntValue = FixedValue<hugeint_t>;
-using UTinyIntValue = FixedValue<uint8_t>;
 using USmallIntValue = FixedValue<uint16_t>;
 using UIntegerValue = FixedValue<uint32_t>;
 using UBigIntValue = FixedValue<uint64_t>;
-using UhugeIntValue = FixedValue<uhugeint_t>;
 using FloatValue = FixedValue<float>;
 using DoubleValue = FixedValue<double>;
-using TimestampValue = FixedValue<timestamp_t>;
 using IntervalValue = FixedValue<interval_t>;
 
 struct StringValue {
@@ -477,8 +471,7 @@ struct IntegralValue {
 
 template<typename T>
 T Value::GetValueUnsafe() const {
-  if constexpr (std::is_same_v<T, std::string> ||
-                GetTypeId<T>() == PhysicalType::VARCHAR) {
+  if constexpr (GetTypeId<T>() == PhysicalType::VARCHAR) {
     return T(StringValue::Get(*this));
   } else {
     D_ASSERT(StorageTypeCompatible<T>(type_.InternalType()));

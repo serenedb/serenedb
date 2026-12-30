@@ -88,11 +88,6 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
 }
 template<>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
-  const idx_t& value) {
-  return ExceptionFormatValue(value);
-}
-template<>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
   const hugeint_t& value) {
   return ExceptionFormatValue(value);
 }

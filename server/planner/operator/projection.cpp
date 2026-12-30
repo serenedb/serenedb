@@ -78,11 +78,8 @@ bool LogicalProjection::RebindToInput(Expression& expression) const {
     column.BindingMutable() = input.Binding();
     return true;
   }
-  bool is_rebound = true;
-  ExpressionIterator::EnumerateChildren(expression, [&](Expression& child) {
-    is_rebound = is_rebound && RebindToInput(child);
-  });
-  return is_rebound;
+  return ExpressionIterator::AllChild(
+    expression, [&](Expression& child) { return RebindToInput(child); });
 }
 
 std::vector<ColumnBinding> LogicalProjection::GetColumnBindings() {

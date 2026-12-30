@@ -372,7 +372,7 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(
     if (nulls_first) {
       // rows whose sort key evaluates to NULL must not be dropped by the
       // filter: with NULLS FIRST they can be part of the top-N
-      pushed_expr = std::make_unique<BoundConjunctionExpression>(
+      pushed_expr = BoundConjunctionExpression::Combine(
         ExpressionType::CONJUNCTION_OR,
         std::make_unique<BoundOperatorExpression>(
           ExpressionType::OPERATOR_IS_NULL, std::move(filter_input)),

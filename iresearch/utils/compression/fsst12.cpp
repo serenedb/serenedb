@@ -35,7 +35,6 @@ namespace {
 using absl::little_endian::Load64;
 using fsst::detail::kCorruptSymbol;
 using fsst::detail::KeptBits;
-using fsst::detail::kMaxLength;
 using fsst::detail::kVersion;
 
 constexpr uint32_t kCodeMax = 4096;

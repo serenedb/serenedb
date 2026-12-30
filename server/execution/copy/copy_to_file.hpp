@@ -22,7 +22,6 @@
 
 namespace duckdb {
 
-struct GlobalFileState;
 struct FileStateHandle;
 struct BoundOrderByNode;
 

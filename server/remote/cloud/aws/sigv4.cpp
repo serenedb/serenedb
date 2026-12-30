@@ -114,9 +114,7 @@ Signature Sign(const Credentials& credentials, const SignInput& input,
     signed_headers.push_back(
       {"x-amz-security-token", credentials.session_token});
   }
-  for (const auto& header : input.headers) {
-    signed_headers.push_back(header);
-  }
+  signed_headers.append_range(input.headers);
   absl::c_sort(signed_headers,
                [](const http::Header& lhs, const http::Header& rhs) {
                  return std::lexicographical_compare(

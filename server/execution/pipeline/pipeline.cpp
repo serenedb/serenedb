@@ -802,7 +802,7 @@ static std::vector<std::reference_wrapper<OP>> InOrder(
   std::vector<std::reference_wrapper<OP>> result;
   result.reserve(operators.size() + 2);
   result.push_back(source);
-  result.insert(result.end(), operators.begin(), operators.end());
+  result.append_range(operators);
   if (sink) {
     result.push_back(*sink);
   }

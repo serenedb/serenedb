@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-class ColumnAliasBinder;
-
 //! The Projection binder
 class ProjectionBinder : public ExpressionBinder {
  public:

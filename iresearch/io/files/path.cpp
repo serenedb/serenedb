@@ -225,8 +225,7 @@ Path Path::Join(const Path& rhs) const {
   const auto seg_prefix = std::ranges::starts_with(rhs.segments, lhs.segments);
 #endif
   if (!rhs.IsAbsolute() && !rhs.HasDrive()) {
-    lhs.segments.insert(lhs.segments.end(), rhs.segments.begin(),
-                        rhs.segments.end());
+    lhs.segments.append_range(rhs.segments);
     std::vector<std::string> result;
     result.reserve(lhs.segments.size());
     for (auto& seg : lhs.segments) {

@@ -128,7 +128,7 @@ struct SortKeyConstantOperator {
   template<bool FLIP_BYTES>
   static idx_t Encode(data_ptr_t result, TYPE input) {
     Radix::EncodeData<T>(result, input);
-    if (FLIP_BYTES) {
+    if constexpr (FLIP_BYTES) {
       // flip word-at-a-time - the encoded size is a compile-time constant, so
       // this fully unrolls
       idx_t b = 0;
@@ -146,7 +146,7 @@ struct SortKeyConstantOperator {
   static idx_t Decode(const_data_ptr_t input, idx_t input_size, Vector& result,
                       TYPE& result_value) {
     D_ASSERT(input_size >= sizeof(T));
-    if (FLIP_BYTES) {
+    if constexpr (FLIP_BYTES) {
       // descending order - so flip bytes
       data_t flipped_bytes[sizeof(T)];
       for (idx_t b = 0; b < sizeof(T); b++) {

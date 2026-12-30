@@ -33,14 +33,11 @@ namespace duckdb {
 
 class DictionaryEntry;
 class Event;
-class Executor;
 class PhysicalOperator;
 class Pipeline;
-class PipelineBuildState;
 class MetaPipeline;
 class PhysicalPlan;
 
-enum class TableFunctionParallelism : uint8_t;
 enum class OperatorCachingMode : uint8_t {
   NONE,
   PARTITIONED,

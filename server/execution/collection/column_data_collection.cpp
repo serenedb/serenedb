@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
+
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
@@ -1305,10 +1307,7 @@ void ColumnDataCollection::Combine(ColumnDataCollection& other) {
       "Attempting to combine ColumnDataCollections with mismatching types");
   }
   this->count += other.count;
-  irs::containers::ReserveMore(segments, other.segments.size());
-  for (auto& other_seg : other.segments) {
-    segments.push_back(std::move(other_seg));
-  }
+  segments.append_range(std::views::as_rvalue(other.segments));
   other.Reset();
   Verify();
 }

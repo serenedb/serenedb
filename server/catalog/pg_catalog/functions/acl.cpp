@@ -923,7 +923,7 @@ void RegisterPrivilegeFunctions(
   for (const auto& objects : shapes) {
     for (const auto& role : roles) {
       auto arguments = role;
-      arguments.insert(arguments.end(), objects.begin(), objects.end());
+      arguments.append_range(objects);
       arguments.emplace_back(duckdb::LogicalType::VARCHAR);
       duckdb::ScalarFunction function{std::move(arguments),
                                       duckdb::LogicalType::BOOLEAN,

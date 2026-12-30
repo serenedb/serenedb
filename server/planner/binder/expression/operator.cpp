@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
+
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -341,9 +343,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
 
   auto result = std::make_unique<BoundOperatorExpression>(
     op.GetExpressionType(), result_type);
-  for (auto& child : children) {
-    result->GetChildrenMutable().push_back(std::move(child));
-  }
+  result->GetChildrenMutable().append_range(std::views::as_rvalue(children));
   return BindResult(std::move(result));
 }
 

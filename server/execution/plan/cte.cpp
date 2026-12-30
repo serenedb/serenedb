@@ -22,9 +22,6 @@
 
 namespace duckdb {
 
-#ifdef D_ASSERT_IS_ENABLED
-#endif
-
 struct SubtreeShape {
   bool has_side_effects = false;
   bool contains_recursive_cte = false;

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <bit>
+#include <ranges>
 
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/io/cache/read_ahead_window.hpp"
@@ -1502,8 +1503,7 @@ RowTurn RowIntake::Claim(optional_ptr<TableFunctionInput> input) {
     auto parts = std::move(claim.views);
     claim.views.clear();
     const idx_t begin = parts.empty() ? claim.begin : parts.front().offset;
-    parts.insert(parts.end(), std::make_move_iterator(read_views.begin()),
-                 std::make_move_iterator(read_views.end()));
+    parts.append_range(std::views::as_rvalue(read_views));
     read_views.clear();
     window.StartParts(std::move(parts), begin);
     return RowTurn::TAKEN;

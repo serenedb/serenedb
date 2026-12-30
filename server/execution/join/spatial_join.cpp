@@ -576,10 +576,8 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
 
   std::vector<LogicalType> layout_types;
   // Insert all condition types
-  layout_types.insert(layout_types.end(), build_side_key_types.begin(),
-                      build_side_key_types.end());
-  layout_types.insert(layout_types.end(), build_side_payload_types.begin(),
-                      build_side_payload_types.end());
+  layout_types.append_range(build_side_key_types);
+  layout_types.append_range(build_side_payload_types);
   if (PropagatesBuildSide(join_type)) {
     // Add it to the ned
     layout_types.push_back(LogicalType::BOOLEAN);
@@ -1412,8 +1410,7 @@ class SpatialJoinGlobalSourceState final : public GlobalSourceState {
     // Initialize a parallel scan
     std::vector<column_t> column_ids;
 
-    column_ids.insert(column_ids.end(), op.build_side_output_columns.begin(),
-                      op.build_side_output_columns.end());
+    column_ids.append_range(op.build_side_output_columns);
 
     // Also add the match column
     column_ids.push_back(op.build_side_key_types.size() +
@@ -1460,8 +1457,7 @@ class SpatialJoinLocalSourceState final : public LocalSourceState {
 
     std::vector<column_t> column_ids;
 
-    column_ids.insert(column_ids.end(), op.build_side_output_columns.begin(),
-                      op.build_side_output_columns.end());
+    column_ids.append_range(op.build_side_output_columns);
 
     // Also add the match column
     column_ids.push_back(op.build_side_key_types.size() +

@@ -40,11 +40,7 @@ struct KurtosisOperation : PowerSumOperation {
   static void Finalize(STATE& state, TARGET_TYPE& target,
                        AggregateFinalizeData& finalize_data) {
     auto n = (double)state.n;
-    if (n <= 1) {
-      finalize_data.ReturnNull();
-      return;
-    }
-    if (BIAS_CORRECTION && n <= 3) {
+    if (n <= (BIAS_CORRECTION ? 3 : 1)) {
       finalize_data.ReturnNull();
       return;
     }
@@ -66,11 +62,11 @@ struct KurtosisOperation : PowerSumOperation {
       finalize_data.ReturnNull();
       return;
     }
-    if (!BIAS_CORRECTION) {
-      target = m4 / (m2 * m2) - 3;
-    } else {
+    if constexpr (BIAS_CORRECTION) {
       target = (n - 1) * ((n + 1) * m4 / (m2 * m2) - 3 * (n - 1)) /
                ((n - 2) * (n - 3));
+    } else {
+      target = m4 / (m2 * m2) - 3;
     }
     if (!std::isfinite(target)) {
       throw OutOfRangeException("Kurtosis is out of range!");

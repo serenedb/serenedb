@@ -327,7 +327,7 @@ MetadataResult SkipInit(ShellState& state, std::span<const std::string> args) {
 template<bool EXIT>
 MetadataResult RunCommand(ShellState& state,
                           std::span<const std::string> args) {
-  if (EXIT) {
+  if constexpr (EXIT) {
     state.readStdin = false;
   }
   // Always bail if -c or -s fail

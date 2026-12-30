@@ -35,7 +35,7 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/builtin/loader.hpp"

@@ -532,7 +532,7 @@ template<bool kRefusesEmpty>
 void Jaccard(DataChunk& args, ExpressionState& state, Vector& result) {
   WithBatch(args, state, result, kStrings,
             [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
-              if (kRefusesEmpty) {
+              if constexpr (kRefusesEmpty) {
                 ForEachRow(batch, [&](idx_t row) {
                   if (batch.a[row].Empty() || batch.b[row].Empty()) {
                     ThrowInvalidInput(kJaccardEmpty);

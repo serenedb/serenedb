@@ -632,7 +632,7 @@ static idx_t ProbeForPointersBranchless(
   const idx_t compare_count = SelectionVector::SelectFromBoolean(
     is_match, nullptr, count,
     {state.keys_to_compare_sel.data(), STANDARD_VECTOR_SIZE});
-  if (HAS_SEL) {
+  if constexpr (HAS_SEL) {
     for (idx_t i = 0; i < compare_count; i++) {
       const auto dense_index = state.keys_to_compare_sel.get_index(i);
       state.keys_to_compare_sel.set_index(i, row_sel->get_index(dense_index));
@@ -1321,8 +1321,8 @@ static inline data_ptr_t InsertRowToEntry(std::atomic<ht_entry_t>& entry,
                                           const hash_t& salt,
                                           const idx_t& pointer_offset) {
   const ht_entry_t desired_entry(salt, row_ptr_to_insert);
-  if (PARALLEL) {
-    if (EXPECT_EMPTY) {
+  if constexpr (PARALLEL) {
+    if constexpr (EXPECT_EMPTY) {
       // Add nullptr to the end of the list to mark the end
       StorePointer(nullptr, row_ptr_to_insert + pointer_offset);
 
@@ -1538,7 +1538,7 @@ static void InsertHashesLoop(
         const auto potential_collided_ptr = InsertRowToEntry<PARALLEL, true>(
           atomic_entry, row_ptr_to_insert, salt, pointer_offset);
 
-        if (PARALLEL) {
+        if constexpr (PARALLEL) {
           // if the insertion was not successful, the entry was occupied in the
           // meantime, so we have to compare the keys and insert the row to the
           // next entry

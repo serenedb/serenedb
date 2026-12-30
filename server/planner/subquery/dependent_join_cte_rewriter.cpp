@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 #include <string_view>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -41,8 +42,16 @@
 #include "server/planner/expression_nullability.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/dependent_join.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
+#include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/subquery/equal_outer_values.hpp"
 #include "server/planner/unique_keys.hpp"
@@ -1644,7 +1653,7 @@ class ComputedOperands {
       LogicalProjection::CreateIdentity(table_index, std::move(base));
     const auto moved = CreateConstructedBindingReplacements(
       old_bindings, projection->GetColumnBindings());
-    absl::c_move(expressions, std::back_inserter(projection->expressions));
+    projection->expressions.append_range(std::views::as_rvalue(expressions));
     projection->ResolveOperatorTypes();
     base = std::move(projection);
     ColumnBindingReplacer replacer;

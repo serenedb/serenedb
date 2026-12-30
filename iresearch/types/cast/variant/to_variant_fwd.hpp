@@ -134,7 +134,7 @@ void WriteContainerData(VariantVectorData& result, idx_t result_index,
   const auto child_offset_varint_size = NumericCast<uint32_t>(
     length ? EncodingUtil::LEB128Size(children_offset) : 0);
 
-  if (WRITE_DATA) {
+  if constexpr (WRITE_DATA) {
     auto& blob_value = result.blob_data[result_index];
     auto blob_value_data = data_ptr_cast(blob_value.GetDataWriteable());
     EncodingUtil::EncodeUnsignedLEB128(blob_value_data + blob_offset, length);
@@ -213,7 +213,7 @@ void WriteArrayChildren(VariantVectorData& result,
   for (idx_t child_idx = 0; child_idx < source_entry.length; child_idx++) {
     //! Set up the selection vector for the child of the list vector
     sel.new_selection.set_index(child_idx + sel.count, result_index);
-    if (WRITE_DATA) {
+    if constexpr (WRITE_DATA) {
       idx_t children_index = children_list_entry.offset + children_offset_data;
       sel.children_selection.set_index(child_idx + sel.count,
                                        children_index + child_idx);
@@ -233,7 +233,7 @@ void WriteVariantMetadata(
   optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
   VariantLogicalType type_id) {
   auto& values_offset_data = values_offsets[result_index];
-  if (WRITE_DATA) {
+  if constexpr (WRITE_DATA) {
     auto& variant = result.variant;
     auto& values_list_entry = variant.values_data[result_index];
     auto values_offset = values_list_entry.offset;
@@ -255,7 +255,7 @@ void HandleVariantNull(ToVariantGlobalResultData& result, idx_t result_index,
                        optional_ptr<const SelectionVector> value_index_selvec,
                        idx_t i, const bool is_root) {
   if (is_root) {
-    if (WRITE_DATA) {
+    if constexpr (WRITE_DATA) {
       FlatVector::SetNull(result.variant.variant, result_index, true);
     }
     return;

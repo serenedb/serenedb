@@ -44,7 +44,6 @@ class ColumnQualifier;
 class QueryNode;
 class SelectNode;
 
-class SimpleFunction;
 class HavingBinder;
 class ColumnAliasBinder;
 

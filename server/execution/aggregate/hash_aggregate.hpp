@@ -24,7 +24,6 @@
 namespace duckdb {
 
 class ClientContext;
-class BufferManager;
 class PhysicalHashAggregate;
 
 struct HashAggregateGroupingData {

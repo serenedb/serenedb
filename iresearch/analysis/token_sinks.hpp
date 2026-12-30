@@ -147,7 +147,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
       if (_dense) {
         const auto ordinals =
           std::views::iota(_dense_pos + 1, _dense_pos + 1 + count);
-        _pos.insert(_pos.end(), ordinals.begin(), ordinals.end());
+        _pos.append_range(ordinals);
         _dense_pos += count;
       } else {
         _pos.insert(_pos.end(), batch.pos, batch.pos + count);

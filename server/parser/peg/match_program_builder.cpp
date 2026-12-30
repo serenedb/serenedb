@@ -29,7 +29,11 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/peg/match_program.hpp"
-#include "server/parser/peg/matcher/list.hpp"
+#include "server/parser/peg/matcher/choice.hpp"
+#include "server/parser/peg/matcher/keyword.hpp"
+#include "server/parser/peg/matcher/list_matcher.hpp"
+#include "server/parser/peg/matcher/optional.hpp"
+#include "server/parser/peg/matcher/repeat.hpp"
 
 namespace duckdb {
 namespace {

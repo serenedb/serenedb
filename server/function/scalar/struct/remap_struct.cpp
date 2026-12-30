@@ -211,15 +211,11 @@ void RemapStruct(Vector& input, Vector& default_vector, Vector& result,
   }
 
   //! Build up the input for remapping the children of the struct
-  std::vector<std::reference_wrapper<Vector>> input_vectors;
-  for (auto& child : input_child_vectors) {
-    input_vectors.emplace_back(child);
-  }
+  std::vector<std::reference_wrapper<Vector>> input_vectors{
+    std::from_range, input_child_vectors};
 
-  std::vector<std::reference_wrapper<Vector>> result_vectors;
-  for (auto& child : result_child_vectors) {
-    result_vectors.emplace_back(child);
-  }
+  std::vector<std::reference_wrapper<Vector>> result_vectors{
+    std::from_range, result_child_vectors};
 
   RemapChildVectors(result, input_vectors, result_vectors, remap_info,
                     default_vector, has_top_level_null, result_size);

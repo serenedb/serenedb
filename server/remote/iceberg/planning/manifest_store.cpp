@@ -539,22 +539,12 @@ IcebergManifestStore::~IcebergManifestStore() {
 
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
 IcebergManifestStore::TransactionDataManifests() const {
-  std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
-  result.reserve(transaction_data_manifests.size());
-  for (const auto& manifest : transaction_data_manifests) {
-    result.push_back(manifest);
-  }
-  return result;
+  return {std::from_range, transaction_data_manifests};
 }
 
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
 IcebergManifestStore::TransactionDeleteManifests() const {
-  std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
-  result.reserve(transaction_delete_manifests.size());
-  for (const auto& manifest : transaction_delete_manifests) {
-    result.push_back(manifest);
-  }
-  return result;
+  return {std::from_range, transaction_delete_manifests};
 }
 
 }  // namespace duckdb

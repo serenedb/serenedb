@@ -16,8 +16,6 @@
 
 namespace duckdb {
 
-struct SelectBindState;
-
 //! The QUALIFY binder is responsible for binding an expression within the
 //! QUALIFY clause of a SQL statement
 class QualifyBinder : public BaseSelectBinder {

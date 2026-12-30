@@ -99,12 +99,12 @@ class DbpDecoder {
     D_ASSERT(target_values_ptr || SKIP_READ);
 
     T* target_values = nullptr;
-    if (!SKIP_READ) {
+    if constexpr (!SKIP_READ) {
       target_values = reinterpret_cast<T*>(target_values_ptr);
     }
     idx_t target_values_offset = 0;
     if (is_first_value) {
-      if (!SKIP_READ) {
+      if constexpr (!SKIP_READ) {
         target_values[0] = static_cast<T>(previous_value);
       }
       target_values_offset++;

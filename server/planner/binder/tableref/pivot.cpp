@@ -107,7 +107,7 @@ static void CombinePivots(std::span<const PivotValues> columns,
                           PivotValues& result) {
   for (const auto& entry : columns.front()) {
     PivotValueElement combined = chosen;
-    absl::c_copy(entry.values, std::back_inserter(combined.values));
+    combined.values.append_range(entry.values);
     absl::StrAppend(&combined.name, chosen.name.empty() ? "" : "_", entry.name);
     if (combined.name.empty()) {
       combined.name = "''";
@@ -469,8 +469,7 @@ std::vector<Identifier> PivotColumnNames(const PivotRef& ref) {
   names.reserve(ref.bound_group_names.size() +
                 ref.bound_pivot_values.size() *
                   ref.bound_aggregate_names.size());
-  names.insert(names.end(), ref.bound_group_names.begin(),
-               ref.bound_group_names.end());
+  names.append_range(ref.bound_group_names);
   for (const auto& pivot_value : ref.bound_pivot_values) {
     for (const auto& aggr_name : ref.bound_aggregate_names) {
       names.emplace_back(
@@ -768,10 +767,7 @@ class PivotLabels final : public LabelCommand {
 
   void Run(ClientContext&, GlobalSinkState* taken) const final {
     const auto labels = LabelsOf(*taken);
-    _values.reserve(labels.size());
-    for (const auto label : labels) {
-      _values.emplace_back(label);
-    }
+    _values.append_range(labels);
   }
 
  private:

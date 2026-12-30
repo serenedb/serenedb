@@ -18,7 +18,6 @@ namespace duckdb {
 class ColumnDataCollection;
 class Pipeline;
 class PipelineBroadcastExchange;
-class RecursiveCTEState;
 
 enum class CTEExecutionMode : uint8_t {
   MATERIALIZED,

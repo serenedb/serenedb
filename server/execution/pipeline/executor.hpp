@@ -32,11 +32,9 @@ namespace duckdb {
 
 class BufferedData;
 class ClientContext;
-class DataChunk;
 class PhysicalOperator;
 class PipelineExecutor;
 class ProgressVerifier;
-class OperatorState;
 class QueryProfiler;
 class ThreadContext;
 class Task;

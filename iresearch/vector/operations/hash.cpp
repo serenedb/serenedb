@@ -17,6 +17,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -58,9 +59,10 @@ hash_t CombineHashScalar(hash_t a, hash_t b) {
 
 template<bool HAS_RSEL, bool HAS_SEL_VECTOR, typename T,
          bool INPUT_IS_ALREADY_HASH>
-void TightLoopHash(const T* __restrict ldata, hash_t* __restrict result_data,
+void TightLoopHash(const T* IRS_RESTRICT ldata,
+                   hash_t* IRS_RESTRICT result_data,
                    const SelectionVector* rsel, idx_t count,
-                   const SelectionVector* __restrict sel_vector,
+                   const SelectionVector* IRS_RESTRICT sel_vector,
                    const ValidityMask& mask) {
   if (mask.CanHaveNull()) {
     for (idx_t i = 0; i < count; i++) {
@@ -123,7 +125,7 @@ void StructLoopHash(const Vector& input, Vector& hashes,
   if (children.empty()) {
     // an empty struct has no fields to hash: for the first hash every row gets
     // the same constant value.
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
       FlatVector::SetSize(hashes, count_t(count));
       *ConstantVector::GetData<hash_t>(hashes) =
@@ -132,8 +134,8 @@ void StructLoopHash(const Vector& input, Vector& hashes,
     return;
   }
   idx_t col_no = 0;
-  if (HAS_RSEL) {
-    if (FIRST_HASH) {
+  if constexpr (HAS_RSEL) {
+    if constexpr (FIRST_HASH) {
       VectorOperations::Hash(children[col_no++], hashes, *rsel, count);
     } else {
       VectorOperations::CombineHash(hashes, children[col_no++], *rsel, count);
@@ -142,7 +144,7 @@ void StructLoopHash(const Vector& input, Vector& hashes,
       VectorOperations::CombineHash(hashes, children[col_no++], *rsel, count);
     }
   } else {
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       VectorOperations::Hash(children[col_no++], hashes, count);
     } else {
       VectorOperations::CombineHash(hashes, children[col_no++], count);
@@ -216,7 +218,7 @@ struct ListHashOp {
       if (idata.validity.RowIsValid(lidx) && entry.length > 0) {
         unprocessed.set_index(remaining++, ridx);
         cursor.set_index(ridx, entry.offset);
-      } else if (FIRST_HASH) {
+      } else if constexpr (FIRST_HASH) {
         hdata[ridx] = HashOp::NULL_HASH;
       }
       // Empty or NULL non-first elements have no effect.
@@ -229,7 +231,7 @@ struct ListHashOp {
 
     // Merge the first position hash into the main hash
     idx_t position = 1;
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       remaining = 0;
       for (idx_t i = 0; i < count; ++i) {
         const auto ridx = unprocessed.get_index(i);
@@ -302,14 +304,14 @@ struct ArrayHashOp {
       for (idx_t i = 0; i < count; i++) {
         auto lidx = idata.sel->get_index(i);
         if (idata.validity.RowIsValid(lidx)) {
-          if (FIRST_HASH) {
+          if constexpr (FIRST_HASH) {
             hdata[i] = 0;
           }
           for (idx_t j = 0; j < array_size; j++) {
             auto offset = lidx * array_size + j;
             hdata[i] = CombineHashScalar(hdata[i], chdata[offset]);
           }
-        } else if (FIRST_HASH) {
+        } else if constexpr (FIRST_HASH) {
           hdata[i] = HashOp::NULL_HASH;
         }
       }
@@ -332,7 +334,7 @@ struct ArrayHashOp {
           VectorOperations::Hash(dict_vec, array_hashes, array_size);
           auto ahdata = FlatVector::GetDataMutable<hash_t>(array_hashes);
 
-          if (FIRST_HASH) {
+          if constexpr (FIRST_HASH) {
             hdata[ridx] = 0;
           }
           // Combine the hashes of the array
@@ -341,7 +343,7 @@ struct ArrayHashOp {
             // Clear the hash for the next iteration
             ahdata[j] = 0;
           }
-        } else if (FIRST_HASH) {
+        } else if constexpr (FIRST_HASH) {
           hdata[ridx] = HashOp::NULL_HASH;
         }
       }
@@ -378,12 +380,10 @@ void HashTypeSwitch(const Vector& input, Vector& result,
 }
 
 template<bool HAS_RSEL, typename T, bool INPUT_IS_ALREADY_HASH>
-void TightLoopCombineHashConstant(const T* __restrict ldata,
-                                  hash_t constant_hash,
-                                  hash_t* __restrict hash_data,
-                                  const SelectionVector* rsel, idx_t count,
-                                  const SelectionVector* __restrict sel_vector,
-                                  const ValidityMask& mask) {
+void TightLoopCombineHashConstant(
+  const T* IRS_RESTRICT ldata, hash_t constant_hash,
+  hash_t* IRS_RESTRICT hash_data, const SelectionVector* rsel, idx_t count,
+  const SelectionVector* IRS_RESTRICT sel_vector, const ValidityMask& mask) {
   if (mask.CanHaveNull()) {
     for (idx_t i = 0; i < count; i++) {
       auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
@@ -408,9 +408,9 @@ void TightLoopCombineHashConstant(const T* __restrict ldata,
 
 template<bool HAS_RSEL, bool HAS_SEL, typename T, bool INPUT_IS_ALREADY_HASH>
 static inline void TightLoopCombineHash(
-  const T* __restrict ldata, hash_t* __restrict const hash_data,
-  const SelectionVector* __restrict const rsel, const idx_t count,
-  const SelectionVector* __restrict const sel_vector,
+  const T* IRS_RESTRICT ldata, hash_t* IRS_RESTRICT const hash_data,
+  const SelectionVector* IRS_RESTRICT const rsel, const idx_t count,
+  const SelectionVector* IRS_RESTRICT const sel_vector,
   const ValidityMask& mask) {
   if (mask.CanHaveNull()) {
     for (idx_t i = 0; i < count; i++) {

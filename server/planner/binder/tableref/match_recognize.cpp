@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -972,9 +974,7 @@ static std::unique_ptr<SelectNode> BuildOutputNode(
       output_node->select_list.push_back(
         std::make_unique<ColumnRefExpression>(column));
     }
-    for (auto& measure : measure_list) {
-      output_node->select_list.push_back(std::move(measure));
-    }
+    output_node->select_list.append_range(std::views::as_rvalue(measure_list));
     output_node->select_list.push_back(std::move(output_star));
   } else {
     // ONE ROW PER MATCH reports the match rather than its rows, so the only
@@ -991,9 +991,7 @@ static std::unique_ptr<SelectNode> BuildOutputNode(
       partition->SetAlias(partition_names[i]);
       output_node->select_list.push_back(std::move(partition));
     }
-    for (auto& measure : measure_list) {
-      output_node->select_list.push_back(std::move(measure));
-    }
+    output_node->select_list.append_range(std::views::as_rvalue(measure_list));
   }
   if (MatchRecognizeReportsRows(config.rows_per_match)) {
     // an excluded row still belongs to the match, so it is dropped here rather
@@ -1202,9 +1200,8 @@ BoundStatement Binder::Bind(MatchRecognizeRef& ref) {
   // something has asked for that column.
   auto refs_node = MakeSelectNode(std::move(input_ref));
   refs_node->select_list.push_back(std::make_unique<StarExpression>());
-  for (auto& expr : input_refs.select_list) {
-    refs_node->select_list.push_back(std::move(expr));
-  }
+  refs_node->select_list.append_range(
+    std::views::as_rvalue(input_refs.select_list));
   std::unique_ptr<TableRef> input_table =
     std::make_unique<SubqueryRef>(MakeSelectStatement(std::move(refs_node)));
 

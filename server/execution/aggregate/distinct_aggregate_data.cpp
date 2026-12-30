@@ -84,11 +84,7 @@ DistinctAggregateState::DistinctAggregateState(
     radix_states[table_idx] = radix_table.GetGlobalSinkState(client, input);
 
     // Fill the chunk_types (group_by + children)
-    std::vector<LogicalType> chunk_types;
-    for (auto& group_type :
-         data.grouped_aggregate_data[table_idx]->group_types) {
-      chunk_types.push_back(group_type);
-    }
+    auto chunk_types = data.grouped_aggregate_data[table_idx]->group_types;
 
     // This is used in Finalize to get the data from the radix table
     distinct_output_chunks[table_idx] = std::make_unique<DataChunk>();

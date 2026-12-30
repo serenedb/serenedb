@@ -37,8 +37,19 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression_nullability.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/dependent_join.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/unnest.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/subquery/has_volatile_expressions.hpp"
 #include "server/planner/unique_keys.hpp"
@@ -215,7 +226,7 @@ void AddRepeater(const LogicalJoin& join, LogicalOperator& other,
   if (keeps_unmatched_row) {
     repeaters_t added{other};
     equal_columns.FixRepeaters(added);
-    row.repeaters.insert(row.repeaters.end(), added.begin(), added.end());
+    row.repeaters.append_range(added);
     return;
   }
   row.repeaters.emplace_back(other);

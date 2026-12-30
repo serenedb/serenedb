@@ -17,7 +17,6 @@
 namespace duckdb {
 
 class BoundSelectNode;
-class ConstantExpression;
 class ColumnRefExpression;
 struct SelectBindState;
 

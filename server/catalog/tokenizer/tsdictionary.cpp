@@ -909,9 +909,7 @@ Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
   }
   std::vector<duckdb::Value> values;
   values.reserve(all.size() + of_file.size());
-  for (auto& word : all) {
-    values.emplace_back(std::move(word));
-  }
+  values.append_range(std::views::as_rvalue(all));
   for (auto& word : of_file) {
     values.emplace_back(encode ? absl::BytesToHexString(word)
                                : std::move(word));

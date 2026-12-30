@@ -25,8 +25,6 @@
 
 namespace duckdb {
 
-class VectorBuffer;
-
 struct SelectionData {
   explicit SelectionData(idx_t count);
   // Out-of-line destructor: prevents GCC IPA-ICF from folding

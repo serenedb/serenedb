@@ -17,6 +17,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -888,11 +889,11 @@ void VectorOperations::Comparator(const Vector& left, const Vector& right,
 }
 
 template<typename T, typename OP>
-static void DistinctExecuteGenericLoop(const T* __restrict ldata,
-                                       const T* __restrict rdata,
-                                       int8_t* __restrict result_data,
-                                       const SelectionVector* __restrict lsel,
-                                       const SelectionVector* __restrict rsel,
+static void DistinctExecuteGenericLoop(const T* IRS_RESTRICT ldata,
+                                       const T* IRS_RESTRICT rdata,
+                                       int8_t* IRS_RESTRICT result_data,
+                                       const SelectionVector* IRS_RESTRICT lsel,
+                                       const SelectionVector* IRS_RESTRICT rsel,
                                        idx_t count, const ValidityMask& lmask,
                                        const ValidityMask& rmask) {
   for (idx_t i = 0; i < count; i++) {
@@ -905,9 +906,12 @@ static void DistinctExecuteGenericLoop(const T* __restrict ldata,
 }
 
 template<typename T, typename OP, bool LEFT_FLAT, bool LEFT_NULLS>
-static void DistinctExecuteConstantRightLoop(
-  const T* __restrict ldata, const T& rvalue, int8_t* __restrict result_data,
-  const SelectionVector& lsel, idx_t count, const ValidityMask& lmask) {
+static void DistinctExecuteConstantRightLoop(const T* IRS_RESTRICT ldata,
+                                             const T& rvalue,
+                                             int8_t* IRS_RESTRICT result_data,
+                                             const SelectionVector& lsel,
+                                             idx_t count,
+                                             const ValidityMask& lmask) {
   for (idx_t i = 0; i < count; i++) {
     const auto lindex = LEFT_FLAT ? i : lsel.get_index(i);
     result_data[i] = OP::template Operation<T>(
@@ -920,8 +924,8 @@ static constexpr bool COMPARES_FLAT =
   std::is_integral_v<T> && sizeof(T) >= sizeof(int32_t);
 
 template<typename T, typename RIGHT>
-static void CompareFlat(const T* __restrict ldata, const RIGHT right,
-                        int8_t* __restrict result_data, const idx_t count) {
+static void CompareFlat(const T* IRS_RESTRICT ldata, const RIGHT right,
+                        int8_t* IRS_RESTRICT result_data, const idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     const T rvalue = right(i);
     result_data[i] =

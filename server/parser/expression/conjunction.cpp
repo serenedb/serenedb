@@ -12,6 +12,7 @@
 #include "server/parser/expression/conjunction.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -56,9 +57,7 @@ void ConjunctionExpression::AddExpression(
     // expr is a conjunction of the same type: merge the expression lists
     // together
     auto& other = downCast<ConjunctionExpression>(*expr);
-    for (auto& child : other.children) {
-      children.push_back(std::move(child));
-    }
+    children.append_range(std::views::as_rvalue(other.children));
   } else {
     children.push_back(std::move(expr));
   }

@@ -146,7 +146,7 @@ bool ConvertVariantToVariant(
     uint32_t keys_count = 0;
     uint32_t blob_size = 0;
     if (!source.RowIsValid(scan_index)) {
-      if (!IGNORE_NULLS) {
+      if constexpr (!IGNORE_NULLS) {
         HandleVariantNull<WRITE_DATA>(
           result_data, result_index, values_offset_data, blob_offset,
           values_index_selvec, source_index, is_root);
@@ -168,7 +168,7 @@ bool ConvertVariantToVariant(
          source_children_index < source_children_list_entry.length;
          source_children_index++) {
       //! values_index
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         auto& values_offset = values_offset_data[result_index];
         auto source_value_index =
           source.GetValuesIndex(scan_index, source_children_index);
@@ -179,7 +179,7 @@ bool ConvertVariantToVariant(
 
       //! keys_index
       if (source.KeysIndexIsValid(scan_index, source_children_index)) {
-        if (WRITE_DATA) {
+        if constexpr (WRITE_DATA) {
           //! Look up the existing key from 'source'
           auto source_key_index =
             source.GetKeysIndex(scan_index, source_children_index);
@@ -195,7 +195,7 @@ bool ConvertVariantToVariant(
         }
         keys_count++;
       } else {
-        if (WRITE_DATA) {
+        if constexpr (WRITE_DATA) {
           result.keys_index_validity.SetInvalid(children_list_entry.offset +
                                                 children_offset +
                                                 source_children_index);
@@ -205,7 +205,7 @@ bool ConvertVariantToVariant(
 
     auto source_values_list_entry = source.GetValuesListEntry(scan_index);
 
-    if (WRITE_DATA) {
+    if constexpr (WRITE_DATA) {
       WriteState write_state(keys_offset, children_offset, blob_offset,
                              blob_data, blob_size);
       for (uint32_t source_value_index = 0;

@@ -29,74 +29,71 @@ template<typename T>
 constexpr PhysicalType GetTypeId() {
   using TYPE = typename std::remove_cv<T>::type;
 
-  if (std::is_same<TYPE, bool>()) {
+  if constexpr (std::is_same<TYPE, bool>::value) {
     return PhysicalType::BOOL;
-  } else if (std::is_same<TYPE, int8_t>()) {
+  } else if constexpr (std::is_same<TYPE, int8_t>::value) {
     return PhysicalType::INT8;
-  } else if (std::is_same<TYPE, int16_t>()) {
+  } else if constexpr (std::is_same<TYPE, int16_t>::value) {
     return PhysicalType::INT16;
-  } else if (std::is_same<TYPE, int32_t>()) {
+  } else if constexpr (std::is_same<TYPE, int32_t>::value) {
     return PhysicalType::INT32;
-  } else if (std::is_same<TYPE, int64_t>()) {
+  } else if constexpr (std::is_same<TYPE, int64_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, uint8_t>()) {
+  } else if constexpr (std::is_same<TYPE, uint8_t>::value) {
     return PhysicalType::UINT8;
-  } else if (std::is_same<TYPE, uint16_t>()) {
+  } else if constexpr (std::is_same<TYPE, uint16_t>::value) {
     return PhysicalType::UINT16;
-  } else if (std::is_same<TYPE, uint32_t>()) {
+  } else if constexpr (std::is_same<TYPE, uint32_t>::value) {
     return PhysicalType::UINT32;
-  } else if (std::is_same<TYPE, uint64_t>()) {
+  } else if constexpr (std::is_same<TYPE, uint64_t>::value) {
     return PhysicalType::UINT64;
-  } else if (std::is_same<TYPE, idx_t>()) {
+  } else if constexpr (std::is_same<TYPE, idx_t>::value) {
     return PhysicalType::UINT64;
-  } else if (std::is_same<TYPE, hugeint_t>()) {
+  } else if constexpr (std::is_same<TYPE, hugeint_t>::value) {
     return PhysicalType::INT128;
-  } else if (std::is_same<TYPE, uhugeint_t>()) {
+  } else if constexpr (std::is_same<TYPE, uhugeint_t>::value) {
     return PhysicalType::UINT128;
-  } else if (std::is_same<TYPE, date_t>()) {
+  } else if constexpr (std::is_same<TYPE, date_t>::value) {
     return PhysicalType::INT32;
-  } else if (std::is_same<TYPE, dtime_t>()) {
+  } else if constexpr (std::is_same<TYPE, dtime_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, dtime_tz_t>()) {
+  } else if constexpr (std::is_same<TYPE, dtime_tz_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, dtime_ns_t>()) {
+  } else if constexpr (std::is_same<TYPE, dtime_ns_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, timestamp_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, timestamp_sec_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_sec_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, timestamp_ms_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_ms_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, timestamp_ns_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_ns_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, timestamp_tz_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_tz_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, timestamp_tz_ns_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_tz_ns_t>::value) {
     return PhysicalType::INT64;
-  } else if (std::is_same<TYPE, float>() ||
-             std::is_same<TYPE, float_na_equal>()) {
+  } else if constexpr (std::is_same<TYPE, float>::value ||
+                       std::is_same<TYPE, float_na_equal>::value) {
     return PhysicalType::FLOAT;
-  } else if (std::is_same<TYPE, double>() ||
-             std::is_same<TYPE, double_na_equal>()) {
+  } else if constexpr (std::is_same<TYPE, double>::value ||
+                       std::is_same<TYPE, double_na_equal>::value) {
     return PhysicalType::DOUBLE;
-  } else if (std::is_same<TYPE, const char*>() || std::is_same<TYPE, char*>() ||
-             std::is_same<TYPE, string_t>() || std::is_same<TYPE, bignum_t>()) {
+  } else if constexpr (std::is_same<TYPE, const char*>::value ||
+                       std::is_same<TYPE, char*>::value ||
+                       std::is_same<TYPE, string_t>::value ||
+                       std::is_same<TYPE, bignum_t>::value) {
     return PhysicalType::VARCHAR;
-  } else if (std::is_same<TYPE, interval_t>() ||
-             std::is_same<TYPE, interval_exact_t>()) {
+  } else if constexpr (std::is_same<TYPE, interval_t>::value ||
+                       std::is_same<TYPE, interval_exact_t>::value) {
     return PhysicalType::INTERVAL;
-  } else if (std::is_same<TYPE, list_entry_t>()) {
+  } else if constexpr (std::is_same<TYPE, list_entry_t>::value) {
     return PhysicalType::LIST;
-  } else if (std::is_pointer<TYPE>() || std::is_same<TYPE, uintptr_t>()) {
-    if (sizeof(uintptr_t) == sizeof(uint32_t)) {
-      return PhysicalType::UINT32;
-    } else if (sizeof(uintptr_t) == sizeof(uint64_t)) {
-      return PhysicalType::UINT64;
-    } else {
-      throw InternalException("Unsupported pointer size in GetTypeId");
-    }
+  } else if constexpr (std::is_pointer<TYPE>::value ||
+                       std::is_same<TYPE, uintptr_t>::value) {
+    return PhysicalType::UINT64;
   } else {
-    throw InternalException("Unsupported type in GetTypeId");
+    static_assert(false);
   }
 }
 
@@ -104,10 +101,10 @@ template<typename T>
 bool StorageTypeCompatible(PhysicalType type) {
   using TYPE = typename std::remove_cv<T>::type;
 
-  if (std::is_same<TYPE, int8_t>()) {
+  if constexpr (std::is_same<TYPE, int8_t>::value) {
     return type == PhysicalType::INT8 || type == PhysicalType::BOOL;
   }
-  if (std::is_same<TYPE, uint8_t>()) {
+  if constexpr (std::is_same<TYPE, uint8_t>::value) {
     return type == PhysicalType::UINT8 || type == PhysicalType::BOOL;
   }
   return type == GetTypeId<T>();
@@ -117,67 +114,71 @@ template<typename T>
 constexpr bool TypeIsNumber() {
   using TYPE = typename std::remove_cv<T>::type;
 
-  return std::is_integral<TYPE>() || std::is_floating_point<TYPE>() ||
-         std::is_same<TYPE, hugeint_t>() || std::is_same<TYPE, uhugeint_t>();
+  return std::is_integral<TYPE>::value || std::is_floating_point<TYPE>::value ||
+         std::is_same<TYPE, hugeint_t>::value ||
+         std::is_same<TYPE, uhugeint_t>::value;
 }
 
 //! Returns the LogicalType corresponding to a C++ primitive type
 template<typename T>
 constexpr LogicalTypeId PrimitiveToLogicalType() {
   using TYPE = typename std::remove_cv<T>::type;
-  if (std::is_same<TYPE, bool>()) {
+  if constexpr (std::is_same<TYPE, bool>::value) {
     return LogicalType::BOOLEAN;
-  } else if (std::is_same<TYPE, int8_t>()) {
+  } else if constexpr (std::is_same<TYPE, int8_t>::value) {
     return LogicalType::TINYINT;
-  } else if (std::is_same<TYPE, int16_t>()) {
+  } else if constexpr (std::is_same<TYPE, int16_t>::value) {
     return LogicalType::SMALLINT;
-  } else if (std::is_same<TYPE, int32_t>()) {
+  } else if constexpr (std::is_same<TYPE, int32_t>::value) {
     return LogicalType::INTEGER;
-  } else if (std::is_same<TYPE, int64_t>()) {
+  } else if constexpr (std::is_same<TYPE, int64_t>::value) {
     return LogicalType::BIGINT;
-  } else if (std::is_same<TYPE, uint8_t>()) {
+  } else if constexpr (std::is_same<TYPE, uint8_t>::value) {
     return LogicalType::UTINYINT;
-  } else if (std::is_same<TYPE, uint16_t>()) {
+  } else if constexpr (std::is_same<TYPE, uint16_t>::value) {
     return LogicalType::USMALLINT;
-  } else if (std::is_same<TYPE, uint32_t>()) {
+  } else if constexpr (std::is_same<TYPE, uint32_t>::value) {
     return LogicalType::UINTEGER;
-  } else if (std::is_same<TYPE, uint64_t>() || std::is_same<TYPE, idx_t>()) {
+  } else if constexpr (std::is_same<TYPE, uint64_t>::value ||
+                       std::is_same<TYPE, idx_t>::value) {
     return LogicalType::UBIGINT;
-  } else if (std::is_same<TYPE, hugeint_t>()) {
+  } else if constexpr (std::is_same<TYPE, hugeint_t>::value) {
     return LogicalType::HUGEINT;
-  } else if (std::is_same<TYPE, uhugeint_t>()) {
+  } else if constexpr (std::is_same<TYPE, uhugeint_t>::value) {
     return LogicalType::UHUGEINT;
-  } else if (std::is_same<TYPE, float>()) {
+  } else if constexpr (std::is_same<TYPE, float>::value) {
     return LogicalType::FLOAT;
-  } else if (std::is_same<TYPE, double>()) {
+  } else if constexpr (std::is_same<TYPE, double>::value) {
     return LogicalType::DOUBLE;
-  } else if (std::is_same<TYPE, date_t>()) {
+  } else if constexpr (std::is_same<TYPE, date_t>::value) {
     return LogicalType::DATE;
-  } else if (std::is_same<TYPE, dtime_t>()) {
+  } else if constexpr (std::is_same<TYPE, dtime_t>::value) {
     return LogicalType::TIME;
-  } else if (std::is_same<TYPE, dtime_tz_t>()) {
+  } else if constexpr (std::is_same<TYPE, dtime_tz_t>::value) {
     return LogicalType::TIME_TZ;
-  } else if (std::is_same<TYPE, dtime_ns_t>()) {
+  } else if constexpr (std::is_same<TYPE, dtime_ns_t>::value) {
     return LogicalType::TIME_NS;
-  } else if (std::is_same<TYPE, timestamp_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_t>::value) {
     return LogicalType::TIMESTAMP;
-  } else if (std::is_same<TYPE, timestamp_sec_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_sec_t>::value) {
     return LogicalType::TIMESTAMP_S;
-  } else if (std::is_same<TYPE, timestamp_ms_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_ms_t>::value) {
     return LogicalType::TIMESTAMP_MS;
-  } else if (std::is_same<TYPE, timestamp_ns_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_ns_t>::value) {
     return LogicalType::TIMESTAMP_NS;
-  } else if (std::is_same<TYPE, timestamp_tz_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_tz_t>::value) {
     return LogicalType::TIMESTAMP_TZ;
-  } else if (std::is_same<TYPE, timestamp_tz_ns_t>()) {
+  } else if constexpr (std::is_same<TYPE, timestamp_tz_ns_t>::value) {
     return LogicalType::TIMESTAMP_TZ_NS;
-  } else if (std::is_same<TYPE, interval_t>()) {
+  } else if constexpr (std::is_same<TYPE, interval_t>::value) {
     return LogicalType::INTERVAL;
-  } else if (std::is_same<TYPE, const char*>() || std::is_same<TYPE, char*>() ||
-             std::is_same<TYPE, string_t>() || std::is_same<TYPE, bignum_t>()) {
+  } else if constexpr (std::is_same<TYPE, const char*>::value ||
+                       std::is_same<TYPE, char*>::value ||
+                       std::is_same<TYPE, string_t>::value ||
+                       std::is_same<TYPE, bignum_t>::value) {
     return LogicalType::VARCHAR;
   } else {
-    throw InternalException("Unsupported type in PrimitiveToLogicalType");
+    static_assert(false);
   }
 }
 

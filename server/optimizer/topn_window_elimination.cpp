@@ -219,9 +219,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
 
         if (!r2.replacement_bindings.empty()) {
           r2.VisitOperator(*op);
-          replacer.replacement_bindings.insert(
-            replacer.replacement_bindings.end(),
-            r2.replacement_bindings.begin(), r2.replacement_bindings.end());
+          replacer.replacement_bindings.append_range(r2.replacement_bindings);
           replacer.stop_operator = op;
         }
       }
@@ -248,10 +246,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
     OptimizeInternal(std::move(window.children[0]), child_replacer);
   if (!child_replacer.replacement_bindings.empty()) {
     child_replacer.VisitOperator(*op);
-    replacer.replacement_bindings.insert(
-      replacer.replacement_bindings.end(),
-      child_replacer.replacement_bindings.begin(),
-      child_replacer.replacement_bindings.end());
+    replacer.replacement_bindings.append_range(
+      child_replacer.replacement_bindings);
   }
   child = *filter.children[0];
 
@@ -1342,9 +1338,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructLHS(
     *lhs_get, lhs_rowid_column_idxs, lhs_rowid_columns);
 
   if (!projections.empty()) {
-    for (auto rowid_idx : lhs_rowid_idxs) {
-      projections.push_back(rowid_idx);
-    }
+    projections.append_range(lhs_rowid_idxs);
     lhs_get->ResolveOperatorTypes();
 
     std::vector<std::unique_ptr<Expression>> projs;

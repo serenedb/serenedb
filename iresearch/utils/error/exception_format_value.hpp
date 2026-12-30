@@ -14,6 +14,7 @@
 #include <ostream>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/types/hugeint_t.hpp"
@@ -49,7 +50,11 @@ struct ExceptionFormatValue {
  public:
   template<typename T>
   static ExceptionFormatValue CreateFormatValue(const T& value) {
-    return int64_t(value);
+    if constexpr (std::is_unsigned_v<T>) {
+      return idx_t{value};
+    } else {
+      return int64_t(value);
+    }
   }
   template<size_t N>
   static ExceptionFormatValue CreateFormatValue(const char (&value)[N]) {
@@ -87,9 +92,6 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
 template<>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
   const std::string_view& value);
-template<>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
-  const idx_t& value);
 template<>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
   const hugeint_t& value);

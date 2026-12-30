@@ -20,7 +20,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
 #include <ranges>
 
 #include "iresearch/types/statistics/numeric.hpp"
@@ -222,7 +221,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
     if (type == duckdb::ExpressionType::COMPARE_IN) {
       Intersect(condition.keys, std::move(set));
     } else {
-      absl::c_move(set, std::back_inserter(condition.excluded));
+      condition.excluded.append_range(std::views::as_rvalue(set));
     }
     return true;
   }
@@ -256,7 +255,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
         return false;
       }
       not_null = not_null && branch.not_null;
-      absl::c_move(*branch.keys, std::back_inserter(set));
+      set.append_range(std::views::as_rvalue(*branch.keys));
     }
     condition.not_null = condition.not_null || not_null;
     Intersect(condition.keys, std::move(set));
@@ -302,7 +301,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
         negated.not_null) {
       return false;
     }
-    absl::c_move(*negated.keys, std::back_inserter(condition.excluded));
+    condition.excluded.append_range(std::views::as_rvalue(*negated.keys));
     return true;
   }
   return false;

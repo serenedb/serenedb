@@ -404,7 +404,7 @@ struct ILikeMatcher {
 
   template<bool KNOWN_ASCII>
   bool Match(const string_t& str, ILikeBuffer& lowered_str) {
-    if (!KNOWN_ASCII) {
+    if constexpr (!KNOWN_ASCII) {
       auto ascii_end =
         irs::utf8_utils::AsciiPrefix(str.GetData(), str.GetSize());
       if (ascii_end != str.GetSize()) {
@@ -480,7 +480,7 @@ template<bool KNOWN_ASCII>
 bool ILikeOperatorFunction(ILikeLocalState& lstate, const string_t& str,
                            const string_t& pattern, const string_t& escape) {
   auto pat_lcase = lstate.LowerPattern(pattern, escape);
-  if (!KNOWN_ASCII) {
+  if constexpr (!KNOWN_ASCII) {
     auto ascii_end = irs::utf8_utils::AsciiPrefix(str.GetData(), str.GetSize());
     if (ascii_end != str.GetSize() && pat_lcase.MustLower(str, ascii_end)) {
       auto str_lcase = lstate.str.Lower(str);
@@ -729,7 +729,7 @@ ScalarFunction LikeOverload(const char* name) {
                     RegularLikeFunction<INVERT, BYTES>,
                     BYTES ? BlobLikeBindFunction : LikeBindFunction, nullptr,
                     LikeInitLocalState, false);
-  if (!INVERT) {
+  if constexpr (!INVERT) {
     like.SetFilterPruneCallback(PatternFilterPrune<false>);
   }
   return like;
@@ -741,7 +741,7 @@ ScalarFunction LikeEscapeOverload(const char* name) {
     PatternFunction(name, BYTES ? LogicalType::BLOB : LogicalType::VARCHAR,
                     LikeEscapeFunction<INVERT, BYTES>, LikeEscapeBind, nullptr,
                     LikeInitLocalState, true);
-  if (!INVERT) {
+  if constexpr (!INVERT) {
     like.SetFilterPruneCallback(PatternFilterPrune<false>);
   }
   return like;

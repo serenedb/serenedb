@@ -15,7 +15,6 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
-#include "server/parser/expression/list.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/query_node.hpp"
 #include "server/parser/query_node/copy.hpp"
@@ -28,8 +27,14 @@
 #include "server/parser/query_node/update.hpp"
 #include "server/parser/statement/insert.hpp"
 #include "server/parser/statement/merge_into.hpp"
-#include "server/parser/tableref/list.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/expression_list.hpp"
+#include "server/parser/tableref/join.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
+#include "server/parser/tableref/pivot.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/parser/tableref/table_function.hpp"
 
 namespace duckdb {
 

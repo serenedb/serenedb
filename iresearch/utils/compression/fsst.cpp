@@ -494,7 +494,7 @@ IRS_FORCE_INLINE const uint8_t* CompressRun(const Encoder& encoder,
     if (s.word < Symbol::kFree && s.num == word) {
       *out++ = static_cast<uint8_t>(Code(s));
       cur += Length(s);
-    } else if (kAvoidBranch) {
+    } else if constexpr (kAvoidBranch) {
       *out = static_cast<uint8_t>(code);
       out += 1 + ((code & kCodeBase) >> 8);
       cur += code >> kLenBits;

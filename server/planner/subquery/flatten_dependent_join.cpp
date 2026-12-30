@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/types/operator/add.hpp"
@@ -36,16 +37,36 @@
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/subquery_value.hpp"
+#include "server/planner/expression/window.hpp"
 #include "server/planner/expression_nullability.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/dependent_join.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
+#include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/window.hpp"
 #include "server/planner/plan_verifier.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
 #include "server/planner/subquery/dependent_join_cte_rewriter.hpp"
@@ -767,8 +788,7 @@ FlattenDependentJoins::AttachDomainToIndependentJoinLeft(
   auto left_state = CreateDomainCrossProduct(left, CreateDomainScan());
 
   auto attached_output = ColumnBindingLayout(left->GetColumnBindings());
-  projected_left_bindings.insert(projected_left_bindings.end(),
-                                 left_state.begin(), left_state.end());
+  projected_left_bindings.append_range(left_state);
   auto& rewritten_join = downCast<LogicalJoin>(*plan);
   rewritten_join.left_projection_map =
     attached_output.HasSameLayout(projected_left_bindings)
@@ -1542,8 +1562,7 @@ FlattenDependentJoins::PushDownFullOuterJoin(
   D_ASSERT(join_bindings.size() == join_types.size());
   auto join_output = ColumnBindingLayout(join_bindings);
   auto payload_bindings = left_payload;
-  payload_bindings.insert(payload_bindings.end(), right_payload.begin(),
-                          right_payload.end());
+  payload_bindings.append_range(right_payload);
 
   std::vector<std::unique_ptr<Expression>> expressions;
   expressions.reserve(payload_bindings.size() + correlated_columns.size());
@@ -1674,9 +1693,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownJoin(
       }
       comparison_join.mark_types.insert(comparison_join.mark_types.begin(),
                                         mark_types.begin(), mark_types.end());
-      for (auto& condition : conditions) {
-        comparison_join.conditions.push_back(std::move(condition));
-      }
+      comparison_join.conditions.append_range(
+        std::views::as_rvalue(conditions));
       RewriteCorrelatedBindings(*plan, left_state.bindings);
       left_state.replacement_graph.Merge(right_state.replacement_graph);
       return left_state;

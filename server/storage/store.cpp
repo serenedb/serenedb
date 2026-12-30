@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/formats/hnsw/bases.hpp"
@@ -100,7 +101,7 @@ std::vector<std::string> UnpinnedFiles(
         pins.ParkIfHeld(root, id, names)) {
       return true;
     }
-    absl::c_move(names, std::back_inserter(files));
+    files.append_range(std::views::as_rvalue(names));
     return false;
   });
   return files;

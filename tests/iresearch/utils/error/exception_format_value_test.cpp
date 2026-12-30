@@ -18,7 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#pragma once
+#include <limits>
 
-#include "iresearch/utils/icu/datetime/tz_calendar.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+
+TEST(ExceptionFormatValueTest, LargeUnsignedNumbersKeepTheirValue) {
+  EXPECT_EQ("4294967295 18446744073709551615 18446744073709551615",
+            duckdb::Exception::ConstructMessage(
+              "%llu %llu %llu", std::numeric_limits<unsigned>::max(),
+              std::numeric_limits<unsigned long>::max(),
+              std::numeric_limits<unsigned long long>::max()));
+}

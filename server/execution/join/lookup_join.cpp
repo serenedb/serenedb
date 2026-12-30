@@ -23,6 +23,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
@@ -115,9 +117,7 @@ SinkCombineResultType PhysicalLookupJoin::Combine(
   auto& local = downCast<LookupJoinLocalSinkState>(input.local_state);
   absl::MutexLock guard(sink.lock);
   sink.count += local.count;
-  sink.input.insert(sink.input.end(),
-                    std::make_move_iterator(local.input.begin()),
-                    std::make_move_iterator(local.input.end()));
+  sink.input.append_range(std::views::as_rvalue(local.input));
   return SinkCombineResultType::FINISHED;
 }
 

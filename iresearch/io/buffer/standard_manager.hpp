@@ -29,7 +29,6 @@ class BlockManager;
 class BufferPool;
 class TemporaryMemoryManager;
 class TemporaryDirectoryHandle;
-struct EvictionQueue;
 
 //! The BufferManager is in charge of handling memory management for a single
 //! database. It cooperatively shares a BufferPool with other BufferManagers,

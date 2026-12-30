@@ -18,7 +18,6 @@
 namespace duckdb {
 
 class CSVBuffer;
-class CSVStateMachine;
 class MappedRowSource;
 
 //! This class is used to manage the CSV buffers.  Buffers are cached when used

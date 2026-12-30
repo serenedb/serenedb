@@ -1146,7 +1146,7 @@ void BlockStreamEncoder::Encode(std::span<const data_t> input, bool finish,
       if (finish && snappy_pending.empty()) {
         return EncodeAll(input, out);
       }
-      snappy_pending.insert(snappy_pending.end(), input.begin(), input.end());
+      snappy_pending.append_range(input);
       if (finish) {
         EncodeAll(snappy_pending, out);
         snappy_pending.clear();

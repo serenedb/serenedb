@@ -16,7 +16,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
-#include "server/parser/expression/list.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {

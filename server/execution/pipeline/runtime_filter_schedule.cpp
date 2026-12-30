@@ -109,9 +109,7 @@ static std::vector<bool> CollectJoinBuildStages(
       continue;
     }
     build_stages[stage_idx] = true;
-    for (auto dependency : schedule.stages[stage_idx].dependencies) {
-      pending.push_back(dependency);
-    }
+    pending.append_range(schedule.stages[stage_idx].dependencies);
   }
   return build_stages;
 }

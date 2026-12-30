@@ -359,11 +359,10 @@ TemporaryFileHandle& TemporaryFileMap::CreateFile(
   D_ASSERT(identifier.IsValid());
   D_ASSERT(!GetFile(identifier));
   auto& map = GetMapForSize(identifier.size);
-  const auto res = map.emplace(
-    identifier.file_index.GetIndex(),
-    std::make_unique<TemporaryFileHandle>(manager, identifier, map.size()));
+  const auto res = map.try_emplace(identifier.file_index.GetIndex(), manager,
+                                   identifier, map.size());
   D_ASSERT(res.second);
-  return *res.first->second;
+  return res.first->second;
 }
 
 void TemporaryFileMap::EraseFile(const TemporaryFileIdentifier& identifier) {
@@ -424,10 +423,10 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
     // first check if we can write to an open existing file
     for (auto& entry : files.GetMapForSize(compression_result.size)) {
       auto& temp_file = entry.second;
-      index = temp_file->TryGetBlockIndex(header_size, buffer_type,
-                                          buffer.AllocSize());
+      index = temp_file.TryGetBlockIndex(header_size, buffer_type,
+                                         buffer.AllocSize());
       if (index.IsValid()) {
-        handle = entry.second.get();
+        handle = &temp_file;
         break;
       }
     }
@@ -631,8 +630,8 @@ TemporaryFileManager::GetTemporaryFiles() {
   absl::MutexLock lock(manager_lock);
   std::vector<TemporaryFileInformation> result;
   for (auto& size : TemporaryBufferSizes()) {
-    for (const auto& file : files.GetMapForSize(size)) {
-      result.push_back(file.second->GetTemporaryFile());
+    for (auto& file : files.GetMapForSize(size)) {
+      result.push_back(file.second.GetTemporaryFile());
     }
   }
   for (const auto* file : run_files) {

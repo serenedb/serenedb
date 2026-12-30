@@ -20,7 +20,7 @@
 
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 
-#include "iresearch/parallel/concurrentqueue.hpp"
+#include "concurrentqueue.h"
 #include "iresearch/parallel/task.hpp"
 
 namespace duckdb {

@@ -69,7 +69,7 @@ PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(
   // Only sort the primary key
   std::vector<LogicalType> types{join_keys.keys.data[0].GetType()};
   const auto& payload_types = global_table.payload_types;
-  types.insert(types.end(), payload_types.begin(), payload_types.end());
+  types.append_range(payload_types);
   std::vector<bool> is_key(types.size());
   is_key[0] = true;
   sort_chunk.Initialize(Allocator::Get(context.client), types, is_key);
@@ -398,7 +398,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(
   // Construct the unprojected type layout from the children's types
   unprojected_types = children[0].get().GetTypes();
   auto& types = children[1].get().GetTypes();
-  unprojected_types.insert(unprojected_types.end(), types.begin(), types.end());
+  unprojected_types.append_range(types);
 }
 
 idx_t PhysicalRangeJoin::JoinKeys::MergeNulls(Vector& primary) {

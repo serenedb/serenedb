@@ -29,6 +29,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1366,10 +1367,7 @@ bool ClaimSearchConjuncts(
     return false;
   }
   if (deferring && !deferred.used_expr_getter) {
-    irs::containers::ReserveMore(deferred.claim.conjuncts, claimed.size());
-    for (auto& c : claimed) {
-      deferred.claim.conjuncts.push_back(std::move(c));
-    }
+    deferred.claim.conjuncts.append_range(std::views::as_rvalue(claimed));
     deferred.claim.columns = std::make_shared<
       const std::map<connector::BindingKey, connector::DeferredColumn>>(
       std::move(deferred.columns));
@@ -2225,9 +2223,7 @@ std::unique_ptr<duckdb::Expression> MinMatchRowsOf(
   children.reserve(branches.size() + 1);
   children.push_back(std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value::UINTEGER(needed)));
-  for (auto& branch : branches) {
-    children.push_back(std::move(branch));
-  }
+  children.append_range(std::views::as_rvalue(branches));
   return std::make_unique<duckdb::BoundFunctionExpression>(
     duckdb::BoundScalarFunction(fn), std::move(children), nullptr);
 }

@@ -796,7 +796,7 @@ Ruleset ParseLive(std::string_view text, std::string_view file,
                               super, " 127.0.0.1/32 trust\n", "host all ",
                               super, " ::1/128 trust\n"))
       .rules;
-  absl::c_move(user.rules, std::back_inserter(rules));
+  rules.append_range(std::views::as_rvalue(user.rules));
   user.rules = std::move(rules);
   return user;
 }

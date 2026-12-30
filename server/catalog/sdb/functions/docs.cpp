@@ -525,11 +525,8 @@ void RegisterDocsFunctions(duckdb::BuiltinFunctions& builtins) {
     duckdb::TableFunctionSet set{duckdb::Identifier{table.name}};
     for (auto arity = std::min<size_t>(table.arguments.size(), 1);
          arity <= table.arguments.size(); ++arity) {
-      std::vector<duckdb::LogicalType> arguments;
-      arguments.reserve(arity);
-      for (const auto id : table.arguments.first(arity)) {
-        arguments.emplace_back(id);
-      }
+      std::vector<duckdb::LogicalType> arguments{std::from_range,
+                                                 table.arguments.first(arity)};
       duckdb::TableFunction function{duckdb::Identifier{table.name},
                                      std::move(arguments), Execute, Bind, Init};
       function.projection_pushdown = true;

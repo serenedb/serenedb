@@ -36,8 +36,6 @@
 namespace duckdb {
 
 struct CastParameters;
-struct ValidityMask;
-class Vector;
 
 template<typename T>
 bool TextToNumber(string_t input, T& result, bool strict);
@@ -137,7 +135,7 @@ inline std::string CastStringExceptionText(std::string_view input,
 
 template<typename SRC, typename DST>
 static std::string CastExceptionText(SRC input) {
-  if (std::is_same<SRC, string_t>()) {
+  if constexpr (std::is_same_v<SRC, string_t>) {
     return CastStringExceptionText(ConvertToString::Operation<SRC>(input),
                                    magic_enum::enum_name(GetTypeId<DST>()));
   }

@@ -53,11 +53,8 @@
 namespace duckdb {
 
 class FileSystem;
-class FileOpener;
 class ParquetEncryptionConfig;
 class ParquetStatsAccumulator;
-class Serializer;
-class Deserializer;
 class ColumnWriterStatistics;
 struct CopyFunctionFileStatistics;
 class ClientContext;

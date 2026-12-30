@@ -17,7 +17,6 @@
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/expression/conjunction.hpp"
-#include "server/planner/expression/list.hpp"
 #include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/deep_copy.hpp"
 #include "server/planner/operator/filter.hpp"

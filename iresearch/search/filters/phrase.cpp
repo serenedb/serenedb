@@ -649,6 +649,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   auto query = std::make_unique<VariadicPhraseQuery>(
     segment, std::move(state), std::move(positions), boost, options.slop());
   query->SetStats(ctx.Record());
+  query->client = ctx.client;
   return query;
 }
 
@@ -721,11 +722,7 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         terms.push_back(ByPhraseOptions::TermOf(word.part));
         break;
       case SlotKind::Set:
-        irs::containers::ReserveMore(
-          terms, std::get<TermSetOptions>(word.part).terms.size());
-        for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
-          terms.push_back(term);
-        }
+        terms.append_range(std::get<TermSetOptions>(word.part).terms);
         break;
       case SlotKind::Expansion:
         break;

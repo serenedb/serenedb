@@ -28,7 +28,7 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/subtract.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/scalar/date/bucket_batch.hpp"
 #include "server/function/scalar/timestamptz/constant_args.hpp"

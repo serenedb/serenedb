@@ -176,7 +176,7 @@ static void ICUCollateFunction(DataChunk& args, ExpressionState& state,
     args.data[0], result, [&](string_t input) {
       const auto key =
         collator.GetSortKey({input.GetData(), input.GetSize()}, buffer);
-      if (!HEX) {
+      if constexpr (!HEX) {
         return StringVector::AddStringOrBlob(
           result, const_char_ptr_cast(key.data()), key.size());
       }
@@ -274,7 +274,7 @@ static void ICUCalendarFunction(ClientContext& context,
 }
 
 void CalendarSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  const auto name = parameter.Value::GetValueUnsafe<std::string>();
+  const auto name = StringValue::Get(parameter);
   // Try to be friendlier: look for a case insensitive match, and if we don't
   // find one, make a suggestion
   for (const auto& candidate : Calendar::GetAvailableTypes()) {

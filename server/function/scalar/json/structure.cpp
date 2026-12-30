@@ -12,6 +12,7 @@
 #include "server/function/scalar/json/structure.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -71,10 +72,7 @@ JSONStructureNode::JSONStructureNode(JSONStructureNode&& other) noexcept {
 static void DetachChildren(JSONStructureNode& node,
                            std::vector<JSONStructureNode>& pending) {
   for (auto& description : node.descriptions) {
-    irs::containers::ReserveMore(pending, description.children.size());
-    for (auto& child : description.children) {
-      pending.push_back(std::move(child));
-    }
+    pending.append_range(std::views::as_rvalue(description.children));
     description.children.clear();
   }
 }

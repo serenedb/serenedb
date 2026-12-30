@@ -54,7 +54,7 @@ bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
       auto error = SplitMultirange(text.GetValue().AsView(), row_texts);
       if (!error) {
         entries[row] = {texts.size(), row_texts.size()};
-        texts.insert(texts.end(), row_texts.begin(), row_texts.end());
+        texts.append_range(row_texts);
         continue;
       }
       InputError(std::move(*error), parameters);
@@ -292,7 +292,7 @@ struct RangeAgg {
       if constexpr (std::is_same_v<Input, RangeArg<T>>) {
         state.ranges->push_back(*value);
       } else {
-        state.ranges->insert(state.ranges->end(), value->begin(), value->end());
+        state.ranges->append_range(*value);
       }
     }
   }
@@ -306,8 +306,7 @@ struct RangeAgg {
     if (!target.ranges) {
       target.ranges = new Multirange<T>;
     }
-    target.ranges->insert(target.ranges->end(), source.ranges->begin(),
-                          source.ranges->end());
+    target.ranges->append_range(*source.ranges);
     if (input.combine_type == duckdb::AggregateCombineType::PRESERVE_INPUT &&
         target.ranges->size() > 2 * target.normalized) {
       Normalize(target);

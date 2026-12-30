@@ -182,11 +182,7 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
     LayoutLoadState* load = nullptr;
     {
       absl::MutexLock guard(lock);
-      auto& entry = layouts[std::move(key)];
-      if (!entry) {
-        entry = std::make_unique<LayoutLoadState>();
-      }
-      load = entry.get();
+      load = &layouts[std::move(key)];
     }
     load->attempt.Call([&] {
       auto& built = load->result;

@@ -74,11 +74,8 @@ namespace duckdb {
 
 using duckdb_parquet::CompressionCodec;
 using duckdb_parquet::ConvertedType;
-using duckdb_parquet::Encoding;
 using duckdb_parquet::FieldRepetitionType;
 using duckdb_parquet::FileCryptoMetaData;
-using duckdb_parquet::FileMetaData;
-using duckdb_parquet::PageType;
 using ParquetRowGroup = duckdb_parquet::RowGroup;
 using duckdb_parquet::Type;
 

@@ -19,6 +19,7 @@
 #include <absl/strings/str_replace.h>
 #include <fast_float/fast_float.h>
 
+#include <ranges>
 #include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -1038,9 +1039,7 @@ class ExplainBoxRenderer {
           content.back().emplace_back(absl::StrCat(entry.key, ":"),
                                       TreeRenderType::KEY);
         }
-        for (auto& sub_line : SubtreeLines(entry)) {
-          content.push_back(sub_line);
-        }
+        content.append_range(SubtreeLines(entry));
         continue;
       }
       if (has_key && DetailIsNarrow(entry)) {
@@ -1087,18 +1086,13 @@ class ExplainBoxRenderer {
     if (!metrics.Empty()) {
       idx_t left_width = LineWidth(metrics.left);
       idx_t right_width = LineWidth(metrics.right);
-      ExplainLine line;
-      for (auto& span : metrics.left) {
-        line.push_back(std::move(span));
-      }
+      ExplainLine line = std::move(metrics.left);
       if (right_width > 0) {
         idx_t gap = content_width > left_width + right_width
                       ? content_width - left_width - right_width
                       : 1;
         line.emplace_back(std::string(gap, ' '), TreeRenderType::LAYOUT);
-        for (auto& span : metrics.right) {
-          line.push_back(std::move(span));
-        }
+        line.append_range(std::views::as_rvalue(metrics.right));
       }
       content.push_back(std::move(line));
     }
@@ -1121,9 +1115,7 @@ class ExplainBoxRenderer {
       ExplainLine content_line;
       content_line.emplace_back("│ ", TreeRenderType::LAYOUT);
       idx_t line_width = LineWidth(line);
-      for (auto& span : line) {
-        content_line.push_back(std::move(span));
-      }
+      content_line.append_range(std::views::as_rvalue(line));
       idx_t padding =
         content_width >= line_width ? content_width - line_width : 0;
       content_line.emplace_back(
@@ -1149,9 +1141,7 @@ class ExplainBoxRenderer {
     idx_t used = name_width + metrics_width;
     idx_t gap = content_width > used ? content_width - used : 1;
     line.emplace_back(std::string(gap, ' '), TreeRenderType::LAYOUT);
-    for (auto& span : metrics) {
-      line.push_back(std::move(span));
-    }
+    line.append_range(std::views::as_rvalue(metrics));
     idx_t line_content = name_width + gap + metrics_width;
     idx_t padding =
       content_width >= line_content ? content_width - line_content : 0;
@@ -1346,13 +1336,9 @@ class ExplainBoxRenderer {
     OffsetLine(routing_line, front);
 
     ExplainBlock result;
-    for (auto& line : box.lines) {
-      result.lines.push_back(std::move(line));
-    }
+    result.lines.append_range(std::views::as_rvalue(box.lines));
     result.lines.push_back(std::move(routing_line));
-    for (auto& line : row_lines) {
-      result.lines.push_back(std::move(line));
-    }
+    result.lines.append_range(std::views::as_rvalue(row_lines));
     result.width =
       std::max<idx_t>(std::max<idx_t>(box.width, row_width), bus_end + 1);
     result.spine = box.spine;

@@ -19,8 +19,8 @@
 #include <span>
 #include <vector>
 
+#include "concurrentqueue.h"
 #include "iresearch/io/buffer/block_size.hpp"
-#include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"

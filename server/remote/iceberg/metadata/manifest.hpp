@@ -33,7 +33,6 @@
 
 namespace duckdb {
 
-struct IcebergTable;
 struct IcebergManifestFile;
 
 using sequence_number_t = int64_t;

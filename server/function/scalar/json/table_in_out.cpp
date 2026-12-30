@@ -410,7 +410,7 @@ static void InitializeLocalState(JSONTableInOutLocalState& lstate,
   const auto is_container = root->IsContainer();
   // json_each produces a row per element of the root, json_tree a row per value
   // (the value count is an upper bound)
-  if (TYPE == JSONTableInOutType::TREE) {
+  if constexpr (TYPE == JSONTableInOutType::TREE) {
     lstate.estimated_rows = lstate.parser.NodeCount();
   } else {
     lstate.estimated_rows = is_container ? root->size : 1;

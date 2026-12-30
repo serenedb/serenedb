@@ -302,11 +302,7 @@ template<typename NODE>
 auto CollectObjectChildren(const NODE& it) {
   auto object = it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC);
   using EntryT = std::decay_t<decltype(*object.begin())>;
-  std::vector<EntryT> children;
-  for (auto& entry : object) {
-    children.push_back(entry);
-  }
-  return children;
+  return std::vector<EntryT>(std::from_range, object);
 }
 
 //! Traverse a VariantNode-like cursor 'it' (any type exposing the node concept)

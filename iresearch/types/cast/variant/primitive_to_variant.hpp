@@ -96,13 +96,13 @@ static bool ConvertPrimitiveTemplated(
       WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
                                        blob_offset, values_index_selvec, i,
                                        type_id);
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         auto& blob_value = variant.blob_data[result_index];
         auto blob_value_data = data_ptr_cast(blob_value.GetDataWriteable());
         WriteVariantValue(blob_value_data + blob_offset, val, payload);
       }
       OffsetData::AddBlobOffset(blob_offset, VariantValueSize(val, payload));
-    } else if (!IGNORE_NULLS) {
+    } else if constexpr (!IGNORE_NULLS) {
       HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
                                     blob_offset, values_index_selvec, i,
                                     is_root);

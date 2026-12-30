@@ -103,7 +103,7 @@ void DeltaLengthByteArrayDecoder::ReadLengthsInternal(
   }
   idx_t skip_bytes = 0;
   for (idx_t row_idx = 0; row_idx < read_count; row_idx++) {
-    if (HAS_DEFINES) {
+    if constexpr (HAS_DEFINES) {
       if (defines[result_offset + row_idx] != reader.MaxDefine()) {
         result_data.WriteNull();
         continue;
@@ -130,7 +130,7 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
   auto& block = *block_ref;
   const auto length_data = reinterpret_cast<uint32_t*>(length_buffer.ptr);
 
-  if (!HAS_DEFINES) {
+  if constexpr (!HAS_DEFINES) {
     // Fast path: take this out of the loop below
     if (length_idx + read_count > byte_array_count) {
       throw IOException(
@@ -158,7 +158,7 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
 
   for (idx_t row_idx = 0; row_idx < read_count; row_idx++) {
     const auto result_idx = result_offset + row_idx;
-    if (HAS_DEFINES) {
+    if constexpr (HAS_DEFINES) {
       if (defines[result_idx] != reader.MaxDefine()) {
         result_data.WriteNull();
         continue;
@@ -207,7 +207,7 @@ void DeltaLengthByteArrayDecoder::SkipInternal(uint8_t* defines,
   auto& block = *reader.block;
   const auto length_data = reinterpret_cast<uint32_t*>(length_buffer.ptr);
 
-  if (!HAS_DEFINES) {
+  if constexpr (!HAS_DEFINES) {
     // Fast path: take this out of the loop below
     if (length_idx + skip_count > byte_array_count) {
       throw IOException(
@@ -220,7 +220,7 @@ void DeltaLengthByteArrayDecoder::SkipInternal(uint8_t* defines,
 
   idx_t skip_bytes = 0;
   for (idx_t row_idx = 0; row_idx < skip_count; row_idx++) {
-    if (HAS_DEFINES) {
+    if constexpr (HAS_DEFINES) {
       if (defines[row_idx] != reader.MaxDefine()) {
         continue;
       }

@@ -16,26 +16,19 @@
 namespace duckdb {
 
 ArrowArrayScanState::ArrowArrayScanState(ClientContext& context)
-  : context(context) {
-  arrow_dictionary = nullptr;
-}
+  : context(context) {}
 
 ArrowArrayScanState& ArrowArrayScanState::GetChild(idx_t child_idx) {
-  auto it = children.find(child_idx);
-  if (it == children.end()) {
-    auto child_p = std::make_unique<ArrowArrayScanState>(context);
-    auto& child = *child_p;
-    child.owned_data = owned_data;
+  const auto [entry, added] = children.try_emplace(child_idx, context);
+  auto& child = entry->second;
+  if (added) {
     child.utf8_validation = utf8_validation;
-    children.emplace(child_idx, std::move(child_p));
-    return child;
   }
-  if (!it->second->owned_data) {
+  if (!child.owned_data) {
     // Propagate down the ownership, for dictionaries in children
-    D_ASSERT(owned_data);
-    it->second->owned_data = owned_data;
+    child.owned_data = owned_data;
   }
-  return *it->second;
+  return child;
 }
 
 void ArrowArrayScanState::AddDictionary(std::unique_ptr<Vector> dictionary_p,

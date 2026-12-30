@@ -27,8 +27,6 @@
 
 namespace duckdb {
 
-class BaseManifestReader;
-
 class AvroScan {
  public:
   AvroScan(const std::string& path, ClientContext& context,

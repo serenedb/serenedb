@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -268,6 +269,10 @@ size_t RowSorter::RowsInside(const std::optional<std::string>& bound,
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   SDB_ASSERT(rows.size() != 0);
   if (local.unit->Size() == 0) {
+    const bool is_first = local.unit_size.bytes == 0;
+    if (is_first && _used.load(std::memory_order_relaxed) != 0) {
+      AddPieces(local);
+    }
     local.unit_size = NextUnit();
     _unit_rows.store(local.unit_size.rows, std::memory_order_relaxed);
   }
@@ -433,7 +438,7 @@ void RowSorter::AddPieces(Local& local) {
     const size_t not_freed = NotFreed(missing);
     const bool spills = _can_spill && (over != 0 || not_freed != 0);
     if (spills || !may_cut) {
-      absl::c_move(local.pieces, std::back_inserter(_pieces));
+      _pieces.append_range(std::views::as_rvalue(local.pieces));
       _piece_count = _pieces.size();
       local.pieces.clear();
       local.pieces_bytes = 0;
@@ -504,7 +509,7 @@ void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
     joined = RowMerge::Scan{merge, 0, local.buffers}.WritePiece();
     if (joined.addresses) {
       for (SortedPiece& piece : merge.TakePieces()) {
-        absl::c_move(piece.rows, std::back_inserter(joined.rows));
+        joined.rows.append_range(std::views::as_rvalue(piece.rows));
         joined.texts.Add(std::move(piece.texts));
       }
     }

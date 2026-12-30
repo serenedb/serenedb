@@ -96,7 +96,7 @@ bool ConvertFieldsToVariant(
       }
       children_offset_data[result_index] += children.size();
       sel.count++;
-    } else if (!IGNORE_NULLS) {
+    } else if constexpr (!IGNORE_NULLS) {
       HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
                                     blob_offset, values_index_selvec, i,
                                     is_root);
@@ -107,7 +107,7 @@ bool ConvertFieldsToVariant(
     if (!sel.Convert<WRITE_DATA>(child, result)) {
       return false;
     }
-    if (WRITE_DATA) {
+    if constexpr (WRITE_DATA) {
       //! Now move the selection forward to write the value_id for the next
       //! child, for each row
       for (idx_t i = 0; i < sel.count; i++) {
@@ -156,7 +156,7 @@ bool ConvertElementsToVariant(
       WriteArrayChildren<WRITE_DATA>(
         result.variant, result.variant.children_data[result_index],
         children_offset_data[result_index], entry, result_index, sel);
-    } else if (!IGNORE_NULLS) {
+    } else if constexpr (!IGNORE_NULLS) {
       HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
                                     blob_offset, values_index_selvec, i,
                                     is_root);

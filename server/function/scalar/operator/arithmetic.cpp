@@ -279,7 +279,7 @@ std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(
   D_ASSERT(max_width > 0);
   uint8_t required_width =
     std::max<uint8_t>(max_scale + max_width_over_scale, max_width);
-  if (!IS_MODULO) {
+  if constexpr (!IS_MODULO) {
     // for addition/subtraction, we add 1 to the width to ensure we don't
     // overflow
     required_width = NumericCast<uint8_t>(required_width + 1);
@@ -328,7 +328,7 @@ std::unique_ptr<FunctionData> BindDecimalAddSubtract(
     bound_function.SetFunctionCallback(
       GetScalarBinaryFunction<OP>(result_type.InternalType()));
   }
-  if (IS_SUBTRACT) {
+  if constexpr (IS_SUBTRACT) {
     bound_function.SetStatisticsCallback(
       PropagateNumericStats<TryDecimalSubtract,
                             MonotonePropagateStatistics</*FALLS=*/true>,

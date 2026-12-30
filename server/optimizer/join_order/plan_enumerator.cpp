@@ -113,9 +113,7 @@ std::unique_ptr<DPJoinNode> PlanEnumerator::CreateJoinTree(
       candidate->join_operator = connection.join_operator;
       candidate->generated_cross_product = connection.generated_cross_product;
     }
-    candidate->predicates.insert(candidate->predicates.end(),
-                                 connection.predicates.begin(),
-                                 connection.predicates.end());
+    candidate->predicates.append_range(connection.predicates);
     idx_t priority = 0;
     if (!connection.predicates.empty()) {
       priority = 3;

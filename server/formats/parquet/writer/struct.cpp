@@ -35,9 +35,6 @@ namespace duckdb {
 
 using namespace duckdb_parquet;  // NOLINT
 
-using duckdb_parquet::ConvertedType;
-using duckdb_parquet::FieldRepetitionType;
-
 class StructColumnWriterState : public ColumnWriterState {
  public:
   StructColumnWriterState(duckdb_parquet::RowGroup& row_group, idx_t col_idx)

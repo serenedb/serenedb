@@ -196,17 +196,15 @@ static void InitializeScanFilters(ClientContext& context,
   }
   auto& arrow_types = bind_data.arrow_table.GetColumns();
   for (auto& entry : *file_input.expression_map) {
-    auto expression = std::make_unique<ArrowScanExpression>();
-    expression->executor =
+    auto& expression = state.column_expressions[entry.first.GetIndex()];
+    expression.executor =
       std::make_unique<ExpressionExecutor>(context, *entry.second.expression);
     std::vector<LogicalType> input_types;
     for (auto& column_index : entry.second.column_indexes) {
       input_types.push_back(
         arrow_types.at(column_index.GetPrimaryIndex())->GetDuckType(true));
     }
-    expression->input.Initialize(context, input_types);
-    state.column_expressions.emplace(entry.first.GetIndex(),
-                                     std::move(expression));
+    expression.input.Initialize(context, input_types);
   }
 }
 

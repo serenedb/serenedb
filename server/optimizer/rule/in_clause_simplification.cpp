@@ -20,7 +20,10 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/operator.hpp"
 
 namespace duckdb {

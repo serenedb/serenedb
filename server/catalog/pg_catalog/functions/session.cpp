@@ -22,8 +22,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <atomic>
-#include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -132,7 +132,7 @@ void ClockTimestamp(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 bool ReloadConfiguration(duckdb::ClientContext& context) {
   auto errors = network::pg::ReloadAuthConfig();
-  absl::c_move(network::ReloadListenerTls(), std::back_inserter(errors));
+  errors.append_range(std::views::as_rvalue(network::ReloadListenerTls()));
   for (const auto& error : errors) {
     context.WarnUser(error);
   }

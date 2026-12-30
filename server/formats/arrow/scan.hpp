@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/utils/system/thread.hpp"
@@ -95,8 +96,7 @@ struct ArrowArrayScanState {
  public:
   // Hold ownership over the Arrow Arrays owned by DuckDB to allow for zero-copy
   std::shared_ptr<ArrowArrayWrapper> owned_data;
-  irs::containers::FlatHashMap<idx_t, std::unique_ptr<ArrowArrayScanState>>
-    children;
+  irs::containers::NodeHashMap<idx_t, ArrowArrayScanState> children;
   // Optionally holds the pointer that was used to create the cached dictionary
   optional_ptr<ArrowArray> arrow_dictionary = nullptr;
   // Cache the (optional) dictionary of this array
@@ -123,7 +123,7 @@ struct ArrowArrayScanState {
     // the dictionary should be the same for every array scanned of this column
     run_end_encoding.Reset();
     for (auto& child : children) {
-      child.second->Reset();
+      child.second.Reset();
     }
     owned_data.reset();
   }
@@ -146,8 +146,7 @@ struct ArrowScanLocalState : public LocalTableFunctionState {
   idx_t batch_index = 0;
   idx_t row_number = 0;
   std::vector<column_t> column_ids;
-  irs::containers::FlatHashMap<idx_t, std::unique_ptr<ArrowArrayScanState>>
-    array_states;
+  irs::containers::NodeHashMap<idx_t, ArrowArrayScanState> array_states;
   TableFilterSet* filters = nullptr;
   //! The DataChunk containing all read columns (even filter columns that are
   //! immediately removed)
@@ -155,8 +154,7 @@ struct ArrowScanLocalState : public LocalTableFunctionState {
   std::vector<idx_t> arrow_columns;
   PushedFilters scan_filters;
   std::vector<bool> filtered_columns;
-  irs::containers::FlatHashMap<idx_t, std::unique_ptr<ArrowScanExpression>>
-    column_expressions;
+  irs::containers::NodeHashMap<idx_t, ArrowScanExpression> column_expressions;
   std::vector<SelectionVector> filter_rows;
   ClientContext& context;
   Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
@@ -165,19 +163,15 @@ struct ArrowScanLocalState : public LocalTableFunctionState {
   void Reset() {
     chunk_offset = 0;
     for (auto& col : array_states) {
-      col.second->Reset();
+      col.second.Reset();
     }
   }
   ArrowArrayScanState& GetState(idx_t child_idx) {
-    auto it = array_states.find(child_idx);
-    if (it == array_states.end()) {
-      auto child_p = std::make_unique<ArrowArrayScanState>(context);
-      auto& child = *child_p;
-      child.utf8_validation = utf8_validation;
-      array_states.emplace(child_idx, std::move(child_p));
-      return child;
+    const auto [state, added] = array_states.try_emplace(child_idx, context);
+    if (added) {
+      state->second.utf8_validation = utf8_validation;
     }
-    return *it->second;
+    return state->second;
   }
 };
 

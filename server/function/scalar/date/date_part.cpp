@@ -144,7 +144,7 @@ struct DatePart {
   struct AsTime {
     template<typename SRC, typename DST>
     static DST Operation(SRC src) {
-      if (SRC::PRECISION > DST::PRECISION) {
+      if constexpr (SRC::PRECISION > DST::PRECISION) {
         const int64_t scaling = SRC::PRECISION / DST::PRECISION;
         return DST(src.value / scaling);
       } else {

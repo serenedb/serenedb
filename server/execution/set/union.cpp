@@ -138,7 +138,7 @@ PhysicalUnion::GetSources() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   for (auto& child : children) {
     auto child_sources = child.get().GetSources();
-    result.insert(result.end(), child_sources.begin(), child_sources.end());
+    result.append_range(child_sources);
   }
   return result;
 }

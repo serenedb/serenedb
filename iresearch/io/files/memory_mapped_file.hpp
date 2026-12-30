@@ -19,9 +19,6 @@
 
 namespace duckdb {
 
-struct FileHandle;
-class QueryContext;
-
 //! How the mapping is read, which sets the kernel's read-ahead on page faults
 enum class MappedFileAccess : uint8_t {
   NORMAL,

@@ -26,8 +26,6 @@
 
 namespace duckdb {
 
-struct RuntimeConfig;
-
 class EncodingFunction;
 
 struct CSVEncoderBuffer;

@@ -356,9 +356,9 @@ __attribute__((naked, __noinline__)) void RemapStep3(void*, size_t, size_t) {
 }
 
 IRS_FORCE_INLINE void CopyText(void* begin, const void* scratch, size_t size) {
-  auto* __restrict dst = static_cast<__m128i*>(begin);
-  const auto* __restrict src = static_cast<const __m128i*>(scratch);
-  const auto* __restrict src_end =
+  auto* IRS_RESTRICT dst = static_cast<__m128i*>(begin);
+  const auto* IRS_RESTRICT src = static_cast<const __m128i*>(scratch);
+  const auto* IRS_RESTRICT src_end =
     reinterpret_cast<const __m128i*>(static_cast<const char*>(scratch) + size);
   while (src < src_end) {
     _mm_storeu_si128(dst, _mm_loadu_si128(src));

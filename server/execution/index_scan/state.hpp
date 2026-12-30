@@ -848,8 +848,6 @@ struct AnnLocalState final : public VectorScanLocalState {
   void ReleasePlans() final { root = nullptr; }
 };
 
-struct TsDictLocalState;
-
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx);

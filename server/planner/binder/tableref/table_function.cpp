@@ -85,7 +85,6 @@ struct CallArguments {
 
 namespace {
 
-using sdb::catalog::Kind;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
 using sdb::catalog::TableFunctionDefinition;

@@ -21,7 +21,6 @@
 namespace duckdb {
 
 class QueryNode;
-class SelectStatement;
 class Serializer;
 class Deserializer;
 

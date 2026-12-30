@@ -14,11 +14,14 @@
 #include <queue>
 
 #include "iresearch/utils/containers/string_map_set.hpp"
-#include "server/parser/peg/matcher/list.hpp"
+#include "server/parser/peg/matcher/choice.hpp"
+#include "server/parser/peg/matcher/keyword.hpp"
+#include "server/parser/peg/matcher/list_matcher.hpp"
+#include "server/parser/peg/matcher/optional.hpp"
+#include "server/parser/peg/matcher/repeat.hpp"
 
 namespace duckdb {
 
-struct CompiledGrammar;
 struct PEGExpression;
 class MatcherFactory;
 struct CompiledGrammarRule;

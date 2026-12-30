@@ -28,8 +28,8 @@
 #include <utility>
 
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -51,13 +51,6 @@
 
 namespace sdb::connector {
 namespace {
-
-[[noreturn]] void ThrowNotComputed(std::string_view column,
-                                   const std::exception& reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
-                  ERR_MSG("Incorrect value for generated column \"", column,
-                          "\": ", duckdb::ErrorData{reason}.RawMessage()));
-}
 
 bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
                 const catalog::Object& table) {
@@ -254,7 +247,10 @@ void RowChecker::Check(duckdb::DataChunk& rows) {
     try {
       evaluate();
     } catch (const std::exception& reason) {
-      ThrowNotComputed(column.name, reason);
+      irs::pg::ThrowWithContext(
+        absl::StrCat("Incorrect value for generated column \"", column.name,
+                     "\""),
+        reason);
     }
   }
   for (const auto& check : _rules.checks) {

@@ -23,6 +23,8 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -84,8 +86,8 @@ TEST(FunctionInvocationSerializationTest,
     if (serialize) {
       function.serialize = [](Serializer&, const optional_ptr<FunctionData>,
                               const BoundTableFunction&) {
-        throw NotImplementedException(
-          "This scan cannot serialize its bind data");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("This scan cannot serialize its bind data"));
       };
     }
     LogicalGet get(TableIndex(0), BoundTableFunction(function),

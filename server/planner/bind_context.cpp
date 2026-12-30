@@ -650,7 +650,9 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
   std::vector<std::string> candidates;
   candidates.reserve(bindings_list.size());
   for (const auto& binding : bindings_list) {
-    candidates.push_back(NameLike(table, NameOf(*binding)));
+    if (!binding->only_qualified) {
+      candidates.push_back(NameLike(table, NameOf(*binding)));
+    }
   }
   const auto name = NameLike(table, table);
   return ErrorData(ExceptionType::BINDER,

@@ -12,7 +12,7 @@ FROM query('CREATE SEQUENCE qle INCREMENT ' || repeat('NOT ', 100000) || 'true')
 
 
 statement error
-FROM query('CREATE SEQUENCE qle START ' || repeat('1 COLLATE "C" = ', 100000) || '1');
+FROM query('CREATE SEQUENCE qle START ' || repeat('(1 COLLATE "C") || ', 100000) || '1');
 ----
 <REGEX>:.*stack depth limit exceeded.*
 

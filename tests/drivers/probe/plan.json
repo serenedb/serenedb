@@ -1,0 +1,6 @@
+{
+  "sides": {"main": "", "reserve": "", "rule": "", "both": ""},
+  "queries": [5, 12, 14, 16, 8, 10, 11, 36, 13, 15, 30],
+  "rounds": 8,
+  "tries": 10
+}

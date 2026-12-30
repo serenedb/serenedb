@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
 namespace sdb::connector {
@@ -41,9 +40,8 @@ SmallBatches::SmallBatches(const std::vector<bool>& columns)
                                                absl::c_count(columns, true))},
     _columns{&columns} {}
 
-bool SmallBatches::Collect(duckdb::DataChunk& batch, duckdb::idx_t rows) {
-  SDB_ASSERT(rows == batch.size());
-  if (rows > kSmallBatch) {
+bool SmallBatches::Collect(duckdb::DataChunk& batch) {
+  if (const auto rows = batch.size(); rows > kSmallBatch) {
     Swap(batch);
     _held = rows;
     _large = true;
@@ -66,15 +64,14 @@ bool SmallBatches::Collect(duckdb::DataChunk& batch, duckdb::idx_t rows) {
   return false;
 }
 
-bool SmallBatches::Release(duckdb::DataChunk& batch) {
+void SmallBatches::Release(duckdb::DataChunk& batch) {
   if (_held == 0) {
-    return false;
+    return;
   }
   Swap(batch);
   _rows.Reset();
   _held = 0;
   _large = false;
-  return true;
 }
 
 duckdb::idx_t SmallBatches::Append(duckdb::DataChunk& batch) {

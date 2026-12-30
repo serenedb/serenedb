@@ -249,6 +249,18 @@ bool KeepsSmallBatches(duckdb::ExecutionContext& context,
   return true;
 }
 
+template<bool Scored>
+void RunStream(duckdb::ClientContext& context, duckdb::TableFunctionInput& data,
+               ScanGlobalState& g, duckdb::DataChunk& out) {
+  auto& l = irs::utils::downCast<StreamLocalState<Scored>>(*data.local_state);
+  const auto scan = [&] { RunStreamScan(context, data, g, l, out); };
+  if (l.small) {
+    l.small->Next(context, out, scan);
+  } else {
+    scan();
+  }
+}
+
 }  // namespace
 
 VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
@@ -589,14 +601,9 @@ void IResearchScanFunction(duckdb::ClientContext& context,
       break;
     case ScanShape::Stream:
       if (g.ScanScore()) {
-        RunStreamScan<true>(
-          context, data, g,
-          irs::utils::downCast<StreamLocalState<true>>(*data.local_state), out);
+        RunStream<true>(context, data, g, out);
       } else {
-        RunStreamScan<false>(
-          context, data, g,
-          irs::utils::downCast<StreamLocalState<false>>(*data.local_state),
-          out);
+        RunStream<false>(context, data, g, out);
       }
       break;
   }

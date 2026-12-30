@@ -24,11 +24,11 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/size.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
@@ -45,6 +45,13 @@ constexpr duckdb::idx_t kFirst = 256;
 constexpr duckdb::idx_t kFirstPerColumn = 16;
 constexpr size_t kNumbers = 40;
 
+struct Batch {
+  duckdb::idx_t rows = 1;
+  size_t text_size = 15;
+  bool cancels = false;
+};
+
+using Batches = std::vector<Batch>;
 using Sizes = std::vector<duckdb::idx_t>;
 
 class SmallBatchesTest : public testing::Test {
@@ -57,66 +64,72 @@ class SmallBatchesTest : public testing::Test {
     _columns.resize(types.size(), true);
   }
 
-  void TearDown() final { Finish(); }
-
-  void Start() {
-    _small.emplace(_columns);
-    _first = kFirst + kFirstPerColumn * absl::c_count(_columns, true);
-    for (duckdb::idx_t i = 0; i != _first; ++i) {
-      ASSERT_EQ(Put(1), Sizes{1});
-    }
+  size_t First() const {
+    return kFirst + kFirstPerColumn * absl::c_count(_columns, true);
   }
 
-  void Finish() {
-    if (_small->Release(_batch)) {
-      Read(_taken);
+  Sizes Run(const Batches& batches) {
+    const auto first = First();
+    sdb::connector::SmallBatches small{_columns};
+    std::vector<std::string> put;
+    std::vector<std::string> taken;
+    size_t scanned = 0;
+    const auto scan = [&] {
+      ASSERT_EQ(_batch.size(), 0);
+      if (scanned != first + batches.size()) {
+        Fill(scanned < first ? Batch{} : batches[scanned - first], put.size());
+        Read(put);
+        ++scanned;
+      }
+    };
+    Sizes sizes;
+    for (;;) {
+      _batch.Reset();
+      small.Next(_context, _batch, scan);
+      if (_batch.size() == 0) {
+        break;
+      }
+      Read(taken);
+      sizes.push_back(_batch.size());
     }
-    EXPECT_FALSE(_small->Release(_batch));
-    EXPECT_EQ(_put, _taken);
+    EXPECT_EQ(put, taken);
+    EXPECT_GE(sizes.size(), first);
+    const auto rest = sizes.begin() + std::min(first, sizes.size());
+    EXPECT_EQ(Sizes(sizes.begin(), rest), Sizes(first, 1));
+    return {rest, sizes.end()};
   }
 
-  Sizes Put(duckdb::idx_t rows, size_t text_size = 15) {
-    _batch.Reset();
-    _batch.SetChildCardinality(rows);
-    for (duckdb::idx_t row = 0; row != rows; ++row) {
-      const auto id = _put.size() + row;
+  std::vector<bool> _columns;
+
+ private:
+  void Fill(const Batch& batch, size_t id) {
+    _batch.SetChildCardinality(batch.rows);
+    for (duckdb::idx_t row = 0; row != batch.rows; ++row, ++id) {
       _batch.data[0].SetValue(row, duckdb::Value::BIGINT(id));
       _batch.data[1].SetValue(
-        row, id % 5 == 3
-               ? duckdb::Value{duckdb::LogicalType::VARCHAR}
-               : duckdb::Value{absl::StrCat(std::string(text_size, 'x'), id)});
+        row, id % 5 == 3 ? duckdb::Value{duckdb::LogicalType::VARCHAR}
+                         : duckdb::Value{absl::StrCat(
+                             std::string(batch.text_size, 'x'), id)});
     }
     if (!_columns[1]) {
       duckdb::string_t unread{std::string_view{"a text that nobody reads"}};
       unread.SetPointer(nullptr);
       std::fill_n(
         duckdb::FlatVector::GetDataMutable<duckdb::string_t>(_batch.data[1]),
-        rows, unread);
+        batch.rows, unread);
     }
     for (size_t column = 2; column != _columns.size(); ++column) {
-      ++_puts;
+      ++_numbers;
       _batch.data[column].Reference(
-        _puts % 3 == 1 ? duckdb::Value{duckdb::LogicalType::HUGEINT}
-                       : duckdb::Value::HUGEINT(_puts),
-        duckdb::count_t{rows});
+        _numbers % 3 == 1 ? duckdb::Value{duckdb::LogicalType::HUGEINT}
+                          : duckdb::Value::HUGEINT(_numbers),
+        duckdb::count_t{batch.rows});
     }
-    Read(_put);
-    Sizes sizes;
-    for (bool goes_on = !_small->Keep(_batch, _batch.size()); goes_on;
-         goes_on = _small->ReleaseLarge(_batch)) {
-      Read(_taken);
-      sizes.push_back(_batch.size());
-      _batch.Reset();
+    if (batch.cancels) {
+      _context.Interrupt();
     }
-    EXPECT_EQ(_batch.size(), 0);
-    return sizes;
   }
 
-  std::vector<bool> _columns;
-  std::optional<sdb::connector::SmallBatches> _small;
-  duckdb::idx_t _first = 0;
-
- private:
   void Read(std::vector<std::string>& rows) {
     for (duckdb::idx_t row = 0; row != _batch.size(); ++row) {
       auto& text = rows.emplace_back();
@@ -128,115 +141,104 @@ class SmallBatchesTest : public testing::Test {
     }
   }
 
+  duckdb::ClientContext _context;
   duckdb::DataChunk _batch;
-  int _puts = 0;
-  std::vector<std::string> _put;
-  std::vector<std::string> _taken;
+  int _numbers = 0;
 };
 
 TEST_F(SmallBatchesTest, EveryRowGoesOnOnceInItsPlace) {
-  Start();
-  for (duckdb::idx_t i = 0; i != 300; ++i) {
-    Put(1 + i * 37 % (kSmall + 6));
+  Batches batches(300);
+  for (size_t i = 0; i != batches.size(); ++i) {
+    batches[i].rows = 1 + i * 37 % (kSmall + 6);
   }
+  EXPECT_LT(Run(batches).size(), batches.size());
 }
 
 TEST_F(SmallBatchesTest, RowsStartToWaitLaterInAWideChunk) {
   for (const size_t columns : {_columns.size(), size_t{10}, size_t{1}}) {
     std::fill(_columns.begin() + columns, _columns.end(), false);
-    Start();
-    EXPECT_EQ(Put(1), Sizes{});
-    Finish();
+    EXPECT_EQ(Run(Batches(3)), Sizes{3});
   }
 }
 
 TEST_F(SmallBatchesTest, RowsWaitForOneIn32OfTheBatchesBefore) {
-  constexpr duckdb::idx_t kBatches = 2000;
-  Start();
-  auto last = _first;
-  for (auto i = _first + 1; i <= kBatches; ++i) {
-    if (const auto sizes = Put(1); !sizes.empty()) {
-      ASSERT_EQ(sizes, Sizes{i - last});
-      ASSERT_EQ(i - last, last / 32);
-      last = i;
-    }
+  auto sizes = Run(Batches(1000));
+  EXPECT_LE(sizes.back(), (First() + 1000) / 32);
+  sizes.pop_back();
+  auto before = First();
+  for (const auto rows : sizes) {
+    EXPECT_EQ(rows, before / 32);
+    before += rows;
   }
-  EXPECT_GT(last + last / 32, kBatches);
 }
 
 TEST_F(SmallBatchesTest, AFullChunkGoesOn) {
-  constexpr duckdb::idx_t kFull = STANDARD_VECTOR_SIZE / kSmall;
-  Start();
-  for (auto i = _first; i != 33 * kFull; ++i) {
-    Put(1);
-  }
-  duckdb::idx_t largest = 0;
-  for (duckdb::idx_t i = 0; i != 3 * kFull; ++i) {
-    for (const auto rows : Put(kSmall)) {
-      largest = std::max(largest, rows);
-    }
-  }
-  EXPECT_EQ(largest, STANDARD_VECTOR_SIZE);
+  constexpr size_t kFull = STANDARD_VECTOR_SIZE / kSmall;
+  Batches batches(33 * kFull - First());
+  batches.resize(batches.size() + 3 * kFull, {.rows = kSmall});
+  EXPECT_EQ(absl::c_count(Run(batches), STANDARD_VECTOR_SIZE), 2);
 }
 
 TEST_F(SmallBatchesTest, LargeBatchesStartTheCountAgain) {
-  Start();
+  Batches batches;
+  Sizes sizes;
   for (int i = 0; i != 5; ++i) {
-    ASSERT_EQ(Put(kSmall + 1), Sizes{kSmall + 1});
-    for (duckdb::idx_t j = 1; j != kInARow; ++j) {
-      ASSERT_EQ(Put(kSmall), Sizes{kSmall});
+    for (duckdb::idx_t j = 0; j != kInARow; ++j) {
+      sizes.push_back(kSmall + (j == 0));
+      batches.push_back({.rows = sizes.back()});
     }
   }
-  EXPECT_EQ(Put(1), Sizes{});
-  EXPECT_EQ(Put(kSmall + 1), (Sizes{1, kSmall + 1}));
+  batches.insert(batches.end(), {{}, {}, {.rows = kSmall + 1}, {}});
+  sizes.insert(sizes.end(), {2, kSmall + 1, 1});
+  EXPECT_EQ(Run(batches), sizes);
 }
 
 TEST_F(SmallBatchesTest, WideRowsEndTheWaiting) {
-  Start();
-  EXPECT_EQ(Put(10, 16384), Sizes{10});
-  for (duckdb::idx_t i = 0; i != 200; ++i) {
-    ASSERT_EQ(Put(1), Sizes{1});
-  }
+  Batches batches(200);
+  batches[0] = {.rows = 10, .text_size = 16384};
+  Sizes sizes(200, 1);
+  sizes[0] = 10;
+  EXPECT_EQ(Run(batches), sizes);
 }
 
 TEST_F(SmallBatchesTest, MuchTextGoesOnBeforeTheChunkIsFull) {
-  Start();
-  for (int i = 0; i != 2000; ++i) {
-    Put(1);
-  }
-  while (Put(1).empty()) {
-  }
-  for (int round = 0; round != 3; ++round) {
-    duckdb::idx_t batches = 1;
-    while (Put(4, 800).empty()) {
-      ++batches;
+  constexpr size_t kNarrow = 2000;
+  Batches batches(kNarrow);
+  batches.resize(kNarrow + 300, {.rows = 4, .text_size = 800});
+  auto sizes = Run(batches);
+  sizes.pop_back();
+  duckdb::idx_t before = 0;
+  size_t wide = 0;
+  for (const auto rows : sizes) {
+    if (before >= kNarrow) {
+      EXPECT_GE(rows, 16 * 4);
+      EXPECT_LE(rows, 64 * 4);
+      ++wide;
     }
-    EXPECT_GE(batches, 16);
-    EXPECT_LE(batches, 64);
+    before += rows;
   }
+  EXPECT_GE(wide, 3);
 }
 
 TEST_F(SmallBatchesTest, WideBatchesEndTheWaiting) {
-  Start();
-  while (Put(1).empty()) {
-  }
-  Sizes sizes;
-  while (sizes.empty()) {
-    sizes = Put(51, 300);
-  }
-  ASSERT_EQ(sizes.size(), 1);
-  EXPECT_LT(sizes[0], 16 * 51);
-  for (duckdb::idx_t i = 0; i != 200; ++i) {
-    ASSERT_EQ(Put(1), Sizes{1});
-  }
+  Batches batches(15, {.rows = 51, .text_size = 300});
+  batches.resize(batches.size() + 200);
+  const auto sizes = Run(batches);
+  ASSERT_GT(sizes.size(), 200);
+  EXPECT_GT(sizes[0], 51);
+  EXPECT_LT(sizes[0], 15 * 51);
+  EXPECT_EQ(Sizes(sizes.end() - 200, sizes.end()), Sizes(200, 1));
 }
 
 TEST_F(SmallBatchesTest, ColumnsThatStayInTheScanAreNotRead) {
   _columns[1] = false;
-  Start();
-  for (duckdb::idx_t i = 0; i != 100; ++i) {
-    Put(3);
-  }
+  EXPECT_LT(Run(Batches(100, {.rows = 3})).size(), 100);
+}
+
+TEST_F(SmallBatchesTest, RowsGoOnWhenTheQueryIsCancelled) {
+  Batches batches(5);
+  batches[2].cancels = true;
+  EXPECT_EQ(Run(batches), (Sizes{3, 1, 1}));
 }
 
 }  // namespace

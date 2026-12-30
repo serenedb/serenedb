@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/operator.hpp"
 
@@ -32,26 +33,37 @@ class SmallBatches {
  public:
   explicit SmallBatches(const std::vector<bool>& columns);
 
-  bool Keep(duckdb::DataChunk& batch, duckdb::idx_t rows) {
-    const bool small = rows <= kSmallBatch;
-    _seen += small;
-    _recent_large = static_cast<uint8_t>(_recent_large << 1 | !small);
-    if (_held == 0 && (_recent_large != 0 || _seen <= _first)) {
-      return false;
+  template<typename Scan>
+  void Next(const duckdb::ClientContext& context, duckdb::DataChunk& batch,
+            const Scan& scan) {
+    if (_large) {
+      Release(batch);
+      return;
     }
-    return _columns && Collect(batch, rows);
-  }
-
-  bool Release(duckdb::DataChunk& batch);
-  bool ReleaseLarge(duckdb::DataChunk& batch) {
-    return _large && Release(batch);
+    do {
+      scan();
+    } while (batch.size() != 0 && Keep(batch) && !context.IsInterrupted());
+    if (batch.size() == 0) {
+      Release(batch);
+    }
   }
 
  private:
   static constexpr duckdb::idx_t kSmallBatch =
     duckdb::CachingPhysicalOperator::CACHE_THRESHOLD;
 
-  bool Collect(duckdb::DataChunk& batch, duckdb::idx_t rows);
+  bool Keep(duckdb::DataChunk& batch) {
+    const bool small = batch.size() <= kSmallBatch;
+    _seen += small;
+    _recent_large = static_cast<uint8_t>(_recent_large << 1 | !small);
+    if (_held == 0 && (_recent_large != 0 || _seen <= _first)) {
+      return false;
+    }
+    return _columns && Collect(batch);
+  }
+
+  bool Collect(duckdb::DataChunk& batch);
+  void Release(duckdb::DataChunk& batch);
   duckdb::idx_t Append(duckdb::DataChunk& batch);
   void Swap(duckdb::DataChunk& batch);
 

@@ -212,15 +212,14 @@ duckdb::idx_t EmitChunk(duckdb::ClientContext& ctx, ScanGlobalState& g,
 }
 
 template<bool Scored>
-IRS_FORCE_INLINE bool Deliver(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                              StreamLocalState<Scored>& l,
-                              duckdb::DataChunk& output, duckdb::idx_t added) {
+bool Deliver(duckdb::ClientContext& ctx, ScanGlobalState& g,
+             StreamLocalState<Scored>& l, duckdb::DataChunk& output,
+             duckdb::idx_t added) {
   SDB_ASSERT(added <= STANDARD_VECTOR_SIZE);
   const auto kept = FinalizeBatch(ctx, g, l, output, added);
   if (kept != 0) {
     output.SetChildCardinality(kept);
-    return !l.small || !l.small->Keep(output, kept) ||
-           (ctx.IsInterrupted() && l.small->Release(output));
+    return true;
   }
   output.Reset();
   return false;
@@ -236,9 +235,6 @@ void RunStreamScan(duckdb::ClientContext& ctx,
     return;
   }
   l.EnsureHitBatcher(g);
-  if (l.small && l.small->ReleaseLarge(output)) {
-    return;
-  }
   for (;;) {
     if (l.has_unit) {
       if (!l.started) {
@@ -268,9 +264,6 @@ void RunStreamScan(duckdb::ClientContext& ctx,
           return;
         }
         continue;
-      }
-      if (l.small && l.small->Release(output)) {
-        return;
       }
       break;
     }

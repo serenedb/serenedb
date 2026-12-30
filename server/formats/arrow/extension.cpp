@@ -56,12 +56,12 @@ constexpr ArrowExtension kExtensions[] = {
   },
   {
     .type = LogicalTypeId::TIME_TZ,
+    .ours = true,
     .name = "time_tz",
     .format = "w:8",
-    .ours = true,
   },
-  {.type = LogicalTypeId::BIT, .name = "bit", .ours = true},
-  {.type = LogicalTypeId::BIGNUM, .name = "bignum", .ours = true},
+  {.type = LogicalTypeId::BIT, .ours = true, .name = "bit"},
+  {.type = LogicalTypeId::BIGNUM, .ours = true, .name = "bignum"},
 };
 
 bool IsWrittenAsExtension(const LogicalType& type, bool lossless) {

@@ -11,7 +11,6 @@
 
 #include <string.h>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"

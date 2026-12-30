@@ -26,7 +26,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace down_cast_test {
@@ -104,7 +104,7 @@ template<typename Cast>
 std::string ErrorOf(Cast&& cast) {
   try {
     cast();
-  } catch (const duckdb::InternalException& e) {
+  } catch (const irs::InternalError& e) {
     return e.what();
   }
   return {};

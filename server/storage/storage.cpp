@@ -33,7 +33,6 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/path.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/lifecycle.hpp"
 #include "server/catalog/start.hpp"
@@ -187,8 +186,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
         path,
         {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .owner_only = true});
     } catch (const std::exception& e) {
-      SDB_FATAL(GENERAL, "Unable to create directory '", path,
-                "': ", duckdb::ErrorData{e}.RawMessage());
+      SDB_FATAL(GENERAL, "Unable to create directory '", path, "': ", e.what());
     }
     return created;
   };
@@ -209,7 +207,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to open '",
                 fs.JoinPath(directory, backup::kPgVersionFile),
-                "': ", duckdb::ErrorData{e}.RawMessage());
+                "': ", e.what());
     }
   }
   const auto lock_owner = [&](const std::string& path) {
@@ -217,7 +215,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     try {
       return catalog::LockOwner("directory", path);
     } catch (const std::exception& e) {
-      SDB_FATAL(GENERAL, duckdb::ErrorData{e}.RawMessage());
+      SDB_FATAL(GENERAL, e.what());
     }
   };
   _wal_owner = lock_owner(layout.wal);
@@ -250,7 +248,7 @@ bool Storage::Close() noexcept {
     try {
       step();
     } catch (const std::exception& e) {
-      SDB_ERROR(GENERAL, what, " failed: ", duckdb::ErrorData{e}.RawMessage());
+      SDB_ERROR(GENERAL, what, " failed: ", e.what());
       closed = false;
     }
   };

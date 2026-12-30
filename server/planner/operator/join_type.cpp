@@ -11,7 +11,8 @@
 
 #include "server/planner/operator/join_type.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -39,8 +40,9 @@ JoinType InverseJoinType(JoinType type) {
     case JoinType::RIGHT_ANTI:
       return JoinType::ANTI;
     default:
-      throw NotImplementedException("InverseJoinType for JoinType::%s",
-                                    magic_enum::enum_name(type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("InverseJoinType for JoinType::", magic_enum::enum_name(type)));
   }
 }
 

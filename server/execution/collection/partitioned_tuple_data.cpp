@@ -19,6 +19,9 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
@@ -296,7 +299,9 @@ void PartitionedTupleData::FlushAppendState(
        partition_index++) {
     SDB_IF_FAILURE("in_place_combine_slice_flush") {
       if (skip_bits != 0 && partition_index == 1) {
-        throw OutOfMemoryException("in_place_combine_slice_flush");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+          ERR_MSG("in_place_combine_slice_flush", irs::pg::kOutOfMemoryAdvice));
       }
     }
     FinishAppend(state, partition_index);
@@ -380,9 +385,11 @@ void PartitionedTupleData::Repartition(
   // the partition math and index out of bounds, so throw instead of corrupting
   // memory.
   if (partitions.size() > new_partitioned_data.partitions.size()) {
-    throw InternalException(
-      "PartitionedTupleData::Repartition into fewer partitions (%llu -> %llu)",
-      partitions.size(), new_partitioned_data.partitions.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("PartitionedTupleData::Repartition into fewer partitions (",
+              partitions.size(), " -> ", new_partitioned_data.partitions.size(),
+              ")"));
   }
 
   const auto fanout_bits = new_partitioned_data.radix_bits - radix_bits;

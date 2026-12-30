@@ -19,6 +19,7 @@
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 
 namespace duckdb {
 
@@ -285,7 +286,7 @@ struct BignumToDecimalCast {
     HandleCastError::AssignError(
       absl::StrCat("Could not cast value ", Bignum::BignumToVarchar(input),
                    " to DECIMAL(", width, ",", scale, ")"),
-      parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+      parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
 };

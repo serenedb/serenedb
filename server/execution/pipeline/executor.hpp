@@ -21,6 +21,7 @@
 #include "iresearch/parallel/task_error_manager.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/system/thread.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -76,9 +77,9 @@ class Executor {
   std::vector<LogicalType> GetTypes();
 
   //! Push a new error
-  void PushError(ErrorData exception);
+  void PushError(irs::pg::SqlErrorData exception);
 
-  ErrorData GetError() { return error_manager.GetError(); }
+  irs::pg::SqlErrorData GetError() { return error_manager.GetError(); }
 
   //! True if an error has been thrown
   bool HasError() { return error_manager.HasError(); }

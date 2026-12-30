@@ -93,7 +93,7 @@ class Client final {
     try {
       Commit();
     } catch (const irs::SqlException& e) {
-      return e.error().errcode;
+      return e.Code();
     }
     return 0;
   }
@@ -103,7 +103,7 @@ class Client final {
       Put(std::move(object));
     } catch (const irs::SqlException& e) {
       Session().Rollback(Context());
-      return e.error().errcode;
+      return e.Code();
     }
     return CommitError();
   }

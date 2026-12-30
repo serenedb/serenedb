@@ -253,20 +253,27 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
   optional_ptr<LogicalType> result_type, bool root_expression) {
   // bind the main expression - a name that reaches out of this scope is
   // resolved where it occurs
-  auto bind_result = Bind(expr, 0, root_expression);
-  if (bind_result.HasError()) {
-    bind_result.error.Throw();
+  std::unique_ptr<Expression> result;
+  try {
+    auto bind_result = Bind(expr, 0, root_expression);
+    if (bind_result.HasError()) {
+      bind_result.error.Throw();
+    }
+    result = std::move(bind_result.expression);
+  } catch (const ParameterNotResolvedException&) {
+    if (!binder.TryAssumeResultType()) {
+      throw;
+    }
+    result = BoundParameterExpression::OfResult(Identifier{"unknown"},
+                                                LogicalTypeId::UNKNOWN);
   }
-  std::unique_ptr<Expression> result = std::move(bind_result.expression);
   if (target_type.id() != LogicalTypeId::INVALID) {
     // the binder has a specific target type: add a cast to that type
     result = BoundCastExpression::AddCastToType(binder, std::move(result),
                                                 target_type);
-  } else {
-    if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
-        !KeepsUnknownType()) {
-      throw ParameterNotResolvedException();
-    }
+  } else if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
+             !binder.TryAssumeResultType()) {
+    throw ParameterNotResolvedException();
   }
   if (result_type) {
     *result_type = result->GetReturnType();

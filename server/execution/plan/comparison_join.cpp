@@ -258,6 +258,7 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   if (op.conditions.empty()) {
     // no conditions: insert a cross product
     return Make<PhysicalCrossProduct>(op.types, left, right,
+                                      OrderPreservationType::NO_ORDER,
                                       op.estimated_cardinality);
   }
 

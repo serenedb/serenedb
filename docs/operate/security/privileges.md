@@ -190,7 +190,7 @@ These require a superuser, whatever privileges a role holds:
 
 A built-in function that only superusers, or the members of a predefined role, may call shows `{postgres=X/postgres}` in `pg_proc.proacl`, and `has_function_privilege` is true exactly for the roles that may call it.
 
-A view reads files and URLs with its owner's authority, as it reads tables: a role with `SELECT` on a view reads the files the view reads when the view's owner may read them, and a view created `WITH (security_invoker = true)` reads them with the authority of the role running the query. Reading the tables of a [foreign server](../../reference/sql/statements/create-server.md#privileges) needs only `USAGE` on the server.
+A view reads files and URLs with its owner's authority, as it reads tables: a role with `SELECT` on a view reads the files the view reads when the view's owner may read them, also when it searches an [index of the view](../../search/views.md#materializing-real-columns), and a view created `WITH (security_invoker = true)` reads them with the authority of the role running the query. Reading the tables of a [foreign server](../../reference/sql/statements/create-server.md#privileges) needs only `USAGE` on the server.
 
 The functions a view calls are checked and run for the role running the query, not for the view's owner: that role needs `EXECUTE` on them, and an SQL function reads tables with its privileges unless the function is [`SECURITY DEFINER`](../../reference/sql/statements/create-macro.md#sql-functions).
 

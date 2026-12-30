@@ -11,7 +11,9 @@
 
 #pragma once
 
-#include <queue>
+#include <absl/hash/hash.h>
+
+#include <cstddef>
 
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -20,26 +22,12 @@
 namespace duckdb {
 
 struct ColumnIndexHashFunction {
-  uint64_t operator()(const ColumnIndex& index) const {
-    auto index_hasher = std::hash<idx_t>();
-    auto field_hasher = std::hash<std::string>();
-    std::queue<std::reference_wrapper<const ColumnIndex>> to_hash;
-
-    hash_t result = 0;
-    to_hash.push(std::ref(index));
-    while (!to_hash.empty()) {
-      auto& current = to_hash.front();
-      auto& children = current.get().GetChildIndexes();
-      for (auto& child : children) {
-        to_hash.emplace(child);
-      }
-
-      if (current.get().HasPrimaryIndex()) {
-        result ^= index_hasher(current.get().GetPrimaryIndex());
-      } else {
-        result ^= field_hasher(current.get().GetFieldName());
-      }
-      to_hash.pop();
+  size_t operator()(const ColumnIndex& index) const {
+    size_t result = index.HasPrimaryIndex()
+                      ? absl::HashOf(index.GetPrimaryIndex())
+                      : absl::HashOf(index.GetFieldName());
+    for (auto& child : index.GetChildIndexes()) {
+      result = absl::HashOf(result, (*this)(child));
     }
     return result;
   }

@@ -583,7 +583,6 @@ std::unique_ptr<FunctionData> BindDecimalFirst(
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   function.SetDirectRewriteCallback(RewriteOrderedFirst<LAST, SKIP_NULLS>);
   function.SetSingleValueIdentity(true);
-  function.SetNeverFails();
   function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
   function.SetReturnType(decimal_type);
   return nullptr;
@@ -611,7 +610,6 @@ std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   function.SetDirectRewriteCallback(RewriteOrderedFirst<LAST, SKIP_NULLS>);
   function.SetSingleValueIdentity(true);
-  function.SetNeverFails();
   function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
   return nullptr;
 }

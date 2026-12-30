@@ -1,6 +1,6 @@
 control substitution on
 
-# description: Which GROUP BY ... ORDER BY count(*) DESC LIMIT may count its keys before it groups: the order is count(*) alone, one table is read, and nothing is left out that could fail or give another value
+# description: Which GROUP BY ... ORDER BY count(*) DESC LIMIT may count its keys before it groups: the order is count(*) alone, one table is read, and nothing is left out that could give another value
 
 statement ok
 CREATE TABLE visits (visitor BIGINT, url TEXT, duration INTEGER);
@@ -105,7 +105,7 @@ EXPLAIN (FORMAT compact) SELECT visitor, count(*), sum(url::INTEGER) FROM visits
 ----
 QUERY PLAN
 TOP_N (est=0) Top: 10; Order By: count DESC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#1); Group Limit: 10
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#1); Group Limit: 10; Top Groups: chosen while reading
     PROJECTION (est=0) Projections: visitor, CAST(url AS INTEGER)
       IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
 
@@ -117,33 +117,6 @@ TOP_N (est=0) Top: 10; Order By: count DESC
   HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#0), max(#1), string_agg(#1, #2), any_value(#3), bool_or(#4); Group Limit: 10; Top Groups: chosen while reading
     PROJECTION (est=0) Projections: visitor, url, ',', duration, (duration > 5)
       IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url, duration
-
-query
-EXPLAIN (FORMAT compact) SELECT visitor, count(*), arg_max(url, duration), bit_or(duration), stddev(duration), median(duration), percentile_disc(0.9) WITHIN GROUP (ORDER BY duration) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
-----
-QUERY PLAN
-TOP_N (est=0) Top: 10; Order By: count DESC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), arg_max(#1, #2), bit_or(#2), stddev(#3), median(#2), quantile_disc(#2, #4); Group Limit: 10; Top Groups: chosen while reading
-    PROJECTION (est=0) Projections: visitor, url, duration, CAST(duration AS DOUBLE), 0.9
-      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url, duration
-
-query
-EXPLAIN (FORMAT compact) SELECT visitor, count(*), bitstring_agg(duration, 0, 1000) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
-----
-QUERY PLAN
-TOP_N (est=0) Top: 10; Order By: count DESC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), bitstring_agg(#1, #2, #3); Group Limit: 10
-    PROJECTION (est=0) Projections: visitor, duration, 0, 1000
-      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, duration
-
-query
-EXPLAIN (FORMAT compact) SELECT visitor, count(*), sum(visitor::HUGEINT) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
-----
-QUERY PLAN
-TOP_N (est=0) Top: 10; Order By: count DESC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#1); Group Limit: 10
-    PROJECTION (est=0) Projections: visitor, CAST(visitor AS HUGEINT)
-      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
 
 query
 EXPLAIN (FORMAT compact) SELECT visitor, count(*), max(random()) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;

@@ -397,7 +397,6 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
           LogicalType::INTEGER, LogicalType::HUGEINT);
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetName("sum_no_overflow");
-      function.SetNeverFails();
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
       function.SetBindCallback(SumNoOverflowBind);
       function.SetSerializeCallback(SumNoOverflowSerialize);
@@ -411,7 +410,6 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
           LogicalType::BIGINT, LogicalType::HUGEINT);
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetName("sum_no_overflow");
-      function.SetNeverFails();
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
       function.SetBindCallback(SumNoOverflowBind);
       function.SetSerializeCallback(SumNoOverflowSerialize);
@@ -535,7 +533,6 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      function.SetNeverFails();
       return function;
     }
     case PhysicalType::INT16: {
@@ -546,7 +543,6 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      function.SetNeverFails();
       return function;
     }
 
@@ -559,7 +555,6 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      function.SetNeverFails();
       return function;
     }
     case PhysicalType::INT64: {
@@ -571,7 +566,6 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
       function.GetSignature().GetParameter(0).SetName("arg");
       function.SetStatisticsCallback(SumPropagateStats);
       function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      function.SetNeverFails();
       return function;
     }
     case PhysicalType::INT128: {
@@ -676,7 +670,6 @@ AggregateFunctionSet SumFun::GetFunctions() {
                                                            LogicalType::DOUBLE);
   sum_double.SetPlainStateValue<SumState<double>>();
   sum_double.GetSignature().GetParameter(0).SetName("arg");
-  sum_double.SetNeverFails();
   sum.AddFunction(sum_double);
   auto sum_bignum =
     AggregateFunction::UnaryAggregate<BignumState, bignum_t, bignum_t,
@@ -701,7 +694,6 @@ AggregateFunction CountIfFun::GetFunction() {
   function.GetSignature().GetParameter(0).SetName("arg");
   function.SetStatisticsCallback(CountIfPropagateStats);
   function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-  function.SetNeverFails();
   function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   return function;
 }

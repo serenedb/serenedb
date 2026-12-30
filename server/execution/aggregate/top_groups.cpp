@@ -112,12 +112,7 @@ void ReadAgain(duckdb::Pipeline& pipeline, duckdb::Event& after) {
 std::shared_ptr<TopGroups> TopGroups::TryCreate(
   const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input,
   size_t bytes_per_group) {
-  if (!RanksByRows(data) ||
-      !absl::c_all_of(data.aggregates, [](const auto& aggregate) {
-        return downCast<duckdb::BoundAggregateExpression>(*aggregate)
-          .Function()
-          .NeverFails();
-      })) {
+  if (!RanksByRows(data)) {
     return nullptr;
   }
   GroupKeys keys;
@@ -132,12 +127,9 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
   while (source.get().type == duckdb::PhysicalOperatorType::PROJECTION) {
     const auto& columns =
       downCast<duckdb::PhysicalProjection>(source.get()).select_list;
-    const auto read_by_keys = ColumnsOf(keys.expressions);
-    for (duckdb::idx_t i = 0; i < columns.size(); ++i) {
-      if (columns[i]->IsVolatile() ||
-          (columns[i]->CanThrow() && !absl::c_linear_search(read_by_keys, i))) {
-        return nullptr;
-      }
+    if (absl::c_any_of(
+          columns, [](const auto& column) { return column->IsVolatile(); })) {
+      return nullptr;
     }
     ReplaceColumns(keys.expressions,
                    [&](const BoundReferenceExpression& column) {

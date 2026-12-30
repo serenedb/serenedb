@@ -21,7 +21,6 @@ AggregateFunction StdDevSampFun::GetFunction() {
                                                STDDevSampOperation>(
     LogicalType::DOUBLE, LogicalType::DOUBLE);
   fun.GetSignature().GetParameter(0).SetName("x");
-  fun.SetNeverFails();
   return fun;
 }
 
@@ -30,7 +29,6 @@ AggregateFunction StdDevPopFun::GetFunction() {
                                                STDDevPopOperation>(
     LogicalType::DOUBLE, LogicalType::DOUBLE);
   fun.GetSignature().GetParameter(0).SetName("x");
-  fun.SetNeverFails();
   return fun;
 }
 
@@ -39,7 +37,6 @@ AggregateFunction VarPopFun::GetFunction() {
                                                VarPopOperation>(
     LogicalType::DOUBLE, LogicalType::DOUBLE);
   fun.GetSignature().GetParameter(0).SetName("x");
-  fun.SetNeverFails();
   return fun;
 }
 
@@ -48,7 +45,6 @@ AggregateFunction VarSampFun::GetFunction() {
                                                VarSampOperation>(
     LogicalType::DOUBLE, LogicalType::DOUBLE);
   fun.GetSignature().GetParameter(0).SetName("x");
-  fun.SetNeverFails();
   return fun;
 }
 
@@ -57,7 +53,6 @@ AggregateFunction StandardErrorOfTheMeanFun::GetFunction() {
                                                StandardErrorOfTheMeanOperation>(
     LogicalType::DOUBLE, LogicalType::DOUBLE);
   fun.GetSignature().GetParameter(0).SetName("x");
-  fun.SetNeverFails();
   return fun;
 }
 

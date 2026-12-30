@@ -216,6 +216,7 @@ struct CSVReaderOptions {
   bool WasTypeManuallySet(idx_t i) const;
   std::vector<optional_idx> TypesByName(
     const std::vector<Identifier>& names) const;
+  bool DeclaresType(const std::vector<Identifier>& names, idx_t column) const;
 
   std::string NewLineIdentifierToString() const {
     switch (dialect_options.state_machine_options.new_line.GetValue()) {

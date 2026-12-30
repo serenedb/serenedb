@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <memory>
 #include <optional>
 #include <tuple>
 
@@ -23,6 +24,7 @@
 #include "server/formats/json/enums.hpp"
 #include "server/formats/values/codecs.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
+#include "server/function/scalar/json/structure.hpp"
 
 namespace duckdb {
 
@@ -92,6 +94,8 @@ struct DateFormatMap {
     LogicalTypeId type) {
     return candidate_formats.find(type) != candidate_formats.end();
   }
+
+  std::shared_ptr<const JSONStructureNode> sampled;
 
  private:
   type_id_map_t<std::vector<JSONDateFormat>> candidate_formats;

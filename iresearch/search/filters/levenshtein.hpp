@@ -160,6 +160,9 @@ class LevenshteinAutomatonFilter final
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
+  TermPredicate::ptr CompileTermPredicateOver(
+    const TermReader& reader) const final;
+
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 };
 

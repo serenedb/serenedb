@@ -11,6 +11,7 @@
 
 #include "server/formats/csv/reader/options.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -312,6 +313,15 @@ std::vector<optional_idx> CSVReaderOptions::TypesByName(
     types[column.position] = type;
   }
   return types;
+}
+
+bool CSVReaderOptions::DeclaresType(const std::vector<Identifier>& names,
+                                    idx_t column) const {
+  return absl::c_any_of(sql_types_per_column,
+                        [&](const auto& declared) {
+                          return declared.first == names[column];
+                        }) &&
+         TypesByName(names)[column].IsValid();
 }
 
 std::string CSVReaderOptions::ToString(

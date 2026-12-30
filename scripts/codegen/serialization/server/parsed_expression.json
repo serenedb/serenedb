@@ -151,8 +151,18 @@
         "id": 203,
         "name": "symmetric",
         "type": "bool",
-        "accessor_mut": "SymmetricMutable()",
         "accessor": "Symmetric()"
+      }
+    ],
+    "text": [
+      "input",
+      "lower",
+      "upper",
+      {
+        "name": "symmetric",
+        "type": "bool",
+        "property": "symmetric",
+        "optional": true
       }
     ]
   },

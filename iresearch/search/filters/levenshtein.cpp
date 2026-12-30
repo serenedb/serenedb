@@ -463,6 +463,24 @@ TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicate() const {
   return options().source->Predicate();
 }
 
+TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicateOver(
+  const TermReader& reader) const {
+  if (options().max_terms == 0) {
+    return CompileTermPredicate();
+  }
+  const auto terms = CompileTermIterator(reader);
+  if (!terms) {
+    return nullptr;
+  }
+  std::vector<bstring> kept;
+  while (terms->next()) {
+    kept.emplace_back(terms->value());
+  }
+  return MakeTermPredicate([kept = std::move(kept)](bytes_view term) {
+    return absl::c_binary_search(kept, term);
+  });
+}
+
 TermPredicate::ptr ByEditDistance::CompileTermPredicate() const {
   auto lowered = LowerLevenshtein(field_id(), dict(), options(), kNoBoost);
   if (!lowered) {

@@ -1752,9 +1752,11 @@ class SubqueryPlanner final {
       auto needed = std::make_unique<BoundConjunctionExpression>(
         ExpressionType::CONJUNCTION_AND);
       for (const auto& answer : _answers) {
-        needed->GetChildrenMutable().push_back(answer.Test());
+        if (!answer.expression->IsVolatile()) {
+          needed->GetChildrenMutable().push_back(answer.Test());
+        }
       }
-      if (needed->IsVolatile()) {
+      if (needed->GetChildren().empty()) {
         return;
       }
       auto unknown = std::make_unique<BoundConstantExpression>(

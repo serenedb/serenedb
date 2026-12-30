@@ -40,3 +40,30 @@ ge	gt	lt	le	not_lt	within	seconds	days
 endloop
 
 endloop
+
+# Infinite bounds, and bounds outside of the years with known clock changes
+statement ok
+INSERT INTO rbcc VALUES (100000, 'infinity', NULL, 'infinity'), (200000, '-infinity', NULL, '-infinity'), (300000, '0099-05-01', '0099-05-01', '0099-05-01'), (400000, '9000-05-01', '9000-05-01', '9000-05-01');
+
+foreach zone Europe/Berlin America/New_York UTC
+
+statement ok
+SET TimeZone = '${zone}';
+
+foreach bound infinity -infinity 0099-05-01T12:00:00Z 9000-05-01T12:00:00Z 0050-01-01T00:00:00Z
+
+query
+SELECT found.*
+FROM (SELECT TIMESTAMPTZ '${bound}' AS x) AS bound,
+     LATERAL (SELECT
+       (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts @@ ts_ge(TIMESTAMPTZ '${bound}')) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts >= x) AS ge,
+       (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts @@ ts_lt(TIMESTAMPTZ '${bound}')) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts < x) AS lt,
+       (SELECT coalesce(sum(id), 0) FROM rbcc WHERE s @@ ts_le(TIMESTAMPTZ '${bound}')) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE s <= x) AS seconds,
+       (SELECT coalesce(sum(id), 0) FROM rbcc WHERE d @@ ts_gt(TIMESTAMPTZ '${bound}')) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE d > x) AS days) AS found;
+----
+ge	lt	seconds	days
+0	0	0	0
+
+endloop
+
+endloop

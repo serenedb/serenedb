@@ -50,6 +50,14 @@ with_nulls	filtered	of_numeric	of_real	of_nulls
 0	0	0	0	NULL
 
 
+query
+SELECT n / 2000 % 2 AS half, count(*) > 0 AS rows, stddev(CASE WHEN n / 1000 % 2 = 0 THEN x END) AS some_nulls, stddev(CASE WHEN n / 2000 % 2 = 0 THEN x END) AS all_nulls FROM same WHERE n > 0 GROUP BY 1 ORDER BY 1;
+----
+half	rows	some_nulls	all_nulls
+0	t	0	0
+1	t	0	NULL
+
+
 statement ok
 RESET threads;
 

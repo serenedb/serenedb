@@ -124,6 +124,89 @@ values
 1
 
 
+# every search keeps its own cap, wherever it stands
+query
+SELECT w FROM mtd GROUP BY w HAVING w @@ ts_levenshtein('cat', 1) AND w @@ ts_levenshtein('cats', 1);
+----
+w
+
+
+query
+SELECT w FROM mtd WHERE w @@ ts_levenshtein('cat', 1) GROUP BY w HAVING w @@ ts_levenshtein('cats', 1);
+----
+w
+
+
+query
+SELECT w FROM mtd GROUP BY w HAVING w @@ ts_levenshtein('cat', 1) OR w @@ ts_levenshtein('cats', 1) OR w = 'dog' ORDER BY w;
+----
+w
+cat
+cats
+dog
+
+
+query
+SELECT w FROM mtd GROUP BY w HAVING NOT (w @@ ts_levenshtein('cat', 1)) AND w LIKE '%at%' ORDER BY w;
+----
+w
+bat
+cats
+hat
+rat
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w = 'cat' AND w LIKE '%a%' AND w <> 'dog';
+----
+w
+cat
+
+
+query
+SELECT DISTINCT w FROM mtd WHERE w = 'cat' AND w = 'dog';
+----
+w
+
+
+statement ok
+CREATE TABLE mtd_near (id INT PRIMARY KEY, w VARCHAR NOT NULL);
+
+statement ok
+CREATE INDEX ON mtd_near USING inverted (w);
+
+statement ok
+INSERT INTO mtd_near VALUES (1, 'bats'), (2, 'calm');
+
+query
+SELECT w FROM mtd_near WHERE w @@ ts_levenshtein('cats', 2);
+----
+w
+bats
+
+
+query
+SELECT w FROM mtd_near WHERE w @@ ts_levenshtein('cats', 2) AND w LIKE 'ca%';
+----
+w
+
+
+query
+SELECT DISTINCT w FROM mtd_near WHERE w @@ ts_levenshtein('cats', 2) AND w LIKE 'ca%';
+----
+w
+
+
+query
+SELECT w FROM mtd_near WHERE w @@ ts_levenshtein('cats', 2) AND w LIKE 'ba%';
+----
+w
+bats
+
+
+statement ok
+DROP TABLE mtd_near;
+
 # a query that asks for the terms themselves has no cap
 query
 SELECT count(*) AS terms FROM (SELECT unnest(ts_dict_agg(w)) FROM mtd WHERE w @@ ts_levenshtein('cat', 1)) s;

@@ -692,11 +692,20 @@ void JsonScanGlobal::PlanDirect() {
   JsonPlanOptions plan;
   plan.rendering = options.rendering != ValueRendering::NATIVE;
   plan.date_format_map = columns.transform_options.date_format_map;
+  const optional_ptr<const JSONStructureNode> sampled =
+    plan.date_format_map ? plan.date_format_map->sampled.get() : nullptr;
   column_nodes.assign(column_count, DConstants::INVALID_INDEX);
   for (idx_t i = 0; i < column_count; i++) {
     const auto index =
       columns.column_indices.empty() ? nullptr : &columns.column_indices[i];
-    column_nodes[i] = PlanJsonNode(nodes, columns.types[i], index, plan);
+    auto value = sampled;
+    if (value && options.record_type != JSONRecordType::VALUES) {
+      if (features && columns.feature_columns[i].from_properties) {
+        value = value->Member("properties");
+      }
+      value = value ? value->Member(key_names[i]) : nullptr;
+    }
+    column_nodes[i] = PlanJsonNode(nodes, columns.types[i], index, plan, value);
   }
 }
 

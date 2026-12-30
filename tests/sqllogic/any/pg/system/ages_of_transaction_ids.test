@@ -27,3 +27,6 @@ oid	proname	arguments	result
 2058	age	timestamp without time zone, timestamp without time zone	interval
 2059	age	timestamp without time zone	interval
 3939	mxid_age	xid	integer
+
+statement error (function age\(unknown\) is not unique|Could not choose a best candidate function for the function call "age)
+SELECT age('2024-01-01');

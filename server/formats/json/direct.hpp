@@ -33,6 +33,7 @@
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "server/formats/values/parsers.hpp"
 #include "server/function/scalar/json/scalar.hpp"
+#include "server/function/scalar/json/structure.hpp"
 #include "server/function/scalar/json/transform.hpp"
 #include "simdjson.h"
 
@@ -144,6 +145,7 @@ struct JsonDirectNode {
   idx_t child = DConstants::INVALID_INDEX;
   idx_t key = DConstants::INVALID_INDEX;
   idx_t size = 0;
+  uint32_t fitting_formats = JSONStructureDescription::EVERY_FORMAT;
 };
 
 class JsonFlags {
@@ -205,7 +207,8 @@ struct JsonPlanOptions {
 
 idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
                    optional_ptr<const ColumnIndex> index,
-                   const JsonPlanOptions& plan);
+                   const JsonPlanOptions& plan,
+                   optional_ptr<const JSONStructureNode> sampled = nullptr);
 
 [[gnu::always_inline]] inline bool DecodeFastJson(
   JsonDirectFast fast, simdjson::ondemand::value& value, data_ptr_t data,

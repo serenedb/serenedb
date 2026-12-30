@@ -77,7 +77,7 @@ struct JSONScanData : public TableFunctionData {
   bool saw_every_record = false;
   //! The detected structure - only set when "keep_structure" is set and the
   //! schema was auto-detected
-  std::unique_ptr<JSONStructureNode> structure;
+  std::shared_ptr<const JSONStructureNode> structure;
 };
 
 struct JSONScanInfo : public TableFunctionInfo {

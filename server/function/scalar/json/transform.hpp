@@ -58,7 +58,7 @@ struct JSONTransformOptions {
 
 struct JSONTransform {
   static bool TransformStrings(Vector& string_vector, Vector& result,
-                               const idx_t count,
+                               const idx_t count, uint32_t fitting_formats,
                                JSONTransformOptions& options);
   static bool CastValues(Vector& source, Vector& result, const idx_t count,
                          JSONTransformOptions& options, bool success);

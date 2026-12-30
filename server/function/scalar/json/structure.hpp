@@ -11,13 +11,16 @@
 
 #pragma once
 
+#include <memory>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/json/key_image.hpp"
 #include "iresearch/utils/json/path.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 
@@ -49,7 +52,13 @@ struct JSONStructureNode {
 
   JSONStructureDescription& GetOrCreateDescription(LogicalTypeId type);
 
+  optional_ptr<const JSONStructureNode> Member(std::string_view name) const;
+  optional_ptr<const JSONStructureNode> Element() const;
+  JSONStructureNode AnyMember() const;
+  uint32_t FittingFormats() const;
+
  private:
+  optional_ptr<const JSONStructureDescription> Only(LogicalTypeId type) const;
   JSONStructureDescription& AddDescription(LogicalTypeId type);
 
  public:
@@ -113,7 +122,7 @@ struct JSONStructure {
                          const JSONStructureNode& node,
                          bool ignores_case = false);
   static void PreferFittingFormats(
-    const JSONStructureNode& node,
+    std::shared_ptr<const JSONStructureNode> node,
     std::shared_ptr<const DateFormatMap>& formats);
   static LogicalType StructureToType(
     ClientContext& context, const JSONStructureNode& node, idx_t max_depth,

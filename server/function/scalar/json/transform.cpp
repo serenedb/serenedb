@@ -11,9 +11,11 @@
 
 #include "server/function/scalar/json/transform.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
+
 #include <optional>
 #include <ranges>
-#include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -203,25 +205,31 @@ bool JSONTransform::CastValues(Vector& source, Vector& result,
 
 template<typename T>
 static bool FormatStrings(const Vector& string_vector, Vector& result,
-                          const idx_t count, JSONTransformOptions& options) {
-  const auto& formats =
+                          const idx_t count, const uint32_t fitting_formats,
+                          JSONTransformOptions& options) {
+  const auto& candidates =
     options.date_format_map->GetFormats(result.GetType().id());
+  absl::InlinedVector<const JSONDateFormat*, 16> formats;
+  for (const bool fits : {true, false}) {
+    for (const auto& candidate : std::views::reverse(candidates)) {
+      if (((candidate.bit & fitting_formats) != 0) == fits) {
+        formats.push_back(&candidate);
+      }
+    }
+  }
   const auto strings = FlatVector::GetData<string_t>(string_vector);
   const auto& validity = FlatVector::Validity(string_vector);
   T value;
-  const auto find_for = [&](const string_t& text) -> const JSONDateFormat* {
-    for (const auto& candidate : std::views::reverse(formats)) {
-      if (candidate.format.TryParse(text.AsView(), value)) {
-        return &candidate;
-      }
-    }
-    return nullptr;
+  const auto find_for = [&](const string_t& text) {
+    return absl::c_find_if(formats, [&](const auto* format) {
+      return format->format.TryParse(text.AsView(), value);
+    });
   };
 
-  const auto* first = &formats.back();
+  auto first = formats.begin();
   for (idx_t row = 0; row < count; row++) {
     if (validity.RowIsValid(row)) {
-      if (const auto* const found = find_for(strings[row])) {
+      if (const auto found = find_for(strings[row]); found != formats.end()) {
         first = found;
         break;
       }
@@ -238,8 +246,8 @@ static bool FormatStrings(const Vector& string_vector, Vector& result,
         if (chosen.format.TryParse(text.AsView(), value)) {
           return value;
         }
-        if (const auto* const other = find_for(text)) {
-          one_order &= other->group != chosen.group;
+        if (const auto other = find_for(text); other != formats.end()) {
+          one_order &= (*other)->group != chosen.group;
           return value;
         }
         if (success && options.strict_cast) {
@@ -251,16 +259,15 @@ static bool FormatStrings(const Vector& string_vector, Vector& result,
       });
     return one_order;
   };
-  if (read(*first)) {
+  if (read(**first)) {
     return success;
   }
-  for (const auto& candidate :
-       std::views::reverse(std::span(formats.data(), first))) {
-    if (candidate.group == first->group && read(candidate)) {
+  for (auto next = first + 1; next != formats.end(); ++next) {
+    if ((*next)->group == (*first)->group && read(**next)) {
       return success;
     }
   }
-  read(*first);
+  read(**first);
   return success;
 }
 
@@ -290,12 +297,14 @@ static bool FastDates(const Vector& string_vector, Vector& result,
 
 bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
                                      const idx_t count,
+                                     const uint32_t fitting_formats,
                                      JSONTransformOptions& options) {
   if (UsesDateFormats(result.GetType(), options.date_format_map)) {
     return result.GetType() == LogicalTypeId::DATE
-             ? FormatStrings<date_t>(string_vector, result, count, options)
+             ? FormatStrings<date_t>(string_vector, result, count,
+                                     fitting_formats, options)
              : FormatStrings<timestamp_t>(string_vector, result, count,
-                                          options);
+                                          fitting_formats, options);
   }
   if (result.GetType() == LogicalType::DATE &&
       FastDates(string_vector, result, count)) {

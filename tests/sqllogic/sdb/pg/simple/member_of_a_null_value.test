@@ -27,3 +27,10 @@ SELECT (NULL::STRUCT(a INT)).b IS NULL AS unknown, struct_extract(NULL::STRUCT(a
 ----
 unknown	unnamed	too_far	too_early	past_tuple	no_names	no_such	tag
 t	t	t	t	t	t	t	t
+
+
+query
+SELECT upper("string" := NULL) IS NULL AS named, pg_typeof(upper("string" := NULL)) AS type, union_extract(NULL::UNION(a INT, b TEXT), NULL) IS NULL AS no_name;
+----
+named	type	no_name
+t	text	t

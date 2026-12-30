@@ -206,10 +206,11 @@ const JsonKeyHint& JsonKeyMap::Find(std::string_view key,
 
 idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
                    optional_ptr<const ColumnIndex> index,
-                   const JsonPlanOptions& plan) {
+                   const JsonPlanOptions& plan,
+                   optional_ptr<const JSONStructureNode> sampled) {
   StackDepth::Check();
   if (type.HasBase() && !type.IsDomain()) {
-    return PlanJsonNode(nodes, type.Base(), index, plan);
+    return PlanJsonNode(nodes, type.Base(), index, plan, sampled);
   }
   if (index && index->ChildIndexCount() == 0) {
     index = nullptr;
@@ -218,6 +219,9 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
   const auto id = type.id();
   if (JSONTransform::UsesDateFormats(type, plan.date_format_map)) {
     node.kind = JsonDirectKind::STRING;
+    if (sampled) {
+      node.fitting_formats = sampled->FittingFormats();
+    }
   } else if (type.IsJSONType() && !type.IsDomain()) {
     node.kind = JsonDirectKind::JSON;
   } else if ((plan.rendering && id != LogicalTypeId::VARCHAR &&
@@ -278,7 +282,8 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
           node.keys.Add(name, i);
           node.children.push_back(
             PlanJsonNode(nodes, StructType::GetChildType(type, slot),
-                         index ? &index->GetChildIndex(i) : nullptr, plan));
+                         index ? &index->GetChildIndex(i) : nullptr, plan,
+                         sampled ? sampled->Member(name) : nullptr));
         }
         for (idx_t slot = 0; slot < child_count; slot++) {
           if (!kept[slot]) {
@@ -297,8 +302,8 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
         break;
       case LogicalTypeId::LIST:
         node.kind = JsonDirectKind::LIST;
-        node.child =
-          PlanJsonNode(nodes, ListType::GetChildType(type), nullptr, plan);
+        node.child = PlanJsonNode(nodes, ListType::GetChildType(type), nullptr,
+                                  plan, sampled ? sampled->Element() : nullptr);
         break;
       case LogicalTypeId::ARRAY:
         node.kind = JsonDirectKind::ARRAY;
@@ -313,8 +318,9 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
           node.key = PlanJsonNode(nodes, key_type, nullptr, plan);
           DropReferences(nodes, node.key);
         }
+        const auto any = sampled ? sampled->AnyMember() : JSONStructureNode{};
         node.child =
-          PlanJsonNode(nodes, MapType::ValueType(type), nullptr, plan);
+          PlanJsonNode(nodes, MapType::ValueType(type), nullptr, plan, any);
         break;
       }
       case LogicalTypeId::UNION:
@@ -1640,8 +1646,8 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
   auto& state = states[id];
   switch (node.kind) {
     case JsonDirectKind::STRING:
-      return JSONTransform::TransformStrings(*state.strings, *state.target,
-                                             count, options);
+      return JSONTransform::TransformStrings(
+        *state.strings, *state.target, count, node.fitting_formats, options);
     case JsonDirectKind::TEXT:
       return JSONTransform::CastValues(*state.strings, *state.target, count,
                                        options, true);

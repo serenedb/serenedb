@@ -252,11 +252,9 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
     // the binder has a specific target type: add a cast to that type
     result = BoundCastExpression::AddCastToType(binder, std::move(result),
                                                 target_type);
-  } else {
-    if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
-        !KeepsUnknownType()) {
-      throw ParameterNotResolvedException();
-    }
+  } else if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
+             !binder.TryAssumeResultType()) {
+    throw ParameterNotResolvedException();
   }
   if (result_type) {
     *result_type = result->GetReturnType();

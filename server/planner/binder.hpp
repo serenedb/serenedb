@@ -691,6 +691,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   optional_ptr<BoundParameterMap> GetParameters() const {
     return global_binder_state->parameters;
   }
+  bool TryAssumeResultType() const;
   void SetParameters(BoundParameterMap& parameters) {
     global_binder_state->parameters = parameters;
   }

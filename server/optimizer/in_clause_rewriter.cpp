@@ -98,10 +98,13 @@ void InClauseRewriter::VisitExpressionChildren(Expression& expression) {
 
 void InClauseRewriter::PlaceOtherConditionsBelow() {
   auto below = std::make_unique<LogicalFilter>();
+  bool comes_first = true;
   for (auto& condition : current_op->expressions) {
-    if (condition && &condition != current_condition.get() &&
-        !condition->IsObservable() &&
-        !ExpressionBarrier::Contains(*condition)) {
+    if (&condition == current_condition.get()) {
+      comes_first = false;
+    } else if (condition &&
+               (comes_first || (!condition->IsObservable() &&
+                                !ExpressionBarrier::Contains(*condition)))) {
       below->expressions.push_back(std::move(condition));
     }
   }

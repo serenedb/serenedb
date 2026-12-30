@@ -48,6 +48,7 @@
 #include "server/parser/statement/list.hpp"
 #include "server/parser/tableref/list.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -412,6 +413,15 @@ void Binder::TakeReads(Binder& planned,
   reads = std::move(planned.global_binder_state->reads);
   reads.next = 0;
   reads.Keep(std::move(replaced));
+}
+
+bool Binder::TryAssumeResultType() const {
+  auto parameters = GetParameters();
+  if (!parameters || GetBindingMode() != BindingMode::PREPARE) {
+    return false;
+  }
+  parameters->assumes_result_types = true;
+  return true;
 }
 
 void Binder::MoveCorrelatedExpressions(Binder& other) {

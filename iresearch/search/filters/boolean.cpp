@@ -167,7 +167,7 @@ class TermSetPredicate final : public TermPredicate {
   std::span<const TermClause> _terms;
 };
 
-bool CompileBucketInto(const Clauses& clauses,
+bool CompileBucketInto(const Clauses& clauses, const TermReader* reader,
                        std::vector<TermPredicate::ptr>& preds,
                        bool fuse_terms) {
   if (fuse_terms && clauses.terms.size() > 1 && SingleField(clauses.terms)) {
@@ -179,7 +179,8 @@ bool CompileBucketInto(const Clauses& clauses,
     }
   }
   return absl::c_all_of(clauses.filters, [&](const auto& filter) {
-    auto pred = filter->CompileTermPredicate();
+    auto pred = reader ? filter->CompileTermPredicateOver(*reader)
+                       : filter->CompileTermPredicate();
     if (!pred) {
       return false;
     }
@@ -232,6 +233,15 @@ void BooleanFilter::SetMinShouldMatch(uint32_t value) noexcept {
 }
 
 TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
+  return Compile(nullptr);
+}
+
+TermPredicate::ptr BooleanFilter::CompileTermPredicateOver(
+  const TermReader& reader) const {
+  return Compile(&reader);
+}
+
+TermPredicate::ptr BooleanFilter::Compile(const TermReader* reader) const {
   if (_must.empty() && _should.empty() && _must_not.empty()) {
     return nullptr;
   }
@@ -239,13 +249,13 @@ TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
   std::vector<TermPredicate::ptr> preds;
   preds.reserve(_must.size() + _must_not.size() + 1);
 
-  if (!CompileBucketInto(_must, preds, false)) {
+  if (!CompileBucketInto(_must, reader, preds, false)) {
     return nullptr;
   }
 
   std::vector<TermPredicate::ptr> excluded;
   excluded.reserve(_must_not.size());
-  if (!CompileBucketInto(_must_not, excluded, true)) {
+  if (!CompileBucketInto(_must_not, reader, excluded, true)) {
     return nullptr;
   }
   for (auto& pred : excluded) {
@@ -258,7 +268,7 @@ TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
     }
     std::vector<TermPredicate::ptr> optional;
     optional.reserve(_should.size());
-    if (!CompileBucketInto(_should, optional, _min_should_match == 1)) {
+    if (!CompileBucketInto(_should, reader, optional, _min_should_match == 1)) {
       return nullptr;
     }
     if (optional.size() == 1) {
@@ -292,7 +302,7 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
     }
     auto pred = child->CompileTermPredicate();
     if (!pred) {
-      pred = walked ? walked->CompileTermPredicate() : nullptr;
+      pred = walked ? walked->CompileTermPredicateOver(reader) : nullptr;
       if (walked && !pred) {
         return Filter::CompileTermIterator(reader);
       }
@@ -320,7 +330,7 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
       MakeTermPredicate(TermAcceptor{term.term})));
   }
   for (const auto& child : _must_not.filters) {
-    auto pred = child->CompileTermPredicate();
+    auto pred = child->CompileTermPredicateOver(reader);
     if (!pred) {
       return Filter::CompileTermIterator(reader);
     }

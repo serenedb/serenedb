@@ -406,7 +406,6 @@ bool IsExactType(const LogicalType& result) {
   return result.IsValid() &&
          !TypeVisitor::Contains(result, [](const LogicalType& type) {
            switch (type.id()) {
-             case LogicalTypeId::INVALID:
              case LogicalTypeId::SQLNULL:
              case LogicalTypeId::UNKNOWN:
              case LogicalTypeId::ANY:

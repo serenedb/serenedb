@@ -532,6 +532,9 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
     if (to.id() == LogicalTypeId::VARCHAR && !to.IsNamed()) {
       return 1;
     }
+    if (TakesOnlyItself(to)) {
+      return 20;
+    }
     // Prefer numeric types over date/time types for string literals,
     // matching PostgreSQL's type category preference (numeric is "preferred").
     // This makes 'SELECT '1' + 2' resolve to +(INTEGER, INTEGER) not +(DATE,

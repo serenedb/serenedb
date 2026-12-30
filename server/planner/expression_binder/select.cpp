@@ -13,7 +13,6 @@
 
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/binder.hpp"
-#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/query_node/select.hpp"
 
@@ -22,11 +21,6 @@ namespace duckdb {
 SelectBinder::SelectBinder(Binder& binder, ClientContext& context,
                            BoundSelectNode& node)
   : BaseSelectBinder(binder, context, node) {}
-
-bool SelectBinder::KeepsUnknownType() const {
-  const auto parameters = binder.GetParameters();
-  return binder.IsRoot() && parameters && parameters->assumes_result_types;
-}
 
 BindResult SelectBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,

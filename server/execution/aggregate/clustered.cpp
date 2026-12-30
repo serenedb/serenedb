@@ -129,6 +129,7 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
                                  sel_t* arena, uint64_t* slots,
                                  GroupRun* runs) {
   group_runs = runs;
+  consecutive = false;
 
   constexpr sel_t HALF_VEC = STANDARD_VECTOR_SIZE / 2;
   constexpr idx_t MAX_HOT_PER_CURSOR = MAX_HOTKEYS / 2;
@@ -315,7 +316,9 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
 void ClusteredAggr::SetSingleRun(data_ptr_t state_ptr, idx_t count) {
   D_ASSERT(group_runs == &single_run);
   n_group_runs = 1;
-  single_run = {state_ptr, nullptr, 0, count, 0};
+  single_run.state = state_ptr;
+  single_run.begin = 0;
+  single_run.count = count;
   cached_dict_sel = nullptr;
 }
 
@@ -331,11 +334,9 @@ const sel_t* ClusteredAggr::SelectedRows(
     return nullptr;
   }
   const auto* const dict_data = format.sel->data();
-  const auto run_range = runs();
   idx_t covered = 0;
-  if (absl::c_all_of(run_range, [&](const GroupRun& run) {
-        return !run.sel &&
-               run.begin == std::exchange(covered, covered + run.count);
+  if (consecutive && absl::c_all_of(runs(), [&](const GroupRun& run) {
+        return run.begin == std::exchange(covered, covered + run.count);
       })) {
     return dict_data;
   }
@@ -349,12 +350,12 @@ const sel_t* ClusteredAggr::SelectedRows(
   }
   auto composed_sel_data = state->composed_sel_data.get();
   idx_t pos = 0;
-  for (auto& run : run_range) {
-    for (idx_t k = 0; k < run.count; k++) {
-      composed_sel_data[pos + k] = dict_data[run.Row(k)];
+  VisitRuns([&](data_ptr_t, const auto& rows) {
+    for (idx_t k = 0; k < rows.count; k++) {
+      composed_sel_data[pos + k] = dict_data[rows[k]];
     }
-    pos += run.count;
-  }
+    pos += rows.count;
+  });
   cached_dict_sel = dict_data;
   return composed_sel_data;
 }
@@ -406,10 +407,16 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
     group_runs = std::make_unique_for_overwrite<ClusteredAggr::GroupRun[]>(
       ClusteredAggr::MAX_RUNS);
   }
+  auto* IRS_RESTRICT const built = group_runs.get();
   for (idx_t run = 0; run < runs; run++) {
-    group_runs[run] = {groups[run] + state_offset, nullptr, run,
-                       idx_t(starts[run + 1] - starts[run]), starts[run]};
+    const idx_t begin = starts[run];
+    const idx_t end = starts[run + 1];
+    built[run].state = groups[run] + state_offset;
+    built[run].begin = begin;
+    built[run].count = end - begin;
+    built[run].gid = run;
   }
+  clustered.consecutive = true;
   clustered.group_runs = group_runs.get();
   clustered.n_group_runs = runs;
   clustered.state = this;

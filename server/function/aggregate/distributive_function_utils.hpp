@@ -19,17 +19,18 @@ struct ClusteredStateCopy {
   template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
   static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
                           AggregateUnaryInput& input, const ROWS& rows) {
-    const auto& validity = input.input_mask;
+    if (rows.count < ClusteredAggr::RUNLENGTH_THRESHOLD) {
+      rows.VisitValid(0, [&](idx_t row) {
+        OP::template Operation<INPUT_TYPE, STATE, OP>(state, values[row],
+                                                      input);
+      });
+      return;
+    }
     idx_t first = 0;
-    while (first < rows.count && !validity.RowIsValid(rows[first])) {
+    while (first < rows.count && !rows.IsValid(rows[first])) {
       ++first;
     }
     if (first == rows.count) {
-      return;
-    }
-    if (rows.count == 1) {
-      OP::template Operation<INPUT_TYPE, STATE, OP>(state, values[rows[0]],
-                                                    input);
       return;
     }
     STATE local = state;
@@ -37,7 +38,7 @@ struct ClusteredStateCopy {
       OP::template Operation<INPUT_TYPE, STATE, OP>(local, values[row], input);
     };
     update(rows[first]);
-    rows.VisitValid(validity, first + 1, update);
+    rows.VisitValid(first + 1, update);
     state = local;
   }
 };

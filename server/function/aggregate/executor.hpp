@@ -72,10 +72,11 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryFlatLoop(const INPUT_TYPE* IRS_RESTRICT idata,
-                                   AggregateInputData& aggr_input_data,
-                                   STATE_TYPE** IRS_RESTRICT states,
-                                   const ValidityMask& mask, idx_t count) {
+  IRS_NO_INLINE static void UnaryFlatLoop(const INPUT_TYPE* IRS_RESTRICT idata,
+                                          AggregateInputData& aggr_input_data,
+                                          STATE_TYPE** IRS_RESTRICT states,
+                                          const ValidityMask& mask,
+                                          idx_t count) {
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
       AggregateUnaryInput input(aggr_input_data, mask);
       auto& base_idx = input.input_idx;
@@ -209,12 +210,12 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static constexpr bool HasClusteredOp =
-    requires(STATE_TYPE& state, const INPUT_TYPE* values,
-             AggregateUnaryInput& input, const ClusteredAggr::RowRange& rows) {
-      OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(state, values, input,
-                                                           rows);
-    };
+  static constexpr bool HasClusteredOp = requires(
+    STATE_TYPE& state, const INPUT_TYPE* values, AggregateUnaryInput& input,
+    const ClusteredAggr::RunRows<ClusteredAggr::RowRange, true>& rows) {
+    OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(state, values, input,
+                                                         rows);
+  };
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static void UnaryClustUpdate(Vector& input,

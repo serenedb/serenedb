@@ -189,6 +189,26 @@ SELECT count(DISTINCT list_aggregate(v, 'fsum')) FILTER (WHERE id % 2 = 1) AS su
 sums	averages
 1	1
 
+# variances of runs of every length, against whole numbers
+
+statement ok
+CREATE TABLE spreads AS SELECT n, i, CASE WHEN n % 2 = 0 OR (n + i) % 5 <> 0 THEN (i * 7919 + n) % 1009 - 400 END AS v FROM range(1, 200) a(n), range(200) b(i) WHERE i < n ORDER BY n, i;
+
+query
+SELECT count(*) AS runs, count(*) FILTER (WHERE abs(spread - exact) > 1e-9 * (1 + exact)) AS wrong, count(*) FILTER (WHERE abs(kept - kept_exact) > 1e-9 * (1 + kept_exact)) AS wrong_behind_filter FROM (SELECT n, var_pop(v) AS spread, (count(v) * sum(v::HUGEINT * v) - sum(v)::HUGEINT * sum(v))::DOUBLE / (count(v) * count(v)) AS exact FROM spreads GROUP BY n) a JOIN (SELECT n, var_pop(v) AS kept, (count(v) * sum(v::HUGEINT * v) - sum(v)::HUGEINT * sum(v))::DOUBLE / (count(v) * count(v)) AS kept_exact FROM spreads WHERE i % 3 <> 1 GROUP BY n) b USING (n);
+----
+runs	wrong	wrong_behind_filter
+199	0	0
+
+query
+SELECT count(*) AS rows, count(DISTINCT round(s, 6)) AS spreads, count(*) FILTER (WHERE abs(s * s - v) > 1e-6) AS wrong FROM (SELECT stddev_pop(v) OVER p AS s, var_pop(v) OVER p AS v FROM spreads WINDOW p AS (PARTITION BY n)) q;
+----
+rows	spreads	wrong
+19900	198	0
+
+statement ok
+DROP TABLE spreads;
+
 # a list whose sum overflows leaves nothing behind for the next ones
 
 query

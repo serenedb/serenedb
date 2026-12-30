@@ -11,9 +11,12 @@
 
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <complex>
 
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/function/aggregate/algebraic/pair_moments.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -31,6 +34,7 @@ struct StddevState {
 // method, DOI: 10.2307/1266577
 struct STDDevBaseOperation {
   static constexpr bool PLAIN_STATE = true;
+  static constexpr bool EXACT_RUNS = false;
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
@@ -48,31 +52,20 @@ struct STDDevBaseOperation {
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
+                                AggregateUnaryInput&, idx_t count) {
+    CombineStates(STATE{count, input, input - input}, state);
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
   static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
-                          AggregateUnaryInput& input, const ROWS& rows) {
-    const auto& validity = input.input_mask;
-    STATE run{};
-    double sum = 0;
-    rows.VisitValid(validity, 0, [&](idx_t row) {
-      sum += static_cast<double>(values[row]);
-      run.count++;
-    });
-    if (run.count == 0) {
-      return;
+                          AggregateUnaryInput&, const ROWS& rows) {
+    if constexpr (ROWS::CONSECUTIVE && !ROWS::CAN_HAVE_NULL) {
+      AddRun(state, values + rows[0], rows.count);
+    } else {
+      SDB_ASSERT(rows.count <= STANDARD_VECTOR_SIZE);
+      std::array<INPUT_TYPE, STANDARD_VECTOR_SIZE> valid;
+      AddRun(state, valid.data(), rows.CopyValid(values, valid.data()));
     }
-    run.mean = sum / static_cast<double>(run.count);
-    rows.VisitValid(validity, 0, [&](idx_t row) {
-      const double delta = static_cast<double>(values[row]) - run.mean;
-      run.dsquared += delta * delta;
-    });
-    CombineStates(run, state);
   }
 
   template<typename STATE>
@@ -102,6 +95,17 @@ struct STDDevBaseOperation {
   }
 
   static bool IgnoreNull() { return true; }
+
+ private:
+  template<typename STATE>
+  static void AddRun(STATE& state, const double* values, idx_t count) {
+    if (count == 0) {
+      return;
+    }
+    const auto moments = PairMoments::Of(values, count);
+    CombineStates(STATE{moments.count, moments.mean_x, moments.squares_x},
+                  state);
+  }
 };
 
 struct VarSampOperation : public STDDevBaseOperation {

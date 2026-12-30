@@ -20,8 +20,9 @@
 
 #pragma once
 
-#include <vector>
+#include <array>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate_function.hpp"
@@ -34,15 +35,19 @@ class AggregateRuns {
                      DataChunk& arguments, AggregateInputData& input,
                      data_ptr_t state);
 
-  idx_t Size() const { return runs.size(); }
   void Add(const idx_t begin, const idx_t count, const data_ptr_t state) {
-    runs.push_back({state, nullptr, 0, count, begin});
+    SDB_ASSERT(size < runs.size());
+    auto& run = runs[size++];
+    run.state = state;
+    run.begin = begin;
+    run.count = count;
   }
   void Update(const BoundAggregateFunction& function, DataChunk& arguments,
               AggregateInputData& input);
 
  private:
-  std::vector<ClusteredAggr::GroupRun> runs;
+  idx_t size = 0;
+  std::array<ClusteredAggr::GroupRun, ClusteredAggr::MAX_RUNS> runs;
   Vector row_states{LogicalType::POINTER};
   ClusteredAggrState clustering;
 };

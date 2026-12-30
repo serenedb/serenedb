@@ -184,7 +184,7 @@ struct FirstFunctionBase {
     }
     for (idx_t i = 0; i < rows.count; ++i) {
       input.input_idx = rows[LAST ? rows.count - 1 - i : i];
-      if (!SKIP_NULLS || input.RowIsValid()) {
+      if (!SKIP_NULLS || rows.IsValid(input.input_idx)) {
         OP::template Operation<INPUT_TYPE, STATE, OP>(
           state, values[input.input_idx], input);
         return;

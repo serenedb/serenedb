@@ -15,7 +15,9 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <type_traits>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -50,6 +52,7 @@ static inline bool I64VectorSumSafe(int64_t v) {
 //! keeps the regular scatter path over input-order addresses.
 struct ClusteredAggr {
   static constexpr idx_t RUNLENGTH_THRESHOLD = 6;
+  static constexpr idx_t LONG_RUN = 64;
   static constexpr idx_t MAX_RUNS = STANDARD_VECTOR_SIZE;
   static constexpr idx_t HOTKEYS_LOG2 = 5;
   static constexpr idx_t MAX_HOTKEYS = idx_t(1) << HOTKEYS_LOG2;
@@ -65,23 +68,78 @@ struct ClusteredAggr {
 
   struct RowRange {
     idx_t begin;
-    idx_t count;
 
     idx_t operator[](idx_t i) const { return begin + i; }
+  };
+
+  struct RowList {
+    const sel_t* rows;
+
+    idx_t operator[](idx_t i) const { return rows[i]; }
+  };
+
+  template<typename ROWS, bool NULLS>
+  struct RunRows {
+    static constexpr bool CONSECUTIVE = std::is_same_v<ROWS, RowRange>;
+    static constexpr bool CAN_HAVE_NULL = NULLS;
+
+    ROWS rows;
+    idx_t count;
+    const ValidityMask* validity;
+
+    idx_t operator[](idx_t i) const { return rows[i]; }
+
+    bool IsValid(idx_t row) const {
+      return !NULLS || validity->RowIsValidUnsafe(row);
+    }
+
+    idx_t CountValid() const {
+      if constexpr (!NULLS) {
+        return count;
+      } else if constexpr (CONSECUTIVE) {
+        return duckdb::CountValid(*validity, rows.begin, rows.begin + count);
+      } else {
+        idx_t valid = 0;
+        for (idx_t i = 0; i < count; ++i) {
+          valid += validity->RowIsValidUnsafe(rows[i]);
+        }
+        return valid;
+      }
+    }
+
+    template<typename T>
+    idx_t CopyValid(const T* values, T* copied) const {
+      idx_t valid = 0;
+      for (idx_t i = 0; i < count; ++i) {
+        const idx_t row = rows[i];
+        copied[valid] = values[row];
+        valid += IsValid(row);
+      }
+      return valid;
+    }
 
     template<typename Visit>
-    void VisitValid(const ValidityMask& validity, idx_t from,
-                    Visit&& visit) const {
-      if (validity.CannotHaveNull()) {
-        for (idx_t i = from; i < count; ++i) {
-          visit(begin + i);
+    IRS_FORCE_INLINE void VisitValid(idx_t from, Visit&& visit) const {
+      if constexpr (NULLS && CONSECUTIVE) {
+        if (count - from >= ValidityMask::BITS_PER_VALUE) {
+          VisitValidWords(from, visit);
+          return;
         }
-        return;
       }
-      for (const auto [row, rows, valid] :
-           ValidityWords(validity, begin + from, begin + count)) {
-        if (valid == ValidityMask::EntryWithValidBits(rows)) {
-          for (idx_t i = 0; i < rows; ++i) {
+      for (idx_t i = from; i < count; ++i) {
+        if (const idx_t row = rows[i]; IsValid(row)) {
+          visit(row);
+        }
+      }
+    }
+
+   private:
+    template<typename Visit>
+    void VisitValidWords(idx_t from, Visit& visit) const {
+      for (const auto [row, size, valid] :
+           ValidityWords(*validity, rows.begin + from, rows.begin + count)) {
+        if (valid == ValidityMask::EntryWithValidBits(size)) {
+          for (idx_t i = 0; i < size; ++i) {
             visit(row + i);
           }
         } else {
@@ -93,48 +151,15 @@ struct ClusteredAggr {
     }
   };
 
-  struct RowList {
-    const sel_t* rows;
-    idx_t count;
-
-    idx_t operator[](idx_t i) const { return rows[i]; }
-
-    template<typename Visit>
-    void VisitValid(const ValidityMask& validity, idx_t from,
-                    Visit&& visit) const {
-      if (validity.CannotHaveNull()) {
-        for (idx_t i = from; i < count; ++i) {
-          visit(idx_t(rows[i]));
-        }
-        return;
-      }
-      for (idx_t i = from; i < count; ++i) {
-        const idx_t row = rows[i];
-        if (validity.RowIsValidUnsafe(row)) {
-          visit(row);
-        }
-      }
-    }
-  };
-
   struct GroupRun {
     data_ptr_t state;  //! caller fills this after TryClustered; advanced
                        //! between aggregates
-    const sel_t* sel;  //! points to the tuple positions for this run
-    uint64_t gid;      //! raw group id for this run
-    idx_t count;       //! number of tuples in this group
-    idx_t begin;       //! first tuple position of a run without sel
-
-    idx_t Row(idx_t i) const { return sel ? sel[i] : begin + i; }
-
-    template<typename Visit>
-    void VisitRows(Visit&& visit) const {
-      if (sel) {
-        visit(RowList{sel, count});
-      } else {
-        visit(RowRange{begin, count});
-      }
-    }
+    union {
+      const sel_t* sel;  //! points to the tuple positions for this run
+      idx_t begin;       //! first tuple position, if the runs are consecutive
+    };
+    idx_t count;   //! number of tuples in this group
+    uint64_t gid;  //! raw group id for this run
   };
 
   ClusteredAggr() : group_runs(&single_run) {}
@@ -154,15 +179,16 @@ struct ClusteredAggr {
   }
 
   template<typename Visit>
+  void VisitRuns(Visit&& visit) const {
+    VisitRunsOf<false>(nullptr, visit);
+  }
+
+  template<typename Visit>
   void VisitRuns(const UnifiedVectorFormat& format, Visit&& visit) const {
-    const auto* selected = SelectedRows(format);
-    for (const auto& run : runs()) {
-      if (selected) {
-        visit(run.state, RowList{selected, run.count});
-        selected += run.count;
-      } else {
-        run.VisitRows([&](const auto& rows) { visit(run.state, rows); });
-      }
+    if (format.validity.CannotHaveNull()) {
+      VisitSelectedRuns<false>(format, visit);
+    } else {
+      VisitSelectedRuns<true>(format, visit);
     }
   }
 
@@ -184,6 +210,36 @@ struct ClusteredAggr {
  private:
   friend struct ClusteredAggrState;
 
+  template<bool CAN_HAVE_NULL, typename Visit>
+  void VisitRunsOf(const ValidityMask* validity, Visit& visit) const {
+    if (consecutive) {
+      for (const auto& run : runs()) {
+        visit(run.state, RunRows<RowRange, CAN_HAVE_NULL>{
+                           {run.begin}, run.count, validity});
+      }
+    } else {
+      for (const auto& run : runs()) {
+        visit(run.state,
+              RunRows<RowList, CAN_HAVE_NULL>{{run.sel}, run.count, validity});
+      }
+    }
+  }
+
+  template<bool CAN_HAVE_NULL, typename Visit>
+  void VisitSelectedRuns(const UnifiedVectorFormat& format,
+                         Visit& visit) const {
+    const auto* selected = SelectedRows(format);
+    if (!selected) {
+      VisitRunsOf<CAN_HAVE_NULL>(&format.validity, visit);
+      return;
+    }
+    for (const auto& run : runs()) {
+      visit(run.state, RunRows<RowList, CAN_HAVE_NULL>{
+                         {selected}, run.count, &format.validity});
+      selected += run.count;
+    }
+  }
+
   const sel_t* SelectedRows(const UnifiedVectorFormat& format) const;
 
   //! Build a clustered permutation of 0..count-1 from group ids into runs.
@@ -191,6 +247,7 @@ struct ClusteredAggr {
   bool TryClustered(const uint64_t* group_ids, sel_t count, sel_t* arena,
                     uint64_t* slots, GroupRun* runs);
 
+  bool consecutive = true;
   idx_t n_group_runs = 0;
   GroupRun single_run;
   GroupRun* group_runs;

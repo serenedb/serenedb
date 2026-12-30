@@ -129,23 +129,6 @@ struct CountFunction : public BaseCountFunction {
     }
   }
 
-  static idx_t CountRows(const ValidityMask& validity,
-                         const ClusteredAggr::RowRange& rows) {
-    return CountValid(validity, rows.begin, rows.begin + rows.count);
-  }
-
-  static idx_t CountRows(const ValidityMask& validity,
-                         const ClusteredAggr::RowList& rows) {
-    if (validity.CannotHaveNull()) {
-      return rows.count;
-    }
-    idx_t count = 0;
-    for (idx_t i = 0; i < rows.count; i++) {
-      count += validity.RowIsValidUnsafe(rows[i]);
-    }
-    return count;
-  }
-
   static void CountClusterUpdate(Vector inputs[], AggregateInputData&,
                                  idx_t input_count,
                                  const ClusteredAggr& clustered, idx_t) {
@@ -164,7 +147,7 @@ struct CountFunction : public BaseCountFunction {
     inputs[0].ToUnifiedFormat(format);
     clustered.VisitRuns(format, [&](data_ptr_t state, const auto& rows) {
       *reinterpret_cast<STATE*>(state) +=
-        UnsafeNumericCast<STATE>(CountRows(format.validity, rows));
+        UnsafeNumericCast<STATE>(rows.CountValid());
     });
   }
 

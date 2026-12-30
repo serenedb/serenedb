@@ -45,5 +45,11 @@ few	i4	i8	s4	si	filled
 3	-582492.722222	-2400362000000000	-2096973800	25350:00:00	3600
 4	-583372.611111	-2368686000000000	-2100141400	21490:00:00	3600
 
+query
+SELECT round(stddev_pop(0.1::double precision)::numeric, 9)::double precision AS same, var_samp(0.1::double precision) FILTER (WHERE id < 2) AS two, stddev_pop('Infinity'::double precision) AS infinite, stddev_samp(NULL::double precision) AS nothing FROM readings;
+----
+same	two	infinite	nothing
+0	0	NaN	NULL
+
 statement ok
 DROP TABLE readings;

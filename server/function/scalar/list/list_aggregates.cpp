@@ -53,9 +53,7 @@ class ElementUpdate {
           return child->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
         })) {
       _runs = std::make_unique_for_overwrite<Run[]>(STANDARD_VECTOR_SIZE);
-      return;
     }
-    _rows.Initialize(STANDARD_VECTOR_SIZE);
     if (!more.empty()) {
       _executor = std::make_unique<ExpressionExecutor>(state);
       for (const auto& child : more) {
@@ -68,9 +66,10 @@ class ElementUpdate {
   void Update(const UnifiedVectorFormat& lists, const data_ptr_t* states,
               idx_t count, const Vector& elements, AggregateInputData& input,
               ValidityMask& result_validity) {
+    static constexpr idx_t MIN_ROWS_PER_RUN = 2;
     DataChunk arguments;
     arguments.InitializeEmpty(_types);
-    if (_runs) {
+    if (_runs && elements.size() >= MIN_ROWS_PER_RUN * count) {
       UpdateRuns(lists, states, count, elements, arguments, input,
                  result_validity);
     } else {
@@ -104,7 +103,6 @@ class ElementUpdate {
       UnifiedVectorFormat::GetData<list_entry_t>(lists);
     auto* const runs = _runs.get();
     idx_t size = 0;
-    idx_t longest = 0;
     for (idx_t i = 0; i < count; ++i) {
       const auto list = lists.sel->get_index(i);
       if (!lists.validity.RowIsValid(list)) {
@@ -112,15 +110,16 @@ class ElementUpdate {
         continue;
       }
       const auto [offset, rows] = entries[list];
-      runs[size] = {states[i], nullptr, 0, rows, offset};
+      runs[size].state = states[i];
+      runs[size].begin = offset;
+      runs[size].count = rows;
       size += rows != 0;
-      longest = std::max<idx_t>(longest, rows);
     }
     if (size == 0) {
       return;
     }
     const std::span lists_with_rows{runs, size};
-    if (longest > STANDARD_VECTOR_SIZE) {
+    if (elements.size() > STANDARD_VECTOR_SIZE) {
       for (auto& run : lists_with_rows) {
         while (run.count > STANDARD_VECTOR_SIZE) {
           auto part = run;
@@ -137,6 +136,9 @@ class ElementUpdate {
   void UpdateRows(const UnifiedVectorFormat& lists, const data_ptr_t* states,
                   idx_t count, const Vector& elements, DataChunk& arguments,
                   AggregateInputData& input, ValidityMask& result_validity) {
+    if (!_rows.IsSet()) {
+      _rows.Initialize(STANDARD_VECTOR_SIZE);
+    }
     auto* const rows = _rows.data();
     auto* const row_states =
       FlatVector::GetDataMutable<data_ptr_t>(_row_states);

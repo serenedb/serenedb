@@ -41,6 +41,10 @@ struct PairMoments {
 
   static PairMoments MeansOf(const double* y, const double* x, idx_t rows);
   static PairMoments Of(const double* y, const double* x, idx_t rows);
+  static PairMoments Of(const double* x, idx_t rows) {
+    static constexpr idx_t FEW_ROWS = 16;
+    return rows < FEW_ROWS ? OfFew(x, rows) : OfMany(x, rows);
+  }
 
   void Add(double y, double x) {
     const auto n = static_cast<double>(++count);
@@ -56,6 +60,23 @@ struct PairMoments {
     squares_x += square_x;
     products += dx * (y - mean_y);
   }
+
+ private:
+  static PairMoments OfFew(const double* x, idx_t rows) {
+    double offsets = 0;
+    for (idx_t row = 1; row < rows; row++) {
+      offsets += x[row] - x[0];
+    }
+    const double mean = x[0] + offsets / static_cast<double>(rows);
+    double squares = 0;
+    for (idx_t row = 0; row < rows; row++) {
+      const double offset = x[row] - mean;
+      squares += offset * offset;
+    }
+    return {.count = rows, .mean_x = mean, .squares_x = squares};
+  }
+
+  static PairMoments OfMany(const double* x, idx_t rows);
 };
 
 template<typename OP>

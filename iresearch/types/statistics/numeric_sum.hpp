@@ -68,6 +68,16 @@ struct ValueSum<hugeint_t> {
   }
 };
 
+struct Int64Sum {
+  int64_t sum = 0;
+
+  template<typename T>
+  void Add(T value) {
+    sum += static_cast<int64_t>(value);
+  }
+  int64_t Total() const { return sum; }
+};
+
 template<typename T>
 IRS_FORCE_INLINE T ValueOrZero(T value, bool is_valid) {
   if constexpr (std::is_same_v<T, hugeint_t>) {
@@ -77,13 +87,11 @@ IRS_FORCE_INLINE T ValueOrZero(T value, bool is_valid) {
   }
 }
 
-template<typename T>
-std::optional<hugeint_t> SumOfValues(const T* values,
-                                     const ValidityMask& validity, idx_t from,
-                                     idx_t to) {
-  using Sum = std::optional<hugeint_t>;
+template<typename Sum, typename T>
+Sum AddUpValues(const T* values, const ValidityMask& validity, idx_t from,
+                idx_t to) {
   return irs::WithAvx512([&]() IRS_FORCE_INLINE -> Sum {
-    ValueSum<T> sum;
+    Sum sum;
     const auto add_valid = [&](idx_t row, idx_t end) IRS_FORCE_INLINE {
       for (; row < end; ++row) {
         sum.Add(values[row]);
@@ -91,7 +99,7 @@ std::optional<hugeint_t> SumOfValues(const T* values,
     };
     if (validity.CannotHaveNull()) {
       add_valid(from, to);
-      return sum.Total();
+      return sum;
     }
     for (const auto [row, rows, valid] : ValidityWords(validity, from, to)) {
       if (valid == ValidityMask::EntryWithValidBits(rows)) {
@@ -104,8 +112,15 @@ std::optional<hugeint_t> SumOfValues(const T* values,
       from = row + rows;
     }
     add_valid(from, to);
-    return sum.Total();
+    return sum;
   });
+}
+
+template<typename T>
+std::optional<hugeint_t> SumOfValues(const T* values,
+                                     const ValidityMask& validity, idx_t from,
+                                     idx_t to) {
+  return AddUpValues<ValueSum<T>>(values, validity, from, to).Total();
 }
 
 }  // namespace duckdb

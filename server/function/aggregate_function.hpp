@@ -637,6 +637,9 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
                              null_handling};
     if constexpr (AggregateExecutor::HasClusteredOp<State, Input, Op>) {
       result.cluster_update = UnaryClusterUpdate<State, Input, Op>;
+      if constexpr (requires { requires !Op::EXACT_RUNS; }) {
+        result.SetHasExactRuns(false);
+      }
     }
     if constexpr (requires(State& state, AggregateInputData& data) {
                     Op::template Destroy<State>(state, data);

@@ -20,9 +20,9 @@
 
 #include "server/function/aggregate/aggregate_runs.hpp"
 
-#include <absl/cleanup/cleanup.h>
-
 #include <algorithm>
+#include <span>
+#include <utility>
 
 #include "iresearch/vector/flat.hpp"
 
@@ -46,20 +46,20 @@ void AggregateRuns::Update(const BoundAggregateFunction& function,
 
 void AggregateRuns::Update(const BoundAggregateFunction& function,
                            DataChunk& arguments, AggregateInputData& input) {
-  const absl::Cleanup clear = [&] { runs.clear(); };
+  const std::span added{runs.data(), std::exchange(size, 0)};
   const auto count = arguments.size();
   if (const auto update = function.GetStateClusterUpdateCallback()) {
-    const ClusteredAggr clustered{runs, clustering};
+    const ClusteredAggr clustered{added, clustering};
     update(arguments.data.data(), input, arguments.ColumnCount(), clustered,
            count);
     return;
   }
-  if (runs.size() == 1) {
-    Update(function, arguments, input, runs.front().state);
+  if (added.size() == 1) {
+    Update(function, arguments, input, added.front().state);
     return;
   }
   auto* const states = FlatVector::GetDataMutable<data_ptr_t>(row_states);
-  for (const auto& run : runs) {
+  for (const auto& run : added) {
     std::fill_n(states + run.begin, run.count, run.state);
   }
   FlatVector::SetSize(row_states, count_t(count));

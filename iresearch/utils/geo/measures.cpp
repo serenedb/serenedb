@@ -24,6 +24,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
@@ -64,16 +65,17 @@ double WithXY(const Vertices& vertices, Function&& function) noexcept {
 }  // namespace
 
 double RingArea(const Vertices& ring) noexcept {
-  if (ring.size() < 4) {
-    return 0;
-  }
+  return std::abs(SignedRingArea(ring));
+}
+
+double SignedRingArea(const Vertices& ring) noexcept {
+  SDB_ASSERT(ring.size() > 1);
   return WithXY(ring, [&](auto x, auto y) {
     const auto origin = x(0);
-    return std::abs(SumOf(ring.size() - 2,
-                          [&](idx_t at) {
-                            return (x(at + 1) - origin) * (y(at + 2) - y(at));
-                          })) /
-           2;
+    const auto twice = SumOf(ring.size() - 2, [&](idx_t at) {
+      return (x(at + 1) - origin) * (y(at + 2) - y(at));
+    });
+    return twice / 2;
   });
 }
 
@@ -96,7 +98,7 @@ struct Plane {
   static double AreaOf(const Vertices& ring) noexcept { return RingArea(ring); }
 };
 
-struct Space {
+struct Space : Plane {
   static double LengthOf(const Vertices& line) noexcept {
     if (!line.Has(2)) {
       return Plane::LengthOf(line);
@@ -109,10 +111,6 @@ struct Space {
       length += std::sqrt(dx * dx + dy * dy + dz * dz);
     }
     return length;
-  }
-
-  static double AreaOf(const Vertices& ring) noexcept {
-    return Plane::AreaOf(ring);
   }
 };
 
@@ -242,9 +240,6 @@ class OnGlobe {
   }
 
   double AreaOf(const Vertices& ring) const noexcept {
-    if (ring.size() < 4) {
-      return 0;
-    }
     Surface surface{_surface};
     ForEachEdge(_ground, ring, [&](idx_t at, const auto& from, const auto& to) {
       const auto strip = _ground.Under(from, to);

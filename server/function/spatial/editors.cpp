@@ -34,6 +34,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
+#include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/snapping.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
@@ -171,21 +172,12 @@ void Reverse(DataChunk& args, ExpressionState&, Vector& result) {
                [&](ShapeWriter&) { return Reversed{.columns = columns}; });
 }
 
-double SignedArea(const Vertices& ring) noexcept {
-  double area = 0;
-  const auto x = ring.X(0);
-  for (idx_t at = 1; at + 1 < ring.size(); ++at) {
-    area += (ring.X(at) - x) * (ring.Y(at + 1) - ring.Y(at - 1));
-  }
-  return area;
-}
-
 struct Oriented : Editing {
   irs::geo::Vertices Vertices(GeometryShape shape, uint32_t ring,
                               const irs::geo::Vertices& vertices) {
     const bool counter_clockwise = (ring == 0) == shells_counter_clockwise;
-    if (shape.type != POLYGON || vertices.size() < 4 ||
-        (SignedArea(vertices) > 0) == counter_clockwise) {
+    if (shape.type != POLYGON || vertices.size() == 0 ||
+        (irs::geo::SignedRingArea(vertices) >= 0) == counter_clockwise) {
       return vertices;
     }
     return Reversed{.columns = columns}.Of(vertices);
@@ -238,7 +230,8 @@ struct Moved : Editing {
       return rows[row][0] * x + rows[row][1] * y + rows[row][2] * z +
              offset[row];
     };
-    if (vertices.Has(2)) {
+    const bool is_tilted = rows[0][2] != 0 || rows[1][2] != 0;
+    if (vertices.Has(2) && is_tilted) {
       for (idx_t at = 0; at != count; ++at) {
         const auto x = xs[at];
         const auto y = ys[at];
@@ -248,6 +241,9 @@ struct Moved : Editing {
         zs[at] = to(2, x, y, z);
       }
     } else {
+      for (idx_t at = 0; vertices.Has(2) && at != count; ++at) {
+        zs[at] = to(2, xs[at], ys[at], zs[at]);
+      }
       for (idx_t at = 0; at != count; ++at) {
         const auto x = xs[at];
         const auto y = ys[at];
@@ -707,7 +703,10 @@ struct Segmented : Editing {
       }
       columns.Add(to);
     }
-    return columns.View();
+    constexpr idx_t kSmallestRing = 4;
+    const bool is_flat =
+      shape.type == POLYGON && columns.size() < kSmallestRing;
+    return is_flat ? vertices : columns.View();
   }
 
   void Split(const Columns::Values& from, const Columns::Values& to) {

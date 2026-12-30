@@ -253,3 +253,10 @@ SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 0 0.5)'::geometry, 1, 'join=mi
 ----
 narrow	wide	cut	back	straight
 POLYGON((-0.7381 0.2619,-0.9988 0.5499,0.0499 1.4988,11.024 0.95,10.9753 -1,0 -1,-1 0,-0.7381 0.2619))	POLYGON((-0.5025 0.4975,-0.995 1.0995,0.0995 1.995,12.0424 0.8007,11.9526 -1,0 -1,-1 0,-0.5025 0.4975))	POLYGON((-1 0,-1 0.5,0.0499 1.4988,10.5245 0.975,10.4752 -1,0 -1,-1 0))	POLYGON((-1 5.5e-10,-1 1.1e-9,1e-10 1,13 1,13 -1,10 -1,0 -1,-1 0,-1 5.5e-10))	POLYGON((5 1,10 1,10 -1,5 -1,0 -1,0 1,5 1))
+
+
+query
+SELECT ST_AsText(ST_OffsetCurve('LINESTRING EMPTY'::geometry, 1)) AS of_no_line, ST_AsText(ST_OffsetCurve('POINT EMPTY'::geometry, 1)) AS of_no_point;
+----
+of_no_line	of_no_point
+LINESTRING EMPTY	POINT EMPTY

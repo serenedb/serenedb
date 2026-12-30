@@ -71,6 +71,87 @@ ST_3DClosestPoint({g}, {o}); ST_3DShortestLine({g}, {o}); ST_Intersection({g}, {
 ST_Difference({o}, {g}); ST_Union({g}, {o}); ST_SymDifference({g}, {o}); ST_Snap({g}, {o}, 1); ST_Intersects_Extent({g}, {o});
 {g} && {o}; {g} &< {o}; {g} &> {o}; {g} << {o}; {g} >> {o}; {g} &<| {o}; {g} |&> {o}; {g} <<| {o}; {g} |>> {o}; {g} ~ {o};
 {g} @ {o}; {g} ~= {o}; {g} &&& {o}; {g} <-> {o}; {g} <#> {o}; {g} <<->> {o}; {g} = {o}; {g} < {o}; {g} >= {o}"""
+MORE = """
+ST_Simplify({g}, 10, true); ST_SimplifyVW({g}, 100); ST_SetEffectiveArea({g}, 1, 1); ST_SimplifyPolygonHull({g}, 0.5);
+ST_SimplifyPolygonHull({g}, 0.5, false); ST_SimplifyPreserveTopology({g}, 10); ST_FilterByM({g}, 1, 2); ST_LocateBetween({g}, 1, 3);
+ST_LocateBetween({g}, 1, 3, 0.5); ST_LocateAlong({g}, 2); ST_LocateBetweenElevations({g}, 1, 2); ST_ChaikinSmoothing({g}, 2, true);
+ST_ReducePrecision({g}, 5); ST_SnapToGrid({g}, 5); ST_MakeValid({g}, 'method=structure');
+ST_MakeValid({g}, 'method=structure keepcollapsed=false'); ST_CollectionExtract({g}, 1); ST_CollectionExtract({g}, 2);
+ST_CollectionExtract({g}, 3); ST_AsMVTGeom({g}, 'BOX(0 0, 8 8)'::box2d); ST_AsMVTGeom({g}, 'BOX(1 1, 3 3)'::box2d, 16, 0);
+ST_AsMVTGeom({g}, 'BOX(0 0, 1000 1000)'::box2d, 16, 0); ST_Buffer({g}, 1, 'endcap=flat join=mitre'); ST_Buffer({g}, 1, 'side=left');
+ST_Buffer({g}, 1, 'side=right'); ST_Buffer({g}, 0); ST_ConcaveHull({g}, 0, true); ST_DelaunayTriangles({g}, 5);
+ST_DelaunayTriangles({g}, 0, 1); ST_VoronoiPolygons({g}); ST_VoronoiLines({g}); ST_MinimumClearanceLine({g}); ST_UnaryUnion({g}, 1);
+ST_WrapX({g}, 1, 5); ST_RemovePoint({g}, 0); ST_AddPoint({g}, 'POINT(7 7)', 1); ST_SetPoint({g}, -1, 'POINT(7 7)');
+ST_LineSubstring({g}, 0, 0); ST_LineSubstring({g}, 0, 1); ST_LineExtend({g}, 1, 1); ST_MakePolygon({g}); ST_ForceSFS({g});
+ST_Rotate({g}, 1, 'POINT(1 1)'); ST_RotateX({g}, 1); ST_Boundary({g}); ST_OffsetCurve({g}, 0.5); ST_Node({g}); ST_LineMerge({g});
+ST_ExteriorRing({g}); ST_InteriorRingN({g}, 1); ST_Polygonize(ARRAY[{g}]); ST_BuildArea({g}); ST_TriangulatePolygon({g});
+ST_GeometricMedian({g}); ST_ConcaveHull({g}, 0.5); ST_AddMeasure({g}, 0, 1); ST_LineInterpolatePoints({g}, 0.3);
+ST_GeomFromGeoJSON(ST_AsGeoJSON({g})); ST_GeomFromTWKB(ST_AsTWKB({g})); ST_GeomFromGML(ST_AsGML({g}));
+ST_Buffer({g}::geography, 1000)::geometry; ST_Segmentize({g}::geography, 100000)::geometry; ST_Centroid({g}::geography)::geometry"""
+MADE = """
+ST_Intersection({g}, {o}); ST_Difference({g}, {o}); ST_Difference({o}, {g}); ST_Union({g}, {o}); ST_SymDifference({g}, {o});
+ST_Union({g}, {o}, 0.5); ST_Snap({g}, {o}, 1); ST_Split({g}, {o}); ST_SharedPaths({g}, {o}); ST_Collect({g}, {o});
+ST_ClosestPoint({g}, {o}); ST_ShortestLine({g}, {o}); ST_LongestLine({g}, {o}); ST_3DShortestLine({g}, {o}); ST_ClipByBox2D({g}, {o}::box2d);
+ST_Intersection({g}::geography, {o}::geography)::geometry; ST_VoronoiPolygons({g}, 0, {o})"""
+ODD = [
+    "POINT(1 2)",
+    "POINT EMPTY",
+    "POINT Z(1 2 3)",
+    "POINT M(1 2 3)",
+    "POINT ZM(1 2 3 4)",
+    "POINT Z EMPTY",
+    "MULTIPOINT(1 1)",
+    "MULTIPOINT(1 1, 1 1, 2 2)",
+    "MULTIPOINT EMPTY",
+    "MULTIPOINT(EMPTY, 1 1)",
+    "MULTIPOINT Z(1 1 1, 1 1 2)",
+    "LINESTRING EMPTY",
+    "LINESTRING(0 0, 0 0)",
+    "LINESTRING(0 0, 0 0, 0 0)",
+    "LINESTRING(0 0, 1 0, 0 0)",
+    "LINESTRING(0 0, 1 1, 2 2, 1 1)",
+    "LINESTRING(0 0, 4 0, 4 4, 0 4, 0 0)",
+    "LINESTRING(0 0, 4 4, 4 0, 0 4, 0 0)",
+    "LINESTRING(0 0, 4 4, 4 0, 0 4)",
+    "LINESTRING Z(0 0 1, 0 0 2, 3 3 NaN, 5 0 1)",
+    "LINESTRING M(0 0 1, 3 3 1, 5 0 9)",
+    "LINESTRING ZM(0 0 1 5, 2 0 1 7, 2 0 1 7, 5 0 9 NaN)",
+    "LINESTRING(0 0, NaN NaN, 1 1)",
+    "LINESTRING(0 0, 10 0, 0 0.001)",
+    "MULTILINESTRING EMPTY",
+    "MULTILINESTRING(EMPTY, (0 0, 1 1))",
+    "MULTILINESTRING((0 0, 1 1), (1 1, 2 2), (2 2, 2 3))",
+    "MULTILINESTRING((0 0, 2 0), (1 -1, 1 1), (0 0, 2 0))",
+    "MULTILINESTRING Z((0 0 1, 1 1 2), (5 5 NaN, 6 6 1))",
+    "MULTILINESTRING((0 0, 0 0), (3 3, 3 3))",
+    "POLYGON EMPTY",
+    "POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))",
+    "POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))",
+    "POLYGON((0 0, 1 1, 2 2, 0 0))",
+    "POLYGON((1 1, 1 1, 1 1, 1 1))",
+    "POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))",
+    "POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 1 2, 2 2, 2 1, 1 1), (4 4, 4 5, 5 5, 5 4, 4 4))",
+    "POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (5 0, 7 3, 3 3, 5 0))",
+    "POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 5, 5 10, 10 5, 5 0, 0 5))",
+    "POLYGON((0 0, 4 0, 4 4, 2 2, 4 4, 0 4, 0 0))",
+    "POLYGON((0 0, 0 0, 4 0, 4 0, 4 4, 0 4, 0 4, 0 0))",
+    "POLYGON Z((0 0 1, 4 0 2, 4 4 3, 0 4 NaN, 0 0 1))",
+    "POLYGON ZM((0 0 1 1, 4 0 2 2, 4 4 3 3, 0 0 1 1))",
+    "POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (20 20, 21 20, 21 21, 20 20))",
+    "POLYGON((0 0, 1 0, 1 0, 0 0), (3 3, 4 3, 4 4, 3 3))",
+    "MULTIPOLYGON EMPTY",
+    "MULTIPOLYGON(EMPTY, ((0 0, 1 0, 1 1, 0 0)))",
+    "MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((1 0, 2 0, 2 1, 1 0)))",
+    "MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((2 2, 6 2, 6 6, 2 6, 2 2)))",
+    "MULTIPOLYGON(((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 8 1, 8 8, 1 8, 1 1)), ((3 3, 5 3, 5 5, 3 3)))",
+    "MULTIPOLYGON Z(((0 0 1, 1 0 1, 1 1 1, 0 0 1)), ((5 5 2, 6 5 2, 6 6 2, 5 5 2)))",
+    "GEOMETRYCOLLECTION EMPTY",
+    "GEOMETRYCOLLECTION(POINT EMPTY, LINESTRING EMPTY)",
+    "GEOMETRYCOLLECTION(POINT(1 1), LINESTRING(0 0, 2 2), POLYGON((0 0, 4 0, 4 4, 0 4, 0 0)))",
+    "GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 1)), MULTIPOINT(2 2, 3 3))",
+    "GEOMETRYCOLLECTION(POLYGON((0 0, 4 0, 4 4, 0 4, 0 0)), POLYGON((2 2, 6 2, 6 6, 2 6, 2 2)))",
+    "GEOMETRYCOLLECTION Z(POINT Z(1 1 1), LINESTRING Z(0 0 0, 5 5 5))",
+]
 OTHERS = {
     "an area": "'POLYGON((-10 -8, 12 -9, 9 14, 0 3, -11 10, -10 -8), (-3 -3, -3 -2, -2 -2, -2 -3, -3 -3))'::geometry",
     "a line": "'LINESTRING Z (-20 -20 1, 0 5 2, 3 -7 3, 25 25 4)'::geometry",
@@ -83,16 +164,34 @@ def listed(functions):
     return [" ".join(function.split()) for function in functions.split(";")]
 
 
-def check(table, functions, other="", where=""):
+def expect_none(functions, condition, source):
     functions = listed(functions)
     for start in range(0, len(functions), 12):
         some = functions[start:start + 12]
         names = [function.format(g="shape", o="other").replace("'", "") for function in some]
-        counts = ", ".join(
-            f"count(*) FILTER (WHERE ({function.format(g='g', o=other)}) IS DISTINCT FROM "
-            f"({function.format(g='same', o=other)})) AS \"{name}\"" for function, name in zip(some, names))
-        t.expect(f"SELECT {counts} FROM (SELECT g, ST_GeomFromEWKB(ST_AsEWKB(g)) AS same FROM {table}{where}) s",
-                 names, [[0] * len(some)])
+        counts = ", ".join(f"count(*) FILTER (WHERE {condition(function)}) AS \"{name}\"" for function, name in zip(some, names))
+        t.expect(f"SELECT {counts} FROM {source}", names, [[0] * len(some)])
+
+
+def check(table, functions, other="", where=""):
+    expect_none(functions, lambda function: f"({function.format(g='g', o=other)}) IS DISTINCT FROM "
+                                            f"({function.format(g='same', o=other)})",
+                f"(SELECT g, ST_GeomFromEWKB(ST_AsEWKB(g)) AS same FROM {table}{where}) s")
+
+
+def check_odd(functions):
+    expect_none(functions, lambda function: f"TRY({function.format(g='g', o='o')}) IS DISTINCT FROM "
+                                            f"TRY({function.format(g='same', o='same_other')})",
+                "(SELECT g, encode(ST_AsEWKB(g), 'hex')::geometry AS same, o, encode(ST_AsEWKB(o), 'hex')::geometry AS same_other "
+                "FROM odd_pairs) s" if "{o}" in functions else
+                "(SELECT g, encode(ST_AsEWKB(g), 'hex')::geometry AS same FROM odd) s")
+
+
+def check_readable(functions):
+    def broken(function):
+        made = f"TRY({function.format(g='g', o='o')})"
+        return f"{made} IS DISTINCT FROM TRY(ST_GeomFromEWKB(ST_AsEWKB({made})))"
+    expect_none(functions, broken, "odd_pairs" if "{o}" in functions else "odd")
 
 
 tables = {}
@@ -116,6 +215,9 @@ table("one_or_many", "", "xy", f"CASE WHEN i % 4 = 0 THEN {SHAPES['polygons']} W
 table("all_types", "", "xy", "CASE i % 8 " + " ".join(
     f"WHEN {n} THEN {AXES[list(AXES)[n % 4]].format(shape)}" for n, shape in enumerate(SHAPES.values())) +
     f" WHEN 6 THEN ST_Collect({PLACE}, {DISK}) END", 300)
+t.statement("CREATE TABLE odd AS SELECT i AS id, shape::geometry AS g FROM (VALUES " +
+            ", ".join(f"({i}, '{shape}')" for i, shape in enumerate(ODD)) + ") v(i, shape)")
+t.statement("CREATE TABLE odd_pairs AS SELECT a.g, b.g AS o FROM odd a, odd b WHERE (a.id * 7 + b.id * 3) % 5 = 0")
 t.statement("CHECKPOINT")
 
 for name, (kind, axes) in tables.items():
@@ -128,5 +230,13 @@ for name, (kind, axes) in tables.items():
     for title, other in OTHERS.items():
         t.section(f"{name}: with {title}.")
         check(name, PAIRS, other)
+
+t.section("Odd shapes: empty parts, NaN, repeated vertices, rings without an inside, nested collections. Where a function "
+          "fails, it fails for both.")
+check_odd(TEXTS + ";" + NUMBERS + ";" + SHAPED + ";" + MORE + ";" + ";".join(OWN.values()))
+check_odd(PAIRS + ";" + MADE)
+t.section("Whatever a function makes of them is a shape that can be read again.")
+check_readable(SHAPED + ";" + MORE)
+check_readable(MADE)
 
 t.write()

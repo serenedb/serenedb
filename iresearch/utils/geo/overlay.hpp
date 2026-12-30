@@ -200,7 +200,8 @@ class Overlay {
     double z;
   };
 
-  [[noreturn]] void ThrowCrossing(const std::optional<Point>& near) const;
+  [[noreturn]] void ThrowCrossing(
+    std::optional<Point> near, std::span<const PlaneShape* const> shapes) const;
 
   void ComputeEdges(OverlayKind kind, const PlaneShape& left,
                     const PlaneShape* right, double grid_size,

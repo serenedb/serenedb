@@ -51,18 +51,16 @@ class PlaneCentroid {
     if (count == 0) {
       return;
     }
-    if (!_has_base) {
-      _base = {vertices.X(0), vertices.Y(0)};
-      _has_base = !(std::isnan(_base.x) && std::isnan(_base.y));
-    }
     if (_type == POINT || _type == MULTIPOINT) {
       for (idx_t at = 0; at != count; ++at) {
         if (!vertices.IsEmpty(at)) {
+          StartAt(vertices, at);
           AddPoint(At(vertices, at));
         }
       }
       return;
     }
+    StartAt(vertices, 0);
     if (_type == POLYGON) {
       AddRing(vertices);
       _shell = false;
@@ -85,6 +83,13 @@ class PlaneCentroid {
   }
 
  private:
+  void StartAt(const Vertices& vertices, idx_t at) noexcept {
+    if (!_has_base) {
+      _base = {vertices.X(at), vertices.Y(at)};
+      _has_base = true;
+    }
+  }
+
   Point At(const Vertices& vertices, idx_t at) const noexcept {
     return {vertices.X(at) - _base.x, vertices.Y(at) - _base.y};
   }

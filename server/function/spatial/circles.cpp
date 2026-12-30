@@ -364,6 +364,11 @@ void Medians(DataChunk& args, ExpressionState&, Vector& result) {
       continue;
     }
     const auto tolerance = tolerances[row];
+    if (rows[row].IsPoint()) {
+      rows[row].Read(writer);
+      out.Set(row, writer.Finish());
+      continue;
+    }
     median.Read(rows[row]);
     out.Set(row, median.Compute(
                    tolerance.IsValid() ? std::optional{tolerance.GetValue()}

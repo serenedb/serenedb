@@ -46,7 +46,7 @@ void Coverage::Add(const GeometryRow& row) {
     AddNothing();
     return;
   }
-  row.Read(_shape);
+  row.Read(RingsWithInside{_shape});
   const auto own = static_cast<uint32_t>(_types.size());
   const auto runs = static_cast<uint32_t>(_shape.Runs().size());
   _types.push_back(type);

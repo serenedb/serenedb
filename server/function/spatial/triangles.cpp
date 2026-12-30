@@ -307,7 +307,8 @@ void PolygonHulls(DataChunk& args, ExpressionState&, Vector& result) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG(kName, " takes only polygons"));
       }
-      shape.Read(row);
+      shape.Clear();
+      row.Read(irs::geo::RingsWithInside{shape});
       shape.CheckCoordinates(kName);
       fraction = std::min(std::abs(fraction), 1.0);
       if (shape.IsEmpty() || !(fraction < 1)) {

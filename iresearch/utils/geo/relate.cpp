@@ -109,9 +109,7 @@ class NodeBuilder {
     auto from = AddEdge(section, 0, /*forward=*/false);
     const auto count = _edges.size();
     const auto to = AddEdge(section, 1, /*forward=*/true);
-    if (!from || !to) {
-      return;
-    }
+    SDB_ASSERT(from && to);
     if (_edges.size() != count && *to <= *from) {
       ++*from;
     }
@@ -438,8 +436,11 @@ class Verdict {
         return Overlap();
       case Touches:
         return Meets(Interior, Interior);
-      default:
-        return false;
+      case Intersects:
+      case Disjoint:
+      case ContainsProperly:
+      case WithinProperly:
+        SDB_UNREACHABLE();
     }
   }
 
@@ -473,8 +474,9 @@ class Verdict {
         return Overlap();
       case Touches:
         return !Meets(Interior, Interior) && HasCommonPoint();
-      default:
-        return false;
+      case ContainsProperly:
+      case WithinProperly:
+        SDB_UNREACHABLE();
     }
   }
 
@@ -584,12 +586,9 @@ class Evaluation {
         }
         Update(first, Interior, Exterior, 1);
         break;
-      case 2:
+      default:
         Update(first, Boundary, Exterior, 1);
         Update(first, Interior, Exterior, 2);
-        break;
-      default:
-        break;
     }
   }
 
@@ -793,9 +792,6 @@ class Evaluation {
   }
 
   void IntersectTrees(bool first, bool second, const Box& common) {
-    if (_verdict.IsKnown()) {
-      return;
-    }
     EdgeTree::Join(
       Of(first).Shape().Tree(), Of(second).Shape().Tree(), _scratch.pairs,
       [&](const Box& box, const Box& other_box) {

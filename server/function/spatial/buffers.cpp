@@ -235,17 +235,20 @@ void BufferSegments(DataChunk& args, ExpressionState& state, Vector& result) {
 
 class LineSink {
  public:
-  void Begin(GeometryShape shape, uint32_t) {
-    if (shape.type != GeometryType::LINESTRING &&
-        shape.type != GeometryType::MULTILINESTRING &&
-        shape.type != GeometryType::GEOMETRYCOLLECTION) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ST_OffsetCurve takes only lines"));
-    }
+  void Begin(GeometryShape shape, uint32_t) noexcept {
+    is_line = shape.type == GeometryType::LINESTRING ||
+              shape.type == GeometryType::MULTILINESTRING;
   }
   void End() noexcept {}
 
   void Part(const irs::geo::Vertices& vertices) {
+    if (!is_line) {
+      if (vertices.size() == 0 || vertices.IsEmpty(0)) {
+        return;
+      }
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ST_OffsetCurve takes only lines"));
+    }
     auto& line = lines.emplace_back();
     for (idx_t at = 0; at != vertices.size(); ++at) {
       const irs::geo::Point point{vertices.X(at), vertices.Y(at)};
@@ -258,6 +261,7 @@ class LineSink {
   }
 
   std::vector<std::vector<irs::geo::Point>> lines;
+  bool is_line = false;
 };
 
 void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
@@ -278,7 +282,12 @@ void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
         offset.Compute(line, distance, style.buffer, curves.Lines());
       }
       if (curves.IsEmpty()) {
-        writer.Empty({GeometryType::LINESTRING, VertexType::XY});
+        const auto type = row.Shape().type;
+        writer.Empty({type == GeometryType::MULTILINESTRING ||
+                          type == GeometryType::GEOMETRYCOLLECTION
+                        ? GeometryType::LINESTRING
+                        : type,
+                      VertexType::XY});
       } else {
         curves.Write(writer, PartOrder::AreasLinesPoints);
       }

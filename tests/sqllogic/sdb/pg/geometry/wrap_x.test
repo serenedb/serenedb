@@ -23,3 +23,8 @@ SELECT ST_AsText(ST_WrapX('MULTIPOLYGON(((-2 0, 2 0, 2 1, -2 1, -2 0)), ((2 0, 8
 ----
 joined
 POLYGON((2 0,0 0,0 1,2 1,8 1,10 1,10 0,8 0,2 0))
+
+
+# The union of the parts of an invalid polygon says where it is broken.
+statement error ST_WrapX: the boundary of a shape crosses itself near \(2 2\)
+SELECT ST_WrapX('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry, 1, 5);

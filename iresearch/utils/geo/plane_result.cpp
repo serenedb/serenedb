@@ -89,9 +89,18 @@ void PlaneResult::Add(const PlaneShape& shape, std::span<const Run> runs) {
       rings = 0;
     }
   };
+  constexpr uint32_t kSmallestRing = 4;
+  bool skips_holes = false;
   for (const auto& run : runs) {
     if (run.role != Role::Hole) {
       close();
+    }
+    const bool is_flat = run.IsRing() && run.size < kSmallestRing;
+    if (run.role == Role::Shell) {
+      skips_holes = is_flat;
+    }
+    if (is_flat || (run.role == Role::Hole && skips_holes)) {
+      continue;
     }
     auto& to =
       run.IsRing() ? _rings : (run.role == Role::Line ? _lines : _points);

@@ -27,7 +27,7 @@
 #include <string_view>
 
 #include "iresearch/utils/geo/geometry_tree.hpp"
-#include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -417,22 +417,36 @@ void Points(DataChunk& args, ExpressionState&, Vector& result) {
   });
 }
 
+struct OrientationSink {
+  void Begin(GeometryShape shape, uint32_t) noexcept {
+    in_polygon = shape.type == POLYGON;
+    is_shell = true;
+  }
+
+  void Part(const Vertices& vertices) noexcept {
+    if (!in_polygon || vertices.size() == 0) {
+      return;
+    }
+    const auto area = irs::geo::SignedRingArea(vertices);
+    counter_clockwise &= is_shell ? area > 0 : area <= 0;
+    clockwise &= is_shell ? area < 0 : area >= 0;
+    is_shell = false;
+  }
+
+  void End() noexcept {}
+
+  bool in_polygon = false;
+  bool is_shell = true;
+  bool counter_clockwise = true;
+  bool clockwise = true;
+};
+
 template<bool ShellsCounterClockwise>
 void AreRingsOriented(DataChunk& args, ExpressionState&, Vector& result) {
-  irs::geo::PlaneShape shape;
-  OfRow<bool>(args, result, [&](const GeometryRow& row) {
-    shape.Read(row);
-    const auto runs = shape.Runs();
-    for (uint32_t at = 0; at != runs.size(); ++at) {
-      if (!runs[at].IsRing()) {
-        continue;
-      }
-      const bool shell = runs[at].role == irs::geo::Role::Shell;
-      if (shape.IsCounterClockwise(at) != (shell == ShellsCounterClockwise)) {
-        return false;
-      }
-    }
-    return true;
+  OfRow<bool>(args, result, [](const GeometryRow& row) {
+    OrientationSink sink;
+    row.Read(sink);
+    return ShellsCounterClockwise ? sink.counter_clockwise : sink.clockwise;
   });
 }
 

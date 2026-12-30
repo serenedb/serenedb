@@ -391,6 +391,7 @@ void AsPolyline(DataChunk& args, ExpressionState&, Vector& result) {
   GeometryTree tree;
   std::string text;
   const auto write = [&](const GeometryRow& row, int32_t decimals) {
+    constexpr double kMost = 0x1p61;
     const auto units = UnitsOf(decimals);
     const auto type = row.Shape().type;
     if (type != LINESTRING && type != MULTIPOINT) {
@@ -403,9 +404,18 @@ void AsPolyline(DataChunk& args, ExpressionState&, Vector& result) {
     std::array<int64_t, 2> last{};
     for (const auto& run : tree.RunsOf(tree.Root())) {
       for (idx_t at = 0; at != run.size(); ++at) {
+        if (type == MULTIPOINT && run.IsEmpty(at)) {
+          continue;
+        }
         for (const size_t axis : {1, 0}) {
-          const auto value =
-            static_cast<int64_t>(std::llround(run.At(axis, at) * units));
+          const auto scaled = run.At(axis, at) * units;
+          if (!(std::abs(scaled) < kMost)) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+              ERR_MSG("ST_AsEncodedPolyline can't write the coordinate ",
+                      run.At(axis, at)));
+          }
+          const auto value = static_cast<int64_t>(std::llround(scaled));
           Encode(value - last[axis], text);
           last[axis] = value;
         }

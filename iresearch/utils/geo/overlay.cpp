@@ -19,6 +19,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/validity.hpp"
 
 namespace irs::geo {
 namespace {
@@ -745,7 +746,14 @@ void ShapeLayers::CheckCoordinates(const char* function) const {
   }
 }
 
-void Overlay::ThrowCrossing(const std::optional<Point>& near) const {
+void Overlay::ThrowCrossing(std::optional<Point> near,
+                            std::span<const PlaneShape* const> shapes) const {
+  Validity validity;
+  for (const auto* shape : shapes) {
+    if (const auto flaw = near ? std::nullopt : validity.Check(*shape)) {
+      near = flaw->at;
+    }
+  }
   SDB_ENSURE(near, kNotNoded);
   ThrowCrossesItself(_function, _window ? _window->DegreesAt(*near) : *near);
 }
@@ -782,7 +790,7 @@ void Overlay::ComputeEdges(OverlayKind kind, const PlaneShape& left,
                           noding, /*strict=*/false, result);
   });
   if (!done) {
-    ThrowCrossing(conflict);
+    ThrowCrossing(conflict, std::array{&left, right ? right : &left});
   }
 }
 
@@ -897,7 +905,7 @@ void Overlay::ComputePair(OverlayKind kind, const PlaneShape& left,
 void Overlay::UniteAreas(const PlaneShape& areas, double grid_size,
                          PlaneResult& result) {
   if (!_dissolver.Unite(areas, grid_size, result)) {
-    ThrowCrossing(_dissolver.Conflict());
+    ThrowCrossing(_dissolver.Conflict(), std::array{&areas});
   }
 }
 
@@ -909,7 +917,7 @@ void Overlay::SplitAreas(const PlaneShape& areas, const PlaneShape& blade,
     return _edges.Split(areas, blade, noding, result);
   });
   if (!done) {
-    ThrowCrossing(_edges.Conflict());
+    ThrowCrossing(_edges.Conflict(), std::array{&areas});
   }
 }
 

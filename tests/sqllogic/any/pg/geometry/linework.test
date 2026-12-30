@@ -205,3 +205,20 @@ SELECT ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 1)'::geome
 ----
 inside	too_far	crossing_left	crossing_right
 LINESTRING(2 2,8 2,8 8,2 8,2 2)	LINESTRING EMPTY	MULTILINESTRING((0 1.5,7.5 1.5),(12.5 1.5,18.5 1.5,18.5 8.5,12.408 8.5),(7.5 6.5,0 6.5))	MULTILINESTRING((0 -1.5,20 -1.5,20.293 -1.471,20.574 -1.386,20.833 -1.247,21.061 -1.061,21.247 -0.833,21.386 -0.574,21.471 -0.293,21.5 0,21.5 10,21.471 10.293,21.386 10.574,21.247 10.833,21.061 11.061,20.833 11.247,20.574 11.386,20.293 11.471,20 11.5,9 11.5,8.707 11.471,8.426 11.386,8.167 11.247,7.939 11.061,7.753 10.833,7.614 10.574,7.529 10.293,7.5 10,7.5 9.5,0 9.5),(7.5 6.5,7.5 1.5),(12.5 1.5,12.5 8,12.471 8.293,12.408 8.5))
+
+
+onlyif postgres
+statement error Splitting of Point geometries is unsupported
+SELECT ST_Split('POINT EMPTY'::geometry, 'POINT(1 2)'::geometry);
+
+
+skipif postgres
+statement error ST_Split cannot split points
+SELECT ST_Split('POINT EMPTY'::geometry, 'POINT(1 2)'::geometry);
+
+
+query
+SELECT ST_AsText(ST_Split('LINESTRING EMPTY'::geometry, 'POINT(1 2)'::geometry)) AS no_line, ST_AsText(ST_Split('POLYGON EMPTY'::geometry, 'LINESTRING(1 2, 3 4)'::geometry)) AS no_polygon;
+----
+no_line	no_polygon
+GEOMETRYCOLLECTION(LINESTRING EMPTY)	GEOMETRYCOLLECTION EMPTY

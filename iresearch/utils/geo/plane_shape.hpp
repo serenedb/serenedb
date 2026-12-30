@@ -142,6 +142,25 @@ class PlaneShape {
   bool _skipped = false;
 };
 
+struct RingsWithInside {
+  void Begin(duckdb::GeometryShape kind, uint32_t parts) {
+    shape.Begin(kind, parts);
+  }
+
+  void Part(const Vertices& ring) {
+    constexpr uint32_t kFewestTurns = 3;
+    uint32_t turns = 0;
+    for (duckdb::idx_t at = 1; at < ring.size(); ++at) {
+      turns += ring.X(at) != ring.X(at - 1) || ring.Y(at) != ring.Y(at - 1);
+    }
+    shape.Part(turns < kFewestTurns ? Vertices{{}, sizeof(double), 0} : ring);
+  }
+
+  void End() noexcept { shape.End(); }
+
+  PlaneShape& shape;
+};
+
 class PlaneShapeZ : public PlaneShape {
  public:
   PlaneShapeZ() noexcept { _keeps_z = true; }

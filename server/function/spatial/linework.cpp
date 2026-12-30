@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/geo/linework.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_split.h>
@@ -58,6 +59,7 @@
 namespace duckdb {
 namespace {
 
+using irs::geo::Box;
 using irs::geo::BoxClipper;
 using irs::geo::Columns;
 using irs::geo::ElementSink;
@@ -341,10 +343,15 @@ class PointSplitter {
     return _writer.Finish();
   }
 
-  void Begin(GeometryShape, uint32_t) noexcept {}
+  void Begin(GeometryShape shape, uint32_t) noexcept {
+    _is_line = shape.type == LINESTRING || shape.type == MULTILINESTRING;
+  }
   void End() noexcept {}
 
   void Part(const Vertices& line) {
+    if (!_is_line) {
+      return;
+    }
     const auto at = [&](idx_t vertex) {
       return Point{line.X(vertex), line.Y(vertex)};
     };
@@ -433,6 +440,7 @@ class PointSplitter {
   std::vector<Stop> _stops;
   Columns _vertices;
   std::vector<idx_t> _ends;
+  bool _is_line = false;
 };
 
 void SplitShapes(DataChunk& args, ExpressionState&, Vector& result) {
@@ -454,7 +462,8 @@ void SplitShapes(DataChunk& args, ExpressionState&, Vector& result) {
       row.Read(shapes);
       blade.Clear();
       blade_row.Read(blade);
-      if (!shapes.Points().IsEmpty()) {
+      const auto type = row.Shape().type;
+      if (!shapes.Points().IsEmpty() || type == POINT || type == MULTIPOINT) {
         refuse("points");
       }
       if (blade.IsCollection()) {
@@ -724,8 +733,14 @@ void ClipByBox(DataChunk& args, ExpressionState&, Vector& result) {
         return writer.Finish();
       }
       shapes.CheckCoordinates("ST_ClipByBox2D");
-      const auto& [low, high] = box;
-      clipper.Clip(shapes, {{low[0], low[1]}, {high[0], high[1]}}, -1, clipped);
+      const Box window{{box.low[0], box.low[1]}, {box.high[0], box.high[1]}};
+      if (absl::c_all_of(shapes.All(), [&](const PlaneShape& layer) {
+            return layer.IsEmpty() || window.Covers(layer.Bounds());
+          })) {
+        row.Read(writer);
+        return writer.Finish();
+      }
+      clipper.Clip(shapes, window, -1, clipped);
       if (clipped.IsEmpty()) {
         writer.Empty({row.Shape().type, clipped.Axes()});
         return writer.Finish();
@@ -823,10 +838,17 @@ void ReducePrecision(DataChunk& args, ExpressionState&, Vector& result) {
               to.DropOpen();
             }
           }
+          const auto grouping = own.type == MULTIPOINT ||
+                                    own.type == MULTILINESTRING ||
+                                    own.type == MULTIPOLYGON
+                                  ? Grouping::Always
+                                  : Grouping::Many;
           if (reduced.IsEmpty()) {
             writer.Empty(own);
           } else {
-            reduced.Write(writer, PartOrder::AreasLinesPoints);
+            reduced.WritePolygons(writer, grouping);
+            reduced.WriteLines(writer, grouping);
+            reduced.WritePoints(writer, grouping);
           }
         }});
       return writer.Finish();

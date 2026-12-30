@@ -292,3 +292,10 @@ i	radius	center
 1	8.000000	POINT(2 9)
 2	28.284271	POINT(30 30)
 3	3.750000	POINT(0 5.25)
+
+
+query
+SELECT ST_AsText(ST_GeometricMedian('POINT ZM(1 2 3 4)'::geometry)) AS of_a_point;
+----
+of_a_point
+POINT ZM (1 2 3 4)

@@ -8,14 +8,6 @@
     "superuser_read": true
   },
   {
-    "name": "azure_context_caching",
-    "description": "Has no effect.",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "true",
-    "superuser_read": true
-  },
-  {
     "name": "azure_credential_chain",
     "description": "Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'",
     "type": "VARCHAR",

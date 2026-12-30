@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
-#include <util/utf.h>
 
 #include <algorithm>
 #include <array>
@@ -32,7 +31,9 @@
 #include <string_view>
 
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/html_char_ref.hpp"
 
 namespace irs::analysis {
@@ -328,9 +329,8 @@ class TextRuns {
   }
 
   void AppendCodePoint(uint32_t cp) {
-    auto* out = Grow(re2::UTFmax);
-    const re2::Rune rune = cp;
-    _word_size -= re2::UTFmax - re2::runetochar(out, &rune);
+    auto* out = Grow(utf8_utils::kMaxCharSize);
+    _word_size -= utf8_utils::kMaxCharSize - utf8_utils::FromChar32(cp, out);
   }
 
   const char* ExtendWord(const char* p, const char* last) {
@@ -388,9 +388,6 @@ class TextRuns {
 };
 
 }  // namespace
-
-HtmlStripTokenizer::HtmlStripTokenizer(Options opts) noexcept
-  : TypedTokenizer{kTraits}, _options{opts} {}
 
 template<TokenLayout Layout>
 bool HtmlStripTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {

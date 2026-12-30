@@ -34,7 +34,7 @@ std::optional<TextEncoding> CopyOutputEncoding(const std::string& name);
 
 class CopyEncoder {
  public:
-  explicit CopyEncoder(TextEncoding encoding);
+  explicit CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {}
 
   void Encode(std::string_view input, std::string& out);
 

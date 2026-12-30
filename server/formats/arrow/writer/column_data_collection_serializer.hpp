@@ -40,7 +40,11 @@ class ColumnDataCollectionSerializer {
  public:
   ColumnDataCollectionSerializer(ClientProperties options, Allocator& allocator,
                                  ArrowIpcCompressionOptions compression = {},
-                                 bool track_body_size = false);
+                                 bool track_body_size = false)
+    : options(std::move(options)),
+      allocator(allocator),
+      compression(compression),
+      track_body_size(track_body_size) {}
 
   void Init(const ArrowSchema* schema,
             const std::vector<LogicalType>& logical_types);
@@ -91,9 +95,6 @@ class ColumnDataCollectionSerializer {
   idx_t body_length = 0;
   ArrowBatchMeasure batch_measure{};
   std::vector<LogicalType> types;
-  irs::containers::FlatHashMap<idx_t,
-                               const std::shared_ptr<ArrowTypeExtensionData>>
-    extension_types;
   ArrowIpcBytes header;
 };
 

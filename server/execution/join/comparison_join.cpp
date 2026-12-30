@@ -15,6 +15,7 @@
 #include <absl/strings/str_join.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -122,15 +123,9 @@ void PhysicalComparisonJoin::ReorderConditions(
 
   conditions.clear();
   // reconstruct the sorted conditions
-  for (auto& cond : equal_conditions) {
-    conditions.push_back(std::move(cond));
-  }
-  for (auto& cond : non_equi_conditions) {
-    conditions.push_back(std::move(cond));
-  }
-  for (auto& cond : arbitrary_conditions) {
-    conditions.push_back(std::move(cond));
-  }
+  conditions.append_range(std::views::as_rvalue(equal_conditions));
+  conditions.append_range(std::views::as_rvalue(non_equi_conditions));
+  conditions.append_range(std::views::as_rvalue(arbitrary_conditions));
 }
 
 void PhysicalComparisonJoin::ConstructEmptyJoinResult(JoinType join_type,

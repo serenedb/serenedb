@@ -22,13 +22,6 @@
 
 namespace duckdb {
 
-idx_t GroupedAggregateData::GroupCount() const { return groups.size(); }
-
-const std::vector<std::vector<ProjectionIndex>>&
-GroupedAggregateData::GetGroupingFunctions() const {
-  return grouping_functions;
-}
-
 bool GroupedAggregateData::KeepsValues() const {
   return absl::c_any_of(bindings,
                         [](const BoundAggregateExpression* aggregate) {
@@ -131,9 +124,7 @@ void GroupedAggregateData::InitializeGroupby(
     }
     aggregates.push_back(std::move(expr));
   }
-  for (const auto& pay_filters : payload_types_filters) {
-    payload_types.push_back(pay_filters);
-  }
+  payload_types.append_range(payload_types_filters);
 }
 
 void GroupedAggregateData::InitializeDistinct(
@@ -186,8 +177,8 @@ void GroupedAggregateData::InitializeGroupbyGroups(
 void GroupedAggregateData::SetGroupingFunctions(
   std::span<std::vector<ProjectionIndex>> functions) {
   grouping_functions.reserve(functions.size());
-  for (idx_t i = 0; i < functions.size(); i++) {
-    grouping_functions.push_back(std::move(functions[i]));
+  for (auto& function : functions) {
+    grouping_functions.push_back(std::move(function));
   }
 }
 

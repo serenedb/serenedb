@@ -52,6 +52,7 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
@@ -579,18 +580,6 @@ class VectorCluster {
     }
     _pos = _len;
     return true;
-  }
-
-  std::span<const doc_id_t> RunDocs() const noexcept {
-    return {_docs.data(), _len};
-  }
-
-  std::span<const score_t> RunScores() const noexcept {
-    return {_dist.data(), _len};
-  }
-
-  std::span<const score_t> RunErrors() const noexcept {
-    return {_err.data(), _len};
   }
 
  private:

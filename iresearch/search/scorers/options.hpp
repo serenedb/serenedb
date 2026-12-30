@@ -71,7 +71,7 @@ struct ScorerOptions {
 inline Scorer::ScoreBoundType BoundTypeOf(const ScorerOptions& opts) noexcept {
   return std::visit(
     []<typename P>(const P& p) {
-      using Owner = typename P::Owner;
+      using Owner = P::Owner;
       if constexpr (requires { Owner::BoundTypeOf(p); }) {
         return Owner::BoundTypeOf(p);
       } else {

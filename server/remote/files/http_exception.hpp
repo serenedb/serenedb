@@ -31,7 +31,7 @@ class HTTPException : public Exception {
     : Exception(ExceptionType::HTTP, message) {}
 
   template<typename RESPONSE,
-           typename ResponseShape<decltype(RESPONSE::status)>::status = 0,
+           ResponseShape<decltype(RESPONSE::status)>::status = 0,
            typename... ARGS>
   explicit HTTPException(RESPONSE& response, const std::string& msg,
                          ARGS&&... params)
@@ -45,7 +45,7 @@ class HTTPException : public Exception {
   };
 
   template<typename RESPONSE,
-           typename ResponseWrapperShape<decltype(RESPONSE::code)>::code = 0,
+           ResponseWrapperShape<decltype(RESPONSE::code)>::code = 0,
            typename... ARGS>
   explicit HTTPException(RESPONSE& response, const std::string& msg,
                          ARGS&&... params)

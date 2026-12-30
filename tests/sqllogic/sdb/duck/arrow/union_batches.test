@@ -1,0 +1,85 @@
+control substitution on
+
+statement ok
+SET SESSION threads = 1;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE tagged (id INT, u UNION(i INT, s VARCHAR), label VARCHAR);
+
+foreach n 10 10000
+
+statement ok
+TRUNCATE tagged;
+
+statement ok
+INSERT INTO tagged
+SELECT i, union_value(i := i::INT), 'row' || i FROM range(${n}) t(i) WHERE i % 2 = 0;
+
+statement ok
+INSERT INTO tagged
+SELECT i, union_value(s := 'val' || i), 'row' || i FROM range(${n}) t(i) WHERE i % 2 = 1;
+
+foreach missing false true
+
+onlyif missing=true
+statement ok
+INSERT INTO tagged
+SELECT i + ${n}, NULL::UNION(i INT, s VARCHAR), NULL FROM range(${n} // 5) t(i);
+
+foreach batch 2048 1000000
+
+statement ok
+COPY tagged TO '${__TEST_DIR__}/tagged_${n}_${missing}_${batch}.arrow' (FORMAT arrow, ROW_GROUP_SIZE ${batch});
+
+query
+WITH scanned AS (FROM read_arrow('${__TEST_DIR__}/tagged_${n}_${missing}_${batch}.arrow'))
+SELECT count(*) AS differences
+FROM tagged t FULL JOIN scanned a USING (id)
+WHERE t.id IS NULL OR a.id IS NULL OR t.label IS DISTINCT FROM a.label
+   OR union_tag(t.u) IS DISTINCT FROM union_tag(a.u) OR t.u IS DISTINCT FROM a.u;
+----
+differences
+0
+
+endloop
+
+endloop
+
+endloop
+
+statement ok
+CREATE TYPE pair_payload AS STRUCT(a BIGINT, b BIGINT);
+
+statement ok
+CREATE VIEW pairs AS
+SELECT i, {'packed': {'a': i, 'b': i + 1}::pair_payload} AS complete,
+       CASE WHEN i % 3 = 1 THEN {'packed': {'a': i, 'b': NULL}::pair_payload}
+            WHEN i % 3 = 2 THEN {'packed': {'a': NULL, 'b': i}::pair_payload} END AS nullable
+FROM range(3000) t(i);
+
+statement ok
+CREATE VIEW labels AS
+SELECT 'Imaverybigstringmuchbiggerthanfourbytes' || i AS label FROM range(10000) t(i)
+UNION SELECT NULL
+UNION SELECT (CASE WHEN i > 305 THEN 'Infinity'::DOUBLE ELSE i * 10 ^ i END)::VARCHAR FROM range(10000) t(i);
+
+foreach source pairs labels
+
+statement ok
+COPY ${source} TO '${__TEST_DIR__}/${source}.arrow' (FORMAT arrow, ROW_GROUP_SIZE 1000000);
+
+query
+WITH scanned AS (FROM read_arrow('${__TEST_DIR__}/${source}.arrow'))
+SELECT count(*) AS differences FROM (
+    (FROM scanned EXCEPT ALL FROM ${source})
+    UNION ALL
+    (FROM ${source} EXCEPT ALL FROM scanned)
+) diff;
+----
+differences
+0
+
+endloop

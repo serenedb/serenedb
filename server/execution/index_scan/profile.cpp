@@ -197,7 +197,7 @@ Info ScanProfile::Render() const {
      Read(columns.rows.calls) != 0);
   auto nodes = _checks.nodes;
   if (draws_duals) {
-    nodes.insert(nodes.end(), _checks.duals.begin(), _checks.duals.end());
+    nodes.append_range(_checks.duals);
     info["Index or Column Filter"] = duckdb::ExplainValue{};
   }
   if (!nodes.empty()) {

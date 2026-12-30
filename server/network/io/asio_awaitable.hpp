@@ -86,7 +86,7 @@ class [[nodiscard]] AsioAwaitable final {
 
  private:
   Initiate _initiate;
-  std::coroutine_handle<> _handle{};
+  std::coroutine_handle<> _handle;
   asio_ns::error_code _ec{};
   [[no_unique_address]] Stored _value{};
 };

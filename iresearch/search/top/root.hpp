@@ -30,7 +30,11 @@
 
 namespace irs::top {
 
+struct Root;
+
 struct Context {
+  using Root = top::Root;
+
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
   detail::TableFilter* table = nullptr;

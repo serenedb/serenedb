@@ -27,6 +27,7 @@
 
 #include "iresearch/formats/term_dict/index.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -100,7 +101,7 @@ Branch NextBranch(const A& a, const typename A::State& state, uint32_t from,
 template<typename A>
 class Targeter {
  public:
-  using State = typename A::State;
+  using State = A::State;
 
   Targeter(const A& a, size_t k)
     : _a{&a}, _states(k + 1, a.Start()), _ranges(k + 1) {}
@@ -151,15 +152,16 @@ class Targeter {
         _states[++depth] = next;
       }
       return depth;
-    }
-    for (; depth != path.size(); ++depth) {
-      const auto next = _a->Step(_states[depth], path[depth]);
-      if (!A::Alive(next)) {
-        return depth;
+    } else {
+      for (; depth != path.size(); ++depth) {
+        const auto next = _a->Step(_states[depth], path[depth]);
+        if (!A::Alive(next)) {
+          return depth;
+        }
+        _states[depth + 1] = next;
       }
-      _states[depth + 1] = next;
+      return depth;
     }
-    return depth;
   }
 
   bool NextTarget(bytes_view path, size_t& depth, size_t floor) {

@@ -45,7 +45,9 @@ class MergeStatement {
   MergeStatement(const MergeStatement&) = delete;
   MergeStatement& operator=(const MergeStatement&) = delete;
 
-  void OnFinished(std::function<void()> callback);
+  void OnFinished(std::function<void()> callback) {
+    _result->OnFinished(std::move(callback));
+  }
 
   void Finish();
 
@@ -70,7 +72,9 @@ class RunningMerge {
   RunningMerge& operator=(const RunningMerge&) = delete;
   ~RunningMerge();
 
-  void OnFinished(std::function<void()> callback);
+  void OnFinished(std::function<void()> callback) {
+    _statement.OnFinished(std::move(callback));
+  }
 
   [[nodiscard]] std::optional<WrittenSegment> Finish();
 

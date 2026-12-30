@@ -232,17 +232,14 @@ BoundStatement BindDefaultPrivileges(Binder& binder,
   }
   const auto& view = binder.View();
   const auto& caller = view.Roles().In(binder.CheckAs(), database);
-  std::vector<Oid> roles;
-  roles.reserve(info.roles.size());
-  for (const auto& spec : info.roles) {
-    const auto& role = *FindRole(binder, spec);
-    if (!Check(view, caller, role, AclMode::Usage)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                      ERR_MSG("permission denied to change default "
-                              "privileges"));
-    }
-    roles.push_back(role.header.oid);
-  }
+  auto roles =
+    OidsOf(binder, info.roles, [&](const sdb::catalog::Object& role) {
+      if (!Check(view, caller, role, AclMode::Usage)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                        ERR_MSG("permission denied to change default "
+                                "privileges"));
+      }
+    });
   DropRepeated(roles);
   std::vector<Oid> schemas;
   schemas.reserve(info.schemas.size());

@@ -1,0 +1,29 @@
+control substitution on
+
+statement ok
+CREATE TEMP TABLE numbers(i TINYINT);
+
+statement ok
+INSERT INTO numbers VALUES (11), (12), (13);
+
+statement ok
+PREPARE matching AS SELECT count(*) AS n FROM numbers WHERE i = $1;
+
+foreach type TINYINT SMALLINT INTEGER BIGINT
+
+query
+EXECUTE matching(12::${type});
+----
+n
+1
+
+endloop
+
+statement ok
+PREPARE bounded AS SELECT count(*) AS n FROM numbers WHERE i > $1 AND i < $2;
+
+query
+EXECUTE bounded(10, 13);
+----
+n
+2

@@ -11,6 +11,8 @@
 
 #include "server/execution/aggregate/state_spilling.hpp"
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
@@ -201,7 +203,7 @@ void AggregateStateSpilling::ImportStates(
   ClientContext& context, const std::shared_ptr<TupleDataLayout>& layout,
   const AggregateStateSpillPlan& plan, ColumnDataCollection& exported,
   ArenaAllocator& allocator,
-  const std::function<void(TupleDataCollection&)>& combine) {
+  absl::FunctionRef<void(TupleDataCollection&)> combine) {
   auto& state_layouts = plan.state_layouts;
   if (exported.Count() == 0) {
     return;

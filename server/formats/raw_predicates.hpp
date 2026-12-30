@@ -59,8 +59,8 @@ bool RawPasses(std::span<const RawPredicate> predicates, const char* value,
 
 class RawContains {
  public:
-  explicit RawContains(std::shared_ptr<const LikeMatcher> like);
-  ~RawContains();
+  explicit RawContains(std::shared_ptr<const LikeMatcher> like_p)
+    : like(std::move(like_p)) {}
 
   static std::shared_ptr<RawContains> TryCreate(
     std::span<const RawPredicate> predicates);

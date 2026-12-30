@@ -16,6 +16,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -402,7 +404,8 @@ idx_t ScanStrings(const ListSegmentFunctions&, ListSegmentScanState& state,
         idx_t copied = 0;
         while (copied < length) {
           if (!chars.segment) {
-            throw InternalException("Insufficient data to read string");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Insufficient data to read string"));
           }
           const auto size = std::min<idx_t>(
             length - copied, chars.segment->capacity - chars.offset);
@@ -451,8 +454,9 @@ idx_t ScanLists(const ListSegmentFunctions& functions,
           child.scan_data(child, child_state, offset - first_child,
                           ListVector::GetChildMutable(result), first_child);
         if (child_read != offset - first_child) {
-          throw InternalException(
-            "Insufficient data in linked list to read list entries");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Insufficient data in linked list to read list entries"));
         }
         ListVector::SetListSize(result, offset);
       });
@@ -717,8 +721,9 @@ void GetVariableSizeFunctions(ListSegmentFunctions& functions,
       break;
     }
     default:
-      throw InternalException(absl::StrCat(
-        "LIST aggregate not yet implemented for ", type.ToString()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("LIST aggregate not yet implemented for ", type.ToString()));
   }
 }
 
@@ -727,7 +732,7 @@ void GetVariableSizeFunctions(ListSegmentFunctions& functions,
 void GetSegmentDataFunctions(ListSegmentFunctions& functions,
                              const LogicalType& type) {
   if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   irs::ResolveOr<FixedWidthTypes>(

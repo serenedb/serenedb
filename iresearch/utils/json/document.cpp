@@ -37,8 +37,8 @@
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/json/parser_buffers.hpp"
@@ -1639,7 +1639,8 @@ const char* JSONTypeName(JSONValueType type) {
     case JSONValueType::RAW:
       return "DOUBLE";
     default:
-      throw InternalException("Unexpected JSON value type in JSONTypeName");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected JSON value type in JSONTypeName"));
   }
 }
 
@@ -3246,8 +3247,9 @@ bool JSONReader::Recover(JSONTreeParser& parser, const char* data, idx_t len,
                          JSONParseError& error) {
   parser.state->buffers.ThrowIfFailed(code);
   if (!first) {
-    throw InternalException("JSON that parses does not read: %s",
-                            std::string_view(data, len));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("JSON that parses does not read: ", std::string_view(data, len)));
   }
   return parser.Parse(data, len, error) != nullptr;
 }
@@ -3358,16 +3360,18 @@ void JSONStringWriter::BeforeValue() {
 }
 
 void JSONStringWriter::ThrowNotFinite() {
-  throw SerializationException(
-    "Failed to write JSON: NaN and Infinity are not allowed");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Failed to write JSON: NaN and Infinity are not allowed"));
 }
 
 char* JSONStringWriter::WriteCheckedString(char* out, std::string_view value,
                                            JSONWriteFlags flags) {
   auto end = WriteString(out, value, flags);
   if (!end) {
-    throw SerializationException(
-      "Failed to write JSON: a string is not valid UTF-8");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+      ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
   }
   return end;
 }
@@ -3376,8 +3380,8 @@ char* JSONStringWriter::WriteCheckedKey(char* out, std::string_view key,
                                         JSONWriteFlags flags) {
   auto end = WriteString(out, key, flags);
   if (!end) {
-    throw SerializationException(
-      "Failed to write JSON: a key is not valid UTF-8");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                    ERR_MSG("Failed to write JSON: a key is not valid UTF-8"));
   }
   *end++ = ':';
   return end;
@@ -3610,7 +3614,8 @@ void JSONStringWriter::WriteTree(const T& root,
         break;
       }
       default:
-        throw InternalException("Cannot write an invalid JSON value");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Cannot write an invalid JSON value"));
     }
     while (true) {
       if (frames.size() == base) {
@@ -3672,8 +3677,9 @@ idx_t JSONStringWriter::CheckedStringLength(std::string_view value,
     return value.size() + 2;
   }
   if (!JSONStringValid(value, flags)) {
-    throw SerializationException(
-      "Failed to write JSON: a string is not valid UTF-8");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+      ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
   }
   return StringLength(value);
 }
@@ -3863,7 +3869,8 @@ JSONBuildValue* JSONBuilder::Copy(const JSONBuildValue& value) {
       return result;
     }
     default:
-      throw InternalException("Cannot copy an invalid JSON value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Cannot copy an invalid JSON value"));
   }
 }
 
@@ -3901,7 +3908,8 @@ void JSONValue::IterateObject(
 
 std::string JSONValue::ToString(JSONWriteFlags flags) const {
   if (!node) {
-    throw SerializationException("Failed to write JSON string");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Failed to write JSON string"));
   }
   JSONStringWriter writer(flags);
   writer.Value(*node);
@@ -3928,9 +3936,9 @@ std::unique_ptr<JSONDocument> JSONDocument::Parse(const char* data, idx_t len,
   JSONParseError error;
   auto result = TryParse(data, len, error, flags);
   if (!result) {
-    throw InvalidInputException(
-      "Failed to parse JSON at byte %llu of input: %s", error.position,
-      error.message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Failed to parse JSON at byte ", error.position,
+                            " of input: ", error.message));
   }
   return result;
 }
@@ -3997,7 +4005,8 @@ void JSONWriter::SetRoot(JSONMutableValue value) { state->root = value.value; }
 
 std::string JSONWriter::ToString(JSONWriteFlags flags) const {
   if (!state->root) {
-    throw SerializationException("Failed to write JSON string");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Failed to write JSON string"));
   }
   JSONStringWriter out(flags);
   out.Value(*state->root);

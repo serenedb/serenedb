@@ -26,7 +26,6 @@
 #include <cstdlib>
 #include <exception>
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/docs/bootstrap.hpp"
 #include "server/app/embedded.hpp"
@@ -44,8 +43,7 @@ int RunDocsBuilder(int argc, char* argv[]) {
     StartEmbedded(true);
     return docs::BuildDocsIndex(argv[1], argv[2]) ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
-    SDB_ERROR(STARTUP, "cannot build the docs index: ",
-              duckdb::ErrorData{e}.RawMessage());
+    SDB_ERROR(STARTUP, "cannot build the docs index: ", e.what());
     return EXIT_FAILURE;
   }
 }

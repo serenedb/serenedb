@@ -769,7 +769,7 @@ bool NamesServerFiles(std::string_view conninfo) {
   Values values;
   try {
     values = ParseValues(conninfo);
-  } catch (const SqlException&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   if (const auto& root = values[KeywordIndex("sslrootcert")];

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
@@ -85,8 +87,9 @@ class DbpEncoder {
 
   void FinishWrite(WriteStream& writer) {
     if (count + block_count != total_value_count) {
-      throw InternalException(
-        "value count mismatch when writing DELTA_BINARY_PACKED");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("value count mismatch when writing DELTA_BINARY_PACKED"));
     }
     if (block_count != 0) {
       WriteBlock(writer);

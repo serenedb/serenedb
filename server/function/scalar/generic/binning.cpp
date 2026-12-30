@@ -20,7 +20,8 @@
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "server/function/scalar/generic/functions.hpp"
@@ -183,8 +184,9 @@ struct EquiWidthBinsDouble {
                                                       bool nice_rounding) {
     double max = input_max;
     if (!Value::IsFinite(min) || !Value::IsFinite(max)) {
-      throw InvalidInputException(
-        "equi_width_bucket does not support infinite or nan as min/max value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("equi_width_bucket does not support infinite or "
+                              "nan as min/max value"));
     }
     std::vector<PrimitiveType<double>> result;
     const double span = max - min;
@@ -318,9 +320,10 @@ struct EquiWidthBinsTimestamp {
     const Expression& expr, timestamp_t input_min, timestamp_t input_max,
     idx_t bin_count, bool nice_rounding) {
     if (!Value::IsFinite(input_min) || !Value::IsFinite(input_max)) {
-      throw InvalidInputException(
-        expr,
-        "equi_width_bucket does not support infinite or nan as min/max value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("equi_width_bucket does not support infinite or "
+                              "nan as min/max value"),
+                      CURSOR_POS(expr));
     }
 
     if (!nice_rounding) {
@@ -433,20 +436,23 @@ void EquiWidthBinFunction(DataChunk& args, ExpressionState& state,
     [&](PrimitiveType<T> min_p, PrimitiveType<T> max_p,
         PrimitiveType<int64_t> bins_p, PrimitiveType<bool> nice_rounding_p) {
       if (max_p.val < min_p.val) {
-        throw InvalidInputException(state.expr,
-                                    "Invalid input for bin function - max "
-                                    "value is smaller than min value");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid input for bin function - max value is "
+                                "smaller than min value"),
+                        CURSOR_POS(state.expr));
       }
       if (bins_p.val <= 0) {
-        throw InvalidInputException(
-          state.expr,
-          "Invalid input for bin function - there must be > 0 bins");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid input for bin function - there must be > 0 bins"),
+          CURSOR_POS(state.expr));
       }
       if (bins_p.val > MAX_BIN_COUNT) {
-        throw InvalidInputException(
-          state.expr,
-          "Invalid input for bin function - max bin count of %d exceeded",
-          MAX_BIN_COUNT);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+          ERR_MSG("Invalid input for bin function - max bin count of ",
+                  MAX_BIN_COUNT, " exceeded"),
+          CURSOR_POS(state.expr));
       }
       GenericListType<PrimitiveType<T>> result_bins;
       if (max_p.val == min_p.val) {
@@ -468,9 +474,11 @@ void EquiWidthBinFunction(DataChunk& args, ExpressionState& state,
 }
 
 void UnsupportedEquiWidth(DataChunk& args, ExpressionState& state, Vector&) {
-  throw BinderException(state.expr,
-                        "Unsupported type \"%s\" for equi_width_bins",
-                        args.data[0].GetType());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+    ERR_MSG("Unsupported type \"", args.data[0].GetType().ToString(),
+            "\" for equi_width_bins"),
+    CURSOR_POS(state.expr));
 }
 
 }  // namespace

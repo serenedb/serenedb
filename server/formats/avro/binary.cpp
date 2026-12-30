@@ -27,7 +27,9 @@
 
 #include <limits>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/formats/byte_cursor.hpp"
 
@@ -36,7 +38,8 @@ namespace {
 
 struct AvroHeaderErrors {
   [[noreturn]] static void Throw(const char*) {
-    throw InvalidInputException("Avro file header has an invalid number");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Avro file header has an invalid number"));
   }
 };
 
@@ -61,7 +64,8 @@ std::string_view ReadHeaderBytes(
   HeaderCursor& reader ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   const auto length = ReadHeaderLong(reader);
   if (length < 0) {
-    throw InvalidInputException("Avro file header has a negative length");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Avro file header has a negative length"));
   }
   return reader.ReadBytes(static_cast<uint64_t>(length));
 }
@@ -78,8 +82,9 @@ void AppendBytes(std::string& out, std::string_view value) {
 }
 
 [[noreturn]] void ThrowCorrupt(BlockCodec codec, std::string_view detail) {
-  throw InvalidInputException("Avro %s block is corrupt: %s",
-                              AvroCodecName(codec), detail);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Avro ", AvroCodecName(codec), " block is corrupt: ", detail));
 }
 
 }  // namespace
@@ -91,10 +96,11 @@ std::optional<BlockCodec> AvroCodecFromName(std::string_view name) {
   const auto* const entry = absl::c_find_if(
     kAvroCodecs, [&](const AvroCodec& each) { return each.name == name; });
   if (entry == std::end(kAvroCodecs)) {
-    throw InvalidInputException(
-      "Unknown codec %s, the supported codecs are null, deflate, snappy and "
-      "zstandard",
-      name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(
+        "Unknown codec ", name,
+        ", the supported codecs are null, deflate, snappy and zstandard"));
   }
   return entry->codec;
 }
@@ -106,14 +112,16 @@ std::string_view AvroCodecName(std::optional<BlockCodec> codec) {
   const auto* const entry = absl::c_find_if(
     kAvroCodecs, [&](const AvroCodec& each) { return each.codec == *codec; });
   if (entry == std::end(kAvroCodecs)) {
-    throw InternalException("Avro has no codec for this block codec");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Avro has no codec for this block codec"));
   }
   return entry->name;
 }
 
 bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
   if (memcmp(data, AVRO_MAGIC, std::min(size, AVRO_MAGIC_SIZE)) != 0) {
-    throw InvalidInputException("Incorrect Avro container file magic number");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Incorrect Avro container file magic number"));
   }
   if (size < AVRO_MAGIC_SIZE) {
     return false;
@@ -129,8 +137,9 @@ bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
       }
       if (count < 0) {
         if (count == std::numeric_limits<int64_t>::min()) {
-          throw InvalidInputException(
-            "Avro file header has an invalid metadata count");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+            ERR_MSG("Avro file header has an invalid metadata count"));
         }
         count = -count;
         ReadHeaderLong(reader);
@@ -142,7 +151,7 @@ bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
         header.metadata.push_back(std::move(entry));
       }
     }
-  } catch (InvalidInputException&) {
+  } catch (const irs::BadCopyFileFormat&) {
     if (reader.RanOut()) {
       return false;
     }
@@ -164,7 +173,8 @@ bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
     }
   }
   if (!has_schema) {
-    throw InvalidInputException("Avro file header has no \"avro.schema\"");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Avro file header has no \"avro.schema\""));
   }
   return true;
 }

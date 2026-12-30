@@ -237,12 +237,14 @@ void ParseImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
     ondemand::value element_value;
     if (element.get(element_value) != simdjson::SUCCESS) {
       if constexpr (Validation) {
-        THROW_SQL_ERROR(ERR_MSG("Bad coordinates"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Bad coordinates"));
       }
     }
     auto ok = ParseImpl<Validation, GeoJson>(element_value, vertex);
     if (Validation && !ok) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_MSG("Bad coordinates values"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Bad coordinates values"));
     }
     vertices.emplace_back(vertex);
   }
@@ -253,14 +255,17 @@ void Validate(ondemand::object& object, ondemand::value& coordinates) {
   if (ParseType(object) != T) [[unlikely]] {
     // TODO(mbkkt) Unnecessary memcpy,
     //  this string can be constructed at compile time with compile time new
-    THROW_SQL_ERROR(ERR_MSG("Require type: '", toString<T>(), "'."));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Require type: '", toString<T>(), "'."));
   }
   if (object.find_field_unordered(fields::kCoordinates).get(coordinates) !=
       simdjson::SUCCESS) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_MSG("Coordinates missing."));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Coordinates missing."));
   }
   if (coordinates.type() != simdjson::ondemand::json_type::array) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_MSG("Coordinates missing."));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Coordinates missing."));
   }
 }
 
@@ -268,7 +273,8 @@ template<bool Validation, bool GeoJson>
 void ParsePointImpl(ondemand::value json, S2LatLng& region) {
   auto ok = ParseImpl<Validation, GeoJson>(json, region);
   if (Validation && !ok) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_MSG("Bad coordinates"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Bad coordinates"));
   }
 }
 
@@ -277,6 +283,7 @@ void ParsePointsImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
   ParseImpl<Validation, true>(array, vertices);
   if (Validation && vertices.empty()) [[unlikely]] {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Invalid MultiPoint, it must contains at least one point."));
   }
 }
@@ -287,6 +294,7 @@ void ParseLineImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
   containers::Unique(vertices);
   if (Validation && vertices.size() < 2) [[unlikely]] {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Invalid LineString,"
               " adjacent vertices must not be identical or antipodal."));
   }
@@ -299,12 +307,15 @@ void ParseLinesImpl(ondemand::array array, std::vector<S2Polyline>& lines,
   size_t n = 0;
   if (array.count_elements().get(n) != simdjson::SUCCESS) {
     if constexpr (Validation) {
-      THROW_SQL_ERROR(ERR_MSG("Invalid MultiLinestring."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid MultiLinestring."));
     }
   }
   if (Validation && n == 0) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_MSG(
-      "Invalid MultiLinestring, it must contains at least one Linestring."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "Invalid MultiLinestring, it must contains at least one Linestring."));
   }
   auto multiplier =
     EncodeCount<Validation>(n, coding::Type::MultiPolyline, options, encoder);
@@ -314,7 +325,8 @@ void ParseLinesImpl(ondemand::array array, std::vector<S2Polyline>& lines,
     ondemand::array line;
     if (element.get_array().get(line) != simdjson::SUCCESS) {
       if constexpr (Validation) {
-        THROW_SQL_ERROR(ERR_MSG("Missing coordinates."));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Missing coordinates."));
       }
     }
     ParseLineImpl<Validation>(line, vertices);
@@ -329,7 +341,8 @@ void ParseLinesImpl(ondemand::array array, std::vector<S2Polyline>& lines,
       }
       auto& back = lines.emplace_back(vertices, S2Debug::DISABLE);
       if (S2Error error; back.FindValidationError(&error)) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("Invalid Polyline: ", error.message()));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid Polyline: ", error.message()));
       }
     } else {
       lines.emplace_back(vertices, S2Debug::DISABLE);
@@ -341,12 +354,14 @@ template<bool Validation>
 void MakeLoopValid(std::vector<S2LatLng>& vertices) noexcept(!Validation) {
   if (Validation && vertices.size() < 4) [[unlikely]] {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Invalid GeoJson Loop, must have at least 4 vertices"));
   }
   // S2Loop doesn't like duplicates
   containers::Unique(vertices);
   if (Validation && vertices.front() != vertices.back()) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_MSG("Loop not closed"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Loop not closed"));
   }
   // S2Loop automatically add last edge
   if (vertices.size() > 1) [[likely]] {
@@ -390,7 +405,8 @@ void ParseLoopImpl(ondemand::array loop,
     static_cast<int>(vertices.size()), std::move(points), S2Debug::DISABLE));
   if constexpr (Validation) {
     if (S2Error error; last.FindValidationError(&error)) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_MSG("Invalid Loop in Polygon: ", error.message()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid Loop in Polygon: ", error.message()));
     }
   }
   // Note that we are using InitNested for S2Polygon below.
@@ -418,7 +434,8 @@ void ParseLoopImpl(ondemand::array loop,
       absl::c_reverse(vertices);
     }
     if (Validation && !first->Contains(last)) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_MSG("Subsequent loop is not a hole in a polygon."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Subsequent loop is not a hole in a polygon."));
     }
   }
   if constexpr (Validation) {
@@ -453,7 +470,8 @@ void ParsePolygonImpl(ondemand::array array, S2Polygon& region,
   size_t n = 0;
   if (array.count_elements().get(n) != simdjson::SUCCESS) {
     if constexpr (Validation) {
-      THROW_SQL_ERROR(ERR_MSG("Invalid GeoJSON Geometry Object."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid GeoJSON Geometry Object."));
     }
   }
   SDB_ASSERT(n >= 1);
@@ -466,7 +484,8 @@ void ParsePolygonImpl(ondemand::array array, S2Polygon& region,
     ondemand::array loop;
     if (element.get_array().get(loop) != simdjson::SUCCESS) {
       if constexpr (Validation) {
-        THROW_SQL_ERROR(ERR_MSG("Missing coordinates."));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Missing coordinates."));
       }
     }
     ParseLoopImpl<Validation>(loop, loops, vertices, first, options, encoder,
@@ -477,7 +496,8 @@ void ParsePolygonImpl(ondemand::array array, S2Polygon& region,
   if constexpr (Validation) {
     S2Error error;
     if (region.FindValidationError(&error)) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_MSG("Invalid Polygon: ", error.message()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid Polygon: ", error.message()));
     }
   }
 }
@@ -489,17 +509,20 @@ void ParsePolygonImpl(ondemand::value json, ShapeContainer& region,
   ondemand::array array;
   if (json.get_array().get(array) != simdjson::SUCCESS) {
     if constexpr (Validation) {
-      THROW_SQL_ERROR(ERR_MSG("Invalid GeoJSON Geometry Object."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid GeoJSON Geometry Object."));
     }
   }
   size_t n = 0;
   if (array.count_elements().get(n) != simdjson::SUCCESS) {
     if constexpr (Validation) {
-      THROW_SQL_ERROR(ERR_MSG("Invalid GeoJSON Geometry Object."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid GeoJSON Geometry Object."));
     }
   }
   if (Validation && n == 0) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_MSG("Invalid GeoJSON Geometry Object."));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid GeoJSON Geometry Object."));
   }
   std::unique_ptr<S2Polygon> d;
   d = std::make_unique<S2Polygon>();
@@ -515,6 +538,7 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
   if (json.get_array().get(array) != simdjson::SUCCESS) {
     if constexpr (Validation) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("MultiPolygon should contains at least one Polygon."));
     }
   }
@@ -522,11 +546,13 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
   if (array.count_elements().get(n) != simdjson::SUCCESS) {
     if constexpr (Validation) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("MultiPolygon should contains at least one Polygon."));
     }
   }
   if (Validation && n == 0) [[unlikely]] {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("MultiPolygon should contains at least one Polygon."));
   }
   size_t loop_count = n;
@@ -536,16 +562,19 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
       ondemand::array polygon;
       if (polygon_element.get_array().get(polygon) != simdjson::SUCCESS) {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Polygon should contains at least one coordinates array."));
       }
       size_t m = 0;
       if (polygon.count_elements().get(m) != simdjson::SUCCESS || m == 0) {
-        THROW_SQL_ERROR(ERR_MSG("Polygon should contains at least one Loop."));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Polygon should contains at least one Loop."));
       }
       loop_count += m;
     }
     if (array.reset().error() != simdjson::SUCCESS) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("MultiPolygon should contains at least one Polygon."));
     }
   }
@@ -559,17 +588,20 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
     if (polygon_element.get_array().get(polygon) != simdjson::SUCCESS) {
       if constexpr (Validation) {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Polygon should contains at least one coordinates array."));
       }
     }
     size_t m = 0;
     if (polygon.count_elements().get(m) != simdjson::SUCCESS) {
       if constexpr (Validation) {
-        THROW_SQL_ERROR(ERR_MSG("Polygon should contains at least one Loop."));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Polygon should contains at least one Loop."));
       }
     }
     if (Validation && m == 0) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_MSG("Polygon should contains at least one Loop."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Polygon should contains at least one Loop."));
     }
     if (encoder) {
       encoder->Ensure(m * Varint::kMax64);
@@ -578,7 +610,8 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
       ondemand::array loop;
       if (loop_element.get_array().get(loop) != simdjson::SUCCESS) {
         if constexpr (Validation) {
-          THROW_SQL_ERROR(ERR_MSG("Missing coordinates."));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Missing coordinates."));
         }
       }
       ParseLoopImpl<Validation>(loop, loops, vertices, first, options, encoder,
@@ -592,6 +625,7 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
     S2Error error;
     if (region.FindValidationError(&error)) [[unlikely]] {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("Invalid Loop in MultiPolygon: ", error.message()));
     }
   }
@@ -604,20 +638,23 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
   ondemand::object object;
   if (json.get_object().get(object) != simdjson::SUCCESS) {
     if constexpr (Validation) {
-      THROW_SQL_ERROR(ERR_MSG("Invalid GeoJSON Geometry Object."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid GeoJSON Geometry Object."));
     }
   }
   const auto t = ParseType(object);
   if constexpr (Validation) {
     if (t == Type::Unknown) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_MSG("Invalid GeoJSON Geometry Object."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid GeoJSON Geometry Object."));
     }
   }
   ondemand::value coordinates;
   if (object.find_field_unordered(fields::kCoordinates).get(coordinates) !=
       simdjson::SUCCESS) {
     if constexpr (Validation) {
-      THROW_SQL_ERROR(ERR_MSG("Coordinates missing."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Coordinates missing."));
     }
   }
   const bool is_s2 = coding::IsOptionsS2(options);
@@ -633,7 +670,8 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
       ondemand::array array;
       if (coordinates.get_array().get(array) != simdjson::SUCCESS) {
         if constexpr (Validation) {
-          THROW_SQL_ERROR(ERR_MSG("Missing coordinates."));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Missing coordinates."));
         }
       }
       ParseLineImpl<Validation>(array, cache);
@@ -642,7 +680,8 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
       }
       auto d = std::make_unique<S2Polyline>(cache, S2Debug::DISABLE);
       if (S2Error error; Validation && d->FindValidationError(&error)) {
-        THROW_SQL_ERROR(ERR_MSG("Invalid Polyline: ", error.message()));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid Polyline: ", error.message()));
       }
       region.reset(std::move(d), ToShapeType(Type::Linestring), options);
     } break;
@@ -654,7 +693,8 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
       ondemand::array array;
       if (coordinates.get_array().get(array) != simdjson::SUCCESS) {
         if constexpr (Validation) {
-          THROW_SQL_ERROR(ERR_MSG("Missing coordinates."));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Missing coordinates."));
         }
       }
       ParsePointsImpl<Validation>(array, cache);
@@ -669,7 +709,8 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
       ondemand::array array;
       if (coordinates.get_array().get(array) != simdjson::SUCCESS) {
         if constexpr (Validation) {
-          THROW_SQL_ERROR(ERR_MSG("Missing coordinates."));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Missing coordinates."));
         }
       }
       std::vector<S2Polyline> lines;
@@ -687,11 +728,13 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
     } break;
     default:
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("GeoJSON type GeometryCollection is not supported"));
   }
   if constexpr (Validation) {
     if (!S2::IsUnitLength(region.centroid())) {
-      THROW_SQL_ERROR(ERR_MSG("Degenerate geometry has no centroid."));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Degenerate geometry has no centroid."));
     }
   }
   if (Validation && encoder && is_s2) {
@@ -795,7 +838,8 @@ Type ParseType(ondemand::object& object) noexcept {
 void ParsePoint(ondemand::value json, S2LatLng& region) {
   ondemand::object object;
   if (json.get_object().get(object) != simdjson::SUCCESS) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_MSG("Invalid GeoJSON Geometry Object."));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid GeoJSON Geometry Object."));
   }
   ondemand::value coordinates;
   Validate<Type::Point>(object, coordinates);
@@ -811,8 +855,8 @@ void ParseRegion(ondemand::value json, ShapeContainer& region,
   } else if constexpr (kIsMaintainer) {
     try {
       ParseRegionImpl<true>(json, region, cache, options, encoder);
-    } catch (const irs::SqlException& e) {
-      SDB_ASSERT(false, e.message());
+    } catch (const irs::SqlError& e) {
+      SDB_ASSERT(false, e.Message());
     }
   } else {
     ParseRegionImpl<false>(json, region, cache, options, encoder);
@@ -844,8 +888,8 @@ void ParseCoordinates(ondemand::value json, ShapeContainer& region,
   if constexpr (!Valid && kIsMaintainer) {
     try {
       parse();
-    } catch (const irs::SqlException& e) {
-      SDB_ASSERT(false, e.message());
+    } catch (const irs::SqlError& e) {
+      SDB_ASSERT(false, e.Message());
     }
   } else {
     parse();

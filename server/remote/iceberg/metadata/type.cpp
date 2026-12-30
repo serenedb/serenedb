@@ -77,16 +77,17 @@ LogicalType ParseDecimalType(std::string_view type_str) {
         digits.second.data(), digits.second.data() + digits.second.size(),
         scale, syntax)
           .ec != std::errc{}) {
-    throw InvalidConfigurationException(
-      "Invalid decimal type \"%s\" - expected decimal(precision, scale)",
-      type_str);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid decimal type \"", type_str,
+                            "\" - expected decimal(precision, scale)"));
   }
   if (width < 1 || width > Decimal::MAX_WIDTH_DECIMAL || scale < 0 ||
       scale > width) {
-    throw InvalidConfigurationException(
-      "Invalid decimal type \"%s\" - precision must be between 1 and %d and "
-      "scale between 0 and the precision",
-      type_str, Decimal::MAX_WIDTH_DECIMAL);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid decimal type \"", type_str,
+                            "\" - precision must be between 1 and ",
+                            static_cast<int>(Decimal::MAX_WIDTH_DECIMAL),
+                            " and scale between 0 and the precision"));
   }
   return LogicalType::DECIMAL(width, scale);
 }
@@ -162,13 +163,15 @@ LogicalType IcebergTypeHelper::IcebergTypeToLogicalType(std::string_view name) {
           ? IcebergConstants::DefaultGeometryCRS
           : crs);
     }
-    throw InvalidConfigurationException("Invalid geometry type format: %s",
-                                        name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid geometry type format: ", name));
   }
   if (name.starts_with("geography")) {
-    throw NotImplementedException("Geography support");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Geography support"));
   }
-  throw InvalidConfigurationException("Unrecognized primitive type: %s", name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Unrecognized primitive type: ", name));
 }
 
 JSONMutableValue IcebergTypeHelper::PrimitiveTypeValueToJSON(

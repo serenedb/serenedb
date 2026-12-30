@@ -41,8 +41,9 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
     return Value(type);
   }
   if (type.IsNested() && type.id() != LogicalTypeId::STRUCT) {
-    throw InvalidConfigurationException(
-      "Can't parse default value for nested type (%s)", type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Can't parse default value for nested type (",
+                            type.ToString(), ")"));
   }
 
   switch (type.id()) {
@@ -102,12 +103,13 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
       return Value::BLOB_RAW(std::move(bytes));
     }
     default:
-      throw NotImplementedException(
-        "ParsePrimitiveValue not implemented for type: %s", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("ParsePrimitiveValue not implemented for type: ",
+                              type.ToString()));
   }
-  throw InvalidConfigurationException(
-    "Invalid JSON value for field '%s' of type %s", field_name,
-    type.ToString());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                  ERR_MSG("Invalid JSON value for field '", field_name,
+                          "' of type ", type.ToString()));
 }
 
 static rest_api_objects::StructField CreateStructField(
@@ -180,8 +182,8 @@ IcebergColumnDefinition::ParseStructField(
     res->AddChild(std::move(key));
     res->AddChild(std::move(value));
   } else {
-    throw InvalidConfigurationException(
-      "Encountered an invalid type in JSON schema");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Encountered an invalid type in JSON schema"));
   }
 
   if (field.initial_default) {
@@ -392,8 +394,9 @@ void IcebergColumnDefinition::SetWriteDefault(const Value& default_value,
                                               idx_t iceberg_version) {
   if (iceberg_version < 3) {
     if (!default_value.IsNull()) {
-      throw InvalidInputException(
-        "non-null DEFAULT values are not supported for <V3 tables");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
     }
     return;
   }
@@ -432,8 +435,9 @@ void IcebergColumnDefinition::RemoveChild(std::string_view name) {
       return child->name == name;
     });
   if (it == children.end()) {
-    throw InternalException(
-      "Can't delete child by name '%s', no child by that name exists", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Can't delete child by name '", name,
+                            "', no child by that name exists"));
   }
   children.erase(it);
   RewriteType();

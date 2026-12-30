@@ -23,7 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/utils/compression/block_codecs.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -60,7 +61,8 @@ inline duckdb_parquet::CompressionCodec::type ParquetCompressionCodec(
     kParquetCodecs,
     [&](const ParquetCodec& each) { return each.block == codec; });
   if (entry == std::end(kParquetCodecs)) {
-    throw InternalException("Parquet writes no blocks with this codec");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Parquet writes no blocks with this codec"));
   }
   return entry->parquet;
 }

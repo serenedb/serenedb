@@ -23,7 +23,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/builtin.hpp"
@@ -233,7 +234,8 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(
   if (type.IsUnbound()) {
     auto& expr = UnboundType::GetTypeExpression(type);
     if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
-      throw InternalException("Unbound type does not wrap a type expression");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unbound type does not wrap a type expression"));
     }
     return downCast<TypeExpression>(expr->Copy());
   }
@@ -256,8 +258,9 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(
   }
 
   if (!IsSQLType(type.id())) {
-    throw InternalException(
-      "Type '%s' cannot be expressed as a type expression", type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Type '", type.ToString(),
+                            "' cannot be expressed as a type expression"));
   }
 
   switch (type.id()) {

@@ -18,6 +18,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/metadata/column_definition.hpp"
 #include "server/remote/iceberg/metadata/field_mapping.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
@@ -56,8 +58,10 @@ struct IcebergTableMetadataSchemas {
     : schemas(std::move(schemas_p)) {
     for (auto& [_, schema] : schemas) {
       if (!schema) {
-        throw InternalException(
-          "Can't create IcebergTableMetadataSchemas from NULL schema(s)");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Can't create IcebergTableMetadataSchemas from NULL schema(s)"));
       }
     }
   }

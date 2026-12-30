@@ -12,6 +12,8 @@
 #pragma once
 
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "server/formats/parquet/encoding/dbp_encoder.hpp"
 

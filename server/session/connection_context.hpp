@@ -42,7 +42,6 @@
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/pointer_union.hpp"
@@ -279,8 +278,8 @@ class ConnectionContext final
                        duckdb::RoleCapability sufficient);
   catalog::SecretsOf SecretsFor(std::string_view path) const;
 
-  void NameTimeout(duckdb::ErrorData& error) const;
-  void ProcessError(duckdb::ErrorData& error, std::string_view query) const;
+  void NameTimeout(irs::pg::SqlErrorData& error) const;
+  void ProcessError(irs::pg::SqlErrorData& error, std::string_view query) const;
   [[noreturn]] static void ThrowAborted();
   [[noreturn]] static void ThrowSeveralStatements();
   [[noreturn]] static void ThrowPreparedExists(std::string_view name);
@@ -489,6 +488,7 @@ class ConnectionContext final
     prepared_statements;
   duckdb::optional_ptr<const AccessScope> access_scope;
   duckdb::optional_ptr<const duckdb::StatementProperties> planned_properties;
+  bool replays_rows = false;
 
  private:
   class NestedQuery;
@@ -532,8 +532,8 @@ class ConnectionContext final
 
   void StartQuery(std::string_view query, bool failure_keeps_block = false);
   void StartDeadline();
-  duckdb::ErrorData EndQuery(QueryEnd end);
-  void FinishQuery(duckdb::ErrorData& error);
+  irs::pg::SqlErrorData EndQuery(QueryEnd end);
+  void FinishQuery(irs::pg::SqlErrorData& error);
   void CleanupInternal(ConnectionLock& lock,
                        duckdb::BaseQueryResult* result = nullptr);
   void InitialCleanup(ConnectionLock& lock);
@@ -598,11 +598,12 @@ class ConnectionContext final
     ConnectionLock& lock, duckdb::BaseQueryResult& result,
     std::function<void()> on_reschedule = {});
   duckdb::QueryResultState FailQuery(duckdb::BaseQueryResult& result,
-                                     duckdb::ErrorData error);
+                                     irs::pg::SqlErrorData error);
   void UpdateProgress(duckdb::QueryResultState state);
   void StopReadingProgress();
 
-  duckdb::ErrorData Failed(const std::exception& ex, std::string_view query);
+  irs::pg::SqlErrorData Failed(const std::exception& ex,
+                               std::string_view query);
   std::unique_ptr<duckdb::QueryResult> EmptyResult(duckdb::StatementType type);
 
   void PublishSuperuser();

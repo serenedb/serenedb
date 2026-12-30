@@ -14,6 +14,8 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/formats/json/engine.hpp"
 #include "server/formats/json/scan.hpp"
@@ -27,13 +29,11 @@ namespace duckdb {
 struct AutoDetectState {
   AutoDetectState(ClientContext& context_p, JSONScanData& json_data_p,
                   std::span<const OpenFileInfo> files,
-                  std::span<std::shared_ptr<JsonSource>> sampled_sources_p,
-                  MutableDateFormatMap& date_format_map)
+                  std::span<std::shared_ptr<JsonSource>> sampled_sources_p)
     : context(context_p),
       json_data(json_data_p),
       files(files),
       sampled_sources(sampled_sources_p),
-      date_format_map(date_format_map),
       files_scanned(0),
       tuples_scanned(0),
       bytes_scanned(0),
@@ -43,7 +43,6 @@ struct AutoDetectState {
   JSONScanData& json_data;
   std::span<const OpenFileInfo> files;
   std::span<std::shared_ptr<JsonSource>> sampled_sources;
-  MutableDateFormatMap& date_format_map;
   std::atomic<idx_t> files_scanned;
   std::atomic<idx_t> tuples_scanned;
   std::atomic<idx_t> bytes_scanned;
@@ -58,27 +57,26 @@ class JSONSchemaTask : public BaseExecutorTask {
                  const idx_t file_idx_end_p)
     : BaseExecutorTask(executor),
       auto_detect_state(auto_detect_state),
-      node(node_p),
       file_idx_start(file_idx_start_p),
       file_idx_end(file_idx_end_p),
-      allocator(BufferAllocator::Get(auto_detect_state.context)),
-      string_vector(LogicalType::VARCHAR) {}
+      sample(node_p, BufferAllocator::Get(auto_detect_state.context),
+             auto_detect_state.json_data.options,
+             *auto_detect_state.json_data.date_format_map) {}
 
-  static idx_t ExecuteInternal(AutoDetectState& auto_detect_state,
-                               JSONStructureNode& node, const idx_t file_idx,
-                               ArenaAllocator& allocator, Vector& string_vector,
-                               idx_t remaining) {
+  static void ExecuteInternal(AutoDetectState& auto_detect_state,
+                              JSONStructureSample& sample,
+                              const idx_t file_idx) {
     auto& context = auto_detect_state.context;
     auto& files = auto_detect_state.files;
     auto& json_data = auto_detect_state.json_data;
     if (auto_detect_state.sampled_sources[file_idx]) {
-      throw InternalException("Source for file %llu was already created",
-                              file_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Source for file ", file_idx, " was already created"));
     }
     auto source = std::make_shared<JsonSource>(context, files[file_idx],
                                                json_data.options.compression);
     auto_detect_state.sampled_sources[file_idx] = source;
-    auto& options = json_data.options;
     idx_t total_tuple_count = 0;
     idx_t total_read_size = 0;
 
@@ -87,70 +85,39 @@ class JSONSchemaTask : public BaseExecutorTask {
                           false);
     JsonScan scan(global);
     const auto file_size = source->FileSize();
-    while (remaining != 0) {
-      allocator.Reset();
-      const JSONNode** values = nullptr;
+    sample.StartFile();
+    while (!sample.Full()) {
       idx_t read_size = 0;
-      auto read_count = scan.Sample(values, read_size);
+      const auto read_count = scan.Sample(sample, read_size);
       if (read_count == 0) {
         break;
       }
       total_read_size += read_size;
       total_tuple_count += read_count;
-
-      const auto next = std::min<idx_t>(read_count, remaining);
-      for (idx_t i = 0; i < next; i++) {
-        const auto& val = values[i];
-        if (val) {
-          JSONStructure::ExtractStructure(*val, node,
-                                          options.geojson.value_or(false));
-        }
-      }
-      remaining -= next;
-      if (!node.ContainsVarchar()) {  // Can't refine non-VARCHAR types
-        continue;
-      }
-      // options.timestamp_format is only ever set from the user-supplied
-      // timestampformat= parameter, so non-emptiness is exactly "the user
-      // specified a timestamp format"
-      const bool user_specified_timestamp_format =
-        !options.timestamp_format.empty();
-      node.InitializeCandidateTypes(options.max_depth,
-                                    options.convert_strings_to_integers,
-                                    user_specified_timestamp_format);
-      node.RefineCandidateTypes(values, next, string_vector, allocator,
-                                auto_detect_state.date_format_map,
-                                user_specified_timestamp_format);
     }
-    if (remaining == 0) {
+    if (sample.Full()) {
       auto_detect_state.saw_every_record = false;
     }
     auto_detect_state.total_file_size += file_size;
     auto_detect_state.bytes_scanned += total_read_size;
     auto_detect_state.tuples_scanned += total_tuple_count;
     ++auto_detect_state.files_scanned;
-
-    return remaining;
   }
 
   void ExecuteTask() override {
-    auto& options = auto_detect_state.json_data.options;
     for (idx_t file_idx = file_idx_start; file_idx < file_idx_end; file_idx++) {
-      ExecuteInternal(auto_detect_state, node, file_idx, allocator,
-                      string_vector, options.sample_size);
+      ExecuteInternal(auto_detect_state, sample, file_idx);
     }
+    sample.Finish();
   }
 
   std::string TaskType() const override { return "JSONSchemaTask"; }
 
  private:
   AutoDetectState& auto_detect_state;
-  JSONStructureNode& node;
   const idx_t file_idx_start;
   const idx_t file_idx_end;
-
-  ArenaAllocator allocator;
-  Vector string_vector;
+  JSONStructureSample sample;
 };
 
 //! A GeoJSON Feature: {"type": "Feature", "geometry": ..., "properties":
@@ -258,14 +225,11 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
   ClientContext& context, JSONScanData& json_data,
   std::span<const OpenFileInfo> files,
   std::vector<std::shared_ptr<JsonSource>>& sampled_sources) {
-  MutableDateFormatMap date_format_map(*json_data.date_format_map);
-  auto node = std::make_unique<JSONStructureNode>();
   auto& options = json_data.options;
   auto file_count = std::min<idx_t>(options.maximum_sample_files, files.size());
   sampled_sources.resize(files.empty() ? 0 : files.size());
 
-  AutoDetectState auto_detect_state(context, json_data, files, sampled_sources,
-                                    date_format_map);
+  AutoDetectState auto_detect_state(context, json_data, files, sampled_sources);
   const auto num_threads = TaskScheduler::QueryThreads(context);
   const auto files_per_task = (file_count + num_threads - 1) / num_threads;
   const auto num_tasks = (file_count + files_per_task - 1) / files_per_task;
@@ -287,7 +251,9 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
     auto_detect_state.saw_every_record && file_count == files.size();
 
   // Merge task nodes into one
-  for (auto& task_node : task_nodes) {
+  auto node =
+    std::make_unique<JSONStructureNode>(std::move(task_nodes.front()));
+  for (const auto& task_node : std::span(task_nodes).subspan(1)) {
     JSONStructure::MergeNodes(*node, task_node);
   }
 
@@ -358,9 +324,10 @@ void JSONScan::StructureToColumns(
         names.emplace_back(child_type.first);
       }
     } else {
-      throw BinderException(
-        "json_read expected records, but got non-record JSON instead."
-        "\n Try setting records='auto' or records='false'.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("json_read expected records, but got non-record JSON "
+                "instead.\n Try setting records='auto' or records='false'."));
     }
   } else {
     D_ASSERT(options.record_type == JSONRecordType::VALUES);
@@ -379,14 +346,16 @@ void JSONScan::AutoDetect(
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   json_data.record_type_auto_detected =
     json_data.options.record_type == JSONRecordType::AUTO_DETECT;
-  auto node = DetectStructure(context, json_data, files, sampled_sources);
+  const std::shared_ptr<const JSONStructureNode> node =
+    DetectStructure(context, json_data, files, sampled_sources);
   StructureToColumns(context, json_data.options, *node,
                      json_data.saw_every_record && !json_data.has_unseen_files,
                      json_data.feature_columns, return_types, names);
+  JSONStructure::PreferFittingFormats(node, json_data.date_format_map);
   if (json_data.keep_structure) {
     // keep the structure around so it can be combined with the structures of
     // other files later on
-    json_data.structure = std::move(node);
+    json_data.structure = node;
   }
 }
 

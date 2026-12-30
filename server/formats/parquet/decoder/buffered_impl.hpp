@@ -14,7 +14,8 @@
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/column_reader.hpp"
 #include "server/formats/parquet/column_schema.hpp"
@@ -57,9 +58,10 @@ void BufferedDecoder<DECODER>::WithType(FUNC&& func) {
     default:
       break;
   }
-  throw InvalidInputException(
-    "Failed to read Parquet file: %s values cannot have the encoding %s",
-    magic_enum::enum_name(type), DECODER::NAME);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("Failed to read Parquet file: ", magic_enum::enum_name(type),
+            " values cannot have the encoding ", DECODER::NAME));
 }
 
 template<typename DECODER>

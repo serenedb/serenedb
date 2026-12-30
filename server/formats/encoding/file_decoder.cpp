@@ -15,7 +15,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -29,13 +30,14 @@ CSVEncoder::CSVEncoder(ClientContext& context_p, std::string_view name,
   : encoding_name(name), context(context_p) {
   const auto* const found = FindNamedEncoding(name);
   if (!found) {
-    throw InvalidInputException(absl::StrCat(
-      "The CSV Reader does not support the encoding: \"", name,
-      "\"\nThe currently supported encodings are: \n",
-      absl::StrJoin(kNamedEncodings, "",
-                    [](std::string* out, const NamedEncoding& each) {
-                      absl::StrAppend(out, "*  ", each.name, "\n");
-                    })));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The CSV Reader does not support the encoding: \"", name,
+              "\"\nThe currently supported encodings are: \n",
+              absl::StrJoin(kNamedEncodings, "",
+                            [](std::string* out, const NamedEncoding& each) {
+                              absl::StrAppend(out, "*  ", each.name, "\n");
+                            })));
   }
   encoding = found->encoding;
   if (encoding) {
@@ -92,10 +94,10 @@ void CSVEncoder::Decode(char* output, idx_t& written, idx_t output_size) {
                          ? "incomplete character at the end of the input"
                        : utf32 ? "invalid UTF-32 code point"
                                : "invalid UTF-16 code unit";
-  throw InvalidInputException(
-    irs::containers::FlatHashMap<std::string, std::string>{
-      {"encoding_error", reason}},
-    utf32 ? "File is not utf-32 encoded" : "File is not utf-16 encoded");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                  ERR_MSG(utf32 ? "File is not utf-32 encoded"
+                                : "File is not utf-16 encoded"),
+                  ERR_DETAIL(reason));
 }
 
 idx_t CSVEncoder::Encode(FileHandle& file_handle_input, char* output,

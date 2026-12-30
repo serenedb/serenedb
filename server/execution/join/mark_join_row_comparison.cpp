@@ -11,6 +11,8 @@
 
 #include "server/execution/join/mark_join_row_comparison.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -120,7 +122,8 @@ void MarkJoinRowComparison::Compare(const Vector& left, const Vector& right,
     case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
       return VectorOperations::NotDistinctFrom(left, right, result);
     default:
-      throw InternalException("Unsupported comparison type for MARK join");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported comparison type for MARK join"));
   }
 }
 

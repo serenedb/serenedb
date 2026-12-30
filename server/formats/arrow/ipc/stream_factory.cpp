@@ -24,8 +24,9 @@ namespace duckdb::ext_arrow {
 std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
   std::span<const idx_t> columns) {
   if (!reader) {
-    throw InternalException(
-      "IpcStreamReader was not initialized or was already moved");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("IpcStreamReader was not initialized or was already moved"));
   }
 
   if (!columns.empty()) {
@@ -39,7 +40,8 @@ std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
 
 void ArrowIPCStreamFactory::GetSchema(ArrowSchema& schema) {
   if (!reader) {
-    throw InternalException("IpcStreamReader is no longer valid");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("IpcStreamReader is no longer valid"));
   }
   ArrowSchemaCopy(*reader->GetBaseSchema(), schema);
 }
@@ -50,8 +52,9 @@ BufferIPCStreamFactory::BufferIPCStreamFactory(
 
 void BufferIPCStreamFactory::InitReader() {
   if (reader) {
-    throw InternalException(
-      "ArrowArrayStream or IpcStreamReader already initialized");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ArrowArrayStream or IpcStreamReader already initialized"));
   }
   reader = std::make_unique<IPCBufferStreamReader>(buffers, allocator);
 }
@@ -71,8 +74,9 @@ FileIPCStreamFactory::FileIPCStreamFactory(ClientContext& context,
 
 void FileIPCStreamFactory::InitReader() {
   if (reader) {
-    throw InternalException(
-      "ArrowArrayStream or IpcStreamReader already initialized");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ArrowArrayStream or IpcStreamReader already initialized"));
   }
   reader = OpenReader();
 }

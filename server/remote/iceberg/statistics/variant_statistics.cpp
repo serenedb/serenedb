@@ -22,7 +22,9 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -49,9 +51,10 @@ static std::vector<std::string> ExtractVariantFieldNames(
   }
   for (idx_t i = variant_field_start; i + 1 < path.size(); i += 2) {
     if (path[i] != "typed_value") {
-      throw InvalidInputException(
-        "Expected typed_value at position %d in variant stats path %s", i,
-        absl::StrJoin(path, "."));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Expected typed_value at position ", i,
+                " in variant stats path ", absl::StrJoin(path, ".")));
     }
     field_names.push_back(path[i + 1]);
   }
@@ -105,9 +108,10 @@ static LogicalType ExtractVariantType(const LogicalType& variant_type,
                                       std::string& json_path,
                                       idx_t field_idx = 0) {
   if (variant_type.id() != LogicalTypeId::STRUCT) {
-    throw InvalidInputException(
-      "Expected variant shredding type to be a struct, found %s",
-      variant_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Expected variant shredding type to be a struct, found ",
+              variant_type.ToString()));
   }
   for (auto& entry : StructType::GetChildTypes(variant_type)) {
     if (entry.first != "typed_value") {
@@ -120,18 +124,19 @@ static LogicalType ExtractVariantType(const LogicalType& variant_type,
     auto& field_name = field_names[field_idx];
     if (entry.second.id() == LogicalTypeId::LIST) {
       if (field_name != "element") {
-        throw InvalidInputException(
-          "Found a list while resolving variant field %s - expected "
-          "\"element\"",
-          absl::StrJoin(field_names, "."));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("Found a list while resolving variant field ",
+                  absl::StrJoin(field_names, "."), " - expected \"element\""));
       }
       return ExtractVariantType(ListType::GetChildType(entry.second),
                                 field_names, json_path, field_idx + 1);
     }
     if (entry.second.id() != LogicalTypeId::STRUCT) {
-      throw InvalidInputException(
-        "Expected struct while resolving variant field %s, found %s",
-        absl::StrJoin(field_names, "."), entry.second.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Expected struct while resolving variant field ",
+                              absl::StrJoin(field_names, "."), ", found ",
+                              entry.second.ToString()));
     }
     for (auto& typed_child : StructType::GetChildTypes(entry.second)) {
       if (typed_child.first == field_name) {
@@ -140,13 +145,15 @@ static LogicalType ExtractVariantType(const LogicalType& variant_type,
                                   field_idx + 1);
       }
     }
-    throw InvalidInputException(
-      "Could not find variant field %s in shredding type %s",
-      absl::StrJoin(field_names, "."), variant_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Could not find variant field ", absl::StrJoin(field_names, "."),
+              " in shredding type ", variant_type.ToString()));
   }
-  throw InvalidInputException(
-    "Could not find typed_value in variant shredding type %s",
-    variant_type.ToString());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Could not find typed_value in variant shredding type ",
+            variant_type.ToString()));
 }
 
 //===--------------------------------------------------------------------===//
@@ -282,7 +289,7 @@ bool IcebergVariantBounds::Finalize(ClientContext& context,
   try {
     shredding_type =
       Binder::CreateBinder(context)->GetNamedType(*variant_type_str);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 
@@ -318,7 +325,7 @@ bool IcebergVariantBounds::Finalize(ClientContext& context,
     try {
       leaf_type =
         ExtractVariantType(shredding_type, field.field_names, json_path);
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       // could not resolve this field in the first pass - skip it
       continue;
     }
@@ -514,7 +521,7 @@ bool IcebergVariantBoundsReader::RekeyBoundsVariant(
     Vector::RecursiveToUnifiedFormat(tmp, format);
     UnifiedVariantVectorData variant_data(format);
     struct_value = VariantUtils::ConvertVariantToValue(variant_data, 0, 0);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 

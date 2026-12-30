@@ -11,6 +11,8 @@
 
 #include "server/execution/join/join.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "server/execution/join/hash_join.hpp"
@@ -133,7 +135,9 @@ std::vector<idx_t> PhysicalJoin::FillProjectionMap(
   } else {
     for (auto& entry : projection_map) {
       if (entry >= child_count) {
-        throw InternalException("Projection map entry %d out of range", entry);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Projection map entry ", entry.GetIndex(), " out of range"));
       }
       result.emplace_back(entry);
     }

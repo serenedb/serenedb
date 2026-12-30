@@ -12,6 +12,8 @@
 #include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 #include "server/formats/arrow/ipc/stream_factory.hpp"
 #include "server/formats/arrow/scan.hpp"

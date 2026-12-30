@@ -20,7 +20,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -66,10 +67,11 @@ struct AddOperatorOverflowCheck {
 
   template<typename TA, typename TB>
   [[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
-    throw OutOfRangeException("Overflow in addition of %s (%s + %s)!",
-                              magic_enum::enum_name(GetTypeId<TA>()),
-                              NumericHelper::ToString(left),
-                              NumericHelper::ToString(right));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in addition of ",
+                            magic_enum::enum_name(GetTypeId<TA>()), " (",
+                            NumericHelper::ToString(left), " + ",
+                            NumericHelper::ToString(right), ")!"));
   }
 };
 
@@ -97,9 +99,10 @@ struct AddOperator {
     }
     timestamp_t result;
     if (!Timestamp::TryFromDatetime(date, time, result)) {
-      ThrowOutOfRange(std::is_same_v<T, dtime_tz_t>
-                        ? "Timestamp with time zone out of range"
-                        : "Timestamp out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG(std::is_same_v<T, dtime_tz_t>
+                                ? "Timestamp with time zone out of range"
+                                : "Timestamp out of range"));
     }
     return result;
   }
@@ -107,12 +110,11 @@ struct AddOperator {
 
 template<>
 inline interval_t AddOperator::Operation(interval_t left, interval_t right) {
-  left.months = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-    left.months, right.months);
-  left.days = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-    left.days, right.days);
-  left.micros = AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
-    left.micros, right.micros);
+  if (!TryAddOperator::Operation(left.months, right.months, left.months) ||
+      !TryAddOperator::Operation(left.days, right.days, left.days) ||
+      !TryAddOperator::Operation(left.micros, right.micros, left.micros)) {
+    Interval::ThrowOutOfRange();
+  }
   return left;
 }
 
@@ -120,7 +122,8 @@ template<>
 inline date_t AddOperator::Operation(date_t left, int32_t right) {
   date_t result;
   if (!TryAddOperator::Operation(left, right, result)) {
-    ThrowOutOfRange("Date out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range"));
   }
   return result;
 }
@@ -178,7 +181,8 @@ template<>
 inline timestamp_t AddOperator::Operation(timestamp_t left, double right) {
   timestamp_t result;
   if (!TryAddOperator::Operation(left.value, int64_t(right), result.value)) {
-    ThrowOutOfRange("Overflow in timestamp addition");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in timestamp addition"));
   }
   return result;
 }
@@ -186,7 +190,8 @@ inline timestamp_t AddOperator::Operation(timestamp_t left, double right) {
 struct TryDecimalAdd {
   template<typename TA, typename TB, typename TR>
   static inline bool Operation(TA left, TB right, TR& result) {
-    throw InternalException("Unimplemented type for TryDecimalAdd");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for TryDecimalAdd"));
   }
 };
 
@@ -238,15 +243,13 @@ struct DecimalAddOverflowCheck {
   static inline TR Operation(TA left, TB right) {
     TR result;
     if (!TryDecimalAdd::Operation<TA, TB, TR>(left, right, result)) {
-      throw OutOfRangeException(
-        "Overflow in addition of DECIMAL(18) (%d + %d). You might want to add "
-        "an "
-        "explicit cast to a bigger decimal.",
-        left, right);
+      ThrowOverflow(static_cast<int64_t>(left), static_cast<int64_t>(right));
     }
     return result;
   }
 
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
+    int64_t left, int64_t right);
   [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
     hugeint_t left, hugeint_t right);
 };

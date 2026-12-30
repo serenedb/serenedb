@@ -25,7 +25,8 @@
 
 #include <bit>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "simdutf.h"
 
 namespace duckdb {
@@ -100,7 +101,8 @@ auto VisitDecoder(TextEncoding encoding, OP&& op) {
     case TextEncoding::UTF32_BE:
       return op.template operator()<Utf32Decoder<std::endian::big>>();
   }
-  throw InternalException("Unsupported text encoding");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Unsupported text encoding"));
 }
 
 template<typename DECODER>

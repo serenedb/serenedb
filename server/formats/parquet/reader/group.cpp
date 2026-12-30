@@ -14,7 +14,8 @@
 #include <utility>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -99,7 +100,8 @@ idx_t GroupColumnReader::GroupRowsAvailable() {
     }
   }
   if (!any) {
-    throw InternalException("No projected columns in a Parquet group");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("No projected columns in a Parquet group"));
   }
   return any->GroupRowsAvailable();
 }

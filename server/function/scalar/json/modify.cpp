@@ -12,6 +12,8 @@
 #include <span>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -30,19 +32,19 @@ enum class JSONModifyType : uint8_t {
 
 //! Parse a JSONPath or bare key into path elements (throws on malformed paths
 //! and wildcards)
-static std::vector<JSONPathElement> ParseModifyPath(const char* ptr, idx_t len,
-                                                    bool binder) {
+static std::vector<JSONPathElement> ParseModifyPath(const char* ptr,
+                                                    idx_t len) {
   std::vector<JSONPathElement> elements;
   if (len == 0) {
     return elements;  // The empty path addresses the whole document
   }
   if (*ptr == '$') {
-    elements = JSONCommon::ParsePathElements(ptr, len, binder);
+    elements = JSONCommon::ParsePathElements(ptr, len);
     for (const auto& element : elements) {
       if (IsWildcardElement(element)) {
-        throw InvalidInputException(
-          "JSON path wildcards are not supported in JSON modification "
-          "functions");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("JSON path wildcards are not supported in JSON "
+                                "modification functions"));
       }
     }
   } else {
@@ -65,9 +67,9 @@ struct JSONModifyFunctionData : public FunctionData {
       // JSONPath, bare key, or empty path: parse it once so execution can skip
       // tokenizing it per row
       try {
-        elements = ParseModifyPath(path.c_str(), path.size(), true);
+        elements = ParseModifyPath(path.c_str(), path.size());
         use_elements = true;
-      } catch (const std::exception&) {
+      } catch (const irs::SqlError&) {
         // Invalid path: parse per row instead, so the error surfaces only if a
         // row is actually evaluated, keeping it catchable by TRY and silent in
         // unreachable branches
@@ -166,8 +168,7 @@ class JSONModifier {
       WriteAtPointer(writer, root, ParsePointer(ptr, len), new_val);
       return true;
     }
-    return WriteAtElements(writer, root, ParseModifyPath(ptr, len, false),
-                           new_val);
+    return WriteAtElements(writer, root, ParseModifyPath(ptr, len), new_val);
   }
 
  private:

@@ -275,6 +275,29 @@ class HnswIndexTest : public ::testing::TestWithParam<HnswParam> {
   double RecallFloor() const { return std::get<1>(GetParam()).recall_floor; }
 };
 
+TEST(HnswGraphFormatTest, OnlyCosineNormalizesTheStoredVectors) {
+  std::vector<std::vector<float>> vectors(2, std::vector<float>(kDim));
+  vectors.front()[0] = 3.f;
+  vectors.front()[1] = -4.f;
+  for (const auto metric :
+       {irs::VectorMetric::L2Sqr, irs::VectorMetric::Cosine}) {
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    const auto reader =
+      BuildIndex(dir, vectors, metric, irs::VectorQuantization::None);
+    ASSERT_EQ(1U, reader.size());
+    const auto* index = reader[0].Hnsw(kVec);
+    ASSERT_NE(nullptr, index);
+    const auto& stored = index->Load(irs::Serial).vectors;
+    ASSERT_EQ(2 * kDim, stored.size());
+    const auto norm = metric == irs::VectorMetric::Cosine ? 5.f : 1.f;
+    EXPECT_FLOAT_EQ(3.f / norm, stored[0]);
+    EXPECT_FLOAT_EQ(-4.f / norm, stored[1]);
+    for (size_t i = 2; i < stored.size(); ++i) {
+      EXPECT_EQ(0.f, stored[i]);
+    }
+  }
+}
+
 TEST_P(HnswIndexTest, RecallAgainstBruteForce) {
   const auto metric = Metric();
   constexpr size_t kRows = 500;
@@ -404,7 +427,7 @@ TEST_P(HnswIndexTest, MergeReusesDonorGraph) {
 
 TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   const auto metric = Metric();
-  constexpr size_t kNulls = 900;
+  constexpr size_t kNulls = STANDARD_VECTOR_SIZE + 1;
   constexpr size_t kRows = 500;
   constexpr size_t kK = 10;
   const auto vecs = MakeVectors(2 * kRows, 41);

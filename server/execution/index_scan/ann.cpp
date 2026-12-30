@@ -291,7 +291,7 @@ void Merge(ScanGlobalState& g, AnnLocalState& l) {
         a.best ? a.best->Values() : std::span<const irs::ScoreDoc>{};
       t.answer.assign(best.begin(), best.end());
     }
-    PlanFetch(g, l);
+    PlanFetch(g);
     return;
   }
   {
@@ -303,7 +303,7 @@ void Merge(ScanGlobalState& g, AnnLocalState& l) {
   t.answer.assign(
     t.hits.begin(),
     t.hits.begin() + std::min<size_t>(t.hits.size(), t.verify_first));
-  PlanFetch(g, l);
+  PlanFetch(g);
 }
 
 std::vector<irs::ScoreDoc> RankExactly(ScanGlobalState& g, RankedLocalState& l,
@@ -363,7 +363,7 @@ void FillShortAnswer(ScanGlobalState& g, RankedLocalState& l) {
   }
   t.answer = RankExactly(g, l, t.limit);
   t.answer.resize(std::min<size_t>(t.answer.size(), t.limit));
-  PlanFetch(g, l);
+  PlanFetch(g);
 }
 
 }  // namespace
@@ -401,13 +401,12 @@ void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
     verified += take;
     SortByAddress(hits);
     const auto units = FetchUnitsOf(g, hits);
-    PrefetchColumns(g, l, hits, units);
+    PrefetchColumns(g, hits);
     for (size_t u = 0; u < units.size(); ++u) {
       const auto& unit = units[u];
       const std::span<const irs::ScoreDoc> part{hits.data() + unit.first,
                                                 unit.count};
-      auto fetched = FetchHits(ctx, g, l, l.fetch_tmp, unit.seg, part,
-                               u == 0 || units[u - 1].seg != unit.seg);
+      auto fetched = FetchHits(ctx, g, l, unit.seg, part);
       MaterializeHits(ctx, g, l, *fetched.chunk, *fetched.pk, part, batch,
                       row_hits);
     }

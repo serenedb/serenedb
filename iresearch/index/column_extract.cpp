@@ -20,7 +20,12 @@
 
 #include "iresearch/index/column_extract.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+
+#include <algorithm>
+#include <memory>
+#include <span>
 
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/variant_reader.hpp"
@@ -364,6 +369,36 @@ void ExtractBinding::MaterializeSelected(uint64_t start_row,
   SDB_ASSERT(_context);
   ExtractPath(SelRows{start_row, &sel, 0, survivors}, out_vec, 0,
               /*contiguous=*/false, /*entire=*/true);
+}
+
+void ReadRows(const SegmentReader& columns, const ColumnReader& column,
+              const ColumnstoreProjection& projection, ReadContext& ctx,
+              duckdb::ClientContext* context, std::span<const doc_id_t> docs,
+              duckdb::Vector& out, duckdb::idx_t at) {
+  if (projection.IsExtract()) {
+    ExtractBinding extract;
+    extract.Bind(column, ctx, projection.extract_path,
+                 projection.extract_scan_type, context);
+    extract.MaterializeRows({docs}, out, at, false);
+    return;
+  }
+  std::unique_ptr<ColumnReader::PointReader> point;
+  if (column_internal::FetchSparse(point, columns, column, docs,
+                                   docs.back() - docs.front() + 1, out, at,
+                                   projection.output)) {
+    return;
+  }
+  auto state = column.InitScan(ctx);
+  state.column = projection.output;
+  while (!docs.empty()) {
+    const uint64_t first = docs.front();
+    const auto end =
+      std::min(first + STANDARD_VECTOR_SIZE, column.RowGroupEnd(first));
+    const auto near = docs.first(absl::c_lower_bound(docs, end) - docs.begin());
+    column_internal::GatherRows(column, state, DocRows{near}, out, at);
+    docs = docs.subspan(near.size());
+    at += near.size();
+  }
 }
 
 }  // namespace irs

@@ -99,7 +99,7 @@ void Merge(ScanGlobalState& g, TopKLocalState& l) {
     all = all.first(want);
   }
   t.answer.assign(all.begin(), all.end());
-  PlanFetch(g, l);
+  PlanFetch(g);
 }
 
 void CopyFetched(const ScanGlobalState& g, const duckdb::DataChunk& from,
@@ -123,33 +123,11 @@ void CopyFetched(const ScanGlobalState& g, const duckdb::DataChunk& from,
   into.SetChildCardinality(offset + count);
 }
 
-void AppendBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                 FetchLocalState& l, duckdb::DataChunk& tmp,
-                 duckdb::DataChunk& into, std::unique_ptr<duckdb::Vector>& pk,
-                 duckdb::idx_t capacity, duckdb::idx_t& appended) {
-  const auto count = EmitReadyBatch(ctx, g, l, tmp);
-  if (count == 0) {
-    tmp.Reset();
-    return;
-  }
-  SDB_ASSERT(appended + count <= capacity);
-  CopyFetched(g, tmp, into, count, appended);
-  if (g.needs_lookup) {
-    SDB_ASSERT(l.pk_column);
-    if (!pk) {
-      pk = std::make_unique<duckdb::Vector>(l.pk_column->GetType(), capacity);
-    }
-    duckdb::VectorOperations::Copy(*l.pk_column, *pk, count, 0, appended);
-  }
-  appended += count;
-  tmp.Reset();
-}
-
 }  // namespace
 
 FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                      FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
-                      std::span<const irs::ScoreDoc> hits, bool rebind) {
+                      FetchLocalState& l, uint32_t seg,
+                      std::span<const irs::ScoreDoc> hits) {
   const auto& t = g.topk;
   SDB_IF_FAILURE("TopKFetchBudget") {
     static std::atomic_uint64_t gFetchedRows{0};
@@ -163,78 +141,81 @@ FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
   }
   auto chunk = std::make_unique<duckdb::DataChunk>();
   chunk->Initialize(ctx, g.projected_types, hits.size());
-  if (tmp.ColumnCount() == 0) {
-    tmp.Initialize(ctx, g.projected_types);
-  }
   std::unique_ptr<duckdb::Vector> pk;
-  duckdb::idx_t appended = 0;
-  AppendHits(ctx, g, l, tmp, seg, hits, rebind, *chunk, pk, appended);
-  SDB_ASSERT(appended == hits.size());
+  AppendHits(ctx, g, l, seg, hits, g.cs_projections, *chunk, pk, 0);
   return {.chunk = std::move(chunk), .pk = std::move(pk)};
 }
 
 void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
-                std::span<const irs::ScoreDoc> hits, bool rebind,
+                FetchLocalState& l, uint32_t seg,
+                std::span<const irs::ScoreDoc> hits,
+                std::span<const irs::ColumnstoreProjection> projections,
                 duckdb::DataChunk& chunk, std::unique_ptr<duckdb::Vector>& pk,
-                duckdb::idx_t& appended) {
-  l.EnsureHitBatcher(g);
-  auto& batcher = *l.hit_batcher;
-  if (rebind || !batcher.Bound(seg)) {
-    batcher.BeginSegment(seg, g.reader[seg], g.client_context);
-  }
-  const bool scored = g.ScanScore();
-  size_t at = 0;
-  bool done = false;
-  while (!done) {
-    while (!batcher.Ready()) {
-      if (at == hits.size()) {
-        if (batcher.Empty()) {
-          done = true;
-          break;
-        }
-        batcher.Finalize();
-        if (!batcher.Ready()) {
-          done = true;
-        }
-        break;
-      }
-      const uint32_t row = hits[at].doc;
-      const auto span = batcher.OpenWindow(row);
-      if (span == 0) {
-        break;
-      }
-      auto* out_docs = batcher.WindowHead();
-      auto* out_scores = scored ? batcher.ScoreHead() : nullptr;
-      duckdb::idx_t n = 0;
-      while (at != hits.size() &&
-             static_cast<uint32_t>(hits[at].doc) < row + span) {
-        out_docs[n] = hits[at].doc;
-        if (out_scores) {
-          out_scores[n] = hits[at].score;
-        }
-        ++n;
-        ++at;
-      }
-      batcher.CommitWindow(n);
+                duckdb::idx_t at) {
+  const auto& segment = g.reader[seg];
+  const auto& columns = segment.Base().Reader();
+  irs::ReadContext read{columns};
+  l.docs.resize(hits.size());
+  absl::c_transform(hits, l.docs.begin(),
+                    [](const irs::ScoreDoc& hit) { return hit.doc; });
+  const auto read_column = [&](const irs::ColumnstoreProjection& projection,
+                               duckdb::Vector& out) {
+    if (const auto* column = segment.Column(projection.column_id)) {
+      irs::ReadRows(columns, *column, projection, read, &ctx, l.docs, out, at);
+      return;
     }
-    if (batcher.Ready()) {
-      AppendBatch(ctx, g, l, tmp, chunk, pk, chunk.GetCapacity(), appended);
+    for (duckdb::idx_t i = 0; i < hits.size(); ++i) {
+      duckdb::FlatVector::SetNull(out, at + i, true);
+    }
+  };
+  if (!projections.empty()) {
+    SDB_IF_FAILURE("SearchIncludeFetchFault") {
+      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
     }
   }
+  for (const auto& projection : projections) {
+    read_column(projection, chunk.data[projection.output_slot]);
+  }
+  if (g.needs_lookup) {
+    SDB_IF_FAILURE("SearchPkFetchFault") {
+      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    }
+    if (!pk) {
+      pk = std::make_unique<duckdb::Vector>(
+        segment.Column(term_dict::kPKFieldId)->Type(), chunk.GetCapacity());
+    }
+    read_column({.column_id = term_dict::kPKFieldId}, *pk);
+  }
+  for (duckdb::idx_t c = 0; c < chunk.ColumnCount(); ++c) {
+    if (g.fetched_copy[c] == FetchedCopy::Null &&
+        chunk.data[c].GetBufferRef()) {
+      chunk.data[c].SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+      duckdb::ConstantVector::SetNull(chunk.data[c], true);
+    }
+  }
+  std::optional<duckdb::Vector> scores;
+  if (g.ScanScore()) {
+    scores.emplace(duckdb::LogicalType::FLOAT, hits.size());
+    absl::c_transform(hits,
+                      duckdb::FlatVector::GetDataMutable<irs::score_t>(*scores),
+                      [](const irs::ScoreDoc& hit) { return hit.score; });
+  }
+  WriteComputedColumns(l, g, seg, l.docs, scores ? &*scores : nullptr, chunk,
+                       at);
+  chunk.SetChildCardinality(at + hits.size());
 }
 
 namespace {
 
 void FetchUnits(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                FetchLocalState& l, duckdb::DataChunk& tmp) {
+                FetchLocalState& l) {
   auto& t = g.topk;
   for (auto i = t.next_fetch_unit.fetch_add(1, std::memory_order_relaxed);
        i < t.fetch_units.size();
        i = t.next_fetch_unit.fetch_add(1, std::memory_order_relaxed)) {
     const auto& fu = t.fetch_units[i];
-    auto fetched = FetchHits(ctx, g, l, tmp, fu.seg,
-                             {t.answer.data() + fu.first, fu.count}, false);
+    auto fetched =
+      FetchHits(ctx, g, l, fu.seg, {t.answer.data() + fu.first, fu.count});
     t.fetched[i] = std::move(fetched.chunk);
     t.fetched_pk[i] = std::move(fetched.pk);
   }
@@ -256,21 +237,20 @@ class FetchTask final : public duckdb::BaseExecutorTask {
     SDB_IF_FAILURE("topk_fetch_task_fails") {
       THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
     }
-    FetchUnits(_ctx, _g, _fetch, _tmp);
+    FetchUnits(_ctx, _g, _fetch);
   }
 
  private:
   duckdb::ClientContext& _ctx;
   ScanGlobalState& _g;
   FetchLocalState _fetch;
-  duckdb::DataChunk _tmp;
 };
 
 void FetchAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
                  RankedLocalState& l) {
   const auto fetchers = std::min<size_t>(g.topk.fetch_units.size(), g.workers);
   if (fetchers < 2) {
-    FetchUnits(ctx, g, l, l.fetch_tmp);
+    FetchUnits(ctx, g, l);
     return;
   }
   duckdb::TaskExecutor executor{ctx};
@@ -278,7 +258,7 @@ void FetchAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
     executor.ScheduleTask(
       std::make_unique<FetchTask>(executor, ctx, g, l.offsets_entries));
   }
-  FetchUnits(ctx, g, l, l.fetch_tmp);
+  FetchUnits(ctx, g, l);
   executor.WorkOnTasks();
 }
 
@@ -406,39 +386,53 @@ std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
   return units;
 }
 
-void PrefetchColumns(
-  const ScanGlobalState& g, FetchLocalState& l,
-  std::span<const irs::ScoreDoc> hits,
-  std::span<const ScanGlobalState::TopKState::FetchUnit> units) {
-  if (!g.remote) {
-    return;
-  }
-  l.EnsureHitBatcher(g);
-  const auto& batcher = *l.hit_batcher;
+void PrefetchColumns(const ScanGlobalState& g,
+                     std::span<const irs::ScoreDoc> hits) {
   std::vector<duckdb::FileRange> extents;
-  for (size_t u = 0; u < units.size();) {
-    const auto seg = units[u].seg;
+  while (!hits.empty()) {
+    const auto seg = hits.front().segment_idx;
+    const auto near = hits.first(
+      absl::c_find_if(hits,
+                      [&](const auto& hit) { return hit.segment_idx != seg; }) -
+      hits.begin());
     const auto& columns = g.reader[seg].Base().Reader();
     extents.clear();
-    for (; u < units.size() && units[u].seg == seg; ++u) {
-      const auto& unit = units[u];
-      batcher.CollectBlocks(
-        columns, static_cast<uint32_t>(hits[unit.first].doc),
-        static_cast<uint32_t>(hits[unit.first + unit.count - 1].doc), extents);
+    const auto collect = [&](const irs::ColumnReader& column) {
+      uint64_t end = 0;
+      for (const auto& hit : near) {
+        const uint64_t row = static_cast<uint32_t>(hit.doc);
+        if (row >= end) {
+          end = column.CollectBlocks(row, row, extents);
+        }
+      }
+    };
+    if (g.needs_lookup) {
+      collect(*columns.Column(term_dict::kPKFieldId));
     }
-    if (!extents.empty()) {
-      columns.File()->Prefetch(extents);
+    for (const auto& projection : g.cs_projections) {
+      if (const auto* column = columns.Column(projection.column_id)) {
+        const auto* leaf =
+          projection.IsExtract()
+            ? irs::DirectExtractLeaf(*column, projection.extract_path,
+                                     projection.extract_scan_type)
+            : nullptr;
+        collect(leaf ? *leaf : *column);
+      }
     }
+    if (const auto* file = columns.File(); file && !extents.empty()) {
+      file->Prefetch(extents);
+    }
+    hits = hits.subspan(near.size());
   }
 }
 
-void PlanFetch(ScanGlobalState& g, FetchLocalState& l) {
+void PlanFetch(ScanGlobalState& g) {
   auto& t = g.topk;
   SortByAddress(t.answer);
   t.fetch_units = FetchUnitsOf(g, t.answer);
   t.fetched.resize(t.fetch_units.size());
   t.fetched_pk.resize(t.fetch_units.size());
-  PrefetchColumns(g, l, t.answer, t.fetch_units);
+  PrefetchColumns(g, t.answer);
 }
 
 void CollectRanked(ScanGlobalState& g, RankedLocalState& l,

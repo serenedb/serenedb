@@ -58,9 +58,6 @@ class HitBatcher {
                     ColFilterStateCache* states = nullptr,
                     std::span<const ColFilterSpec> filters = {});
 
-  void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
-                     uint64_t last, std::vector<duckdb::FileRange>& out) const;
-
   bool Bound(uint32_t seg_idx) const noexcept {
     return _bound && _seg_idx == seg_idx;
   }

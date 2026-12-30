@@ -135,4 +135,9 @@ class ExtractBinding {
   irs::ColumnReader::ScanState* _leaf_state = nullptr;
 };
 
+void ReadRows(const SegmentReader& columns, const ColumnReader& column,
+              const ColumnstoreProjection& projection, ReadContext& ctx,
+              duckdb::ClientContext* context, std::span<const doc_id_t> docs,
+              duckdb::Vector& out, duckdb::idx_t at);
+
 }  // namespace irs

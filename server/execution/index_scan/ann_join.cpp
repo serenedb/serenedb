@@ -416,13 +416,12 @@ void FetchAnswer(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
     EnsureIndexSource(ctx, g.scan, l);
   }
   const auto units = FetchUnitsOf(g.scan, l.unique);
-  PrefetchColumns(g.scan, l, l.unique, units);
+  PrefetchColumns(g.scan, l.unique);
   for (size_t u = 0; u < units.size(); ++u) {
     const auto& unit = units[u];
     const std::span<const irs::ScoreDoc> hits{l.unique.data() + unit.first,
                                               unit.count};
-    auto fetched = FetchHits(ctx, g.scan, l, l.fetch_tmp, unit.seg, hits,
-                             u == 0 || units[u - 1].seg != unit.seg);
+    auto fetched = FetchHits(ctx, g.scan, l, unit.seg, hits);
     if (g.scan.needs_lookup) {
       MaterializeHits(ctx, g.scan, l, *fetched.chunk, *fetched.pk, hits,
                       l.batch, l.row_hits);

@@ -64,7 +64,6 @@ struct KeySample {
   double keys = 0;
   double once = 0;
   double twice = 0;
-  double bins = 0;
   double runs_of_top = 0;
   double rows_of_top = 0;
   double rows_of_table = 0;

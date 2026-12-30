@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <bit>
 
-#include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 
@@ -38,6 +37,11 @@ struct Met {
     places += last_place != place;
     last_place = place;
   }
+};
+
+struct Key {
+  uint64_t key = 0;
+  Met met;
 };
 
 struct Load {
@@ -73,9 +77,7 @@ void KeyLook::Add(duckdb::DataChunk& rows) {
 }
 
 double KeySample::Groups() const {
-  const double unmet =
-    (places - 1) / places * once * (once - 1) / (2 * (twice + 1));
-  return DrawsForDistinct(std::min(keys + unmet, bins - 1), bins);
+  return keys + (places - 1) / places * once * (once - 1) / (2 * (twice + 1));
 }
 
 bool KeySampler::Look(size_t place, duckdb::DataChunk& rows) {
@@ -100,7 +102,7 @@ std::optional<KeySample> KeySampler::Leave(size_t place, size_t windows,
 
 KeySample KeySampler::Summarize(size_t top) const {
   static constexpr size_t kLoads = size_t{1} << 11;
-  static constexpr size_t kBinsPerRun = 4;
+  static constexpr size_t kSlotsPerRun = 2;
   static constexpr double kFrequentKeys = 256;
   KeySample sample;
   std::vector<HashRuns> looks;
@@ -128,24 +130,30 @@ KeySample KeySampler::Summarize(size_t top) const {
   sample.runs = static_cast<double>(runs);
   sample.rows_of_table = rows_per_window / static_cast<double>(places) *
                          static_cast<double>(_windows);
-  std::vector<Met> keys(std::bit_ceil(kBinsPerRun * runs));
+  std::vector<Key> keys(std::bit_ceil(kSlotsPerRun * runs));
+  const size_t mask = keys.size() - 1;
   std::array<Load, kLoads> loads{};
   uint8_t number = 0;
   for (const auto look : looks) {
     ++number;
     for (const uint64_t run : look) {
-      keys[HashRun::PartOf(run) % keys.size()].In(number);
+      const uint64_t key = HashRun::KeyOf(run);
+      size_t slot = HashRun::PartOf(run) & mask;
+      while (keys[slot].met.places != 0 && keys[slot].key != key) {
+        slot = (slot + 1) & mask;
+      }
+      keys[slot].key = key;
+      keys[slot].met.In(number);
       auto& load = loads[HashRun::BinOf(run) % kLoads];
       load.rows += HashRun::LengthOf(run);
       load.runs += 1;
       load.met.In(number);
     }
   }
-  sample.bins = static_cast<double>(keys.size());
   for (const auto& key : keys) {
-    sample.keys += key.places != 0;
-    sample.once += key.places == 1;
-    sample.twice += key.places == 2;
+    sample.keys += key.met.places != 0;
+    sample.once += key.met.places == 1;
+    sample.twice += key.met.places == 2;
   }
   const auto last =
     std::partition(loads.begin(), loads.end(), [&](const Load& load) {

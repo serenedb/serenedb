@@ -34,6 +34,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/field_target.hpp"
 #include "iresearch/search/filters/levenshtein.hpp"
 #include "iresearch/search/filters/prefix.hpp"
 #include "iresearch/search/filters/range.hpp"
@@ -216,7 +217,7 @@ class WordTermsVisitor final : public FilterVisitor {
 
   bool Visit(score_t boost) final {
     SDB_ASSERT(_terms);
-    if (_terms->value().find(_separator) != bytes_view::npos) {
+    if (_terms->value().contains(_separator)) {
       return true;
     }
     return _words.Visit(boost);
@@ -248,12 +249,8 @@ struct GetVisitor {
     return [bounds, separator = separator](const SegmentView& segment,
                                            const TermReader& field,
                                            FilterVisitor& visitor) {
-      WordIterator<Bounds> terms{field, bounds, separator};
-      if (!terms.next()) {
-        return;
-      }
-      visitor.Prepare(segment, field, terms.GetImpl());
-      VisitTerms(terms, visitor);
+      VisitTermsOf<WordIterator<Bounds>>(segment, field, visitor, bounds,
+                                         separator);
     };
   }
 
@@ -753,7 +750,7 @@ PrepareCollector::ptr ByPhrase::MakeCollectorImpl(const Scorer* scorer,
 
 void ByPhrase::ExplainStats(const PrepareCollector* collector,
                             explain::StatsIndex& out) const {
-  if (collector == nullptr) {
+  if (!collector) {
     return;
   }
   std::vector<bytes_view> terms;
@@ -763,11 +760,7 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         terms.push_back(ByPhraseOptions::TermOf(word.part));
         break;
       case SlotKind::Set:
-        irs::containers::ReserveMore(
-          terms, std::get<TermSetOptions>(word.part).terms.size());
-        for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
-          terms.push_back(term);
-        }
+        terms.append_range(std::get<TermSetOptions>(word.part).terms);
         break;
       case SlotKind::Expansion:
         break;
@@ -819,6 +812,21 @@ Filter::ptr PartFilter(field_id field, DictRef dict,
     part);
 }
 
+template<typename Options>
+static ByPhraseOptions::PhrasePart PatternPart(const Options& options) {
+  using PhrasePart = ByPhraseOptions::PhrasePart;
+  bstring buf;
+  return ExecutePattern(
+    buf, options,
+    [](bytes_view term) -> PhrasePart { return ByTermOptions{bstring{term}}; },
+    [](bytes_view prefix) -> PhrasePart {
+      return ByPrefixOptions{{bstring{prefix}}};
+    },
+    [&](bytes_view pattern) -> PhrasePart {
+      return AutomatonOptions{pattern, PatternOf(options)};
+    });
+}
+
 bool ByPhraseOptions::LowerParts() {
   bool changed = false;
   for (auto& info : _phrase) {
@@ -827,33 +835,10 @@ bool ByPhraseOptions::LowerParts() {
       info.part = ByTermOptions{*t->terms.begin()};
       changed = true;
     } else if (const auto* w = std::get_if<ByWildcardOptions>(&info.part); w) {
-      bstring buf;
-      info.part = ExecuteWildcard(
-        buf, bytes_view{w->term}, w->bytes,
-        [](bytes_view term) -> PhrasePart {
-          return ByTermOptions{bstring{term}};
-        },
-        [](bytes_view prefix) -> PhrasePart {
-          return ByPrefixOptions{{bstring{prefix}}};
-        },
-        [kind = WildcardPattern(w->bytes)](bytes_view term) -> PhrasePart {
-          return AutomatonOptions{term, kind};
-        });
+      info.part = PatternPart(*w);
       changed = true;
     } else if (const auto* r = std::get_if<ByRegexpOptions>(&info.part); r) {
-      bstring buf;
-      const auto kind = RegexpPattern(r->syntax, r->bytes);
-      info.part = ExecuteRegexp(
-        buf, bytes_view{r->pattern}, r->syntax,
-        [](bytes_view term) -> PhrasePart {
-          return ByTermOptions{bstring{term}};
-        },
-        [](bytes_view prefix) -> PhrasePart {
-          return ByPrefixOptions{{bstring{prefix}}};
-        },
-        [kind](bytes_view pattern) -> PhrasePart {
-          return AutomatonOptions{pattern, kind};
-        });
+      info.part = PatternPart(*r);
       changed = true;
     } else if (const auto* e = std::get_if<ByEditDistanceOptions>(&info.part);
                e) {

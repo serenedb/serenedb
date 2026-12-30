@@ -43,7 +43,9 @@ class IcebergFilesReader final : public duckdb::IcebergMultiFileReader {
   using IcebergMultiFileReader::IcebergMultiFileReader;
 
   static std::unique_ptr<duckdb::MultiFileReader> Create(
-    const duckdb::BoundTableFunction& function);
+    const duckdb::BoundTableFunction& function) {
+    return std::make_unique<IcebergFilesReader>(function.function_info);
+  }
 
   bool Bind(duckdb::MultiFileOptions& options, duckdb::MultiFileList& files,
             std::vector<duckdb::LogicalType>& types,

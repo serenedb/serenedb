@@ -839,17 +839,9 @@ void FunctionBinder::BindSortedAggregate(ClientContext& context,
   }
 
   // Replace the aggregate with the wrapper
-  AggregateFunction ordered_aggregate(
+  aggregate.ReplaceImplementation(CreateSortedAggregateWrapper(
     aggregate.GetName(), arguments, aggregate.GetReturnType(),
-    AggregateFunction::StateSize<SortedAggregateState>,
-    AggregateFunction::StateInitialize<SortedAggregateState, ListFunction>,
-    SortedAggregateFunction::ScatterUpdate,
-    ListCombineFunction<SortedAggregateFunction>,
-    SortedAggregateFunction::Finalize, aggregate.GetNullHandling());
-  ordered_aggregate.SetInitLocalStateFinalizeCallback(
-    SortedAggregateFinalizeState::Init);
-
-  aggregate.ReplaceImplementation(ordered_aggregate);
+    aggregate.GetNullHandling()));
   expr.BindInfoMutable() = std::move(sorted_bind);
   expr.ArgOrdersMutable().clear();
 }

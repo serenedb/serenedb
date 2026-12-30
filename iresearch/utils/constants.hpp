@@ -19,20 +19,6 @@
 
 namespace duckdb {
 
-class Serializer;
-class Deserializer;
-class BinarySerializer;
-class BinaryDeserializer;
-class WriteStream;
-class ReadStream;
-
-//! inline std directives that we use frequently
-#ifndef DUCKDB_DEBUG_MOVE
-using std::move;
-#endif
-
-#define IN_MEMORY_PATH ":memory:"
-
 //! Special value used to signify the ROW ID of a table
 extern const column_t COLUMN_IDENTIFIER_ROW_ID;
 //! Special value used to signify an empty column (used for e.g. COUNT(*))

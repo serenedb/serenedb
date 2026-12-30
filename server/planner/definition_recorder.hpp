@@ -55,7 +55,9 @@ class DefinitionRecorder final {
   void Number(QueryNode& tree);
   uint32_t NextNode();
 
-  void Found(uint32_t node, const sdb::catalog::Object& object);
+  void Found(uint32_t node, const sdb::catalog::Object& object) {
+    Found(node, object, ReferenceTo(object));
+  }
   void Found(uint32_t node, const sdb::catalog::Object& object,
              Reference reference);
   void Found(uint32_t node, Reference reference, SeenRelation seen);
@@ -78,19 +80,31 @@ class DefinitionRecorder final {
   void Name(uint32_t node, uint32_t parts_after, Identifier name);
   void NameInList(uint32_t node, const QualifiedColumnName& written,
                   const QualifiedColumnName& found);
-  void JoinColumns(uint32_t node, std::vector<Identifier> columns);
-  void InsertColumns(uint32_t node, std::vector<Identifier> columns);
+  void JoinColumns(uint32_t node, std::vector<Identifier> columns) {
+    _answers[node].join_columns = std::move(columns);
+  }
+  void InsertColumns(uint32_t node, std::vector<Identifier> columns) {
+    _answers[node].insert_columns = std::move(columns);
+  }
   void MergeColumns(uint32_t node, std::vector<Identifier> columns,
                     std::vector<std::unique_ptr<ParsedExpression>> values);
 
   uint32_t DotCall(uint32_t node);
   void Arguments(uint32_t node,
-                 std::vector<std::unique_ptr<ParsedExpression>> arguments);
-  void Replace(uint32_t node, std::unique_ptr<ParsedExpression> columns);
-  void Replace(uint32_t node, std::unique_ptr<TableRef> relation);
+                 std::vector<std::unique_ptr<ParsedExpression>> arguments) {
+    _answers[node].arguments = std::move(arguments);
+  }
+  void Replace(uint32_t node, std::unique_ptr<ParsedExpression> columns) {
+    _answers[node].columns = std::move(columns);
+  }
+  void Replace(uint32_t node, std::unique_ptr<TableRef> relation) {
+    _answers[node].relation = std::move(relation);
+  }
   void EnumValues(uint32_t node, size_t pivot,
-                  std::vector<PivotColumnEntry> entries);
-  void Order(uint32_t node, SortOrder order);
+                  std::vector<PivotColumnEntry> entries) {
+    _answers[node].enum_values.emplace_back(pivot, std::move(entries));
+  }
+  void Order(uint32_t node, SortOrder order) { _answers[node].order = order; }
   void SameAs(const ParsedExpression& item, const ParsedExpression& used);
 
   void TakeColumnsOfRow(std::unique_ptr<ParsedExpression>& tree) const;

@@ -45,10 +45,10 @@ class LogicalPivot : public LogicalOperator {
   std::string GetName() const override;
 
  protected:
-  void ResolveTypes() override;
+  void ResolveTypes() override { this->types = bound_pivot.types; }
 
  private:
-  LogicalPivot();
+  LogicalPivot() : LogicalOperator(LogicalOperatorType::LOGICAL_PIVOT) {}
 };
 
 }  // namespace duckdb

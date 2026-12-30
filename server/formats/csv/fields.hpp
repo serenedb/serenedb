@@ -56,7 +56,7 @@ CopyFieldKind ReadCopyFieldInto(const CopyFromRules& rules, idx_t column,
       return CopyFieldKind::DEFAULT_VALUE;
     }
     value = raw;
-    if (raw.find('\\') != std::string_view::npos) {
+    if (raw.contains('\\')) {
       bool escaped_high_or_nul;
       value = UnescapePostgresText(raw, out(raw.size()), escaped_high_or_nul);
       if (escaped_high_or_nul &&
@@ -66,7 +66,7 @@ CopyFieldKind ReadCopyFieldInto(const CopyFromRules& rules, idx_t column,
     }
     return CopyFieldKind::VALUE;
   }
-  if (raw.find(options.quote) == std::string_view::npos) {
+  if (!raw.contains(options.quote)) {
     const bool force_not_null =
       !rules.force_not_null.empty() && rules.force_not_null[column];
     if (!force_not_null && raw == options.null_str) {

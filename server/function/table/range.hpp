@@ -24,7 +24,6 @@ struct GlobTableFunction {
 
 struct RangeTableFunction {
   static void RegisterFunction(BuiltinFunctions& set);
-  static optional_idx EstimateRows(int64_t start, int64_t end, interval_t step);
 };
 
 struct RepeatTableFunction {

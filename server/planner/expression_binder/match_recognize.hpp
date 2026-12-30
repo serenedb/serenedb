@@ -95,7 +95,9 @@ struct MatchRecognizeConditionInputs {
 
   //! Compute this below the matcher and read it back as a column of its own
   std::unique_ptr<Expression> Project(std::unique_ptr<Expression> value,
-                                      std::string_view base);
+                                      std::string_view base) {
+    return ProjectAs(std::move(value), generated.Reserve(base));
+  }
   std::unique_ptr<Expression> ProjectAs(std::unique_ptr<Expression> value,
                                         const std::string& name);
 };
@@ -123,11 +125,17 @@ class MatchRecognizeDefineBinder : public SelectBinder {
  public:
   MatchRecognizeDefineBinder(
     Binder& binder, ClientContext& context, BoundSelectNode& node,
-    MatchRecognizeConditionInputs& inputs,
-    const WindowExpression& window_template,
-    const irs::containers::FlatHashSet<std::string>& symbols,
-    const irs::containers::FlatHashMap<std::string, std::string>& universal,
-    const std::unique_ptr<Expression>& match_number);
+    MatchRecognizeConditionInputs& inputs_p,
+    const WindowExpression& window_template_p,
+    const irs::containers::FlatHashSet<std::string>& symbols_p,
+    const irs::containers::FlatHashMap<std::string, std::string>& universal_p,
+    const std::unique_ptr<Expression>& match_number_p)
+    : SelectBinder(binder, context, node),
+      inputs(inputs_p),
+      window_template(window_template_p),
+      symbols(symbols_p),
+      universal(universal_p),
+      match_number(match_number_p) {}
 
   //! Bind the condition of this variable, which is decided on the row the
   //! matcher is testing
@@ -192,18 +200,27 @@ class MatchRecognizeMeasureBinder : public SelectBinder {
  public:
   MatchRecognizeMeasureBinder(
     Binder& binder, ClientContext& context, BoundSelectNode& node,
-    std::string state, const MatchRecognizeConfig& config,
+    std::string state_p, const MatchRecognizeConfig& config_p,
     const irs::containers::FlatHashMap<std::string, std::vector<std::string>>&
-      symbols,
-    const irs::containers::FlatHashMap<std::string, std::string>& universal,
-    bool all_rows);
+      symbols_p,
+    const irs::containers::FlatHashMap<std::string, std::string>& universal_p,
+    bool all_rows)
+    : SelectBinder(binder, context, node),
+      state(std::move(state_p)),
+      config(config_p),
+      symbols(symbols_p),
+      universal(universal_p),
+      one_row(!all_rows),
+      running(all_rows) {}
 
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
                             idx_t depth, bool root_expression) override;
   BindResult BindAggregate(FunctionExpression& expr,
                            const sdb::catalog::Object& function,
-                           idx_t depth) final;
+                           idx_t depth) final {
+    return BindOverMatch(expr, depth);
+  }
 
  private:
   //! An aggregate in MEASURES aggregates the rows of the match, which is a

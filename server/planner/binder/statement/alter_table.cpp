@@ -34,6 +34,7 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -515,11 +516,7 @@ class TableAlteration final {
   }
 
   Conversion* ConversionOf(Oid column) {
-    const auto it =
-      absl::c_find_if(_conversions, [&](const Conversion& conversion) {
-        return conversion.column == column;
-      });
-    return it == _conversions.end() ? nullptr : &*it;
+    return irs::FindBy(_conversions, &Conversion::column, column);
   }
 
   bool IsTouched(const Constraint& constraint) {
@@ -1151,8 +1148,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
   std::vector<std::unique_ptr<Expression>> violated;
   const auto add = [&](ExpressionType test, std::unique_ptr<Expression> of) {
     auto expression =
-      std::make_unique<BoundOperatorExpression>(test, LogicalType::BOOLEAN);
-    expression->GetChildrenMutable().push_back(std::move(of));
+      std::make_unique<BoundOperatorExpression>(test, std::move(of));
     violated.push_back(std::move(expression));
   };
   for (const auto& constraint : definition.constraints) {
@@ -1173,10 +1169,10 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
       });
     add(ExpressionType::OPERATOR_NOT, std::move(check));
   }
-  auto filter =
-    std::make_unique<LogicalFilter>(BoundConjunctionExpression::Create(
-      ExpressionType::CONJUNCTION_OR, std::move(violated)));
-  filter->children.push_back(std::move(rows));
+  auto filter = std::make_unique<LogicalFilter>(
+    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_OR,
+                                       std::move(violated)),
+    std::move(rows));
   auto first = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1),
                                               BoundLimitNode{});
   first->children.push_back(std::move(filter));

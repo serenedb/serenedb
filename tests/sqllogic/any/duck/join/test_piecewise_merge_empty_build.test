@@ -1,0 +1,76 @@
+statement ok
+SET nested_loop_join_threshold = 0;
+
+statement ok
+CREATE VIEW probes AS
+SELECT * FROM (VALUES
+  (1, 'same-long-prefix-alpha'),
+  (2, 'same-long-prefix-bravo'),
+  (3, 'same-long-prefix-charlie'),
+  (4, NULL)
+) t(id, k);
+
+statement ok
+CREATE VIEW candidates AS
+SELECT * FROM (VALUES (10, 'same-long-prefix-bravo'), (11, NULL)) t(id, k);
+
+query
+SELECT p.id, __mark_join_marker AS matched
+FROM probes p JOIN BY (TYPE MARK) candidates c ON p.k < c.k
+ORDER BY p.id;
+----
+id	matched
+1	t
+2	NULL
+3	NULL
+4	NULL
+
+query
+SELECT p.id, __mark_join_marker AS matched
+FROM probes p JOIN BY (TYPE MARK) candidates c ON p.k >= c.k
+ORDER BY p.id;
+----
+id	matched
+1	NULL
+2	t
+3	t
+4	NULL
+
+query
+SELECT p.id, __mark_join_marker AS matched
+FROM probes p JOIN BY (TYPE MARK)
+  (SELECT * FROM candidates WHERE id * id = 110) c ON p.k >= c.k
+ORDER BY p.id;
+----
+id	matched
+1	f
+2	f
+3	f
+4	f
+
+query
+SELECT p.id AS probe, c.id AS candidate
+FROM probes p FULL JOIN (SELECT * FROM candidates WHERE id * id = 110) c
+  ON p.k <= c.k
+ORDER BY p.id;
+----
+probe	candidate
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+
+query
+SELECT p.id AS probe, c.id AS candidate
+FROM probes p FULL JOIN candidates c ON p.k <= c.k
+ORDER BY p.id NULLS LAST, c.id;
+----
+probe	candidate
+1	10
+2	10
+3	NULL
+4	NULL
+NULL	11
+
+statement ok
+RESET nested_loop_join_threshold;

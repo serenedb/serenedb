@@ -602,5 +602,10 @@ FROM cte
 ----
 NULL
 
+onlyif duckdb
 statement error Overflow in addition
+SELECT time_bucket(INTERVAL '2147483647' MONTH, DATE '1700-01-01', DATE '1800-01-01');
+
+skipif duckdb
+statement error Date out of range
 SELECT time_bucket(INTERVAL '2147483647' MONTH, DATE '1700-01-01', DATE '1800-01-01');

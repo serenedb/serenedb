@@ -11,6 +11,7 @@
 
 #include "iresearch/types/statistics/base.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/array.hpp"
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/statistics/struct.hpp"
@@ -106,8 +107,6 @@ void BaseStatistics::Construct(BaseStatistics& stats, LogicalType type) {
   }
 }
 
-BaseStatistics::~BaseStatistics() = default;
-
 BaseStatistics::BaseStatistics(BaseStatistics&& other) noexcept {
   std::swap(type, other.type);
   CopyBase(other);
@@ -135,22 +134,10 @@ StatisticsType BaseStatistics::GetStatsType(const LogicalType& type) {
   if (type.id() == LogicalTypeId::VARIANT) {
     return StatisticsType::VARIANT_STATS;
   }
+  if (FixedWidthTypes::Contains(type.InternalType())) {
+    return StatisticsType::NUMERIC_STATS;
+  }
   switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-      return StatisticsType::NUMERIC_STATS;
     case PhysicalType::VARCHAR:
       return StatisticsType::STRING_STATS;
     case PhysicalType::STRUCT:
@@ -165,10 +152,6 @@ StatisticsType BaseStatistics::GetStatsType(const LogicalType& type) {
   }
 }
 
-StatisticsType BaseStatistics::GetStatsType() const {
-  return GetStatsType(GetType());
-}
-
 void BaseStatistics::InitializeUnknown() {
   SetCanHaveNull(true);
   SetCanHaveNoNull(true);
@@ -177,32 +160,6 @@ void BaseStatistics::InitializeUnknown() {
 void BaseStatistics::InitializeEmpty() {
   SetCanHaveNull(false);
   SetCanHaveNoNull(false);
-}
-
-bool BaseStatistics::CanHaveNull() const { return null_count != 0; }
-
-bool BaseStatistics::CanHaveNoNull() const { return value_count != 0; }
-
-static bool IsConstantType(const PhysicalType physical_type) {
-  switch (physical_type) {
-    case PhysicalType::BIT:
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-      return true;
-    default:
-      return false;
-  }
 }
 
 bool BaseStatistics::IsConstant() const {
@@ -216,14 +173,9 @@ bool BaseStatistics::IsConstant() const {
     }
     return false;
   }
-  switch (GetStatsType()) {
-    case StatisticsType::NUMERIC_STATS:
-      return IsConstantType(type.InternalType()) &&
-             NumericStats::IsConstant(*this);
-    default:
-      break;
-  }
-  return false;
+  return GetStatsType() == StatisticsType::NUMERIC_STATS &&
+         type.InternalType() != PhysicalType::INTERVAL &&
+         NumericStats::IsConstant(*this);
 }
 
 bool BaseStatistics::CanHaveSum(const LogicalType& type) {
@@ -310,10 +262,6 @@ void BaseStatistics::Merge(const BaseStatistics& other,
   }
 }
 
-bool BaseStatistics::HasAdditiveStatistics() const {
-  return value_count.IsValid() && (Sum() || !CanHaveSum(type));
-}
-
 void BaseStatistics::ResetAdditiveStatistics() {
   SetCanHaveNull(CanHaveNull());
   SetCanHaveNoNull(CanHaveNoNull());
@@ -369,8 +317,6 @@ void BaseStatistics::SubtractAdditiveStatistics(const BaseStatistics& part) {
       break;
   }
 }
-
-idx_t BaseStatistics::GetDistinctCount() { return distinct_count; }
 
 BaseStatistics BaseStatistics::CreateUnknownType(LogicalType type) {
   switch (GetStatsType(type)) {
@@ -575,10 +521,6 @@ void BaseStatistics::CopyValidity(const BaseStatistics& stats) {
   SetCanHaveNoNull(stats.CanHaveNoNull());
 }
 
-void BaseStatistics::SetDistinctCount(idx_t count) {
-  this->distinct_count = count;
-}
-
 void BaseStatistics::Serialize(Serializer& serializer) const {
   serializer.WriteProperty(102, "distinct_count", distinct_count);
   serializer.WriteObject(103, "type_stats", [&](Serializer& serializer) {
@@ -696,8 +638,6 @@ Value BaseStatistics::ToStruct() const {
   return Value::STRUCT(std::move(children));
 }
 
-std::string BaseStatistics::ToString() const { return ToStruct().ToString(); }
-
 void BaseStatistics::Verify(const Vector& vector, const SelectionVector& sel,
                             idx_t count, const bool ignore_has_null) const {
   D_ASSERT(vector.GetType() == this->type);
@@ -716,12 +656,6 @@ void BaseStatistics::Verify(const Vector& vector, const SelectionVector& sel,
       break;
     case StatisticsType::ARRAY_STATS:
       ArrayStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::GEOMETRY_STATS:
-      GeometryStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::VARIANT_STATS:
-      VariantStats::Verify(*this, vector, sel, count);
       break;
     default:
       break;
@@ -780,8 +714,8 @@ BaseStatistics BaseStatistics::FromConstantType(const Value& input) {
       std::vector<BaseStatistics> child_stats;
       child_stats.reserve(child_types.size());
       if (input.IsNull()) {
-        for (idx_t i = 0; i < child_types.size(); i++) {
-          child_stats.push_back(FromConstant(Value(child_types[i].second)));
+        for (const auto& child_type : child_types) {
+          child_stats.push_back(FromConstant(Value(child_type.second)));
         }
       } else {
         auto& struct_children = StructValue::GetChildren(input);

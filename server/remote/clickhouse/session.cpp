@@ -41,12 +41,12 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/parser/statement/drop.hpp"
 #include "server/remote/clickhouse/dialect.hpp"
 #include "server/remote/clickhouse/types.hpp"
 #include "server/remote/clickhouse/writer.hpp"
-#include "server/remote/cloud/aws/sigv4.hpp"
 #include "server/remote/sql/session.hpp"
 #include "server/remote/sql/statement.hpp"
 #include "server/remote/sql/writer.hpp"
@@ -240,7 +240,7 @@ class RelationReader final {
       };
       _own->virtual_columns = {&_own->row_id_column, 1};
       _object->row_identity = catalog::RowIdentity::Stable;
-      _object->row_id.push_back(duckdb::LogicalType::BIGINT);
+      _object->row_id.emplace_back(duckdb::LogicalType::BIGINT);
       _object->row_id_columns.push_back(duckdb::COLUMN_IDENTIFIER_ROW_ID);
       _object->virtual_columns.try_emplace(duckdb::COLUMN_IDENTIFIER_ROW_ID,
                                            duckdb::Identifier{"rowid"},
@@ -370,7 +370,7 @@ std::string FetchSql(const ClickHouseOwn& own, const RemoteObject& object,
     absl::StrAppend(&found, ", t.__sdb_c", i);
   }
   std::vector<uint32_t> read{key.begin(), key.end()};
-  read.insert(read.end(), columns.begin(), columns.end());
+  read.append_range(columns);
   return absl::StrCat(
     "SELECT e.ord", found, " FROM (SELECT ", selected,
     FromText(
@@ -493,13 +493,13 @@ class ClickHouseSession final : public SqlSession {
       .timed = true,
       .bulk = true,
     };
-    irs::aws::AppendUriEncoded(request.params, sql, true);
+    irs::url::AppendEncoded(request.params, sql);
     request.params += "&lookup_structure=";
-    irs::aws::AppendUriEncoded(request.params, table.structure, true);
+    irs::url::AppendEncoded(request.params, table.structure);
     const auto batches = writer.Body();
     request.body.reserve(batches.size() + 2);
     request.body.emplace_back(head);
-    request.body.insert(request.body.end(), batches.begin(), batches.end());
+    request.body.append_range(batches);
     request.body.emplace_back(tail);
     std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT};
     std::vector<const ClickHouseType*> sources{nullptr};

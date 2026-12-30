@@ -21,6 +21,7 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -367,11 +368,6 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
   return true;
 }
 
-bool GeoParquetFileMetadata::IsGeometryColumn(
-  std::string_view column_name) const {
-  return geometry_columns.find(column_name) != geometry_columns.end();
-}
-
 bool GeoParquetFileMetadata::IsGeoParquetConversionEnabled(
   const ClientContext& context) {
   bool geoparquet_enabled = false;
@@ -380,18 +376,9 @@ bool GeoParquetFileMetadata::IsGeoParquetConversionEnabled(
   return geoparquet_enabled;
 }
 
-const irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata>&
-GeoParquetFileMetadata::GetColumnMeta() const {
-  return geometry_columns;
-}
-
 optional_ptr<const GeoParquetColumnMetadata>
 GeoParquetFileMetadata::GetColumnMeta(std::string_view column_name) const {
-  const auto it = geometry_columns.find(column_name);
-  if (it == geometry_columns.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return irs::FindIn(geometry_columns, column_name);
 }
 
 std::unique_ptr<ColumnReader> GeometryColumnReader::Create(

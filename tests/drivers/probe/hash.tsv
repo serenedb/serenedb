@@ -1,0 +1,14 @@
+GROUP BY URL, RegionID, LIKE	SELECT "URL", "RegionID", count(*) AS c FROM hits WHERE "URL" LIKE '%2013%' GROUP BY "URL", "RegionID" ORDER BY c DESC LIMIT 10
+GROUP BY URL, RegionID, one	SELECT "URL", "RegionID", count(*) AS c FROM hits WHERE "RegionID" = 241 GROUP BY "URL", "RegionID" ORDER BY c DESC LIMIT 10
+GROUP BY Title, UserID, one	SELECT "Title", "UserID", count(*) AS c FROM hits WHERE "RegionID" = 241 GROUP BY "Title", "UserID" ORDER BY c DESC LIMIT 10
+GROUP BY Referer, URL, LIKE	SELECT "Referer", "URL", count(*) AS c FROM hits WHERE "Referer" LIKE '%mail.ru%' GROUP BY "Referer", "URL" ORDER BY c DESC LIMIT 10
+DISTINCT URL, RegionID	SELECT count(*) FROM (SELECT DISTINCT "URL", "RegionID" FROM hits WHERE "RegionID" IN (241, 80))
+join on URL	SELECT count(*) FROM (SELECT "URL" FROM hits WHERE "RegionID" = 241) a JOIN (SELECT DISTINCT "URL" FROM hits WHERE "RegionID" = 80) b USING ("URL")
+approx_count_distinct URL	SELECT approx_count_distinct("URL") FROM hits WHERE "RegionID" = 241
+count DISTINCT URL, UserID	SELECT count(DISTINCT ("URL", "UserID")) FROM hits WHERE "RegionID" = 241
+all rows, URL, RegionID	SELECT "URL", "RegionID", count(*) AS c FROM hits GROUP BY "URL", "RegionID" ORDER BY c DESC LIMIT 10
+half of the rows	SELECT "URL", "RegionID", count(*) AS c FROM hits WHERE "UserID" % 2 = 0 GROUP BY "URL", "RegionID" ORDER BY c DESC LIMIT 10
+a tenth of the rows	SELECT "URL", "RegionID", count(*) AS c FROM hits WHERE "UserID" % 10 = 0 GROUP BY "URL", "RegionID" ORDER BY c DESC LIMIT 10
+a hundredth of the rows	SELECT "URL", "RegionID", count(*) AS c FROM hits WHERE "UserID" % 100 = 0 GROUP BY "URL", "RegionID" ORDER BY c DESC LIMIT 10
+phrase, engine	SELECT "SearchPhrase", "SearchEngineID", count(*) AS c FROM hits WHERE "SearchPhrase" <> '' GROUP BY "SearchPhrase", "SearchEngineID" ORDER BY c DESC LIMIT 10
+phrase, engine, half	SELECT "SearchPhrase", "SearchEngineID", count(*) AS c FROM hits WHERE "SearchPhrase" <> '' AND "UserID" % 2 = 0 GROUP BY "SearchPhrase", "SearchEngineID" ORDER BY c DESC LIMIT 10

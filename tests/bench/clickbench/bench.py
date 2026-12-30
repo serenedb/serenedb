@@ -1,7 +1,11 @@
 import json
 import math
+import platform
 import re
+import shutil
+import subprocess
 import time
+from pathlib import Path
 
 from testlib.bench import api
 from testlib.bench.compare import OURS, query, row, rows, standing
@@ -190,10 +194,32 @@ class ClickBench(api.SqlBenchmark):
         checkout = run.clone("ClickBench", "lib", "duckdb", "serenedb-parquet", entry_name)
         entry = checkout / entry_name
         run.takes(entry, "SERENED_BIN")
-        run.sh(["./benchmark.sh"], entry, {"SERENED_BIN": run.binary()})
-        queries = sum(1 for line in (entry / "queries.sql").read_text().split("\n") if line)
-        return result(run.output(), json.loads((entry / "template.json").read_text()),
-                      time.strftime("%Y-%m-%d", time.gmtime()), queries)
+        root = Path(run.unit.ctx.root)
+        probe = root / "tests" / "drivers" / "probe"
+        out = Path(run.unit.ctx.out_dir).absolute() / "bench" / self.name / "probe"
+        out.mkdir(parents=True, exist_ok=True)
+        plan = json.loads((probe / "plan.json").read_text())
+        for side, digest in plan["sides"].items():
+            digest = digest.split("|")[platform.machine() != "x86_64"] if "|" in digest else digest
+            found = Path(run.binary())
+            if digest:
+                fetched = subprocess.run(["python3", "scripts/ci/ci.py", "fetch", "--config", "bench", "--arch", platform.machine(),
+                                          "--digest", digest], cwd=root, capture_output=True, text=True)
+                if fetched.returncode != 0:
+                    raise RuntimeError(f"no build {digest}: {fetched.stderr[-2000:]}")
+                found = Path(fetched.stdout.split()[-1]) / "bin" / "serened"
+            (entry / "sides" / side).mkdir(parents=True)
+            shutil.copy(found, entry / "sides" / side / "serened")
+        shutil.copytree(probe, entry / "probe")
+        text = (entry / "queries.sql").read_text()
+        (entry / "queries.sql").write_text(text.split("\n")[0] + "\n")
+        env = {"SERENED_BIN": str(probe / "server.sh"), "PROBE_SERVER": str(entry / "sides" / next(iter(plan["sides"])) / "serened"),
+               "PROBE_SIDES": str(entry / "sides"), "PROBE_OUT": str(out), "PROBE_WORK": str(entry / "probe"), "PROBE_DB": str(entry / "db"),
+               "BENCH_CONCURRENT_DURATION": "0"}
+        run.sh(["./benchmark.sh"], entry, env)
+        run.sh(["./stop"], entry, env)
+        run.sh(["bash", str(probe / "run.sh")], entry, env)
+        raise RuntimeError("the probe is done, and red on purpose, so that nothing of it is stored: see driver.log and probe/")
 
     def query_sources(self, checkout, entry=""):
         path = f"{entry or 'serenedb'}/queries.sql"

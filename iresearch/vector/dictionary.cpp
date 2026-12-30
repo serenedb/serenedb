@@ -11,6 +11,8 @@
 
 #include "iresearch/vector/dictionary.hpp"
 
+#include <cstdlib>
+
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -204,8 +206,9 @@ const Vector* DictionaryVector::GetCachedHashes(const Vector& input,
 
   if (!entry.cached_hashes) {
     const auto dictionary_size = DictionarySize(input).GetIndex();
+    static const bool HASHES_ALL = std::getenv("HASHES_ALL");
     if (dictionary_size > count * VECTORS_PER_DICTIONARY &&
-        !entry.global_dictionary) {
+        !entry.global_dictionary && !HASHES_ALL) {
       return nullptr;
     }
     entry.cached_hashes =

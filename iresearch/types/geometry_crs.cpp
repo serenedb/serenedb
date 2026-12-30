@@ -23,6 +23,7 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/coordinate_system.hpp"
 #include "iresearch/utils/geo/coordinate_system_reader.hpp"
@@ -343,11 +344,10 @@ CoordinateReferenceSystem CoordinateReferenceSystem::Deserialize(
   deserializer.ReadPropertyWithExplicitDefault<std::string>(
     100, "definition", definition, std::string());
 
-  // If this fails for whatever reason, just return an invalid CRS
   CoordinateReferenceSystem result;
   try {
     ParseDefinition(definition, result);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     result.definition = "";
     result.type = CoordinateReferenceSystemType::INVALID;
   }

@@ -13,7 +13,8 @@
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/variant/visitor.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 

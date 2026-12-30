@@ -33,7 +33,7 @@
 
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -185,9 +185,9 @@ TEST(BlockCodecsTest, AcceptsLevelEndpointsAndRejectsLevelsOutsideTheRange) {
     ASSERT_EQ(BlockCompressor::CheckLevel(codec, std::nullopt),
               BlockCompressor::DEFAULT_LEVEL);
     ASSERT_THROW(BlockCompressor::CheckLevel(codec, fastest - 1),
-                 duckdb::InvalidInputException);
+                 irs::InvalidParameterValue);
     ASSERT_THROW(BlockCompressor::CheckLevel(codec, smallest + 1),
-                 duckdb::InvalidInputException);
+                 irs::InvalidParameterValue);
     std::array<size_t, 2> sizes;
     for (size_t i = 0; i < sizes.size(); ++i) {
       const auto level =
@@ -218,7 +218,7 @@ TEST(BlockCodecsTest, GrowsOutputAndZeroesPadding) {
     if (codec == BlockCodec::LZ4) {
       ASSERT_THROW(
         DecompressGrowing(decompressor, codec, compressed, output, error, 8),
-        duckdb::InternalException);
+        irs::InternalError);
       continue;
     }
     for (const size_t padding : {0, 8}) {
@@ -274,7 +274,7 @@ TEST(BlockCodecsTest, CompressesPiecesAndLeavesDeflateOpen) {
   ScratchVector<data_t> unused(snappy.MaxCompressedSize(input.size()));
   for (const bool finish : {true, false}) {
     ASSERT_THROW(snappy.Compress(pieces, finish, unused.data(), unused.size()),
-                 duckdb::InternalException);
+                 irs::InternalError);
   }
 }
 
@@ -363,10 +363,9 @@ TEST(BlockCodecsTest, HadoopLz4ReadsFramedAndRawBlocks) {
     << error;
   GrowingOutput grown;
   ASSERT_THROW(DecompressGrowing(decompressor, kCodec, framed, grown, error),
-               duckdb::InternalException);
+               irs::InternalError);
   BlockCompressor compressor{kCodec};
-  ASSERT_THROW(compressor.MaxCompressedSize(input.size()),
-               duckdb::InternalException);
+  ASSERT_THROW(compressor.MaxCompressedSize(input.size()), irs::InternalError);
 }
 
 TEST(BlockCodecsTest, ReusesGrownBufferAfterHighExpansion) {
@@ -550,8 +549,7 @@ TEST(BlockCodecsTest, DetectsTruncationCorruptionMembersAndTrailingBytes) {
     Decompress(decompressor, BlockCodec::SNAPPY, snappy, output, error))
     << error;
   ASSERT_EQ(std::string_view{output}, input);
-  ASSERT_THROW(BlockStreamDecoder{BlockCodec::SNAPPY},
-               duckdb::InternalException);
+  ASSERT_THROW(BlockStreamDecoder{BlockCodec::SNAPPY}, irs::InternalError);
 }
 
 }  // namespace

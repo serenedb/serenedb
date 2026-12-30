@@ -22,7 +22,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -65,10 +64,11 @@ const sdb::catalog::RoleAccess& BindScalarFunctionInput::Role() const {
                  : sdb::ConnectionContext::Get(GetClientContext()).Role();
 }
 
+#ifdef SDB_DEV
 void ThrowNonFallibleFunctionError(const Identifier& name,
-                                   const std::exception& ex) {
-  const ErrorData error{ex};
-  if (!Exception::IsExecutionError(error.Type())) {
+                                   const irs::DataException& error) {
+  if (error.Code() == ERRCODE_UNTRANSLATABLE_CHARACTER ||
+      error.Code() == ERRCODE_INVALID_ESCAPE_SEQUENCE) {
     throw;
   }
   THROW_SQL_ERROR(
@@ -76,8 +76,9 @@ void ThrowNonFallibleFunctionError(const Identifier& name,
     ERR_MSG("Scalar function ", name,
             " threw an execution error, but the function is not marked as "
             "fallible - the function must call SetFallible(). Error: ",
-            error.RawMessage()));
+            error.Message()));
 }
+#endif
 
 bool ScalarFunctionCallbacks::operator==(
   const ScalarFunctionCallbacks& other) const noexcept {

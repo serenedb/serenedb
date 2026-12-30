@@ -20,7 +20,8 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/operator/cast.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 
 namespace duckdb {
@@ -81,10 +82,11 @@ bool GeometryToBlobCast(Vector& source, Vector& result, idx_t count,
 
 bool GeometryToGeographyCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  return irs::geo::OntoGlobe(source, count, result,
-                             [&](std::string_view error) {
-                               HandleCastError::AssignError(error, parameters);
-                             });
+  return irs::geo::OntoGlobe(
+    source, count, result, [&](std::string_view error) {
+      HandleCastError::AssignError(error, parameters,
+                                   ERRCODE_INVALID_PARAMETER_VALUE);
+    });
 }
 
 struct TextToGeometry {
@@ -100,7 +102,8 @@ struct TextToGeometry {
     if (Geometry::TryFromString(input, result, heap, error_message)) {
       return true;
     }
-    HandleCastError::AssignError(error_message, parameters);
+    HandleCastError::AssignError(error_message, parameters,
+                                 ERRCODE_INVALID_TEXT_REPRESENTATION);
     return false;
   }
 };
@@ -120,7 +123,7 @@ struct TryCastBlobToGeometry {
       absl::StrCat("Could not convert BLOB to ",
                    magic_enum::enum_name(result_vector.GetType().id()), ": ",
                    error),
-      parameters);
+      parameters, ERRCODE_INVALID_BINARY_REPRESENTATION);
     return false;
   }
 };
@@ -131,8 +134,8 @@ struct OntoGlobe {
   static bool Operation(SRC input, DST& result, Vector& result_vector,
                         CastParameters& parameters) {
     if (irs::geo::HasProjectedSrid(input.AsView())) {
-      HandleCastError::AssignError(std::string{irs::geo::kOnlyLonLat},
-                                   parameters);
+      HandleCastError::AssignError(irs::geo::kOnlyLonLat, parameters,
+                                   ERRCODE_INVALID_PARAMETER_VALUE);
       return false;
     }
     if (!ToGeometry::template Operation<SRC, DST>(input, result, result_vector,
@@ -142,7 +145,8 @@ struct OntoGlobe {
     std::string error;
     if (!irs::geo::TryOntoGlobe(
           result, StringVector::GetStringHeap(result_vector), error)) {
-      HandleCastError::AssignError(error, parameters);
+      HandleCastError::AssignError(error, parameters,
+                                   ERRCODE_INVALID_PARAMETER_VALUE);
       return false;
     }
     return true;
@@ -191,7 +195,8 @@ struct IntoColumn {
     if (const auto mismatch =
           MismatchOf(result_vector.GetType(),
                      irs::geo::SridOf(input.AsView()).value_or(0), result)) {
-      HandleCastError::AssignError(*mismatch, parameters);
+      HandleCastError::AssignError(*mismatch, parameters,
+                                   ERRCODE_INVALID_PARAMETER_VALUE);
       return false;
     }
     return true;
@@ -222,7 +227,8 @@ bool CheckShapes(const Vector& shapes, Vector& result, idx_t count,
     shapes, checked, count,
     [&](const string_t& shape) -> std::optional<string_t> {
       if (const auto mismatch = MismatchOf(result.GetType(), 0, shape)) {
-        HandleCastError::AssignError(*mismatch, parameters);
+        HandleCastError::AssignError(*mismatch, parameters,
+                                     ERRCODE_INVALID_PARAMETER_VALUE);
         all_match = false;
         return std::nullopt;
       }
@@ -258,10 +264,12 @@ void CheckCRS(const LogicalType& source, const LogicalType& target) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG(SridMismatch(from->GetSrid(), to->GetSrid())));
     }
-    throw BinderException(absl::StrCat(
-      "Cannot cast ", magic_enum::enum_name(source.id()), " with CRS '",
-      from->GetNameBeside(*to), "' to ", magic_enum::enum_name(target.id()),
-      " with different CRS '", to->GetNameBeside(*from), "'"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANNOT_COERCE),
+      ERR_MSG("Cannot cast ", magic_enum::enum_name(source.id()), " with CRS '",
+              from->GetNameBeside(*to), "' to ",
+              magic_enum::enum_name(target.id()), " with different CRS '",
+              to->GetNameBeside(*from), "'"));
   }
 }
 

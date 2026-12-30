@@ -266,7 +266,7 @@ catalog::CommitResult PostgresConnection::Commit(bool wrote) {
   const bool done = _wire.Execute(kCommit, &result);
   LogQuery<PostgresQueryLog>(*_context, kCommit, start);
   if (done) {
-    if (result.CommandTag() == "ROLLBACK") {
+    if (wrote && result.CommandTag() == "ROLLBACK") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_TRANSACTION_ROLLBACK),
                       ERR_MSG("server \"", _server->header.name,
                               "\" rolled back the transaction"),
@@ -290,7 +290,7 @@ void PostgresConnection::Throw(std::string_view sql) const {
   error.cursorpos = -1;
   absl::StrAppend(&error.context, error.context.empty() ? "" : "\n",
                   "remote SQL command: ", sql);
-  THROW_SQL_ERROR_FROM_DATA(std::move(error));
+  irs::ThrowSqlError(std::move(error));
 }
 
 PostgresParameters::PostgresParameters(duckdb::ClientContext& context,

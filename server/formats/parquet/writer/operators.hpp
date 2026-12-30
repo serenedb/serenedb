@@ -15,6 +15,8 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -266,8 +268,9 @@ struct ParquetIntervalOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     if (input.days < 0 || input.months < 0 || input.micros < 0) {
-      throw NotImplementedException(
-        "Parquet files do not support negative intervals");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Parquet files do not support negative intervals"));
     }
     TGT result;
     ParquetIntervalUtils::Encode(input, result.bytes);

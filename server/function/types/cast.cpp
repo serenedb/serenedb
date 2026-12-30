@@ -27,10 +27,8 @@
 #include <string>
 
 #include "iresearch/types/name/lookup.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/logical.hpp"
@@ -87,31 +85,41 @@ void RegisterInputs(duckdb::CastFunctionSet& casts,
 
 struct StorageCastData final : duckdb::BoundCastData {
   StorageCastData(duckdb::LogicalType storage, duckdb::BoundCastInfo convert,
-                  duckdb::cast_function_t check)
-    : storage{std::move(storage)}, convert{std::move(convert)}, check{check} {}
+                  duckdb::BoundCastInfo check)
+    : storage{std::move(storage)},
+      convert{std::move(convert)},
+      check{std::move(check)} {}
 
   std::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return std::make_unique<StorageCastData>(storage, convert.Copy(), check);
+    return std::make_unique<StorageCastData>(storage, convert.Copy(),
+                                             check.Copy());
   }
 
   duckdb::LogicalType storage;
   duckdb::BoundCastInfo convert;
-  duckdb::cast_function_t check;
+  duckdb::BoundCastInfo check;
 };
 
 struct StorageCastState final : duckdb::FunctionLocalState {
   std::unique_ptr<duckdb::FunctionLocalState> convert;
+  std::unique_ptr<duckdb::FunctionLocalState> check;
 };
 
 std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
   duckdb::CastLocalStateParameters& parameters) {
+  const auto& data =
+    irs::utils::downCast<StorageCastData>(*parameters.cast_data);
+  const auto state_of = [&](const duckdb::BoundCastInfo& cast)
+    -> std::unique_ptr<duckdb::FunctionLocalState> {
+    if (!cast.HasInitLocalState()) {
+      return nullptr;
+    }
+    duckdb::CastLocalStateParameters child{parameters, cast.GetCastData()};
+    return cast.InitLocalState(child);
+  };
   auto state = std::make_unique<StorageCastState>();
-  const auto& convert =
-    irs::utils::downCast<StorageCastData>(*parameters.cast_data).convert;
-  if (convert.HasInitLocalState()) {
-    duckdb::CastLocalStateParameters child{parameters, convert.GetCastData()};
-    state->convert = convert.InitLocalState(child);
-  }
+  state->convert = state_of(data.convert);
+  state->check = state_of(data.check);
   return state;
 }
 
@@ -119,14 +127,15 @@ bool StorageCast(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
   const auto& data =
     irs::utils::downCast<StorageCastData>(*parameters.cast_data);
+  const auto& state =
+    irs::utils::downCast<StorageCastState>(*parameters.local_state);
   duckdb::Vector storage{data.storage, count};
-  duckdb::CastParameters convert{
-    parameters, data.convert.GetCastData(),
-    irs::utils::downCast<StorageCastState>(*parameters.local_state)
-      .convert.get()};
+  duckdb::CastParameters convert{parameters, data.convert.GetCastData(),
+                                 state.convert.get()};
   const bool converted = data.convert.Cast(source, storage, count, convert);
-  duckdb::CastParameters check{parameters, nullptr, nullptr};
-  return data.check(storage, result, count, check) && converted;
+  duckdb::CastParameters check{parameters, data.check.GetCastData(),
+                               state.check.get()};
+  return data.check.Cast(storage, result, count, check) && converted;
 }
 
 }  // namespace
@@ -163,23 +172,17 @@ bool TextInput::Valid(duckdb::string_t text) {
 }
 
 std::optional<irs::pg::SqlErrorData> TextInput::Error(duckdb::string_t text) {
-  if (!_reports) {
-    try {
-      Cast(text, nullptr);
-    } catch (const duckdb::Exception& exception) {
-      if (duckdb::ErrorData{exception}.Type() !=
-          duckdb::ExceptionType::CONVERSION) {
-        throw;
-      }
-      return irs::pg::ToSqlError(exception);
-    }
-    return std::nullopt;
-  }
   std::string message;
   if (Cast(text, &message)) {
     return std::nullopt;
   }
-  if (auto& error = irs::utils::downCast<InputState>(*_state).error) {
+  if (!_reports) {
+    try {
+      Cast(text, nullptr);
+    } catch (const irs::InputError& error) {
+      return error.Error();
+    }
+  } else if (auto& error = irs::utils::downCast<InputState>(*_state).error) {
     return std::move(*error);
   }
   return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -194,9 +197,9 @@ std::unique_ptr<duckdb::FunctionLocalState> InitInput(
 void InputError(irs::pg::SqlErrorData&& error,
                 duckdb::CastParameters& parameters) {
   if (!parameters.error_message) {
-    THROW_SQL_ERROR_FROM_DATA(std::move(error));
+    irs::ThrowSqlError(std::move(error));
   }
-  duckdb::HandleCastError::AssignError(error.errmsg, parameters);
+  duckdb::HandleCastError::AssignError(error.errmsg, parameters, error.errcode);
   if (!parameters.local_state) {
     return;
   }
@@ -235,33 +238,32 @@ void ReplaceTextInput(duckdb::CastFunctionSet& casts,
     });
 }
 
-bool HasEveryField(const duckdb::LogicalType& source,
-                   const duckdb::LogicalType& storage) {
+void RequireEveryField(const duckdb::BindCastInput& input,
+                       const duckdb::LogicalType& source,
+                       const duckdb::LogicalType& target) {
   if (source.id() != duckdb::LogicalTypeId::STRUCT ||
-      storage.id() != duckdb::LogicalTypeId::STRUCT) {
-    return true;
+      target.id() != duckdb::LogicalTypeId::STRUCT) {
+    return;
   }
-  const auto matches = duckdb::MatchFields(storage, source);
-  return absl::c_count_if(matches, [](const auto& match) {
-           return match.IsValid();
-         }) == std::ssize(duckdb::StructType::GetChildTypes(storage));
+  const auto matches = duckdb::MatchFields(target, source);
+  if (absl::c_count_if(matches, [](const auto& match) {
+        return match.IsValid();
+      }) != std::ssize(duckdb::StructType::GetChildTypes(target))) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("cannot cast type ", source.ToString(), " to ",
+                            target.ToString()),
+                    CURSOR_POS(input.query_location));
+  }
 }
 
 duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType& source,
-                                      const duckdb::LogicalType& target,
-                                      duckdb::cast_function_t check) {
-  auto storage = target.WithoutName();
-  if (!HasEveryField(source, storage)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
-                    ERR_MSG("cannot cast type ", source.ToString(), " to ",
-                            target.ToString()),
-                    CURSOR_POS(input.query_location.CursorPosition()));
-  }
+                                      duckdb::LogicalType storage,
+                                      duckdb::BoundCastInfo check) {
   auto convert = input.GetCastFunction(source, storage);
   return {StorageCast,
-          std::make_unique<StorageCastData>(std::move(storage),
-                                            std::move(convert), check),
+          std::make_unique<StorageCastData>(
+            std::move(storage), std::move(convert), std::move(check)),
           InitStorageCast};
 }
 

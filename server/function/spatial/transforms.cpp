@@ -299,7 +299,7 @@ ProjectionSpec ProjectionOfInput(const BindScalarFunctionInput& input,
   const auto& shape = *input.GetArguments()[0];
   const auto srid = GeoType::GetSrid(shape.GetReturnType());
   if (srid == 0 && shape.HasParameter()) {
-    throw ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   return ProjectionOf(srid, function);
 }

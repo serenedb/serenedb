@@ -433,7 +433,7 @@ irs::geo::Spheroid ParseSpheroid(std::string_view text) {
   if (const auto spheroid = irs::geo::Spheroid::Read(text)) {
     return *spheroid;
   }
-  THROW_SQL_ERROR_FROM_DATA(irs::pg::InvalidSpheroid(text));
+  irs::ThrowSqlError(irs::pg::InvalidSpheroid(text));
 }
 
 void DistanceSphere(DataChunk& args, ExpressionState& state, Vector& result) {

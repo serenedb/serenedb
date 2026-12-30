@@ -113,7 +113,7 @@ namespace {
 Value ConstantArgument(BindScalarFunctionInput& input, idx_t argument) {
   const auto& expression = *input.GetArguments()[argument];
   if (expression.HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   Value value;
   return expression.IsFoldable() &&

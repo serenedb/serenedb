@@ -461,20 +461,20 @@ ScalarFunctionSet Bounds() {
 }
 
 ScalarFunction OfTwo(const LogicalType& result, scalar_function_t execute) {
-  return NeverFailing(MakeGeoFunction(
+  return MakeGeoFunction(
     std::array<GeoParameter, 2>{
       {{"geom1", LogicalType::GEOMETRY()}, {"geom2", LogicalType::GEOMETRY()}}},
-    result, execute, GeoTypes::PropagateCRS));
+    result, execute, GeoTypes::PropagateCRS);
 }
 
 ScalarFunctionSet Operator(scalar_function_t execute) {
   return AsOperator(ScalarFunctionSet{
-    ReadsOnly(kPlaneAxes, OfTwo(LogicalType::BOOLEAN, execute))});
+    ReadsOnly(kPlaneAxes, NeverFailing(OfTwo(LogicalType::BOOLEAN, execute)))});
 }
 
 template<BoxRule Rule>
 ScalarFunctionSet PruningOperator(size_t axes, scalar_function_t execute) {
-  auto function = OfTwo(LogicalType::BOOLEAN, execute);
+  auto function = NeverFailing(OfTwo(LogicalType::BOOLEAN, execute));
   function.SetFilterPruneCallback(PruneByBoxOperator<Rule>);
   return AsOperator(
     ScalarFunctionSet{ReadsOnly(AxesOf(axes), std::move(function))});
@@ -652,8 +652,8 @@ ScalarFunctionSet GeoBoxSameFun::GetFunctions() {
 }
 
 ScalarFunctionSet GeoBoxDistanceFun::GetFunctions() {
-  return AsOperator(ScalarFunctionSet{
-    ReadsOnly(kPlaneAxes, OfTwo(LogicalType::DOUBLE, BoxDistance))});
+  return AsOperator(ScalarFunctionSet{ReadsOnly(
+    kPlaneAxes, NeverFailing(OfTwo(LogicalType::DOUBLE, BoxDistance)))});
 }
 
 ScalarFunctionSet GeoBoxesMeetNdFun::GetFunctions() {

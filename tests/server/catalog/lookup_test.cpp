@@ -184,7 +184,7 @@ class LookupTest : public ::testing::Test {
     try {
       return ask();
     } catch (const irs::SqlException& error) {
-      const auto& data = error.error();
+      const auto& data = error.Error();
       return absl::StrJoin({data.errmsg, data.errdetail, data.errhint}, "|");
     }
   }

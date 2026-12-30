@@ -49,7 +49,10 @@ static std::unique_ptr<Expression> AddCastExpressionInternal(
   auto cast = BoundCastExpression::Create(std::move(expr), target_type,
                                           std::move(bound_cast), try_cast);
   if (binder) {
-    downCast<BoundFunctionExpression>(*cast).SetScope(binder->GetRunScope());
+    auto& function = downCast<BoundFunctionExpression>(*cast);
+    function.SetScope(binder->GetRunScope());
+    binder->GetStatementProperties().parallel_unsafe |=
+      function.Function().IsParallelUnsafe();
   }
   return cast;
 }
@@ -158,7 +161,7 @@ LogicalType BoundCastExpression::WithSourceSrid(ClientContext& context,
     return type;
   }
   if (child.HasParameter()) {
-    throw ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   if (!child.IsFoldable()) {
     return type;
@@ -215,6 +218,26 @@ std::unique_ptr<Expression> BoundCastExpression::AddCastToType(
                                    try_cast, &binder);
   return name.empty() ? std::move(cast)
                       : binder.BindName(name, std::move(cast));
+}
+
+std::unique_ptr<Expression> BoundCastExpression::AddCastToType(
+  ClientContext& context, optional_ptr<Binder> binder,
+  std::unique_ptr<Expression> expr, const LogicalType& target_type) {
+  return binder ? AddCastToType(*binder, std::move(expr), target_type)
+                : AddCastToType(context, std::move(expr), target_type);
+}
+
+bool BoundCastExpression::IsParallelUnsafe(ClientContext& context,
+                                           optional_ptr<Binder> binder,
+                                           const LogicalType& target_type) {
+  if (!target_type.ContainsDomain()) {
+    return false;
+  }
+  GetCastFunctionInput input{context};
+  input.scope = binder ? &binder->Scope() : nullptr;
+  return CastFunctionSet::Get()
+    .GetCastFunction(LogicalType::VARCHAR, target_type, input)
+    .IsParallelUnsafe();
 }
 
 std::unique_ptr<Expression> BoundCastExpression::AddArrayCastToList(

@@ -93,10 +93,14 @@ void ReplaceTextInput(duckdb::CastFunctionSet& casts,
                       const duckdb::LogicalType& type,
                       duckdb::cast_function_t input);
 
+void RequireEveryField(const duckdb::BindCastInput& input,
+                       const duckdb::LogicalType& source,
+                       const duckdb::LogicalType& target);
+
 duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType& source,
-                                      const duckdb::LogicalType& target,
-                                      duckdb::cast_function_t check);
+                                      duckdb::LogicalType storage,
+                                      duckdb::BoundCastInfo check);
 
 void RegisterStorageCasts(duckdb::CastFunctionSet& casts,
                           const duckdb::LogicalType& storage,
@@ -112,7 +116,8 @@ void RegisterStorageCast(duckdb::CastFunctionSet& casts,
     casts, storage, type, Check,
     [](duckdb::BindCastInput& input, const duckdb::LogicalType& source,
        const duckdb::LogicalType& target) {
-      return BindStorageCast(input, source, target, Check);
+      RequireEveryField(input, source, target);
+      return BindStorageCast(input, source, target.WithoutName(), Check);
     });
 }
 

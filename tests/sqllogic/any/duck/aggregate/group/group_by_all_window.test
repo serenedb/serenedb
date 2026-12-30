@@ -192,3 +192,35 @@ statement error
 SELECT g, sum(sum(v)) OVER (ORDER BY sum(v) ROWS BETWEEN v PRECEDING AND CURRENT ROW) FROM t GROUP BY ALL;
 ----
 <REGEX>:(?s).*Cannot mix aggregates with non-aggregated columns.*
+
+
+query
+SELECT g, sum(v) AS s, s * 2 AS d, d + 1, rank() OVER (ORDER BY s) AS r, r + 1 FROM t GROUP BY ALL ORDER BY g;
+----
+0	18	36	37	3	4
+1	12	24	25	1	2
+2	15	30	31	2	3
+
+statement error
+SELECT g, sum(v) AS s, g * 100 + s FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot mix aggregates with non-aggregated columns.*
+
+
+statement error
+SELECT g, sum(v) AS s, s * 2 AS d, d + g FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot mix aggregates with non-aggregated columns.*
+
+
+statement error
+SELECT g, rank() OVER (ORDER BY sum(v)) AS r, g * 10 + r FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot mix aggregates with non-aggregated columns.*
+
+
+skipif duckdb
+statement error
+SELECT g, count(*) OVER () AS r, r + g FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot group on a window clause.*

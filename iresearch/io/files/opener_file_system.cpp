@@ -19,6 +19,8 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -66,9 +68,9 @@ std::unique_ptr<MultiFileList> OpenerFileSystem::GlobFilesExtended(
 
 void OpenerFileSystem::VerifyNoOpener(optional_ptr<FileOpener> opener) {
   if (opener) {
-    throw InternalException(
-      "OpenerFileSystem cannot take an opener - the opener is pushed "
-      "automatically");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OpenerFileSystem cannot take an opener - the "
+                            "opener is pushed automatically"));
   }
 }
 void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string& path,
@@ -87,10 +89,12 @@ void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string& path,
   }
   auto canonical_path = config.file_system->CanonicalizePath(path, opener);
   if (!config.CanAccessFile(canonical_path, type)) {
-    throw PermissionException(
-      "Cannot access %s \"%s\" - file system operations are disabled by "
-      "configuration",
-      type == FileType::FILE_TYPE_DIR ? "directory" : "file", path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("Cannot access ",
+              type == FileType::FILE_TYPE_DIR ? "directory" : "file", " \"",
+              path,
+              "\" - file system operations are disabled by configuration"));
   }
 }
 

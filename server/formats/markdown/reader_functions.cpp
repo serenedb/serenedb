@@ -19,8 +19,9 @@
 #include <optional>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/execution/progress_data.hpp"
@@ -118,13 +119,13 @@ static void WriteTags(Vector& result, idx_t row, std::string_view content) {
 
 static void HandleUnreadableFile(
   ClientContext& context, const MarkdownReader::MarkdownReadOptions& options,
-  const std::string& file_path, const std::exception& e) {
-  const ErrorData error(e);
+  const std::string& file_path, const irs::SqlError& e) {
   if (!options.ignore_errors) {
-    error.Throw(absl::StrCat("Error reading Markdown file ", file_path, ": "));
+    irs::pg::ThrowWithContext(
+      absl::StrCat("Error reading Markdown file ", file_path), e);
   }
-  context.WarnUser(absl::StrCat(
-    "Skipped ", file_path, ", it could not be read: ", error.RawMessage()));
+  context.WarnUser(absl::StrCat("Skipped ", file_path,
+                                ", it could not be read: ", e.Message()));
 }
 
 static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
@@ -161,7 +162,8 @@ static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
     } else if (key == "max_depth") {
       options.max_depth = IntegerValue::Get(kv.second);
       if (options.max_depth < 1 || options.max_depth > 6) {
-        throw InvalidInputException("max_depth must be between 1 and 6");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("max_depth must be between 1 and 6"));
       }
     } else if (key == "max_content_length") {
       options.max_content_length = UBigIntValue::Get(kv.second);
@@ -187,15 +189,15 @@ static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
         } else if (tok == "tags") {
           options.extract_tags = true;
         } else {
-          throw InvalidInputException(
-            "Unknown extract_extensions feature: '%s'. Known: 'obsidian' "
-            "(flavor expanding to wikilinks+tags), 'wikilinks', 'tags'.",
-            tok);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Unknown extract_extensions feature: '", tok,
+                                  "'. Known: 'obsidian' (flavor expanding to "
+                                  "wikilinks+tags), 'wikilinks', 'tags'."));
         }
       }
     } else {
-      throw InvalidInputException("Unknown parameter for read_markdown: %s",
-                                  key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("Unknown parameter for read_markdown: ", key));
     }
   }
 }
@@ -451,7 +453,7 @@ static void LoadMarkdownFile(ClientContext& context,
         state.rows = state.blocks.size();
         break;
     }
-  } catch (const std::exception& e) {
+  } catch (const irs::SqlError& e) {
     HandleUnreadableFile(context, options, file_path, e);
     state.rows = 0;
   }
@@ -778,7 +780,7 @@ static TableFunction MarkdownKindFunction(
         auto& fs = FileSystem::GetFileSystem(context);
         size = NumericCast<idx_t>(fs.GetFileSize(
           *fs.OpenFile(bind.file_info, FileFlags::FILE_FLAGS_READ)));
-      } catch (std::exception&) {
+      } catch (const irs::SqlError&) {
         return std::make_unique<NodeStatistics>(1);
       }
     }
@@ -823,7 +825,8 @@ static TableFunction MarkdownFileFunction(MarkdownReadKind kind) {
       return MarkdownKindFunction<MarkdownReadKind::BLOCKS>(
         "read_single_markdown_blocks_file", {});
   }
-  throw InternalException("unknown Markdown read kind");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("unknown Markdown read kind"));
 }
 
 template<MarkdownReadKind KIND>
@@ -847,9 +850,9 @@ static void ParseMarkdownFilename(ClientContext& context,
     ->ParseOption(it->first, it->second, file_options, context);
   if (file_options.filename_column !=
       MultiFileOptions::DEFAULT_FILENAME_COLUMN) {
-    throw BinderException(
-      "The Markdown readers name the file column \"filename\": FILENAME takes "
-      "a boolean");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The Markdown readers name the file column "
+                            "\"filename\": FILENAME takes a boolean"));
   }
   named_parameters.erase(it);
   named_parameters[Identifier("include_filepath")] =

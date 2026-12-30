@@ -316,7 +316,6 @@ struct LogicalTypeInfo {
   sdb::catalog::Oid array_oid = 0;
   sdb::catalog::Oid server = 0;
   bool is_domain = false;
-  bool numbers_objects = false;
   std::string name;
   std::unique_ptr<const LogicalType> base;
   std::unique_ptr<ExtensionTypeInfo> extension_info;
@@ -512,8 +511,7 @@ struct LogicalType {
   LogicalType WithBases() const;
   LogicalType WithoutName() const;
   static LogicalType Builtin(const LogicalType& structure,
-                             sdb::catalog::Oid oid, std::string name,
-                             bool numbers_objects = false);
+                             sdb::catalog::Oid oid, std::string name);
 
   bool HasExtensionInfo() const {
     return type_info_.get().extension_info != nullptr;

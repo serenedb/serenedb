@@ -35,7 +35,7 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
@@ -55,12 +55,13 @@ LogicalType TypeOf(std::string_view text) {
   JSONParseError error;
   const auto doc = JSONDocument::TryParse(text.data(), text.size(), error);
   if (!doc) {
-    throw SerializationException("Invalid JSON in GeoArrow metadata");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid JSON in GeoArrow metadata"));
   }
   const auto metadata = doc->GetRoot();
   if (!metadata.IsObject()) {
-    throw SerializationException(
-      "Invalid GeoArrow metadata: not a JSON object");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid GeoArrow metadata: not a JSON object"));
   }
   const auto model = [&] {
     const auto edges = metadata.GetMember("edges");
@@ -262,9 +263,10 @@ std::unique_ptr<ArrowType> ReadTexts(std::string_view name,
   const LogicalType wanted =
     kind == Kind::Text ? LogicalType::VARCHAR : LogicalType::BLOB;
   if (result->GetDuckType() != wanted) {
-    throw InvalidInputException(
-      "%s column must have a %s storage type, got format '%s'", name,
-      kind == Kind::Text ? "varchar" : "blob", schema.format);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(name, " column must have a ",
+                            kind == Kind::Text ? "varchar" : "blob",
+                            " storage type, got format '", schema.format, "'"));
   }
   result->SetShapes(std::move(type), {.type = wanted, .kind = kind});
   return result;
@@ -291,8 +293,9 @@ void WriteCRS(JSONStringWriter& writer, const CoordinateReferenceSystem& crs) {
     const auto document =
       JSONDocument::TryParse(definition.data(), definition.size(), error);
     if (!document) {
-      throw SerializationException(
-        "Could not parse PROJJSON CRS for GeoArrow metadata");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Could not parse PROJJSON CRS for GeoArrow metadata"));
     }
     writer.Key("crs_type");
     writer.String("projjson");
@@ -309,9 +312,10 @@ void WriteCRS(JSONStringWriter& writer, const CoordinateReferenceSystem& crs) {
       case CoordinateReferenceSystemType::WKT2_2019:
         return "wkt2:2019";
       default:
-        throw SerializationException(
-          "Could not serialize CRS of type %d for GeoArrow metadata",
-          static_cast<int>(written.GetType()));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Could not serialize CRS of type ",
+                                static_cast<int>(written.GetType()),
+                                " for GeoArrow metadata"));
     }
   }();
   writer.Key("crs_type");

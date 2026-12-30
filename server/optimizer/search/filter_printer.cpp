@@ -484,6 +484,9 @@ struct FilterPrinter {
       node.attributes["Max Terms"] = o.with_ties
                                        ? absl::StrCat(o.max_terms, " with ties")
                                        : absl::StrCat(o.max_terms);
+      if (!o.chosen_prefix.empty()) {
+        node.attributes["Chosen Prefix"] = TermToString(o.chosen_prefix);
+      }
       AddWordsMergeAttribute(node, o.merge);
       return node;
     }

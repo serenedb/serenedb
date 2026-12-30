@@ -12,8 +12,10 @@
 #include "server/function/spatial/types.hpp"
 
 #include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/aggregate_function.hpp"
@@ -44,16 +46,17 @@ void PropagateTypes(BoundSimpleFunction& function,
         const auto* crs =
           GeoType::IsGeo(type) ? GeoType::GetCRS(type) : nullptr;
         if (crs && shared && !shared->SharesCoordinates(*crs)) {
-          throw BinderException(
-            argument->GetQueryLocation(),
-            "Cannot call function %s with geometries of different coordinate "
-            "reference systems (CRS).\n"
-            "First geometry type is in '%s' which is not compatible with "
-            "'%s'.\n"
-            " * Use 'ST_SetCRS' to explicitly override the CRS of a geometry "
-            "expression, without performing a transformation.\n",
-            function.GetName(), shared->GetNameBeside(*crs),
-            crs->GetNameBeside(*shared));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_DATATYPE_MISMATCH), CURSOR_POS(*argument),
+            ERR_MSG(
+              "Cannot call function ",
+              SQLQuotedIdentifier::ToString(function.GetName()),
+              " with geometries of different coordinate reference systems "
+              "(CRS).\nFirst geometry type is in '",
+              shared->GetNameBeside(*crs), "' which is not compatible with '",
+              crs->GetNameBeside(*shared),
+              "'.\n * Use 'ST_SetCRS' to explicitly override the CRS of a "
+              "geometry expression, without performing a transformation.\n"));
         }
         shared = shared ? shared : crs;
         return false;

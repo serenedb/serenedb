@@ -50,8 +50,9 @@
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -87,7 +88,8 @@ struct ExtraValueInfo {
   template<typename T>
   T& Get() {
     if (type != T::TYPE) {
-      throw InternalException("ExtraValueInfo type mismatch");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("ExtraValueInfo type mismatch"));
     }
     return (T&)*this;
   }
@@ -142,7 +144,7 @@ Value::Value(string_t val) : Value(val.AsView()) {}
 template<typename TEXT>
 static std::shared_ptr<StringValueInfo> ValidText(TEXT&& text) {
   if (!Value::StringIsValid(text)) {
-    throw ErrorManager::InvalidUnicodeError(text, "value construction");
+    irs::utf8_utils::ThrowInvalid(text, "value construction");
   }
   return std::make_shared<StringValueInfo>(
     std::string(std::forward<TEXT>(text)));
@@ -215,9 +217,10 @@ static Value BoundValue(const LogicalType& type) {
             Bignum::VarcharToBignum(LOWEST.substr(MAX ? 1 : 0)));
         }
         default:
-          throw InvalidTypeException(
-            type, MAX ? "MaximumValue requires numeric type"
-                      : "MinimumValue requires numeric type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Invalid Type [", type.ToString(),
+                                  "]: ", MAX ? "MaximumValue" : "MinimumValue",
+                                  " requires numeric type"));
       }
     });
 }
@@ -233,9 +236,10 @@ Value Value::MaximumValue(const LogicalType& type) {
 template<bool NEGATIVE>
 static Value InfinityValue(const LogicalType& type) {
   const auto unsupported = [&] -> Value {
-    throw InvalidTypeException(
-      type, NEGATIVE ? "NegativeInfinity requires numeric type"
-                     : "Infinity requires numeric type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid Type [", type.ToString(),
+                            "]: ", NEGATIVE ? "NegativeInfinity" : "Infinity",
+                            " requires numeric type"));
   };
   return irs::ResolveOr<LogicalFixedWidthTypes>(
     type.id(),
@@ -458,9 +462,10 @@ Value Value::LIST(const LogicalType& child_type, std::vector<Value> values) {
 
 Value Value::LIST(std::vector<Value> values) {
   if (values.empty()) {
-    throw InternalException(
-      "Value::LIST(values) cannot be used to make an empty list - use "
-      "Value::LIST(type, values) instead");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Value::LIST(values) cannot be used to make an empty list - use "
+              "Value::LIST(type, values) instead"));
   }
   auto& type = values[0].type();
   return Value::LIST(type, std::move(values));
@@ -553,7 +558,8 @@ IRS_FORCE_INLINE static T FromStored(SRC stored) {
 template<typename T>
 IRS_NO_INLINE T Value::GetOtherValue() const {
   if (IsNull()) {
-    throw InternalException("Calling GetValue on a value that is NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling GetValue on a value that is NULL"));
   }
   switch (type_.id()) {
     case LogicalTypeId::VARCHAR:
@@ -568,8 +574,9 @@ IRS_NO_INLINE T Value::GetOtherValue() const {
         return FromStored<T>(value_.GetReferenceUnsafe<SRC>());
       });
     default:
-      throw NotImplementedException("Unimplemented type \"%s\" for GetValue()",
-                                    type_.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type \"", type_.ToString(),
+                              "\" for GetValue()"));
   }
 }
 
@@ -630,7 +637,9 @@ uintptr_t Value::GetPointer() const {
 
 Value Value::Numeric(const LogicalType& type, int64_t value) {
   const auto unsupported = [&] -> Value {
-    throw InvalidTypeException(type, "Numeric requires numeric type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid Type [", type.ToString(),
+                            "]: Numeric requires numeric type"));
   };
   return irs::ResolveOr<LogicalFixedWidthTypes>(
     type.id(),
@@ -884,9 +893,10 @@ std::string Value::NestedToSQLString(
                           ")::", type.ToString());
     }
     default:
-      throw InternalException(
-        "Value::NestedToSQLString called on non-nested type %s",
-        type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Value::NestedToSQLString called on non-nested type ",
+                type.ToString()));
   }
 }
 
@@ -895,7 +905,8 @@ std::string Value::NestedToSQLString(
 //===--------------------------------------------------------------------===//
 const std::string& StringValue::Get(const Value& value) {
   if (value.is_null) {
-    throw InternalException("Calling StringValue::Get on a NULL value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling StringValue::Get on a NULL value"));
   }
   D_ASSERT(value.type().InternalType() == PhysicalType::VARCHAR);
   D_ASSERT(value.value_info_);
@@ -904,7 +915,8 @@ const std::string& StringValue::Get(const Value& value) {
 
 LogicalType TypeValue::GetType(const Value& value) {
   if (value.is_null) {
-    throw InternalException("Calling TypeValue::GetType on a NULL value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling TypeValue::GetType on a NULL value"));
   }
   D_ASSERT(value.type().id() == LogicalTypeId::TYPE);
   D_ASSERT(value.value_info_);
@@ -917,8 +929,9 @@ LogicalType TypeValue::GetType(const Value& value) {
 
 const std::vector<Value>& Value::Children(PhysicalType type) const {
   if (is_null) {
-    throw InternalException("Calling GetChildren of type %s on a NULL value",
-                            type_.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling GetChildren of type ", type_.ToString(),
+                            " on a NULL value"));
   }
   D_ASSERT(type_.InternalType() == type);
   D_ASSERT(value_info_);
@@ -974,9 +987,10 @@ hugeint_t IntegralValue::Get(const Value& value) {
       }
     },
     [&] -> hugeint_t {
-      throw InternalException(
-        "Invalid internal type \"%s\" for IntegralValue::Get",
-        value.type().ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Invalid internal type \"", value.type().ToString(),
+                "\" for IntegralValue::Get"));
     });
 }
 
@@ -1050,15 +1064,25 @@ Value Value::CastAs(CastFunctionSet& set, GetCastFunctionInput& get_input,
   auto new_value =
     TryCastAs(set, get_input, target_type, &error_message, strict);
   if (!new_value) {
-    throw InvalidInputException("Failed to cast value: %s", error_message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Failed to cast value: ", error_message));
   }
   return std::move(*new_value);
 }
 
 Value Value::CastAs(ClientContext& context, const LogicalType& target_type,
                     bool strict) const {
-  GetCastFunctionInput get_input(context);
-  return CastAs(CastFunctionSet::Get(), get_input, target_type, strict);
+  if (target_type.id() == LogicalTypeId::ANY || type_ == target_type) {
+    return Copy();
+  }
+  Vector input(*this, count_t(1));
+  Vector result(target_type, 1);
+  try {
+    VectorOperations::Cast(context, input, result, 1, strict);
+  } catch (const irs::SqlError& error) {
+    irs::pg::ThrowWithContext("Failed to cast value", error);
+  }
+  return result.GetValue(0);
 }
 
 Value Value::DefaultCastAs(const LogicalType& target_type, bool strict) const {
@@ -1083,7 +1107,8 @@ static const LogicalType& GetChildType(const LogicalType& parent_type,
     case PhysicalType::ARRAY:
       return ArrayType::GetChildType(parent_type);
     default:
-      throw InternalException("Parent type is not a nested type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Parent type is not a nested type"));
   }
 }
 
@@ -1114,11 +1139,12 @@ void Value::SerializeChildren(Serializer& serializer,
           value_type.InternalType() == PhysicalType::INVALID;
         if (!serialize_type &&
             !SerializeTypeMatches(value_type, children[i].type())) {
-          throw InternalException(
-            "Error when serializing type - serializing a child of a nested "
-            "value with type "
-            "%s, but expected type %s",
-            children[i].type(), value_type);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Error when serializing type - serializing a child of a "
+                    "nested value with type ",
+                    children[i].type().ToString(), ", but expected type ",
+                    value_type.ToString()));
         }
         list.WriteObject([&](Serializer& element_serializer) {
           children[i].SerializeInternal(element_serializer, serialize_type);
@@ -1175,7 +1201,8 @@ void Value::SerializeInternal(Serializer& serializer,
           SerializeChildren(serializer, ArrayValue::GetChildren(*this), type_);
           break;
         default:
-          throw NotImplementedException("Unimplemented type for Serialize");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                          ERR_MSG("Unimplemented type for Serialize"));
       }
     });
 }
@@ -1259,7 +1286,7 @@ Value Value::Deserialize(Deserializer& deserializer) {
             auto type = deserializer.ReadProperty<GeometryStorageType>(
               103, "geometry_format");
             if (type != GeometryStorageType::WKB) {
-              throw InternalException(
+              deserializer.ThrowInvalid(
                 "Unknown geometry format in value deserialization");
             }
             new_value.value_info_ =
@@ -1277,7 +1304,8 @@ Value Value::Deserialize(Deserializer& deserializer) {
             DeserializeChildren(deserializer, type));
           break;
         default:
-          throw NotImplementedException("Unimplemented type for Deserialize");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                          ERR_MSG("Unimplemented type for Deserialize"));
       }
     });
   if (type.id() == LogicalTypeId::ENUM &&

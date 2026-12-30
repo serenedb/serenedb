@@ -31,6 +31,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/field_ids.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/remote/iceberg/metadata/type.hpp"
@@ -59,8 +61,9 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
     return Value(type);
   }
   if (type.IsNested() && type.id() != LogicalTypeId::STRUCT) {
-    throw InvalidConfigurationException(
-      "Can't parse default value for nested type (%s)", type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Can't parse default value for nested type (",
+                            type.ToString(), ")"));
   }
 
   switch (type.id()) {
@@ -119,12 +122,13 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
         AddEscapesToBlob(default_value.binary_type_value->value));
     }
     default:
-      throw NotImplementedException(
-        "ParsePrimitiveValue not implemented for type: %s", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("ParsePrimitiveValue not implemented for type: ",
+                              type.ToString()));
   }
-  throw InvalidConfigurationException(
-    "Invalid JSON value for field '%s' of type %s", field_name,
-    type.ToString());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                  ERR_MSG("Invalid JSON value for field '", field_name,
+                          "' of type ", type.ToString()));
 }
 
 LogicalType IcebergColumnDefinition::ParsePrimitiveType(
@@ -154,16 +158,17 @@ LogicalType IcebergColumnDefinition::ParseDecimalType(
         digits.second.data(), digits.second.data() + digits.second.size(),
         scale, syntax)
           .ec != std::errc{}) {
-    throw InvalidConfigurationException(
-      "Invalid decimal type \"%s\" - expected decimal(precision, scale)",
-      type_str);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid decimal type \"", type_str,
+                            "\" - expected decimal(precision, scale)"));
   }
   if (width < 1 || width > Decimal::MAX_WIDTH_DECIMAL || scale < 0 ||
       scale > width) {
-    throw InvalidConfigurationException(
-      "Invalid decimal type \"%s\" - precision must be between 1 and %d and "
-      "scale between 0 and the precision",
-      type_str, Decimal::MAX_WIDTH_DECIMAL);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid decimal type \"", type_str,
+                            "\" - precision must be between 1 and ",
+                            static_cast<int>(Decimal::MAX_WIDTH_DECIMAL),
+                            " and scale between 0 and the precision"));
   }
   return LogicalType::DECIMAL(width, scale);
 }
@@ -190,15 +195,17 @@ static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
       id == LogicalTypeId::GEOGRAPHY && comma != std::string_view::npos) {
     const auto algorithm = UnquotedParameter(parameters.substr(comma + 1));
     if (Geometry::ModelOfEdges(algorithm) != GeometryModel::SPHERE) {
-      throw InvalidConfigurationException("Unknown edge algorithm '%s' in %s",
-                                          algorithm, type_str);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Unknown edge algorithm '", algorithm, "' in ", type_str));
     }
     parameters.remove_suffix(parameters.size() - comma);
   }
   const auto crs = UnquotedParameter(parameters);
   if (!in_parentheses || crs.empty()) {
-    throw InvalidConfigurationException("Invalid %s type format: %s",
-                                        magic_enum::enum_name(id), type_str);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid ", magic_enum::enum_name(id),
+                            " type format: ", type_str));
   }
   if (absl::EqualsIgnoreCase(crs, CoordinateReferenceSystem::kUnknownInFiles)) {
     return id;
@@ -272,8 +279,8 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(
       absl::ConsumePrefix(&parameters, "geography")) {
     return ParseGeoType(LogicalTypeId::GEOGRAPHY, type_str, parameters);
   }
-  throw InvalidConfigurationException("Unrecognized primitive type: %s",
-                                      type_str);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Unrecognized primitive type: ", type_str));
 }
 
 static rest_api_objects::StructField CreateStructField(
@@ -314,8 +321,9 @@ IcebergColumnDefinition::ParseStructField(
   if (type.primitive_type) {
     res->type = ParsePrimitiveType(*type.primitive_type);
     if (field.required && res->type.id() == LogicalTypeId::SQLNULL) {
-      throw InvalidConfigurationException(
-        "Iceberg field '%s' of type unknown must be optional", field.name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Iceberg field '", field.name,
+                              "' of type unknown must be optional"));
     }
   } else if (type.struct_type) {
     auto& struct_type = *type.struct_type;
@@ -349,8 +357,8 @@ IcebergColumnDefinition::ParseStructField(
     res->AddChild(std::move(key));
     res->AddChild(std::move(value));
   } else {
-    throw InvalidConfigurationException(
-      "Encountered an invalid type in JSON schema");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Encountered an invalid type in JSON schema"));
   }
 
   if (field.initial_default) {
@@ -525,8 +533,9 @@ void IcebergColumnDefinition::SetWriteDefault(const Value& default_value,
                                               idx_t iceberg_version) {
   if (iceberg_version < 3) {
     if (!default_value.IsNull()) {
-      throw InvalidInputException(
-        "non-null DEFAULT values are not supported for <V3 tables");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
     }
     return;
   }
@@ -565,8 +574,9 @@ void IcebergColumnDefinition::RemoveChild(std::string_view name) {
       return child->name == name;
     });
   if (it == children.end()) {
-    throw InternalException(
-      "Can't delete child by name '%s', no child by that name exists", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Can't delete child by name '", name,
+                            "', no child by that name exists"));
   }
   children.erase(it);
   RewriteType();

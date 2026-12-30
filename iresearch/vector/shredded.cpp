@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -70,9 +72,9 @@ std::string ShreddedVectorBuffer::ToString(const LogicalType& type,
 }
 
 void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
-  throw InternalException(
-    "ShreddedVectorBuffer::SetVectorType is not implemented and shouldn't be "
-    "reached");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("ShreddedVectorBuffer::SetVectorType is not "
+                          "implemented and shouldn't be reached"));
 }
 
 bool ShreddedVectorBuffer::TrySerialize(Serializer& serializer,
@@ -94,16 +96,16 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
     deserializer.ReadProperty<LogicalType>(91, "shredded_type");
   if (GeoType::IsGeo(type)) {
     if (!irs::geo::IsShredded(shredded_type)) {
-      throw SerializationException(
+      deserializer.ThrowInvalid(
         "Shredded GEOMETRY vector data must be a struct of shapes");
     }
   } else if (type.id() != LogicalTypeId::VARIANT) {
-    throw SerializationException(
+    deserializer.ThrowInvalid(
       "Shredded vectors can only be deserialized as VARIANT, GEOMETRY or "
       "GEOGRAPHY vectors");
   } else if (shredded_type.id() != LogicalTypeId::STRUCT ||
              StructType::GetChildCount(shredded_type) != 2) {
-    throw SerializationException(
+    deserializer.ThrowInvalid(
       "Shredded vector data must be a struct with two children");
   }
   Vector shredded_data(shredded_type,

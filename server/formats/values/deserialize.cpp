@@ -66,9 +66,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
@@ -920,7 +918,7 @@ struct XmlIn {
   static bool Decode(DeserializeContext& context, std::string_view data,
                      Sink& sink) {
     if (auto error = CheckXml(data, context.SessionXmlOption())) {
-      THROW_SQL_ERROR_FROM_DATA(std::move(*error));
+      irs::ThrowSqlError(std::move(*error));
     }
     sink.Varchar(data);
     return true;
@@ -1075,7 +1073,7 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
     try {
       result = duckdb::timestamp_t{
         duckdb::ICUDateFunc::FromNaive(calendar, result).value};
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       return false;
     }
   }
@@ -1124,6 +1122,7 @@ struct TimeTzText {
     std::optional<duckdb::timestamp_t> local;
     if (!duckdb::Time::TryConvertTimeTZ(data.data(), data.size(), pos, result,
                                         has_offset, zone, local)) {
+      ctx.failure.parsed = duckdb::TextParse::TimeFailure(data);
       return false;
     }
     if (!has_offset) {

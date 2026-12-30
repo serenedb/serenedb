@@ -22,7 +22,6 @@
 #include "iresearch/types/statistics/numeric_sum.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/validity_range.hpp"
@@ -218,7 +217,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
         has_unicode = true;
       } else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
-        throw ErrorManager::InvalidUnicodeError(
+        irs::utf8_utils::ThrowInvalid(
           std::string_view(const_char_ptr_cast(data), size),
           "segment statistics update");
       }

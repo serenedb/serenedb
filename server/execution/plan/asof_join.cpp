@@ -15,6 +15,8 @@
 
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/join/ie_join.hpp"
@@ -348,7 +350,8 @@ static idx_t ValidateAsOfConditions(LogicalComparisonJoin& op,
         asof_idx = c;
         break;
       default:
-        throw InternalException("Invalid ASOF JOIN comparison");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid ASOF JOIN comparison"));
     }
   }
   D_ASSERT(asof_idx < op.conditions.size());
@@ -401,10 +404,10 @@ PhysicalOperator& PhysicalPlanGenerator::PlanAsOfJoin(
         return *result;
       }
       if (has_predicate) {
-        throw NotImplementedException(
-          "Unsupported ASOF JOIN: the join predicate cannot be evaluated "
-          "together "
-          "with these join conditions");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Unsupported ASOF JOIN: the join predicate cannot be "
+                  "evaluated together with these join conditions"));
       }
     }
 
@@ -491,7 +494,8 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
         Value::NegativeInfinity(asof_type)));
       break;
     default:
-      throw InternalException("Invalid ASOF JOIN ordering for WINDOW");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid ASOF JOIN ordering for WINDOW"));
   }
 
   auto asof_end =
@@ -531,7 +535,8 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
       case ExpressionType::COMPARE_LESSTHAN:
         return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
       default:
-        throw InternalException("Invalid ASOF JOIN comparison for IEJoin");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid ASOF JOIN comparison for IEJoin"));
     }
   }();
   JoinCondition asof_upper(std::move(left_expr), std::move(right_expr),

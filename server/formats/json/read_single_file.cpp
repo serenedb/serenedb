@@ -15,7 +15,10 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/json/engine.hpp"
@@ -106,7 +109,9 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
       if (JSONScan::ParseOption(context, kv.first, kv.second, options)) {
         continue;
       }
-      throw NotImplementedException("Unimplemented option %s", kv.first);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented option ",
+                              SQLQuotedIdentifier::ToString(kv.first)));
     }
     if (options.auto_detect_specified && !options.auto_detect &&
         !options.format_specified) {
@@ -132,8 +137,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
     result->feature_columns = source.feature_columns;
     // the date/timestamp formats that auto-detection settled on are part of how
     // the scan is read
-    result->date_format_map =
-      std::make_unique<DateFormatMap>(*source.date_format_map);
+    result->date_format_map = source.date_format_map;
     JSONScan::FinalizeBind(*result, result->options.name_list);
     names = result->options.name_list;
     return_types = result->options.sql_type_list;
@@ -305,13 +309,12 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     result->parsed_options = first.parsed_options;
     result->key_names = first.key_names;
     result->feature_columns = first.feature_columns;
-    result->date_format_map =
-      std::make_unique<DateFormatMap>(*first.date_format_map);
+    result->date_format_map = first.date_format_map;
     JSONScan::FinalizeBind(*result, names);
     result->types = return_types;
     return std::move(result);
   }
-  JSONStructureNode merged;
+  const auto merged = std::make_shared<JSONStructureNode>();
   bool saw_every_record = input.has_every_file;
   optional_ptr<const ReadSingleJSONFileData> first_file;
   for (auto& bind_data : input.bind_data) {
@@ -321,7 +324,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
       // the types
       return nullptr;
     }
-    JSONStructure::MergeNodes(merged, *json_data.structure, true);
+    JSONStructure::MergeNodes(*merged, *json_data.structure, true);
     saw_every_record &= json_data.saw_every_record;
     if (!first_file) {
       first_file = json_data;
@@ -340,14 +343,12 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     // the record type is re-detected on the combined structure
     result->options.record_type = JSONRecordType::AUTO_DETECT;
   }
-  // the date/timestamp formats that were settled on while detecting the
-  // structure are carried over
-  result->date_format_map =
-    std::make_unique<DateFormatMap>(*first_file->date_format_map);
+  result->InitializeFormats();
+  JSONStructure::PreferFittingFormats(merged, result->date_format_map);
   // the merged structure describes the schema of the scan by itself
   return_types.clear();
   names.clear();
-  JSONScan::StructureToColumns(context, result->options, merged,
+  JSONScan::StructureToColumns(context, result->options, *merged,
                                saw_every_record, result->feature_columns,
                                return_types, names);
 

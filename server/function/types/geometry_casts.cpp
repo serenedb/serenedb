@@ -109,7 +109,7 @@ bool Box3dToGeometry(Vector& source, Vector& result, idx_t count,
           box.low[2] != box.high[2]) {
         duckdb::HandleCastError::AssignError(
           "A box3d with a volume has no geometry: cast it to box2d first",
-          parameters);
+          parameters, ERRCODE_INVALID_PARAMETER_VALUE);
         converted = false;
         return std::nullopt;
       }
@@ -134,7 +134,7 @@ class ShapeSource {
       duckdb::HandleCastError::AssignError(
         absl::StrCat("Cannot cast a ", irs::geo::NameOf(type), " to ",
                      _target.ToString()),
-        _parameters);
+        _parameters, ERRCODE_INVALID_PARAMETER_VALUE);
       _converted = false;
       return std::nullopt;
     }

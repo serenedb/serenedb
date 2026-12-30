@@ -19,6 +19,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -27,7 +28,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -42,6 +42,7 @@
 #include "server/formats/copy/file_writer.hpp"
 #include "server/formats/field_ids.hpp"
 #include "server/formats/parquet/column_writer.hpp"
+#include "server/formats/parquet/crypto.hpp"
 #include "server/formats/parquet/geometry.hpp"
 #include "server/formats/parquet/shredding.hpp"
 #include "server/formats/parquet/statistics.hpp"
@@ -53,7 +54,6 @@
 namespace duckdb {
 
 class FileSystem;
-class ParquetEncryptionConfig;
 class ParquetStatsAccumulator;
 class ColumnWriterStatistics;
 struct CopyFunctionFileStatistics;
@@ -249,20 +249,13 @@ class ParquetWriter {
   void AnalyzeSchema(ColumnDataCollection& buffer,
                      std::span<std::unique_ptr<ColumnWriter>> column_writers);
 
-  template<typename T>
-  uint32_t Write(const T& object) {
-    const auto bytes = ThriftSerialize(object);
-    return WriteData(const_data_ptr_cast(bytes.data()),
-                     NumericCast<uint32_t>(bytes.size()));
-  }
-  uint32_t WriteData(const const_data_ptr_t buffer, const uint32_t buffer_size);
+  bool IsEncrypted() const { return crypto.has_value(); }
   template<typename T>
   std::unique_ptr<AsyncWriteBuffer> PrepareWrite(const T& object) {
     return PrepareWriteBytes(ThriftSerialize(object));
   }
-  std::unique_ptr<AsyncWriteBuffer> PrepareWriteData(
-    std::unique_ptr<AsyncWriteBuffer> buffer);
-  uint32_t WriteData(std::unique_ptr<AsyncWriteBuffer> buffer);
+  uint32_t WriteModule(std::unique_ptr<AsyncWriteBuffer> buffer,
+                       const ParquetModule& written);
 
   GeoParquetMetadataWriter* GetGeoParquetData() {
     return geoparquet_data.get();
@@ -286,8 +279,6 @@ class ParquetWriter {
  private:
   void WriteFooter();
   std::unique_ptr<AsyncWriteBuffer> PrepareWriteBytes(std::string bytes);
-  std::unique_ptr<AsyncWriteBuffer> PrepareEncrypted(const_data_ptr_t data,
-                                                     idx_t size);
   void GatherWrittenStatistics(CopyFunctionFileStatistics& written_stats);
   void InitializeColumnOrders(idx_t unique_columns);
   void InitializeStatsUnifiers();
@@ -307,6 +298,7 @@ class ParquetWriter {
 
   std::unique_ptr<CopyFileWriter> file;
   std::unique_ptr<CopyFileWriter::Batch> batch;
+  std::optional<CryptoMetaData> crypto;
   duckdb_parquet::FileMetaData file_meta_data;
   std::vector<duckdb_parquet::SchemaElement> schema;
   std::vector<duckdb_parquet::RowGroup> row_groups;

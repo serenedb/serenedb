@@ -620,7 +620,7 @@ void Search::RefuseTimeTravel() const {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("relation \"", absl::StrJoin(_name.Parts(), "."),
                             "\" does not support time travel"),
-                    CURSOR_POS(_asked.location.CursorPosition()));
+                    CURSOR_POS(_asked.location));
   }
 }
 
@@ -1371,7 +1371,7 @@ void Search::Throw(NameSet set, std::string_view written,
             set == NameSet::Collations ? " for encoding \"UTF8\"" : "",
             " does not exist"),
     ERR_DETAIL(reason.detail), ERR_HINT(reason.hint),
-    CURSOR_POS(_asked.location.CursorPosition()));
+    CURSOR_POS(_asked.location));
 }
 
 void Search::ThrowMissing(NameSet set) {

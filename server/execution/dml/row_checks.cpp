@@ -28,8 +28,8 @@
 #include <utility>
 
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -45,17 +45,12 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder/row.hpp"
+#include "server/planner/index/expression.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 namespace {
-
-[[noreturn]] void ThrowNotComputed(std::string_view column,
-                                   const std::exception& reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
-                  ERR_MSG("Incorrect value for generated column \"", column,
-                          "\": ", duckdb::ErrorData{reason}.RawMessage()));
-}
 
 bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
                 const catalog::Object& table) {
@@ -67,6 +62,20 @@ bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
     uses->NoteRight(role, table, kUse);
   }
   return allowed;
+}
+
+bool IndexesUseTypes(const catalog::CatalogView& view,
+                     const catalog::Object& table) {
+  bool found = false;
+  const auto oid = table.header.oid;
+  view.VersionOf(oid).ForEachIndex(oid, [&](const catalog::Object& index) {
+    found |= absl::c_any_of(
+      index.As<catalog::IndexDefinition>().used, [&](catalog::Oid used) {
+        const auto& object = view.Find(used);
+        return object && object->header.kind == catalog::Kind::Type;
+      });
+  });
+  return found;
 }
 
 std::string Shown(duckdb::ClientContext& context, const duckdb::Value& value) {
@@ -172,6 +181,16 @@ RowRules::RowRules(duckdb::ClientContext& context,
   absl::c_sort(checks, [](const Computed& left, const Computed& right) {
     return left.name < right.name;
   });
+  const auto unsafe = [](const Computed& rule) {
+    return rule.value->IsParallelUnsafe();
+  };
+  parallel_unsafe =
+    absl::c_any_of(domains,
+                   [](const auto& cast) { return cast->IsParallelUnsafe(); }) ||
+    absl::c_any_of(generated, unsafe) || absl::c_any_of(checks, unsafe) ||
+    (IndexesUseTypes(ConnectionContext::Get(context).View(), object) &&
+     IsParallelUnsafe(
+       context, *object.RunningAs<search::Store>().CurrentLayout()->Config()));
 }
 
 RowChecker::RowChecker(duckdb::ClientContext& context, const RowRules& rules)
@@ -228,7 +247,10 @@ void RowChecker::Check(duckdb::DataChunk& rows) {
     try {
       evaluate();
     } catch (const std::exception& reason) {
-      ThrowNotComputed(column.name, reason);
+      irs::pg::ThrowWithContext(
+        absl::StrCat("Incorrect value for generated column \"", column.name,
+                     "\""),
+        reason);
     }
   }
   for (const auto& check : _rules.checks) {

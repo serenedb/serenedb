@@ -15,7 +15,8 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/rest/list.hpp"
 
 namespace duckdb {
@@ -26,32 +27,33 @@ void ValidateIdentifierField(const IcebergTableSchema& schema,
   const auto index =
     schema.TryGetColumnIndexByFieldId(static_cast<idx_t>(field_id));
   if (!index) {
-    throw InvalidConfigurationException(
-      "Iceberg identifier field %d does not exist in schema %d", field_id,
-      schema.schema_id);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Iceberg identifier field ", field_id,
+                            " does not exist in schema ", schema.schema_id));
   }
   const auto* field = schema.columns[index->GetPrimaryIndex()].get();
   for (const auto& child : index->GetChildIndexes()) {
     if (!field->required || field->type.id() != LogicalTypeId::STRUCT) {
-      throw InvalidConfigurationException(
-        "Iceberg identifier field %d has ancestor '%s' (field %d), which must "
-        "be a required struct",
-        field_id, field->name, field->id);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Iceberg identifier field ", field_id,
+                              " has ancestor '", field->name, "' (field ",
+                              field->id, "), which must be a required struct"));
     }
     field = field->GetChild(child.GetPrimaryIndex()).get();
   }
   if (!field->required) {
-    throw InvalidConfigurationException(
-      "Iceberg identifier field %d ('%s') must be required", field_id,
-      field->name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Iceberg identifier field ", field_id, " ('",
+                            field->name, "') must be required"));
   }
   const auto& type = field->type;
   if (type.IsNested() || type.id() == LogicalTypeId::FLOAT ||
       type.id() == LogicalTypeId::DOUBLE ||
       type.id() == LogicalTypeId::SQLNULL) {
-    throw InvalidConfigurationException(
-      "Iceberg identifier field %d ('%s') cannot have type %s", field_id,
-      field->name, type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Iceberg identifier field ", field_id, " ('", field->name,
+              "') cannot have type ", type.ToString()));
   }
 }
 
@@ -121,19 +123,19 @@ const IcebergColumnDefinition& IcebergTableSchema::GetFromColumnIndex(
 
   auto index = selected_index.GetPrimaryIndex();
   if (index >= columns.size()) {
-    throw InvalidConfigurationException(
-      "ColumnIndex out of bounds for columns (index %d, 'columns' size: %d)",
-      index, columns.size());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ColumnIndex out of bounds for columns (index ",
+                            index, ", 'columns' size: ", columns.size(), ")"));
   }
   auto& column = columns[index];
   if (depth == child_indexes.size()) {
     return *column;
   }
   if (!column->GetChildCount()) {
-    throw InvalidConfigurationException(
-      "Expected column to have children, ColumnIndex has a depth of %d, we "
-      "reached only %d",
-      column_index.ChildIndexCount(), depth);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Expected column to have children, ColumnIndex has a depth of ",
+              column_index.ChildIndexCount(), ", we reached only ", depth));
   }
   return GetFromColumnIndex(column->GetChildren(), column_index, depth + 1);
 }
@@ -171,8 +173,9 @@ const IcebergColumnDefinition& IcebergTableSchema::GetColumnByFieldId(
   idx_t field_id) const {
   auto column = TryGetColumnByFieldId(field_id);
   if (!column) {
-    throw InvalidInputException(
-      "Field id %d does not exist in schema with id %d", field_id, schema_id);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Field id ", field_id,
+                            " does not exist in schema with id ", schema_id));
   }
   return *column;
 }
@@ -201,10 +204,12 @@ optional_ptr<const IcebergColumnDefinition> IcebergTableSchema::GetFromPath(
         *name_offset = i;
         return column;
       }
-      throw InvalidInputException(
-        "Column path %s points to child of variant column %s - but no "
-        "name_offset is provided",
-        absl::StrJoin(path, ".", IdentifierNameFormatter()), res.get().name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Column path ",
+                absl::StrJoin(path, ".", IdentifierNameFormatter()),
+                " points to child of variant column ", res.get().name,
+                " - but no name_offset is provided"));
     }
     auto next_child = column.GetChild(path[i].GetIdentifierName());
     if (!next_child) {

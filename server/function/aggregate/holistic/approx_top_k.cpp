@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -691,8 +692,10 @@ std::unique_ptr<FunctionData> ApproxTopKBind(
   auto k = input.GetConstant(1);
   const auto type = arguments[0]->GetReturnType();
   auto key = arguments[0]->Copy();
-  const bool has_key = ExpressionBinder::PushCollation(
-    input.GetClientContext(), key, type, CollationType::EQUALITY_COLLATIONS);
+  const bool has_key =
+    ExpressionBinder::PushCollation(input.GetClientContext(), key, type,
+                                    CollationType::EQUALITY_COLLATIONS) ||
+    TypeVisitor::Contains(type, LogicalTypeId::INTERVAL);
   irs::Resolve(has_key, [&]<bool HAS_KEY> {
     if (type.id() == LogicalTypeId::VARCHAR) {
       SetApproxTopKCallbacks<HistogramStringFunctor, HAS_KEY>(function);

@@ -1007,6 +1007,8 @@ ResolvedFunction<BoundScalarFunction> Resolve(
     binder->GetStatementProperties().parallel_unsafe = true;
   }
   switch (bound.GetCollationHandling()) {
+    case FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS:
+    case FunctionCollationHandling::COMPARE_ARGUMENTS:
     case FunctionCollationHandling::IGNORE_COLLATIONS:
       break;
     case FunctionCollationHandling::PROPAGATE_COLLATIONS:
@@ -1193,6 +1195,16 @@ std::unique_ptr<BoundAggregateExpression> BindAggregate(
   ClientContext& context, optional_ptr<Binder> binder,
   std::shared_ptr<const AggregateFunction> function, Call call,
   std::unique_ptr<Expression> filter, AggregateType type) {
+  const auto handling = function->GetCollationHandling();
+  if (handling == FunctionCollationHandling::COMPARE_ARGUMENTS ||
+      (handling == FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS &&
+       type == AggregateType::DISTINCT)) {
+    for (auto& argument : call.positional) {
+      ExpressionBinder::PushCollation(context, argument,
+                                      argument->GetReturnType(),
+                                      CollationType::EQUALITY_COLLATIONS);
+    }
+  }
   auto resolved = Resolve(context, binder, std::move(function), call);
   return std::make_unique<BoundAggregateExpression>(
     std::move(resolved.function), std::move(call.positional), std::move(filter),

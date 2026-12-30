@@ -168,7 +168,7 @@ def layout_of_class(one, scope, depth):
     if any("virtual" in text for _, text in one.declarations):
         return LARGE
     members = []
-    for member in data_members(one, scope, True, depth + 1):
+    for member in data_members(one, scope, depth + 1):
         if member.size == 0:
             return LARGE
         members.append(member)
@@ -178,8 +178,8 @@ def layout_of_class(one, scope, depth):
     return Layout(max(aligned(end(members), align), 1), align)
 
 
-def layout_of(kind, scope, exact, depth=0):
-    """The layout of the type with this name, first of the file's own ones. Without exact every class is large."""
+def layout_of(kind, scope, depth=0):
+    """The layout of the type with this name, first of the file's own ones."""
     size = SIZES.get(kind.removeprefix("std::"))
     if size:
         return Layout(size, size, True)
@@ -191,17 +191,15 @@ def layout_of(kind, scope, exact, depth=0):
     everywhere, files = all_definitions()
     is_own = kind == name and name in scope[0]
     meanings = (scope[0] if is_own else everywhere).get(name, ())
-    layouts = {layout_of(meant, scope, exact, depth + 1) for meant in meanings if meant}
-    if "" in meanings and not exact:
-        layouts.add(LARGE)
-    elif "" in meanings:
+    layouts = {layout_of(meant, scope, depth + 1) for meant in meanings if meant}
+    if "" in meanings:
         paths = files.get(name, ())
         scopes = [scope] if is_own else [parsed_file(path) for path in paths] if len(paths) <= 8 else []
         layouts |= {layout_of_class(one, other, depth) for other in scopes for one in other[1] if one.name == name}
-    return layouts.pop() if len(layouts) == 1 else UNKNOWN if exact else LARGE
+    return layouts.pop() if len(layouts) == 1 else UNKNOWN
 
 
-def data_members(one, scope, exact, depth=0):
+def data_members(one, scope, depth=0):
     """The members that take part in the layout."""
     access = "public" if one.kind == "struct" else "private"
     for begin, text in one.declarations:
@@ -219,12 +217,12 @@ def data_members(one, scope, exact, depth=0):
         if "no_unique_address" in text:
             layout = UNKNOWN
         elif wrapped:
-            layout = layout_of(wrapped["type"] or wrapped["atomic"], scope, exact, depth)
+            layout = layout_of(wrapped["type"] or wrapped["atomic"], scope, depth)
             if wrapped["wrapper"] == "optional" and layout.size:
                 layout = layout._replace(size=aligned(layout.size + 1, layout.align))
             count = wrapped["count"] or "1"
         elif member and not re.search(r"[*&]", member["rest"]):
-            layout = layout_of(re.sub(r"\s+", " ", member["type"]), scope, exact, depth)
+            layout = layout_of(re.sub(r"\s+", " ", member["type"]), scope, depth)
             count = "" if member["bits"] else member["count"] or "1"
         if layout.size and count != "1":
             layout = layout._replace(size=layout.size * int(count) if count.isdigit() else None)
@@ -268,9 +266,7 @@ def check(source):
     for one in scope[1]:
         if any(KEEPS_ITS_ORDER.search(text) for _, text in one.declarations):
             continue
-        saved, order = smallest(list(data_members(one, scope, False)), one.derived)
-        if saved > 0:
-            saved, order = smallest(list(data_members(one, scope, True)), one.derived)
+        saved, order = smallest(list(data_members(one, scope)), one.derived)
         if saved > 0:
             names = "; ".join(", ".join(member.name for member in group) for group in order if group)
             yield source.line(min(member.offset for member in itertools.chain(*order))), (

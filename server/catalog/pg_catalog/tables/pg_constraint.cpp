@@ -259,7 +259,7 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
     const auto& domain = *type.domain;
     if (domain.not_null_oid != 0) {
       Emit<kDomainNotNull>(
-        {object, {domain.not_null_oid, domain.not_null_name}});
+        {object, {.oid = domain.not_null_oid, .name = domain.not_null_name}});
     }
     for (const auto& check : domain.checks) {
       Emit<kDomainCheck>({object, check});

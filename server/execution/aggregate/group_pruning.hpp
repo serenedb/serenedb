@@ -114,12 +114,12 @@ class GroupPruning {
     : value(value_p),
       strict(strict_p),
       nulls_first(nulls_first_p),
+      sign_type(sign_type_p),
       state_offset(state_offset_p),
       limit(limit_p),
       minimum(minimum_p),
       sign_column(sign_column_p),
-      floor(minimum_p),
-      sign_type(sign_type_p) {}
+      floor(minimum_p) {}
 
   int64_t KeptUnset() const {
     return nulls_first ? std::numeric_limits<int64_t>::max()

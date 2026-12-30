@@ -201,7 +201,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
       int16_t attnum = 0;
       for (const auto key : constraint.columns) {
         const auto& column = *catalog::ColumnOf(table, key);
-        Emit<kColumn>({constraint.index, column.name, ++attnum, column.type});
+        Emit<kColumn>({constraint.index, ++attnum, column.name, column.type});
       }
     }
   }
@@ -213,10 +213,9 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
     const auto& sql = info.table.Sql();
     for (size_t i = 0; i < sql.columns.size(); ++i) {
       const auto& column = sql.columns[i];
-      Emit<kSystemColumn>(
-        {{object.header.oid, column.name, static_cast<int16_t>(i + 1),
-          info.types[i], &column},
-         ((sql.public_columns >> i) & 1) != 0});
+      Emit<kSystemColumn>({{object.header.oid, static_cast<int16_t>(i + 1),
+                            column.name, info.types[i], &column},
+                           ((sql.public_columns >> i) & 1) != 0});
     }
   }
 
@@ -225,7 +224,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
     for (const auto& column :
          duckdb::Binder::ColumnsOfView(Context(), object)) {
       Emit<kViewColumn>(
-        {{object.header.oid, column.name, ++attnum, column.type},
+        {{object.header.oid, ++attnum, column.name, column.type},
          object,
          column.oid});
     }
@@ -237,9 +236,8 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
                                           : std::vector<std::string>{};
     const auto elements = IndexElements(index);
     for (size_t i = 0; i < elements.size(); ++i) {
-      Emit<kColumn>({object.header.oid,
+      Emit<kColumn>({object.header.oid, static_cast<int16_t>(i + 1),
                      names.empty() ? std::string_view{} : names[i],
-                     static_cast<int16_t>(i + 1),
                      ElementType(index, elements[i], relation, i)});
     }
   }
@@ -249,8 +247,8 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
       duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT,
       duckdb::LogicalType::BOOLEAN};
     for (size_t i = 0; i < kSequenceColumns.size(); ++i) {
-      Emit<kSequenceColumn>({object.header.oid, kSequenceColumns[i],
-                             static_cast<int16_t>(i + 1), kSequenceTypes[i]});
+      Emit<kSequenceColumn>({object.header.oid, static_cast<int16_t>(i + 1),
+                             kSequenceColumns[i], kSequenceTypes[i]});
     }
   }
 
@@ -264,11 +262,11 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
       const auto& [name, field] = fields[i];
       const auto attnum = static_cast<int16_t>(i + 1);
       if (tuple) {
-        Emit<kColumn>({object.header.oid, duckdb::TupleType::GetChildName(i),
-                       attnum, field});
+        Emit<kColumn>({object.header.oid, attnum,
+                       duckdb::TupleType::GetChildName(i), field});
       } else {
         Emit<kColumn>(
-          {object.header.oid, name.GetIdentifierName(), attnum, field});
+          {object.header.oid, attnum, name.GetIdentifierName(), field});
       }
     }
   }

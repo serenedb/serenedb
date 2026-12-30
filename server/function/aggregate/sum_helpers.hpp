@@ -22,6 +22,7 @@
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/aggregate_state.hpp"

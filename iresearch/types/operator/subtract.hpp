@@ -24,7 +24,8 @@
 #include "iresearch/types/timestamp_base.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -83,7 +84,8 @@ inline date_t SubtractOperator::Operation(date_t left, int32_t right) {
   date_t result;
   if (!TrySubtractOperator::Operation(left.days, right, result.days) ||
       !result.IsFinite()) {
-    ThrowOutOfRange("Date out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range"));
   }
   return result;
 }
@@ -94,14 +96,17 @@ inline interval_t SubtractOperator::Operation(interval_t left,
   interval_t result;
   if (!TrySubtractOperator::Operation(left.months, right.months,
                                       result.months)) {
-    ThrowOutOfRange("Interval months subtraction out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Interval months subtraction out of range"));
   }
   if (!TrySubtractOperator::Operation(left.days, right.days, result.days)) {
-    ThrowOutOfRange("Interval days subtraction out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Interval days subtraction out of range"));
   }
   if (!TrySubtractOperator::Operation(left.micros, right.micros,
                                       result.micros)) {
-    ThrowOutOfRange("Interval micros subtraction out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Interval micros subtraction out of range"));
   }
   return result;
 }
@@ -135,7 +140,8 @@ inline int64_t SubtractOperator::Operation(timestamp_t left,
                                            timestamp_t right) {
   int64_t result;
   if (!TrySubtractOperator::Operation(left, right, result)) {
-    ThrowOutOfRange("Overflow in timestamp subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in timestamp subtraction"));
   }
   return result;
 }
@@ -152,17 +158,19 @@ struct SubtractOperatorOverflowCheck {
 
   template<typename TA, typename TB>
   [[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
-    throw OutOfRangeException("Overflow in subtraction of %s (%s - %s)!",
-                              magic_enum::enum_name(GetTypeId<TA>()),
-                              NumericHelper::ToString(left),
-                              NumericHelper::ToString(right));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in subtraction of ",
+                            magic_enum::enum_name(GetTypeId<TA>()), " (",
+                            NumericHelper::ToString(left), " - ",
+                            NumericHelper::ToString(right), ")!"));
   }
 };
 
 struct TryDecimalSubtract {
   template<typename TA, typename TB, typename TR>
   static inline bool Operation(TA left, TB right, TR& result) {
-    throw InternalException("Unimplemented type for TryDecimalSubtract");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for TryDecimalSubtract"));
   }
 };
 
@@ -213,15 +221,13 @@ struct DecimalSubtractOverflowCheck {
   static inline TR Operation(TA left, TB right) {
     TR result;
     if (!TryDecimalSubtract::Operation<TA, TB, TR>(left, right, result)) {
-      throw OutOfRangeException(
-        "Overflow in subtract of DECIMAL(18) (%d - %d). You might want to add "
-        "an "
-        "explicit cast to a bigger decimal.",
-        left, right);
+      ThrowOverflow(static_cast<int64_t>(left), static_cast<int64_t>(right));
     }
     return result;
   }
 
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
+    int64_t left, int64_t right);
   [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
     hugeint_t left, hugeint_t right);
 };
@@ -244,7 +250,8 @@ struct SubtractTimeOperator {
 template<>
 inline dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
   if (right.micros == std::numeric_limits<int64_t>::min()) {
-    ThrowOutOfRange("Interval micros value out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Interval micros value out of range"));
   }
   right.micros = -right.micros;
   return AddTimeOperator::Operation<dtime_t, interval_t, dtime_t>(left, right);
@@ -254,7 +261,8 @@ template<>
 inline dtime_tz_t SubtractTimeOperator::Operation(dtime_tz_t left,
                                                   interval_t right) {
   if (right.micros == std::numeric_limits<int64_t>::min()) {
-    ThrowOutOfRange("Interval micros value out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Interval micros value out of range"));
   }
   right.micros = -right.micros;
   return AddTimeOperator::Operation<dtime_tz_t, interval_t, dtime_tz_t>(left,

@@ -18,7 +18,7 @@
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -241,7 +241,7 @@ std::unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput& input) {
   // Check if any argument is of UNKNOWN type (parameter not yet bound)
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   auto separator_val = input.GetConstant(1);

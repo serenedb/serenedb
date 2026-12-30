@@ -193,7 +193,7 @@ struct Run {
 size_t Width(std::string_view text) {
   try {
     return irs::utf8_utils::RenderWidth(text);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return text.size();
   }
 }
@@ -373,7 +373,7 @@ std::string HighlightSql(const std::string& code, const Style& s) {
   std::vector<duckdb::SimplifiedToken> tokens;
   try {
     tokens = duckdb::Parser::Tokenize(code);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return code;
   }
   if (tokens.empty()) {

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -18,7 +19,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 
@@ -76,14 +76,16 @@ class Uhugeint {
   static uhugeint_t Convert(T value) {
     uhugeint_t result;
     if (!TryConvert(value, result)) {  // LCOV_EXCL_START
-      throw OutOfRangeException(double(value), GetTypeId<T>(),
-                                GetTypeId<uhugeint_t>());
+      ThrowConvertOutOfRange(double(value), GetTypeId<T>());
     }  // LCOV_EXCL_STOP
     return result;
   }
 
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(const char* format,
+  [[noreturn, gnu::noinline]] static void ThrowConvertOutOfRange(
+    double value, PhysicalType source);
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(std::string_view what,
                                                           uhugeint_t lhs,
+                                                          std::string_view op,
                                                           uhugeint_t rhs);
 
   static bool TryMultiply(uhugeint_t lhs, uhugeint_t rhs, uhugeint_t& result) {
@@ -111,7 +113,7 @@ class Uhugeint {
   static uhugeint_t Multiply(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result;
     if (!TryMultiply(lhs, rhs, result)) {
-      ThrowOutOfRange("Overflow in UHUGEINT multiplication: %s * %s", lhs, rhs);
+      ThrowOutOfRange("Overflow in UHUGEINT multiplication", lhs, "*", rhs);
     }
     return result;
   }
@@ -127,7 +129,7 @@ class Uhugeint {
   static uhugeint_t Add(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result = lhs;
     if (!TryAddInPlace(result, rhs)) {
-      ThrowOutOfRange("Overflow in UHUGEINT addition: %s + %s", lhs, rhs);
+      ThrowOutOfRange("Overflow in UHUGEINT addition", lhs, "+", rhs);
     }
     return result;
   }
@@ -143,7 +145,7 @@ class Uhugeint {
   static uhugeint_t Subtract(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result = lhs;
     if (!TrySubtractInPlace(result, rhs)) {
-      ThrowOutOfRange("Underflow in UHUGEINT subtraction: %s - %s", lhs, rhs);
+      ThrowOutOfRange("Underflow in UHUGEINT subtraction", lhs, "-", rhs);
     }
     return result;
   }

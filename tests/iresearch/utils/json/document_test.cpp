@@ -27,7 +27,7 @@
 #include <utility>
 
 #include "iresearch/utils/bits/read_within_page.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
@@ -84,7 +84,7 @@ TEST(JsonDocumentTest, MoveParserDocumentAndWriter) {
   try {
     duckdb::JSONCommon::ReadDocument(parser, "[1,", 3);
     FAIL() << "An unfinished array must fail to parse";
-  } catch (const duckdb::InvalidInputException& error) {
+  } catch (const irs::InvalidTextRepresentation& error) {
     EXPECT_TRUE(std::string_view{error.what()}.contains("Malformed JSON"))
       << error.what();
   }

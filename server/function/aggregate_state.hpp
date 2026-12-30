@@ -15,6 +15,7 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -220,7 +221,8 @@ struct AggregateFinalizeData {
         ConstantVector::SetNull(result, count_t(result_count));
         break;
       default:
-        throw InternalException("Invalid result vector type for aggregate");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid result vector type for aggregate"));
     }
   }
 

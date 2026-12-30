@@ -20,6 +20,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -522,8 +523,9 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
         type.InternalType(),
         [&]<typename T> { return OP::template GetFunction<T, T>(type, type); },
         [&] {
-          throw NotImplementedException(
-            "Unimplemented continuous quantile DECIMAL aggregate");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unimplemented continuous quantile DECIMAL aggregate"));
         });
     case LogicalTypeId::DATE:
       return OP::template GetFunction<date_t, timestamp_t>(
@@ -540,8 +542,8 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
     case LogicalTypeId::TIME_TZ:
       return OP::template GetFunction<dtime_tz_t, dtime_tz_t>(type, type);
     default:
-      throw NotImplementedException(
-        "Unimplemented continuous quantile aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented continuous quantile aggregate"));
   }
 }
 
@@ -623,7 +625,7 @@ double CheckQuantile(const Value& parameter) {
 std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput& input) {
   if (input.GetArguments().size() < 2) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("QUANTILE requires a range argument between [0, 1]"));
   }
   const auto parameter = input.GetNonNullConstant(1);

@@ -34,6 +34,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/sort/rank_selection.hpp"

@@ -90,7 +90,7 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   duckdb::JSONTreeParser parser;
   const auto& root =
     duckdb::JSONCommon::ReadDocument(parser, json.data(), json.size());
-  duckdb::JsonDeserializer in{&root};
+  duckdb::JsonDeserializer in{&root, duckdb::JsonDocumentSource::STORAGE};
   uint64_t version = 0;
   in.ReadProperty(kListVersion, "version", version);
   const auto list_version = static_cast<duckdb::StorageVersion>(version);

@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "iresearch/search/boolean/planner.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs::detail::builder {
 
@@ -57,6 +58,20 @@ auto ScoreFor(ScoreMergeType merge, score_t absorbed) {
   }
 }
 
+inline const BooleanQuery* OnlyScores(const QueryBuilder& query,
+                                      ScoreMergeType merge) noexcept {
+  if (query.Kind() != QueryKind::Boolean || !query.Scores()) {
+    return nullptr;
+  }
+  const auto& group = utils::downCast<BooleanQuery>(query);
+  const auto& should = group.Bucket(Occur::Should);
+  const bool only = should.size() != should.all_docs.size() &&
+                    group.MinShouldMatch() == 0 && group.MergeType() == merge &&
+                    group.Bucket(Occur::Must).empty() &&
+                    group.Bucket(Occur::MustNot).empty();
+  return only ? &group : nullptr;
+}
+
 template<typename Family, typename P, typename Ctx>
 Result<Family> MakeConjunction(
   std::span<const PostingClause> must,
@@ -69,7 +84,7 @@ Result<Family> MakeConjunction(
   const bool optional = (!should.empty() || !should_filters.empty()) &&
                         (kScoredPlan<Family, Ctx> || min_match != 0);
   SDB_ASSERT(!no_must || optional);
-  const auto score = ScoreFor<Family, Ctx>(merge, absorbed);
+  auto score = ScoreFor<Family, Ctx>(merge, absorbed);
   const auto conjunction = [&]<typename Make>(Make&& make) -> Result<Family> {
     return BuildSparseConjunction<Family, P>(
       must, must_filters, segment, ctx,
@@ -95,6 +110,20 @@ Result<Family> MakeConjunction(
           }
         }
       }
+    }
+    bool own_sum = false;
+    if (!optional && absorbed == 0 && !must_filters.empty() &&
+        must.size() + must_filters.size() != 1) {
+      if (const auto* group = OnlyScores(*must_filters.back(), merge)) {
+        must_filters = must_filters.first(must_filters.size() - 1);
+        should = group->Terms(Occur::Should);
+        should_filters = group->Queries(Occur::Should);
+        uniformity = group->Uniformity(Occur::Should);
+        score.absorbed = group->Absorbed(*Family::Scoring(ctx).fetcher);
+        own_sum = true;
+      }
+    }
+    if (own_sum || (optional && min_match == 0)) {
       const auto recipe = RecipeOf<Family>(segment, ctx);
       return BuildProbeLeaves<Result<Family>, P>(
         should, should_filters, nullptr, segment,
@@ -104,12 +133,13 @@ Result<Family> MakeConjunction(
                     .uniformity = uniformity,
                     .recipe = recipe},
         probe::ScoredClauseOf(segment, Family::Scoring(ctx), recipe),
-        [&]<typename Leaf>(size_t size, auto&& init) -> Result<Family> {
+        [&]<typename Leaf, bool Notes = false>(size_t size,
+                                               auto&& init) -> Result<Family> {
           return ResolveBoostArity<Family>(
             size, [&]<size_t N> -> Result<Family> {
-              using Boost = probe::BoostLeaves<Leaf, N>;
-              const auto boost =
-                std::forward_as_tuple(size, std::forward<decltype(init)>(init));
+              using Boost = probe::BoostLeaves<Leaf, N, Notes && N == 0>;
+              const auto boost = std::forward_as_tuple(
+                size, std::forward<decltype(init)>(init), own_sum);
               if (no_must) {
                 auto all = lead::MakeAllScored(segment, 0);
                 if (!all) {

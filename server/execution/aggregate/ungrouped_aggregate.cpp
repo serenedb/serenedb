@@ -193,6 +193,9 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
     if (aggregate.GetFilter()) {
       auto& filtered_data = filter_set.GetFilterData(aggr_idx);
       chunk_count = filtered_data.ApplyFilter(input);
+      if (chunk_count == 0) {
+        continue;
+      }
 
       child_executor.SetChunk(filtered_data.filtered_payload);
     } else {
@@ -333,7 +336,9 @@ void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
 
       // Apply the filter before inserting into the hashtable
       auto& filtered_data = sink.execute_state.filter_set.GetFilterData(idx);
-      filtered_data.ApplyFilter(chunk);
+      if (filtered_data.ApplyFilter(chunk) == 0) {
+        continue;
+      }
 
       radix_table.Sink(context, filtered_data.filtered_payload, sink_input,
                        empty_chunk, distinct_filter);

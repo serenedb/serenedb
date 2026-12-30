@@ -937,7 +937,7 @@ TEST(AggregateHashTableTest, EntriesOfADictionaryFindTheirGroupsAfterTheyMove) {
   };
   add_rows();
   table.SetRadixBits(3);
-  table.Repartition();
+  table.Repartition(duckdb::TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
   table.Resize(table.Capacity());
   add_rows();
   EXPECT_EQ(kEntries, table.Count());

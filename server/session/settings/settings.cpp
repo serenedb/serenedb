@@ -351,8 +351,10 @@ void SessionSettings::Check(duckdb::ClientContext& context,
                             std::string_view name, const duckdb::Value& value) {
   if (const auto* option = duckdb::RuntimeConfig::GetOptionByName(name)) {
     auto input = StoredValue(context, *option, value);
-    RunCallback(context, StoredAs(*option), duckdb::SetScope::SESSION, input,
-                /*is_reset=*/false, /*only_checks=*/true);
+    if (option->scope != duckdb::SettingScopeTarget::GLOBAL_ONLY) {
+      RunCallback(context, StoredAs(*option), duckdb::SetScope::SESSION, input,
+                  /*is_reset=*/false, /*only_checks=*/true);
+    }
   }
 }
 

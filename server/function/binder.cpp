@@ -743,15 +743,6 @@ void VerifyDeclaredResult(const BindFunctionInput& input,
 #endif
 }
 
-std::unique_ptr<Expression> ResultParameter(const Identifier& function,
-                                            const LogicalType& type) {
-  auto result = std::make_unique<BoundParameterExpression>(function);
-  result->ParameterDataMutable() =
-    std::make_shared<BoundParameterData>(Value{}, type);
-  result->SetReturnType(type);
-  return result;
-}
-
 void Prepare(ClientContext& context, const SimpleFunction& function,
              BoundSimpleFunction& bound, Call& call) {
   Arrange(function, bound, call);
@@ -1175,8 +1166,8 @@ std::unique_ptr<Expression> BindChosen(
     if (!binder || !binder->TryAssumeResultType()) {
       throw;
     }
-    return ResultParameter(function->GetName(),
-                           DeclaredType(function->GetReturnType()));
+    return BoundParameterExpression::OfResult(
+      function->GetName(), DeclaredType(function->GetReturnType()));
   }
   if (null_gives_null) {
     if (keep) {

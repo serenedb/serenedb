@@ -28,6 +28,14 @@ BoundParameterExpression::BoundParameterExpression(
                LogicalType(LogicalTypeId::UNKNOWN)),
     identifier(identifier) {}
 
+std::unique_ptr<Expression> BoundParameterExpression::OfResult(
+  const duckdb::Identifier& name, const LogicalType& type) {
+  auto result = std::make_unique<BoundParameterExpression>(name);
+  result->parameter_data = std::make_shared<BoundParameterData>(Value{}, type);
+  result->SetReturnType(type);
+  return result;
+}
+
 bool BoundParameterExpression::IsScalar() const { return true; }
 bool BoundParameterExpression::HasParameter() const { return true; }
 bool BoundParameterExpression::IsFoldable() const { return false; }

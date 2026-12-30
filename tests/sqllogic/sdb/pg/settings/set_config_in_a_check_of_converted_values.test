@@ -170,6 +170,11 @@ t	0
 
 connection adds
 statement ok
+ALTER TABLE scc_busy DROP CONSTRAINT scc_added;
+
+
+connection adds
+statement ok
 BEGIN;
 
 

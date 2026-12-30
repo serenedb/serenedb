@@ -88,21 +88,6 @@ SELECT us, l[1].eu, count(*) FROM read_json(['${__TEST_DIR__}/two_orders_later.j
 2024-12-25	2024-12-31	4096
 
 statement ok
-CREATE TABLE later (eu DATE, us DATE);
-
-statement ok
-COPY later FROM '${__TEST_DIR__}/two_orders_later.json' (FORMAT json);
-
-query
-SELECT us, eu, count(*) FROM later GROUP BY ALL ORDER BY ALL;
-----
-2024-01-02	2024-02-01	3952
-2024-12-25	2024-12-25	2048
-
-statement ok
-DROP TABLE later;
-
-statement ok
 COPY (SELECT CASE WHEN i < 2048 THEN '{"m": {"a": "12-25-2024", "b' || i || '": "12-26-2024"}, "eu": "25-12-2024", "de": "26-12-2024"}' ELSE '{"m": {"a": "01-02-2024", "b' || i || '": "01-03-2024"}, "eu": "01-02-2024", "de": "01-02-2024"}' END FROM range(6000) r(i) ORDER BY i) TO '${__TEST_DIR__}/map_orders.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
 
 query

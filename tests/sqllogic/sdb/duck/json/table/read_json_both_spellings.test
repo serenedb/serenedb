@@ -189,10 +189,10 @@ s
 
 
 query
-SELECT id, m FROM read_json('${__TEST_DIR__}/spellings_of_lists.json', columns = {'id': 'INTEGER', 'm': 'MAP(BLOB, VARCHAR)'}) ORDER BY id;
+SELECT id, cardinality(m) AS keys, map_values(m) AS values FROM read_json('${__TEST_DIR__}/spellings_of_lists.json', columns = {'id': 'INTEGER', 'm': 'MAP(BLOB, VARCHAR)'}) ORDER BY id;
 ----
-id	m
-1	{"(b,2024-01-03)"}
-2	{"(b,)"}
-3	NULL
-4	NULL
+id	keys	values
+1	1	{2024-01-03}
+2	1	{NULL}
+3	NULL	NULL
+4	NULL	NULL

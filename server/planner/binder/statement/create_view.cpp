@@ -46,25 +46,18 @@ using sdb::catalog::ViewDefinition;
 namespace {
 
 void RequireReadOnly(const QueryNode& query) {
-  for (const auto& [name, cte] : query.cte_map.map) {
-    if (!cte->query_node) {
-      continue;
-    }
-    switch (cte->query_node->type) {
-      case QueryNodeType::INSERT_QUERY_NODE:
-      case QueryNodeType::UPDATE_QUERY_NODE:
-      case QueryNodeType::DELETE_QUERY_NODE:
-      case QueryNodeType::MERGE_QUERY_NODE:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("views must not contain data-modifying "
-                                "statements in WITH"));
-      case QueryNodeType::COPY_QUERY_NODE:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("COPY statements are not allowed as CTE "
-                                "bodies inside a VIEW"));
-      default:
-        break;
-    }
+  if (query.WritesInWith()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("views must not contain data-modifying statements "
+                            "in WITH"));
+  }
+  if (absl::c_any_of(query.cte_map.map, [](const auto& entry) {
+        const auto& body = entry.second->query_node;
+        return body && body->type == QueryNodeType::COPY_QUERY_NODE;
+      })) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("COPY statements are not allowed as CTE bodies "
+                            "inside a VIEW"));
   }
 }
 

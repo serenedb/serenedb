@@ -32,6 +32,9 @@ Statement <-
 	ImportStatement /
 	CommentStatement /
 	DeallocateStatement /
+	DeclareCursorStatement /
+	FetchStatement /
+	CloseCursorStatement /
 	DiscardStatement /
 	TruncateStatement /
 	AnalyzeStatement /

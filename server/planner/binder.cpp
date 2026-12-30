@@ -166,6 +166,11 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
       return Bind(downCast<VacuumStatement>(statement));
     case StatementType::REINDEX_STATEMENT:
       return Bind(downCast<ReindexStatement>(statement));
+    case StatementType::DECLARE_CURSOR_STATEMENT:
+    case StatementType::FETCH_STATEMENT:
+    case StatementType::CLOSE_CURSOR_STATEMENT:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("cursors need a connection to the server"));
     case StatementType::DISCARD_STATEMENT:
       return Bind(downCast<DiscardStatement>(statement));
     case StatementType::DEALLOCATE_STATEMENT:

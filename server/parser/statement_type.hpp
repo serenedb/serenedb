@@ -62,6 +62,9 @@ enum class StatementType : uint8_t {
   USE_STATEMENT,
   TRUNCATE_STATEMENT,
   DEALLOCATE_STATEMENT,
+  DECLARE_CURSOR_STATEMENT,
+  FETCH_STATEMENT,
+  CLOSE_CURSOR_STATEMENT,
   ENUM_SIZE,  // This has to stay the last entry of the type!
 };
 

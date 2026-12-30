@@ -173,16 +173,17 @@ bool TopKeys::Loads::Reach(uint64_t least) const {
   return most >= std::min(least, kMostLoad);
 }
 
-size_t TopKeys::Loads::Select(HashRuns runs, uint64_t least,
+size_t TopKeys::Loads::Select(HashRuns runs, LoadRange taken,
                               uint64_t* out) const {
   const uint16_t* const loads = _loads.data();
   const size_t mask = _loads.size() - 1;
   const size_t shift = _shift;
-  const uint64_t low = std::min(least, kMostLoad);
+  const uint64_t low = std::min(taken.low, kMostLoad);
+  const uint64_t width = taken.high > low ? taken.high - low : 0;
   size_t count = 0;
   for (const uint64_t run : runs) {
     out[count] = run;
-    count += loads[(run >> shift) & mask] >= low;
+    count += loads[(run >> shift) & mask] - low < width;
   }
   return count;
 }
@@ -193,7 +194,9 @@ void TopKeys::CountExactly(uint64_t least, uint64_t* runs, size_t count,
   for (size_t round = 1; round < rounds && count > kFewRuns; ++round) {
     _finer.Restart(count, kShifts[round]);
     _finer.Add({runs, count});
-    count = _finer.Select({runs, count}, least, runs);
+    count = _finer.Select(
+      {runs, count},
+      {.low = least, .high = std::numeric_limits<uint64_t>::max()}, runs);
   }
   _table.assign(std::bit_ceil(count * 3 / 2 + 1), KeyCount{});
   const size_t mask = _table.size() - 1;

@@ -49,12 +49,14 @@ class KeyLook {
 
   static constexpr size_t kLoads = size_t{1} << 12;
 
+  size_t RowsOfTop();
+
   const size_t _top;
   KeyReader _keys;
   duckdb::GroupRuns _runs;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   std::array<uint64_t, kKeys / 64> _met{};
-  std::vector<uint32_t> _loads;
+  std::array<uint32_t, kLoads> _loads{};
   size_t _row_count = 0;
   size_t _run_count = 0;
 };
@@ -69,7 +71,6 @@ struct KeysMet {
   double rows = 0;
   double runs = 0;
   double rows_of_top = 0;
-  double keys_of_looks = 0;
   double keys = 0;
   double once = 0;
   double twice = 0;
@@ -84,7 +85,6 @@ class KeyLooks {
   std::atomic<size_t> _rows{0};
   std::atomic<size_t> _runs{0};
   std::atomic<size_t> _rows_of_top{0};
-  std::atomic<size_t> _keys{0};
   std::atomic<size_t> _looks{0};
 };
 

@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <limits>
 #include <utility>
 #include <vector>
 
@@ -57,7 +56,6 @@ using utils::downCast;
 using Expressions = std::vector<std::unique_ptr<Expression>>;
 
 constexpr size_t kLeastLooks = 4;
-constexpr size_t kNever = std::numeric_limits<size_t>::max();
 
 bool RanksByRows(const duckdb::GroupedAggregateData& data) {
   const auto& limit = data.group_limit;
@@ -232,7 +230,7 @@ size_t TopGroups::RowsToLookAt(Trial& trial) {
   auto& next = _shared->next_look;
   size_t due = next.load(std::memory_order_relaxed);
   auto& taken = _shared->looks_taken;
-  if (due != kNever && taken.load(std::memory_order_relaxed) < kFirstLooks &&
+  if (taken.load(std::memory_order_relaxed) < kFirstLooks &&
       taken.fetch_add(1, std::memory_order_relaxed) < kFirstLooks) {
     return KeyLook::kRows;
   }
@@ -256,8 +254,7 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
     }
   }
   if (!trial.look) {
-    trial.look = std::make_unique<KeyLook>(context, _input_keys,
-                                           _keys.are_columns ? 0 : _limit);
+    trial.look = std::make_unique<KeyLook>(context, _input_keys, _limit);
   }
   if (trial.look->Add(chunk) < trial.rows_to_look_at) {
     return false;
@@ -267,14 +264,8 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
   const auto met = _shared->looks.Add(*trial.look);
   const auto memory = static_cast<double>(
     duckdb::BufferManager::GetBufferManager(context).GetOperatorMemoryLimit());
-  if (met.looks < static_cast<double>(kLeastLooks)) {
-    return false;
-  }
-  if (met.rows_of_top > met.keys_of_looks) {
-    _shared->next_look = kNever;
-    return false;
-  }
-  if (!PaysToCount(met, Note(trial).rows_of_table, memory)) {
+  if (met.looks < static_cast<double>(kLeastLooks) ||
+      !PaysToCount(met, Note(trial).rows_of_table, memory)) {
     return false;
   }
   _counts_first.store(true, std::memory_order_relaxed);
@@ -287,11 +278,17 @@ bool TopGroups::PaysToCount(const KeysMet& met, double rows_of_table,
   const auto least_groups = static_cast<double>(
     duckdb::GroupedAggregateHashTable::ResizeThreshold(kSlotsOfTable));
   const double most_groups = met.MostGroupsIn(rows_of_table);
+  const double groups = std::min(met.Groups(), most_groups);
+  const double rows_of_top = met.rows_of_top / met.rows * rows_of_table;
+  const double rows_read_again =
+    std::min(rows_of_top, static_cast<double>(_live_windows)) *
+    STANDARD_VECTOR_SIZE;
   const double bytes_of_groups =
     most_groups * static_cast<double>(_bytes_per_group);
   const double bytes_of_runs =
     rows_of_table * met.runs / met.rows * sizeof(uint64_t);
-  return std::min(met.Groups(), most_groups) >= least_groups &&
+  return groups >= least_groups &&
+         rows_of_table / 4 + groups >= 2 * rows_of_top + rows_read_again / 32 &&
          bytes_of_runs <= std::max(memory, bytes_of_groups);
 }
 

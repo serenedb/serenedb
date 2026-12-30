@@ -36,9 +36,7 @@ namespace irs {
 
 KeyLook::KeyLook(duckdb::ClientContext& context, const GroupKeys& keys,
                  size_t top)
-  : _top{std::min(top, kLoads)},
-    _keys{context, keys},
-    _loads(top == 0 ? 0 : kLoads) {}
+  : _top{top}, _keys{context, keys} {}
 
 size_t KeyLook::Add(duckdb::DataChunk& chunk) {
   _runs.Hash(_keys.Read(chunk), _hashes);
@@ -49,18 +47,14 @@ size_t KeyLook::Add(duckdb::DataChunk& chunk) {
                 : duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
   const size_t rows = chunk.size();
   const size_t runs = is_constant ? 1 : _runs.count;
+  const auto* const starts = _runs.starts.data();
   for (size_t i = 0; i < runs; ++i) {
     const size_t key = hashes[i] % kKeys;
     _met[key / 64] |= uint64_t{1} << (key % 64);
-  }
-  if (_top != 0) {
-    const auto* const starts = _runs.starts.data();
-    for (size_t i = 0; i < runs; ++i) {
-      _loads[hashes[i] % kLoads] +=
-        static_cast<uint32_t>(is_constant    ? rows
-                              : runs == rows ? 1
-                                             : starts[i + 1] - starts[i]);
-    }
+    _loads[key % kLoads] +=
+      static_cast<uint32_t>(is_constant    ? rows
+                            : runs == rows ? 1
+                                           : starts[i + 1] - starts[i]);
   }
   _row_count += rows;
   _run_count += runs;
@@ -69,9 +63,22 @@ size_t KeyLook::Add(duckdb::DataChunk& chunk) {
 
 void KeyLook::Restart() {
   _met.fill(0);
-  absl::c_fill(_loads, 0);
+  _loads.fill(0);
   _row_count = 0;
   _run_count = 0;
+}
+
+size_t KeyLook::RowsOfTop() {
+  static constexpr size_t kFrequentKeys = 256;
+  const auto end = std::partition(
+    _loads.begin(), _loads.end(),
+    [&](size_t load) { return load * kFrequentKeys >= _row_count; });
+  const auto frequent = static_cast<size_t>(end - _loads.begin());
+  if (frequent > _top) {
+    ordering::Select(_loads.data(), frequent, _top - 1, std::greater{});
+  }
+  return std::accumulate(_loads.begin(),
+                         _loads.begin() + std::min(frequent, _top), size_t{0});
 }
 
 double KeysMet::Groups() const {
@@ -82,20 +89,11 @@ double KeysMet::Groups() const {
 }
 
 KeysMet KeyLooks::Add(KeyLook& look) {
-  size_t keys_of_look = 0;
   for (size_t word = 0; word < look._met.size(); ++word) {
     uint64_t keys = look._met[word];
-    keys_of_look += std::popcount(keys);
     for (size_t times = 0; keys != 0 && times < _met.size(); ++times) {
       keys &= _met[times][word].fetch_or(keys, std::memory_order_relaxed);
     }
-  }
-  size_t rows_of_top = 0;
-  if (look._top != 0) {
-    auto& loads = look._loads;
-    ordering::Select(loads.data(), loads.size(), look._top - 1, std::greater{});
-    rows_of_top =
-      std::accumulate(loads.begin(), loads.begin() + look._top, size_t{0});
   }
   const auto add = [](std::atomic<size_t>& sum, size_t more) {
     return static_cast<double>(sum.fetch_add(more, std::memory_order_acq_rel) +
@@ -104,8 +102,7 @@ KeysMet KeyLooks::Add(KeyLook& look) {
   KeysMet met;
   met.rows = add(_rows, look._row_count);
   met.runs = add(_runs, look._run_count);
-  met.rows_of_top = add(_rows_of_top, rows_of_top);
-  met.keys_of_looks = add(_keys, keys_of_look);
+  met.rows_of_top = add(_rows_of_top, look.RowsOfTop());
   met.looks = add(_looks, 1);
   for (size_t word = 0; word < look._met.size(); ++word) {
     const uint64_t once = _met[0][word].load(std::memory_order_relaxed);

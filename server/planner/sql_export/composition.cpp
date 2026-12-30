@@ -104,12 +104,9 @@ static bool SafeExpression(const Expression& expression,
       expression.GetExpressionClass() == ExpressionClass::BOUND_UNNEST) {
     return false;
   }
-  bool safe = true;
-  ExpressionIterator::EnumerateChildren(
-    expression, [&](const Expression& child) {
-      safe = safe && SafeExpression(child, input);
-    });
-  return safe;
+  return ExpressionIterator::AllChild(expression, [&](const Expression& child) {
+    return SafeExpression(child, input);
+  });
 }
 
 static CompositionProperties OutputProperties(LogicalOperator& op,
@@ -166,12 +163,7 @@ static bool HasCompositionBarrier(const Expression& expression) {
       expression.GetExpressionClass() == ExpressionClass::BOUND_UNNEST) {
     return true;
   }
-  bool barrier = false;
-  ExpressionIterator::EnumerateChildren(
-    expression, [&](const Expression& child) {
-      barrier = barrier || HasCompositionBarrier(child);
-    });
-  return barrier;
+  return ExpressionIterator::AnyChild(expression, HasCompositionBarrier);
 }
 
 static bool HasStageBarrier(LogicalOperator& op) {

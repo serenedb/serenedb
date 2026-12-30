@@ -25,7 +25,6 @@ namespace duckdb {
 
 class ClientContext;
 class LogicalOperator;
-struct LogicalExtensionOperator;
 
 struct LogicalPlanSQLExportField {
   ColumnBinding source_binding;

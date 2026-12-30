@@ -45,7 +45,18 @@ class SereneDBSearchInsert : public TableWrite {
   SereneDBSearchInsert(duckdb::PhysicalPlan& plan, const catalog::Object& table,
                        RowRules rules, std::vector<duckdb::LogicalType> types,
                        duckdb::idx_t estimated_cardinality, bool return_chunk,
-                       InsertOrder order);
+                       InsertOrder order)
+    : TableWrite{plan,
+                 table.header.oid,
+                 std::move(types),
+                 estimated_cardinality,
+                 return_chunk,
+                 order},
+      _rules{std::move(rules)} {
+    if (_rules.parallel_unsafe) {
+      plan.SetParallelUnsafe();
+    }
+  }
 
   std::string GetName() const override { return "INSERT"; }
 

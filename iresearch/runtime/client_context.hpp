@@ -52,14 +52,16 @@ enum class ClientInterruptState : uint8_t {
 class ClientContext {
  public:
   ClientContext();
-  virtual ~ClientContext();
+  virtual ~ClientContext() = default;
 
   ClientContext(const ClientContext&) = delete;
   ClientContext& operator=(const ClientContext&) = delete;
 
   virtual void AddNotice(irs::pg::SqlErrorData notice);
   virtual void WarnUserNoThrow(irs::pg::SqlErrorData warning) noexcept;
-  void WarnUser(std::string_view message, int errcode = ERRCODE_WARNING);
+  void WarnUser(std::string_view message, int errcode = ERRCODE_WARNING) {
+    AddNotice(SQL_ERROR_DATA(ERR_CODE(errcode), ERR_MSG(message)));
+  }
   virtual std::shared_ptr<const TimestampTzZone> TimeZone() { return nullptr; }
 
   void InterruptFromSignal();
@@ -90,7 +92,9 @@ class ClientContext {
   const std::shared_ptr<SchedulerAccount>& GetSchedulerAccount() const {
     return _scheduler_account;
   }
-  void SetSchedulerAccount(std::shared_ptr<SchedulerAccount> account);
+  void SetSchedulerAccount(std::shared_ptr<SchedulerAccount> account) {
+    _scheduler_account = std::move(account);
+  }
   Logger& GetLogger() const { return *logger; }
 
   PlanReads* ReadsOfPlan() const noexcept {

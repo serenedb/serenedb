@@ -22,20 +22,6 @@
 
 namespace duckdb {
 
-#ifdef D_ASSERT_IS_ENABLED
-static bool ContainsRecursiveCTE(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsRecursiveCTE(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-#endif
-
 struct SubtreeShape {
   bool has_side_effects = false;
   bool contains_recursive_cte = false;
@@ -75,8 +61,10 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(
   D_ASSERT_V(shape->second.definition_has_side_effects ==
              op.children[0]->HasSideEffects());
   D_ASSERT_V(shape->second.contains_recursive_cte ==
-             (ContainsRecursiveCTE(*op.children[0]) ||
-              ContainsRecursiveCTE(*op.children[1])));
+             (LogicalOperatorVisitor::Contains(
+                *op.children[0], LogicalOperatorType::LOGICAL_RECURSIVE_CTE) ||
+              LogicalOperatorVisitor::Contains(
+                *op.children[1], LogicalOperatorType::LOGICAL_RECURSIVE_CTE)));
   auto cte_body_has_side_effects = shape->second.definition_has_side_effects;
   auto use_exchange =
     planning_recursive_cte_depth == 0 && !shape->second.contains_recursive_cte;
@@ -117,15 +105,15 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(
   auto& cte = Make<PhysicalCTE>(op.ctename, op.table_index, right.types, left,
                                 right, op.estimated_cardinality);
   auto& cast_cte = downCast<PhysicalCTE>(cte);
-  cast_cte.working_table = working_table;
-  cast_cte.exchange = exchange;
+  cast_cte.working_table = std::move(working_table);
+  cast_cte.exchange = std::move(exchange);
   cast_cte.cte_scans = materialized_ctes[op.table_index];
   cast_cte.cte_body_has_side_effects = cte_body_has_side_effects;
   cast_cte.order = source_order;
   cast_cte.use_batch_index = use_batch_index;
   cast_cte.parallel = !preserve_cte_order || use_batch_index;
   if (source_order == OrderPreservationType::INSERTION_ORDER) {
-    insertion_ordered_ctes.push_back(cast_cte);
+    insertion_ordered_ctes.emplace_back(cast_cte);
   }
   return cte;
 }

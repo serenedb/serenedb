@@ -24,7 +24,7 @@ enum class OutputStream : uint8_t {
   STREAM_STDERR = 2,
 };
 
-typedef void (*line_printer_f)(OutputStream stream, const std::string& str);
+using line_printer_f = void (*)(OutputStream stream, const std::string& str);
 
 //! Printer is a static class that allows printing to logs or stdout/stderr
 class Printer {
@@ -59,7 +59,9 @@ class Printer {
   static line_printer_f line_printer;
 
  private:
-  static void DefaultLinePrint(OutputStream stream, const std::string& str);
+  static void DefaultLinePrint(OutputStream stream, const std::string& str) {
+    Printer::RawPrint(stream, absl::StrCat(str, "\n"));
+  }
 };
 
 }  // namespace duckdb

@@ -225,7 +225,7 @@ std::string_view StringStats::GetMaxUnsafe(const BaseStatistics& stats) {
 Value StringStats::TryGetValidMin(const BaseStatistics& stats) {
   auto min = Min(stats);
   if (GetMinType(stats) == StringStatsType::EXACT_STATS) {
-    return Value(std::move(min));
+    return Value(min);
   }
   std::string result;
   if (!irs::utf8_utils::ValidLowerBound(min, result)) {
@@ -237,7 +237,7 @@ Value StringStats::TryGetValidMin(const BaseStatistics& stats) {
 Value StringStats::TryGetValidMax(const BaseStatistics& stats) {
   auto max = Max(stats);
   if (GetMaxType(stats) == StringStatsType::EXACT_STATS) {
-    return Value(std::move(max));
+    return Value(max);
   }
   std::string result;
   if (!irs::utf8_utils::ValidUpperBound(max, result)) {

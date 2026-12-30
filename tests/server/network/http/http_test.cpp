@@ -95,13 +95,13 @@ class ChunkedHandler final : public network::HttpHandler {
 void RegisterFixtures(network::HttpRouter& router) {
   static constexpr std::string_view kRoot =
     R"({"name":"serenedb","tagline":"You Know, for Search"})";
-  router.Add(network::HttpMethod::Get, "/",
+  router.Add(irs::http::Method::Get, "/",
              std::make_unique<FixedHandler>(std::string{kRoot}));
-  router.Add(network::HttpMethod::Head, "/",
+  router.Add(irs::http::Method::Head, "/",
              std::make_unique<FixedHandler>(std::string{kRoot}));
-  router.Add(network::HttpMethod::Get, "/_cluster/health",
+  router.Add(irs::http::Method::Get, "/_cluster/health",
              std::make_unique<FixedHandler>(R"({"status":"green"})"));
-  router.Add(network::HttpMethod::Get, "/ping",
+  router.Add(irs::http::Method::Get, "/ping",
              std::make_unique<FixedHandler>(R"({"status":"ok"})"));
 }
 
@@ -201,8 +201,7 @@ TEST(NetworkHttp, HeadHasNoBody) {
 
 TEST(NetworkHttp, BodyEcho) {
   network::HttpRouter router;
-  router.Add(network::HttpMethod::Post, "/echo",
-             std::make_unique<EchoHandler>());
+  router.Add(irs::http::Method::Post, "/echo", std::make_unique<EchoHandler>());
   HttpServerHarness harness{router};
   const auto server = harness.server;
 
@@ -222,8 +221,7 @@ TEST(NetworkHttp, BodyEcho) {
 TEST(NetworkHttp, PipelinedBehindBodiesAndExpectations) {
   network::HttpRouter router;
   RegisterFixtures(router);
-  router.Add(network::HttpMethod::Post, "/echo",
-             std::make_unique<EchoHandler>());
+  router.Add(irs::http::Method::Post, "/echo", std::make_unique<EchoHandler>());
   HttpServerHarness harness{router};
 
   const std::string responses = Roundtrip(
@@ -252,9 +250,9 @@ TEST(NetworkHttp, PipelinedBehindBodiesAndExpectations) {
 TEST(NetworkHttp, ResponsesWithoutExtraHeaders) {
   network::HttpRouter router;
   RegisterFixtures(router);
-  router.Add(network::HttpMethod::Get, "/streamed",
+  router.Add(irs::http::Method::Get, "/streamed",
              std::make_unique<StreamedHandler>());
-  router.Add(network::HttpMethod::Get, "/chunked",
+  router.Add(irs::http::Method::Get, "/chunked",
              std::make_unique<ChunkedHandler>());
   HttpServerHarness harness{router};
 

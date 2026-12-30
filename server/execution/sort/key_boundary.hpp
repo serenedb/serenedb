@@ -37,8 +37,12 @@ namespace duckdb {
 
 class SortKeyBoundary {
  public:
-  SortKeyBoundary(const LogicalType& first_type, OrderModifiers first_modifiers,
-                  std::shared_ptr<DynamicFilterData> dynamic_filter);
+  SortKeyBoundary(const LogicalType& first_type,
+                  OrderModifiers first_modifiers_p,
+                  std::shared_ptr<DynamicFilterData> dynamic_filter_p)
+    : dynamic_filter(std::move(dynamic_filter_p)),
+      first_modifiers(first_modifiers_p),
+      first_value(first_type, 1) {}
   ~SortKeyBoundary();
 
   const irs::Published<std::string>& Key() const { return key; }

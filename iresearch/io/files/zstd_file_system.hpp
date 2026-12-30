@@ -48,7 +48,6 @@ class ZStdFileSystem : public CompressedFileSystem {
   std::unique_ptr<PieceDecompressor> CreateDecompressor() override;
 
   static int64_t DefaultCompressionLevel();
-  static int64_t MaximumCompressionLevel();
 };
 
 }  // namespace duckdb

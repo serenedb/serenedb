@@ -289,12 +289,6 @@ std::unique_ptr<const re2::RE2> OwnedFullMatcher(const re2::RE2& shared) {
   return std::make_unique<const re2::RE2>(shared.pattern(), options);
 }
 
-PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
-                                                         StatsArena& stats,
-                                                         uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
-}
-
 QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   const auto& opts = options();

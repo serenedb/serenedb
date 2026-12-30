@@ -70,11 +70,7 @@ bool AppliesColumnFunction(const Expression& expr) {
       ExpressionFilter::GetLengthComparison(expr)) {
     return true;
   }
-  bool applies = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    applies = applies || AppliesColumnFunction(child);
-  });
-  return applies;
+  return ExpressionIterator::AnyChild(expr, AppliesColumnFunction);
 }
 
 void EmptinessAsLength(ClientContext& context,
@@ -290,8 +286,7 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
     binding->analysis.worth_pushing.insert(binding->column_index);
   }
   if (!inserted &&
-      (it->second == nullptr ||
-       it->second->GetReturnType() != expr.GetReturnType() ||
+      (!it->second || it->second->GetReturnType() != expr.GetReturnType() ||
        BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(
          *it->second)) != BoundCastExpression::IsTryCast(expr))) {
     // Different target type, or already a conflict.
@@ -319,7 +314,7 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     // LogicalProjection types are resolved by calling
     // LogicalProjection::ResolveTypes, so we need to check whether types in
     // projection have been resolved, and updated them only if needed.
-    if (projection != nullptr && !projection->types.empty()) {
+    if (projection && !projection->types.empty()) {
       projection->types[projection_column_index] = return_type;
     }
   }
@@ -353,21 +348,15 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     analysis.get.returned_types[analysis.StorageIndex(column_index)];
   bound_col_base->SetReturnType(return_type);
   // Same as in CastReplace::VisitReplace(BoundColumnRefExpression)
-  if (projection != nullptr && !projection->types.empty()) {
+  if (projection && !projection->types.empty()) {
     projection->types[projection_column_index] = return_type;
   }
   return std::move(bound_col_base);
 }
 
-CastCollect::CastCollect(Analyses& analyses, const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
-CastReplace::CastReplace(Analyses& analyses, const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
 bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
   const auto it = analysis.col_to_expr.find(idx);
-  return it != analysis.col_to_expr.end() && it->second != nullptr;
+  return it != analysis.col_to_expr.end() && it->second;
 }
 
 void KeepColumns(LogicalOperator& op, Analyses& analyses,
@@ -439,10 +428,6 @@ std::string PushedColumnName(const Expression& expr, const Identifier& column) {
   downCast<BoundFunctionExpression>(*pushed).GetChildrenMutable()[0]->SetAlias(
     column);
   return pushed->ToString();
-}
-
-idx_t GetAnalysis::StorageIndex(ProjectionIndex idx) const {
-  return get.GetColumnIds()[idx].GetPrimaryIndex();
 }
 
 }  // namespace duckdb

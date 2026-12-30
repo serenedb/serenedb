@@ -43,8 +43,6 @@ BufferedData::BufferedData(Type type, sdb::ConnectionContext& context_p,
     format(FormatOrChunk(std::move(format_p))),
     format_state(format->InitGlobal(format_context)) {}
 
-BufferedData::~BufferedData() = default;
-
 ResultLifetime BufferedData::Decide(ResultLifetime decision) {
   D_ASSERT(decision != ResultLifetime::UNDECIDED);
   // Decided once and never changed, so a settled buffer answers without the
@@ -109,10 +107,6 @@ std::unique_ptr<DataChunk> BufferedData::CopyForBuffering(DataChunk& chunk) {
                    std::max<idx_t>(chunk.size(), 1));
   chunk.Copy(*copy, 0);
   return copy;
-}
-
-idx_t BufferedData::LowWaterMark(idx_t capacity) {
-  return std::max<idx_t>(capacity / 2, 1);
 }
 
 QueryResultState BufferedData::Participate(sdb::ConnectionLock& context_lock,

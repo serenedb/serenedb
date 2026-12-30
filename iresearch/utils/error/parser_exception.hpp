@@ -20,11 +20,13 @@ namespace duckdb {
 
 class ParserException : public Exception {
  public:
-  explicit ParserException(std::string_view msg);
+  explicit ParserException(std::string_view msg)
+    : Exception(ExceptionType::PARSER, msg) {}
 
   explicit ParserException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
+    std::string_view msg)
+    : Exception(extra_info, ExceptionType::PARSER, msg) {}
 
   template<typename... ARGS>
   explicit ParserException(std::string_view msg, ARGS&&... params)

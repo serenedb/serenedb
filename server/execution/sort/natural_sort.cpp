@@ -101,9 +101,6 @@ class NaturalSortGlobalSourceState : public GlobalSourceState {
   NaturalSort::ChunkRows chunk_rows;
 };
 
-NaturalSort::NaturalSort(const Types& input_types)
-  : SortStrategy(input_types) {}
-
 std::unique_ptr<GlobalSourceState> NaturalSort::GetGlobalSourceState(
   ClientContext&, GlobalSinkState& sink) const {
   return std::make_unique<NaturalSortGlobalSourceState>(

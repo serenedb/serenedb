@@ -11,6 +11,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/conjunction.hpp"
@@ -107,8 +109,11 @@ LogicalPlanVerificationIssue LogicalPlanSQLExportHelpers::UnsupportedSource(
   return issue;
 }
 
-Identifier LogicalPlanSQLExportHelpers::FieldIdentifier(idx_t ordinal) {
-  return Identifier(absl::StrCat("c", ordinal));
+std::vector<Identifier> LogicalPlanSQLExportHelpers::FieldIdentifiers(
+  idx_t count) {
+  return {std::from_range, std::views::iota(idx_t{0}, count) |
+                             std::views::transform(
+                               LogicalPlanSQLExportHelpers::FieldIdentifier)};
 }
 
 LogicalPlanSQLFieldResult LogicalPlanSQLExportHelpers::CreateFields(
@@ -176,10 +181,8 @@ std::unique_ptr<TableRef> LogicalPlanSQLExportHelpers::CreateSubquery(
   statement->node = std::move(child.relation.query);
   auto result = std::make_unique<SubqueryRef>(std::move(statement),
                                               std::move(child.relation_alias));
-  for (idx_t i = 0; i < child.relation.fields.size(); i++) {
-    result->column_name_alias.push_back(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  result->column_name_alias =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(child.relation.fields.size());
   return std::move(result);
 }
 
@@ -201,8 +204,7 @@ LogicalPlanSQLExportHelpers::CollectExpressions(const LogicalOperator& op) {
   LogicalOperatorVisitor::EnumerateExpressions(
     op, [&](const std::unique_ptr<Expression>* expression) {
       D_ASSERT(expression && *expression);
-      expressions.push_back(
-        std::reference_wrapper<const Expression>(**expression));
+      expressions.emplace_back(**expression);
     });
   return expressions;
 }

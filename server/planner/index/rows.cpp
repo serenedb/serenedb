@@ -61,14 +61,13 @@ constexpr auto kFileIndex =
   duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX;
 
 bool IsImmutable(const duckdb::LogicalOperator& plan) {
-  bool immutable = true;
-  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](const std::unique_ptr<duckdb::Expression>* expression) {
-      immutable = immutable && (*expression)->IsConsistent();
+  return !duckdb::LogicalOperatorVisitor::AnyOperator(
+    plan, [](const duckdb::LogicalOperator& op) {
+      return duckdb::LogicalOperatorVisitor::AnyExpression(
+        op, [](const duckdb::Expression& expression) {
+          return !expression.IsConsistent();
+        });
     });
-  return immutable && absl::c_all_of(plan.children, [](const auto& child) {
-           return IsImmutable(*child);
-         });
 }
 
 duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& plan,

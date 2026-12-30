@@ -46,10 +46,4 @@ QueryBuilder::ptr ByRadius::PrepareSegment(const SegmentView& segment,
                              GetBoost(), opts.maxsim);
 }
 
-PrepareCollector::ptr ByRadius::MakeCollectorImpl(const Scorer* scorer,
-                                                  StatsArena& stats,
-                                                  uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
-}
-
 }  // namespace irs

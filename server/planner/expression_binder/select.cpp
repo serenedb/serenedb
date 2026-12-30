@@ -18,10 +18,6 @@
 
 namespace duckdb {
 
-SelectBinder::SelectBinder(Binder& binder, ClientContext& context,
-                           BoundSelectNode& node)
-  : BaseSelectBinder(binder, context, node) {}
-
 BindResult SelectBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {

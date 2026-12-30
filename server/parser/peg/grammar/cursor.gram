@@ -1,4 +1,4 @@
-DeclareCursorStatement <- 'DECLARE' ColId CursorOption* 'CURSOR' CursorHold? 'FOR' SelectStatement
+DeclareCursorStatement <- 'DECLARE' ColId CursorOption* 'CURSOR' CursorHold? 'FOR' SelectStatementInternal
 CursorOption <- CursorBinary / CursorInsensitive / CursorAsensitive / CursorNoScroll / CursorScroll
 CursorBinary <- 'BINARY'
 CursorInsensitive <- 'INSENSITIVE'

@@ -11,6 +11,11 @@
 
 #include "iresearch/vector/list.hpp"
 
+#include <absl/container/fixed_array.h>
+
+#include <numeric>
+#include <span>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -198,36 +203,56 @@ void VectorListBuffer::CopyInternal(const Vector& source,
                                     idx_t copy_count) {
   D_ASSERT(source.GetType().InternalType() == PhysicalType::LIST);
 
-  auto& source_child = ListVector::GetChild(source);
-  auto sdata = FlatVector::GetData<list_entry_t>(source);
-  auto tdata = reinterpret_cast<list_entry_t*>(data_ptr);
-
-  //! we need to append the child elements to the target
-  //! build a selection vector for the copied child elements
-  idx_t current_child_len = child->size();
-  std::vector<sel_t> child_rows;
-  for (idx_t i = 0; i < copy_count; ++i) {
+  const auto& source_child = ListVector::GetChild(source);
+  const auto* entries = FlatVector::GetData<list_entry_t>(source);
+  std::span target{reinterpret_cast<list_entry_t*>(data_ptr) + target_offset,
+                   copy_count};
+  const auto base = child->size();
+  idx_t first = 0;
+  idx_t count = 0;
+  idx_t i = 0;
+  for (; i < copy_count; ++i) {
     if (!validity.RowIsValid(target_offset + i)) {
       continue;
     }
-    auto source_idx = source_sel.get_index(source_offset + i);
-    auto& source_entry = sdata[source_idx];
-    auto& target_entry = tdata[target_offset + i];
-    for (idx_t j = 0; j < source_entry.length; ++j) {
-      child_rows.emplace_back(source_entry.offset + j);
+    const auto entry = entries[source_sel.get_index(source_offset + i)];
+    if (!count) {
+      first = entry.offset;
     }
-    // point the list to the new length / offset
-    target_entry.offset = current_child_len;
-    target_entry.length = source_entry.length;
-    current_child_len += source_entry.length;
+    if (entry.length && entry.offset != first + count) {
+      break;
+    }
+    target[i] = {base + count, entry.length};
+    count += entry.length;
   }
-  if (child_rows.empty()) {
-    // nothing to copy
+  if (i == copy_count) {
+    if (count) {
+      Reserve(base + count);
+      child->Copy(source_child, *FlatVector::IncrementalSelectionVector(),
+                  first, base, count);
+      SetChildSize(base + count);
+    }
     return;
   }
-  // now append the child elements
-  SelectionVector child_sel(child_rows.data(), child_rows.size());
-  AppendToChild(source_child, child_sel, child_rows.size());
+
+  const auto prefix = count;
+  for (idx_t row = i; row < copy_count; ++row) {
+    target[row] = validity.RowIsValid(target_offset + row)
+                    ? entries[source_sel.get_index(source_offset + row)]
+                    : list_entry_t{0, 0};
+    count += target[row].length;
+  }
+  absl::FixedArray<sel_t> rows(count);
+  std::iota(rows.data(), rows.data() + prefix, UnsafeNumericCast<sel_t>(first));
+  idx_t next = prefix;
+  for (auto& entry : target.subspan(i)) {
+    const auto offset = entry.offset;
+    entry.offset = base + next;
+    for (idx_t j = 0; j < entry.length; ++j) {
+      rows[next++] = UnsafeNumericCast<sel_t>(offset + j);
+    }
+  }
+  AppendToChild(source_child, SelectionVector(rows.data(), count), count);
 }
 
 std::shared_ptr<VectorBuffer> VectorListBuffer::Flatten(

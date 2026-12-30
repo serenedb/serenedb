@@ -142,11 +142,6 @@ void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
     });
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("timestamp out of range"));
-}
-
 struct MakeTimestampOperator {
   template<typename T>
   static timestamp_t Operation(T year, T month, T day, T hour, T minute,
@@ -155,7 +150,7 @@ struct MakeTimestampOperator {
     timestamp_t result;
     if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
                                     result)) {
-      ThrowTimestampOutOfRange();
+      Timestamp::ThrowOutOfRange();
     }
     return result;
   }

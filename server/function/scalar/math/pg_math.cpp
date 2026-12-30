@@ -398,8 +398,7 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (modulo < 0 && (!duckdb::TrySubtractOperator::Operation(
                            bin.value, stride_us, bin.value) ||
                          bin <= duckdb::timestamp_t::ninfinity())) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("timestamp out of range"));
+        duckdb::Timestamp::ThrowOutOfRange();
       }
       return bin;
     });

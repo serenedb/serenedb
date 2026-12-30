@@ -29,6 +29,7 @@
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/windows.hpp"
 
@@ -392,6 +393,11 @@ bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
 std::string Timestamp::ToString(timestamp_t timestamp) {
   char buffer[TimestampToStringCast::MAX_LENGTH];
   return std::string(buffer, TimestampToStringCast::Write(timestamp, buffer));
+}
+
+[[noreturn, gnu::noinline]] void Timestamp::ThrowOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("timestamp out of range"));
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(

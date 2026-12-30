@@ -21,7 +21,6 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/values/text.hpp"
@@ -163,8 +162,7 @@ timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
   }
   int64_t result;
   if (!TryAddMicros(millis, micros, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("timestamp out of range"));
+    Timestamp::ThrowOutOfRange();
   }
   return timestamp_tz_t(result);
 }

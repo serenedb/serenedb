@@ -3548,11 +3548,6 @@ class FormatCache {
   std::optional<Format> _format;
 };
 
-[[noreturn]] void ThrowTimestampOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("timestamp out of range"));
-}
-
 enum class ZoneAbbreviation : uint8_t {
   kUtc,
   kGmt,
@@ -3573,7 +3568,7 @@ int64_t ToWall(int64_t instant, int64_t offset) {
   int64_t wall = 0;
   if (__builtin_add_overflow(instant, offset, &wall) ||
       !duckdb::timestamp_t{wall}.IsFinite()) {
-    ThrowTimestampOutOfRange();
+    duckdb::Timestamp::ThrowOutOfRange();
   }
   return wall;
 }
@@ -4327,7 +4322,7 @@ int64_t AdjustTimestampPrecision(int64_t instant, int32_t precision) {
     instant >= kPostgresEpochUsecs ? rest >= offset : rest > offset;
   int64_t rounded = 0;
   if (__builtin_add_overflow(instant - rest, up ? scale : 0, &rounded)) {
-    ThrowTimestampOutOfRange();
+    duckdb::Timestamp::ThrowOutOfRange();
   }
   return rounded;
 }
@@ -4342,7 +4337,7 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       const auto parsed = ParseDateTime(local, text, nodes);
       const auto& tm = parsed.tm;
       if (!IsValidJulian(tm.tm_year, tm.tm_mon)) {
-        ThrowTimestampOutOfRange();
+        duckdb::Timestamp::ThrowOutOfRange();
       }
       const int64_t days =
         DateToJulian(tm.tm_year, tm.tm_mon, tm.tm_mday) - kUnixEpochJulianDay;
@@ -4354,13 +4349,13 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       int64_t wall = 0;
       if (__builtin_mul_overflow(days, kUsecsPerDay, &wall) ||
           __builtin_add_overflow(wall, time, &wall)) {
-        ThrowTimestampOutOfRange();
+        duckdb::Timestamp::ThrowOutOfRange();
       }
       int64_t instant = 0;
       if (parsed.has_tz) {
         if (__builtin_add_overflow(
               wall, int64_t{parsed.gmtoffset} * kUsecsPerSec, &instant)) {
-          ThrowTimestampOutOfRange();
+          duckdb::Timestamp::ThrowOutOfRange();
         }
       } else if (!parsed.zone.empty()) {
         instant = local.ResolveIn(parsed.zone, wall);
@@ -4369,7 +4364,7 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       }
       if (instant < kMinTimestampUsecs ||
           !duckdb::timestamp_t{instant}.IsFinite()) {
-        ThrowTimestampOutOfRange();
+        duckdb::Timestamp::ThrowOutOfRange();
       }
       if (parsed.fprec) {
         instant = AdjustTimestampPrecision(instant, parsed.fprec);

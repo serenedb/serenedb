@@ -99,6 +99,7 @@ class Timestamp {
     return dtime_ns_t(nanos);
   }
   [[noreturn, gnu::noinline]] static void ThrowInfiniteTime(const char* type);
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
   //! Create a Timestamp object from a specified (date, time) combination
   static timestamp_t FromDatetime(date_t date, dtime_t time) {
     timestamp_t result;

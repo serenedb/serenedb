@@ -295,6 +295,9 @@ class ColumnReader {
   bool HasRuns(size_t block, const ScanColumn& column) const noexcept {
     return Functions(block, column).runs != nullptr;
   }
+  bool ListsValues(size_t block, const ScanColumn& column) const noexcept {
+    return Functions(block, column).scan_distinct != nullptr;
+  }
   bool FilterRuns(ScanState& s, RunWindow& window,
                   duckdb::TableFilterState& filter_state, uint64_t* live) const;
   void RunEnds(ScanState& s, RunWindow& window) const;

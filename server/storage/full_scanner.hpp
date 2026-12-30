@@ -109,6 +109,7 @@ class FullScanner {
                     std::vector<irs::codecs::CodesPlace>& unread_codes);
   bool LocateFilter(uint64_t& end);
   void LocateReturned(uint64_t row);
+  void OpenReturned();
   bool StopAtUpdatedRow(uint64_t row, uint64_t& end);
   std::optional<irs::codecs::Scanned> ScanValues(
     uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,

@@ -44,7 +44,8 @@ namespace duckdb {
 
 class HashSet {
  public:
-  explicit HashSet(const std::span<hash_t> slots) : slots(slots) {
+  explicit HashSet(const std::span<hash_t> slots)
+    : slots(slots), shift(64 - std::countr_zero(slots.size())) {
     D_ASSERT(std::has_single_bit(slots.size()) && slots.size() >= BUCKET);
     absl::c_fill(slots, FREE);
   }
@@ -54,7 +55,7 @@ class HashSet {
       count += !std::exchange(has_free, true);
       return;
     }
-    for (auto at = hash;; at += BUCKET) {
+    for (auto at = hash * SPREAD >> shift;; at += BUCKET) {
       auto* bucket = slots.data() + (at & (slots.size() - BUCKET));
       const auto held = irs::simd::Load<irs::simd::U64x4>(bucket);
       const uint32_t same = irs::simd::MoveMask(held == hash);
@@ -76,9 +77,11 @@ class HashSet {
 
  private:
   static constexpr hash_t FREE = 0;
+  static constexpr hash_t SPREAD = 0x9E3779B97F4A7C15;
   static constexpr idx_t BUCKET = irs::simd::kLanes<irs::simd::U64x4>;
 
   const std::span<hash_t> slots;
+  const int shift;
   idx_t count = 0;
   bool has_free = false;
 };

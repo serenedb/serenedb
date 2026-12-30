@@ -60,8 +60,10 @@ struct FullScanner::Distinct {
     const irs::ColumnReader* reader;
     const irs::ColumnPatch* patch;
     duckdb::idx_t slot;
-    irs::ColumnReader::ScanState state;
+    irs::ScanColumn output;
     irs::DistinctState distinct;
+    irs::BlockWindow window{};
+    std::optional<irs::ColumnReader::ScanState> state;
     bool constant = false;
     uint64_t one_run_end = 0;
   };
@@ -70,12 +72,13 @@ struct FullScanner::Distinct {
     return deleted ? deleted->CountInRange(begin, end) : 0;
   }
 
-  const irs::DocumentMask* deleted;
+  const irs::DocumentMask* deleted = nullptr;
   std::vector<Returned> returned;
   std::vector<Returned*> changing;
   Returned* filtered = nullptr;
   duckdb::TableFilterState* filter = nullptr;
   bool runs = false;
+  bool gives = false;
   bool has_deleted = false;
   uint64_t blocks_begin = 0;
   uint64_t blocks_end = 0;
@@ -182,19 +185,18 @@ void FullScanner::BindDistinct(
           type == duckdb::PhysicalType::VARCHAR)) {
       return;
     }
-    auto& column = returned.emplace_back(Distinct::Returned{
+    returned.push_back({
       .reader = reader,
       .patch = patch,
       .slot = projection.output_slot,
-      .state = reader->InitScan(*_ctx),
+      .output = projection.output,
       .distinct = {.unread_codes = &unread_codes[i]},
     });
-    column.state.column = projection.output;
-    column.state.distinct = &column.distinct;
   }
   _resume_at = 0;
-  _distinct =
-    std::make_unique<Distinct>(segment.Deleted(), std::move(returned));
+  _distinct = std::make_unique_for_overwrite<Distinct>();
+  _distinct->deleted = segment.Deleted();
+  _distinct->returned = std::move(returned);
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
@@ -296,6 +298,13 @@ std::optional<irs::codecs::Scanned> FullScanner::ScanDistinct(
   if (row < d.blocks_begin || row >= d.blocks_end || d.filtered != filtered) {
     LocateReturned(row);
   }
+  if (!d.gives) {
+    _resume_at = d.blocks_end;
+    return std::nullopt;
+  }
+  if (!d.returned.empty() && !d.returned.front().state) {
+    OpenReturned();
+  }
   end = std::min(end, d.blocks_end);
   if (!StopAtUpdatedRow(row, end)) {
     return std::nullopt;
@@ -318,7 +327,7 @@ std::optional<irs::codecs::Scanned> FullScanner::ScanDistinct(
     for (auto& column : d.returned) {
       if (column.constant) {
         auto& out = output.data[column.slot];
-        column.reader->ScanDistinct(column.state, row, row + 1, 1, nullptr,
+        column.reader->ScanDistinct(*column.state, row, row + 1, 1, nullptr,
                                     out);
         out.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
       }
@@ -359,9 +368,11 @@ void FullScanner::LocateReturned(uint64_t row) {
   d.changing.clear();
   d.runs = true;
   bool may_differ = false;
+  bool lists_values = false;
   for (auto& column : d.returned) {
-    const auto window = column.reader->Locate(row, column.state.window);
+    const auto window = column.reader->Locate(row, column.window);
     const auto& stats = column.reader->DataBlocks()[window.block].statistics;
+    column.window = window;
     may_differ |=
       &column == d.filtered && (column.patch || stats.CanHaveNull());
     d.blocks_begin = std::max(d.blocks_begin, window.begin);
@@ -369,12 +380,25 @@ void FullScanner::LocateReturned(uint64_t row) {
     column.constant =
       column.reader->HoldsOneValue(window.block) && &column != d.filtered;
     if (!column.constant) {
+      const bool has_runs = column.reader->HasRuns(window.block, column.output);
       d.changing.push_back(&column);
-      d.runs &= column.reader->HasRuns(window.block, column.state.column);
+      d.runs &= has_runs;
+      lists_values =
+        has_runs || column.reader->ListsValues(window.block, column.output);
     }
   }
   d.has_deleted = d.DeletedIn(d.blocks_begin, d.blocks_end) != 0;
   d.runs &= !(d.filter && d.filter->can_throw && (d.has_deleted || may_differ));
+  d.gives = d.changing.empty() || d.runs ||
+            (d.changing.size() == 1 && lists_values && !d.has_deleted);
+}
+
+void FullScanner::OpenReturned() {
+  for (auto& column : _distinct->returned) {
+    auto& state = column.state.emplace(column.reader->InitScan(*_ctx));
+    state.column = column.output;
+    state.distinct = &column.distinct;
+  }
 }
 
 bool FullScanner::StopAtUpdatedRow(uint64_t row, uint64_t& end) {
@@ -411,7 +435,7 @@ std::optional<irs::codecs::Scanned> FullScanner::ScanValues(
   }
   read_ahead();
   auto& column = *d.changing.front();
-  return column.reader->ScanDistinct(column.state, row, end, most, d.filter,
+  return column.reader->ScanDistinct(*column.state, row, end, most, d.filter,
                                      output.data[column.slot]);
 }
 
@@ -432,7 +456,7 @@ irs::codecs::Scanned FullScanner::ScanWindows(
       read_ahead();
       for (auto* column : d.changing) {
         const auto run_end = column->reader->RunValues(
-          column->state, window, output.data[column->slot], scanned.values);
+          *column->state, window, output.data[column->slot], scanned.values);
         column->one_run_end =
           scanned.values == 0 || column->one_run_end == run_end ? run_end : 0;
       }
@@ -483,13 +507,13 @@ void FullScanner::OpenWindow(uint64_t row, uint64_t end, uint64_t rows) {
     }
   }
   irs::WindowBits live;
-  if (d.filtered && !d.filtered->reader->FilterRuns(d.filtered->state, window,
+  if (d.filtered && !d.filtered->reader->FilterRuns(*d.filtered->state, window,
                                                     *d.filter, live.data())) {
     return;
   }
   for (auto* column : d.changing) {
     if (column != d.filtered) {
-      column->reader->RunEnds(column->state, window);
+      column->reader->RunEnds(*column->state, window);
     }
   }
   for (size_t word = 0; any != 0 && word != live.size(); ++word) {

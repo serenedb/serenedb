@@ -5,13 +5,16 @@ DROP TABLE IF EXISTS invoker_col_spells;
 query
 SELECT oid, collname, collnamespace::regnamespace::text AS nsp, collprovider, collisdeterministic, collencoding, collcollate, collctype, colllocale IS NULL AS no_locale, collicurules IS NULL AS no_rules, collversion IS NULL AS no_version
 FROM pg_collation
-WHERE oid IN (100, 950, 951)
+WHERE oid IN (100, 811, 950, 951, 962, 6411)
 ORDER BY oid;
 ----
 oid	collname	nsp	collprovider	collisdeterministic	collencoding	collcollate	collctype	no_locale	no_rules	no_version
 100	default	pg_catalog	d	t	-1	NULL	NULL	t	t	t
+811	pg_c_utf8	pg_catalog	b	t	6	NULL	NULL	f	t	t
 950	C	pg_catalog	c	t	-1	C	C	t	t	t
 951	POSIX	pg_catalog	c	t	-1	POSIX	POSIX	t	t	t
+962	ucs_basic	pg_catalog	b	t	6	NULL	NULL	f	t	t
+6411	pg_unicode_fast	pg_catalog	b	t	6	NULL	NULL	f	t	t
 
 
 query
@@ -96,7 +99,7 @@ SELECT count(*) FILTER (WHERE oid < 17384) AS builtin,
 FROM pg_collation
 ----
 builtin	unknown_provider	unresolved
-3	0	0
+6	0	0
 
 
 query

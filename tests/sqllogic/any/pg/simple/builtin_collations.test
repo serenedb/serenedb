@@ -1,0 +1,68 @@
+# The collations that PostgreSQL has built in: three that sort by code point, and the root order of Unicode
+
+query
+SELECT 'b' < 'a' COLLATE "ucs_basic" AS ucs_basic, 'B' < 'a' COLLATE "pg_c_utf8" AS c_utf8, 'z' < 'é' COLLATE "pg_unicode_fast" AS unicode_fast, 'B' < 'a' COLLATE "unicode" AS root, 'é' < 'f' COLLATE "unicode" AS accent, 'a' < 'A' COLLATE "unicode" AS lower_first;
+----
+ucs_basic	c_utf8	unicode_fast	root	accent	lower_first
+f	t	t	f	t	t
+
+
+statement ok
+CREATE TABLE bc_words (id INT, plain TEXT COLLATE "ucs_basic" PRIMARY KEY, fast TEXT COLLATE "pg_unicode_fast", posix TEXT COLLATE "pg_c_utf8", root TEXT COLLATE "unicode");
+
+
+statement ok
+INSERT INTO bc_words SELECT i, w, w, w, w FROM (VALUES (1, 'b'), (2, 'B'), (3, 'a'), (4, 'é'), (5, 'f'), (6, 'Z')) AS v(i, w);
+
+
+query
+SELECT string_agg(plain, ' ' ORDER BY plain) AS plain, string_agg(fast, ' ' ORDER BY fast) AS fast, string_agg(posix, ' ' ORDER BY posix) AS posix, string_agg(root, ' ' ORDER BY root) AS root FROM bc_words;
+----
+plain	fast	posix	root
+B Z a b f é	B Z a b f é	B Z a b f é	a b B é f Z
+
+
+query
+SELECT min(plain) AS first, max(plain) AS last, count(*) FILTER (WHERE plain > 'a') AS after_a, count(*) FILTER (WHERE root > 'b') AS after_b FROM bc_words;
+----
+first	last	after_a	after_b
+B	é	3	4
+
+
+query
+SELECT id FROM bc_words WHERE plain = 'é' OR fast = 'B' ORDER BY id;
+----
+id
+2
+4
+
+
+query
+SELECT 'ucs_basic'::regcollation AS a, to_regcollation('pg_c_utf8') AS b, to_regcollation('pg_catalog.pg_unicode_fast') AS c, 'unicode'::regcollation AS d;
+----
+a	b	c	d
+ucs_basic	pg_c_utf8	pg_unicode_fast	unicode
+
+
+query
+SELECT collname, collprovider, collcollate, collctype, colllocale FROM pg_collation WHERE collname IN ('ucs_basic', 'pg_c_utf8', 'pg_unicode_fast', 'unicode') ORDER BY collname COLLATE "C";
+----
+collname	collprovider	collcollate	collctype	colllocale
+pg_c_utf8	b	NULL	NULL	C.UTF-8
+pg_unicode_fast	b	NULL	NULL	PG_UNICODE_FAST
+ucs_basic	b	NULL	NULL	C
+unicode	i	NULL	NULL	und
+
+
+query
+SELECT a.attname, c.collname FROM pg_attribute a JOIN pg_collation c ON c.oid = a.attcollation WHERE a.attrelid = 'bc_words'::regclass AND a.attnum > 0 ORDER BY a.attnum;
+----
+attname	collname
+plain	ucs_basic
+fast	pg_unicode_fast
+posix	pg_c_utf8
+root	unicode
+
+
+statement ok
+DROP TABLE bc_words;

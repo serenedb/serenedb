@@ -2725,6 +2725,9 @@
 {2612, 14, "SQL-language functions"},
 {2615, 11, "system catalog schema"},
 {3456, 100, "database's default collation"},
+{3456, 811, "sorts by Unicode code point; Unicode and POSIX character semantics"},
 {3456, 950, "standard C collation"},
 {3456, 951, "standard POSIX collation"},
+{3456, 962, "sorts by Unicode code point, C character semantics"},
+{3456, 6411, "sorts by Unicode code point; Unicode character semantics"},
 // clang-format on

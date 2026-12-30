@@ -144,7 +144,7 @@ zh_tw
 query
 SELECT collname
 FROM pg_collation
-WHERE collname IN ('nocase', 'noaccent', 'nfc', 'icu_noaccent', 'C', 'POSIX', 'default', 'binary')
+WHERE collname IN ('nocase', 'noaccent', 'nfc', 'icu_noaccent', 'unicode', 'C', 'POSIX', 'ucs_basic', 'pg_c_utf8', 'pg_unicode_fast', 'default', 'binary')
 ORDER BY collname;
 ----
 collname
@@ -155,6 +155,10 @@ icu_noaccent
 nfc
 noaccent
 nocase
+pg_c_utf8
+pg_unicode_fast
+ucs_basic
+unicode
 
 # DOCS_TEST: names
 

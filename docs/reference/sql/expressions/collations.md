@@ -33,7 +33,8 @@ Text without a collation compares and sorts fastest, so give text a collation on
 | `nfc` | Compares text in [Unicode normalization form](https://www.unicode.org/reports/tr15/) NFC, so an accented letter equals the same letter written with a combining accent. |
 | `icu_noaccent` | Ignores accents and sorts in alphabetical order. |
 | `de`, `fr`, `sv` and the other language codes | Compare and sort by the rules of a language or region. See [Language collations](#language-collations). |
-| `C`, `POSIX`, `"binary"` | Compare bytes, whatever the default collation. |
+| `unicode` | Compares and sorts by the root rules of Unicode, which belong to no language. |
+| `C`, `POSIX`, `ucs_basic`, `pg_c_utf8`, `pg_unicode_fast`, `"binary"` | Compare bytes, whatever the default collation. |
 | `"default"` | Takes away the collation of a value. See [Mixed collations](#mixed-collations). |
 
 `pg_collation` lists these collations, except `"binary"`:

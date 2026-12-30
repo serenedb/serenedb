@@ -30,4 +30,7 @@ COLLATIONS = {
     'default': 'kDefaultCollation',
     'C': 'kCCollation',
     'POSIX': 'kPosixCollation',
+    'ucs_basic': 'kUcsBasicCollation',
+    'pg_c_utf8': 'kPgCUtf8Collation',
+    'pg_unicode_fast': 'kPgUnicodeFastCollation',
 }

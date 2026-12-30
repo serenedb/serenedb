@@ -115,7 +115,7 @@ int32_t PartOf(absl::uint128 distance, absl::uint128 width, int32_t count) {
     return static_cast<int32_t>(product / absl::Uint128Low64(width));
   }
   constexpr int kCountBits = std::numeric_limits<int32_t>::digits;
-  if (distance >> (128 - kCountBits) == 0) {
+  if ((distance >> (128 - kCountBits)) == 0) {
     return static_cast<int32_t>(distance * count / width);
   }
   uint32_t part = 0;

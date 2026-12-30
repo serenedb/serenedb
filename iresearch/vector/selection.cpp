@@ -19,6 +19,7 @@
 
 #include "iresearch/utils/bits/count_zeros.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -154,20 +155,21 @@ idx_t SelectMaskRows(const uint64_t* mask, idx_t count, sel_t* result,
     }
   };
   idx_t result_count = 0;
-  const auto write_word = [&](uint64_t bits, idx_t word) {
+  const auto write_word = [&](uint64_t bits, idx_t word) IRS_FORCE_INLINE {
     auto first = UnsafeNumericCast<sel_t>(word * WORD_ROWS);
-    if (bits == ~uint64_t(0)) {
-      for (idx_t j = 0; j < WORD_ROWS; j++) {
-        result[result_count + j] = row_of(first + UnsafeNumericCast<sel_t>(j));
-      }
-      result_count += WORD_ROWS;
-      return;
-    }
-    if (UnsafeNumericCast<idx_t>(std::popcount(bits)) <= SPARSE_ROWS) {
+    const auto rows = UnsafeNumericCast<idx_t>(std::popcount(bits));
+    if (rows <= SPARSE_ROWS) {
       for (; bits != 0; bits &= bits - 1) {
         result[result_count++] =
           row_of(first + UnsafeNumericCast<sel_t>(std::countr_zero(bits)));
       }
+      return;
+    }
+    if (rows == WORD_ROWS) {
+      for (idx_t j = 0; j < WORD_ROWS; j++) {
+        result[result_count + j] = row_of(first + UnsafeNumericCast<sel_t>(j));
+      }
+      result_count += WORD_ROWS;
       return;
     }
     for (; bits != 0; bits >>= 8, first += 8) {

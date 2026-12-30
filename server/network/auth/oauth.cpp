@@ -59,6 +59,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/serializer/serde.hpp"

@@ -36,6 +36,7 @@
 
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 #include "server/app/build.hpp"

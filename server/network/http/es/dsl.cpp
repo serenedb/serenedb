@@ -34,7 +34,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "server/function/table/es.hpp"
 #include "server/network/http/common.hpp"
 #include "server/network/http/es/common.hpp"

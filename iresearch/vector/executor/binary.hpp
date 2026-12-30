@@ -129,8 +129,7 @@ struct BinaryExecutor {
  private:
   struct ExecutePolicy {
     static constexpr bool SPECIALIZE_FLAT = true;
-    static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = true;
-    static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = true;
+    static constexpr bool SPECIALIZE_GENERIC_SELECTIONS = true;
     static constexpr bool PRESERVE_RESULT_VALIDITY = false;
   };
 

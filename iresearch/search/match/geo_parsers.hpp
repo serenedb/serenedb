@@ -32,8 +32,10 @@
 #include "iresearch/search/filters/geo.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/coding.hpp"
+#include "iresearch/utils/geo/geo_json.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
 #include "iresearch/utils/geo/wkb.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -48,18 +50,8 @@ struct SourceJsonParser {
 
   bool operator()(bytes_view value, irs::geo::ShapeContainer& shape) const {
     SDB_ASSERT(!value.empty());
-    const std::string_view json_str{reinterpret_cast<const char*>(value.data()),
-                                    value.size()};
-    _buffer.assign(json_str);
-    _buffer.append(simdjson::SIMDJSON_PADDING, '\0');
-    simdjson::padded_string_view padded_view{_buffer.data(), json_str.size(),
-                                             _buffer.size()};
-    simdjson::ondemand::document doc;
-    if (_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
-      return false;
-    }
     simdjson::ondemand::value json;
-    if (doc.get_value().get(json) != simdjson::SUCCESS) {
+    if (_json.ParseValue(ViewCast<char>(value), json) != simdjson::SUCCESS) {
       return false;
     }
     return irs::geo::ParseShape<irs::geo::Parsing::FromIndex>(
@@ -67,8 +59,7 @@ struct SourceJsonParser {
   }
 
  private:
-  mutable simdjson::ondemand::parser _parser;
-  mutable std::string _buffer;
+  mutable sdb::utils::JsonParser _json;
   mutable std::vector<S2LatLng> _cache;
 };
 
@@ -99,89 +90,18 @@ struct SourcePointParser {
 
   bool operator()(bytes_view value, irs::geo::ShapeContainer& shape) const {
     SDB_ASSERT(!value.empty());
-    const std::string_view json_str{reinterpret_cast<const char*>(value.data()),
-                                    value.size()};
-    _buffer.assign(json_str);
-    _buffer.append(simdjson::SIMDJSON_PADDING, '\0');
-    simdjson::padded_string_view padded_view{_buffer.data(), json_str.size(),
-                                             _buffer.size()};
-    simdjson::ondemand::document doc;
-    if (_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
-      return false;
-    }
     simdjson::ondemand::value json;
-    if (doc.get_value().get(json) != simdjson::SUCCESS) {
+    S2LatLng point;
+    if (_json.ParseValue(ViewCast<char>(value), json) != simdjson::SUCCESS ||
+        !irs::geo::json::ParseLatLng(json, latitude, longitude, point)) {
       return false;
     }
-    double lat, lng;
-    if (latitude.empty()) {
-      simdjson::ondemand::array array;
-      if (json.get_array().get(array) != simdjson::SUCCESS) {
-        return false;
-      }
-      double values[2];
-      size_t i = 0;
-      for (auto element : array) {
-        if (i == 2) [[unlikely]] {
-          return false;
-        }
-        if (element.get_double().get(values[i]) != simdjson::SUCCESS)
-          [[unlikely]] {
-          return false;
-        }
-        ++i;
-      }
-      if (i != 2) [[unlikely]] {
-        return false;
-      }
-      lat = values[0];
-      lng = values[1];
-    } else {
-      simdjson::ondemand::object object;
-      if (json.get_object().get(object) != simdjson::SUCCESS) {
-        return false;
-      }
-      auto find = [&object](std::span<const std::string> path,
-                            double& out) -> bool {
-        if (path.size() == 1) {
-          return object.find_field_unordered(path.front())
-                   .get_double()
-                   .get(out) == simdjson::SUCCESS;
-        }
-        simdjson::ondemand::value current;
-        if (object.find_field_unordered(path.front()).get(current) !=
-            simdjson::SUCCESS) {
-          return false;
-        }
-        for (size_t i = 1; i + 1 < path.size(); ++i) {
-          simdjson::ondemand::object inner;
-          if (current.get_object().get(inner) != simdjson::SUCCESS) {
-            return false;
-          }
-          if (inner.find_field_unordered(path[i]).get(current) !=
-              simdjson::SUCCESS) {
-            return false;
-          }
-        }
-        simdjson::ondemand::object inner;
-        if (current.get_object().get(inner) != simdjson::SUCCESS) {
-          return false;
-        }
-        return inner.find_field_unordered(path.back()).get_double().get(out) ==
-               simdjson::SUCCESS;
-      };
-      if (!find(latitude, lat) || !find(longitude, lng)) {
-        return false;
-      }
-    }
-    shape.reset(S2LatLng::FromDegrees(lat, lng).Normalized().ToPoint(),
-                irs::geo::coding::Options::Invalid);
+    shape.reset(point.ToPoint(), irs::geo::coding::Options::Invalid);
     return true;
   }
 
  private:
-  mutable simdjson::ondemand::parser _parser;
-  mutable std::string _buffer;
+  mutable sdb::utils::JsonParser _json;
 };
 
 struct S2ShapeParser {

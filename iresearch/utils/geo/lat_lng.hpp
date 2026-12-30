@@ -20,12 +20,22 @@
 
 #pragma once
 
-#include "iresearch/vector/data_chunk.hpp"
+#include <s2/s2latlng.h>
 
-namespace duckdb {
+#include <cmath>
 
-struct AsciiTranslate {
-  static bool TryExecute(DataChunk& args, Vector& result);
-};
+#include "iresearch/utils/compiler.hpp"
 
-}  // namespace duckdb
+namespace irs::geo {
+
+IRS_FORCE_INLINE inline S2LatLng NormalizedLatLng(double lat_deg,
+                                                  double lng_deg) noexcept {
+  const auto lat_lng = S2LatLng::FromDegrees(lat_deg, lng_deg);
+  if (std::fabs(lat_lng.lat().radians()) <= M_PI_2 &&
+      std::fabs(lat_lng.lng().radians()) <= M_PI) [[likely]] {
+    return lat_lng;
+  }
+  return lat_lng.Normalized();
+}
+
+}  // namespace irs::geo

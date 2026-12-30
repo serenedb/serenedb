@@ -39,6 +39,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/lat_lng.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
@@ -187,7 +188,7 @@ class WkbReader {
         !_cursor->Skip(_point_size - kWkbPointSize)) {
       return false;
     }
-    out = S2LatLng::FromDegrees(lat, lng).Normalized();
+    out = NormalizedLatLng(lat, lng);
     return true;
   }
 

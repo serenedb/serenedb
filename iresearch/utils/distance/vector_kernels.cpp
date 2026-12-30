@@ -339,6 +339,16 @@ void NormsL2Sqr(const float* x, size_t n, size_t d, float* out) noexcept {
   }
 }
 
+void SuffixNorms(const float* v, size_t d, size_t width, size_t first,
+                 size_t stride, float* out) noexcept {
+  float sum = 0.f;
+  for (size_t level = (d + width - 1) / width; level-- > first;) {
+    const size_t begin = level * width;
+    sum += NormL2Sqr(v + begin, std::min(width, d - begin));
+    out[(level - first) * stride] = std::sqrt(sum);
+  }
+}
+
 void InnerProducts(const float* x, const float* rows, size_t d, size_t n,
                    float* out) noexcept {
   size_t i = 0;

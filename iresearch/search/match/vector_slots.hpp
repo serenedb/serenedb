@@ -56,6 +56,7 @@
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -217,10 +218,7 @@ class RawVectorReader {
         constexpr size_t kAhead = 2;
         for (size_t k = 0; k < got; ++k) {
           if (k + kAhead < got) {
-            const auto* ahead = base + (k + kAhead) * stride;
-            for (size_t off = 0; off < stride; off += 64) {
-              __builtin_prefetch(ahead + off, 0, 3);
-            }
+            PrefetchLines(base + (k + kAhead) * stride, stride);
           }
           out[i + k] = _dist(q, base + k * stride, _d);
         }
@@ -280,17 +278,12 @@ class RawVectorReader {
     if (!q) {
       return nullptr;
     }
-    for (uint64_t o = 0; o < span; o += 64) {
-      __builtin_prefetch(reinterpret_cast<const char*>(q) + o, 0, Locality);
-    }
+    PrefetchLines<0, Locality>(q, span);
     return reinterpret_cast<const byte_type*>(q);
   }
 
   void PromoteRow(const byte_type* row) const noexcept {
-    const uint64_t span = _d * sizeof(float);
-    for (uint64_t o = 0; o < span; o += 64) {
-      __builtin_prefetch(reinterpret_cast<const char*>(row) + o, 0, 3);
-    }
+    PrefetchLines(row, _d * sizeof(float));
   }
 
  private:

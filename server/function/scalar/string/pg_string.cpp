@@ -28,6 +28,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 #include <re2/re2.h>
 #include <simdutf.h>
@@ -42,6 +43,7 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -1276,17 +1278,8 @@ void ParseIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 std::optional<uint32_t> UnicodeEscape(std::string_view escape,
                                       std::string_view tag, size_t digits) {
-  if (!escape.starts_with(tag) || escape.size() < tag.size() + digits) {
-    return std::nullopt;
-  }
-  const auto* begin = escape.data() + tag.size();
-  uint32_t code = 0;
-  const auto [end, error] =
-    fast_float::from_chars(begin, begin + digits, code, 16);
-  if (error != std::errc{} || end != begin + digits) {
-    return std::nullopt;
-  }
-  return code;
+  return absl::ConsumePrefix(&escape, tag) ? irs::ReadHexDigits(escape, digits)
+                                           : std::nullopt;
 }
 
 [[noreturn]] void ThrowInvalidSurrogatePair() {
@@ -1302,17 +1295,17 @@ void Unistr(std::string_view text, std::string& out) {
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("invalid Unicode code point: ", absl::StrFormat("%04X", code)));
     }
-    const bool second = code >= 0xDC00 && code <= 0xDFFF;
+    const bool second = irs::utf8_utils::IsLowSurrogate(code);
     if (pair_first) {
       if (!second) {
         ThrowInvalidSurrogatePair();
       }
-      code = ((pair_first & 0x3FF) << 10) + 0x10000 + (code & 0x3FF);
+      code = irs::utf8_utils::JoinSurrogates(pair_first, code);
       pair_first = 0;
     } else if (second) {
       ThrowInvalidSurrogatePair();
     }
-    if (code >= 0xD800 && code <= 0xDBFF) {
+    if (irs::utf8_utils::IsHighSurrogate(code)) {
       pair_first = code;
       return;
     }

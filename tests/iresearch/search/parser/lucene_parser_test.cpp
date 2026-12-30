@@ -2671,6 +2671,14 @@ TEST_F(LuceneParserTest, UnicodeEscape) {
   AssertTerm(Optional().terms[0], kFieldId, "caf\xc3\xa9");
 }
 
+TEST_F(LuceneParserTest, UnicodeEscapesOfASurrogatePairAreOneCharacter) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\\uD83D\\uDE00 \\uD83Dx \\uDE00"));
+  ASSERT_EQ(3, Optional().terms.size());
+  AssertTerm(Optional().terms[0], kFieldId, "\xf0\x9f\x98\x80");
+  AssertTerm(Optional().terms[1], kFieldId, "\xef\xbf\xbdx");
+  AssertTerm(Optional().terms[2], kFieldId, "\xef\xbf\xbd");
+}
+
 TEST_F(LuceneParserTest, EscapeKeepsWhatItProtected) {
   // the `+` is part of the term rather than an operator, and the analyzer
   // makes two words of what it protected

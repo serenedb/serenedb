@@ -30,6 +30,7 @@
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
@@ -180,11 +181,7 @@ struct RowsOf {
     if (i >= n) {
       return;
     }
-    const auto* row = (*this)(i);
-    for (size_t off = 0; off < std::min(rows.stride, kPrefetchBytes);
-         off += 64) {
-      __builtin_prefetch(row + off, 0, 1);
-    }
+    PrefetchLines<0, 1>((*this)(i), std::min(rows.stride, kPrefetchBytes));
   }
 };
 

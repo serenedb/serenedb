@@ -21,8 +21,6 @@ namespace duckdb {
 
 struct JSONStructureDescription;
 struct DateFormatMap;
-struct StrpTimeFormat;
-class MutableDateFormatMap;
 
 //! Sticky ISO-8601 offset observation across refinement vectors and parallel
 //! merges (issue #14919)
@@ -54,30 +52,30 @@ struct JSONStructureNode {
                                 idx_t depth = 0);
   void RefineCandidateTypes(const JSONNode* vals[], idx_t val_count,
                             Vector& string_vector, ArenaAllocator& allocator,
-                            MutableDateFormatMap& date_format_map,
+                            const DateFormatMap& date_format_map,
                             bool user_specified_timestamp_format = false);
 
  private:
   void RefineCandidateTypesArray(const JSONNode* vals[], idx_t val_count,
                                  Vector& string_vector,
                                  ArenaAllocator& allocator,
-                                 MutableDateFormatMap& date_format_map,
+                                 const DateFormatMap& date_format_map,
                                  bool user_specified_timestamp_format);
   void RefineCandidateTypesObject(const JSONNode* vals[], idx_t val_count,
                                   Vector& string_vector,
                                   ArenaAllocator& allocator,
-                                  MutableDateFormatMap& date_format_map,
+                                  const DateFormatMap& date_format_map,
                                   bool user_specified_timestamp_format);
   void RefineCandidateTypesString(const JSONNode* vals[], idx_t val_count,
                                   Vector& string_vector,
-                                  MutableDateFormatMap& date_format_map,
+                                  const DateFormatMap& date_format_map,
                                   bool user_specified_timestamp_format);
   void EliminateCandidateTypes(idx_t vec_count, Vector& string_vector,
-                               MutableDateFormatMap& date_format_map,
+                               const DateFormatMap& date_format_map,
                                bool user_specified_timestamp_format);
   bool EliminateCandidateFormats(idx_t vec_count, Vector& string_vector,
                                  const Vector& result_vector,
-                                 MutableDateFormatMap& date_format_map);
+                                 const DateFormatMap& date_format_map);
 
  public:
   std::unique_ptr<std::string> key;
@@ -109,6 +107,9 @@ struct JSONStructureDescription {
   //! TIMESTAMP is safe
   TimestampOffsetState timestamp_offset_state = TimestampOffsetState::UNKNOWN;
 
+  static constexpr uint32_t EVERY_FORMAT = ~uint32_t(0);
+  uint32_t fitting_formats = EVERY_FORMAT;
+
   //! Map to children and children
   irs::containers::FlatHashMap<std::string_view, idx_t> key_map;
   std::vector<JSONStructureNode> children;
@@ -124,6 +125,8 @@ struct JSONStructure {
   static void MergeNodes(JSONStructureNode& merged,
                          const JSONStructureNode& node,
                          bool ignores_case = false);
+  static void PreferFittingFormats(const JSONStructureNode& node,
+                                   DateFormatMap& formats);
   static LogicalType StructureToType(
     ClientContext& context, const JSONStructureNode& node, idx_t max_depth,
     double field_appearance_threshold, idx_t map_inference_threshold,

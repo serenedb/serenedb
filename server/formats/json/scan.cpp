@@ -36,7 +36,7 @@ void JSONScanData::InitializeFormats() {
 }
 
 void JSONScanData::InitializeFormats(bool auto_detect_p) {
-  type_id_map_t<std::vector<StrpTimeFormat>> candidate_formats;
+  type_id_map_t<std::vector<JSONDateFormat>> candidate_formats;
   // Initialize date_format_map if anything was specified
   if (!options.date_format.empty()) {
     DateFormatMap::AddFormat(candidate_formats, LogicalTypeId::DATE,
@@ -48,16 +48,22 @@ void JSONScanData::InitializeFormats(bool auto_detect_p) {
   }
 
   if (auto_detect_p) {
-    static const type_id_map_t<std::vector<const char*>> FORMAT_TEMPLATES = {
-      {LogicalTypeId::DATE,
-       {"%m-%d-%Y", "%m-%d-%y", "%d-%m-%Y", "%d-%m-%y", "%Y-%m-%d",
-        "%y-%m-%d"}},
-      {LogicalTypeId::TIMESTAMP,
-       {"%Y-%m-%d %H:%M:%S.%f", "%m-%d-%Y %I:%M:%S %p", "%m-%d-%y %I:%M:%S %p",
-        "%d-%m-%Y %H:%M:%S", "%d-%m-%y %H:%M:%S", "%Y-%m-%d %H:%M:%S",
-        "%y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%SZ",
-        "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%S%z",
-        "%Y-%m-%dT%H:%M:%S.%f%z"}},
+    static const type_id_map_t<std::vector<std::vector<const char*>>>
+      FORMAT_TEMPLATES = {
+        {LogicalTypeId::DATE,
+         {{"%m-%d-%Y", "%d-%m-%Y", "%Y-%m-%d"},
+          {"%m-%d-%y", "%d-%m-%y", "%y-%m-%d"}}},
+        {LogicalTypeId::TIMESTAMP,
+         {{"%Y-%m-%d %H:%M:%S.%f"},
+          {"%m-%d-%Y %I:%M:%S %p"},
+          {"%m-%d-%y %I:%M:%S %p"},
+          {"%d-%m-%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S"},
+          {"%d-%m-%y %H:%M:%S", "%y-%m-%d %H:%M:%S"},
+          {"%Y-%m-%dT%H:%M:%S"},
+          {"%Y-%m-%dT%H:%M:%SZ"},
+          {"%Y-%m-%dT%H:%M:%S.%fZ"},
+          {"%Y-%m-%dT%H:%M:%S%z"},
+          {"%Y-%m-%dT%H:%M:%S.%f%z"}}},
     };
 
     // Populate possible date/timestamp formats, assume this is consistent
@@ -67,10 +73,12 @@ void JSONScanData::InitializeFormats(bool auto_detect_p) {
       if (DateFormatMap::HasFormats(candidate_formats, logical_type)) {
         continue;  // Already populated
       }
-      const auto& format_strings = kv.second;
-      for (auto& format_string : format_strings) {
-        DateFormatMap::AddFormat(candidate_formats, logical_type,
-                                 format_string);
+      const auto& groups = kv.second;
+      for (idx_t group = 0; group < groups.size(); group++) {
+        for (auto& format_string : groups[group]) {
+          DateFormatMap::AddFormat(candidate_formats, logical_type,
+                                   format_string, group);
+        }
       }
     }
   }

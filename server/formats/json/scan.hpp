@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
 #include <span>
 #include <utility>
 

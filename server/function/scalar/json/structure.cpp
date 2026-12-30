@@ -203,7 +203,7 @@ void JSONStructureNode::InitializeCandidateTypes(
 
 void JSONStructureNode::RefineCandidateTypes(
   const JSONNode* vals[], const idx_t val_count, Vector& string_vector,
-  ArenaAllocator& allocator, MutableDateFormatMap& date_format_map,
+  ArenaAllocator& allocator, const DateFormatMap& date_format_map,
   const bool user_specified_timestamp_format) {
   StackDepth::Check();
   if (descriptions.size() != 1) {
@@ -235,7 +235,7 @@ void JSONStructureNode::RefineCandidateTypes(
 
 void JSONStructureNode::RefineCandidateTypesArray(
   const JSONNode* vals[], const idx_t val_count, Vector& string_vector,
-  ArenaAllocator& allocator, MutableDateFormatMap& date_format_map,
+  ArenaAllocator& allocator, const DateFormatMap& date_format_map,
   const bool user_specified_timestamp_format) {
   D_ASSERT(descriptions.size() == 1 &&
            descriptions[0].type == LogicalTypeId::LIST);
@@ -270,7 +270,7 @@ void JSONStructureNode::RefineCandidateTypesArray(
 
 void JSONStructureNode::RefineCandidateTypesObject(
   const JSONNode* vals[], const idx_t val_count, Vector& string_vector,
-  ArenaAllocator& allocator, MutableDateFormatMap& date_format_map,
+  ArenaAllocator& allocator, const DateFormatMap& date_format_map,
   const bool user_specified_timestamp_format) {
   D_ASSERT(descriptions.size() == 1 &&
            descriptions[0].type == LogicalTypeId::STRUCT);
@@ -329,7 +329,7 @@ void JSONStructureNode::RefineCandidateTypesObject(
 
 void JSONStructureNode::RefineCandidateTypesString(
   const JSONNode* vals[], const idx_t val_count, Vector& string_vector,
-  MutableDateFormatMap& date_format_map,
+  const DateFormatMap& date_format_map,
   const bool user_specified_timestamp_format) {
   D_ASSERT(descriptions.size() == 1 &&
            descriptions[0].type == LogicalTypeId::VARCHAR);
@@ -433,7 +433,7 @@ static bool StringsParse(const LogicalType& type, Vector& string_vector,
 
 void JSONStructureNode::EliminateCandidateTypes(
   const idx_t vec_count, Vector& string_vector,
-  MutableDateFormatMap& date_format_map,
+  const DateFormatMap& date_format_map,
   const bool user_specified_timestamp_format) {
   D_ASSERT(descriptions.size() == 1 &&
            descriptions[0].type == LogicalTypeId::VARCHAR);
@@ -483,6 +483,7 @@ void JSONStructureNode::EliminateCandidateTypes(
         return;
       } else {
         candidate_types.pop_back();
+        description.fitting_formats = description.EVERY_FORMAT;
       }
     } else if (!StringsParse(type, string_vector, result_vector, vec_count)) {
       candidate_types.pop_back();
@@ -493,7 +494,7 @@ void JSONStructureNode::EliminateCandidateTypes(
 }
 
 template<typename OP, typename T>
-bool TryParse(const Vector& string_vector, StrpTimeFormat& format,
+bool TryParse(const Vector& string_vector, const StrpTimeFormat& format,
               const idx_t count) {
   const auto strings = FlatVector::GetData<string_t>(string_vector);
   const auto& validity = FlatVector::Validity(string_vector);
@@ -522,18 +523,14 @@ bool TryParse(const Vector& string_vector, StrpTimeFormat& format,
 
 bool JSONStructureNode::EliminateCandidateFormats(
   const idx_t vec_count, Vector& string_vector, const Vector& result_vector,
-  MutableDateFormatMap& date_format_map) {
+  const DateFormatMap& date_format_map) {
   D_ASSERT(descriptions.size() == 1 &&
            descriptions[0].type == LogicalTypeId::VARCHAR);
 
   const auto type = result_vector.GetType().id();
-  auto i = date_format_map.NumberOfFormats(type);
-  for (; i != 0; i--) {
-    StrpTimeFormat format;
-    if (!date_format_map.GetFormatAtIndex(type, i - 1, format)) {
-      continue;
-    }
-
+  uint32_t fitting = 0;
+  for (const auto& candidate : date_format_map.GetFormats(type)) {
+    const auto& format = candidate.format;
     const auto success = [&]() -> bool {
       switch (type) {
         case LogicalTypeId::DATE:
@@ -547,13 +544,15 @@ bool JSONStructureNode::EliminateCandidateFormats(
                                   magic_enum::enum_name(type));
       }
     }();
-
     if (success) {
-      return true;
+      fitting |= candidate.bit;
     }
   }
-
-  return false;
+  if (fitting == 0) {
+    return false;
+  }
+  descriptions[0].fitting_formats &= fitting;
+  return true;
 }
 
 JSONStructureDescription::JSONStructureDescription(const LogicalTypeId type_p)
@@ -566,6 +565,7 @@ static void SwapJSONStructureDescription(JSONStructureDescription& a,
   std::swap(a.children, b.children);
   std::swap(a.candidate_types, b.candidate_types);
   std::swap(a.timestamp_offset_state, b.timestamp_offset_state);
+  std::swap(a.fitting_formats, b.fitting_formats);
 }
 
 JSONStructureDescription::JSONStructureDescription(
@@ -831,6 +831,7 @@ static void MergeNodeVal(JSONStructureNode& merged,
                 child_desc.candidate_types.back())) {  // non-empty: check type
     merged_desc.candidate_types.clear();  // Not the same, default to VARCHAR
   }
+  merged_desc.fitting_formats &= child_desc.fitting_formats;
 
   merged.initialized = true;
 }
@@ -854,6 +855,27 @@ void JSONStructure::MergeNodes(JSONStructureNode& merged,
         break;
     }
   }
+}
+
+static void AddDateLeaves(const JSONStructureNode& node,
+                          DateFormatMap& formats) {
+  StackDepth::Check();
+  if (node.descriptions.size() != 1) {
+    return;
+  }
+  const auto& desc = node.descriptions.front();
+  if (!desc.candidate_types.empty()) {
+    formats.AddLeaf(desc.candidate_types.back(), desc.fitting_formats);
+  }
+  for (const auto& child : desc.children) {
+    AddDateLeaves(child, formats);
+  }
+}
+
+void JSONStructure::PreferFittingFormats(const JSONStructureNode& node,
+                                         DateFormatMap& formats) {
+  AddDateLeaves(node, formats);
+  formats.PreferFittingFormats();
 }
 
 static double CalculateTypeSimilarity(const LogicalType& merged,

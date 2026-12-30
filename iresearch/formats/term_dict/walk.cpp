@@ -782,11 +782,11 @@ class AcceptorIterator : public SeekTermIterator {
 
   struct Level {
     Level* up;
-    uint32_t node;
     PrefixTrie::Run run;
     uint32_t seps;
     uint32_t end;
     bool known;
+    uint32_t node;
   };
 
   void Resolve(Level& level) const noexcept {
@@ -1238,7 +1238,6 @@ class AcceptorIterator : public SeekTermIterator {
   const A* _a;
   const PrefixTrie* _trie;
   size_t _k;
-  bool _by_literal;
   Position _position = Position::Before;
   TermAttr _term;
   A::PayloadType _payload{};
@@ -1254,13 +1253,14 @@ class AcceptorIterator : public SeekTermIterator {
   PaddedKey _probe;
   Region _region{};
   HoldingCursor _holding;
-  uint32_t _at = 0;
   size_t _valid = 0;
   Cur _cur = Cur::kNone;
   Exit _exit = Exit::kNoTarget;
   bool _check = true;
   bool _in_region = false;
   bool _prunes = false;
+  uint32_t _at = 0;
+  bool _by_literal;
 };
 
 template<typename A>

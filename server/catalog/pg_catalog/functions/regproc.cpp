@@ -232,8 +232,8 @@ std::vector<Token> Tokenize(std::string_view text) {
 struct ParsedType {
   NameParts names;
   bool keyword = false;
-  std::vector<std::string> typmods;
   bool array = false;
+  std::vector<std::string> typmods;
 };
 
 class TypeParser {

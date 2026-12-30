@@ -316,11 +316,11 @@ struct CodePointSet {
 
 struct SoutheastAsianEngine {
   BreakDictionaryId dictionary;
+  bool thai;
   CodePointSet word;
   CodePointSet marks;
   CodePointSet end_word;
   CodePointSet begin_word;
-  bool thai;
 };
 
 const SoutheastAsianEngine& GetEngine(BreakDictionaryId id) {

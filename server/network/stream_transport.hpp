@@ -982,13 +982,13 @@ class StreamTransport : public TransportBase {
   std::optional<std::string> _proxy_client;
   uint16_t _proxy_port = 0;
   bool _remote_read = false;
-  std::optional<asio_ns::ip::address> _remote;
   uint16_t _remote_port = 0;
+  uint16_t _local_port = 0;
+  std::optional<asio_ns::ip::address> _remote;
   std::optional<asio_ns::ip::address> _client;
   uint16_t _client_port = 0;
   int _local_family = AF_UNSPEC;
   std::optional<asio_ns::ip::address> _local;
-  uint16_t _local_port = 0;
   pg::SslFacts _tls;
 };
 

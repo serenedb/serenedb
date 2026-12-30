@@ -133,10 +133,10 @@ class CopyInBatches {
   uint64_t _outstanding = 0;
   uint64_t _parked = 0;
   std::exception_ptr _error;
-  bool _finished = false;
   std::atomic<bool> _aborted{false};
   bool _nudged = false;
   bool _space_waiter = false;
+  bool _finished = false;
   std::function<void()> _on_wake;
   duckdb::message::ChunkPool* _pool = nullptr;
   std::atomic<uint64_t> _changes{0};

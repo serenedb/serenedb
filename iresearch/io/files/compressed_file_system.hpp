@@ -163,8 +163,6 @@ class CompressedFile : public FileHandle {
   }
   bool IsPipe() override { return child_handle->IsPipe(); }
 
-  //! Whether the file is opened for reading or for writing
-  bool write = false;
   CompressedFileSystem& compressed_fs;
   std::unique_ptr<FileHandle> child_handle;
   StreamData stream_data;
@@ -172,6 +170,8 @@ class CompressedFile : public FileHandle {
   //! child handle to the query
   QueryContext context;
   bool ignore_checksums = false;
+  //! Whether the file is opened for reading or for writing
+  bool write = false;
 
  public:
   void Initialize(QueryContext context, bool write);

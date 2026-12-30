@@ -613,7 +613,6 @@ class Values final : public State {
 
   std::span<const WriteChunk> _chunks;
   duckdb::StatsWriter<T> _stats;
-  uint32_t _runs = 0;
   std::vector<const U*> _blocks;
   std::vector<BlockBounds<U>> _bounds;
   std::vector<uint8_t> _null_blocks;
@@ -627,6 +626,7 @@ class Values final : public State {
   U _last = 0;
   bool _any_valid = false;
   bool _sequence = false;
+  uint32_t _runs = 0;
   U _scale = 0;
   std::vector<BlockBounds<U>> _divided_bounds;
   ScratchVector<U> _divided;

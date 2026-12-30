@@ -1,7 +1,7 @@
 import os
 import re
 import subprocess
-from functools import cache, cached_property
+from functools import cached_property
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -40,29 +40,6 @@ def files_with(words, directories, extensions):
     if found.returncode > 1:
         raise SystemExit(found.stderr)
     return [path for path in found.stdout.split("\0") if path.endswith(extensions)]
-
-
-@cache
-def changes():
-    """The lines of each file that differ from HEAD, a moved file compared with its old place; None outside a commit."""
-    diff = subprocess.run(["git", "diff", "--relative", "--no-ext-diff", "--ignore-submodules", "--find-renames",
-                           "--unified=0", "HEAD"], capture_output=True, text=True, errors="surrogateescape")
-    if diff.returncode != 0:
-        return None
-    lines, path = {}, None
-    for line in diff.stdout.split("\n"):
-        if line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
-        elif path and (hunk := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line)):
-            first, count = int(hunk[1]), int(hunk[2] or 1)
-            lines.setdefault(path, set()).update(range(first, first + count))
-    return lines
-
-
-def changed_lines(path):
-    """The lines of a file that a change adds, or None where every line is new."""
-    lines = changes()
-    return None if lines is None else lines.get(path, set())
 
 
 class Source:

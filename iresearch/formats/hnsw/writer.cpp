@@ -491,11 +491,11 @@ struct HnswCodeDistFactory {
   const byte_type* codes;
   uint32_t record_size;
   uint32_t d;
+  uint32_t rows = 0;
   const QuantizerStats* stats;
   const float* centroid;
   std::span<const float> pair_terms;
   const float* resident = nullptr;
-  uint32_t rows = 0;
 
   using Dist = HnswCodeBuildDist;
 

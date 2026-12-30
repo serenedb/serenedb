@@ -54,9 +54,9 @@ struct NoScoring {
 struct TermScoring {
   const Scorer* scorer = nullptr;
   score_t boost = kNoBoost;
+  ScoreMergeType merge = ScoreMergeType::Noop;
   Terms uniformity = Terms::Mixed;
   ScoreRecipe recipe;
-  ScoreMergeType merge = ScoreMergeType::Noop;
 };
 
 template<typename Scoring>

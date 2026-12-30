@@ -227,10 +227,10 @@ IRS_FORCE_INLINE void EmitFixedGrams(const Options& options,
 template<TokenLayout Layout, bool Identity>
 struct VariableGramRuns {
   GramSink<Layout, Identity> grams;
-  uint32_t nsym;
   size_t max_gram;
   uint32_t min_sym;
   uint32_t start;
+  uint32_t nsym;
 
   IRS_FORCE_INLINE auto operator()() {
     const auto max_sym =

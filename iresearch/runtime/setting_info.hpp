@@ -101,13 +101,13 @@ struct ConfigurationOption {
   std::string_view name;
   std::string_view description;
   LogicalType type;
-  SettingScopeTarget scope = SettingScopeTarget::GLOBAL_ONLY;
   SettingAccess access;
   bool is_debug = false;
   bool is_deprecated = false;
   bool no_reset_all = false;
   bool survives_rollback = false;
   bool refuses_null = false;
+  SettingScopeTarget scope = SettingScopeTarget::GLOBAL_ONLY;
   StoredSetting initial;
   uint64_t (*number)(std::string_view name, const Value& value) = nullptr;
   void (*set_callback)(SettingCallbackInfo& info, Value& input) = nullptr;

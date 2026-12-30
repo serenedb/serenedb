@@ -61,7 +61,6 @@ struct MembershipInfo final
   : AlterInfoOf<MembershipInfo, AlterType::Membership> {
   std::string ToString() const final;
 
-  bool revoke = false;
   std::vector<RoleSpec> roles;
   std::vector<RoleSpec> members;
   RoleSpec granted_by;
@@ -70,6 +69,7 @@ struct MembershipInfo final
   std::optional<bool> set_option;
   bool cascade = false;
   bool group = false;
+  bool revoke = false;
 };
 
 struct AlterOwnedInfo final : AlterInfoOf<AlterOwnedInfo, AlterType::Owned> {

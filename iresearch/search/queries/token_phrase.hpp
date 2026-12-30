@@ -85,13 +85,13 @@ class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
 
  private:
   bool _explicit_pos;
+  score_t _boost;
   QueryBuilder::ptr _approx;
   const TermReader* _reader;
   ByPhraseOptions::TokenizerFactory _tokenizer;
   const ColumnReader* _column;
   CompiledPhrase _compiled;
   std::optional<PostingMeta> _anchor;
-  score_t _boost;
 };
 
 extern template class QueryBuilderImpl<TokenPhraseQuery>;

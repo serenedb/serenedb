@@ -151,7 +151,6 @@ struct RunView {
 
   const byte_type* multi_bits;
   const byte_type* stream_bits;
-  bool best;
   Packed firsts;
   Packed single_excess;
   Packed best_freqs;
@@ -178,6 +177,7 @@ struct RunView {
   uint32_t multis;
   uint32_t streams;
   uint32_t pos_offset;
+  bool best;
 };
 
 RunView ParseRun(const byte_type* p, IndexFeatures features);

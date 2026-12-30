@@ -102,10 +102,6 @@ class WireSinkContext {
   // The session's cpu resumer; woken (RequestRun) on chain ready / sink
   // registration.
   CpuResumer* task = nullptr;
-  // Simple protocol only: the hook writes RowDescription itself, post-bind
-  // but before any task can emit DataRows (the session no longer has a
-  // pre-bound PreparedStatement to describe from).
-  bool announce_rowdesc = false;
   const RowShape* described = nullptr;
   bool engaged = false;
   // Normal SELECT emits DataRow; COPY ... TO STDOUT emits PGCOPY rows
@@ -122,6 +118,10 @@ class WireSinkContext {
   // is reached; a re-Execute raises the budget and unblocks. page_offset is the
   // row offset within the chunk DuckDB re-delivers after a mid-chunk suspend.
   bool paged = false;
+  // Simple protocol only: the hook writes RowDescription itself, post-bind
+  // but before any task can emit DataRows (the session no longer has a
+  // pre-bound PreparedStatement to describe from).
+  bool announce_rowdesc = false;
   // Filled by the collector.
   Mode mode = Mode::Direct;
 

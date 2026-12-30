@@ -85,13 +85,13 @@ struct ArgMinMaxState {
                     OptionalStateType<StateTypedValue<B, StateInputType<1>>>>>;
 
   A arg;
-  //! Whether the recorded argument is valid (i.e. not NULL)
-  bool arg_is_valid;
   B value;
   //! Whether the recorded "by" value is valid (i.e. not NULL)
   bool value_is_valid;
   //! Whether the state has been set (i.e. we have recorded a row)
   bool is_set;
+  //! Whether the recorded argument is valid (i.e. not NULL)
+  bool arg_is_valid;
   //! Assignment helpers - these hold the arena allocation size for string
   //! values (and are empty otherwise), and are not part of the exported state
   ArgMinMaxValueAssign<A> arg_assign;

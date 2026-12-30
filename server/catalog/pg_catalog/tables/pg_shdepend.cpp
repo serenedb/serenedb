@@ -35,12 +35,12 @@ constexpr SystemIndex kIndexes[] = {
 };
 
 struct SharedDependency {
-  Oid dbid = 0;
   duckdb::idx_t classid = 0;
   Oid objid = 0;
   int32_t objsubid = 0;
   Oid refobjid = 0;
   char deptype = 'a';
+  Oid dbid = 0;
 };
 
 class PgShdepend final : public SystemTableScan<kPgShdependSql> {

@@ -252,11 +252,11 @@ struct ColumnDataCheckpointData {
   ColCodecParams params;
   bool contested = false;
   uint8_t option = 0;
+  bool has_sum = false;
   ColumnTuning& tuning;
   CodecSet disabled;
   WriteRows rows;
   std::array<std::unique_ptr<State>, magic_enum::enum_count<StateId>()> states;
-  bool has_sum = false;
 };
 
 inline double ScoreOfBytes(uint64_t bytes,

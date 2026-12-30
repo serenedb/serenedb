@@ -191,10 +191,10 @@ struct ClientNetwork {
 };
 
 struct ProgressSource {
-  int32_t pid{0};
   int64_t datid{0};
   bool client_backend{false};
   catalog::Oid role{0};
+  int32_t pid{0};
   std::string user;
   std::string database;
   int64_t backend_start_us{0};
@@ -225,10 +225,10 @@ struct DatabaseStats {
 };
 
 struct ProgressSnapshot {
-  int32_t pid{0};
   int64_t datid{0};
   catalog::Oid role{0};
   bool client_backend{false};
+  int32_t pid{0};
   std::string user;
   std::string database;
   std::string query;

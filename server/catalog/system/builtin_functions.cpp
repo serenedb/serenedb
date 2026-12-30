@@ -52,10 +52,10 @@ struct PgProcIdentity {
   duckdb::idx_t nsp;
   std::string_view name;
   char kind;
+  char volatility;
   std::string_view argtypes;
   duckdb::idx_t oid;
   duckdb::idx_t setof;
-  char volatility;
 };
 
 constexpr PgProcIdentity kPgProcIdentities[] = {

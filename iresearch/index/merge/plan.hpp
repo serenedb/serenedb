@@ -75,12 +75,12 @@ enum class MergeUnitKind : uint8_t {
 struct MergeUnit {
   MergeUnitKind kind;
   uint32_t part = 0;
+  uint32_t slot = 0;
   field_id id = field_limits::invalid();
   uint64_t cost = 0;
   uint64_t memory = 0;
   uint64_t rows = 0;
   uint64_t reads = 0;
-  uint32_t slot = 0;
 };
 
 inline constexpr uint32_t kPlanGroup = std::numeric_limits<uint32_t>::max();
@@ -117,9 +117,9 @@ class MergeUnitItem final : public MergeItem {
  private:
   MergeProfile& _profile;
   MergeStep _step;
+  bool _failed = false;
   const MergeProgress& _progress;
   std::unique_ptr<MergeItem> _steps;
-  bool _failed = false;
   absl::AnyInvocable<bool()> _finish;
 };
 

@@ -328,7 +328,6 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
 
   const PhysicalPiecewiseMergeJoin& op;
   const PhysicalRangeJoin::GlobalSortedTable& table;
-  const bool strict;
 
   // Block sorting
   DataChunk lhs_payload;
@@ -344,6 +343,7 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
   // Complex scans
   bool first_fetch = true;
   bool finished = true;
+  const bool strict;
   std::optional<PhysicalRangeJoin::SortedTableReader> rhs;
   idx_t left_position = 0;
   idx_t left_matches = 0;

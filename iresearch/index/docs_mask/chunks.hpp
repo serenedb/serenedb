@@ -574,8 +574,8 @@ class Chunked : public DocsMaskBase<Derived> {
  private:
   struct Cursor {
     uint32_t index = std::numeric_limits<uint32_t>::max();
-    Chunk chunk{};
     doc_id_t from = 0;
+    Chunk chunk{};
   };
 
   template<bool kAndNot>

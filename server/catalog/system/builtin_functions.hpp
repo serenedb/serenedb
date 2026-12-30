@@ -38,7 +38,6 @@ struct BuiltinFunction {
   duckdb::idx_t oid = 0;
   std::string_view name;
   duckdb::idx_t nsp = 0;
-  char kind = 'f';
   duckdb::idx_t lang = 0;
   duckdb::idx_t rettype = 0;
   std::vector<duckdb::idx_t> argtypes;
@@ -46,6 +45,7 @@ struct BuiltinFunction {
   bool retset = false;
   bool strict = false;
   char volatility = 'i';
+  char kind = 'f';
   std::string_view src;
   duckdb::RoleCapability capability = duckdb::RoleCapability::None;
   const catalog::Object* object = nullptr;

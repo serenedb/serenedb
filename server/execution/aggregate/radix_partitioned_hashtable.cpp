@@ -409,6 +409,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::atomic<bool> any_combined;
   //! Whether we've called Finalize
   bool finalized{false};
+  bool has_spare_data = false;
   //! Whether we are doing an external aggregation
   std::atomic<bool> external;
 
@@ -433,7 +434,6 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   irs::OrderedMerge<RadixHTSinkData> sink_data;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data
     ABSL_GUARDED_BY(lock);
-  bool has_spare_data = false;
   //! Allocators used during the Sink/Finalize
   std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
   idx_t stored_allocators_size{0};

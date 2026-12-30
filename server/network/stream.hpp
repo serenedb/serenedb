@@ -359,6 +359,8 @@ class Stream final {
   bool _timed_out = false;
   bool _certificate_requested = false;
   bool _wait_canceled = false;
+  int _low_water = 1;
+  int _io_errno = 0;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;
   absl::Mutex _wake_mutex;
@@ -370,12 +372,10 @@ class Stream final {
   Clock::duration _stall = Clock::duration::max();
   Clock::time_point _deadline = Clock::time_point::max();
   std::atomic<Clock::rep> _progress = 0;
-  int _low_water = 1;
   size_t _keep_low_water = 1;
   size_t _cipher_chunk = 0;
   size_t _cipher_budget = std::numeric_limits<size_t>::max();
   size_t _last_record = std::numeric_limits<size_t>::max();
-  int _io_errno = 0;
   const char* _io_what = "";
   asio_ns::error_code _code;
   Pieces _outgoing;

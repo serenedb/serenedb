@@ -223,13 +223,11 @@ class StatisticsPropagator {
  private:
   Optimizer& optimizer;
   ClientContext& context;
-  StatisticsPropagationMode mode;
   //! Reference to the owning pointer so root replacements remain visible
   std::unique_ptr<LogicalOperator>& root;
   //! The map of ColumnBinding -> statistics for the various nodes
   column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map;
   optional_ptr<const std::vector<BaseStatistics>> lambda_columns;
-  bool types_resolved = true;
   std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path;
   optional_ptr<LogicalOperator> uncompressed;
   //! The statistics of a materialized CTE definition, which hold for every
@@ -253,6 +251,8 @@ class StatisticsPropagator {
   bool inside_try = false;
   bool statistics_hidden = false;
   bool whole_columns = false;
+  bool types_resolved = true;
+  StatisticsPropagationMode mode;
 };
 
 }  // namespace duckdb

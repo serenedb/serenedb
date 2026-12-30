@@ -444,12 +444,12 @@ class PrunedDisjunction : public PrunedUnion {
   uint32_t _num_outer_windows = 0;
   doc_id_t _min_window_size = 1;
   [[no_unique_address]] Admit<Table> _admit;
-  doc_id_t _exhaustive_windows = kExhaustiveWindowsMin;
   size_t _coarse_cut = 0;
   uint32_t _refines = 0;
   uint32_t _useful_refines = 0;
   bool _coarse_window = false;
   bool _refining = true;
+  doc_id_t _exhaustive_windows = kExhaustiveWindowsMin;
 };
 
 }  // namespace irs::top

@@ -167,8 +167,6 @@ struct AnnInfo {
     friend bool operator==(const Quantizer&, const Quantizer&) = default;
   };
 
-  AnnKind kind = AnnKind::Ivf;
-
   field_id index_id = field_limits::invalid();
   field_id column_id = field_limits::invalid();
 
@@ -184,6 +182,7 @@ struct AnnInfo {
 
   uint32_t m = 0;
   uint32_t ef_construction = 0;
+  AnnKind kind = AnnKind::Ivf;
 
   friend bool operator==(const AnnInfo&, const AnnInfo&) = default;
 };

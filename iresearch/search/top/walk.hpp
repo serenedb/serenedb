@@ -117,8 +117,8 @@ class ConstantWalk : public Root {
  private:
   Node _node;
   score_t _score;
-  [[no_unique_address]] Admit<Table> _admit;
   bool _prune;
+  [[no_unique_address]] Admit<Table> _admit;
 };
 
 }  // namespace irs::top

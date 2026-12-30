@@ -201,13 +201,13 @@ enum class InstrumentationScopeTag : uint32_t {
 struct LogRecord {
   uint64_t time_unix_nano = 0;
   uint64_t observed_time_unix_nano = 0;
-  SeverityNumber severity_number = SeverityNumber::Unspecified;
   std::string_view severity_text;
   std::string_view event_name;
   AnyValue* body = nullptr;
   KeyValueList attributes;
   uint32_t dropped_attributes_count = 0;
   uint32_t flags = 0;
+  SeverityNumber severity_number = SeverityNumber::Unspecified;
   TraceId trace_id;
   SpanId span_id;
 };
@@ -298,6 +298,7 @@ struct Span {
   SpanId parent_span_id;
   uint32_t flags = 0;
   SpanKind kind = SpanKind::Unspecified;
+  uint32_t dropped_links_count = 0;
   std::string_view name;
   uint64_t start_time_unix_nano = 0;
   uint64_t end_time_unix_nano = 0;
@@ -306,7 +307,6 @@ struct Span {
   uint32_t dropped_events_count = 0;
   duckdb::ArenaSpan<SpanEvent> events;
   duckdb::ArenaSpan<SpanLink> links;
-  uint32_t dropped_links_count = 0;
   Status status;
 };
 

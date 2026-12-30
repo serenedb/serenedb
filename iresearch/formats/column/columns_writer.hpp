@@ -140,10 +140,10 @@ class ColWriter final {
   static ColumnMeta Assemble(Column& column);
 
   FileTracker& _tracker;
-  WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
   bool _committed = false;
   bool _deferred = false;
+  WriteTier _tier;
   ColFileWriter _file;
   std::shared_ptr<SegmentReader> _reader;
   WriteContext _write_ctx;

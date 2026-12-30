@@ -349,12 +349,12 @@ class SuffixFilter {
   std::vector<uint64_t> _words;
   std::array<uint8_t, kLabels + 1> _starts{};
   std::array<Match, kLabels> _last{};
-  uint32_t _exempt_depth = kNoStatus;
   KeyBuffer _decoded;
   KeyBuffer _tail;
   size_t _longest = 0;
   uint32_t _kept_depth = kNoStatus;
   bool _coded = false;
+  uint32_t _exempt_depth = kNoStatus;
 };
 
 class InfixFilter {
@@ -871,11 +871,11 @@ class InfixFilter {
   uint32_t _rejects = 0;
   bool _checked = false;
   bool _coded = false;
+  bool _prefix_holds = false;
   uint64_t _hits_generation = 0;
   size_t _hit = 0;
   std::vector<uint32_t> _hits;
   std::vector<uint32_t> _prefix_hits;
-  bool _prefix_holds = false;
   std::vector<HitSpan> _spans;
   ByteSet _anchors;
   bstring _decoded;

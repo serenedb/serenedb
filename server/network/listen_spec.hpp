@@ -56,6 +56,7 @@ struct ListenSpec {
   ListenTransport transport = ListenTransport::Tcp;
   bool v6_only = false;
   bool unix_abstract = false;
+  ProxyMode proxy = ProxyMode::Off;
   asio_ns::ip::tcp::endpoint endpoint;
   std::string unix_path;
   std::optional<uint32_t> unix_mode;
@@ -72,7 +73,6 @@ struct ListenSpec {
   std::optional<uint32_t> keepintvl;
   std::optional<uint32_t> keepcnt;
   std::optional<uint32_t> max_connections;
-  ProxyMode proxy = ProxyMode::Off;
   std::vector<pg::hba::Subnet> proxy_from;
 
   std::shared_ptr<const ListenOptions> options;

@@ -32,8 +32,8 @@ namespace {
 
 struct IdentRow {
   uint32_t map_number = 0;
-  std::string_view file_name;
   uint32_t line_number = 0;
+  std::string_view file_name;
   std::string_view map_name;
   std::string_view sys_name;
   std::string_view pg_username;

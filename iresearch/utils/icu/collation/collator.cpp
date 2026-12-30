@@ -838,8 +838,8 @@ class SortKeyWriter {
   uint32_t previous_primary =
     0;  // 0 means no primary compression is in progress
   uint32_t previous_secondary = 0;
-  idx_t secondary_segment_start = 0;
   bool after_variable = false;
+  idx_t secondary_segment_start = 0;
 };
 
 //===--------------------------------------------------------------------===//

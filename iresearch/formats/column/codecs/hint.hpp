@@ -38,10 +38,10 @@ using Features = std::array<float, 3>;
 
 struct Hint {
   Features features = {};
-  uint8_t variant = 0;
   double score = kNoScore;
   uint32_t forced = 0;
   uint32_t refreshed = 0;
+  uint8_t variant = 0;
   uint64_t input = 0;
 };
 

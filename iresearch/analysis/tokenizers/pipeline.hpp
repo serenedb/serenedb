@@ -270,7 +270,6 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     const duckdb::string_t* _data = nullptr;
     const TokenBatch* _src = nullptr;
     DocRuns _src_runs{};
-    doc_id_t _first_doc = 0;
     ChainPos _pos;
     ChildPos _cp;
     std::unique_ptr<TokenSink> _scratch;
@@ -289,6 +288,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     bool _child_dense;
     bool _stable;
     bool _brackets = false;
+    doc_id_t _first_doc = 0;
     uint64_t _valid[TokenBatch::kValidWords];
   };
 

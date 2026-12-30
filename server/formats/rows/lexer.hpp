@@ -46,7 +46,6 @@ struct RowDialect {
 
   bool operator==(const RowDialect& other) const = default;
 
-  char delimiter = ',';
   char delimiter_tail[3] = {};
   idx_t delimiter_size = 1;
   bool distinct_delimiter = true;
@@ -70,6 +69,7 @@ struct RowDialect {
   bool physical_lines = false;
   char line_break = '\n';
   NewLineIdentifier new_line = NewLineIdentifier::NOT_SET;
+  char delimiter = ',';
 };
 
 static constexpr uint32_t ROW_FIELD_FLAG = uint32_t(1) << 31;

@@ -90,8 +90,6 @@ struct CSVReaderOptions {
   std::vector<LogicalType> sql_type_list;
   //! User-defined name list
   std::vector<Identifier> name_list;
-  //! If the names and types were set by the columns parameter
-  bool columns_set = false;
   //! Types considered as candidates for auto-detection ordered by ascending
   //! specificity (~ from low to high)
   std::vector<LogicalType> auto_type_candidates = {
@@ -150,6 +148,8 @@ struct CSVReaderOptions {
   //! If this reader is a multifile reader
   bool multi_file_reader = false;
   Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
+  //! If the names and types were set by the columns parameter
+  bool columns_set = false;
 
   //! By default, our encoding is always UTF-8
   std::string encoding = "utf-8";

@@ -45,12 +45,12 @@ struct UploadConfig {
   uint32_t max_parts = 0;
   uint32_t parts_in_flight = 20;
   uint64_t initial_part_size = 0;
-  uint32_t growth_interval = 0;
   uint64_t maximum_part_size = 0;
   bool checksum = false;
   bool exclusive = false;
   bool incremental = false;
   uint32_t commit_every = 0;
+  uint32_t growth_interval = 0;
 
   static UploadConfig Create(const UploadPolicy& policy, uint64_t max_file_size,
                              uint64_t max_parts);

@@ -435,11 +435,11 @@ class HttpSession final : public StreamTransport<HttpSession>,
   http::AuthContext _identity;
   std::string _run_as;
   std::string _conn_run_as;
-  bool _conn_checked = false;
   irs::Digest<irs::Sha256::kDigestSize> _authorization_digest{};
   bool _login = true;
   bool _run_as_header = false;
   uint32_t _max_conn = 0;
+  bool _conn_checked = false;
   std::optional<pg::LoginMark> _login_mark;
   int64_t _login_valid_until = 0;
 };

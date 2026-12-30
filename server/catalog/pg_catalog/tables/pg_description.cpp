@@ -73,8 +73,8 @@ constexpr SystemFact kBuiltinFacts[] = {
 
 struct Description {
   Oid objoid = 0;
-  duckdb::idx_t classoid = 0;
   int32_t objsubid = 0;
+  duckdb::idx_t classoid = 0;
   std::string_view text;
 };
 

@@ -685,16 +685,16 @@ class BoundedGroups {
   bool _keeps_all = false;
   bool _finds_new_groups = true;
   bool _is_counted = false;
+  bool _may_repeat = false;
+  bool _may_start_alone;
   size_t _groups_in_ranges = 0;
   size_t _groups_outside = 0;
   GroupCounter _counter;
   GroupBoundFilter _filter;
 
-  bool _may_repeat = false;
   size_t _requests = 0;
   size_t _uncounted_batches = 0;
   size_t _next_uncounted = 1;
-  bool _may_start_alone;
   const size_t _most_uncounted;
   size_t _offered = 0;
   const size_t _batch_rows;

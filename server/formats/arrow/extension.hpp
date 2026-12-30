@@ -32,12 +32,12 @@ namespace duckdb {
 //! type, and the metadata of the field names the type.
 struct ArrowExtension {
   LogicalTypeId type;
+  //! The name isn't one of Arrow, the metadata names us beside it
+  bool ours = false;
   std::string_view name;
   //! The only format that the values can have, empty where every format of
   //! texts, of bytes or of a struct will do
   std::string_view format{};
-  //! The name isn't one of Arrow, the metadata names us beside it
-  bool ours = false;
 
   //! What a field of this type is written as, nullptr if Arrow has a format for
   //! it

@@ -109,19 +109,19 @@ class StandardWriterPageState : public ColumnWriterPageState {
       dict_encoder(dict_bit_width) {}
   duckdb_parquet::Encoding::type encoding;
 
-  bool dbp_initialized{false};
   DbpEncoder dbp_encoder;
 
-  bool dlba_initialized{false};
   DlbaEncoder dlba_encoder;
 
-  bool bss_initialized{false};
   BssEncoder bss_encoder;
 
   const PrimitiveDictionary<SRC, TGT, OP>& dictionary;
   const uint32_t* dictionary_indices;
   bool dict_written_value{false};
   uint32_t dict_bit_width;
+  bool dlba_initialized{false};
+  bool bss_initialized{false};
+  bool dbp_initialized{false};
   RleBpEncoder dict_encoder;
 };
 

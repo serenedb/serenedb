@@ -276,7 +276,6 @@ struct ShellState {
     colWidth; /* Requested width of each column in columnar modes */
   std::string
     nullValue; /* The text to print when a NULL comes back from the database */
-  int columns = 0;      /* Column-wise DuckBox rendering */
   std::string outfile;  /* Filename for *out */
   FILE* pLog = nullptr; /* Write log output here */
   size_t max_rows =
@@ -357,10 +356,6 @@ struct ShellState {
   std::thread interrupt_watcher;
   //! Name of our program
   const char* program_name{"serenedb"};
-  //! Subcommand context for help rendering. Drives the Usage line, the
-  //! help-section layout, and (for PSQL) the auto-ATTACH wiring after
-  //! option parsing.
-  ShellSubcommand subcommand = ShellSubcommand::SHELL;
   //! PSQL connection parameters. The `-h`/`-p`/`-d`/`-U` flags (plus
   //! their long forms and the DBNAME/USERNAME positionals) populate
   //! these; we synthesise an ATTACH against them after option parsing.
@@ -380,6 +375,11 @@ struct ShellState {
   bool null_value_set = false;
   bool quiet = false;
   bool quit_requested = false;
+  int columns = 0;      /* Column-wise DuckBox rendering */
+  //! Subcommand context for help rendering. Drives the Usage line, the
+  //! help-section layout, and (for PSQL) the auto-ATTACH wiring after
+  //! option parsing.
+  ShellSubcommand subcommand = ShellSubcommand::SHELL;
   int64_t psql_border = 1;
   std::string last_query;
   bool executing_from_input = false;

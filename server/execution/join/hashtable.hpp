@@ -588,9 +588,6 @@ class JoinHashTable {
   //! Matches the same rows as the row_matcher, but also returns a vector for no
   //! matches
   std::unique_ptr<RowMatcher> row_matcher_probe_no_match_sel;
-  //! Is true if there are predicates that are not equality predicates and we
-  //! need to use the matchers during probing
-  bool needs_chain_matcher;
 
   //! If there is more than one element in the chain, we need to scan the next
   //! elements of the chain
@@ -615,6 +612,9 @@ class JoinHashTable {
   //! Whether or not to perform deduplication based on join_keys when building
   //! ht
   bool insert_duplicate_keys = true;
+  //! Is true if there are predicates that are not equality predicates and we
+  //! need to use the matchers during probing
+  bool needs_chain_matcher;
   std::optional<JoinChainRule> chain_rule;
   LongJoinChains long_chains;
   //! Bitmask for getting relevant bits from the hashes to determine the

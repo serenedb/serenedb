@@ -273,7 +273,7 @@ class ConnectionContext final
   };
 
   bool IsExecuting() const noexcept;
-  duckdb::optional_ptr<const duckdb::PhysicalOperator> ActivePlan() const;
+  std::shared_ptr<const duckdb::PreparedStatementData> ActiveStatement() const;
   duckdb::optional_ptr<const duckdb::StatementProperties>
   ActiveStatementProperties() const;
   void CheckFileAccess(const std::string& path,

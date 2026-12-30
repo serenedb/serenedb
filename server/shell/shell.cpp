@@ -3788,12 +3788,13 @@ void ShellState::PrintQueryEstimate(duckdb::StatementType type) {
       // nothing to estimate
       return;
   }
-  const auto plan = conn->context->ActivePlan();
-  if (!plan) {
+  const auto statement = conn->context->ActiveStatement();
+  if (!statement) {
     return;
   }
+  const auto& plan = statement->physical_plan->Root();
   std::vector<const duckdb::PhysicalTableScan*> scans;
-  CollectScans(*plan, scans);
+  CollectScans(plan, scans);
   idx_t rows_read = 0;
   for (const auto* scan : scans) {
     rows_read += scan->estimated_cardinality;
@@ -3825,7 +3826,7 @@ void ShellState::PrintQueryEstimate(duckdb::StatementType type) {
           more_scans ? absl::StrCat(scans.size() - shown_scans)
                      : std::string_view(),
           more_scans ? " more" : "", ")", returns_rows ? ", ~" : "",
-          returns_rows ? absl::StrCat(plan->estimated_cardinality)
+          returns_rows ? absl::StrCat(plan.estimated_cardinality)
                        : std::string_view(),
           returns_rows ? " rows returned" : "", "\n"));
 }

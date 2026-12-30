@@ -283,6 +283,16 @@ CopyKind ClassifyCopy(const duckdb::SQLStatement& statement) {
           format};
 }
 
+std::unique_ptr<duckdb::SQLStatement> TakeCopiedQuery(
+  duckdb::SQLStatement& statement) {
+  auto& copy = irs::utils::downCast<duckdb::CopyStatement>(statement);
+  auto query =
+    std::make_unique<duckdb::SelectStatement>(copy.info->TakeSource());
+  query->query = copy.query;
+  query->stmt_location = copy.stmt_location;
+  return query;
+}
+
 struct CopiedTable {
   catalog::Oid oid = 0;
   size_t columns = 0;
@@ -1378,8 +1388,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   const auto options = duckdb::ParseCopyFormatOptions(
     NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
-  auto prepared = PrepareInternal(
-    std::make_unique<duckdb::SelectStatement>(info.TakeSource()));
+  auto prepared = PrepareInternal(TakeCopiedQuery(*statement));
   StagePendingCopyProgress(*_connection_ctx, *statement);
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
@@ -1422,8 +1431,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
-  const auto query = PrepareInternal(std::make_unique<duckdb::SelectStatement>(
-    irs::utils::downCast<duckdb::CopyStatement>(*probe).info->TakeSource()));
+  const auto query = PrepareInternal(TakeCopiedQuery(*probe));
 
   WriteCopyOutResponse(this->_send, IsBinaryWireFormat(format),
                        query->ColumnCount());
@@ -2007,9 +2015,11 @@ void PgWireSession::DescribePortal(Portal& portal) {
     return;
   }
   Session().OpenImplicitBlock();
-  const auto plan =
-    ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
-  const auto shape = plan->Describe(portal.bind_info.param_values);
+  const auto shape =
+    portal.started
+      ? portal.started
+      : ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values)
+          ->Describe(portal.bind_info.param_values);
   if (shape->properties.return_type !=
       duckdb::StatementReturnType::QUERY_RESULT) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
@@ -2214,6 +2224,9 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
         ReleaseForgotten();
       }
       co_return {};
+    }
+    if (!prepared.GetStatementProperties().bound_all_parameters) {
+      portal.started = _connection_ctx->ActiveStatement();
     }
     if (max_rows == 0) {
       // Full drain: rows flow executor -> _send via the wire collector; the

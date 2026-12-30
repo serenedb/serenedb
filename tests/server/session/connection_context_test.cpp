@@ -22,6 +22,7 @@
 
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/planner/planner.hpp"
+#include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
 #include "tests/server/engine_context.hpp"
 
@@ -38,7 +39,9 @@ TEST(ConnectionContextTest, ItsHeadersLeaveMultiplyAddFused) {
 }
 
 TEST(ConnectionContextTest, SqlIsPlannedOnlyWhileAQueryRuns) {
-  EXPECT_THROW(duckdb::Planner{sdb::test::EngineContext()}, irs::SqlException);
+  duckdb::Connection con;
+  sdb::test::BeginStatement(*con.context);
+  EXPECT_THROW(duckdb::Planner{*con.context}, irs::SqlException);
 }
 
 }  // namespace

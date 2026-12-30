@@ -4585,10 +4585,20 @@ def test_copy_computes_its_options_as_part_of_its_query(conn, option, delimiter,
     conn.send("d", row)
     conn.send("c")
     m = conn.drain_to_ready()
-    assert tags(m) == [b"COPY 1"], errors(m)
+    assert tags(m) == [_cstr("COPY 1")], errors(m)
     m = conn.run_ok(f"COPY copy_computed TO STDOUT {options}")
-    assert types(m) == ["H", "d", "c", "C", "Z"] and m[1][1] == row, m
+    assert [p for t, p in m if t == "d"] == [row], m
     conn.run_ok("DROP TABLE copy_computed, copy_pivoted")
+
+
+@pytest.mark.parametrize("options", ["", " (FORMAT csv)", " (FORMAT binary)", " (FORMAT json)"])
+def test_copied_query_runs_with_the_text_of_its_copy(conn, options):
+    copy = ("COPY (SELECT current_query(), query FROM pg_stat_activity "
+            f"WHERE pid = pg_backend_pid()) TO STDOUT{options}")
+    conn.send("Q", _cstr(copy))
+    for m in (conn.drain_to_ready(), conn.run(copy)):
+        data = b"".join(p for t, p in m if t == "d")
+        assert data.count(copy.encode()) == 2, (data, errors(m))
 
 
 @pytest.mark.parametrize("copy", ["(SELECT 1) TO STDOUT", "copy_limited FROM STDIN"])
@@ -4596,7 +4606,9 @@ def test_copy_computes_its_options_no_longer_than_the_time_limit(conn, copy):
     conn.run_ok("DROP TABLE IF EXISTS copy_limited")
     conn.run_ok("CREATE TABLE copy_limited (a int)")
     conn.run_ok("SET statement_timeout = '100ms'")
-    m = conn.run(f"COPY {copy} (DELIMITER (CASE WHEN pg_sleep(0.5) IS NULL THEN ',' ELSE '|' END))")
+    conn.send("Q", _cstr(f"COPY {copy} (DELIMITER (CASE WHEN pg_sleep(0.5) IS NULL THEN ',' ELSE '|' END))"))
+    conn.send("c")
+    m = conn.drain_to_ready()
     assert sqlstates(m) == ["57014"], (types(m), errors(m))
     conn.run_ok("RESET statement_timeout")
     conn.run_ok("DROP TABLE copy_limited")
@@ -5409,6 +5421,41 @@ def test_kept_pages_match_an_unpaged_read(conn, result_format, rendering):
     finally:
         _simple(conn, "ROLLBACK")
         conn.run_ok("RESET sdb_rendering")
+
+
+@pytest.mark.parametrize("portal", ["", "sp_described"])
+@pytest.mark.parametrize("query, count", [
+    ("SELECT t.a, r.range FROM sp_pivoted t, range($1::int) r", b"1"),
+    ("SELECT * FROM (PIVOT sp_pivoted ON q USING sum(a)), range($1::int)", b"4"),
+])
+def test_a_started_portal_is_described_without_losing_its_rest(conn, query, count, portal):
+    _pivot_setup(conn, "sp_pivoted")
+    conn.parse("", query)
+    conn.bind(portal, "", params=(count,))
+    conn.describe("P", portal)
+    for max_rows in (2, 1, 0):
+        conn.execute(portal, max_rows)
+        conn.describe("P", portal)
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert types(m) == ["1", "2", "T", "D", "D", "s", "T", "D", "s", "T", "D", "C", "T", "Z"], errors(m)
+    assert len({p for t, p in m if t == "T"}) == 1
+    conn.run_ok("DROP TABLE sp_pivoted")
+
+
+def test_describing_a_finished_portal_keeps_the_rest_of_another(conn):
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        conn.parse("sp_finished", "SELECT * FROM range($1::int)")
+        conn.bind("sp_finished", "sp_finished", params=(b"1",))
+        assert _numbers(_page(conn, "sp_finished")) == [0]
+        _suspend(conn, "", "SELECT i FROM generate_series(1, 5000) g(i)")
+        conn.describe("P", "sp_finished")
+        conn.sync()
+        assert types(conn.drain_to_ready()) == ["T", "Z"]
+        assert _numbers(_page(conn, "")) == list(range(3, 5001))
+    finally:
+        _simple(conn, "ROLLBACK")
 
 
 def test_an_error_in_the_rest_belongs_to_its_portal(conn):

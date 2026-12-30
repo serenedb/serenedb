@@ -264,6 +264,7 @@ struct Portal {
   PlanPtr plan;
   BindInfo bind_info;
   PortalExecution exec;
+  std::shared_ptr<const duckdb::PreparedStatementData> started;
   bool bound_after_abort = false;
 };
 

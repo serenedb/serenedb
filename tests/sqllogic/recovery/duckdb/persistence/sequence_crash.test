@@ -1,0 +1,84 @@
+control substitution on
+
+statement ok
+CREATE SEQUENCE seq;
+
+statement ok
+CREATE TABLE events (id INTEGER DEFAULT nextval('seq'), batch INTEGER);
+
+statement ok
+SET sdb_faults = 'crash_after_catalog_before_data';
+
+statement error
+INSERT INTO events (batch) SELECT 1 FROM range(1000);
+----
+connection closed
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement count 1000
+INSERT INTO events (batch) SELECT 2 FROM range(1000);
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids FROM events;
+----
+n	ids
+2000	2000
+
+statement ok
+SET sdb_faults = 'search_commit_prepared';
+
+connection pending
+statement async error
+INSERT INTO events (batch) SELECT 3 FROM range(1000);
+----
+connection closed
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_commit_prepared:parked';
+
+connection reader
+query
+SELECT count(nextval('seq')) AS draws FROM range(1000);
+----
+draws
+1000
+
+connection writer
+statement count 1000
+INSERT INTO events (batch) SELECT 4 FROM range(1000);
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error
+SELECT 1;
+----
+connection closed
+
+
+wait
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement count 1000
+INSERT INTO events (batch) SELECT 5 FROM range(1000);
+
+query
+SELECT batch, count(*) AS n FROM events GROUP BY batch ORDER BY batch;
+----
+batch	n
+1	1000
+2	1000
+4	1000
+5	1000
+
+query
+SELECT count(DISTINCT id) AS ids FROM events;
+----
+ids
+4000

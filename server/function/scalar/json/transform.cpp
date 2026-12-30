@@ -33,19 +33,6 @@
 
 namespace duckdb {
 
-JSONTransformOptions::JSONTransformOptions()
-  : parameters(false, &error_message) {}
-
-JSONTransformOptions::JSONTransformOptions(bool strict_cast_p,
-                                           bool error_duplicate_key_p,
-                                           bool error_missing_key_p,
-                                           bool error_unknown_key_p)
-  : strict_cast(strict_cast_p),
-    error_duplicate_key(error_duplicate_key_p),
-    error_missing_key(error_missing_key_p),
-    error_unknown_key(error_unknown_key_p),
-    parameters(false, &error_message) {}
-
 JSONTransformOptions::JSONTransformOptions(const JSONTransformOptions& other)
   : strict_cast(other.strict_cast),
     error_duplicate_key(other.error_duplicate_key),
@@ -425,7 +412,7 @@ bool TransformDecoded(const UnifiedVectorFormat& input_data,
     const auto size = inputs[idx].GetSize();
     decoder.current_row = i;
     auto status = JsonDecodeStatus::SYNTAX;
-    if (!StringUtil::StartsWithBOM(std::string_view(input, size))) {
+    if (!StringUtil::ByteOrderMarkSize({input, size})) {
       if (const char* readable = InPlace(inputs[idx])) {
         status =
           decoder.DecodeContainer(root, lstate.document_parser, &lstate.memory,
@@ -610,7 +597,7 @@ void JSONFunctions::RegisterJSONTransformCastFunctions(
       // We skip this one here as it's handled in json_functions.cpp
       continue;
     }
-    const auto target_type = [&]() -> LogicalType {
+    const auto target_type = [&] -> LogicalType {
       switch (type.id()) {
         case LogicalTypeId::STRUCT:
           return LogicalType::STRUCT({{"any", LogicalType::ANY}});

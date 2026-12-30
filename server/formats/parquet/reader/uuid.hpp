@@ -26,7 +26,7 @@ struct UUIDValueConversion {
 
   template<bool CHECKED>
   static hugeint_t PlainRead(ByteBuffer& plain_data, ColumnReader& reader) {
-    if (CHECKED) {
+    if constexpr (CHECKED) {
       plain_data.available(sizeof(hugeint_t));
     }
     auto res = ReadParquetUUID(const_data_ptr_cast(plain_data.ptr));
@@ -36,7 +36,7 @@ struct UUIDValueConversion {
 
   template<bool CHECKED>
   static void PlainSkip(ByteBuffer& plain_data, ColumnReader& reader) {
-    if (CHECKED) {
+    if constexpr (CHECKED) {
       plain_data.inc(sizeof(hugeint_t));
     } else {
       plain_data.unsafe_inc(sizeof(hugeint_t));

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/formats/arrow/arrow.hpp"
 
@@ -18,22 +19,34 @@
 //! Header (i.e., duckdb/commons/arrow.hpp)
 namespace duckdb {
 
+template<typename T>
+void ReleaseArrow(T& value) {
+  if (value.release) {
+    value.release(&value);
+    D_ASSERT(!value.release);
+  }
+  value.release = nullptr;
+}
+
+//! Hands what `from` owns to `to`, which owns nothing
+template<typename T>
+void MoveArrow(T& from, T& to) {
+  to = from;
+  from.release = nullptr;
+}
+
 class ArrowSchemaWrapper {
  public:
   ArrowSchema arrow_schema;
 
   ArrowSchemaWrapper() { arrow_schema.release = nullptr; }
-  ArrowSchemaWrapper(ArrowSchemaWrapper&& other) noexcept
-    : arrow_schema(other.arrow_schema) {
-    other.arrow_schema.release = nullptr;
+  ArrowSchemaWrapper(ArrowSchemaWrapper&& other) noexcept {
+    MoveArrow(other.arrow_schema, arrow_schema);
   }
   ArrowSchemaWrapper& operator=(ArrowSchemaWrapper&& other) noexcept {
     if (this != &other) {
-      if (arrow_schema.release) {
-        arrow_schema.release(&arrow_schema);
-      }
-      arrow_schema = other.arrow_schema;
-      other.arrow_schema.release = nullptr;
+      reset();
+      MoveArrow(other.arrow_schema, arrow_schema);
     }
     return *this;
   }
@@ -42,14 +55,9 @@ class ArrowSchemaWrapper {
   ArrowSchema* operator->() { return &arrow_schema; }
   const ArrowSchema* operator->() const { return &arrow_schema; }
   //! Releases the schema, leaving the wrapper empty
-  void reset() {
-    if (arrow_schema.release) {
-      arrow_schema.release(&arrow_schema);
-    }
-    arrow_schema.release = nullptr;
-  }
+  void reset() { ReleaseArrow(arrow_schema); }
 
-  ~ArrowSchemaWrapper();
+  ~ArrowSchemaWrapper() { reset(); }
 };
 class ArrowArrayWrapper {
  public:
@@ -58,37 +66,25 @@ class ArrowArrayWrapper {
     arrow_array.length = 0;
     arrow_array.release = nullptr;
   }
-  ArrowArrayWrapper(ArrowArrayWrapper&& other) noexcept
-    : arrow_array(other.arrow_array) {
-    other.arrow_array.release = nullptr;
+  ArrowArrayWrapper(ArrowArrayWrapper&& other) noexcept {
+    MoveArrow(other.arrow_array, arrow_array);
   }
   //! Hands the array to the caller, who releases it from then on
-  void MoveTo(ArrowArray& out) {
-    out = arrow_array;
-    arrow_array.release = nullptr;
-  }
+  void MoveTo(ArrowArray& out) { MoveArrow(arrow_array, out); }
   ArrowArray* get() { return &arrow_array; }
   const ArrowArray* get() const { return &arrow_array; }
   ArrowArray* operator->() { return &arrow_array; }
   const ArrowArray* operator->() const { return &arrow_array; }
   //! Releases the array, leaving the wrapper empty
-  void reset() {
-    if (arrow_array.release) {
-      arrow_array.release(&arrow_array);
-    }
-    arrow_array.release = nullptr;
-  }
+  void reset() { ReleaseArrow(arrow_array); }
   ArrowArrayWrapper& operator=(ArrowArrayWrapper&& other) noexcept {
     if (this != &other) {
-      if (arrow_array.release) {
-        arrow_array.release(&arrow_array);
-      }
-      arrow_array = other.arrow_array;
-      other.arrow_array.release = nullptr;
+      reset();
+      MoveArrow(other.arrow_array, arrow_array);
     }
     return *this;
   }
-  ~ArrowArrayWrapper();
+  ~ArrowArrayWrapper() { reset(); }
 };
 
 class ArrowArrayStreamWrapper {
@@ -100,7 +96,7 @@ class ArrowArrayStreamWrapper {
 
   const char* GetError();
 
-  virtual ~ArrowArrayStreamWrapper();
+  virtual ~ArrowArrayStreamWrapper() { ReleaseArrow(arrow_array_stream); }
   ArrowArrayStreamWrapper() { arrow_array_stream.release = nullptr; }
 };
 

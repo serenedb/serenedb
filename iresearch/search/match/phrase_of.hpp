@@ -50,7 +50,8 @@ auto ResolveMatcher(const Query& query, F&& f) {
     operator()<PhraseSlopMatcher<Slot, Offs, HasFreq, N, HasBoost>>(query.slop);
   } else if constexpr (M == PhraseMatch::OpenGap) {
     return f.template
-    operator()<PhraseOpenGapMatcher<Slot, Offs, HasFreq, N, HasBoost>>();
+    operator()<PhraseOpenGapMatcher<Slot, Offs, HasFreq, N, HasBoost>>(
+      query.max_width);
   } else {
     static constexpr bool kIntervals = M == PhraseMatch::Intervals;
     return f.template
@@ -150,16 +151,14 @@ const TermReader& FieldOf(PhraseKind<M>, const Query& query) {
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const FixedPhraseQuery& query,
-                                  const Ctx& ctx) {
+Family::Result MakeQuery(const FixedPhraseQuery& query, const Ctx& ctx) {
   return Resolve<PhraseMatchAxis>(query, [&]<PhraseMatch M> {
     return MakeKind<Family, PhraseKind<M>>(query, ctx);
   });
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const VariadicPhraseQuery& query,
-                                  const Ctx& ctx) {
+Family::Result MakeQuery(const VariadicPhraseQuery& query, const Ctx& ctx) {
   return Resolve<PhraseMatchAxis>(query, [&]<PhraseMatch M> {
     return MakeKind<Family, PhraseKind<M>>(query, ctx);
   });

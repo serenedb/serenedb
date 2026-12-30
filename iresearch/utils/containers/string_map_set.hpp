@@ -42,11 +42,4 @@ using string_map_t = irs::containers::FlatHashMap<string_t, T, StringHash>;
 
 using string_set_t = irs::containers::FlatHashSet<string_t, StringHash>;
 
-template<typename T>
-using case_insensitive_string_map_t =
-  irs::containers::FlatHashMap<string_t, T, StringCIHash, StringCIEquality>;
-
-using case_insensitive_string_set_t =
-  irs::containers::FlatHashSet<string_t, StringCIHash, StringCIEquality>;
-
 }  // namespace duckdb

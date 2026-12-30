@@ -44,7 +44,7 @@ class ListColumnWriter : public ColumnWriter {
  public:
   std::unique_ptr<ColumnWriterState> InitializeWriteState(
     duckdb_parquet::RowGroup& row_group) override;
-  bool HasAnalyze() override;
+  bool HasAnalyze() override { return GetChildWriter().HasAnalyze(); }
   void Analyze(ColumnWriterState& state, ColumnWriterState* parent,
                Vector& vector, idx_t count) override;
   void FinalizeAnalyze(ColumnWriterState& state) override;

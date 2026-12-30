@@ -236,6 +236,16 @@ def test_estimate_on_stderr(shell):
     result.check_stderr("estimate: ~2000000 rows read (range ~2000000)\n")
     result.check_stderr("estimate: ~2000010 rows read (t ~2000000, range ~10), ~1 rows returned")
 
+def test_estimate_of_a_pivot_that_finds_its_own_values(shell):
+    test = (
+        agent_shell(shell)
+        .statement("CREATE TABLE t AS SELECT range // 2 AS i, range % 2 AS k FROM range(2000000)")
+        .statement("SELECT count(*) FROM (PIVOT t ON k USING count(*))")
+    )
+    result = test.run()
+    result.check_stdout("| count:BIGINT |\n|---|\n| 1000000 |")
+    result.check_stderr("estimate: ~2000000 rows read (t ~2000000), ~1 rows returned")
+
 def test_no_estimate_for_small_reads(shell):
     # the line is there to decide whether to wait; a small read is noise
     test = agent_shell(shell).statement("SELECT count(*) FROM range(100000)")

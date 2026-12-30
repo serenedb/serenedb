@@ -44,7 +44,9 @@ class ResultModifier {
 
  public:
   //! Returns true if the two result modifiers are equivalent
-  virtual bool Equals(const ResultModifier& other) const;
+  virtual bool Equals(const ResultModifier& other) const {
+    return type == other.type;
+  }
 
   //! Create a copy of this ResultModifier
   virtual std::unique_ptr<ResultModifier> Copy() const = 0;

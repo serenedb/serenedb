@@ -97,7 +97,7 @@ class Spheroid {
 
 template<typename MEASURE>
 struct SpheroidMeasure {
-  using COLUMNS = typename MEASURE::COLUMNS;
+  using COLUMNS = MEASURE::COLUMNS;
 
   static void ExecuteColumns(DataChunk& args, ExpressionState& state,
                              Vector& result) {

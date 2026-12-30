@@ -22,15 +22,15 @@ namespace duckdb {
 
 ByteArrayLengthColumnReader::ByteArrayLengthColumnReader(
   const ParquetReader& reader, const ParquetColumnSchema& schema)
-  : ColumnReader(reader, schema),
-    fixed_width_string_length(DConstants::INVALID_INDEX) {
+  : ColumnReader(reader, schema) {
   if (schema.parquet_type == Type::FIXED_LEN_BYTE_ARRAY) {
     fixed_width_string_length = schema.type_length;
   }
 }
 
 std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(
-  idx_t, const ArenaSpan<ColumnChunk>& columns) {
+  const duckdb_parquet::RowGroup& row_group, idx_t) {
+  const auto& columns = row_group.columns;
   const auto column_index = ColumnIndex();
   if (column_index >= columns.size() ||
       !columns[column_index].__isset.meta_data ||
@@ -48,11 +48,6 @@ std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(
     result->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
   }
   return result;
-}
-
-std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::PageStats(
-  const duckdb_parquet::Statistics& page_stats) const {
-  return LengthStats(page_stats, nullptr);
 }
 
 std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(

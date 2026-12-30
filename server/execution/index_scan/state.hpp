@@ -447,7 +447,7 @@ class ScanBarrier {
 
   void Release(duckdb::TableFunctionInput& input);
 
-  void Abandon() noexcept;
+  void Abandon() noexcept { Finish(State::Failed); }
 
   bool Park(duckdb::TableFunctionInput& input);
 
@@ -853,8 +853,6 @@ struct AnnLocalState final : public VectorScanLocalState {
 
   void ReleasePlans() final { root = nullptr; }
 };
-
-struct TsDictLocalState;
 
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,

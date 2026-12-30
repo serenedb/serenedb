@@ -43,12 +43,12 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
   bool escape_newlines = true;
 
   // Common options
-  std::string null_value = "";
+  std::string null_value;
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
   std::optional<int64_t> compression_level;
 
   // Document mode options (mirror reader)
-  std::string frontmatter = "";  // Raw YAML or empty
+  std::string frontmatter;  // Raw YAML or empty
   std::string content_column = "content";
   std::string title_column = "title";
   std::string level_column = "level";

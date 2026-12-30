@@ -40,6 +40,16 @@ struct StructExtractBindData : public FunctionData {
   }
 };
 
+//! Returns the field its bind data names
+void ExtractFieldFunction(DataChunk& args, ExpressionState& state,
+                          Vector& result);
+
+//! Binds the constant name of a field of a "struct" or "union", whose fields
+//! start at `first_field`
+std::unique_ptr<FunctionData> BindNamedField(BindScalarFunctionInput& input,
+                                             std::string_view kind,
+                                             idx_t first_field);
+
 inline bool TryGetStructExtractChildIndex(const BoundFunctionExpression& func,
                                           idx_t& child_idx) {
   if (func.Function().GetName() == "struct_extract_at") {
@@ -47,39 +57,29 @@ inline bool TryGetStructExtractChildIndex(const BoundFunctionExpression& func,
       child_idx = downCast<StructExtractBindData>(*func.BindInfo()).index;
       return true;
     }
-    if (func.GetChildren().size() > 1 &&
-        func.GetChildren()[1]->GetExpressionClass() ==
-          ExpressionClass::BOUND_CONSTANT) {
-      auto& field_value =
-        downCast<BoundConstantExpression>(*func.GetChildren()[1]).GetValue();
-      if (field_value.IsNull()) {
-        return false;
-      }
-      auto index = field_value.GetValue<int64_t>();
-      if (index <= 0) {
-        return false;
-      }
-      child_idx = NumericCast<idx_t>(index - 1);
-      return true;
+    if (func.GetChildren().size() <= 1) {
+      return false;
     }
-    return false;
+    const auto index =
+      BoundConstantExpression::TryGetInt64(*func.GetChildren()[1]);
+    if (!index || *index <= 0) {
+      return false;
+    }
+    child_idx = NumericCast<idx_t>(*index - 1);
+    return true;
   }
   if (func.Function().GetName() != "struct_extract" ||
       func.GetChildren().size() <= 1 ||
-      func.GetChildren()[1]->GetExpressionClass() !=
-        ExpressionClass::BOUND_CONSTANT ||
       func.GetChildren()[0]->GetReturnType().id() != LogicalTypeId::STRUCT) {
     return false;
   }
-  auto& field_value =
-    downCast<BoundConstantExpression>(*func.GetChildren()[1]).GetValue();
-  if (field_value.IsNull() ||
-      field_value.type().id() != LogicalTypeId::VARCHAR) {
+  const auto* name =
+    BoundConstantExpression::TryGetText(*func.GetChildren()[1]);
+  if (!name) {
     return false;
   }
-  child_idx =
-    StructType::GetChildIndexUnsafe(func.GetChildren()[0]->GetReturnType(),
-                                    field_value.GetValue<std::string>());
+  child_idx = StructType::GetChildIndexUnsafe(
+    func.GetChildren()[0]->GetReturnType(), *name);
   return true;
 }
 

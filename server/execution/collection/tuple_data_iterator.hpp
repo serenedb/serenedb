@@ -40,7 +40,7 @@ class TupleDataChunkIterator {
   idx_t GetCurrentChunkCount() const;
   idx_t GetCurrentChunkIndex() const;
   //! Get the Chunk state of the scan state of this iterator
-  TupleDataChunkState& GetChunkState();
+  TupleDataChunkState& GetChunkState() { return state.chunk_state; }
   //! Get the array holding the row locations
   data_ptr_t* GetRowLocations();
 

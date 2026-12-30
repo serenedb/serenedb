@@ -260,38 +260,12 @@ struct CheckedMul {
   }
 };
 
-struct CheckedDiv {
-  static hugeint_t Run(hugeint_t lhs, hugeint_t rhs) {
-    hugeint_t result;
-    hugeint_t remainder;
-    return Hugeint::TryDivMod(lhs, rhs, result, remainder) ? result
-                                                           : hugeint_t(0);
-  }
-  static uhugeint_t Run(uhugeint_t lhs, uhugeint_t rhs) {
-    uhugeint_t result;
-    uhugeint_t remainder;
-    return Uhugeint::TryDivMod(lhs, rhs, result, remainder) ? result
-                                                            : uhugeint_t(0);
-  }
-  template<typename T>
-  static T Run(T lhs, T rhs) {
-    if (rhs == 0 || (kSigned<T> && rhs == static_cast<T>(-1) &&
-                     lhs == std::numeric_limits<T>::min())) {
-      return 0;
-    }
-    return lhs / rhs;
-  }
-};
-
 struct Negate {
   static hugeint_t Run(hugeint_t value) {
     hugeint_t result;
     return Hugeint::TryNegate(value, result) ? result : hugeint_t(0);
   }
-  static uhugeint_t Run(uhugeint_t value) {
-    uhugeint_t result;
-    return Uhugeint::TryNegate(value, result) ? result : uhugeint_t(0);
-  }
+  static uhugeint_t Run(uhugeint_t value) { return -value; }
   template<typename T>
   static T Run(T value) {
     if constexpr (kSigned<T>) {
@@ -477,8 +451,6 @@ SDB_HUGEINT_BINARY(CheckedAdd, Wide, Wide);
 SDB_HUGEINT_BINARY(CheckedSub, Wide, Wide);
 SDB_HUGEINT_BINARY(CheckedMul, Narrow, Narrow);
 SDB_HUGEINT_BINARY(CheckedMul, Wide, Narrow);
-SDB_HUGEINT_BINARY(CheckedDiv, Wide, Div64);
-SDB_HUGEINT_BINARY(CheckedDiv, Wide, Wide);
 
 SDB_HUGEINT_BINARY_WITH(BmBinaryReused, Div, Wide, Div64);
 SDB_HUGEINT_BINARY_WITH(BmBinaryReused, Div, Wide, Pow10);

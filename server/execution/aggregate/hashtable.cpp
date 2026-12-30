@@ -27,6 +27,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/part_off.hpp"
 #include "iresearch/utils/prefetch.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -205,7 +206,7 @@ void GroupedAggregateHashTable::ReferToStrings(
 }
 
 void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
-  if (partitioned_append.chunk_state.string_references &&
+  if (!PART_OFF("nokeep") && partitioned_append.chunk_state.string_references &&
       string_references.EnterBlock(groups)) {
     absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
   }
@@ -1406,7 +1407,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
         addresses[index] = entry.GetPointer();
       }
 
-      if (!layout_ptr->AllConstant()) {
+      if (!layout_ptr->AllConstant() && !PART_OFF("noprefetch")) {
         PrefetchTexts(groups, addresses, need_compare_count);
       }
 

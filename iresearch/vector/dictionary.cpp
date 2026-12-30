@@ -13,6 +13,7 @@
 
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/part_off.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -194,7 +195,13 @@ static const std::shared_ptr<TextHashes>& FindHashes(
   const DictionaryEntry& entry)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry.cached_hashes_lock) {
   if (!entry.cached_hashes) {
-    if (const auto texts = entry.cached_texts.lock()) {
+    if (const auto texts = entry.cached_texts.lock();
+        texts && PART_OFF("attach")) {
+      if (auto* attached =
+            std::atomic_ref(texts->attached).load(std::memory_order_acquire)) {
+        entry.cached_hashes = std::shared_ptr<TextHashes>(texts, attached);
+      }
+    } else if (texts) {
       entry.cached_hashes =
         GlobalObjectCache::Get().Get<TextHashes>(texts->cache, texts->key);
     }
@@ -245,10 +252,23 @@ void DictionaryVector::KeepHashes(const Vector& input) {
   if (!texts || FindHashes(entry)) {
     return;
   }
+  if (PART_OFF("attach")) {
+    auto made = std::make_unique<TextHashes>(entry.data.size());
+    TextHashes* attached = nullptr;
+    if (std::atomic_ref(texts->attached)
+          .compare_exchange_strong(attached, made.get(),
+                                   std::memory_order_acq_rel)) {
+      attached = made.release();
+    }
+    entry.cached_hashes = std::shared_ptr<TextHashes>(texts, attached);
+    return;
+  }
   auto& cache = GlobalObjectCache::Get();
   const auto count = entry.data.size();
   if (cache.CanAdmit(texts->cache, count * sizeof(hash_t))) {
-    entry.cached_hashes = std::make_shared<TextHashes>(count);
+    entry.cached_hashes = PART_OFF("direct")
+                            ? std::make_shared<TextHashes>(entry.data)
+                            : std::make_shared<TextHashes>(count);
     cache.Put(texts->cache, texts->key, entry.cached_hashes);
   }
 }

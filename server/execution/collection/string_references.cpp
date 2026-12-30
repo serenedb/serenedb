@@ -31,6 +31,7 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/part_off.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
@@ -157,7 +158,7 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
                                 const idx_t rows, const idx_t copied_size) {
   seen.added_rows += rows;
   seen.texts_size += copied_size;
-  if (copied_size == 0) {
+  if (copied_size == 0 || PART_OFF("norefer")) {
     return false;
   }
   std::vector<std::shared_ptr<const CachedTexts>> added;

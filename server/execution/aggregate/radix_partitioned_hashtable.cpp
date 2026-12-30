@@ -33,6 +33,7 @@
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/part_off.hpp"
 #include "iresearch/utils/prefetch.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/system/cpu_groups.hpp"
@@ -1979,7 +1980,9 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
   }
 
   if (!GetLayout().AllConstant()) {
-    PrefetchTextsApart(groups);
+    if (!PART_OFF("noprefetch")) {
+      PrefetchTextsApart(groups);
+    }
     lstate.ht->KeepTextHashes(groups);
   }
   if (gstate.pruning) {

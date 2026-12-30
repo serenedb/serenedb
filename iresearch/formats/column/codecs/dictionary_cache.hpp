@@ -44,6 +44,8 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
       _texts{std::move(texts)},
       _heap{heap} {}
 
+  ~DecodedDictionary() final { delete _texts.attached; }
+
   duckdb::idx_t GetEstimatedCacheMemory() const final {
     return _texts.cached_size;
   }

@@ -21,6 +21,7 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/part_off.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/partitioned_aggregate.hpp"
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
@@ -367,7 +368,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
   data.group_limit = std::move(op.group_limit);
   data.group_stats = std::move(op.group_stats);
-  ReuseHashes(plan, downCast<PhysicalHashAggregate>(group_by));
+  if (!PART_OFF("noreuse")) {
+    ReuseHashes(plan, downCast<PhysicalHashAggregate>(group_by));
+  }
   group_by.children.push_back(plan);
   return group_by;
 }

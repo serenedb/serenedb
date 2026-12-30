@@ -102,8 +102,11 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
     return nullptr;
   }
   D_ASSERT(root);
-  auto in_type = expr.GetChildrenMutable()[0]->GetReturnType();
   bool is_regular_in = expr.GetExpressionType() == ExpressionType::COMPARE_IN;
+  if (expr.GetChildren().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
+      ConstantInList::Supports(expr)) {
+    return nullptr;
+  }
   bool all_scalar = true;
   // IN clause with many children: try to generate a mark join that replaces
   // this IN expression we can only do this if the expressions in the expression
@@ -112,20 +115,6 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
     if (!expr.GetChildrenMutable()[i]->IsFoldable()) {
       // non-scalar expression
       all_scalar = false;
-    }
-  }
-  if (expr.GetChildrenMutable().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
-      expr.GetChildrenMutable().size() - 1 <= ConstantInList::MAX_CONSTANTS &&
-      ConstantInList::Supports(in_type)) {
-    bool all_constant = true;
-    for (idx_t i = 1; i < expr.GetChildrenMutable().size(); i++) {
-      auto& child = *expr.GetChildrenMutable()[i];
-      all_constant &=
-        child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-        child.GetReturnType() == in_type;
-    }
-    if (all_constant) {
-      return nullptr;
     }
   }
   const auto& operand = *expr.GetChildren()[0];
@@ -173,7 +162,8 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   // IN clause with many constant children
   // generate a mark join that replaces this IN expression
   // first generate a ColumnDataCollection from the set of expressions
-  std::vector<LogicalType> types = {in_type};
+  const auto& in_type = operand.GetReturnType();
+  std::vector<LogicalType> types(1, in_type);
   auto collection = std::make_unique<ColumnDataCollection>(context, types);
   ColumnDataAppendState append_state;
   collection->InitializeAppend(append_state);
@@ -199,7 +189,7 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   // now generate a ChunkGet that scans this collection
   auto chunk_index = optimizer.binder.GenerateTableIndex();
   auto chunk_scan = std::make_unique<LogicalColumnDataGet>(
-    chunk_index, types, std::move(collection));
+    chunk_index, std::move(types), std::move(collection));
 
   // then we generate the MARK join with the chunk scan on the RHS
   auto mark_index = optimizer.binder.GenerateTableIndex();

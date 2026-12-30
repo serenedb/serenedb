@@ -31,6 +31,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition/print.hpp"
+#include "server/parser/expression/star.hpp"
 #include "server/parser/query_node/query_outputs.hpp"
 #include "server/parser/query_node/set_operation.hpp"
 #include "server/planner/bind_context.hpp"
@@ -56,7 +57,8 @@ bool HasNames(const QueryNode& tree, std::span<const Identifier> names) {
   return !outputs || outputs->size() != names.size() ||
          absl::c_equal(*outputs, names,
                        [](const auto& output, const Identifier& name) {
-                         return output->GetColumnName() == name;
+                         return StarExpression::IsIn(*output) ||
+                                output->GetColumnName() == name;
                        });
 }
 

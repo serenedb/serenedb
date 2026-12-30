@@ -254,11 +254,6 @@ bool MayShow(const Item& item, std::span<const Identifier> names) {
          });
 }
 
-bool ContainsStar(const duckdb::ParsedExpression& expression) {
-  return expression.GetExpressionClass() == duckdb::ExpressionClass::STAR ||
-         absl::c_any_of(expression.Children(), ContainsStar);
-}
-
 template<typename IsTaken>
 std::string FreeName(std::string_view name, IsTaken is_taken) {
   for (size_t i = 1;; ++i) {
@@ -577,8 +572,9 @@ bool CurrentNames::NameOutputs(const duckdb::QueryNode& tree,
   const auto& outputs =
     irs::utils::downCast<duckdb::SelectNode>(*node).select_list;
   if (outputs.size() != columns ||
-      absl::c_any_of(
-        outputs, [](const auto& output) { return ContainsStar(*output); })) {
+      absl::c_any_of(outputs, [](const auto& output) {
+        return duckdb::StarExpression::IsIn(*output);
+      })) {
     return false;
   }
   _names = names;
@@ -664,7 +660,7 @@ const Shown& CurrentNames::ShownBy(const duckdb::QueryNode& node) {
   } else if (const auto* outputs = OutputsOf(node)) {
     shown.names.reserve(outputs->size());
     for (const auto& output : *outputs) {
-      const bool is_star = ContainsStar(*output);
+      const bool is_star = duckdb::StarExpression::IsIn(*output);
       shown.is_open |= is_star;
       shown.names.push_back(is_star ? std::string_view{}
                                     : Keep(output->GetColumnName()));

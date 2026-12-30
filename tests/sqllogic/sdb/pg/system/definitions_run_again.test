@@ -100,7 +100,11 @@ statement ok
 CREATE VIEW dra_v_repeated AS SELECT a, "a:1", b FROM (SELECT unnest({'a': 42, 'b': {'a': 88, 'b': 99}}, recursive := true));
 
 
-foreach view self exists half functions rows star twice texts arrays names repeated
+statement ok
+CREATE VIEW dra_v_single AS SELECT * FROM (SELECT x FROM dra_t) s;
+
+
+foreach view self exists half functions rows star twice texts arrays names repeated single
 
 statement ok
 CREATE TABLE dra_rows_${view} AS SELECT * FROM dra_v_${view};
@@ -120,6 +124,7 @@ dra_v_names	SELECT (NULL !~~ 'a' ESCAPE '$'), (struct_pack("CityName" := 'Rom'))
 dra_v_repeated	SELECT a, "a:1", b FROM (SELECT unnest(struct_pack(a := 42, b := struct_pack(a := 88, b := 99)), recursive := true));
 dra_v_rows	SELECT (dra_two(5)).a AS a, (dra_two(5)).c AS c;
 dra_v_self	SELECT z, y, (SELECT count(*) FROM dra_t AS t2(w) WHERE (w >= z)) AS n FROM (dra_t AS t1(z) INNER JOIN dra_t AS t3(y) ON ((z = (y + 1))));
+dra_v_single	SELECT * FROM (SELECT x FROM dra_t) AS s;
 dra_v_star	SELECT (dra_two(5)).a AS a, (dra_two(5)).c AS c;
 dra_v_texts	SELECT CAST(CAST('"Dra_Bob"' AS regrole) AS text) AS role, json_transform('{"x": "a"}', '{"x": "dra_mood"}') AS j, from_json('["a"]', '["dra_mood"]') AS l;
 dra_v_twice	SELECT * FROM (SELECT * FROM (SELECT a, c FROM dra_two(1)) AS dra_two , (SELECT a, c FROM dra_two(10)) AS dra_two_1 , (SELECT a, c FROM dra_two(100)) AS dra_two_2) AS dra_v_twice(a, c, a_1, c_1, a_2, c_2);
@@ -133,7 +138,7 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/dra_export';
 
 
-foreach view self exists half functions rows star twice texts arrays names repeated
+foreach view self exists half functions rows star twice texts arrays names repeated single
 
 statement ok
 DROP VIEW dra_v_${view};
@@ -150,7 +155,7 @@ statement ok
 IMPORT DATABASE '${__TEST_DIR__}/dra_export';
 
 
-foreach view self exists half functions rows star twice texts arrays names repeated
+foreach view self exists half functions rows star twice texts arrays names repeated single
 
 query
 SELECT (SELECT count(*) FROM (SELECT * FROM dra_v_${view} EXCEPT ALL SELECT * FROM dra_rows_${view}) q) AS more, (SELECT count(*) FROM (SELECT * FROM dra_rows_${view} EXCEPT ALL SELECT * FROM dra_v_${view}) q) AS fewer;

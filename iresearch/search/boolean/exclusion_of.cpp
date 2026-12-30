@@ -49,7 +49,8 @@ bool TakeProbes(std::span<const PostingClause> terms,
       return ProbeOf(PostingClause{TermState{nullptr, PostingMeta{}}}, &child,
                      segment, candidates);
     });
-  if (probes.size() > probe::kFewLeaves) {
+  if (probes.size() > probe::kFewLeaves &&
+      KeepsNotes(terms, filters, candidates)) {
     using Any = probe::OrLeaves<probe::Erased, 0, false, true>;
     auto any = std::make_unique<probe::Impl<Any>>(probes.size(),
                                                   probe::TakeLeaves{probes});

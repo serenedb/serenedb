@@ -200,8 +200,9 @@ TEST(ProbeLeavesTest, threshold_matches_what_enough_clauses_match) {
 
 TEST(ProbeLeavesTest, boost_adds_every_matching_clause) {
   ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
-    const auto check = [&]<size_t N> {
-      irs::probe::BoostLeaves<Erased, N> leaves{size, clauses.Init()};
+    const auto check = [&]<size_t N, bool Remembers> {
+      irs::probe::BoostLeaves<Erased, N, Remembers> leaves{size,
+                                                           clauses.Init()};
       auto score = leaves.PrepareScore(ScoreMergeType::Sum);
       for (doc_id_t doc = 0; doc < range; doc += step) {
         ASSERT_EQ(doc, leaves.Probe(doc));
@@ -209,9 +210,10 @@ TEST(ProbeLeavesTest, boost_adds_every_matching_clause) {
         ASSERT_EQ(clauses.Score(doc), score.Score());
       }
     };
-    check.template operator()<0>();
+    check.template operator()<0, true>();
+    check.template operator()<0, false>();
     if (size == 1) {
-      check.template operator()<1>();
+      check.template operator()<1, false>();
     }
   });
 }
@@ -266,7 +268,7 @@ TEST(ProbeLeavesTest, asks_a_clause_only_where_it_can_match) {
       irs::probe::OrLeaves<Erased, 0, false, true> any{size, clauses.Init()};
       check([&](doc_id_t doc) { any.Probe(doc); });
     }
-    irs::probe::BoostLeaves<Erased> boost{size, clauses.Init()};
+    irs::probe::BoostLeaves<Erased, 0, true> boost{size, clauses.Init()};
     check([&](doc_id_t doc) {
       boost.Probe(doc);
       boost.FetchScoreArgs(0);
@@ -312,7 +314,7 @@ TEST(ProbeLeavesTest, asks_every_clause_where_even_the_last_can_match) {
         CheckDecides(any, clauses, 1, kRange, 1);
       });
       check([&] {
-        irs::probe::BoostLeaves<Erased> boost{size, clauses.Init()};
+        irs::probe::BoostLeaves<Erased, 0, true> boost{size, clauses.Init()};
         auto score = boost.PrepareScore(ScoreMergeType::Sum);
         for (doc_id_t doc = 0; doc != kRange; ++doc) {
           ASSERT_EQ(doc, boost.Probe(doc));

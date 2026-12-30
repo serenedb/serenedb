@@ -84,7 +84,8 @@ Node::ptr MakeSparseLeaves(std::span<const Term> terms,
   return detail::BuildProbeLeaves<Node::ptr>(
     terms, filters, field, segment, interrogations, detail::ProbeOrder::Densest,
     scoring, ClauseFor(segment, ctx, scoring),
-    [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
+    [&]<typename Leaf, bool Notes = false>(size_t size,
+                                           auto&& init) -> Node::ptr {
       const auto make = [&]<typename Any> -> Node::ptr {
         return MakeSparse<utils::Empty, Any, utils::Empty>(
           detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
@@ -92,7 +93,8 @@ Node::ptr MakeSparseLeaves(std::span<const Term> terms,
                                 args...),
           std::forward_as_tuple());
       };
-      if constexpr (std::is_same_v<Leaves<Leaf, 0, false>, OrLeaves<Erased>>) {
+      if constexpr (Notes &&
+                    std::is_same_v<Leaves<Leaf, 0, false>, OrLeaves<Erased>>) {
         if (size > kFewLeaves) {
           return make.template
           operator()<OrLeaves<Erased, 0, detail::kScores<Scoring>, true>>();

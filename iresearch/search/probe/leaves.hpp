@@ -386,7 +386,7 @@ class ThresholdLeaves {
   uint32_t _min_match;
 };
 
-template<Type Leaf, size_t N = 0>
+template<Type Leaf, size_t N = 0, bool Remembers = false>
 class BoostLeaves {
  public:
   static constexpr bool kDecides = false;
@@ -394,7 +394,6 @@ class BoostLeaves {
     requires(Leaf& leaf, const doc_id_t* targets, uint32_t n) {
       { leaf.Hits(targets, n) } -> std::same_as<ScoreMask>;
     };
-  static constexpr bool kNotes = N == 0 && std::is_same_v<Leaf, Erased>;
 
   template<typename Init>
   BoostLeaves(size_t size, Init&& init, bool own_sum = false)
@@ -424,7 +423,7 @@ class BoostLeaves {
         return;
       }
     }
-    if constexpr (!kNotes) {
+    if constexpr (!Remembers) {
       GatherHeld(_leaves, _held, 0, doc, slot);
     } else if (_leaves.size() <= kFewLeaves) {
       _next.GatherFew(_leaves, _held, doc, slot);
@@ -483,9 +482,9 @@ class BoostLeaves {
   doc_id_t _doc = doc_limits::kInvalid;
   [[no_unique_address]] utils::Need<kDefers, bool> _deferred{};
   bool _own_sum;
-  [[no_unique_address]] utils::Need<kNotes, doc_id_t> _least =
+  [[no_unique_address]] utils::Need<Remembers, doc_id_t> _least =
     doc_limits::kInvalid;
-  [[no_unique_address]] utils::Need<kNotes, NextDocs> _next{_leaves.size()};
+  [[no_unique_address]] utils::Need<Remembers, NextDocs> _next{_leaves.size()};
 };
 
 class NoLeaves {

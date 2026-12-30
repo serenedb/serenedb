@@ -133,10 +133,11 @@ Result<Family> MakeConjunction(
                     .uniformity = uniformity,
                     .recipe = recipe},
         probe::ScoredClauseOf(segment, Family::Scoring(ctx), recipe),
-        [&]<typename Leaf>(size_t size, auto&& init) -> Result<Family> {
+        [&]<typename Leaf, bool Notes = false>(size_t size,
+                                               auto&& init) -> Result<Family> {
           return ResolveBoostArity<Family>(
             size, [&]<size_t N> -> Result<Family> {
-              using Boost = probe::BoostLeaves<Leaf, N>;
+              using Boost = probe::BoostLeaves<Leaf, N, Notes && N == 0>;
               const auto boost = std::forward_as_tuple(
                 size, std::forward<decltype(init)>(init), own_sum);
               if (no_must) {

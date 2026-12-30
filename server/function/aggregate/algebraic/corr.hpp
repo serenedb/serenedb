@@ -43,17 +43,6 @@ struct CorrOperation : public PairAggregate<CorrOperation> {
     state.dev_pop_y = {moments.count, moments.mean_y, moments.squares_y};
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    CovarOperation::Combine<CovarState, OP>(source.cov_pop, target.cov_pop,
-                                            aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.dev_pop_x, target.dev_pop_x, aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.dev_pop_y, target.dev_pop_y, aggr_input_data);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {

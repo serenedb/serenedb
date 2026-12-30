@@ -1812,15 +1812,10 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(
         state.lhs_join_keys, state.lhs_probe_data, chunk, nullptr);
       return OperatorResultType::NEED_MORE_INPUT;
     }
-    if (EmptyResultIfRHSIsEmpty()) {
-      return OperatorResultType::FINISHED;
-    }
     // for empty result, only need output columns (no predicate evaluation)
     state.lhs_output_data.ReferenceColumns(input, lhs_output_columns.col_idxs);
-    ConstructEmptyJoinResult(sink.hash_table->join_type,
-                             sink.hash_table->has_null, state.lhs_output_data,
-                             chunk);
-    return OperatorResultType::NEED_MORE_INPUT;
+    return JoinEmptyRight(state.lhs_output_data, chunk,
+                          sink.hash_table->has_null);
   }
 
   if (sink.external && !state.initialized) {
@@ -2358,9 +2353,7 @@ void HashJoinLocalSourceState::ExternalProbe(HashJoinGlobalSinkState& sink,
     // for empty result, only need output columns (no predicate evaluation)
     lhs_output_data.ReferenceColumns(lhs_probe_chunk,
                                      gstate.op.lhs_output_columns.col_idxs);
-    gstate.op.ConstructEmptyJoinResult(sink.hash_table->join_type,
-                                       sink.hash_table->has_null,
-                                       lhs_output_data, chunk);
+    gstate.op.JoinEmptyRight(lhs_output_data, chunk, sink.hash_table->has_null);
     empty_ht_probe_in_progress = true;
     return;
   }

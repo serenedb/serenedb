@@ -36,8 +36,11 @@ class PhysicalJoin : public CachingPhysicalOperator {
 
  public:
   bool EmptyResultIfRHSIsEmpty() const;
+  //! The join of 'left' with no rows, some of them may have been left out as
+  //! their keys were NULL
+  OperatorResultType JoinEmptyRight(DataChunk& left, DataChunk& result,
+                                    bool has_null = false) const;
 
-  static bool HasNullValues(DataChunk& chunk);
   static void ConstructSemiJoinResult(DataChunk& left, DataChunk& result,
                                       bool found_match[]);
   static void ConstructAntiJoinResult(DataChunk& left, DataChunk& result,

@@ -44,10 +44,6 @@ class PhysicalComparisonJoin : public PhysicalJoin {
   //! Re-order join conditions so that equality predicates are first, followed
   //! by other predicates
   static void ReorderConditions(std::vector<JoinCondition>& conditions);
-
-  //! Construct the join result of a join with an empty RHS
-  static void ConstructEmptyJoinResult(JoinType type, bool has_null,
-                                       DataChunk& input, DataChunk& result);
 };
 
 }  // namespace duckdb

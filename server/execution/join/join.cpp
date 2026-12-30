@@ -12,6 +12,7 @@
 #include "server/execution/join/join.hpp"
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "server/execution/join/hash_join.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -21,6 +22,29 @@ namespace duckdb {
 bool PhysicalJoin::EmptyResultIfRHSIsEmpty() const {
   // then no row of the LHS has a match
   return DropsUnmatched(join_type, 0);
+}
+
+OperatorResultType PhysicalJoin::JoinEmptyRight(DataChunk& left,
+                                                DataChunk& result,
+                                                bool has_null) const {
+  if (EmptyResultIfRHSIsEmpty()) {
+    return OperatorResultType::FINISHED;
+  }
+  if (join_type == JoinType::ANTI) {
+    result.Reference(left);
+  } else if (join_type == JoinType::MARK) {
+    DataChunk no_keys;
+    ConstructMarkJoinResult(no_keys, left, result, nullptr, has_null);
+  } else {
+    result.SetChildCardinality(left.size());
+    for (idx_t i = 0; i < left.ColumnCount(); i++) {
+      result.data[i].Reference(left.data[i]);
+    }
+    for (idx_t i = left.ColumnCount(); i < result.ColumnCount(); i++) {
+      ConstantVector::SetNull(result.data[i], count_t(left.size()));
+    }
+  }
+  return OperatorResultType::NEED_MORE_INPUT;
 }
 
 //===--------------------------------------------------------------------===//

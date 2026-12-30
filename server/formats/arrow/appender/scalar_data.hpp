@@ -13,6 +13,8 @@
 
 #include <absl/base/internal/endian.h>
 
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 #include "server/formats/arrow/scan.hpp"
 
@@ -34,7 +36,13 @@ struct ArrowIntervalConverter {
     ArrowInterval result;
     result.months = input.months;
     result.days = input.days;
-    result.nanoseconds = input.micros * Interval::NANOS_PER_MICRO;
+    if (!TryMultiplyOperator::Operation(input.micros, Interval::NANOS_PER_MICRO,
+                                        result.nanoseconds)) {
+      throw ConversionException(
+        "Could not convert INTERVAL to Arrow: %lld microseconds exceeds the "
+        "range of the Arrow interval's nanosecond field",
+        input.micros);
+    }
     return result;
   }
 };

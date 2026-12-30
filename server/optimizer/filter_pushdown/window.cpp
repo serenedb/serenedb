@@ -167,7 +167,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
   // investigate the partitions if a filter applies to a partition in each
   // window expression then you can push the filter into the children.
   std::vector<column_binding_set_t> window_exprs_partition_bindings;
-  expression_map_t<idx_t> window_partition_funcs;
+  expression_set_t shared_funcs;
   for (auto& expr : window.expressions) {
     if (expr->GetExpressionClass() != ExpressionClass::BOUND_WINDOW) {
       continue;
@@ -181,6 +181,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
       return FinishPushdown(std::move(op));
     }
     column_binding_set_t partition_bindings;
+    expression_set_t partition_funcs;
     // 2. Get the binding information of the partitions of the window expression
     for (auto& partition_expr : partitions) {
       switch (partition_expr->GetExpressionType()) {
@@ -200,13 +201,20 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
               downCast<BoundFunctionExpression>(*partition_expr);
             auto& children = partition_func.GetChildren();
             if (children.size() == 1) {
-              window_partition_funcs[partition_func]++;
+              partition_funcs.insert(partition_func);
             }
           }
           break;
         default:
           break;
       }
+    }
+    if (window_exprs_partition_bindings.empty()) {
+      shared_funcs = std::move(partition_funcs);
+    } else {
+      absl::erase_if(shared_funcs, [&](const auto& func) {
+        return !partition_funcs.contains(func);
+      });
     }
     window_exprs_partition_bindings.push_back(std::move(partition_bindings));
   }
@@ -228,13 +236,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
     // Now look for filters of the form b 𝜃 c, 𝜃 𝜖 { < <= = >= > IDF INDF}, b 𝜖
     // P If the partition expression e(b) is order-preserving, we can inject
     // (not push down!) a predicate of the form e(b) 𝜃' e(c)
-    for (const auto& p : window_partition_funcs) {
-      // Skip partition functions that are not in all window functions
-      if (p.second != window_exprs_partition_bindings.size()) {
-        continue;
-      }
-      auto aux_filter =
-        CreateAuxiliaryFilter(optimizer.context, p.first, *filter);
+    for (const auto& func : shared_funcs) {
+      auto aux_filter = CreateAuxiliaryFilter(optimizer.context, func, *filter);
       if (aux_filter) {
         pushdown.filters.push_back(std::move(aux_filter));
       }

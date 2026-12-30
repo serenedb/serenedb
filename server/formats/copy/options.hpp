@@ -234,7 +234,7 @@ CopyFormatOptions ParseCopyFormatOptions(
 
 void CheckCopyFormatOptions(const CopyFormatOptions& options, bool from);
 
-void NormalizeCopyErrorOptions(std::string_view format,
+void NormalizeCopyErrorOptions(const Identifier& format,
                                identifier_map_t<std::vector<Value>>& options);
 
 template<typename Options>

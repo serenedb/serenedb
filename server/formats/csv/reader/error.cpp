@@ -164,16 +164,17 @@ void CSVErrorHandler::Throw(const CSVError& csv_error) {
   if (!csv_error.sqlstate.empty()) {
     ThrowCopyError(csv_error);
   }
-  const bool print_line = PrintLineNumber(csv_error);
-  const bool has_row = print_line && !csv_error.csv_row.empty();
-  const auto error = absl::StrCat(
-    print_line ? "CSV Error on Line: " : "",
-    print_line ? absl::StrCat(GetLineInternal(csv_error.error_info))
-               : std::string{},
-    print_line ? "\n" : "", has_row ? "Original Line: " : "",
-    has_row ? csv_error.csv_row : std::string_view{}, has_row ? "\n" : "",
-    csv_error.full_error_message.empty() ? csv_error.error_message
-                                         : csv_error.full_error_message);
+  std::string error;
+  if (PrintLineNumber(csv_error)) {
+    absl::StrAppend(&error, "CSV Error on Line: ",
+                    GetLineInternal(csv_error.error_info), "\n");
+    if (!csv_error.csv_row.empty()) {
+      absl::StrAppend(&error, "Original Line: ", csv_error.csv_row, "\n");
+    }
+  }
+  absl::StrAppend(&error, csv_error.full_error_message.empty()
+                            ? csv_error.error_message
+                            : csv_error.full_error_message);
   switch (csv_error.type) {
     case CAST_ERROR:
       throw ConversionException(error);

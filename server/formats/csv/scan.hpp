@@ -197,8 +197,9 @@ class CsvScanGlobal {
 
  private:
   std::optional<CsvPosition> SkipRows(const RowSource& rows, idx_t size,
-                                      idx_t count) const;
-  void FindStart(idx_t size, const RowSource& rows);
+                                      const RowDialect& dialect, idx_t count,
+                                      CsvPosition from) const;
+  CsvPosition FindStart(idx_t size, const RowSource& rows);
   NewLineIdentifier CopyInputLineEnds(const RowSource& rows) const;
   void MatchHeader(RowSource& rows, CsvPosition header) const;
 };

@@ -45,6 +45,7 @@ struct RowDialect {
 
   bool operator==(const RowDialect& other) const = default;
   void SetDelimiter(const CsvGrammar& grammar);
+  RowDialect SkippedLines() const;
 
   char delimiter = ',';
   char delimiter_tail[3] = {};

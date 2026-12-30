@@ -458,7 +458,7 @@ int64_t CheckedNumber(CopyOptionId id, int64_t number) {
       if (number < 0) {
         throw BinderException(
           "Unsupported parameter for %s: cannot be negative",
-          std::string{magic_enum::enum_name(id)});
+          magic_enum::enum_name(id));
       }
       break;
   }
@@ -505,8 +505,7 @@ CsvOptionValue ParseCsvOption(const CsvOption& known, const Identifier& key,
       }
       if (mark.size() > 1) {
         throw InvalidInputException(
-          "The %s option cannot exceed a size of 1 byte.",
-          std::string{known.name});
+          "The %s option cannot exceed a size of 1 byte.", known.name);
       }
       option.byte = mark.empty() ? '\0' : mark[0];
       break;
@@ -525,19 +524,18 @@ CsvOptionValue ParseCsvOption(const CsvOption& known, const Identifier& key,
     case TIMESTAMP_FORMAT:
       option.text = ParseDateFormatOption(LogicalTypeId::TIMESTAMP, text());
       break;
-    case HEADER:
-      option.match = !values.empty() &&
-                     absl::EqualsIgnoreCase(values[0].ToString(), "match");
-      if (option.match) {
+    case HEADER: {
+      const auto written = OptionText(values);
+      option.match = absl::EqualsIgnoreCase(written, "match");
+      if (option.match || values.empty()) {
         option.flag = true;
       } else if (!copy) {
         option.flag = CopyOptionBool(values, key);
-      } else if (values.empty()) {
-        option.flag = true;
-      } else if (!ParsePostgresBool(OptionText(values), option.flag)) {
+      } else if (!ParsePostgresBool(written, option.flag)) {
         ThrowInvalid("header requires a Boolean value or \"match\"");
       }
       break;
+    }
     case NULL_STR:
       option.texts =
         copy ? CopyNulls(key, values, syntax == OptionSyntax::COPY_FROM)
@@ -572,9 +570,9 @@ CsvOptionValue ParseCsvOption(const CsvOption& known, const Identifier& key,
       break;
     case RENDERING:
     case QUOTING:
-      option.rendering = ValueRenderingFromString(
-        text(),
-        copy ? absl::AsciiStrToUpper(known.name) : std::string{known.name});
+      option.rendering = copy ? ValueRenderingFromString(
+                                  text(), absl::AsciiStrToUpper(known.name))
+                              : ValueRenderingFromString(text(), known.name);
       break;
     case PREFIX:
     case SUFFIX:
@@ -1062,26 +1060,29 @@ CopyFormatOptions ParseCopyFormatOptions(
   CopyFormatOptions result;
   result.format = format;
   result.detect = detect;
+  if (detect) {
+    result.rendering = ValueRendering::NATIVE;
+  }
   if (format == CopyFormat::CSV) {
     result.delimiter = ",";
     result.nulls = {""};
   }
-  std::vector<std::pair<const CsvOption*, const std::vector<Value>*>> known;
+  std::vector<std::pair<const CsvOption*, decltype(&*options.begin())>> known;
   known.reserve(options.size());
   optional_ptr<const Identifier> unknown;
-  for (const auto& [name, values] : options) {
-    if (const auto option = FindCsvOption(name)) {
-      known.emplace_back(option.get(), &values);
-    } else if (!unknown || name < *unknown) {
-      unknown = name;
+  for (const auto& entry : options) {
+    if (const auto option = FindCsvOption(entry.first)) {
+      known.emplace_back(option.get(), &entry);
+    } else if (!unknown || entry.first < *unknown) {
+      unknown = entry.first;
     }
   }
   absl::c_sort(known);
   result.given.reserve(known.size());
-  for (const auto& [option, values] : known) {
+  for (const auto& [option, entry] : known) {
     CheckUse(*option, format, from);
     auto parsed =
-      ParseCsvOption(*option, Identifier{option->name}, *values,
+      ParseCsvOption(*option, entry->first, entry->second,
                      from ? OptionSyntax::COPY_FROM : OptionSyntax::COPY_TO);
     if (format == CopyFormat::BINARY && parsed.flag &&
         (parsed.id == ON_ERROR || parsed.id == IGNORE_ERRORS)) {
@@ -1127,7 +1128,7 @@ void CheckCopyFormatOptions(const CopyFormatOptions& options, bool from) {
   CheckCopyCompression(options.compression, options.compression_level);
 }
 
-void NormalizeCopyErrorOptions(std::string_view format,
+void NormalizeCopyErrorOptions(const Identifier& format,
                                identifier_map_t<std::vector<Value>>& options) {
   if (format == "csv" || format == "text" || format == "binary") {
     return;

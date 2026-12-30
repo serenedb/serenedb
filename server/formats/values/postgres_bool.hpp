@@ -56,7 +56,7 @@ inline bool ParsePostgresBoolOption(std::span<const Value> values,
   }
   bool result;
   if (!ParsePostgresBool(values[0].ToString(), result)) {
-    throw ParserException("%s requires a Boolean value", std::string(option));
+    throw ParserException("%s requires a Boolean value", option);
   }
   return result;
 }

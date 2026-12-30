@@ -104,8 +104,6 @@ void CSVReaderOptions::CheckMarks() const {
   }
   Disjoint(comment, quote, "COMMENT", "QUOTE");
   NotInside(comment, delimiter, "COMMENT", "DELIMITER");
-  NotInside(thousands_separator, decimal_separator, "THOUSANDS",
-            "DECIMAL_SEPARATOR");
   for (const auto& null : null_str) {
     if (null.empty()) {
       continue;
@@ -150,12 +148,14 @@ void CSVReaderOptions::ApplyOption(const CsvOptionValue& option,
                                    std::span<const Identifier> expected_names) {
   auto& state = dialect_options.state_machine_options;
   if (Given(option.id)) {
+    if (option.id == CopyOptionId::DELIMITER) {
+      throw BinderException(
+        "CSV Reader function option delim and sep are aliases, only one can be "
+        "supplied");
+    }
     throw BinderException(
-      option.id == CopyOptionId::DELIMITER
-        ? std::string{"CSV Reader function option delim and sep are aliases, "
-                      "only one can be supplied"}
-        : absl::StrCat("CSV Reader function option ", option.key,
-                       " was already supplied under another name"));
+      "CSV Reader function option %s was already supplied under another name",
+      option.key);
   }
   given |= uint64_t{1} << std::to_underlying(option.id);
   switch (option.id) {
@@ -417,6 +417,8 @@ void CSVReaderOptions::Verify(MultiFileOptions& file_options) {
     throw InvalidInputException(
       "The comment option cannot be a newline character.");
   }
+  NotInside(thousands_separator, decimal_separator, "THOUSANDS",
+            "DECIMAL_SEPARATOR");
   if (rejects_table_name.IsSetByUser() && !store_rejects.GetValue() &&
       store_rejects.IsSetByUser()) {
     throw BinderException(

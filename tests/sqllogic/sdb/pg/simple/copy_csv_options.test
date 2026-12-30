@@ -266,6 +266,62 @@ TRUNCATE cco_faulty;
 endloop
 
 
+# skipped lines are plain lines, a quote or a backslash in them means nothing
+statement ok
+COPY (SELECT encode(E'Sizes in 5" steps\\\na,b\n1,2\n"3","4"')) TO '${__TEST_DIR__}/cco_title.csv' (FORMAT blob);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_title.csv' (FORMAT csv, SKIP 1, HEADER);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_title.csv' (FORMAT csv, SKIP 1, HEADER MATCH);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_title.csv' (SKIP 1, HEADER MATCH);
+
+
+statement ok
+COPY (SELECT encode(E'Sizes in 5" steps\\\na,b\n1,2\n3,4')) TO '${__TEST_DIR__}/cco_title.txt' (FORMAT blob);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_title.txt' (FORMAT text, DELIMITER ',', SKIP 1, HEADER MATCH);
+
+
+query
+SELECT a, b, count(*) AS n FROM cco_faulty GROUP BY a, b ORDER BY a;
+----
+a	b	n
+1	2	4
+3	4	4
+
+
+statement ok
+TRUNCATE cco_faulty;
+
+
+# a file whose name says no format is text, and ON_ERROR means the same there
+statement ok
+COPY (SELECT encode(E'1\n2\t3\nx\t4')) TO '${__TEST_DIR__}/cco_faulty.dat' (FORMAT blob);
+
+
+statement error
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.dat' (ON_ERROR ignore);
+----
+db error: ERROR: missing data for column "b"
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.dat' (ON_ERROR ignore, NULL_PADDING);
+
+
+statement ok
+TRUNCATE cco_faulty;
+
+
 # without strict mode a row keeps the columns that fit
 statement ok
 COPY (SELECT encode(E'4,5,6')) TO '${__TEST_DIR__}/cco_long.csv' (FORMAT blob);
@@ -381,6 +437,45 @@ statement count 2
 COPY cco FROM '${__TEST_DIR__}/cco_detected.csv' (FORMAT csv, AUTO_DETECT, HEADER MATCH);
 
 
+# without FORMAT the values may have PostgreSQL's or DuckDB's form, with FORMAT csv they have PostgreSQL's, whichever
+# other options are given
+statement ok
+CREATE TABLE cco_forms (id int DEFAULT 7, tags int[]);
+
+
+statement ok
+COPY (SELECT encode(E'1;"{1,2}"\n2;"[3, 4]"\nD;')) TO '${__TEST_DIR__}/cco_forms.csv' (FORMAT blob);
+
+
+statement count 3
+COPY cco_forms FROM '${__TEST_DIR__}/cco_forms.csv' (DEFAULT 'D');
+
+
+query
+SELECT id, tags FROM cco_forms ORDER BY id;
+----
+id	tags
+1	{1,2}
+2	{3,4}
+7	NULL
+
+
+statement error
+COPY cco_forms FROM '${__TEST_DIR__}/cco_forms.csv' (FORMAT csv, DELIMITER ';', SKIP 1, DEFAULT 'D');
+----
+db error: ERROR: invalid input syntax for type integer[]: "[3, 4]"
+
+
+statement count 2
+COPY cco_forms FROM '${__TEST_DIR__}/cco_forms.csv' (FORMAT csv, DELIMITER ';', SKIP 1, DEFAULT 'D', RENDERING duckdb);
+
+
+statement error
+COPY cco_forms FROM '${__TEST_DIR__}/cco_forms.csv' (RENDERING postgres, DEFAULT 'D');
+----
+db error: ERROR: invalid input syntax for type integer[]: "[3, 4]"
+
+
 # comment lines don't stop the detection when the columns are known, also before the header
 statement ok
 COPY (SELECT encode(E'# made by hand\nid;name;tags;day\n1;"a;b";{1,2};2024-01-02\n# in between\n2;c;;'))
@@ -437,6 +532,12 @@ db error: ERROR: QUOTING must be 'duckdb' or 'postgres', got 'mysql'
 
 
 # options that do not fit together
+statement error
+COPY cco_formats FROM '${__TEST_DIR__}/cco_formats.csv' (FORMAT csv, DELIMITER ';', THOUSANDS '.');
+----
+db error: ERROR: THOUSANDS must not appear in the DECIMAL_SEPARATOR specification and vice versa
+
+
 statement error
 COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, DELIMITER ',', COMMENT ',');
 ----

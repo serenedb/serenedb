@@ -231,6 +231,18 @@ void RowDialect::SetDelimiter(const CsvGrammar& grammar) {
   distinct_delimiter = grammar.distinct_delimiter;
 }
 
+RowDialect RowDialect::SkippedLines() const {
+  auto lines = *this;
+  if (!duckdb) {
+    lines.quote = '\0';
+    lines.escape = '\0';
+    lines.quoting = RowQuoting::NONE;
+    lines.backslash = false;
+    lines.escape_in_quotes = false;
+  }
+  return lines;
+}
+
 RowDialect RowDialect::For(const CSVStateMachine& state_machine) {
   const auto grammar = CsvGrammar::For(state_machine);
   const auto& options = state_machine.options;

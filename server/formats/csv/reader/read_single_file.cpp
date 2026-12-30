@@ -145,7 +145,7 @@ static void ApplyCopyRules(CSVReaderOptions& options,
   options.auto_detect = copy.detect;
   options.allow_quoted_nulls = false;
   options.escape_sequences = text;
-  options.rendering = ValueRendering::POSTGRES;
+  options.rendering = copy.rendering;
   options.log_verbosity = CopyLogVerbosity::DEFAULT;
   options.null_str = copy.nulls;
   for (const auto& option : copy.given) {

@@ -212,8 +212,7 @@ catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
   };
   if (absl::c_any_of(_state->entries[macro.name], takes_the_same)) {
     throw InternalException(
-      "A macro %s with the same parameters is already registered",
-      std::string{macro.name});
+      "A macro %s with the same parameters is already registered", macro.name);
   }
   auto& added = *definition;
   Add(Kind::Function, macro.name, std::move(definition));

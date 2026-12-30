@@ -606,9 +606,9 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
   count_only = (columns.empty() || source.placeholder) && filters.empty() &&
                source.file_row_number == DConstants::INVALID_INDEX;
   lean_batches = !count_only && !late_materialization;
-  FindStart(size, head);
+  const auto header = FindStart(size, head);
   if (options.header_match && !source.sniffing) {
-    MatchHeader(head, *SkipRows(head, size, skip_rows - 1));
+    MatchHeader(head, header);
   }
   if (!source.sniffing) {
     input->ReadInOrder();
@@ -642,17 +642,13 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
 
 std::optional<CsvPosition> CsvScanGlobal::SkipRows(const RowSource& rows,
                                                    idx_t size,
-                                                   idx_t count) const {
+                                                   const RowDialect& dialect,
+                                                   idx_t count,
+                                                   CsvPosition from) const {
   if (count == 0) {
-    char head[3];
-    return CsvPosition{
-      .offset = skip_bom ? StringUtil::ByteOrderMarkSize(
-                             {head, rows.ReadFully(head, sizeof(head), 0)})
-                         : 0,
-    };
+    return from;
   }
-  RowSkip skip(postgres_fields ? lean->Dialect() : RowDialect::DuckDB(grammar),
-               count);
+  RowSkip skip(dialect, count, from.offset);
   const idx_t offset =
     ReadHead(rows, false, [&](std::string_view chunk, idx_t at, bool last) {
       return skip.Feed(chunk.data(), at, at + chunk.size(), last);
@@ -663,14 +659,34 @@ std::optional<CsvPosition> CsvScanGlobal::SkipRows(const RowSource& rows,
   return CsvPosition{
     .offset = std::min(
       skip.Start() == DConstants::INVALID_INDEX ? offset : skip.Start(), size),
-    .lines = skip.Lines(),
+    .lines = from.lines + skip.Lines(),
   };
 }
 
-void CsvScanGlobal::FindStart(idx_t size, const RowSource& rows) {
-  const auto data = SkipRows(rows, size, skip_rows).value_or(CsvPosition{});
-  start = data.offset;
-  start_lines = data.lines;
+CsvPosition CsvScanGlobal::FindStart(idx_t size, const RowSource& rows) {
+  CsvPosition header;
+  if (skip_bom && (skip_rows == 0 || options.header_match)) {
+    char head[3];
+    header.offset = StringUtil::ByteOrderMarkSize(
+      {head, rows.ReadFully(head, sizeof(head), 0)});
+  }
+  const auto dialect =
+    postgres_fields ? lean->Dialect() : RowDialect::DuckDB(grammar);
+  const bool apart =
+    !source.sniffing && (postgres_fields || options.header_match);
+  const idx_t headers =
+    apart && options.dialect_options.header.GetValue() ? 1 : 0;
+  auto data =
+    SkipRows(rows, size, dialect.SkippedLines(), skip_rows - headers, header);
+  if (data) {
+    header = *data;
+    data = SkipRows(rows, size, dialect, headers, header);
+  }
+  if (data) {
+    start = data->offset;
+    start_lines = data->lines;
+  }
+  return header;
 }
 
 NewLineIdentifier CsvScanGlobal::CopyInputLineEnds(
@@ -1242,6 +1258,9 @@ bool CsvScan::TakeCopyDefault(const CsvScanColumn& column, Vector& vector,
                               CsvRowError& error) {
   const auto column_idx = static_cast<idx_t>(&column - global.columns.data());
   FlatVector::SetNull(vector, target, true);
+  if (!global.copy) {
+    return true;
+  }
   if (copy_defaults[column_idx]) {
     copy_defaulted[column_idx].push_back(target);
     return true;

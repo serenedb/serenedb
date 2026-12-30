@@ -189,7 +189,7 @@ idx_t CsvColumnCounter::SkipRows(CSVBufferManager& buffer_manager,
   if (rows == 0) {
     return 0;
   }
-  RowSkip skip(RowDialect::For(state_machine), rows);
+  RowSkip skip(RowDialect::For(state_machine).SkippedLines(), rows);
   idx_t offset = 0;
   for (idx_t index = 0;; index++) {
     auto handle = buffer_manager.GetBuffer(index);

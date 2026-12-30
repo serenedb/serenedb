@@ -1,0 +1,97 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE acr_read (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO acr_read
+SELECT i, (SELECT string_agg(md5((i * 16 + j)::TEXT), '') FROM range(16) r(j)) FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acr_read;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection writer
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TEMP TABLE acr_snapshot AS
+  SELECT size, last_modified FROM read_blob('${SDB_DATADIR}/snapshot');
+
+
+connection writer
+statement ok
+CREATE TEMP TABLE acr_named AS SELECT filename AS file, size FROM read_blob('${SDB_DATADIR}/segments/*');
+
+
+connection writer
+query
+SELECT (SELECT sum(size) FROM acr_named) > (SELECT size FROM acr_snapshot) AS files_larger_than_snapshot;
+----
+files_larger_than_snapshot
+t
+
+
+connection reader
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection reader
+query
+SELECT count(*) AS n, sum(id) AS ids FROM acr_read;
+----
+n	ids
+1000	499500
+
+
+connection writer
+statement ok
+TRUNCATE acr_read;
+
+
+connection writer
+query
+SELECT (SELECT value FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes') AS counted_while_read,
+       (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*') WHERE file IN (SELECT file FROM acr_named))
+       = (SELECT count(*) FROM acr_named) AS all_left;
+----
+counted_while_read	all_left
+0	t
+
+
+connection reader
+query
+SELECT count(*) AS n, sum(id) AS ids FROM acr_read;
+----
+n	ids
+1000	499500
+
+
+connection reader
+statement ok
+COMMIT;
+
+
+connection writer
+query ok retry 40 backoff 250ms
+SELECT b.last_modified > s.last_modified AS written_when_idle,
+       (SELECT value FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes') AS counted,
+       (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*') WHERE file IN (SELECT file FROM acr_named)) AS left_over
+FROM read_blob('${SDB_DATADIR}/snapshot') b, acr_snapshot s;
+----
+written_when_idle	counted	left_over
+t	0	0

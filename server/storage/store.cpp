@@ -98,9 +98,16 @@ void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
   }
 }
 
+void ParkHeld(const std::string& root,
+              std::vector<irs::ReleasedSegment>& segments) {
+  if (catalog::Pins::Get().ParkHeld(root, segments)) {
+    RequestSettleLog();
+  }
+}
+
 void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
   auto segments = released.Take();
-  catalog::Pins::Get().ParkHeld(root, segments);
+  ParkHeld(root, segments);
   if (!catalog::TryRemoveFiles(root, segments)) {
     released.Return(std::move(segments));
   }
@@ -286,7 +293,7 @@ Store::~Store() {
       [root = _root, location = std::move(_location)](
         std::vector<irs::ReleasedSegment> segments) mutable noexcept {
         location.reset();
-        catalog::Pins::Get().ParkHeld(root, segments);
+        ParkHeld(root, segments);
         if (!segments.empty()) {
           catalog::RemoveFiles(std::move(root), std::move(segments));
         }

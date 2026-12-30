@@ -549,7 +549,7 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
 struct PlacedFiles {
   std::string directory;
   std::vector<Oid> relations;
-  irs::FileKinds files;
+  irs::FilesById files;
 };
 
 using FilesByTablespace = irs::containers::FlatHashMap<Oid, PlacedFiles>;
@@ -578,7 +578,7 @@ FilesByTablespace ReplayedFiles(const ServerDirectory& directory,
     }
     placed.relations.push_back(oid);
     for (const auto& [_, segment] : rows.Segments()) {
-      irs::AddFileKinds(segment.logged.files, placed.files);
+      irs::AddFiles(segment.logged.files, placed.files);
     }
   }
   return files;
@@ -587,7 +587,7 @@ FilesByTablespace ReplayedFiles(const ServerDirectory& directory,
 FilesByTablespace MissingFiles(FilesByTablespace missing,
                                std::vector<StoreListing>& listings) {
   SDB_ASSERT(listings.empty());
-  std::vector<irs::FileKinds*> named;
+  std::vector<irs::FilesById*> named;
   std::vector<std::string> directories;
   named.reserve(missing.size());
   directories.reserve(missing.size());
@@ -609,8 +609,8 @@ FilesByTablespace MissingFiles(FilesByTablespace missing,
       if (it == files.end()) {
         continue;
       }
-      it->second &= static_cast<uint8_t>(~*kind);
-      if (it->second == 0) {
+      it->second.kinds &= static_cast<uint8_t>(~*kind);
+      if (it->second.kinds == 0) {
         files.erase(it);
       }
     }
@@ -644,7 +644,7 @@ std::vector<LostSegments> FindLostSegments(
         irs::ForEachSetBit(files.kinds, [&](uint32_t bit) {
           const auto it = placed.files.find(files.ids[bit]);
           if (it != placed.files.end()) {
-            gone |= it->second & static_cast<uint8_t>(1U << bit);
+            gone |= it->second.kinds & static_cast<uint8_t>(1U << bit);
           }
         });
         if (gone == 0) {
@@ -684,9 +684,8 @@ std::vector<LostSegments> FindLostSegments(
 
 void DropLostSegments(Log& log, LogContents& contents,
                       std::span<const LostSegments> lost) {
-  irs::ChangedFiles files;
   for (const auto& [oid, rows, delta] : lost) {
-    contents.rows.at(oid).Drop(delta.drop, delta.drop_memory, files);
+    contents.rows.at(oid).Drop(delta.drop, delta.drop_memory);
     const auto& header = contents.objects.at(oid)->header;
     SDB_WARN(STARTUP, "dropped ", delta.drop.size(), " segment(s) with ", rows,
              " rows of ", header.name, " (oid ", oid, ")",
@@ -696,9 +695,7 @@ void DropLostSegments(Log& log, LogContents& contents,
   writer.Rows(lost.size(), [&](size_t i) {
     return RelationRows{.relation = lost[i].relation, .delta = &lost[i].delta};
   });
-  auto record = std::move(writer).Finish();
-  record.SetFileBytes(files.Bytes());
-  log.Append(std::move(record));
+  log.Append(std::move(writer).Finish());
 }
 
 void ParkUnused(const FilesByTablespace& snapshot,
@@ -706,12 +703,12 @@ void ParkUnused(const FilesByTablespace& snapshot,
   std::vector<irs::ReleasedSegment> unused;
   for (const auto& [tablespace, placed] : snapshot) {
     const auto place = used.find(tablespace);
-    for (const auto& [id, kinds] : placed.files) {
-      auto rest = kinds;
+    for (const auto& [id, named] : placed.files) {
+      auto rest = named.kinds;
       if (place != used.end()) {
         if (const auto in_use = place->second.files.find(id);
             in_use != place->second.files.end()) {
-          rest &= static_cast<uint8_t>(~in_use->second);
+          rest &= static_cast<uint8_t>(~in_use->second.kinds);
         }
       }
       if (rest != 0) {
@@ -803,18 +800,18 @@ void StartCatalog(const CatalogStart& start) {
   FilesByTablespace snapshot_files;
   const auto replayed = log->Replay(
     [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
-      const auto file_bytes = ReadRecord(context, contents, payload, version);
-      return Log::Applied{.closes = contents.stopped, .file_bytes = file_bytes};
+      ReadRecord(context, contents, payload, version);
+      return contents.stopped;
     },
     [&] {
       snapshot_files = ReplayedFiles(directory, contents);
-      irs::FileKinds named;
+      irs::FilesById named;
       for (const auto& [_, placed] : snapshot_files) {
-        for (const auto& [id, kinds] : placed.files) {
-          named[id] |= kinds;
+        for (const auto& [id, files] : placed.files) {
+          named[id].Add(files);
         }
       }
-      Pins::Get().ReplaceSnapshot(std::move(named));
+      Pins::Get().ReplaceSnapshot(std::move(named), 0);
     });
   contents.oids = std::max(contents.oids, replayed.oids);
   const bool stopped = contents.stopped || replayed.clean;
@@ -824,10 +821,7 @@ void StartCatalog(const CatalogStart& start) {
   const bool find_lost = abandoned || start.abandon_missing_files;
   const auto own_store = directory.StoreDir();
   const bool absent = !directory.Remote() && !fs.DirectoryExists(own_store);
-  FilesByTablespace used;
-  if (stopped || find_lost || absent) {
-    used = ReplayedFiles(directory, contents);
-  }
+  auto used = ReplayedFiles(directory, contents);
   std::vector<StoreListing> listings;
   std::vector<LostSegments> lost;
   if (find_lost) {
@@ -844,6 +838,10 @@ void StartCatalog(const CatalogStart& start) {
   }
   if (!lost.empty()) {
     DropLostSegments(*log, contents, lost);
+    used = ReplayedFiles(directory, contents);
+  }
+  for (const auto& [_, placed] : used) {
+    Pins::Get().AddPending(placed.files, 0);
   }
   if (const auto own = used.find(0);
       absent && (start.abandon_missing_files || own == used.end() ||

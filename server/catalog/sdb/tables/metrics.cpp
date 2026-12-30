@@ -30,6 +30,7 @@
 #include "server/catalog/log/log.hpp"
 #include "server/catalog/system/array_table.hpp"
 #include "server/catalog/transactions.hpp"
+#include "server/storage/backup/pins.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/store_stats.hpp"
 
@@ -102,15 +103,14 @@ SystemRows<Metric> LoadMetrics(duckdb::ClientContext&) {
       "bytes appended to the catalog wal since start");
   add("catalog_wal_size_on_disk", log ? log->Size() : 0,
       "current catalog wal file size in bytes");
-  const auto covered = log ? log->Covered() : catalog::Log::Position{};
-  const auto end = log ? log->End() : catalog::Log::Position{};
-  add("catalog_wal_since_snapshot_bytes", end.lsn - covered.lsn,
+  add("catalog_wal_since_snapshot_bytes", log ? log->End() - log->Covered() : 0,
       "bytes of the catalog wal written since its last snapshot, which a "
       "restart replays");
-  add("files_since_snapshot_bytes", end.file_bytes - covered.file_bytes,
-      "bytes of the data and index files added or dropped since the last wal "
-      "snapshot; a commit that adds and drops files of a table counts the "
-      "larger of the two");
+  const auto& pins = catalog::Pins::Get();
+  add("files_since_snapshot_bytes", pins.PendingBytes() + pins.KeptBytes(),
+      "bytes of the data and index files that commits wrote since the last wal "
+      "snapshot, and of the replaced and dropped files kept because it names "
+      "them; a merged file counts what the files it replaced counted");
   add("catalog_snapshot_bytes", log ? log->SnapshotBytes() : 0,
       "size of the last snapshot of the catalog wal in bytes");
   const auto stats = irs::Runtime::Get().FileCache().GetStatistics();

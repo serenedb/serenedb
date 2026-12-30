@@ -234,51 +234,32 @@ TEST(ParseFileKindTest, InvertsFileName) {
   }
 }
 
-TEST(FileKindsTest, CollectsTheKindsOfEachFileId) {
+TEST(FilesByIdTest, CollectsTheFilesOfEachId) {
   irs::SegmentFiles first;
   first.Add(irs::kSegFile, 5, 1, {});
-  first.Add(irs::kColFile, 5, 1, {});
+  first.Add(irs::kColFile, 5, 20, {});
   irs::SegmentFiles second;
-  second.Add(irs::kSegFile, 9, 1, {});
-  second.Add(irs::kColFile, 5, 1, {});
-  second.Add(irs::kIdxFile, 9, 1, {});
+  second.Add(irs::kSegFile, 9, 300, {});
+  second.Add(irs::kColFile, 5, 20, {});
+  second.Add(irs::kIdxFile, 9, 4000, {});
 
-  irs::FileKinds kinds;
-  irs::AddFileKinds(second, kinds);
-  EXPECT_EQ(kinds, (irs::FileKinds{{5, irs::kColFile},
-                                   {9, irs::kSegFile | irs::kIdxFile}}));
-  irs::AddFileKinds(first, kinds);
-  EXPECT_EQ(kinds, (irs::FileKinds{{5, irs::kSegFile | irs::kColFile},
-                                   {9, irs::kSegFile | irs::kIdxFile}}));
-}
+  irs::FilesById files;
+  irs::AddFiles(second, files);
+  ASSERT_EQ(files.size(), 2);
+  EXPECT_EQ(files[5].kinds, irs::kColFile);
+  EXPECT_EQ(files[9].kinds, irs::kSegFile | irs::kIdxFile);
+  irs::AddFiles(first, files);
+  ASSERT_EQ(files.size(), 2);
+  EXPECT_EQ(files[5].kinds, irs::kSegFile | irs::kColFile);
+  EXPECT_EQ(files[5].Bytes(irs::kSegFile | irs::kColFile), 21);
+  EXPECT_EQ(files[5].Bytes(irs::kColFile), 20);
+  EXPECT_EQ(files[9].Bytes(irs::kIdxFile | irs::kColFile), 4000);
+  EXPECT_EQ(files[9].Bytes(irs::kDocFile), 0);
 
-TEST(ChangedFilesTest, CountsTheLargerOfTheAddedAndTheDroppedFiles) {
-  irs::SegmentFiles replaced;
-  replaced.Add(irs::kSegFile, 5, 1, {});
-  replaced.Add(irs::kColFile, 5, 10, {});
-  replaced.Add(irs::kIdxFile, 5, 100, {});
-  irs::SegmentFiles rewritten;
-  rewritten.Add(irs::kSegFile, 9, 1000, {});
-  rewritten.Add(irs::kColFile, 5, 10, {});
-  rewritten.Add(irs::kIdxFile, 9, 10000, {});
-  rewritten.Add(irs::kDocFile, 5, 100000, {});
-
-  irs::ChangedFiles added;
-  added.Add(rewritten);
-  EXPECT_EQ(added.Bytes(), 111010);
-
-  irs::ChangedFiles changed;
-  EXPECT_EQ(changed.Bytes(), 0);
-  changed.Drop(replaced);
-  EXPECT_EQ(changed.Bytes(), 111);
-  changed.Add(rewritten);
-  EXPECT_EQ(changed.Bytes(), 111000);
-
-  irs::ChangedFiles shrunk;
-  shrunk.Drop(rewritten);
-  EXPECT_EQ(shrunk.Bytes(), 111010);
-  shrunk.Add(replaced);
-  EXPECT_EQ(shrunk.Bytes(), 111000);
+  auto both = files[5];
+  both.Add(files[9]);
+  EXPECT_EQ(both.kinds, irs::kSegFile | irs::kColFile | irs::kIdxFile);
+  EXPECT_EQ(both.Bytes(both.kinds), 4320);
 }
 
 TEST_F(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {

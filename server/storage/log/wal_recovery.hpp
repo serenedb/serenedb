@@ -39,7 +39,7 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
                            std::span<const std::shared_ptr<Store>> tables);
 void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores);
 std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view);
-irs::FileKinds SnapshotFiles(std::span<const TableSnapshot> tables);
+irs::FilesById SnapshotFiles(std::span<const TableSnapshot> tables);
 std::vector<catalog::RecordBuffer> SnapshotRecords(
   std::span<const TableSnapshot> tables, duckdb::ClientContext* context);
 

@@ -26,6 +26,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <numeric>
 #include <ranges>
 #include <string>
 #include <utility>
@@ -66,7 +67,8 @@ absl::StatusOr<std::optional<Transactions::Checkpoint>> Capture(
     if (changed_only && (!end || *end <= log.Covered())) {
       return std::nullopt;
     }
-    checkpoint.covered = std::max(end.value_or(Log::Position{}), log.Covered());
+    checkpoint.commit = view.Snapshot();
+    checkpoint.covered = std::max(end.value_or(0), log.Covered());
     SDB_PARK_ONCE_ON_FAILURE("pause_cover_before_collect");
     tables = search::CaptureSnapshot(view);
     for (const auto& [store, _] : tables) {
@@ -78,6 +80,8 @@ absl::StatusOr<std::optional<Transactions::Checkpoint>> Capture(
           "the table"));
       }
     }
+    checkpoint.files = search::SnapshotFiles(tables);
+    Pins::Get().AddSnapshot(checkpoint.files);
     checkpoint.records =
       CatalogRecords(view.Catalog(), view.Snapshot(), UnreleasedLocations());
   }
@@ -85,14 +89,12 @@ absl::StatusOr<std::optional<Transactions::Checkpoint>> Capture(
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
   checkpoint.records.append_range(search::SnapshotRecords(tables, context) |
                                   std::views::as_rvalue);
-  checkpoint.files = search::SnapshotFiles(tables);
   checkpoint.file_ids.reserve(checkpoint.files.size());
   for (const auto& [id, _] : checkpoint.files) {
     checkpoint.file_ids.push_back(id);
   }
   absl::c_sort(checkpoint.file_ids);
-  Pins::Get().AddSnapshot(checkpoint.files);
-  log.Sync(checkpoint.covered.lsn);
+  log.Sync(checkpoint.covered);
   return checkpoint;
 }
 
@@ -239,7 +241,7 @@ void Transactions::Open(ServerDirectory directory, std::unique_ptr<Log> log,
   _catalog.emplace(std::move(version));
   absl::MutexLock sequence{&_sequence_mutex};
   _opened_commit = _reserved_commit;
-  _opened_end = log ? log->End() : Log::Position{};
+  _opened_end = log ? log->End() : 0;
   _log = std::move(log);
 }
 
@@ -260,7 +262,7 @@ Transactions::Placed Transactions::Place(
   const std::optional<RecordBuffer>& record) {
   Placed placed;
   if (record && _log) {
-    placed.range = _log->Reserve(record->PayloadBytes(), record->FileBytes());
+    placed.range = _log->Reserve(record->PayloadBytes());
     placed.end = placed.range.end;
   } else if (_log) {
     placed.end = _log->End();
@@ -277,8 +279,8 @@ void Transactions::Install(VersionPtr version, Tick commit) {
 void Transactions::Write(const Placed& placed,
                          std::optional<RecordBuffer>& record) {
   if (!WriteRecord(placed, record)) {
-    if (placed.end.lsn != 0) {
-      _log->Sync(placed.end.lsn);
+    if (placed.end != 0) {
+      _log->Sync(placed.end);
     }
     return;
   }
@@ -289,11 +291,11 @@ void Transactions::Write(const Placed& placed,
 
 bool Transactions::WriteRecord(const Placed& placed,
                                std::optional<RecordBuffer>& record) {
-  if (placed.range.end.lsn == 0) {
+  if (placed.range.end == 0) {
     return false;
   }
   _log->Write(placed.range, *record);
-  _log->Sync(placed.range.end.lsn);
+  _log->Sync(placed.range.end);
   MaintainLog(placed.range.end);
   return true;
 }
@@ -344,7 +346,7 @@ void Transactions::AwaitPublished(Tick commit) const {
   }
 }
 
-std::optional<Log::Position> Transactions::CommitEnd(Tick commit) {
+std::optional<Lsn> Transactions::CommitEnd(Tick commit) {
   absl::MutexLock sequence{&_sequence_mutex};
   if (commit <= _opened_commit) {
     return _opened_end;
@@ -733,14 +735,13 @@ void Transactions::CollectGarbage() {
   }
 }
 
-uint64_t Transactions::PastAttempt(const Log::Position& end) const noexcept {
-  const auto size = Log::SizeAt(end);
-  const auto refused = _refused_size.load(std::memory_order_relaxed);
-  return std::min(_log->PastSnapshot(end),
-                  size > refused ? size - refused : uint64_t{0});
+uint64_t Transactions::SinceSnapshot(Lsn end) const noexcept {
+  const auto& pins = Pins::Get();
+  return std::saturating_sub(end, _log->Covered()) + pins.PendingBytes() +
+         pins.KeptBytes();
 }
 
-void Transactions::MaintainLog(const Log::Position& end) {
+void Transactions::MaintainLog(Lsn end) {
   bool rewrite = false;
   SDB_IF_FAILURE("compact_inside_ddl") { rewrite = true; }
   SDB_IF_FAILURE("compact_inside_drop") { rewrite = true; }
@@ -750,8 +751,7 @@ void Transactions::MaintainLog(const Log::Position& end) {
     }
     return;
   }
-  if (!_log->HasNext() &&
-      end.lsn - _log->NewestChunk() > Log::kChunkBytes / 2 &&
+  if (!_log->HasNext() && end - _log->NewestChunk() > Log::kChunkBytes / 2 &&
       !_preparing_next.exchange(true, std::memory_order_acq_rel)) {
     irs::AsyncRuntime::Get()
       .Run([this] {
@@ -767,28 +767,23 @@ void Transactions::MaintainLog(const Log::Position& end) {
       })
       .Detach();
   }
-  MaintainInBackground(PastAttempt(end) >
-                       std::max(_max_log_bytes.load(std::memory_order_relaxed),
-                                _log->SnapshotBytes()));
+  if (!SnapshotIfDue(end, false)) {
+    search::RequestSettleLog();
+  }
 }
 
-bool Transactions::SettleLog() {
-  if (!_log) {
-    return true;
-  }
-  const auto end = _log->End();
-  if (CommitEnd(LastCommit()).value_or(Log::Position{}).file_bytes !=
-      end.file_bytes) {
-    return false;
-  }
-  const auto size = PastAttempt(end);
-  return MaintainInBackground(size != 0 && size >= _log->SnapshotBytes());
+bool Transactions::SnapshotIfDue(Lsn end, bool settled) {
+  const auto size = std::saturating_sub(
+    SinceSnapshot(end), _refused_size.load(std::memory_order_relaxed));
+  const auto last = _log->SnapshotBytes();
+  const bool due =
+    settled
+      ? size != 0 && size >= last
+      : size > std::max(_max_log_bytes.load(std::memory_order_relaxed), last);
+  return !due || SnapshotInBackground();
 }
 
-bool Transactions::MaintainInBackground(bool snapshot) {
-  if (!snapshot) {
-    return true;
-  }
+bool Transactions::SnapshotInBackground() {
   SDB_ASSERT(_log);
   if (_checkpoints.IsClosed() ||
       _truncating.exchange(true, std::memory_order_acq_rel)) {
@@ -854,7 +849,8 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   RetryRemovals(later);
   absl::Cleanup refuse = [&] {
     if (!context || !context->InterruptPending()) {
-      _refused_size.store(Log::SizeAt(_log->End()), std::memory_order_relaxed);
+      _refused_size.store(SinceSnapshot(_log->End()),
+                          std::memory_order_relaxed);
     }
   };
   SDB_PARK_ONCE_ON_FAILURE("pause_checkpoint");
@@ -881,8 +877,10 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   if (pinned) {
     (*pinned)(checkpoint->file_ids);
   }
-  RemoveParked(Pins::Get().ReplaceSnapshot(std::move(checkpoint->files)),
-               later);
+  auto freed = Pins::Get().ReplaceSnapshot(std::move(checkpoint->files),
+                                           checkpoint->commit);
+  _refused_size.store(0, std::memory_order_relaxed);
+  RemoveParked(freed, later);
   tables.clear();
   SDB_IF_FAILURE("crash_before_log_truncate") { SDB_IMMEDIATE_ABORT(); }
   _log->DropCovered();
@@ -926,7 +924,7 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
   }
   auto& checkpoint = **captured;
   checkpoint.covered = std::max(checkpoint.covered, _log->End());
-  _log->Sync(checkpoint.covered.lsn);
+  _log->Sync(checkpoint.covered);
   return std::move(checkpoint);
 }
 
@@ -940,7 +938,8 @@ bool Transactions::WriteFinalCheckpoint(Checkpoint final) {
     }
     _log->WriteSnapshot(final.covered, final.oids, final.file_ids,
                         final.records, clean);
-    RemoveParked(Pins::Get().ReplaceSnapshot(std::move(final.files)));
+    RemoveParked(
+      Pins::Get().ReplaceSnapshot(std::move(final.files), final.commit));
     _log->DropCovered();
   }
   return clean && StorageTidy();

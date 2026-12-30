@@ -23,7 +23,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -100,23 +99,19 @@ std::vector<std::string> SegmentFileNames(std::string_view segment,
 
 std::vector<std::string> SegmentFileNames(const SegmentFiles& files);
 
-using FileKinds = containers::FlatHashMap<uint64_t, uint8_t>;
+struct FileSizes {
+  bool operator==(const FileSizes&) const = default;
 
-void AddFileKinds(const SegmentFiles& files, FileKinds& kinds);
+  uint64_t Bytes(uint8_t of) const noexcept;
+  void Add(const FileSizes& files) noexcept;
 
-class ChangedFiles {
- public:
-  void Drop(const SegmentFiles& files);
-  void Add(const SegmentFiles& files) noexcept;
-  uint64_t Bytes() const noexcept {
-    return std::max(_added_bytes, _dropped_bytes);
-  }
-
- private:
-  FileKinds _dropped;
-  uint64_t _added_bytes = 0;
-  uint64_t _dropped_bytes = 0;
+  SegmentFileSizes sizes{};
+  uint8_t kinds = 0;
 };
+
+using FilesById = containers::FlatHashMap<uint64_t, FileSizes>;
+
+void AddFiles(const SegmentFiles& files, FilesById& by_id);
 
 std::string FileName(uint64_t id);
 

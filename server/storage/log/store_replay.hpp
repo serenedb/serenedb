@@ -30,7 +30,6 @@
 
 #include "iresearch/formats/column/patch.hpp"
 #include "iresearch/index/docs_mask/document_mask.hpp"
-#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment/segment.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -74,8 +73,7 @@ class StoreReplay {
     _replayed = true;
     _first_place = place;
   }
-  void Drop(std::span<const uint64_t> segments, uint64_t memory_below,
-            irs::ChangedFiles& files);
+  void Drop(std::span<const uint64_t> segments, uint64_t memory_below);
   void Add(const irs::SegmentEntry& segment, RowRuns runs);
   void Append(uint64_t first,
               std::shared_ptr<const std::vector<connector::ColumnId>> columns,
@@ -94,7 +92,6 @@ class StoreReplay {
   uint64_t FirstPlace() const noexcept { return _first_place; }
   uint64_t Top() const noexcept { return _top; }
   uint64_t MemoryEnd() const noexcept;
-  uint64_t FileBytes() const noexcept;
   const std::shared_ptr<const FileManifest>& Manifest() const noexcept {
     return _manifest;
   }

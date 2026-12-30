@@ -196,8 +196,7 @@ class Transaction::Commitment final {
   }
   std::vector<Counted> NewCounters() const;
   std::optional<RecordBuffer> MakeRecord(
-    std::span<const Counted> counters, std::span<const ProgressState> progress,
-    std::span<search::Store* const> dropped);
+    std::span<const Counted> counters, std::span<const ProgressState> progress);
   void Finish(const Transactions::Placed& placed,
               std::optional<RecordBuffer>& record);
   void WakeRunning(const Changes& changes, const CatalogVersion& before,
@@ -209,6 +208,7 @@ class Transaction::Commitment final {
   Changes& _temporary;
   bool _remotes_done = false;
   bool _wrote_rows = false;
+  bool _wrote_files = false;
   bool _dropped_tablespace = false;
   VersionPtr _installed;
   VersionPtr _installed_temporary;
@@ -566,8 +566,7 @@ Transaction::Commitment::NewCounters() const {
 }
 
 std::optional<RecordBuffer> Transaction::Commitment::MakeRecord(
-  std::span<const Counted> counters, std::span<const ProgressState> progress,
-  std::span<search::Store* const> dropped) {
+  std::span<const Counted> counters, std::span<const ProgressState> progress) {
   const auto sections = _transaction._writes.TakeLog();
   if (!Transactions::Get().GetLog()) {
     return std::nullopt;
@@ -592,16 +591,8 @@ std::optional<RecordBuffer> Transaction::Commitment::MakeRecord(
   });
   auto record = std::move(*_writer).Finish();
   _writer.reset();
-  uint64_t file_bytes = 0;
-  for (const auto& section : sections) {
-    file_bytes += section.delta.file_bytes;
-  }
-  for (const auto* store : dropped) {
-    if (store->IsDurable()) {
-      file_bytes += store->FileBytes();
-    }
-  }
-  record.SetFileBytes(file_bytes);
+  _wrote_files = absl::c_any_of(
+    sections, [](const auto& section) { return !section.delta.add.empty(); });
   return record;
 }
 
@@ -666,7 +657,7 @@ bool Transaction::Commitment::Attempt() {
     }
 
     const auto counters = NewCounters();
-    record = MakeRecord(counters, progress, tables.dropped);
+    record = MakeRecord(counters, progress);
     if (record) {
       SDB_IF_FAILURE("crash_before_catalog_commit") { SDB_IMMEDIATE_ABORT(); }
       SDB_IF_FAILURE("catalog_append_fails") {
@@ -716,7 +707,7 @@ bool Transaction::Commitment::Attempt() {
         Chain().Publish(_transaction._committing_temporary, placed.commit);
       }
       for (const auto& [counter, _] : counters) {
-        counter->Commit(placed.end.lsn);
+        counter->Commit(placed.end);
       }
       for (auto& [running, value] : moved) {
         running->Mutex().AssertHeld();
@@ -746,7 +737,7 @@ void Transaction::Commitment::Finish(const Transactions::Placed& placed,
     transactions.GarbageQueued(placed.commit);
   }
   transactions.Publish(placed.commit, ChangesObjects(), true);
-  if (record && record->FileBytes() != 0) {
+  if (_wrote_files) {
     search::RequestSettleLog();
   }
   if (_dropped_tablespace) {

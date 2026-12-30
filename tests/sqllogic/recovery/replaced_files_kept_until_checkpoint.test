@@ -268,7 +268,7 @@ n	ids
 
 
 connection after_stop
-query
+query ok retry 40 backoff 250ms
 SELECT rfk_left_over() AS left_over;
 ----
 left_over

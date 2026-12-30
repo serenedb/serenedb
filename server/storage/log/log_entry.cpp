@@ -595,10 +595,10 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
   }
 }
 
-uint64_t ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
-                          duckdb::BinaryDeserializer& object,
-                          duckdb::MemoryStream& stream,
-                          duckdb::StorageVersion version) {
+void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
+                      duckdb::BinaryDeserializer& object,
+                      duckdb::MemoryStream& stream,
+                      duckdb::StorageVersion version) {
   const auto ordered = object.OnOptionalPropertyBegin(107, "insertion_order");
   if (ordered) {
     replay.KeepInsertionOrder(object.ReadUnsignedInt64());
@@ -611,7 +611,6 @@ uint64_t ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
         110, "first_place", 0)) {
     replay.StartPlaces(place);
   }
-  irs::ChangedFiles files;
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -620,7 +619,7 @@ uint64_t ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
   const auto drop_memory =
     object.ReadPropertyWithExplicitDefault<uint64_t>(101, "drop_memory", 0);
   if (!drop.empty() || drop_memory != 0) {
-    replay.Drop(drop, drop_memory, files);
+    replay.Drop(drop, drop_memory);
   }
   std::vector<irs::SegmentEntry> added;
   object.ReadOptionalList(
@@ -631,7 +630,6 @@ uint64_t ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
         irs::CheckStorageVersion(
           [&] { return absl::StrCat("segment ", irs::FileName(entry.Id())); },
           entry.version);
-        files.Add(entry.files);
       });
     });
   std::vector<RowRuns> runs;
@@ -681,7 +679,6 @@ uint64_t ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
     replay.SetManifest(FileManifest::Read(object));
   }
   object.OnOptionalPropertyEnd(has_manifest);
-  return files.Bytes();
 }
 
 }  // namespace sdb::search

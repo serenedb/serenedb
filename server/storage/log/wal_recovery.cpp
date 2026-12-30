@@ -180,12 +180,12 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   return tables;
 }
 
-irs::FileKinds SnapshotFiles(std::span<const TableSnapshot> tables) {
-  irs::FileKinds files;
+irs::FilesById SnapshotFiles(std::span<const TableSnapshot> tables) {
+  irs::FilesById files;
   for (const auto& [store, state] : tables) {
     for (const auto& entry : state->entries) {
       if (!entry->Piece()) {
-        irs::AddFileKinds(entry->segment->Files(), files);
+        irs::AddFiles(entry->segment->Files(), files);
       }
     }
   }

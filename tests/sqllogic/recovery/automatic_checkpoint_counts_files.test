@@ -153,19 +153,11 @@ statement ok
 VACUUM (COMPACT_TABLE) acf_merged;
 
 
-statement ok
-INSERT INTO acf_in_memory VALUES (1000, 'first commit after the merge');
-
-
-statement ok
-INSERT INTO acf_in_memory VALUES (1001, 'second commit after the merge');
-
-
 query ok retry 40 backoff 250ms
-SELECT count(*) AS left_over_while_busy FROM glob('${SDB_DATADIR}/segments/*')
+SELECT count(*) AS left_over_past_the_limit FROM glob('${SDB_DATADIR}/segments/*')
 WHERE file IN (SELECT file FROM acf_named);
 ----
-left_over_while_busy
+left_over_past_the_limit
 0
 
 
@@ -187,4 +179,4 @@ SELECT (SELECT count(*) FROM acf_merged) AS merged, (SELECT sum(id) FROM acf_mer
        (SELECT count(*) FROM acf_in_memory) AS in_memory;
 ----
 merged	ids	in_memory
-3000	4498500	1002
+3000	4498500	1000

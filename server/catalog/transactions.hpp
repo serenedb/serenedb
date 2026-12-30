@@ -141,7 +141,7 @@ class Transactions final {
 
   struct Placed {
     Tick commit = 0;
-    Log::Position end;
+    Lsn end = 0;
     Log::Range range;
   };
 
@@ -159,7 +159,7 @@ class Transactions final {
   bool WriteRecord(const Placed& placed, std::optional<RecordBuffer>& record);
   void Publish(Tick commit, bool catalog, bool wait);
   void AwaitPublished(Tick commit) const;
-  std::optional<Log::Position> CommitEnd(Tick commit)
+  std::optional<Lsn> CommitEnd(Tick commit)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);
 
   static constexpr uint64_t kDefaultMaxLogBytes = 1'000'000'000;
@@ -173,17 +173,18 @@ class Transactions final {
   absl::Status TruncateLog(duckdb::ClientContext* context = nullptr);
   absl::Status TruncateLog(const utils::DrainGate::Closed& checkpoints,
                            Pinned pinned);
-  bool SettleLog();
-  bool MaintainInBackground(bool snapshot);
+  bool SnapshotIfDue(Lsn end, bool settled);
+  bool SnapshotInBackground();
   [[nodiscard]] utils::DrainGate::Closed CloseCheckpoints(
     duckdb::ClientContext& context) {
     return _checkpoints.Close(context);
   }
 
   struct Checkpoint {
-    Log::Position covered;
+    Tick commit = 0;
+    Lsn covered = 0;
     uint64_t oids = 0;
-    irs::FileKinds files;
+    irs::FilesById files;
     std::vector<uint64_t> file_ids;
     std::vector<RecordBuffer> records;
     bool unchanged = false;
@@ -267,8 +268,8 @@ class Transactions final {
   SessionSlot& Link(std::unique_ptr<SessionSlot> slot) noexcept;
   absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned,
                         Removals* later);
-  uint64_t PastAttempt(const Log::Position& end) const noexcept;
-  void MaintainLog(const Log::Position& end);
+  uint64_t SinceSnapshot(Lsn end) const noexcept;
+  void MaintainLog(Lsn end);
   void RunCollector() noexcept;
   void AfterCommit() noexcept;
   std::vector<std::shared_ptr<SessionObjects>> OwnedObjects()
@@ -298,10 +299,9 @@ class Transactions final {
   absl::Mutex _objects_mutex;
   mutable absl::Mutex _sequence_mutex;
   Tick _reserved_commit ABSL_GUARDED_BY(_sequence_mutex) = 0;
-  std::array<Log::Position, kPublishRing> _commit_end
-    ABSL_GUARDED_BY(_sequence_mutex);
+  std::array<Lsn, kPublishRing> _commit_end ABSL_GUARDED_BY(_sequence_mutex){};
   Tick _opened_commit ABSL_GUARDED_BY(_sequence_mutex) = 0;
-  Log::Position _opened_end ABSL_GUARDED_BY(_sequence_mutex);
+  Lsn _opened_end ABSL_GUARDED_BY(_sequence_mutex) = 0;
   std::array<std::atomic<uint64_t>, kPublishRing> _ready{};
   std::atomic<Tick> _last_commit{0};
   std::atomic<Tick> _next_id{1};

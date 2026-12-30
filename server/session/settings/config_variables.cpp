@@ -1222,9 +1222,11 @@ constexpr NamedVariable kSettings[] = {
       LogicalTypeId::VARCHAR,
       "Size, such as '1GB' or '64MB', at which the server writes a new "
       "snapshot and removes the write-ahead log (WAL) files and the dropped "
-      "data files the last snapshot kept. Counts the WAL written and the data "
-      "files added and dropped since the last snapshot. Bounds the WAL on disk "
-      "and the part of it a restart replays. Default '1GB'. Server-global.",
+      "data files the last snapshot kept. Counts the WAL and the data files "
+      "commits wrote since the last snapshot and the dropped data files it "
+      "kept. Bounds the disk space the WAL and the kept files take together, "
+      "the part of the WAL a restart replays, and the data lost if the WAL is "
+      "lost. Default '1GB'. Server-global.",
       [] { return duckdb::Value{"1GB"}; },
       [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
         catalog::Transactions::Get().SetMaxLogBytes(

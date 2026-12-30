@@ -23,10 +23,14 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
+#include <algorithm>
 #include <utility>
 
 #include "iresearch/index/files.hpp"
 #include "iresearch/io/files/path.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "server/catalog/log/log.hpp"
 
 namespace sdb::catalog {
@@ -101,7 +105,8 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
     }
     _held.erase(segment);
     if (const auto parked = _parked.find(segment);
-        parked != _parked.end() && Free(parked->second, freed)) {
+        parked != _parked.end() &&
+        Free(parked->second, Named(segment), freed)) {
       _parked.erase(parked);
     }
   }
@@ -109,24 +114,105 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
   return freed;
 }
 
-void Pins::AddSnapshot(const irs::FileKinds& files) {
+void Pins::AddSnapshot(const irs::FilesById& files) {
   absl::MutexLock lock{&_mutex};
   _unstored = true;
-  for (const auto& [id, kinds] : files) {
-    _snapshot[id] |= kinds;
+  for (const auto& [id, named] : files) {
+    SDB_ASSERT(!_parked.contains(id) ||
+               (_parked.at(id).kinds & named.kinds) == 0);
+    _snapshot[id].Add(named);
   }
 }
 
-std::vector<ParkedFiles> Pins::ReplaceSnapshot(irs::FileKinds files) {
+std::vector<ParkedFiles> Pins::ReplaceSnapshot(irs::FilesById files,
+                                               Tick commit) {
   std::vector<ParkedFiles> freed;
+  uint64_t kept = 0;
+  uint64_t pending = 0;
   absl::MutexLock lock{&_mutex};
   _unstored = false;
   _snapshot.swap(files);
-  absl::erase_if(_parked, [&](auto& parked) {
+  absl::erase_if(_parked, [&](auto& entry) {
     _mutex.AssertHeld();
-    return Free(parked.second, freed);
+    auto& parked = entry.second;
+    const auto* named = Named(parked.id);
+    if (Free(parked, named, freed)) {
+      return true;
+    }
+    kept += named ? named->Bytes(parked.kinds) : 0;
+    return false;
   });
+  absl::erase_if(_pending, [&](const auto& entry) {
+    const auto& file = entry.second;
+    if (file.commit <= commit) {
+      return true;
+    }
+    pending += file.files.Bytes(kAllKinds);
+    return false;
+  });
+  _kept_bytes.store(kept, std::memory_order_relaxed);
+  _pending_bytes.store(pending, std::memory_order_relaxed);
   return freed;
+}
+
+void Pins::AddPending(const irs::FilesById& files, Tick commit) {
+  uint64_t bytes = 0;
+  absl::MutexLock lock{&_mutex};
+  for (const auto& [id, written] : files) {
+    PendingFile file{.files = written, .commit = commit};
+    if (const auto* named = Named(id)) {
+      file.files.kinds &= static_cast<uint8_t>(~named->kinds);
+    }
+    if (file.files.kinds != 0) {
+      bytes += file.files.Bytes(kAllKinds);
+      [[maybe_unused]] const bool added = _pending.try_emplace(id, file).second;
+      SDB_ASSERT(added);
+    }
+  }
+  _pending_bytes.fetch_add(bytes, std::memory_order_relaxed);
+}
+
+void Pins::MovePending(std::span<const irs::SegmentFiles* const> replaced,
+                       std::span<const irs::SegmentFiles* const> added,
+                       Tick commit) {
+  irs::containers::FlatHashSet<uint64_t> used;
+  for (const auto* segment : added) {
+    irs::ForEachSetBit(segment->kinds,
+                       [&](uint32_t bit) { used.insert(segment->ids[bit]); });
+  }
+  uint64_t bytes = 0;
+  absl::MutexLock lock{&_mutex};
+  for (const auto* segment : replaced) {
+    irs::ForEachSetBit(segment->kinds, [&](uint32_t bit) {
+      _mutex.AssertHeld();
+      const auto id = segment->ids[bit];
+      const auto it = _pending.find(id);
+      if (it != _pending.end() && !used.contains(id) && !Named(id)) {
+        bytes += it->second.files.Bytes(kAllKinds);
+        _pending.erase(it);
+      }
+    });
+  }
+  for (const auto* segment : added) {
+    irs::ForEachSetBit(segment->kinds, [&](uint32_t bit) {
+      _mutex.AssertHeld();
+      const auto id = segment->ids[bit];
+      const auto moved = std::min(bytes, segment->sizes[bit]);
+      if (moved == 0 || Named(id)) {
+        return;
+      }
+      auto& [files, written] = _pending[id];
+      const auto kind = static_cast<uint8_t>(1U << bit);
+      if ((files.kinds & kind) != 0) {
+        return;
+      }
+      files.kinds |= kind;
+      files.sizes[bit] = moved;
+      written = commit;
+      bytes -= moved;
+    });
+  }
+  _pending_bytes.fetch_sub(bytes, std::memory_order_relaxed);
 }
 
 bool Pins::ParkedForUnstored() const {
@@ -139,23 +225,41 @@ uint8_t Pins::ParkHeld(std::string_view root, uint64_t id, uint8_t kinds) {
   return Park(root, id, kinds);
 }
 
-void Pins::ParkHeld(std::string_view root,
+bool Pins::ParkHeld(std::string_view root,
                     std::vector<irs::ReleasedSegment>& segments) {
+  bool kept_more = false;
   {
     absl::MutexLock lock{&_mutex};
+    const auto kept = KeptBytes();
     for (auto& [id, kinds] : segments) {
       kinds = static_cast<uint8_t>(kinds & ~Park(root, id, kinds));
     }
+    kept_more = KeptBytes() != kept;
   }
   std::erase_if(segments, [](const irs::ReleasedSegment& segment) {
     return segment.kinds == 0;
   });
+  return kept_more;
 }
 
 uint8_t Pins::Park(std::string_view root, uint64_t id, uint8_t kinds) {
-  const auto held = static_cast<uint8_t>(kinds & HeldKinds(id));
+  if (const auto it = _pending.find(id); it != _pending.end()) {
+    auto& files = it->second.files;
+    _pending_bytes.fetch_sub(files.Bytes(kinds), std::memory_order_relaxed);
+    files.kinds &= static_cast<uint8_t>(~kinds);
+    if (files.kinds == 0) {
+      _pending.erase(it);
+    }
+  }
+  const auto* named = Named(id);
+  const auto held = static_cast<uint8_t>(kinds & HeldKinds(id, named));
   if (held != 0) {
     auto& parked = _parked[id];
+    if (named) {
+      _kept_bytes.store(
+        KeptBytes() + named->Bytes(static_cast<uint8_t>(held & ~parked.kinds)),
+        std::memory_order_relaxed);
+    }
     parked.root = root;
     parked.id = id;
     parked.kinds |= held;
@@ -165,19 +269,25 @@ uint8_t Pins::Park(std::string_view root, uint64_t id, uint8_t kinds) {
 
 bool Pins::Holds(uint64_t segment) const {
   absl::ReaderMutexLock lock{&_mutex};
-  return HeldKinds(segment) != 0;
+  return HeldKinds(segment, Named(segment)) != 0;
 }
 
-uint8_t Pins::HeldKinds(uint64_t id) const {
+const irs::FileSizes* Pins::Named(uint64_t id) const {
+  const auto it = _snapshot.find(id);
+  return it == _snapshot.end() ? nullptr : &it->second;
+}
+
+uint8_t Pins::HeldKinds(uint64_t id, const irs::FileSizes* named) const {
   if (_held.contains(id)) {
     return kAllKinds;
   }
-  const auto it = _snapshot.find(id);
-  return it == _snapshot.end() ? uint8_t{0} : it->second;
+  return named ? named->kinds : uint8_t{0};
 }
 
-bool Pins::Free(ParkedFiles& parked, std::vector<ParkedFiles>& freed) const {
-  const auto held = static_cast<uint8_t>(parked.kinds & HeldKinds(parked.id));
+bool Pins::Free(ParkedFiles& parked, const irs::FileSizes* named,
+                std::vector<ParkedFiles>& freed) const {
+  const auto held =
+    static_cast<uint8_t>(parked.kinds & HeldKinds(parked.id, named));
   if (held != parked.kinds) {
     freed.emplace_back(parked.root, parked.id,
                        static_cast<uint8_t>(parked.kinds & ~held));

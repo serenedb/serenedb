@@ -1,0 +1,70 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE acm (id INT, body TEXT) WITH (compaction_interval = 3600000, compaction_floor_segment_bytes = 1);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET VARIABLE acm_written = (SELECT last_modified FROM read_blob('${SDB_DATADIR}/snapshot'));
+
+
+loop s 0 4
+
+
+statement ok
+INSERT INTO acm SELECT i, md5(i::TEXT) FROM range(${s} * 1000, ${s} * 1000 + 1000) t(i);
+
+
+endloop
+
+
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish';
+
+
+statement ok
+ALTER TABLE acm SET (compaction_interval = 50);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_compact_before_publish:parked';
+
+
+statement ok
+SELECT pg_sleep(1);
+
+
+query
+SELECT m.value > (SELECT value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes') AS over_the_idle_limit,
+       b.last_modified > getvariable('acm_written') AS written_during_the_merge
+FROM sdb_metrics m, read_blob('${SDB_DATADIR}/snapshot') b
+WHERE m.metric = 'files_since_snapshot_bytes';
+----
+over_the_idle_limit	written_during_the_merge
+t	f
+
+
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish:release';
+
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT b.last_modified > getvariable('acm_written') AS written_when_idle,
+       (SELECT value FROM sdb_metrics WHERE metric = 'num_segments' AND relation_id = 'acm'::regclass) AS segments,
+       (SELECT value FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes') AS counted
+FROM read_blob('${SDB_DATADIR}/snapshot') b;
+----
+written_when_idle	segments	counted
+t	1	0
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM acm;
+----
+n	ids
+4000	7998000

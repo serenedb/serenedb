@@ -96,25 +96,23 @@ std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
   return names;
 }
 
-void AddFileKinds(const SegmentFiles& files, FileKinds& kinds) {
-  ForEachSetBit(files.kinds, [&](uint32_t bit) {
-    kinds[files.ids[bit]] |= static_cast<uint8_t>(1U << bit);
-  });
+uint64_t FileSizes::Bytes(uint8_t of) const noexcept {
+  uint64_t bytes = 0;
+  ForEachSetBit(kinds & of, [&](uint32_t bit) { bytes += sizes[bit]; });
+  return bytes;
 }
 
-void ChangedFiles::Drop(const SegmentFiles& files) {
-  AddFileKinds(files, _dropped);
-  _dropped_bytes += SegmentBytes(files.sizes);
+void FileSizes::Add(const FileSizes& files) noexcept {
+  ForEachSetBit(files.kinds,
+                [&](uint32_t bit) { sizes[bit] = files.sizes[bit]; });
+  kinds |= files.kinds;
 }
 
-void ChangedFiles::Add(const SegmentFiles& files) noexcept {
+void AddFiles(const SegmentFiles& files, FilesById& by_id) {
   ForEachSetBit(files.kinds, [&](uint32_t bit) {
-    const auto it = _dropped.find(files.ids[bit]);
-    if (it != _dropped.end() && (it->second & (1U << bit)) != 0) {
-      _dropped_bytes -= files.sizes[bit];
-    } else {
-      _added_bytes += files.sizes[bit];
-    }
+    auto& file = by_id[files.ids[bit]];
+    file.sizes[bit] = files.sizes[bit];
+    file.kinds |= static_cast<uint8_t>(1U << bit);
   });
 }
 

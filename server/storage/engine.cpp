@@ -150,7 +150,9 @@ void SearchEngine::Start() {
   for (const auto& store : StoresOf(*transactions.Published())) {
     store->Start();
   }
-  transactions.SettleLog();
+  if (transactions.GetLog()) {
+    RequestSettleLog();
+  }
   SDB_IF_FAILURE("search_start_throws") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }

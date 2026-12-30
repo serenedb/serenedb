@@ -434,6 +434,22 @@ def _segments(fake: FakeS3, prefix: str) -> set[str]:
             if not key.endswith("/")}
 
 
+def _bytes_of(fake: FakeS3, keys: set[str]) -> int:
+    return sum(len(fake.objects[("bucket", key)].data) for key in keys)
+
+
+def _wait_counted(conn: psycopg.Connection, expected: int) -> None:
+    deadline = time.monotonic() + 30
+    while True:
+        counted = conn.execute(
+            "SELECT value FROM sdb_metrics "
+            "WHERE metric = 'files_since_snapshot_bytes'").fetchone()[0]
+        if counted == expected:
+            return
+        assert time.monotonic() < deadline, (counted, expected)
+        time.sleep(0.05)
+
+
 def _wait_segments(fake: FakeS3, prefix: str, expected: set[str]) -> None:
     deadline = time.monotonic() + 30
     while _segments(fake, prefix) != expected:
@@ -546,6 +562,8 @@ def test_a_snapshot_keeps_the_files_a_merge_replaces_while_it_is_taken(
             assert lost.wait_ready(), lost.output()
             with lost.connect() as conn, lost.connect() as snapshot, \
                     ThreadPoolExecutor(1) as pool:
+                conn.execute("CREATE TABLE delays_idle_snapshots (a INT) "
+                             "WITH (compaction_interval = 3600000)")
                 conn.execute("CREATE TABLE t (a INT) "
                              "WITH (compaction_interval = 0)")
                 conn.execute("CHECKPOINT")
@@ -556,20 +574,32 @@ def test_a_snapshot_keeps_the_files_a_merge_replaces_while_it_is_taken(
                 taken = pool.submit(snapshot.execute, "CHECKPOINT")
                 _wait_parked(conn, point)
                 conn.execute("SET sdb_faults = 'pause_checkpoint'")
+                conn.execute("DELETE FROM t WHERE a % 10 <> 0")
                 conn.execute("VACUUM (COMPACT_TABLE) t")
                 assert _segments(fake, prefix) > named
+                merged = _bytes_of(fake, _segments(fake, prefix) - named)
                 conn.execute(f"SET sdb_faults = '{point}:release'")
                 taken.result(timeout=30)
+                kept = _bytes_of(fake, named)
+                assert merged < kept
+                _wait_counted(conn, kept)
                 before = _segments(fake, prefix)
+                conn.execute(
+                    "ALTER TABLE t SET (compaction_floor_segment_bytes = 1)")
                 _insert(conn, 2000)
                 later = _segments(fake, prefix) - before
                 assert later
+                inserted = _bytes_of(fake, later)
+                _wait_counted(conn, kept + inserted)
                 conn.execute("VACUUM (COMPACT_TABLE) t")
                 deadline = time.monotonic() + 30
                 while later & _segments(fake, prefix):
                     assert time.monotonic() < deadline, _segments(fake, prefix)
                     time.sleep(0.05)
                 assert named <= _segments(fake, prefix)
+                rewritten = _bytes_of(fake, _segments(fake, prefix) - before)
+                assert rewritten > inserted
+                _wait_counted(conn, kept + inserted)
         finally:
             lost.kill()
         assert _rows_without_the_wal(f"s3://bucket/{prefix}", tmp_path,
@@ -1074,7 +1104,8 @@ def test_a_wal_lost_while_idle_loses_no_row_of_a_bulk_load(
         try:
             assert loaded.wait_ready(), loaded.output()
             with loaded.connect() as conn:
-                conn.execute("CREATE TABLE t (a INT, body TEXT)")
+                conn.execute("CREATE TABLE t (a INT, body TEXT) "
+                             "WITH (compaction_interval = 50)")
                 conn.execute("INSERT INTO t SELECT i, md5(i::TEXT) "
                              "FROM range(400000) r(i)")
                 conn.execute("VACUUM (FLUSH_TABLE) t")
@@ -1568,16 +1599,30 @@ def _store_an_empty_table(conn: psycopg.Connection) -> None:
     conn.execute("CHECKPOINT")
 
 
+def _merge_stored_segments(conn: psycopg.Connection, fake: FakeS3,
+                           prefix: str) -> None:
+    """Leaves over 300 KB of replaced files to the next snapshot."""
+    conn.execute("CREATE TABLE merged (body TEXT) WITH (compaction_interval = 0)")
+    for _ in range(2):
+        conn.execute("INSERT INTO merged SELECT md5(random()::TEXT) FROM range(20000)")
+        conn.execute("VACUUM (FLUSH_TABLE) merged")
+    conn.execute("CHECKPOINT")
+    named = _segments(fake, prefix)
+    replaced = _bytes_of(fake, named)
+    assert replaced > 300_000
+    conn.execute("VACUUM (COMPACT_TABLE) merged")
+    _wait_counted(conn, replaced)
+
+
 def _commit_kilobytes(conn: psycopg.Connection, count: int) -> None:
     for _ in range(count):
         conn.execute("INSERT INTO t SELECT string_agg(md5(random()::TEXT), '') "
                      "FROM range(32)")
 
 
-def _commit_until_stored(conn: psycopg.Connection, fake: FakeS3, prefix: str,
-                         count: int) -> None:
-    key = ("bucket", f"{prefix}/snapshot")
-    stored = fake.objects[key]
+def _commit_until_replaced(conn: psycopg.Connection, fake: FakeS3,
+                           key: tuple[str, str], stored: object,
+                           count: int) -> None:
     _commit_kilobytes(conn, count)
     deadline = time.monotonic() + 30
     while fake.objects[key] is stored:
@@ -1585,8 +1630,10 @@ def _commit_until_stored(conn: psycopg.Connection, fake: FakeS3, prefix: str,
         time.sleep(0.05)
 
 
+@pytest.mark.parametrize("replaced", [False, True],
+                         ids=["no_replaced_files", "replaced_files"])
 def test_a_refused_snapshot_is_tried_again_only_after_more_writes(
-        tmp_path: Path) -> None:
+        tmp_path: Path, replaced: bool) -> None:
     with FakeS3() as fake:
         prefix = f"refused-{tmp_path.name}"
         env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
@@ -1596,14 +1643,22 @@ def test_a_refused_snapshot_is_tried_again_only_after_more_writes(
             assert server.wait_ready(), server.output()
             with server.connect() as conn:
                 _store_an_empty_table(conn)
-                conn.execute("SET GLOBAL max_wal_size = '64KB'")
+                if replaced:
+                    _merge_stored_segments(conn, fake, prefix)
+                key = ("bucket", f"{prefix}/snapshot")
+                stored = fake.objects[key]
                 before = fake.requests["PUT"]
                 fake.put_error = "AccessDenied"
+                conn.execute("SET GLOBAL max_wal_size = '64KB'")
                 _commit_kilobytes(conn, 400)
                 refused = fake.requests["PUT"] - before
+                assert fake.objects[key] is stored
                 fake.put_error = None
                 assert 0 < refused < 20
-                _commit_until_stored(conn, fake, prefix, 200)
+                _commit_until_replaced(conn, fake, key, stored, 200)
+                conn.execute("VACUUM (FLUSH_TABLE) t")
+                conn.execute("CHECKPOINT")
+                _commit_until_replaced(conn, fake, key, fake.objects[key], 200)
         finally:
             fake.put_error = None
             assert server.stop() == 0, server.output()
@@ -1634,8 +1689,10 @@ def test_a_canceled_checkpoint_does_not_delay_the_next_snapshot(
                     conn.execute("CHECKPOINT")
                 canceller.join()
                 fake.release.set()
+                key = ("bucket", f"{prefix}/snapshot")
+                stored = fake.objects[key]
                 conn.execute("SET GLOBAL max_wal_size = '64KB'")
-                _commit_until_stored(conn, fake, prefix, 1)
+                _commit_until_replaced(conn, fake, key, stored, 1)
         finally:
             fake.release.set()
             assert server.stop() == 0, server.output()

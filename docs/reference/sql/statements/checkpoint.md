@@ -31,7 +31,7 @@ Checkpoint the server's databases:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-The server writes a new snapshot on its own once the WAL and the segment files written, replaced and dropped since the last one reach [`max_wal_size`](../../../reference/settings.md), and sooner when it is idle; see [Durability](../../../search/visibility-and-maintenance.md#durability). This statement is for manual checkpoint actions.
+The server writes a new snapshot on its own once the WAL, the segment files commits wrote since the last one and the replaced and dropped files kept for it together reach [`max_wal_size`](../../../reference/settings.md), and sooner when it is idle; see [Durability](../../../search/visibility-and-maintenance.md#durability). This statement is for manual checkpoint actions.
 
 ## Behavior
 

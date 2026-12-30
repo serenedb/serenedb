@@ -69,6 +69,7 @@ constexpr double kIdleSingletonRemovals = 0.1;
 constexpr double kIdleSingletonDeletes = 0.;
 constexpr double kLargestShare = 0.5;
 constexpr uint32_t kQuietClaims = 5;
+constexpr uint32_t kSettledClaims = kQuietClaims + 1;
 constexpr size_t kLargeMachineThreads = 12;
 constexpr double kSmallMachineLargeSegmentShare = 0.25;
 
@@ -274,7 +275,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {
-      target->quiet_claims = std::min(target->quiet_claims + 1, kQuietClaims);
+      target->quiet_claims = std::min(target->quiet_claims + 1, kSettledClaims);
     } else {
       target->state = TargetState::Merging;
     }
@@ -358,37 +359,38 @@ bool HasMaintenanceWork(const Targets& targets) noexcept {
          targets.snapshot.load(std::memory_order_acquire);
 }
 
-bool Quiet(Targets& targets, Tick& settled_commit) {
+bool ServerSettled(Targets& targets, Tick& settled_commit) {
   const auto commit = catalog::Transactions::Get().LastCommit();
   if (std::exchange(settled_commit, commit) != commit) {
     return false;
   }
   absl::MutexLock lock{&targets.mutex};
-  return absl::c_none_of(targets.all, [](const auto& target) {
+  return absl::c_all_of(targets.all, [](const auto& target) {
     if (target->state != TargetState::Idle) {
-      return true;
-    }
-    if (target->compaction_interval == 0) {
       return false;
     }
+    if (target->compaction_interval == 0 ||
+        target->quiet_claims == kSettledClaims) {
+      return true;
+    }
     const auto store = target->store.lock();
-    return store && !store->IsDropped() &&
-           (target->quiet_claims == 0 || store->Unsettled());
+    return !store || store->IsDropped();
   });
 }
 
 void ServeLogRequests(Targets& targets, Tick& settled_commit) {
   auto& transactions = catalog::Transactions::Get();
   if (targets.snapshot.exchange(false, std::memory_order_acq_rel) &&
-      !transactions.MaintainInBackground(true)) {
+      !transactions.SnapshotInBackground()) {
     targets.snapshot.store(true, std::memory_order_release);
   }
-  if (targets.settle_log.load(std::memory_order_acquire) &&
-      Quiet(targets, settled_commit)) {
-    targets.settle_log.store(false, std::memory_order_release);
-    if (!transactions.SettleLog()) {
-      targets.settle_log.store(true, std::memory_order_release);
-    }
+  if (!targets.settle_log.exchange(false, std::memory_order_acq_rel)) {
+    return;
+  }
+  const bool settled = ServerSettled(targets, settled_commit);
+  if (!transactions.SnapshotIfDue(transactions.GetLog()->End(), settled) ||
+      !settled) {
+    targets.settle_log.store(true, std::memory_order_release);
   }
 }
 

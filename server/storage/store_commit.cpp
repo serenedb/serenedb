@@ -44,6 +44,7 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/transactions.hpp"
+#include "server/storage/backup/pins.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/version_chain_impl.hpp"
 
@@ -1040,16 +1041,6 @@ uint64_t Store::ByteSize() const {
   return bytes;
 }
 
-uint64_t Store::FileBytes() const {
-  auto bytes = _replay.FileBytes();
-  for (const auto& entry : HeadState()->entries) {
-    if (!entry->piece) {
-      bytes += entry->segment->Bytes();
-    }
-  }
-  return bytes;
-}
-
 std::vector<irs::SegmentView> Store::PieceView(
   std::span<const std::shared_ptr<const StoreEntry>> pieces,
   bool keep_deleted) {
@@ -1173,16 +1164,11 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   absl::MutexLock lock{&_state_mutex};
   const auto& state = *Head().state;
   StoreDelta delta;
-  irs::ChangedFiles files;
-  const auto drop = [&](const StoreEntry& entry) {
-    delta.drop.push_back(entry.Id());
-    files.Drop(entry.segment->Files());
-  };
   if (commit.replaces_rows) {
     delta.drop_memory = state.memory_end;
     for (const auto& entry : state.entries) {
       if (!entry->piece) {
-        drop(*entry);
+        delta.drop.push_back(entry->Id());
       }
     }
   }
@@ -1281,7 +1267,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     if (entry->piece) {
       piece(entry->first).deleted = std::move(docs);
     } else if (DeletesAll(entry->deleted.get(), *docs, entry->Docs())) {
-      drop(*entry);
+      delta.drop.push_back(id);
       dead.insert(id);
     } else {
       segment(id).deleted = std::move(docs);
@@ -1313,10 +1299,6 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     absl::c_copy(patch.fields, std::back_inserter(target->patches));
   }
   delta.manifest = commit.manifest;
-  for (const auto& added : delta.add) {
-    files.Add(added.files);
-  }
-  delta.file_bytes = files.Bytes();
   return delta;
 }
 
@@ -1354,12 +1336,17 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     entries.push_back(std::move(entry));
   }
   irs::containers::ReserveMore(entries, commit.segments.size());
+  irs::FilesById written;
   for (auto& segment : commit.segments) {
     auto runs = places.insertion_order ? RunsFrom(places.segments, segment.runs)
                                        : nullptr;
     auto entry = SegmentEntry(std::move(segment));
     entry->runs = std::move(runs);
+    irs::AddFiles(entry->segment->Files(), written);
     entries.push_back(std::move(entry));
+  }
+  if (!written.empty() && IsDurable()) {
+    catalog::Pins::Get().AddPending(written, tick);
   }
   next->memory_end = places.end;
   struct EntryChange {
@@ -1476,7 +1463,6 @@ Store::Replacement Store::PrepareReplace(
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
-  irs::ChangedFiles files;
   EntryIds ids{replaced.begin(), replaced.end()};
   std::vector<std::span<const irs::DocMap>> by_source;
   irs::ForEachSourceMaps(replacement.maps,
@@ -1530,7 +1516,6 @@ Store::Replacement Store::PrepareReplace(
     replacement.replaced.push_back(replaced[r]);
     if (!source->piece) {
       delta.drop.push_back(replaced[r]);
-      files.Drop(source->segment->Files());
     }
     const auto source_maps = maps_of(replaced[r]);
     for (const auto& [field, patch] : source->patches
@@ -1594,7 +1579,7 @@ Store::Replacement Store::PrepareReplace(
     if (entry->piece || Dead(*entry)) {
       continue;
     }
-    files.Add(delta.add.emplace_back(entry->segment->Entry()).files);
+    delta.add.push_back(entry->segment->Entry());
     if (state.insertion_order) {
       delta.runs.push_back(entry->runs);
     }
@@ -1610,7 +1595,6 @@ Store::Replacement Store::PrepareReplace(
       delta.segments.push_back(std::move(changes));
     }
   }
-  delta.file_bytes = files.Bytes();
   return replacement;
 }
 
@@ -1624,12 +1608,25 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
   const EntryPositions positions{
     entries, {replacement.replaced.begin(), replacement.replaced.end()}};
   irs::containers::FlatHashMap<uint64_t, MovedSegment> sources;
+  std::vector<const irs::SegmentFiles*> replaced;
   auto at = entries.size();
   for (const auto id : replacement.replaced) {
     if (const auto i = positions[id]; i != entries.size()) {
       sources.try_emplace(id, MovedSegment{.tick = tick});
+      if (!entries[i]->piece) {
+        replaced.push_back(&entries[i]->segment->Files());
+      }
       at = std::min(at, i);
     }
+  }
+  if (!replaced.empty() && IsDurable()) {
+    std::vector<const irs::SegmentFiles*> added;
+    for (const auto& entry : replacement.added) {
+      if (!entry->piece && !Dead(*entry)) {
+        added.push_back(&entry->segment->Files());
+      }
+    }
+    catalog::Pins::Get().MovePending(replaced, added, tick);
   }
   irs::ForEachSourceMaps(
     replacement.maps, [&](std::span<irs::DocMap> source_maps) {

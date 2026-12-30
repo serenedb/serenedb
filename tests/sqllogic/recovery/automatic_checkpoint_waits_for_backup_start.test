@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok
-CREATE TABLE acw_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+CREATE TABLE acw_delays_idle_snapshots (id INT) WITH (compaction_interval = 3600000);
 
 
 statement ok
@@ -10,31 +10,11 @@ CREATE TABLE acw_held (id INT) WITH (compaction_interval = 0);
 
 
 statement ok
-CREATE TABLE acw_merged (id INT, body TEXT) WITH (compaction_interval = 0);
+CREATE TABLE acw_written_out (id INT, body TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
-INSERT INTO acw_merged SELECT i, md5(i::TEXT) FROM range(0, 1000) t(i);
-
-
-statement ok
-VACUUM (FLUSH_TABLE) acw_merged;
-
-
-statement ok
-INSERT INTO acw_merged SELECT i, md5(i::TEXT) FROM range(1000, 2000) t(i);
-
-
-statement ok
-VACUUM (FLUSH_TABLE) acw_merged;
-
-
-statement ok
-CHECKPOINT;
-
-
-statement ok
-SET GLOBAL max_wal_size = '1KB';
+INSERT INTO acw_written_out SELECT i, md5(i::TEXT) FROM range(0, 2000) t(i);
 
 
 statement ok
@@ -50,9 +30,15 @@ statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_commit_in_gate:parked';
 
 
+statement ok
+SET VARIABLE acw_written = (SELECT last_modified FROM read_blob('${SDB_DATADIR}/snapshot'));
+
+
 connection starter
-statement async ok
+statement async error
 SELECT pg_backup_start('acw');
+----
+db error: ERROR: canceling statement due to user request
 
 
 query ok retry 40 backoff 250ms
@@ -63,15 +49,29 @@ waiting for in-flight commits
 
 
 statement ok
-VACUUM (COMPACT_TABLE) acw_merged;
+SET GLOBAL max_wal_size = '1KB';
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acw_written_out;
+
+
+statement ok
+SELECT pg_sleep(1);
 
 
 query
-SELECT value > (SELECT value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes') AS over_the_limit
-FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes';
+SELECT m.value > (SELECT greatest(value, 1024) FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes') AS over_the_limit,
+       b.last_modified > getvariable('acw_written') AS written_during_backup_start
+FROM sdb_metrics m, read_blob('${SDB_DATADIR}/snapshot') b
+WHERE m.metric = 'catalog_wal_since_snapshot_bytes';
 ----
-over_the_limit
-t
+over_the_limit	written_during_backup_start
+t	f
+
+
+statement ok
+SELECT pg_cancel_backend(pid) FROM pg_stat_progress_basebackup;
 
 
 statement ok
@@ -81,24 +81,17 @@ SET sdb_faults = 'pause_commit_in_gate:release';
 wait
 
 
-query
-SELECT value FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes';
+query ok retry 40 backoff 250ms
+SELECT b.last_modified > getvariable('acw_written') AS written_after_backup_start,
+       (SELECT value FROM sdb_metrics WHERE metric = 'catalog_wal_since_snapshot_bytes') < 4096 AS small_log
+FROM read_blob('${SDB_DATADIR}/snapshot') b;
 ----
-value
-0
-
-
-connection starter
-statement ok
-SELECT pg_backup_stop();
+written_after_backup_start	small_log
+t	t
 
 
 query
-SELECT (SELECT count(*) FROM acw_held) AS held, count(*) AS n, sum(id) AS ids FROM acw_merged;
+SELECT (SELECT count(*) FROM acw_held) AS held, count(*) AS n, sum(id) AS ids FROM acw_written_out;
 ----
 held	n	ids
 1	2000	1999000
-
-
-statement ok
-RESET GLOBAL max_wal_size;

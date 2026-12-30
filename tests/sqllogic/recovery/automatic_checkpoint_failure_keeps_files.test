@@ -54,11 +54,23 @@ SET sdb_faults = 'pause_after_log_maintenance';
 
 
 statement ok
+VACUUM (COMPACT_TABLE) ack_merged;
+
+
+query ok retry 40 backoff 250ms
+SELECT value > (SELECT value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes') AS over_the_limit
+FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes';
+----
+over_the_limit
+t
+
+
+statement ok
 SET GLOBAL max_wal_size = '1KB';
 
 
 statement ok
-VACUUM (COMPACT_TABLE) ack_merged;
+INSERT INTO ack_merged VALUES (2001, 'committed after the merge');
 
 
 statement ok retry 40 backoff 250ms
@@ -154,4 +166,4 @@ query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT count(*) AS n, sum(id) AS ids FROM ack_merged;
 ----
 n	ids
-2001	2001000
+2002	2003001

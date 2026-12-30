@@ -24,9 +24,9 @@
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <span>
 
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -34,7 +34,13 @@
 namespace irs {
 namespace {
 
-struct Key {
+size_t RowsOfLook() {
+  static const char* const kRows = std::getenv("LOOK_ROWS");
+  static const size_t kLook = kRows ? std::atoi(kRows) : STANDARD_VECTOR_SIZE;
+  return kLook;
+}
+
+struct SampledKey {
   uint64_t key;
   uint32_t rows;
   uint16_t runs;
@@ -43,11 +49,6 @@ struct Key {
 };
 
 }  // namespace
-
-static size_t RowsOfLook() {
-  static const char* const kRows = std::getenv("LOOK_ROWS");
-  return kRows ? std::atoi(kRows) : 1024;
-}
 
 bool KeyLook::Add(duckdb::DataChunk& rows) {
   auto& read = _keys.Read(rows);
@@ -71,132 +72,96 @@ bool KeyLook::Add(duckdb::DataChunk& rows) {
   }
   const auto* const hashes =
     duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
-  const bool has_single_rows = _runs.count == count;
   const auto* const starts = _runs.starts.data();
+  const bool has_single_rows = _runs.count == count;
+  const size_t known = _words.size();
+  _words.resize(known + _runs.count);
   for (size_t i = 0; i < _runs.count; ++i) {
-    _words.push_back(
-      HashRun::Of(hashes[i], has_single_rows ? 1 : starts[i + 1] - starts[i]));
+    _words[known + i] =
+      HashRun::Of(hashes[i], has_single_rows ? 1 : starts[i + 1] - starts[i]);
   }
   return _rows == RowsOfLook();
 }
 
-double KeySample::Groups() const {
-  return keys + (places - 1) / places * once * (once - 1) / (2 * (twice + 1));
-}
-
 bool KeySampler::Look(size_t place, duckdb::DataChunk& rows) {
-  auto& look = _looks[place].look;
+  auto& look = _places[place].look;
   if (!look) {
     look = std::make_unique<KeyLook>(_context, _keys);
   }
   return look->Add(rows);
 }
 
-std::optional<KeySample> KeySampler::Leave(size_t place, size_t windows,
-                                           size_t top) {
-  _looks[place].windows = windows;
-  _looks[place].is_over.store(true, std::memory_order_release);
-  const size_t over = _over.fetch_add(1, std::memory_order_acq_rel) + 1;
-  if (over != _places && (over < kLeastPlaces || !std::has_single_bit(over))) {
-    return std::nullopt;
-  }
-  return Summarize(top);
+bool KeySampler::Leave(size_t place, size_t windows) {
+  _places[place].windows = windows;
+  return _open_places.fetch_sub(1, std::memory_order_acq_rel) == 1;
 }
 
-KeySample KeySampler::Summarize(size_t top) const {
+KeySample KeySampler::Summarize(size_t windows, size_t limit) const {
   static constexpr size_t kSlotsPerRun = 2;
   static constexpr size_t kFrequentKeys = 256;
-  std::vector<const KeyLook*> looks;
-  size_t places = 0;
+  KeySample sample;
   size_t runs = 0;
   double rows_per_window = 0;
-  KeySample sample;
-  for (const auto& place : _looks) {
-    if (!place.is_over.load(std::memory_order_acquire)) {
-      continue;
+  for (const auto& [look, windows_of_look] : _places) {
+    if (look) {
+      sample.places += 1;
+      sample.rows += static_cast<double>(look->Rows());
+      rows_per_window += static_cast<double>(look->PassedRows()) /
+                         static_cast<double>(windows_of_look);
+      runs += look->Runs().size();
     }
-    ++places;
-    if (!place.look) {
-      continue;
-    }
-    looks.push_back(place.look.get());
-    runs += place.look->Runs().size();
-    sample.rows += static_cast<double>(place.look->Rows());
-    rows_per_window += static_cast<double>(place.look->PassedRows()) /
-                       static_cast<double>(place.windows);
   }
-  sample.places = static_cast<double>(looks.size());
-  sample.runs = static_cast<double>(runs);
-  sample.rows_of_table = rows_per_window / static_cast<double>(places) *
-                         static_cast<double>(_windows);
-  std::vector<Key> keys(std::bit_ceil(kSlotsPerRun * runs + 1));
-  const size_t mask = keys.size() - 1;
+  if (sample.places < kLeastPlaces) {
+    return sample;
+  }
+  std::vector<SampledKey> keys(std::bit_ceil(kSlotsPerRun * runs));
+  std::array<int64_t, kMostPlaces + 1> keys_in{};
+  std::vector<const SampledKey*> frequent;
   const size_t runs_of_frequent = runs / kFrequentKeys + 2;
-  std::vector<const Key*> frequent;
-  std::array<size_t, kMostPlaces + 1> once{};
-  uint8_t number = 0;
-  for (const auto* const look : looks) {
-    ++number;
+  uint8_t place = 0;
+  for (const auto& [look, windows_of_look] : _places) {
+    if (!look) {
+      continue;
+    }
+    ++place;
     for (const uint64_t run : look->Runs()) {
-      const uint64_t of_run = HashRun::KeyOf(run);
-      size_t slot = HashRun::PartOf(run) & mask;
-      while (keys[slot].runs != 0 && keys[slot].key != of_run) {
-        slot = (slot + 1) & mask;
+      const uint64_t key_of_run = HashRun::KeyOf(run);
+      size_t slot = HashRun::PartOf(run) & (keys.size() - 1);
+      while (keys[slot].key != key_of_run && keys[slot].key != 0) {
+        slot = (slot + 1) & (keys.size() - 1);
       }
       auto& key = keys[slot];
-      key.key = of_run;
+      key.key = key_of_run;
       key.rows += HashRun::LengthOf(run);
       if (++key.runs == runs_of_frequent) {
         frequent.push_back(&key);
       }
-      if (key.last_place == number) {
-        continue;
+      if (key.last_place != place) {
+        key.last_place = place;
+        --keys_in[key.places];
+        ++keys_in[++key.places];
       }
-      switch (++key.places) {
-        case 1:
-          sample.keys += 1;
-          ++once[number];
-          break;
-        case 2:
-          sample.twice += 1;
-          --once[key.last_place];
-          break;
-        case 3:
-          sample.twice -= 1;
-          sample.thrice += 1;
-          break;
-        case 4:
-          sample.thrice -= 1;
-          break;
-        default:
-          break;
-      }
-      key.last_place = number;
     }
   }
-  double squares = 0;
-  sample.once = static_cast<double>(absl::c_accumulate(once, size_t{0}));
-  for (size_t i = 0; i < looks.size(); ++i) {
-    const double expected =
-      sample.once / sample.rows * static_cast<double>(looks[i]->Rows());
-    squares += std::pow(static_cast<double>(once[i + 1]) - expected, 2);
-  }
-  if (looks.size() > 1) {
-    sample.error_of_once =
-      std::sqrt(squares * sample.places / (sample.places - 1));
-  }
-  std::erase_if(frequent, [&](const Key* key) {
-    return 2 * size_t{key->places} <= looks.size();
-  });
-  if (frequent.size() > top) {
-    std::ranges::nth_element(frequent, frequent.begin() + top, std::greater{},
-                             &Key::rows);
-    frequent.resize(top);
+  const auto met = std::span{keys_in}.subspan(1);
+  const auto once = static_cast<double>(met[0]);
+  sample.runs = static_cast<double>(runs);
+  sample.rare_keys = once;
+  sample.groups = static_cast<double>(absl::c_accumulate(met, int64_t{0})) +
+                  (sample.places - 1) / sample.places * once * once /
+                    static_cast<double>(2 * (met[1] + 1));
+  std::erase_if(
+    frequent, [&](const SampledKey* key) { return 2 * key->places <= place; });
+  if (frequent.size() > limit) {
+    std::ranges::nth_element(frequent, frequent.begin() + limit, std::greater{},
+                             &SampledKey::rows);
+    frequent.resize(limit);
   }
   for (const auto* const key : frequent) {
-    sample.runs_of_top += key->runs;
-    sample.rows_of_top += key->rows;
+    sample.rows_of_winners += key->rows;
   }
+  sample.rows_of_table = rows_per_window / static_cast<double>(_count) *
+                         static_cast<double>(windows);
   return sample;
 }
 

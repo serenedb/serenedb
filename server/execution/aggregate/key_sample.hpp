@@ -25,8 +25,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
-#include <span>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -58,18 +56,12 @@ class KeyLook {
 };
 
 struct KeySample {
-  double Groups() const;
-
   double places = 0;
   double rows = 0;
   double runs = 0;
-  double keys = 0;
-  double once = 0;
-  double error_of_once = 0;
-  double twice = 0;
-  double thrice = 0;
-  double runs_of_top = 0;
-  double rows_of_top = 0;
+  double rare_keys = 0;
+  double groups = 0;
+  double rows_of_winners = 0;
   double rows_of_table = 0;
 };
 
@@ -79,30 +71,24 @@ class KeySampler {
   static constexpr size_t kLeastPlaces = 4;
 
   KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
-             size_t places, size_t windows)
-    : _context{context}, _keys{keys}, _places{places}, _windows{windows} {}
+             size_t places)
+    : _context{context}, _keys{keys}, _count{places}, _open_places{places} {}
 
-  bool IsOver() const { return _is_over.load(std::memory_order_relaxed); }
-  void Stop() { _is_over.store(true, std::memory_order_relaxed); }
   bool Look(size_t place, duckdb::DataChunk& rows);
-  std::optional<KeySample> Leave(size_t place, size_t windows, size_t top);
+  bool Leave(size_t place, size_t windows);
+  KeySample Summarize(size_t windows, size_t limit) const;
 
  private:
   struct Place {
     std::unique_ptr<KeyLook> look;
     size_t windows = 0;
-    std::atomic<bool> is_over{false};
   };
-
-  KeySample Summarize(size_t top) const;
 
   duckdb::ClientContext& _context;
   const GroupKeys& _keys;
-  const size_t _places;
-  const size_t _windows;
-  std::array<Place, kMostPlaces> _looks;
-  std::atomic<size_t> _over{0};
-  std::atomic<bool> _is_over{false};
+  const size_t _count;
+  std::array<Place, kMostPlaces> _places;
+  std::atomic<size_t> _open_places;
 };
 
 }  // namespace irs

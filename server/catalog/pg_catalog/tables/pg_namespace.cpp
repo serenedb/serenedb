@@ -38,10 +38,10 @@ class PgNamespace final : public SystemTableScan<kPgNamespaceSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Schemas,
-    .builtin = true,
-    .of_all_sessions = true,
     .kinds = kSchemas,
     .indexes = kIndexes,
+    .builtin = true,
+    .of_all_sessions = true,
   }};
 
   static constexpr auto kNamespace = Shape<kSql, const Object>(

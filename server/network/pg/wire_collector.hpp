@@ -102,11 +102,11 @@ class WireSinkContext {
   // The session's cpu resumer; woken (RequestRun) on chain ready / sink
   // registration.
   CpuResumer* task = nullptr;
-  const RowShape* described = nullptr;
   // Simple protocol only: the hook writes RowDescription itself, post-bind
   // but before any task can emit DataRows (the session no longer has a
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
+  const RowShape* described = nullptr;
   bool engaged = false;
   // Normal SELECT emits DataRow; COPY ... TO STDOUT emits PGCOPY rows
   // (CopyBinary) or PG-text rows (CopyText). The session brackets a COPY

@@ -82,10 +82,10 @@ struct PropertyData {
   const uint32_t* run_starts;
   const PropertyRecord* properties;
   uint32_t property_count;
-  uint32_t value_map_count;
-  uint32_t property_alias_count;
   const ValueMapRecord* value_maps;
+  uint32_t value_map_count;
   const AliasRecord* property_aliases;
+  uint32_t property_alias_count;
   const AliasRecord* value_aliases;
   const uint16_t* run_values;
   const uint16_t* value_lists;

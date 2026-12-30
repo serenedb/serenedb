@@ -212,9 +212,9 @@ class RowSorter {
   const RowFormat& _format;
   KnownRows* const _known;
   const size_t _expected_rows;
+  const Reader _reader;
   duckdb::Allocator& _allocator;
   const size_t _threads;
-  const Reader _reader;
   const bool _can_spill;
   const bool _always_spills;
   std::unique_ptr<duckdb::TemporaryMemoryState> _memory;

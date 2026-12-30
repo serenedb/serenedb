@@ -61,6 +61,11 @@ class LogicalGet : public LogicalOperator {
       names(std::move(returned_names)),
       virtual_columns(std::move(virtual_columns_p)) {}
 
+  //! Whether the source invocation requested an ordinality column
+  OrdinalityType source_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
+  //! The scan consumed a projection whose source expression is no longer
+  //! retained.
+  bool has_pushed_projection = false;
   std::optional<sdb::catalog::Relation> relation;
   //! The table index in the current bind context
   TableIndex table_index;
@@ -85,11 +90,6 @@ class LogicalGet : public LogicalOperator {
   //! The filters are only the known range of the other side of a join
   bool filters_implied_by_join = false;
   bool has_pending_filters = false;
-  //! Whether the source invocation requested an ordinality column
-  OrdinalityType source_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
-  //! The scan consumed a projection whose source expression is no longer
-  //! retained.
-  bool has_pushed_projection = false;
   //! The set of input parameters for the table function
   std::vector<Value> parameters;
   //! The set of named input parameters for the table function

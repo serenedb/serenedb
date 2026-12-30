@@ -44,12 +44,12 @@ class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
                    score_t boost)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
       _explicit_pos{phrase.explicit_pos()},
-      _boost{boost},
       _approx{std::move(approx)},
       _reader{&reader},
       _tokenizer{std::move(tokenizer)},
       _column{&column},
-      _compiled{phrase, std::move(expanded), words} {
+      _compiled{phrase, std::move(expanded), words},
+      _boost{boost} {
     _estimate_matches = _approx->EstimateMatches();
     _postings = _approx->Postings();
     _leaves = _approx->Leaves();
@@ -85,13 +85,13 @@ class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
 
  private:
   bool _explicit_pos;
-  score_t _boost;
   QueryBuilder::ptr _approx;
   const TermReader* _reader;
   ByPhraseOptions::TokenizerFactory _tokenizer;
   const ColumnReader* _column;
   CompiledPhrase _compiled;
   std::optional<PostingMeta> _anchor;
+  score_t _boost;
 };
 
 extern template class QueryBuilderImpl<TokenPhraseQuery>;

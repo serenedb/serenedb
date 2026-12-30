@@ -1648,8 +1648,8 @@ Lookup SessionLookup(duckdb::ClientContext& context) {
     context,
     ConnectionContext::Get(context).View(),
     {
-      .path = session.Path(),
       .place = session.Place(),
+      .path = session.Path(),
       .user_schema_role = session.CurrentRole(),
     },
     {},

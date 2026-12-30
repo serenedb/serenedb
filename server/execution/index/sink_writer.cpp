@@ -93,8 +93,8 @@ class InetTermWriter {
       _runs{runs},
       _bytes{bytes},
       _inverter{inverter},
-      _next_byte{bytes.data()},
-      _first_doc{first_doc} {}
+      _first_doc{first_doc},
+      _next_byte{bytes.data()} {}
 
   IRS_NO_INLINE bool Add(uint32_t row, uint8_t ip_type,
                          duckdb::hugeint_t address, uint16_t mask) {
@@ -136,8 +136,8 @@ class InetTermWriter {
   std::span<irs::DocRun> _runs;
   std::span<uint8_t> _bytes;
   irs::FieldInverter& _inverter;
-  uint8_t* _next_byte;
   irs::doc_id_t _first_doc;
+  uint8_t* _next_byte;
   uint32_t _term_count = 0;
   uint32_t _run_count = 0;
 };
@@ -256,8 +256,8 @@ SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
   std::vector<ConstraintKeyEncoder>&& constraint_keys)
   : _tokenizer_provider{std::move(tokenizer_provider)},
     _entry_info_provider{std::move(entry_info_provider)},
-    _pk{pk},
     _trx{&trx},
+    _pk{pk},
     _indexed_expressions{std::move(indexed_exprs)},
     _constraint_keys{std::move(constraint_keys)} {
   if (!config) {

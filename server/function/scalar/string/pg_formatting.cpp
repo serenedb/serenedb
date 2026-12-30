@@ -977,9 +977,9 @@ struct TmToChar {
   int32_t tm_mday = 1;
   int32_t tm_mon = 1;
   int32_t tm_year = 0;
-  int32_t fsec = 0;
   duckdb::date_t date;
   int64_t tm_gmtoff = 0;
+  int32_t fsec = 0;
   std::string_view tzn;
 };
 
@@ -1664,8 +1664,8 @@ struct TmFromChar {
   int32_t us = 0;
   int32_t yysz = 0;
   Clock clock = Clock::k24Hour;
-  DateMode mode = DateMode::kNone;
   const duckdb::TimeZoneAbbreviation* zone = nullptr;
+  DateMode mode = DateMode::kNone;
   int32_t tzsign = 0;
   int32_t tzh = 0;
   int32_t tzm = 0;
@@ -2201,8 +2201,8 @@ struct ParsedDateTime {
   int32_t fsec = 0;
   bool has_tz = false;
   int32_t gmtoffset = 0;
-  int32_t fprec = 0;
   std::string_view zone;
+  int32_t fprec = 0;
 };
 
 constexpr int32_t kFieldYear = 1 << 0;

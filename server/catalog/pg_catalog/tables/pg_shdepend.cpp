@@ -35,8 +35,8 @@ constexpr SystemIndex kIndexes[] = {
 };
 
 struct SharedDependency {
-  duckdb::idx_t classid = 0;
   Oid dbid = 0;
+  duckdb::idx_t classid = 0;
   Oid objid = 0;
   int32_t objsubid = 0;
   Oid refobjid = 0;
@@ -49,9 +49,9 @@ class PgShdepend final : public SystemTableScan<kPgShdependSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Instance,
-    .builtin = true,
     .kinds = kRoles,
     .indexes = kIndexes,
+    .builtin = true,
   }};
 
   static constexpr auto kDependency = Shape<kSql, const SharedDependency>(

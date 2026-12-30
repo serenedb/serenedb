@@ -1736,8 +1736,8 @@ CodeFixture BuildCodes(VectorQuantization quant, uint32_t d, uint32_t nb_bits,
                        bool half_bit = false, uint32_t query_bits = 0) {
   CodeFixture f;
   auto writer = MakeQuantizerWriter({.kind = quant,
-                                     .half_bit = half_bit,
                                      .nb_bits = nb_bits,
+                                     .half_bit = half_bit,
                                      .query_bits = query_bits},
                                     d, metric, 0, /*row_major=*/true);
   EXPECT_NE(writer, nullptr);
@@ -1842,8 +1842,8 @@ TEST_P(code_rekey_test, encode_into_matches_encode) {
                             GetParam().half_bit, GetParam().query_bits);
 
   auto writer = MakeQuantizerWriter({.kind = quant,
-                                     .half_bit = GetParam().half_bit,
                                      .nb_bits = nb_bits,
+                                     .half_bit = GetParam().half_bit,
                                      .query_bits = GetParam().query_bits},
                                     d, metric, 0, /*row_major=*/true);
   ASSERT_NE(writer, nullptr);
@@ -2507,9 +2507,9 @@ TEST(sq8_quantizer_test, level_bound_prunes_only_rows_below_the_threshold) {
     }
     const QuantizerLevelBound bound{.width = kWidth,
                                     .query_step = kStep,
-                                    .row_stride = kTails,
                                     .query = q_tails,
-                                    .rows = tails.data()};
+                                    .rows = tails.data(),
+                                    .row_stride = kTails};
     std::vector<score_t> full(n);
     if (!reader->ComputeGatheredBounded(f.codes.data(), f.record_size, ids,
                                         bound, kNoPrune, full.data())) {

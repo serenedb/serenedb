@@ -187,13 +187,13 @@ class SegmentRows {
   uint8_t _level = 0;
   FrameDictionary _layout = FrameDictionary::FirstFrame;
   bool _ordered = false;
-  uint32_t _max_len = 0;
   uint64_t _next = 0;
 
   std::vector<duckdb::string_t> _entries;
   uint64_t _rows = 0;
   uint64_t _raw = 0;
   uint64_t _estimated_raw = 0;
+  uint32_t _max_len = 0;
   uint64_t _nulls = 0;
   uint64_t _input = 0;
   std::vector<uint32_t> _lengths;

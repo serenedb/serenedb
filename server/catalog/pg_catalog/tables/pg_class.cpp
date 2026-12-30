@@ -151,10 +151,10 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Schemas,
-    .builtin = true,
-    .of_all_sessions = true,
     .kinds = kRelations,
     .indexes = kIndexes,
+    .builtin = true,
+    .of_all_sessions = true,
   }};
 
   static constexpr SystemVisibility kVisibility{kSql["oid"],

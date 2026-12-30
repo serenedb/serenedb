@@ -1689,10 +1689,10 @@ class TurboQuantizerReader final : public QuantizerReader {
   float _qc = 0.f;
   float _qc_norm = 0.f;
   float _cc = 0.f;
-  bool _pair_int = false;
   std::vector<float> _pair_lut;
   std::array<TurboQuantInt8Seg, 2> _pair_segs{};
   size_t _pair_nsegs = 0;
+  bool _pair_int = false;
   std::vector<uint8_t> _packed1;
   std::vector<uint8_t> _packed2;
   std::array<float, kFastScanBbs> _rm_norms{};

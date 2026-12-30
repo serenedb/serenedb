@@ -33,8 +33,8 @@ struct SystemView {
   duckdb::idx_t oid;
   int32_t row_type;
   int32_t row_array_type;
-  bool superuser_only;
   duckdb::idx_t rule;
+  bool superuser_only;
   std::string_view options;
   std::string_view sql;
 };

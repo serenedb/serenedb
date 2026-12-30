@@ -298,16 +298,8 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(
 }
 
 struct LocalState final : LocalTableFunctionState {
-  enum class ParseState {
-    Block,
-    Group,
-    DenseNodes,
-    End,
-  };
-
   BlockDecompressor decompressor;
   int32_t granularity;
-  ParseState state = ParseState::Block;
   std::unique_ptr<FileBlock> block;
   std::vector<std::string> string_table;
   int64_t lat_offset;
@@ -364,6 +356,15 @@ struct LocalState final : LocalTableFunctionState {
   std::vector<list_entry_t> dense_node_tag_entries;
   std::vector<int64_t> dense_node_lats;
   std::vector<int64_t> dense_node_lons;
+
+  enum class ParseState {
+    Block,
+    Group,
+    DenseNodes,
+    End,
+  };
+
+  ParseState state = ParseState::Block;
 
   // Returns false if there is data left to read but we've reached the capacity
   // Returns true if block is empty and we are done

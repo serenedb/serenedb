@@ -51,8 +51,8 @@ struct HnswData {
 struct HnswSearchLimits {
   uint32_t ef = 0;
   score_t threshold = kHnswNoThreshold;
-  bool inclusive = false;
   size_t max_results = 0;
+  bool inclusive = false;
 };
 
 class HnswIndex final {

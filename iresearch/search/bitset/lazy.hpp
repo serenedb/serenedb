@@ -64,8 +64,8 @@ class LazyBitset {
     : _set{docs_count, memory::kAllocateOnly},
       _node{std::move(node)},
       _mask{mask},
-      _table{table},
-      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))} {
+      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},
+      _table{table} {
     SDB_ASSERT(_node);
     SDB_ASSERT(!_table || _table->Foldable());
   }
@@ -73,8 +73,8 @@ class LazyBitset {
   LazyBitset(doc_id_t docs_count, GenericDocsMask&& mask, TableFilter* table)
     : _set{docs_count, memory::kAllocateOnly},
       _mask{mask},
-      _table{table},
-      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))} {
+      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},
+      _table{table} {
     SDB_ASSERT(!_table || _table->Foldable());
   }
 
@@ -217,8 +217,8 @@ class LazyBitset {
   BitsetStorage _set;
   FillNode::ptr _node;
   GenericDocsMask _mask;
-  TableFilter* _table = nullptr;
   bool _has_removals = false;
+  TableFilter* _table = nullptr;
   doc_id_t _filled = doc_limits::kMin;
   doc_id_t _empty_to = doc_limits::kMin;
 };

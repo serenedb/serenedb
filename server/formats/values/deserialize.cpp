@@ -1981,8 +1981,8 @@ class TextArrayDecoder {
 
   DeserializeContext& _ctx;
   char _delim;
-  bool _element_is_array;
   size_t _inner_lists = 0;
+  bool _element_is_array;
   DeserializationFunction<VectorSink> _decode;
   mutable std::string _scratch;
 };

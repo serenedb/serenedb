@@ -101,11 +101,10 @@ class TopNRows {
 
   duckdb::Allocator& _allocator;
   const KeyedRows& _columns;
+  const Texts _texts;
   KnownRows& _known;
   const size_t _limit;
-  const Texts _texts;
   const bool _shares;
-  bool _is_cut = false;
   const size_t _batch_rows;
 
   duckdb::DataChunk _input;
@@ -121,6 +120,7 @@ class TopNRows {
   size_t _dropped = 0;
   size_t _cut_after;
   size_t _rows_at_cut = 0;
+  bool _is_cut = false;
 
   BatchKeys _batch_keys;
   std::vector<KnownRows::Point> _points;

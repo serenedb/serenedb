@@ -106,11 +106,11 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
  protected:
   void SetUp() final {
     const irs::AnnInfo ann{
+      .kind = GetParam().kind,
       .index_id = kVec,
       .column_id = kVec,
       .d = static_cast<int>(kDim),
       .metric = irs::VectorMetric::InnerProduct,
-      .kind = GetParam().kind,
       .quant = {.kind = irs::VectorQuantization::None},
       .sample_factor = 1.f,
       .posting_size = 64,

@@ -210,6 +210,9 @@ class FieldWriter final : public FieldSink {
 
   std::vector<Queued> _queue;
   size_t _queued = 0;
+  Phase _phase = Phase::Idle;
+  bool _ending = false;
+  bool _index_pending = false;
   TermsJob _job;
   LevelsJob _levels;
   SlotJob _slot;
@@ -238,9 +241,6 @@ class FieldWriter final : public FieldSink {
   uint32_t _ordinal_bytes = 1;
   field_id _last_id = field_limits::invalid();
   DictRef _dict;
-  Phase _phase = Phase::Idle;
-  bool _ending = false;
-  bool _index_pending = false;
   const bool _compaction;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;

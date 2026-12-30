@@ -121,10 +121,10 @@ struct ViewFastPath {
   PkSpec pk_spec = PkSpec::FileRowNumber;
   bool supports_filters = false;
   bool supports_delta = false;
-  bool key_changed = false;
   catalog::RemotePath path;
   std::shared_ptr<const catalog::RemoteObject> remote;
   duckdb::LogicalType remote_key;
+  bool key_changed = false;
   std::string function_name;
   // ExternalColumnKey: the key columns in order (any types, count >= 1).
   std::vector<ExternalKeyColumn> key_columns;

@@ -585,7 +585,6 @@ class NormReaderBase : public NormReader {
   bool _dense = false;
   doc_id_t _window_first = 0;
   doc_id_t _window_end = 0;
-  score_t _avg;
   size_t _window = 0;
   size_t _probe = 1;
   size_t _probe_end = std::numeric_limits<size_t>::max();
@@ -594,6 +593,7 @@ class NormReaderBase : public NormReader {
   uint64_t _fresh = 0;
   std::array<std::pair<uint64_t, uint64_t>, kCalls> _recent{};
   std::vector<uint64_t> _seen;
+  score_t _avg;
 };
 
 template<bool Multi, bool Paged>

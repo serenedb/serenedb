@@ -161,9 +161,9 @@ struct ParquetColumnSchema {
   //! Populated by FinalizeSchema if used in the parquet_writer path
   optional_idx schema_index;
   idx_t column_index;
+  ParquetColumnSchemaType schema_type;
   LogicalType type;
   optional_idx parent_schema_index;
-  ParquetColumnSchemaType schema_type;
   uint32_t type_length = 0;
   uint32_t type_scale = 0;
   duckdb_parquet::Type::type parquet_type = duckdb_parquet::Type::INT32;

@@ -44,24 +44,24 @@ constexpr ArrowExtension kExtensions[] = {
   {.type = LogicalTypeId::VARIANT, .name = "arrow.parquet.variant"},
   {
     .type = LogicalTypeId::HUGEINT,
-    .ours = true,
     .name = "hugeint",
     .format = "w:16",
+    .ours = true,
   },
   {
     .type = LogicalTypeId::UHUGEINT,
-    .ours = true,
     .name = "uhugeint",
     .format = "w:16",
+    .ours = true,
   },
   {
     .type = LogicalTypeId::TIME_TZ,
-    .ours = true,
     .name = "time_tz",
     .format = "w:8",
+    .ours = true,
   },
-  {.type = LogicalTypeId::BIT, .ours = true, .name = "bit"},
-  {.type = LogicalTypeId::BIGNUM, .ours = true, .name = "bignum"},
+  {.type = LogicalTypeId::BIT, .name = "bit", .ours = true},
+  {.type = LogicalTypeId::BIGNUM, .name = "bignum", .ours = true},
 };
 
 bool IsWrittenAsExtension(const LogicalType& type, bool lossless) {

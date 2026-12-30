@@ -44,8 +44,8 @@ struct UploadConfig {
   uint32_t max_parts = 0;
   uint32_t parts_in_flight = 20;
   uint64_t initial_part_size = 0;
-  uint64_t maximum_part_size = 0;
   uint32_t growth_interval = 0;
+  uint64_t maximum_part_size = 0;
   bool checksum = false;
   bool exclusive = false;
   bool incremental = false;

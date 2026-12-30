@@ -127,9 +127,9 @@ constexpr const auto* FindByOid(const Rows& rows, const Index& index,
 }
 
 struct BuiltinType {
+  int32_t oid;
   std::string_view name;
   duckdb::idx_t nsp;
-  int32_t oid;
   int16_t len;
   bool byval;
   char type;
@@ -148,11 +148,11 @@ struct BuiltinType {
   int32_t analyze;
   char align;
   char storage;
-  bool notnull;
   int32_t collation;
   int32_t basetype;
   int32_t relid;
   int32_t typmod;
+  bool notnull;
   std::string_view default_text;
 
   constexpr bool IsArray() const noexcept {
@@ -166,9 +166,9 @@ inline constexpr BuiltinType kPgTypes[] = {
 
 consteval BuiltinType SdbType(int32_t oid, std::string_view name, int32_t array,
                               char delim = ',') {
-  return {.name = name,
+  return {.oid = oid,
+          .name = name,
           .nsp = kPgCatalogSchema,
-          .oid = oid,
           .len = -1,
           .byval = false,
           .type = 'b',

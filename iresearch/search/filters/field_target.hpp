@@ -36,8 +36,8 @@ struct FieldTarget {
   field_id id;
   DictRef dict;
   score_t boost;
-  ScoreMergeType merge = ScoreMergeType::Max;
   const Scorer* scorer = nullptr;
+  ScoreMergeType merge = ScoreMergeType::Max;
 
   template<typename Filter>
   std::unique_ptr<Filter> Make() const {

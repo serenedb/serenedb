@@ -82,8 +82,8 @@ class BitsetDocs {
   const uint64_t* _words;
   uint32_t _count;
   uint32_t _word = 0;
-  doc_id_t _doc = doc_limits::kInvalid;
   uint64_t _rest;
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::lead

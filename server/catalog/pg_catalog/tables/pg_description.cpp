@@ -73,8 +73,8 @@ constexpr SystemFact kBuiltinFacts[] = {
 
 struct Description {
   Oid objoid = 0;
-  int32_t objsubid = 0;
   duckdb::idx_t classoid = 0;
+  int32_t objsubid = 0;
   std::string_view text;
 };
 
@@ -111,8 +111,9 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
 
   void Row(const BuiltinDescription& row) {
     if (IsListed(row)) {
-      Emit<kDescription>({static_cast<Oid>(row.objid), 0,
-                          static_cast<duckdb::idx_t>(row.classid), row.text});
+      Emit<kDescription>({static_cast<Oid>(row.objid),
+                          static_cast<duckdb::idx_t>(row.classid), 0,
+                          row.text});
     }
   }
 
@@ -120,7 +121,7 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
   void Row(const Object& object, const D& definition) {
     const auto& header = object.header;
     if (const auto comment = CommentOf(object); !comment.empty()) {
-      Emit<kDescription>({header.oid, 0, ClassOf(header.kind), comment});
+      Emit<kDescription>({header.oid, ClassOf(header.kind), 0, comment});
     }
     if (header.parts.empty()) {
       return;
@@ -154,14 +155,14 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
       if (const auto comment = CommentOf(relation, column.oid);
           !comment.empty()) {
         Emit<kDescription>(
-          {relation.header.oid, attnum, kPgClassTable, comment});
+          {relation.header.oid, kPgClassTable, attnum, comment});
       }
     }
   }
 
   void OfPart(const Object& owner, Oid oid, duckdb::idx_t classoid) {
     if (const auto comment = CommentOf(owner, oid); !comment.empty()) {
-      Emit<kDescription>({oid, 0, classoid, comment});
+      Emit<kDescription>({oid, classoid, 0, comment});
     }
   }
 };

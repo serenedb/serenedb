@@ -1964,7 +1964,7 @@ TEST_F(ColumnValuesTest, ColumnsWithoutValidityCopyTheirBlocksWithoutIt) {
   {
     irs::ColWriter w{dir.Tracker("rows")};
     auto& cw = w.OpenColumn(kId, type,
-                            {.row_group_size = kRgSize, .skip_validity = true});
+                            {.skip_validity = true, .row_group_size = kRgSize});
     irs::ReadContext context{src};
     irs::ColumnSource from{*source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
@@ -2644,7 +2644,7 @@ TEST_F(ColumnValuesTest, ColumnsWithoutValidityDecodeASourceThatHasIt) {
   {
     irs::ColWriter w{dir.Tracker("rows")};
     auto& cw = w.OpenColumn(kId, type,
-                            {.row_group_size = kRgSize, .skip_validity = true});
+                            {.skip_validity = true, .row_group_size = kRgSize});
     irs::ReadContext context{src};
     irs::ColumnSource from{*source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));

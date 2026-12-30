@@ -351,12 +351,12 @@ class PostingsWriter final {
   const SegmentNorms* _norms{};
   ScoreBoundWriter::ptr _writer;      // Score bound writer
   ScoreBoundWriter* _valid_writer{};  // Valid score bound writer
+  IndexFeatures _features = IndexFeatures::None;
   // Per-term payload writer for IndexFeatures::Vec fields (e.g. IVF codes).
   TermPayloadWriter* _term_pay{};
   // Scratch list of the current term's document ids (collected when
   // HasVector).
   std::vector<doc_id_t> _term_docs;
-  IndexFeatures _features = IndexFeatures::None;
   uint32_t _term_docs_count = 0;
   uint32_t _term_total_freq = 0;
 };

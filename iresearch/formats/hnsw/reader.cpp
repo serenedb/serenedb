@@ -134,8 +134,8 @@ QueryBuilder::ptr HnswIndex::PrepareRange(const SegmentView& segment,
                                           AnnQueryCache* cache) const {
   return PrepareSearch(segment, ctx, opts,
                        {.threshold = RadiusThreshold(opts.metric, radius),
-                        .inclusive = inclusive,
-                        .max_results = static_cast<size_t>(_meta.header.rows)},
+                        .max_results = static_cast<size_t>(_meta.header.rows),
+                        .inclusive = inclusive},
                        cache);
 }
 

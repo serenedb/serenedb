@@ -209,11 +209,11 @@ HnswEntry ReadHnsw(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
                                                    "HNSW index", id),
             .record_size =
               obj.ReadProperty<uint32_t>(kHnswRecordSize, "record_size"),
+            .rows = obj.ReadProperty<uint64_t>(kHnswRows, "rows"),
+            .rotated = obj.ReadProperty<bool>(kHnswRotated, "rotated"),
           },
       },
   };
-  entry.meta.header.rows = obj.ReadProperty<uint64_t>(kHnswRows, "rows");
-  entry.meta.header.rotated = obj.ReadProperty<bool>(kHnswRotated, "rotated");
   obj.ReadOptionalObject(kHnswGraph, "graph",
                          [&](duckdb::BinaryDeserializer& graph) {
                            ReadGraphFrames(graph, entry.meta.graph_compression);

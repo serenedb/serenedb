@@ -362,8 +362,8 @@ class BlockCursor {
   uint32_t _docs_count = 0;
   uint32_t _block = 0;
   doc_id_t _upper = doc_limits::kEOF;
-  bool _pending = false;
   BlockIndexShape _shape;
+  bool _pending = false;
 };
 
 template<typename InputType>

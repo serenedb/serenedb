@@ -161,8 +161,8 @@ class LookupTest : public ::testing::Test {
       sdb::test::EngineContext(),
       view,
       {
-        .path = test::Path(path),
         .place = place,
+        .path = test::Path(path),
         .user_schema_role = kAlice,
         .session_objects = session_objects,
       },

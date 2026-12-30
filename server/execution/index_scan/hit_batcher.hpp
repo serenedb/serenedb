@@ -163,7 +163,6 @@ class HitBatcher {
   const irs::field_id _pk_field_id;
   const bool _track_scores;
   const bool _prefetch;
-  uint8_t _score_idx = 0;
   uint32_t _seg_idx = 0;
 
   std::unique_ptr<irs::ReadContext> _ctx;
@@ -180,6 +179,7 @@ class HitBatcher {
   // staged vector (no copy), so batches ping-pong between two cache-backed
   // buffers -- Compact() flips and carries the leftover tail across.
   std::array<std::unique_ptr<irs::ColumnReader::VectorScratch>, 2> _score_bufs;
+  uint8_t _score_idx = 0;
   duckdb::idx_t _len = 0;
   duckdb::idx_t _group = 0;
   duckdb::idx_t _batch = 0;

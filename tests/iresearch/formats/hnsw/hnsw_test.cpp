@@ -79,11 +79,11 @@ tests::IndexOptions MakeWriterOptions(irs::VectorMetric metric,
                                       uint32_t nb_bits = 0, uint32_t d = kDim) {
   tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
+                 .kind = irs::AnnKind::Hnsw,
                  .index_id = kVec,
                  .column_id = kVec,
                  .d = static_cast<int>(d),
                  .metric = metric,
-                 .kind = irs::AnnKind::Hnsw,
                  .quant = {.kind = quant, .nb_bits = nb_bits},
                  .m = 8,
                  .ef_construction = 64,
@@ -639,11 +639,11 @@ WideGraph BuildWideGraph(const tests::IndexDir& dir,
                          const irs::Workers& workers) {
   tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
+                 .kind = irs::AnnKind::Hnsw,
                  .index_id = kVec,
                  .column_id = kVec,
                  .d = static_cast<int>(kDim),
                  .metric = irs::VectorMetric::L2Sqr,
-                 .kind = irs::AnnKind::Hnsw,
                  .quant = {.kind = irs::VectorQuantization::None},
                  .m = 2048,
                  .ef_construction = 2048,
@@ -1338,11 +1338,11 @@ TEST(HnswMergeTest, ADonorGraphBuiltWithAnotherMIsNotReused) {
 
   tests::IndexOptions wider;
   SetAnn(wider, irs::AnnInfo{
+                  .kind = irs::AnnKind::Hnsw,
                   .index_id = kVec,
                   .column_id = kVec,
                   .d = static_cast<int>(kDim),
                   .metric = irs::VectorMetric::L2Sqr,
-                  .kind = irs::AnnKind::Hnsw,
                   .quant = {.kind = irs::VectorQuantization::None},
                   .m = 16,
                   .ef_construction = 64,
@@ -1839,11 +1839,11 @@ TEST_P(HnswBuildWorkersTest, ParallelBuildFindsTheNearestRows) {
 
   tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
+                 .kind = irs::AnnKind::Hnsw,
                  .index_id = kVec,
                  .column_id = kVec,
                  .d = kDim,
                  .metric = irs::VectorMetric::L2Sqr,
-                 .kind = irs::AnnKind::Hnsw,
                  .quant = quant,
                  .m = 8,
                  .ef_construction = 64,
@@ -1891,11 +1891,11 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
   const auto link_quality = [&](irs::AnnInfo::Quantizer quant) {
     tests::IndexOptions opts;
     SetAnn(opts, irs::AnnInfo{
+                   .kind = irs::AnnKind::Hnsw,
                    .index_id = kVec,
                    .column_id = kVec,
                    .d = static_cast<int>(kD),
                    .metric = irs::VectorMetric::L2Sqr,
-                   .kind = irs::AnnKind::Hnsw,
                    .quant = quant,
                    .m = 8,
                    .ef_construction = 64,

@@ -64,8 +64,8 @@ struct ClickHouseEnum {
 struct ClickHouseType {
   duckdb::LogicalType type;
   std::string wire;
-  uint32_t column = 0;
   ClickHouseTime time = ClickHouseTime::None;
+  uint32_t column = 0;
   bool checked = false;
   std::unique_ptr<const ClickHouseEnum> labels;
   std::vector<ClickHouseType> children;
@@ -79,9 +79,9 @@ struct ClickHouseOwn final : SqlOwn {
   std::vector<std::optional<ClickHouseType>> types;
   std::string split_key;
   uint32_t row_id = 0;
-  bool lags = false;
   std::string row_id_select;
   SqlVirtualColumn row_id_column;
+  bool lags = false;
 };
 
 std::string ClickHouseTypeCheck(const ClickHouseOwn& own,

@@ -421,8 +421,6 @@ class ColumnReader {
                           idx_t src_size, data_ptr_t dst, idx_t dst_size);
   BlockDecompressor decompressor;
   ColumnEncoding encoding = ColumnEncoding::INVALID;
-  uint16_t page_ordinal = 0;
-  bool is_encrypted = false;
   const ColumnChunk* chunk = nullptr;
   //! The composite reader this reader is a child of
   //! (struct/list/variant/expression). Null for top-level readers.
@@ -432,6 +430,7 @@ class ColumnReader {
   idx_t page_rows_available{0};
   idx_t group_rows_available;
   idx_t chunk_read_offset;
+  uint16_t page_ordinal = 0;
 
   std::shared_ptr<ResizeableBuffer> block;
   std::unique_ptr<RleBpDecoder> defined_decoder;
@@ -442,6 +441,7 @@ class ColumnReader {
   DeltaLengthByteArrayDecoder delta_length_byte_array_decoder;
   DeltaByteArrayDecoder delta_byte_array_decoder;
   ByteStreamSplitDecoder byte_stream_split_decoder;
+  bool is_encrypted = false;
   CryptoMetaData aad_crypto_metadata;
 
   //! The page header views point into the prefetched bytes, or into these where

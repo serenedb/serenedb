@@ -46,7 +46,7 @@ inline constexpr SystemSqlColumn kInfoColumnsColumns[] = {
   {"generation_expression", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"is_updatable", irs::pg::kYesOrNo, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kInfoColumnsSql{kInfoColumnsTable, "information_schema", "columns", 12292, 12291, 12551, 'v', 'n', false, false, 0x0, kInfoColumnsColumns};
+inline constexpr SystemSql kInfoColumnsSql{kInfoColumnsTable, "information_schema", "columns", 12292, 12291, 12551, 'v', 'n', false, 0x0, false, kInfoColumnsColumns};
 inline constexpr SystemSqlColumn kInfoSqlFeaturesColumns[] = {
   {"feature_id", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"feature_name", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
@@ -56,7 +56,7 @@ inline constexpr SystemSqlColumn kInfoSqlFeaturesColumns[] = {
   {"is_verified_by", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"comments", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kInfoSqlFeaturesSql{kInfoSqlFeaturesTable, "information_schema", "sql_features", 12352, 12351, 0, 'r', 'd', false, false, 0x0, kInfoSqlFeaturesColumns};
+inline constexpr SystemSql kInfoSqlFeaturesSql{kInfoSqlFeaturesTable, "information_schema", "sql_features", 12352, 12351, 0, 'r', 'd', false, 0x0, false, kInfoSqlFeaturesColumns};
 inline constexpr SystemSqlColumn kInfoSqlImplementationInfoColumns[] = {
   {"implementation_info_id", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"implementation_info_name", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
@@ -64,7 +64,7 @@ inline constexpr SystemSqlColumn kInfoSqlImplementationInfoColumns[] = {
   {"character_value", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"comments", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kInfoSqlImplementationInfoSql{kInfoSqlImplementationInfoTable, "information_schema", "sql_implementation_info", 12355, 12354, 0, 'r', 'd', false, false, 0x0, kInfoSqlImplementationInfoColumns};
+inline constexpr SystemSql kInfoSqlImplementationInfoSql{kInfoSqlImplementationInfoTable, "information_schema", "sql_implementation_info", 12355, 12354, 0, 'r', 'd', false, 0x0, false, kInfoSqlImplementationInfoColumns};
 inline constexpr SystemSqlColumn kInfoSqlPartsColumns[] = {
   {"feature_id", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"feature_name", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
@@ -72,14 +72,14 @@ inline constexpr SystemSqlColumn kInfoSqlPartsColumns[] = {
   {"is_verified_by", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"comments", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kInfoSqlPartsSql{kInfoSqlPartsTable, "information_schema", "sql_parts", 12358, 12357, 0, 'r', 'd', true, false, 0x0, kInfoSqlPartsColumns};
+inline constexpr SystemSql kInfoSqlPartsSql{kInfoSqlPartsTable, "information_schema", "sql_parts", 12358, 12357, 0, 'r', 'd', true, 0x0, false, kInfoSqlPartsColumns};
 inline constexpr SystemSqlColumn kInfoSqlSizingColumns[] = {
   {"sizing_id", irs::pg::kCardinalNumber, 0, false, false, 0, 0, SystemKey::None},
   {"sizing_name", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"supported_value", irs::pg::kCardinalNumber, 0, false, false, 0, 0, SystemKey::None},
   {"comments", irs::pg::kCharacterData, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kInfoSqlSizingSql{kInfoSqlSizingTable, "information_schema", "sql_sizing", 12361, 12360, 0, 'r', 'd', false, false, 0x0, kInfoSqlSizingColumns};
+inline constexpr SystemSql kInfoSqlSizingSql{kInfoSqlSizingTable, "information_schema", "sql_sizing", 12361, 12360, 0, 'r', 'd', false, 0x0, false, kInfoSqlSizingColumns};
 inline constexpr SystemSqlColumn kPgAggregateColumns[] = {
   {"aggfnoid", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::Unique},
   {"aggkind", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
@@ -104,14 +104,14 @@ inline constexpr SystemSqlColumn kPgAggregateColumns[] = {
   {"agginitval", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
   {"aggminitval", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgAggregateSql{kPgAggregateTable, "pg_catalog", "pg_aggregate", 10027, 10026, 0, 'r', 'n', false, false, 0x0, kPgAggregateColumns};
+inline constexpr SystemSql kPgAggregateSql{kPgAggregateTable, "pg_catalog", "pg_aggregate", 10027, 10026, 0, 'r', 'n', false, 0x0, false, kPgAggregateColumns};
 inline constexpr SystemSqlColumn kPgAmColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"amname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
   {"amhandler", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
   {"amtype", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgAmSql{kPgAmTable, "pg_catalog", "pg_am", 10015, 10014, 0, 'r', 'n', false, false, 0x0, kPgAmColumns};
+inline constexpr SystemSql kPgAmSql{kPgAmTable, "pg_catalog", "pg_am", 10015, 10014, 0, 'r', 'n', false, 0x0, false, kPgAmColumns};
 inline constexpr SystemSqlColumn kPgAmopColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"amopfamily", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -123,7 +123,7 @@ inline constexpr SystemSqlColumn kPgAmopColumns[] = {
   {"amopmethod", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
   {"amopsortfamily", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgAmopSql{kPgAmopTable, "pg_catalog", "pg_amop", 10017, 10016, 0, 'r', 'n', false, false, 0x0, kPgAmopColumns};
+inline constexpr SystemSql kPgAmopSql{kPgAmopTable, "pg_catalog", "pg_amop", 10017, 10016, 0, 'r', 'n', false, 0x0, false, kPgAmopColumns};
 inline constexpr SystemSqlColumn kPgAmprocColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"amprocfamily", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -132,14 +132,14 @@ inline constexpr SystemSqlColumn kPgAmprocColumns[] = {
   {"amprocnum", irs::pg::kInt2, 0, false, true, 0, 0, SystemKey::Indexed},
   {"amproc", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgAmprocSql{kPgAmprocTable, "pg_catalog", "pg_amproc", 10019, 10018, 0, 'r', 'n', false, false, 0x0, kPgAmprocColumns};
+inline constexpr SystemSql kPgAmprocSql{kPgAmprocTable, "pg_catalog", "pg_amproc", 10019, 10018, 0, 'r', 'n', false, 0x0, false, kPgAmprocColumns};
 inline constexpr SystemSqlColumn kPgAttrdefColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"adrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"adnum", irs::pg::kInt2, 0, false, true, 0, 0, SystemKey::Indexed},
   {"adbin", irs::pg::kPgNodeTree, 0, false, true, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgAttrdefSql{kPgAttrdefTable, "pg_catalog", "pg_attrdef", 10001, 10000, 0, 'r', 'n', false, false, 0x0, kPgAttrdefColumns};
+inline constexpr SystemSql kPgAttrdefSql{kPgAttrdefTable, "pg_catalog", "pg_attrdef", 10001, 10000, 0, 'r', 'n', false, 0x0, false, kPgAttrdefColumns};
 inline constexpr SystemSqlColumn kPgAttributeColumns[] = {
   {"attrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"attname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -167,7 +167,7 @@ inline constexpr SystemSqlColumn kPgAttributeColumns[] = {
   {"attfdwoptions", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
   {"attmissingval", irs::pg::kAnyarray, 0, false, false, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgAttributeSql{kPgAttributeTable, "pg_catalog", "pg_attribute", 75, 270, 0, 'r', 'n', false, false, 0x0, kPgAttributeColumns};
+inline constexpr SystemSql kPgAttributeSql{kPgAttributeTable, "pg_catalog", "pg_attribute", 75, 270, 0, 'r', 'n', false, 0x0, false, kPgAttributeColumns};
 inline constexpr SystemSqlColumn kPgAuthMembersColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"roleid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -177,7 +177,7 @@ inline constexpr SystemSqlColumn kPgAuthMembersColumns[] = {
   {"inherit_option", irs::pg::kBool, 0, false, true, 0, 0, SystemKey::None},
   {"set_option", irs::pg::kBool, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgAuthMembersSql{kPgAuthMembersTable, "pg_catalog", "pg_auth_members", 2843, 10058, 0, 'r', 'n', false, true, 0x0, kPgAuthMembersColumns};
+inline constexpr SystemSql kPgAuthMembersSql{kPgAuthMembersTable, "pg_catalog", "pg_auth_members", 2843, 10058, 0, 'r', 'n', false, 0x0, true, kPgAuthMembersColumns};
 inline constexpr SystemSqlColumn kPgAuthidColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"rolname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -192,7 +192,7 @@ inline constexpr SystemSqlColumn kPgAuthidColumns[] = {
   {"rolpassword", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
   {"rolvaliduntil", irs::pg::kTimestamptz, 0, false, false, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgAuthidSql{kPgAuthidTable, "pg_catalog", "pg_authid", 2842, 10057, 0, 'r', 'n', true, true, 0x0, kPgAuthidColumns};
+inline constexpr SystemSql kPgAuthidSql{kPgAuthidTable, "pg_catalog", "pg_authid", 2842, 10057, 0, 'r', 'n', true, 0x0, true, kPgAuthidColumns};
 inline constexpr SystemSqlColumn kPgCastColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"castsource", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -201,7 +201,7 @@ inline constexpr SystemSqlColumn kPgCastColumns[] = {
   {"castcontext", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
   {"castmethod", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgCastSql{kPgCastTable, "pg_catalog", "pg_cast", 10043, 10042, 0, 'r', 'n', false, false, 0x0, kPgCastColumns};
+inline constexpr SystemSql kPgCastSql{kPgCastTable, "pg_catalog", "pg_cast", 10043, 10042, 0, 'r', 'n', false, 0x0, false, kPgCastColumns};
 inline constexpr SystemSqlColumn kPgClassColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"relname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -238,7 +238,7 @@ inline constexpr SystemSqlColumn kPgClassColumns[] = {
   {"reloptions", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
   {"relpartbound", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgClassSql{kPgClassTable, "pg_catalog", "pg_class", 83, 273, 0, 'r', 'n', false, false, 0x0, kPgClassColumns};
+inline constexpr SystemSql kPgClassSql{kPgClassTable, "pg_catalog", "pg_class", 83, 273, 0, 'r', 'n', false, 0x0, false, kPgClassColumns};
 inline constexpr SystemSqlColumn kPgCollationColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"collname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -253,7 +253,7 @@ inline constexpr SystemSqlColumn kPgCollationColumns[] = {
   {"collicurules", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
   {"collversion", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgCollationSql{kPgCollationTable, "pg_catalog", "pg_collation", 10095, 10094, 0, 'r', 'n', false, false, 0x0, kPgCollationColumns};
+inline constexpr SystemSql kPgCollationSql{kPgCollationTable, "pg_catalog", "pg_collation", 10095, 10094, 0, 'r', 'n', false, 0x0, false, kPgCollationColumns};
 inline constexpr SystemSqlColumn kPgConstraintColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"conname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -284,7 +284,7 @@ inline constexpr SystemSqlColumn kPgConstraintColumns[] = {
   {"conexclop", irs::pg::kOidArray, irs::pg::kOid, false, false, 0, 1, SystemKey::None},
   {"conbin", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgConstraintSql{kPgConstraintTable, "pg_catalog", "pg_constraint", 10003, 10002, 0, 'r', 'n', false, false, 0x0, kPgConstraintColumns};
+inline constexpr SystemSql kPgConstraintSql{kPgConstraintTable, "pg_catalog", "pg_constraint", 10003, 10002, 0, 'r', 'n', false, 0x0, false, kPgConstraintColumns};
 inline constexpr SystemSqlColumn kPgConversionColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"conname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -295,7 +295,7 @@ inline constexpr SystemSqlColumn kPgConversionColumns[] = {
   {"conproc", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
   {"condefault", irs::pg::kBool, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgConversionSql{kPgConversionTable, "pg_catalog", "pg_conversion", 10049, 10048, 0, 'r', 'n', false, false, 0x0, kPgConversionColumns};
+inline constexpr SystemSql kPgConversionSql{kPgConversionTable, "pg_catalog", "pg_conversion", 10049, 10048, 0, 'r', 'n', false, 0x0, false, kPgConversionColumns};
 inline constexpr SystemSqlColumn kPgDatabaseColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"datname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -316,13 +316,13 @@ inline constexpr SystemSqlColumn kPgDatabaseColumns[] = {
   {"datcollversion", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
   {"datacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgDatabaseSql{kPgDatabaseTable, "pg_catalog", "pg_database", 1248, 10052, 0, 'r', 'n', false, true, 0x0, kPgDatabaseColumns};
+inline constexpr SystemSql kPgDatabaseSql{kPgDatabaseTable, "pg_catalog", "pg_database", 1248, 10052, 0, 'r', 'n', false, 0x0, true, kPgDatabaseColumns};
 inline constexpr SystemSqlColumn kPgDbRoleSettingColumns[] = {
   {"setdatabase", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"setrole", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"setconfig", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgDbRoleSettingSql{kPgDbRoleSettingTable, "pg_catalog", "pg_db_role_setting", 10054, 10053, 0, 'r', 'n', false, true, 0x0, kPgDbRoleSettingColumns};
+inline constexpr SystemSql kPgDbRoleSettingSql{kPgDbRoleSettingTable, "pg_catalog", "pg_db_role_setting", 10054, 10053, 0, 'r', 'n', false, 0x0, true, kPgDbRoleSettingColumns};
 inline constexpr SystemSqlColumn kPgDefaultAclColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"defaclrole", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -330,7 +330,7 @@ inline constexpr SystemSqlColumn kPgDefaultAclColumns[] = {
   {"defaclobjtype", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::Indexed},
   {"defaclacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, true, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgDefaultAclSql{kPgDefaultAclTable, "pg_catalog", "pg_default_acl", 10088, 10087, 0, 'r', 'n', false, false, 0x0, kPgDefaultAclColumns};
+inline constexpr SystemSql kPgDefaultAclSql{kPgDefaultAclTable, "pg_catalog", "pg_default_acl", 10088, 10087, 0, 'r', 'n', false, 0x0, false, kPgDefaultAclColumns};
 inline constexpr SystemSqlColumn kPgDependColumns[] = {
   {"classid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"objid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -340,21 +340,21 @@ inline constexpr SystemSqlColumn kPgDependColumns[] = {
   {"refobjsubid", irs::pg::kInt4, 0, false, true, 0, 0, SystemKey::Indexed},
   {"deptype", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgDependSql{kPgDependTable, "pg_catalog", "pg_depend", 10051, 10050, 0, 'r', 'n', false, false, 0x0, kPgDependColumns};
+inline constexpr SystemSql kPgDependSql{kPgDependTable, "pg_catalog", "pg_depend", 10051, 10050, 0, 'r', 'n', false, 0x0, false, kPgDependColumns};
 inline constexpr SystemSqlColumn kPgDescriptionColumns[] = {
   {"objoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"classoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"objsubid", irs::pg::kInt4, 0, false, true, 0, 0, SystemKey::Indexed},
   {"description", irs::pg::kText, 0, false, true, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgDescriptionSql{kPgDescriptionTable, "pg_catalog", "pg_description", 10041, 10040, 0, 'r', 'n', false, false, 0x0, kPgDescriptionColumns};
+inline constexpr SystemSql kPgDescriptionSql{kPgDescriptionTable, "pg_catalog", "pg_description", 10041, 10040, 0, 'r', 'n', false, 0x0, false, kPgDescriptionColumns};
 inline constexpr SystemSqlColumn kPgEnumColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"enumtypid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"enumsortorder", irs::pg::kFloat4, 0, false, true, 0, 0, SystemKey::Indexed},
   {"enumlabel", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
 };
-inline constexpr SystemSql kPgEnumSql{kPgEnumTable, "pg_catalog", "pg_enum", 10045, 10044, 0, 'r', 'n', false, false, 0x0, kPgEnumColumns};
+inline constexpr SystemSql kPgEnumSql{kPgEnumTable, "pg_catalog", "pg_enum", 10045, 10044, 0, 'r', 'n', false, 0x0, false, kPgEnumColumns};
 inline constexpr SystemSqlColumn kPgEventTriggerColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"evtname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -364,7 +364,7 @@ inline constexpr SystemSqlColumn kPgEventTriggerColumns[] = {
   {"evtenabled", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
   {"evttags", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgEventTriggerSql{kPgEventTriggerTable, "pg_catalog", "pg_event_trigger", 10039, 10038, 0, 'r', 'n', false, false, 0x0, kPgEventTriggerColumns};
+inline constexpr SystemSql kPgEventTriggerSql{kPgEventTriggerTable, "pg_catalog", "pg_event_trigger", 10039, 10038, 0, 'r', 'n', false, 0x0, false, kPgEventTriggerColumns};
 inline constexpr SystemSqlColumn kPgExtensionColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"extname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -375,7 +375,7 @@ inline constexpr SystemSqlColumn kPgExtensionColumns[] = {
   {"extconfig", irs::pg::kOidArray, irs::pg::kOid, false, false, 0, 1, SystemKey::None},
   {"extcondition", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgExtensionSql{kPgExtensionTable, "pg_catalog", "pg_extension", 10074, 10073, 0, 'r', 'n', false, false, 0x0, kPgExtensionColumns};
+inline constexpr SystemSql kPgExtensionSql{kPgExtensionTable, "pg_catalog", "pg_extension", 10074, 10073, 0, 'r', 'n', false, 0x0, false, kPgExtensionColumns};
 inline constexpr SystemSqlColumn kPgForeignDataWrapperColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"fdwname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -385,7 +385,7 @@ inline constexpr SystemSqlColumn kPgForeignDataWrapperColumns[] = {
   {"fdwacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
   {"fdwoptions", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgForeignDataWrapperSql{kPgForeignDataWrapperTable, "pg_catalog", "pg_foreign_data_wrapper", 10076, 10075, 0, 'r', 'n', false, false, 0x0, kPgForeignDataWrapperColumns};
+inline constexpr SystemSql kPgForeignDataWrapperSql{kPgForeignDataWrapperTable, "pg_catalog", "pg_foreign_data_wrapper", 10076, 10075, 0, 'r', 'n', false, 0x0, false, kPgForeignDataWrapperColumns};
 inline constexpr SystemSqlColumn kPgForeignServerColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"srvname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -396,13 +396,13 @@ inline constexpr SystemSqlColumn kPgForeignServerColumns[] = {
   {"srvacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
   {"srvoptions", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgForeignServerSql{kPgForeignServerTable, "pg_catalog", "pg_foreign_server", 10078, 10077, 0, 'r', 'n', false, false, 0x0, kPgForeignServerColumns};
+inline constexpr SystemSql kPgForeignServerSql{kPgForeignServerTable, "pg_catalog", "pg_foreign_server", 10078, 10077, 0, 'r', 'n', false, 0x0, false, kPgForeignServerColumns};
 inline constexpr SystemSqlColumn kPgForeignTableColumns[] = {
   {"ftrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"ftserver", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
   {"ftoptions", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgForeignTableSql{kPgForeignTableTable, "pg_catalog", "pg_foreign_table", 10082, 10081, 0, 'r', 'n', false, false, 0x0, kPgForeignTableColumns};
+inline constexpr SystemSql kPgForeignTableSql{kPgForeignTableTable, "pg_catalog", "pg_foreign_table", 10082, 10081, 0, 'r', 'n', false, 0x0, false, kPgForeignTableColumns};
 inline constexpr SystemSqlColumn kPgIndexColumns[] = {
   {"indexrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"indrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -426,14 +426,14 @@ inline constexpr SystemSqlColumn kPgIndexColumns[] = {
   {"indexprs", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
   {"indpred", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgIndexSql{kPgIndexTable, "pg_catalog", "pg_index", 10007, 10006, 0, 'r', 'n', false, false, 0x0, kPgIndexColumns};
+inline constexpr SystemSql kPgIndexSql{kPgIndexTable, "pg_catalog", "pg_index", 10007, 10006, 0, 'r', 'n', false, 0x0, false, kPgIndexColumns};
 inline constexpr SystemSqlColumn kPgInheritsColumns[] = {
   {"inhrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"inhparent", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"inhseqno", irs::pg::kInt4, 0, false, true, 0, 0, SystemKey::Indexed},
   {"inhdetachpending", irs::pg::kBool, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgInheritsSql{kPgInheritsTable, "pg_catalog", "pg_inherits", 10005, 10004, 0, 'r', 'n', false, false, 0x0, kPgInheritsColumns};
+inline constexpr SystemSql kPgInheritsSql{kPgInheritsTable, "pg_catalog", "pg_inherits", 10005, 10004, 0, 'r', 'n', false, 0x0, false, kPgInheritsColumns};
 inline constexpr SystemSqlColumn kPgInitPrivsColumns[] = {
   {"objoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"classoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -441,7 +441,7 @@ inline constexpr SystemSqlColumn kPgInitPrivsColumns[] = {
   {"privtype", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
   {"initprivs", irs::pg::kAclitemArray, irs::pg::kAclitem, false, true, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgInitPrivsSql{kPgInitPrivsTable, "pg_catalog", "pg_init_privs", 10090, 10089, 0, 'r', 'n', false, false, 0x0, kPgInitPrivsColumns};
+inline constexpr SystemSql kPgInitPrivsSql{kPgInitPrivsTable, "pg_catalog", "pg_init_privs", 10090, 10089, 0, 'r', 'n', false, 0x0, false, kPgInitPrivsColumns};
 inline constexpr SystemSqlColumn kPgLanguageColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"lanname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -453,26 +453,26 @@ inline constexpr SystemSqlColumn kPgLanguageColumns[] = {
   {"lanvalidator", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
   {"lanacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgLanguageSql{kPgLanguageTable, "pg_catalog", "pg_language", 10021, 10020, 0, 'r', 'n', false, false, 0x0, kPgLanguageColumns};
+inline constexpr SystemSql kPgLanguageSql{kPgLanguageTable, "pg_catalog", "pg_language", 10021, 10020, 0, 'r', 'n', false, 0x0, false, kPgLanguageColumns};
 inline constexpr SystemSqlColumn kPgLargeobjectColumns[] = {
   {"loid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"pageno", irs::pg::kInt4, 0, false, true, 0, 0, SystemKey::Indexed},
   {"data", irs::pg::kBytea, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgLargeobjectSql{kPgLargeobjectTable, "pg_catalog", "pg_largeobject", 10025, 10024, 0, 'r', 'n', true, false, 0x0, kPgLargeobjectColumns};
+inline constexpr SystemSql kPgLargeobjectSql{kPgLargeobjectTable, "pg_catalog", "pg_largeobject", 10025, 10024, 0, 'r', 'n', true, 0x0, false, kPgLargeobjectColumns};
 inline constexpr SystemSqlColumn kPgLargeobjectMetadataColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"lomowner", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
   {"lomacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgLargeobjectMetadataSql{kPgLargeobjectMetadataTable, "pg_catalog", "pg_largeobject_metadata", 10023, 10022, 0, 'r', 'n', false, false, 0x0, kPgLargeobjectMetadataColumns};
+inline constexpr SystemSql kPgLargeobjectMetadataSql{kPgLargeobjectMetadataTable, "pg_catalog", "pg_largeobject_metadata", 10023, 10022, 0, 'r', 'n', false, 0x0, false, kPgLargeobjectMetadataColumns};
 inline constexpr SystemSqlColumn kPgNamespaceColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"nspname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
   {"nspowner", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
   {"nspacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgNamespaceSql{kPgNamespaceTable, "pg_catalog", "pg_namespace", 10047, 10046, 0, 'r', 'n', false, false, 0x0, kPgNamespaceColumns};
+inline constexpr SystemSql kPgNamespaceSql{kPgNamespaceTable, "pg_catalog", "pg_namespace", 10047, 10046, 0, 'r', 'n', false, 0x0, false, kPgNamespaceColumns};
 inline constexpr SystemSqlColumn kPgOpclassColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"opcmethod", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -484,7 +484,7 @@ inline constexpr SystemSqlColumn kPgOpclassColumns[] = {
   {"opcdefault", irs::pg::kBool, 0, false, true, 0, 0, SystemKey::None},
   {"opckeytype", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgOpclassSql{kPgOpclassTable, "pg_catalog", "pg_opclass", 10013, 10012, 0, 'r', 'n', false, false, 0x0, kPgOpclassColumns};
+inline constexpr SystemSql kPgOpclassSql{kPgOpclassTable, "pg_catalog", "pg_opclass", 10013, 10012, 0, 'r', 'n', false, 0x0, false, kPgOpclassColumns};
 inline constexpr SystemSqlColumn kPgOperatorColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"oprname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -502,7 +502,7 @@ inline constexpr SystemSqlColumn kPgOperatorColumns[] = {
   {"oprrest", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
   {"oprjoin", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgOperatorSql{kPgOperatorTable, "pg_catalog", "pg_operator", 10009, 10008, 0, 'r', 'n', false, false, 0x0, kPgOperatorColumns};
+inline constexpr SystemSql kPgOperatorSql{kPgOperatorTable, "pg_catalog", "pg_operator", 10009, 10008, 0, 'r', 'n', false, 0x0, false, kPgOperatorColumns};
 inline constexpr SystemSqlColumn kPgOpfamilyColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"opfmethod", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -510,13 +510,13 @@ inline constexpr SystemSqlColumn kPgOpfamilyColumns[] = {
   {"opfnamespace", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"opfowner", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgOpfamilySql{kPgOpfamilyTable, "pg_catalog", "pg_opfamily", 10011, 10010, 0, 'r', 'n', false, false, 0x0, kPgOpfamilyColumns};
+inline constexpr SystemSql kPgOpfamilySql{kPgOpfamilyTable, "pg_catalog", "pg_opfamily", 10011, 10010, 0, 'r', 'n', false, 0x0, false, kPgOpfamilyColumns};
 inline constexpr SystemSqlColumn kPgParameterAclColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"parname", irs::pg::kText, 0, false, true, 950, 0, SystemKey::Unique},
   {"paracl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgParameterAclSql{kPgParameterAclTable, "pg_catalog", "pg_parameter_acl", 10097, 10096, 0, 'r', 'n', false, true, 0x0, kPgParameterAclColumns};
+inline constexpr SystemSql kPgParameterAclSql{kPgParameterAclTable, "pg_catalog", "pg_parameter_acl", 10097, 10096, 0, 'r', 'n', false, 0x0, true, kPgParameterAclColumns};
 inline constexpr SystemSqlColumn kPgPartitionedTableColumns[] = {
   {"partrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"partstrat", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
@@ -527,7 +527,7 @@ inline constexpr SystemSqlColumn kPgPartitionedTableColumns[] = {
   {"partcollation", irs::pg::kOidvector, irs::pg::kOid, false, true, 0, 1, SystemKey::None},
   {"partexprs", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgPartitionedTableSql{kPgPartitionedTableTable, "pg_catalog", "pg_partitioned_table", 10099, 10098, 0, 'r', 'n', false, false, 0x0, kPgPartitionedTableColumns};
+inline constexpr SystemSql kPgPartitionedTableSql{kPgPartitionedTableTable, "pg_catalog", "pg_partitioned_table", 10099, 10098, 0, 'r', 'n', false, 0x0, false, kPgPartitionedTableColumns};
 inline constexpr SystemSqlColumn kPgPolicyColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"polname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -538,7 +538,7 @@ inline constexpr SystemSqlColumn kPgPolicyColumns[] = {
   {"polqual", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
   {"polwithcheck", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgPolicySql{kPgPolicyTable, "pg_catalog", "pg_policy", 10084, 10083, 0, 'r', 'n', false, false, 0x0, kPgPolicyColumns};
+inline constexpr SystemSql kPgPolicySql{kPgPolicyTable, "pg_catalog", "pg_policy", 10084, 10083, 0, 'r', 'n', false, 0x0, false, kPgPolicyColumns};
 inline constexpr SystemSqlColumn kPgProcColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"proname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -571,7 +571,7 @@ inline constexpr SystemSqlColumn kPgProcColumns[] = {
   {"proconfig", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
   {"proacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgProcSql{kPgProcTable, "pg_catalog", "pg_proc", 81, 272, 0, 'r', 'n', false, false, 0x0, kPgProcColumns};
+inline constexpr SystemSql kPgProcSql{kPgProcTable, "pg_catalog", "pg_proc", 81, 272, 0, 'r', 'n', false, 0x0, false, kPgProcColumns};
 inline constexpr SystemSqlColumn kPgPublicationColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"pubname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -584,13 +584,13 @@ inline constexpr SystemSqlColumn kPgPublicationColumns[] = {
   {"pubviaroot", irs::pg::kBool, 0, false, true, 0, 0, SystemKey::None},
   {"pubgencols", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgPublicationSql{kPgPublicationTable, "pg_catalog", "pg_publication", 10107, 10106, 0, 'r', 'n', false, false, 0x0, kPgPublicationColumns};
+inline constexpr SystemSql kPgPublicationSql{kPgPublicationTable, "pg_catalog", "pg_publication", 10107, 10106, 0, 'r', 'n', false, 0x0, false, kPgPublicationColumns};
 inline constexpr SystemSqlColumn kPgPublicationNamespaceColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"pnpubid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"pnnspid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
 };
-inline constexpr SystemSql kPgPublicationNamespaceSql{kPgPublicationNamespaceTable, "pg_catalog", "pg_publication_namespace", 10109, 10108, 0, 'r', 'n', false, false, 0x0, kPgPublicationNamespaceColumns};
+inline constexpr SystemSql kPgPublicationNamespaceSql{kPgPublicationNamespaceTable, "pg_catalog", "pg_publication_namespace", 10109, 10108, 0, 'r', 'n', false, 0x0, false, kPgPublicationNamespaceColumns};
 inline constexpr SystemSqlColumn kPgPublicationRelColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"prpubid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -598,7 +598,7 @@ inline constexpr SystemSqlColumn kPgPublicationRelColumns[] = {
   {"prqual", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
   {"prattrs", irs::pg::kInt2Vector, irs::pg::kInt2, false, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgPublicationRelSql{kPgPublicationRelTable, "pg_catalog", "pg_publication_rel", 10111, 10110, 0, 'r', 'n', false, false, 0x0, kPgPublicationRelColumns};
+inline constexpr SystemSql kPgPublicationRelSql{kPgPublicationRelTable, "pg_catalog", "pg_publication_rel", 10111, 10110, 0, 'r', 'n', false, 0x0, false, kPgPublicationRelColumns};
 inline constexpr SystemSqlColumn kPgRangeColumns[] = {
   {"rngtypid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"rngsubtype", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
@@ -608,12 +608,12 @@ inline constexpr SystemSqlColumn kPgRangeColumns[] = {
   {"rngcanonical", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
   {"rngsubdiff", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgRangeSql{kPgRangeTable, "pg_catalog", "pg_range", 10101, 10100, 0, 'r', 'n', false, false, 0x0, kPgRangeColumns};
+inline constexpr SystemSql kPgRangeSql{kPgRangeTable, "pg_catalog", "pg_range", 10101, 10100, 0, 'r', 'n', false, 0x0, false, kPgRangeColumns};
 inline constexpr SystemSqlColumn kPgReplicationOriginColumns[] = {
   {"roident", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"roname", irs::pg::kText, 0, false, true, 950, 0, SystemKey::Unique},
 };
-inline constexpr SystemSql kPgReplicationOriginSql{kPgReplicationOriginTable, "pg_catalog", "pg_replication_origin", 10086, 10085, 0, 'r', 'n', false, true, 0x0, kPgReplicationOriginColumns};
+inline constexpr SystemSql kPgReplicationOriginSql{kPgReplicationOriginTable, "pg_catalog", "pg_replication_origin", 10086, 10085, 0, 'r', 'n', false, 0x0, true, kPgReplicationOriginColumns};
 inline constexpr SystemSqlColumn kPgRewriteColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"rulename", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -624,7 +624,7 @@ inline constexpr SystemSqlColumn kPgRewriteColumns[] = {
   {"ev_qual", irs::pg::kPgNodeTree, 0, false, true, 950, 0, SystemKey::None},
   {"ev_action", irs::pg::kPgNodeTree, 0, false, true, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgRewriteSql{kPgRewriteTable, "pg_catalog", "pg_rewrite", 10035, 10034, 0, 'r', 'n', false, false, 0x0, kPgRewriteColumns};
+inline constexpr SystemSql kPgRewriteSql{kPgRewriteTable, "pg_catalog", "pg_rewrite", 10035, 10034, 0, 'r', 'n', false, 0x0, false, kPgRewriteColumns};
 inline constexpr SystemSqlColumn kPgSeclabelColumns[] = {
   {"objoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"classoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -632,7 +632,7 @@ inline constexpr SystemSqlColumn kPgSeclabelColumns[] = {
   {"provider", irs::pg::kText, 0, false, true, 950, 0, SystemKey::Indexed},
   {"label", irs::pg::kText, 0, false, true, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgSeclabelSql{kPgSeclabelTable, "pg_catalog", "pg_seclabel", 10092, 10091, 0, 'r', 'n', false, false, 0x0, kPgSeclabelColumns};
+inline constexpr SystemSql kPgSeclabelSql{kPgSeclabelTable, "pg_catalog", "pg_seclabel", 10092, 10091, 0, 'r', 'n', false, 0x0, false, kPgSeclabelColumns};
 inline constexpr SystemSqlColumn kPgSequenceColumns[] = {
   {"seqrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"seqtypid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
@@ -643,7 +643,7 @@ inline constexpr SystemSqlColumn kPgSequenceColumns[] = {
   {"seqcache", irs::pg::kInt8, 0, false, true, 0, 0, SystemKey::None},
   {"seqcycle", irs::pg::kBool, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgSequenceSql{kPgSequenceTable, "pg_catalog", "pg_sequence", 10105, 10104, 0, 'r', 'n', false, false, 0x0, kPgSequenceColumns};
+inline constexpr SystemSql kPgSequenceSql{kPgSequenceTable, "pg_catalog", "pg_sequence", 10105, 10104, 0, 'r', 'n', false, 0x0, false, kPgSequenceColumns};
 inline constexpr SystemSqlColumn kPgShdependColumns[] = {
   {"dbid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"classid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -653,20 +653,20 @@ inline constexpr SystemSqlColumn kPgShdependColumns[] = {
   {"refobjid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"deptype", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgShdependSql{kPgShdependTable, "pg_catalog", "pg_shdepend", 10060, 10059, 0, 'r', 'n', false, true, 0x0, kPgShdependColumns};
+inline constexpr SystemSql kPgShdependSql{kPgShdependTable, "pg_catalog", "pg_shdepend", 10060, 10059, 0, 'r', 'n', false, 0x0, true, kPgShdependColumns};
 inline constexpr SystemSqlColumn kPgShdescriptionColumns[] = {
   {"objoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"classoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"description", irs::pg::kText, 0, false, true, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgShdescriptionSql{kPgShdescriptionTable, "pg_catalog", "pg_shdescription", 10062, 10061, 0, 'r', 'n', false, true, 0x0, kPgShdescriptionColumns};
+inline constexpr SystemSql kPgShdescriptionSql{kPgShdescriptionTable, "pg_catalog", "pg_shdescription", 10062, 10061, 0, 'r', 'n', false, 0x0, true, kPgShdescriptionColumns};
 inline constexpr SystemSqlColumn kPgShseclabelColumns[] = {
   {"objoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"classoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"provider", irs::pg::kText, 0, false, true, 950, 0, SystemKey::Indexed},
   {"label", irs::pg::kText, 0, false, true, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgShseclabelSql{kPgShseclabelTable, "pg_catalog", "pg_shseclabel", 4066, 10093, 0, 'r', 'n', false, true, 0x0, kPgShseclabelColumns};
+inline constexpr SystemSql kPgShseclabelSql{kPgShseclabelTable, "pg_catalog", "pg_shseclabel", 4066, 10093, 0, 'r', 'n', false, 0x0, true, kPgShseclabelColumns};
 inline constexpr SystemSqlColumn kPgStatisticColumns[] = {
   {"starelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"staattnum", irs::pg::kInt2, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -700,7 +700,7 @@ inline constexpr SystemSqlColumn kPgStatisticColumns[] = {
   {"stavalues4", irs::pg::kAnyarray, 0, false, false, 0, 0, SystemKey::None},
   {"stavalues5", irs::pg::kAnyarray, 0, false, false, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgStatisticSql{kPgStatisticTable, "pg_catalog", "pg_statistic", 10029, 10028, 0, 'r', 'n', true, false, 0x0, kPgStatisticColumns};
+inline constexpr SystemSql kPgStatisticSql{kPgStatisticTable, "pg_catalog", "pg_statistic", 10029, 10028, 0, 'r', 'n', true, 0x0, false, kPgStatisticColumns};
 inline constexpr SystemSqlColumn kPgStatisticExtColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"stxrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -712,7 +712,7 @@ inline constexpr SystemSqlColumn kPgStatisticExtColumns[] = {
   {"stxkind", irs::pg::kCharArray, irs::pg::kChar, false, true, 0, 1, SystemKey::None},
   {"stxexprs", irs::pg::kPgNodeTree, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgStatisticExtSql{kPgStatisticExtTable, "pg_catalog", "pg_statistic_ext", 10031, 10030, 0, 'r', 'n', false, false, 0x0, kPgStatisticExtColumns};
+inline constexpr SystemSql kPgStatisticExtSql{kPgStatisticExtTable, "pg_catalog", "pg_statistic_ext", 10031, 10030, 0, 'r', 'n', false, 0x0, false, kPgStatisticExtColumns};
 inline constexpr SystemSqlColumn kPgStatisticExtDataColumns[] = {
   {"stxoid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"stxdinherit", irs::pg::kBool, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -721,7 +721,7 @@ inline constexpr SystemSqlColumn kPgStatisticExtDataColumns[] = {
   {"stxdmcv", irs::pg::kPgMcvList, 0, false, false, 950, 0, SystemKey::None},
   {"stxdexpr", 10028, 10029, true, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgStatisticExtDataSql{kPgStatisticExtDataTable, "pg_catalog", "pg_statistic_ext_data", 10033, 10032, 0, 'r', 'n', true, false, 0x0, kPgStatisticExtDataColumns};
+inline constexpr SystemSql kPgStatisticExtDataSql{kPgStatisticExtDataTable, "pg_catalog", "pg_statistic_ext_data", 10033, 10032, 0, 'r', 'n', true, 0x0, false, kPgStatisticExtDataColumns};
 inline constexpr SystemSqlColumn kPgSubscriptionColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"subdbid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -742,14 +742,14 @@ inline constexpr SystemSqlColumn kPgSubscriptionColumns[] = {
   {"subpublications", irs::pg::kTextArray, irs::pg::kText, false, true, 950, 1, SystemKey::None},
   {"suborigin", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgSubscriptionSql{kPgSubscriptionTable, "pg_catalog", "pg_subscription", 6101, 10112, 0, 'r', 'n', true, true, 0x3dfff, kPgSubscriptionColumns};
+inline constexpr SystemSql kPgSubscriptionSql{kPgSubscriptionTable, "pg_catalog", "pg_subscription", 6101, 10112, 0, 'r', 'n', true, 0x3dfff, true, kPgSubscriptionColumns};
 inline constexpr SystemSqlColumn kPgSubscriptionRelColumns[] = {
   {"srsubid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"srrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"srsubstate", irs::pg::kChar, 0, false, true, 0, 0, SystemKey::None},
   {"srsublsn", irs::pg::kPgLsn, 0, false, false, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgSubscriptionRelSql{kPgSubscriptionRelTable, "pg_catalog", "pg_subscription_rel", 10114, 10113, 0, 'r', 'n', false, false, 0x0, kPgSubscriptionRelColumns};
+inline constexpr SystemSql kPgSubscriptionRelSql{kPgSubscriptionRelTable, "pg_catalog", "pg_subscription_rel", 10114, 10113, 0, 'r', 'n', false, 0x0, false, kPgSubscriptionRelColumns};
 inline constexpr SystemSqlColumn kPgTablespaceColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"spcname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -757,7 +757,7 @@ inline constexpr SystemSqlColumn kPgTablespaceColumns[] = {
   {"spcacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
   {"spcoptions", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgTablespaceSql{kPgTablespaceTable, "pg_catalog", "pg_tablespace", 10056, 10055, 0, 'r', 'n', false, true, 0x0, kPgTablespaceColumns};
+inline constexpr SystemSql kPgTablespaceSql{kPgTablespaceTable, "pg_catalog", "pg_tablespace", 10056, 10055, 0, 'r', 'n', false, 0x0, true, kPgTablespaceColumns};
 inline constexpr SystemSqlColumn kPgTransformColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"trftype", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -765,7 +765,7 @@ inline constexpr SystemSqlColumn kPgTransformColumns[] = {
   {"trffromsql", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
   {"trftosql", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgTransformSql{kPgTransformTable, "pg_catalog", "pg_transform", 10103, 10102, 0, 'r', 'n', false, false, 0x0, kPgTransformColumns};
+inline constexpr SystemSql kPgTransformSql{kPgTransformTable, "pg_catalog", "pg_transform", 10103, 10102, 0, 'r', 'n', false, 0x0, false, kPgTransformColumns};
 inline constexpr SystemSqlColumn kPgTriggerColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"tgrelid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
@@ -787,7 +787,7 @@ inline constexpr SystemSqlColumn kPgTriggerColumns[] = {
   {"tgoldtable", irs::pg::kName, 0, false, false, 950, 0, SystemKey::None},
   {"tgnewtable", irs::pg::kName, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgTriggerSql{kPgTriggerTable, "pg_catalog", "pg_trigger", 10037, 10036, 0, 'r', 'n', false, false, 0x0, kPgTriggerColumns};
+inline constexpr SystemSql kPgTriggerSql{kPgTriggerTable, "pg_catalog", "pg_trigger", 10037, 10036, 0, 'r', 'n', false, 0x0, false, kPgTriggerColumns};
 inline constexpr SystemSqlColumn kPgTsConfigColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"cfgname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -795,14 +795,14 @@ inline constexpr SystemSqlColumn kPgTsConfigColumns[] = {
   {"cfgowner", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
   {"cfgparser", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgTsConfigSql{kPgTsConfigTable, "pg_catalog", "pg_ts_config", 10064, 10063, 0, 'r', 'n', false, false, 0x0, kPgTsConfigColumns};
+inline constexpr SystemSql kPgTsConfigSql{kPgTsConfigTable, "pg_catalog", "pg_ts_config", 10064, 10063, 0, 'r', 'n', false, 0x0, false, kPgTsConfigColumns};
 inline constexpr SystemSqlColumn kPgTsConfigMapColumns[] = {
   {"mapcfg", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"maptokentype", irs::pg::kInt4, 0, false, true, 0, 0, SystemKey::Indexed},
   {"mapseqno", irs::pg::kInt4, 0, false, true, 0, 0, SystemKey::Indexed},
   {"mapdict", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgTsConfigMapSql{kPgTsConfigMapTable, "pg_catalog", "pg_ts_config_map", 10066, 10065, 0, 'r', 'n', false, false, 0x0, kPgTsConfigMapColumns};
+inline constexpr SystemSql kPgTsConfigMapSql{kPgTsConfigMapTable, "pg_catalog", "pg_ts_config_map", 10066, 10065, 0, 'r', 'n', false, 0x0, false, kPgTsConfigMapColumns};
 inline constexpr SystemSqlColumn kPgTsDictColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"dictname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -811,7 +811,7 @@ inline constexpr SystemSqlColumn kPgTsDictColumns[] = {
   {"dicttemplate", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::None},
   {"dictinitoption", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgTsDictSql{kPgTsDictTable, "pg_catalog", "pg_ts_dict", 10068, 10067, 0, 'r', 'n', false, false, 0x0, kPgTsDictColumns};
+inline constexpr SystemSql kPgTsDictSql{kPgTsDictTable, "pg_catalog", "pg_ts_dict", 10068, 10067, 0, 'r', 'n', false, 0x0, false, kPgTsDictColumns};
 inline constexpr SystemSqlColumn kPgTsParserColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"prsname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -822,7 +822,7 @@ inline constexpr SystemSqlColumn kPgTsParserColumns[] = {
   {"prsheadline", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
   {"prslextype", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgTsParserSql{kPgTsParserTable, "pg_catalog", "pg_ts_parser", 10070, 10069, 0, 'r', 'n', false, false, 0x0, kPgTsParserColumns};
+inline constexpr SystemSql kPgTsParserSql{kPgTsParserTable, "pg_catalog", "pg_ts_parser", 10070, 10069, 0, 'r', 'n', false, 0x0, false, kPgTsParserColumns};
 inline constexpr SystemSqlColumn kPgTsTemplateColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"tmplname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -830,7 +830,7 @@ inline constexpr SystemSqlColumn kPgTsTemplateColumns[] = {
   {"tmplinit", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
   {"tmpllexize", irs::pg::kRegproc, 0, false, true, 0, 0, SystemKey::None},
 };
-inline constexpr SystemSql kPgTsTemplateSql{kPgTsTemplateTable, "pg_catalog", "pg_ts_template", 10072, 10071, 0, 'r', 'n', false, false, 0x0, kPgTsTemplateColumns};
+inline constexpr SystemSql kPgTsTemplateSql{kPgTsTemplateTable, "pg_catalog", "pg_ts_template", 10072, 10071, 0, 'r', 'n', false, 0x0, false, kPgTsTemplateColumns};
 inline constexpr SystemSqlColumn kPgTypeColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"typname", irs::pg::kName, 0, false, true, 950, 0, SystemKey::Indexed},
@@ -865,14 +865,14 @@ inline constexpr SystemSqlColumn kPgTypeColumns[] = {
   {"typdefault", irs::pg::kText, 0, false, false, 950, 0, SystemKey::None},
   {"typacl", irs::pg::kAclitemArray, irs::pg::kAclitem, false, false, 0, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgTypeSql{kPgTypeTable, "pg_catalog", "pg_type", 71, 210, 0, 'r', 'n', false, false, 0x0, kPgTypeColumns};
+inline constexpr SystemSql kPgTypeSql{kPgTypeTable, "pg_catalog", "pg_type", 71, 210, 0, 'r', 'n', false, 0x0, false, kPgTypeColumns};
 inline constexpr SystemSqlColumn kPgUserMappingColumns[] = {
   {"oid", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"umuser", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"umserver", irs::pg::kOid, 0, false, true, 0, 0, SystemKey::Indexed},
   {"umoptions", irs::pg::kTextArray, irs::pg::kText, false, false, 950, 1, SystemKey::None},
 };
-inline constexpr SystemSql kPgUserMappingSql{kPgUserMappingTable, "pg_catalog", "pg_user_mapping", 10080, 10079, 0, 'r', 'n', true, false, 0x0, kPgUserMappingColumns};
+inline constexpr SystemSql kPgUserMappingSql{kPgUserMappingTable, "pg_catalog", "pg_user_mapping", 10080, 10079, 0, 'r', 'n', true, 0x0, false, kPgUserMappingColumns};
 inline constexpr SystemSqlColumn kPgConfigColumns[] = {
   {"name", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
   {"setting", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},

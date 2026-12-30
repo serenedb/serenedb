@@ -54,8 +54,8 @@ StatisticsPropagator::StatisticsPropagator(
   StatisticsPropagationMode mode_p)
   : optimizer(optimizer_p),
     context(optimizer.context),
-    root(root_p),
-    mode(mode_p) {
+    mode(mode_p),
+    root(root_p) {
   root->ResolveOperatorTypes();
 }
 

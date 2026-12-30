@@ -295,9 +295,9 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Schemas,
-    .builtin = true,
     .kinds = kWithColumns,
     .indexes = kIndexes,
+    .builtin = true,
   }};
 
   static constexpr auto kTableColumn = Shape<kSql, const InfoTableColumn>(

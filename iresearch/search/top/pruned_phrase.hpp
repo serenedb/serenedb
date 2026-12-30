@@ -60,8 +60,8 @@ class PrunedPhrase : public Root {
       _score{_inputs.Prepare()},
       _bound{segment, field, args, stored},
       _fetcher{*args.fetcher},
-      _normed{field_limits::valid(field.meta().norm)},
-      _admit{table} {
+      _admit{table},
+      _normed{field_limits::valid(field.meta().norm)} {
     _slots.Gate();
   }
 
@@ -298,8 +298,8 @@ class PrunedPhrase : public Root {
   uint32_t _skip = 0;
   uint32_t _least_freq = 1;
   score_t _least_score = std::numeric_limits<score_t>::lowest();
-  bool _normed;
   [[no_unique_address]] Admit<Table> _admit;
+  bool _normed;
 };
 
 }  // namespace irs::top

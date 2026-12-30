@@ -69,35 +69,6 @@ def test_a_fixer_rewrites_the_file(check, name, path, text, fixed):
     ("check-no-anon-namespace-in-headers", "server/a.hpp", "int x;\nnamespace {\n}\n", 2, "anonymous namespace"),
     ("check-no-raw-throw", "server/a.cpp", 'namespace sdb {\nthrow std::runtime_error{"x"};\n', 2, "THROW_SQL_ERROR"),
     ("check-no-raw-throw", "server/a.cpp", "namespace sdb {\nthrow\n  std::exception{};\n", 2, "THROW_SQL_ERROR"),
-    *(("check-small-members", "server/a.hpp", f"struct A {{\n  bool a;\n  void* p;\n  {member};\n}};\n", 2,
-       f"8 bytes less with its small members beside each other in this order: {order}") for member, order in [
-           ("bool b", "a, b"), ("bool b = false", "a, b"), ("const bool b{true}", "a, b"), ("unsigned  int b", "b, a"),
-           ("mutable int16_t b", "b, a"), ("duckdb::LogicalTypeId b", "a, b"), ("float b = f(1, {2})", "b, a")]),
-    ("check-small-members", "server/a.hpp", "struct A {\n  bool a;\n  void* p;\n  mutable uint32_t b : 3;\n};\n", 4,
-     "declare it beside a"),
-    ("check-small-members", "server/a.hpp",
-     "struct A {\n  uint32_t a;\n  uint32_t b;\n  void* p;\n  bool c;\n};\n", 5, "declare it beside a, b"),
-    *(("check-small-members", "server/a.hpp",
-       f"enum class K : uint8_t {{ X }};\nusing L = K;\n\nstruct A {{\n  {members}\n}};\n", 5, words)
-      for members, words in [
-          ("K a;\n  uint32_t b;\n  L c;\n  void* p;",
-           "8 bytes less with its small members beside each other in this order: b, a, c"),
-          ("K a;\n  uint32_t b;\n  L c;", "4 bytes less"),
-          ("K a;\n  void* p;\n  std::atomic<L> b;\n  uint32_t c;\n  bool d;",
-           "8 bytes less with its small members beside each other in this order: c, a, d"),
-          ("bool a;\n  uint32_t b;\n  bool c;\n  void* p;\n private:\n  bool d;\n  int e;\n  bool f;",
-           "16 bytes less with its small members beside each other in this order: b, a, c; e, d, f")]),
-    ("check-small-members", "server/a.cpp",
-     "namespace a {\ntemplate<typename T>\nclass alignas(8) A final : public B<T, 1> {\n public:\n"
-     "  A(int x) : _x{x}, _p{&x} { if (x) { return; } }\n  int F() const { return _x; }\n  bool operator==(const A&) "
-     "const = default;\n\n private:\n  int _x = 0;\n  std::function<void(int)> _f;\n  bool _b;\n};\n}\n", 10,
-     "in this order: _x, _b"),
-    ("check-small-members", "server/a.hpp",
-     "struct A {\n  struct B {\n    bool a;\n    void* p;\n    bool b;\n  } b;\n  bool c;\n};\n", 3, "order: a, b"),
-    ("check-small-members", "server/a.hpp",
-     "struct A {\n  bool a;\n  class B {\n   private:\n    int x;\n  };\n  void* p;\n  bool b;\n};\n", 2, "order: a, b"),
-    ("check-small-members", "server/a.hpp",
-     "#if X\nstruct A {\n#else\nstruct A : B {\n#endif\n  bool a;\n  void* p;\n  bool b;\n};\n", 6, "order: a, b"),
     ("check-no-raw-throw", "server/a.cpp", 'namespace duckdb {\nthrow IOException("x");\n', 2, "THROW_SQL_ERROR"),
     ("check-no-raw-throw", "iresearch/a.cpp", 'namespace irs {\nthrow std::invalid_argument{"x"};\n', 2,
      "THROW_SQL_ERROR"),
@@ -132,19 +103,6 @@ def test_a_check_names_the_place(check, name, path, text, line, words):
     ("tests/sqllogic/a.test", DIRECTIVE + "\nquery I\nSELECT ${x}\n----\n"),
     ("tests/sqllogic/a.test", "# ${x} in a comment\nquery I\nSELECT '/tmpfoo'\n----\n1\n"),
     ("docs/a.txt", "a task-with-a-long-name-that-is-no-key\nsk-short\n"),
-    *(("server/a.hpp", LICENSE + f"\n#pragma once\n\nstruct A {{\n{members}}};\n") for members in [
-        "  bool a;\n  uint32_t b;\n  void* p;\n",
-        "  void* p;\n  bool a;\n  void* q;\n",
-        "  bool a;\n  absl::Mutex m;\n  bool b ABSL_GUARDED_BY(m);\n",
-        "  bool a;\n  void* p;\n  static constexpr bool kB = true;\n  std::optional<bool> c;\n  bool F();\n",
-        "  bool a;\n  void F(bool b) {\n    bool c = b;\n    void* p = &c;\n    bool d = p;\n  }\n  bool e;\n",
-        "  bool a;\n  std::array<uint8_t, 2> i;\n  std::atomic_bool j;\n  [[no_unique_address]] utils::Need<kX, bool> k{};\n"
-        "  char b[1];\n  uint32_t h;\n  bool* c;\n  union {\n    bool d;\n    void* e;\n    float f;\n  } g;\n",
-        "};\n\nbool a;\nvoid* b;\nbool c;\n\nstruct B {\n",
-        "  using STATE_TYPE = B<int>;\n\n  bool a;\n  void* b;\n  bool c;\n",
-        "  Oid a;\n  void* b;\n  std::span<bool> c;\n private:\n  bool d;\n",
-        "  bool a;\n  void* p;\n\n private:\n  int F() const { return 1; }\n  bool b;\n",
-    ]),
 ])
 def test_clean_files_pass_and_stay_as_they_are(check, path, text):
     assert check(path, text) == ("", text)

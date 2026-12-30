@@ -857,7 +857,7 @@ std::unique_ptr<duckdb::FunctionData> RegexpBind(
     }
     const auto position = input.TryGetConstant(i);
     fallible |=
-      !position || (!position->IsNull() && position->GetValue<int64_t>() < 1);
+      !position || (!position->IsNull() && position->GetValue<int64_t>() != 1);
   }
   if (fallible) {
     input.GetBoundFunction().SetFallible();

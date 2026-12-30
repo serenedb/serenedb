@@ -300,11 +300,11 @@ class RowMerge {
   size_t _rows = 0;
   size_t _row_bytes;
   bool _pages_start_alike;
-  bool _holds_words;
   size_t _parts = 1;
   std::shared_ptr<const Edge> _first;
   std::shared_ptr<const Edge> _last;
   std::vector<Border> _borders;
+  bool _holds_words;
   std::unique_ptr<SharedEdge[]> _edges;
   const std::unique_ptr<Finished> _finished;
   std::atomic<size_t> _freed_bytes{0};

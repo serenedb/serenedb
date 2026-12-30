@@ -69,9 +69,9 @@ struct ICUBucket : public ICUDateFunc {
     };
     Kind kind = Kind::INSTANT;
     DatePartSpecifier part = DatePartSpecifier::HOUR;
-    bool origin_days = false;
     int64_t width = 1;
     int64_t anchor = 0;
+    bool origin_days = false;
 
     int64_t OriginDay() const {
       return kind == Kind::LOCAL_MONTH ? DateTrunc::MonthIndexStartDays(anchor)

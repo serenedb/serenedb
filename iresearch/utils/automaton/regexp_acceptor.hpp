@@ -248,7 +248,6 @@ class RegexpAcceptor {
   bool _finite{false};
   bool _text{true};
   bool _contained{false};
-  int _split{0};
   State _start{nullptr};
   bstring _lower;
   std::vector<bstring> _suffixes;
@@ -275,6 +274,7 @@ class RegexpAcceptor {
   mutable std::vector<int> _resolved;
   mutable std::vector<uint32_t> _resolved_index;
   std::unique_ptr<re2::Prog> _bytes_prog;
+  int _split{0};
 };
 
 }  // namespace irs

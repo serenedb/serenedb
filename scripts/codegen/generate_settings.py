@@ -120,8 +120,8 @@ class Setting:
             f".name = {text(self.name)}",
             f".description = {text(spec['description'])}",
             f".type = {logical_type(self.sql_type)}",
-            f".access = {{{', '.join(access)}}}",
             f".scope = SettingScopeTarget::{scope}",
+            f".access = {{{', '.join(access)}}}",
         ]
         fields += [f".{flag} = true" for flag in FLAGS if spec.get(flag)]
         if not self.generic and not spec.get("nullable"):

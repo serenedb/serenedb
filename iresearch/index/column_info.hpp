@@ -159,13 +159,15 @@ enum class HnswColumnFilter : uint8_t {
 struct AnnInfo {
   struct Quantizer {
     VectorQuantization kind = VectorQuantization::None;
-    bool half_bit = false;
     uint32_t pq_m = 0;
     uint32_t nb_bits = 0;
+    bool half_bit = false;
     uint32_t query_bits = 0;
 
     friend bool operator==(const Quantizer&, const Quantizer&) = default;
   };
+
+  AnnKind kind = AnnKind::Ivf;
 
   field_id index_id = field_limits::invalid();
   field_id column_id = field_limits::invalid();
@@ -174,7 +176,6 @@ struct AnnInfo {
   int d = 0;
 
   VectorMetric metric = VectorMetric::L2Sqr;
-  AnnKind kind = AnnKind::Ivf;
   Quantizer quant;
 
   float sample_factor = 0;
@@ -211,8 +212,8 @@ enum class WriteTier : uint8_t {
 
 struct ColCodecParams {
   uint8_t compression_level = 0;
-  WriteTier tier = WriteTier::Merge;
   uint32_t segment_target = kDefaultColSegmentTarget;
+  WriteTier tier = WriteTier::Merge;
 
   bool operator==(const ColCodecParams&) const = default;
 };

@@ -1325,11 +1325,6 @@ struct DictionaryScan final : SegmentScanState {
         Ask(state, pending.size(), span, false),
         [&](idx_t i) { return pending[i]; }, [](idx_t i) { return i; },
         candidates);
-      if constexpr (std::is_same_v<Dictionary, Entries>) {
-        for (const auto entry : pending) {
-          __builtin_prefetch(dictionary.entries.values[entry].GetData());
-        }
-      }
       duckdb::FlatVector::SetSize(candidates, pending.size());
       duckdb::SelectionVector kept;
       idx_t kept_count = pending.size();

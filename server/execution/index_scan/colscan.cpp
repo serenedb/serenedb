@@ -23,7 +23,9 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/storage/full_scanner.hpp"
 
@@ -220,10 +222,14 @@ void RunColScan(duckdb::ClientContext& context,
         output.SetChildCardinality(added);
         return;
       }
+      if (g.trial) {
+        g.trial->PassWindows(irs::math::DivCeil64(l.doc_end - l.unit.rows.begin,
+                                                  STANDARD_VECTOR_SIZE));
+      }
       FinishUnit(g, l);
     }
     context.InterruptCheck();
-    if ((g.may_stop_early && data.enough_rows &&
+    if ((g.trial && data.enough_rows &&
          data.enough_rows->load(std::memory_order_relaxed)) ||
         !NextLiveUnit(g, l)) {
       break;

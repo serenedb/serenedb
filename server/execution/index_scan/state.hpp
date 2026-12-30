@@ -86,6 +86,7 @@ namespace irs {
 
 class GroupCounts;
 class HashRunWriter;
+class TopGroups;
 class WinnerReader;
 
 }  // namespace irs
@@ -492,7 +493,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   search::ReadView view;
   size_t total_segments = 0;
   bool remote = false;
-  bool may_stop_early = false;
+  irs::TopGroups* trial = nullptr;
   const VectorScorerOptions* vector_scorer = nullptr;
   std::optional<size_t> top_k;
   size_t top_offset = 0;

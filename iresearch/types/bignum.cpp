@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"

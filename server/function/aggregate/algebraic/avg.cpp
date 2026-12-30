@@ -17,6 +17,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
@@ -346,7 +347,7 @@ struct IntervalAverageOperation : AverageOperation<CheckedAdd> {
       finalize_data.ReturnNull();
     } else if (!TryDivideInterval(state.value, static_cast<double>(state.count),
                                   target)) {
-      MultiplyOperator::ThrowIntervalOutOfRange();
+      Interval::ThrowOutOfRange();
     }
   }
 };

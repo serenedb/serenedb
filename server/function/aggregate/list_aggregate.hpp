@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/aggregate/list_segment.hpp"
 #include "server/function/aggregate_function.hpp"

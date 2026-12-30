@@ -31,7 +31,9 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -54,7 +56,7 @@ constexpr idx_t MAX_BLOCK_OFFSET = idx_t(1) << (63 - RECORD_INDEX_BITS);
 constexpr int64_t MAX_EMPTY_ITEMS = int64_t(1) << 32;
 
 [[noreturn]] void ThrowData(const char* detail) {
-  throw InvalidInputException(detail);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(detail));
 }
 
 //! A number that could not be read: longer than ten bytes, or running past the
@@ -868,11 +870,12 @@ AvroSource::AvroSource(ClientContext& context, const OpenFileInfo& file_p)
     }
     if (got < want) {
       if (got < AVRO_MAGIC_SIZE) {
-        throw InvalidInputException(
-          "Incorrect Avro container file magic number");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect Avro container file magic number"));
       }
-      throw InvalidInputException("Avro file \"%s\" ends inside its header",
-                                  file.path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Avro file \"", file.path, "\" ends inside its header"));
     }
     want *= 2;
   }
@@ -1277,8 +1280,8 @@ bool AvroReader::NextBlock() {
     if (global.walk) {
       try {
         OpenBlock(data_start, size);
-      } catch (const InvalidInputException& error) {
-        ThrowCorrupt(ErrorData(error).RawMessage());
+      } catch (const irs::BadCopyFileFormat& error) {
+        ThrowCorrupt(error.Message());
       }
     }
     return true;
@@ -1286,9 +1289,10 @@ bool AvroReader::NextBlock() {
 }
 
 void AvroReader::ThrowCorrupt(const std::string& detail) const {
-  throw InvalidInputException(
-    "Avro file \"%s\" is corrupt at the block at offset %llu: %s",
-    global.source->Path(), block_offset, detail);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                  ERR_MSG("Avro file \"", global.source->Path(),
+                          "\" is corrupt at the block at offset ", block_offset,
+                          ": ", detail));
 }
 
 bool AvroReader::RootBranch(const char*& pos, const char* end) {
@@ -1362,19 +1366,21 @@ idx_t AvroReader::Fill(DataChunk& output) {
     if (global.walk) {
       try {
         Walk(rows, take, output);
-      } catch (const InvalidInputException& error) {
-        ThrowCorrupt(ErrorData(error).RawMessage());
+      } catch (const irs::BadCopyFileFormat& error) {
+        ThrowCorrupt(error.Message());
       }
     }
     if (numbered) {
       if (block_offset >= MAX_BLOCK_OFFSET ||
           record_index + take > (idx_t(1) << RECORD_INDEX_BITS)) {
-        throw InvalidInputException(
-          "Avro file \"%s\" has a block at offset %llu that file_row_number "
-          "cannot "
-          "address: blocks must start below %llu and hold at most %llu records",
-          global.source->Path(), block_offset, MAX_BLOCK_OFFSET,
-          idx_t(1) << RECORD_INDEX_BITS);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+          ERR_MSG(
+            "Avro file \"", global.source->Path(), "\" has a block at offset ",
+            block_offset,
+            " that file_row_number cannot address: blocks must start below ",
+            MAX_BLOCK_OFFSET, " and hold at most ",
+            idx_t(1) << RECORD_INDEX_BITS, " records"));
       }
       const auto base = static_cast<int64_t>(block_offset << RECORD_INDEX_BITS);
       for (idx_t i = 0; i < take; i++) {
@@ -1446,8 +1452,8 @@ idx_t AvroReader::Complete(DataChunk& output, idx_t rows) {
           DecodeFast(field.node, pos, row_ends[row], target, i);
         }
       }
-    } catch (const InvalidInputException& error) {
-      ThrowCorrupt(ErrorData(error).RawMessage());
+    } catch (const irs::BadCopyFileFormat& error) {
+      ThrowCorrupt(error.Message());
     }
   }
   output.SetChildCardinality(count);
@@ -1563,9 +1569,9 @@ idx_t AvroReader::Lookup(std::span<const int64_t> rows,
         if (!LookupBlock(lookup, block, records)) {
           continue;
         }
-      } catch (const InvalidInputException& error) {
+      } catch (const irs::BadCopyFileFormat& error) {
         block_offset = block;
-        ThrowCorrupt(ErrorData(error).RawMessage());
+        ThrowCorrupt(error.Message());
       }
       current = block;
       next_record = 0;
@@ -1594,8 +1600,8 @@ idx_t AvroReader::Lookup(std::span<const int64_t> rows,
           SetNull(output.data[field.output], found);
         }
       }
-    } catch (const InvalidInputException& error) {
-      ThrowCorrupt(ErrorData(error).RawMessage());
+    } catch (const irs::BadCopyFileFormat& error) {
+      ThrowCorrupt(error.Message());
     }
     next_record++;
     survivors[found] = i;

@@ -24,7 +24,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -564,7 +564,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
   }
 
   if (input_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   auto name = function.GetName();
 
@@ -697,7 +697,7 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput& input) {
   auto& arguments = input.GetArguments();
   for (const auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   FunctionBinder::DropDomain(context, arguments[0]);

@@ -21,7 +21,6 @@
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"

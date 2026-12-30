@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/function/scalar/string/digits.hpp"
-
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
 #include <gtest/gtest.h>
@@ -30,6 +28,7 @@
 
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "server/function/scalar/string/digits.hpp"
 
 namespace duckdb {
 namespace {

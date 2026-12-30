@@ -30,6 +30,7 @@
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -57,7 +58,7 @@ IRS_NO_INLINE bignum_t FailedText(const string_t& input, TextFailure failure,
       absl::StrCat("Could not convert a string of ", input.GetSize(),
                    " characters to BIGNUM: it can hold max ", bignum::kMaxBytes,
                    " data bytes"),
-      mask, idx, cast_data, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+      mask, idx, cast_data, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
   }
   return VectorTryCastStringFailure<bignum_t>(input, mask, idx, cast_data);
 }
@@ -124,7 +125,7 @@ struct BignumToDecimal {
       HandleCastError::AssignError(
         absl::StrCat("Could not cast value ", ConvertToString::Operation(input),
                      " to DECIMAL(", width, ",", scale, ")"),
-        parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+        parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     }
     return false;
   }

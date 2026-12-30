@@ -13,7 +13,8 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/sum_helpers.hpp"
@@ -54,8 +55,9 @@ struct DecimalAvgOperation {
   static void Operation(STATE& state, const INPUT& input,
                         AggregateUnaryInput&) {
     if (!Hugeint::TryAddInPlace(state.sum, hugeint_t(input))) {
-      throw OutOfRangeException(
-        "decimal_average: intermediate sum overflowed HUGEINT range");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("decimal_average: intermediate sum overflowed HUGEINT range"));
     }
     state.count++;
   }
@@ -71,9 +73,9 @@ struct DecimalAvgOperation {
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     if (!Hugeint::TryAddInPlace(target.sum, source.sum)) {
-      throw OutOfRangeException(
-        "decimal_average: intermediate sum overflowed HUGEINT range during "
-        "combine");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("decimal_average: intermediate sum overflowed "
+                              "HUGEINT range during combine"));
     }
     target.count += source.count;
   }
@@ -159,10 +161,11 @@ static std::unique_ptr<FunctionData> BindDecimalAverage(
     return nullptr;
   }
   if (input_type.id() != LogicalTypeId::DECIMAL) {
-    throw InvalidInputException(
-      "decimal_average requires a DECIMAL argument, got %s; "
-      "cast the input explicitly, e.g. col::DECIMAL(18,2)",
-      input_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("decimal_average requires a DECIMAL argument, got ",
+              input_type.ToString(),
+              "; cast the input explicitly, e.g. col::DECIMAL(18,2)"));
   }
 
   uint8_t width = DecimalType::GetWidth(input_type);

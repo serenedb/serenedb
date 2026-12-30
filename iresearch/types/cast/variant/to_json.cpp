@@ -33,7 +33,9 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/variant/visitor.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "simdutf.h"
@@ -70,8 +72,9 @@ struct JSONConverterBase {
   static void WriteString(std::string_view text, VariantJSONWriter& json) {
     if constexpr (TEXT) {
       if (!simdutf::validate_utf8(text.data(), text.size())) {
-        throw SerializationException(
-          "Failed to write JSON: a string is not valid UTF-8");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+          ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
       }
       json.Writer().Raw(text);
     } else {
@@ -297,7 +300,7 @@ std::optional<string_t> VariantJSONWriter::Into(StringHeap& target,
     JSONWriteToHeap(target, 2 * blob_size, writer, result, [&] {
       try {
         visit();
-      } catch (SerializationException&) {
+      } catch (const irs::CharacterNotInRepertoire&) {
         return false;
       }
       return true;

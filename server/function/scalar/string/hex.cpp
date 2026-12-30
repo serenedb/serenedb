@@ -21,7 +21,8 @@
 #include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/string.hpp"
@@ -141,9 +142,10 @@ void DigitsToBytes(DataChunk& args, ExpressionState&, Vector& result) {
       const auto valid = DigitBits == kHexBits ? irs::HexToBytes(digits, out)
                                                : irs::BitsToBytes(digits, out);
       if (valid != digits.size()) {
-        throw InvalidInputException("Invalid input for %s digit: %s",
-                                    DigitBits == kHexBits ? "hex" : "binary",
-                                    digits.substr(valid, 1));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("Invalid input for ",
+                                DigitBits == kHexBits ? "hex" : "binary",
+                                " digit: ", digits.substr(valid, 1)));
       }
       bytes.Finalize();
       return bytes;

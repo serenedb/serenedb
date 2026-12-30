@@ -34,6 +34,7 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -1007,9 +1008,11 @@ struct ExpOperator {
     }
     if (std::isfinite(left)) {
       if (result == 0) {
-        throw OutOfRangeException("value out of range: underflow");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("value out of range: underflow"));
       }
-      throw OutOfRangeException("value out of range: overflow");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("value out of range: overflow"));
     }
     return result;
   }
@@ -1049,10 +1052,12 @@ struct PowOperator {
     if (std::isfinite(base) && std::isfinite(exponent)) {
       if (result == 0.0) {
         if (base != 0.0) {
-          throw OutOfRangeException("value out of range: underflow");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                          ERR_MSG("value out of range: underflow"));
         }
       } else {
-        throw OutOfRangeException("value out of range: overflow");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("value out of range: overflow"));
       }
     }
     return result;
@@ -1411,7 +1416,8 @@ struct NoInfiniteDoubleWrapper {
       if (std::isnan(input)) {
         return input;
       }
-      throw OutOfRangeException("input is out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("input is out of range"));
     }
     return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
   }
@@ -1423,7 +1429,8 @@ struct DomainWrapper {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
   static RESULT_TYPE Operation(INPUT_TYPE input) {
     if (input < MINIMUM || input > MAXIMUM) {
-      throw OutOfRangeException("input is out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("input is out of range"));
     }
     return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
   }
@@ -1435,10 +1442,12 @@ IRS_NO_INLINE double CheckedGamma(double input) {
     return result;
   }
   if (result == 0) {
-    throw OutOfRangeException("value out of range: underflow");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: underflow"));
   }
   if (!std::isnan(input) && input != std::numeric_limits<double>::infinity()) {
-    throw OutOfRangeException("value out of range: overflow");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: overflow"));
   }
   return result;
 }
@@ -1456,7 +1465,8 @@ struct GammaOperator {
 IRS_NO_INLINE double CheckedLogGamma(double input) {
   const double result = std::lgamma(input);
   if (std::isinf(result) && std::isfinite(input)) {
-    throw OutOfRangeException("value out of range: overflow");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: overflow"));
   }
   return result;
 }
@@ -1600,12 +1610,14 @@ struct FactorialOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA left) {
     if (left < 0) {
-      throw OutOfRangeException("factorial of a negative number is undefined");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("factorial of a negative number is undefined"));
     }
     TR ret = 1;
     for (TA i = 2; i <= left; i++) {
       if (!TryMultiplyOperator::Operation(ret, TR(i), ret)) {
-        throw OutOfRangeException("Value out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("Value out of range"));
       }
     }
     return ret;
@@ -1715,7 +1727,8 @@ struct LeastCommonMultipleOperator {
       TR result;
       if (!TryMultiplyOperator::Operation<TA, TB, TR>(
             left, right / GreatestCommonDivisor(left, right), result)) {
-        throw OutOfRangeException("lcm value is out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("lcm value is out of range"));
       }
       return TryAbsOperator::Operation<TR, TR>(result);
     } else {
@@ -1750,7 +1763,8 @@ struct BinomOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA left, TB right) {
     if (left < 0 || right < 0) {
-      throw OutOfRangeException("binom with negative input is undefined");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("binom with negative input is undefined"));
     }
     if (left < right) {
       return 0;
@@ -1774,7 +1788,8 @@ struct BinomOperator {
       D_ASSERT(denominator == 1);
 
       if (!TryMultiplyOperator::Operation(ret, numerator, ret)) {
-        throw OutOfRangeException("Value out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("Value out of range"));
       }
     }
     return ret;

@@ -18,6 +18,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/size.hpp"
 
@@ -208,10 +210,10 @@ struct TemplatedValidityMask {
   inline bool RowIsValid(idx_t row_idx) const {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityMask::RowIsValid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityMask::RowIsValid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
@@ -232,10 +234,10 @@ struct TemplatedValidityMask {
   inline void SetValid(idx_t row_idx) {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityMask::SetValid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityMask::SetValid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
@@ -263,10 +265,10 @@ struct TemplatedValidityMask {
   inline void SetInvalid(idx_t row_idx) {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityMask::SetInvalid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityMask::SetInvalid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
@@ -456,10 +458,10 @@ struct ValidityArray {
   inline bool RowIsValid(idx_t row_idx) const {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityData::RowIsValid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityData::RowIsValid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
@@ -478,10 +480,10 @@ struct ValidityArray {
   inline void SetValid(idx_t row_idx) {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityData::SetValid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityData::SetValid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {

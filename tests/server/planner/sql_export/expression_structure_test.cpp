@@ -25,6 +25,9 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -485,10 +488,11 @@ TEST(SqlExportExpressionStructureTest,
   BoundExpressionSQLExportContext throwing_context;
   throwing_context.resolve_binding =
     [](const ColumnBinding&) -> std::optional<ResolvedSQLColumnReference> {
-    throw InvalidInputException("synthetic resolver failure");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("synthetic resolver failure"));
   };
   ASSERT_THROW(BoundExpressionSQLExporter::Export(expression, throwing_context),
-               InvalidInputException);
+               irs::InvalidParameterValue);
 }
 
 }  // namespace duckdb::expression_test

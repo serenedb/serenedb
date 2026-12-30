@@ -32,6 +32,7 @@
 #endif
 
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::top {

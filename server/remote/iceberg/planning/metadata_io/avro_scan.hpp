@@ -27,8 +27,6 @@
 
 namespace duckdb {
 
-class BaseManifestReader;
-
 class AvroScan {
  public:
   AvroScan(const std::string& path, ClientContext& context,
@@ -48,9 +46,11 @@ class AvroScan {
     std::vector<idx_t> manifest_indexes = {});
 
  public:
-  void InitializeChunk(DataChunk& chunk) const;
-  const std::vector<column_t>& GetColumnIds() const;
-  idx_t IcebergVersion() const;
+  void InitializeChunk(DataChunk& chunk) const {
+    chunk.Initialize(context, files.types, STANDARD_VECTOR_SIZE);
+  }
+  const std::vector<column_t>& GetColumnIds() const { return column_ids; }
+  idx_t IcebergVersion() const { return scan_info->IcebergVersion(); }
 
  public:
   ClientContext& context;

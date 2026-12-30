@@ -79,14 +79,12 @@ static std::string NormalizeColumnName(const std::string& col_name) {
   // only keep ASCII characters 0-9 a-z A-Z and replace spaces with regular
   // whitespace
   std::string col_name_ascii;
-  for (idx_t i = 0; i < col_name_nfkd.size(); i++) {
-    if (col_name_nfkd[i] == '_' ||
-        (col_name_nfkd[i] >= '0' && col_name_nfkd[i] <= '9') ||
-        (col_name_nfkd[i] >= 'A' && col_name_nfkd[i] <= 'Z') ||
-        (col_name_nfkd[i] >= 'a' && col_name_nfkd[i] <= 'z')) {
-      col_name_ascii += col_name_nfkd[i];
-    } else if (absl::ascii_isspace(col_name_nfkd[i])) {
-      col_name_ascii += " ";
+  for (const char c : col_name_nfkd) {
+    if (c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+        (c >= 'a' && c <= 'z')) {
+      col_name_ascii += c;
+    } else if (absl::ascii_isspace(c)) {
+      col_name_ascii += ' ';
     }
   }
 
@@ -94,14 +92,14 @@ static std::string NormalizeColumnName(const std::string& col_name) {
   const auto col_name_trimmed = absl::StripAsciiWhitespace(col_name_ascii);
   std::string col_name_cleaned;
   bool in_whitespace = false;
-  for (idx_t i = 0; i < col_name_trimmed.size(); i++) {
-    if (col_name_trimmed[i] == ' ') {
+  for (const char c : col_name_trimmed) {
+    if (c == ' ') {
       if (!in_whitespace) {
-        col_name_cleaned += "_";
+        col_name_cleaned += '_';
         in_whitespace = true;
       }
     } else {
-      col_name_cleaned += col_name_trimmed[i];
+      col_name_cleaned += c;
       in_whitespace = false;
     }
   }
@@ -449,11 +447,11 @@ void CSVSniffer::DetectHeader() {
     // This file only contains a header, lets default to the lowest type of all.
     detected_types.clear();
     for (idx_t i = 0; i < names.size(); i++) {
-      detected_types.push_back(LogicalType::SQLNULL);
+      detected_types.emplace_back(LogicalType::SQLNULL);
     }
   }
   for (idx_t i = detected_types.size(); i < names.size(); i++) {
-    detected_types.push_back(LogicalType::VARCHAR);
+    detected_types.emplace_back(LogicalType::VARCHAR);
   }
   max_columns_found = names.size();
 }

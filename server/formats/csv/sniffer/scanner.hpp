@@ -83,13 +83,18 @@ class CsvSniffScanner {
 
 class CsvSniffSource final : public RowSource {
  public:
-  explicit CsvSniffSource(CSVBufferManager& manager);
+  explicit CsvSniffSource(CSVBufferManager& manager_p)
+    : manager(manager_p), starts{0} {}
 
-  idx_t Read(char* data, idx_t count, idx_t offset) const override;
+  idx_t Read(char* data, idx_t count, idx_t offset) const override {
+    return ReadViews(data, count, offset);
+  }
   bool Viewable() const override { return true; }
   idx_t View(idx_t offset, idx_t want,
              std::vector<RowView>& views) const override;
-  optional_idx End() const override;
+  optional_idx End() const override {
+    return last ? optional_idx(starts.back()) : optional_idx();
+  }
   const std::vector<idx_t>& Starts() const { return starts; }
 
  private:
@@ -111,7 +116,9 @@ class CsvColumnCounter {
 
   const CsvColumnCounts& ParseChunk();
   const CsvColumnCounts& GetResult() const { return result; }
-  bool FinishedFile() const;
+  bool FinishedFile() const {
+    return finished || window.PartsEnd() == window.PartsBegin();
+  }
   bool EverQuoted() const { return cursor.ever_quoted; }
   bool EverEscaped() const { return cursor.ever_escaped; }
   const RowDialect& Dialect() const { return lexer.Dialect(); }

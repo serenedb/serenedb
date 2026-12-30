@@ -35,21 +35,6 @@ struct ForwardedColumns {
   column_binding_map_t<ProjectionIndex> columns;
 };
 
-bool JoinOutputsInput(const LogicalJoin& join, idx_t child) {
-  switch (join.join_type) {
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-    case JoinType::LEFT:
-      return child == 0;
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-    case JoinType::RIGHT:
-      return child == 1;
-    default:
-      return true;
-  }
-}
-
 bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
   if (ClassifyLogicalOperatorRepeatability(op) !=
       LogicalOperatorRepeatability::REPEATABLE) {
@@ -173,7 +158,7 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
     }
     if (result.cte_index.IsValid() ||
         (op.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
-         !JoinOutputsInput(downCast<LogicalJoin>(op), i))) {
+         !KeepsSide(downCast<LogicalJoin>(op).join_type, i))) {
       return false;
     }
     result = std::move(child);

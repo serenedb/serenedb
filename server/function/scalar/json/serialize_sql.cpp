@@ -277,7 +277,7 @@ static std::unique_ptr<TableRef> ExecuteJsonSerializedSqlBindReplace(
     throw BinderException(
       "json_execute_serialized_sql cannot execute NULL plan");
   }
-  auto serialized = input.inputs[0].GetValueUnsafe<std::string>();
+  const auto& serialized = StringValue::Get(input.inputs[0]);
   auto stmts = DeserializeSelectStatement(serialized, parser);
   if (stmts.size() != 1) {
     throw BinderException(

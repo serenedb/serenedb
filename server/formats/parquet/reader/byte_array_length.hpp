@@ -37,13 +37,15 @@ class ByteArrayLengthColumnReader : public ColumnReader {
   ByteArrayLengthColumnReader(const ParquetReader& reader,
                               const ParquetColumnSchema& schema);
 
-  idx_t fixed_width_string_length;
+  idx_t fixed_width_string_length{DConstants::INVALID_INDEX};
 
   bool ReadsByteLengths() const final { return true; }
   std::unique_ptr<BaseStatistics> Stats(
-    idx_t row_group_idx, const ArenaSpan<ColumnChunk>& columns) final;
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) final;
   std::unique_ptr<BaseStatistics> PageStats(
-    const duckdb_parquet::Statistics& page_stats) const final;
+    const duckdb_parquet::Statistics& page_stats) const final {
+    return LengthStats(page_stats, nullptr);
+  }
 
  private:
   std::unique_ptr<BaseStatistics> LengthStats(

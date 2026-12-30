@@ -25,8 +25,9 @@ namespace duckdb {
 //! consumer checks by name before casting
 class ResultUnit {
  public:
-  ResultUnit(idx_t row_count, idx_t byte_size);
-  virtual ~ResultUnit();
+  ResultUnit(idx_t row_count_p, idx_t byte_size_p)
+    : row_count(row_count_p), byte_size(byte_size_p) {}
+  virtual ~ResultUnit() = default;
 
  public:
   //! The rows in this unit

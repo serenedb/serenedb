@@ -31,6 +31,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/storage/walk_guard.hpp"
 
@@ -46,9 +47,7 @@ struct StoreSnapshots {
 
 inline const StoreSnapshots* FindSnapshots(
   std::span<const StoreSnapshots> stores, catalog::Oid store) noexcept {
-  const auto it = absl::c_find_if(
-    stores, [&](const StoreSnapshots& own) { return own.store == store; });
-  return it == stores.end() ? nullptr : &*it;
+  return irs::FindBy(stores, &StoreSnapshots::store, store);
 }
 
 template<typename State>

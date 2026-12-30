@@ -129,7 +129,7 @@ class CSVSniffer {
   static ValueParseContext StrictParseContext(
     const DialectOptions& dialect_options, char decimal_separator);
 
-  idx_t LinesSniffed() const;
+  idx_t LinesSniffed() const { return lines_sniffed; }
 
   bool EmptyOrOnlyHeader() const;
 
@@ -160,7 +160,7 @@ class CSVSniffer {
   std::shared_ptr<CSVErrorHandler> error_handler;
   std::shared_ptr<CSVErrorHandler> detection_error_handler;
   //! Number of lines sniffed in this sniffer
-  idx_t lines_sniffed;
+  idx_t lines_sniffed{0};
   std::optional<CSVError> Detect();
   HasType DetectedDates() const;
   //! Sets the result options

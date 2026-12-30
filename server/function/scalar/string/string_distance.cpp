@@ -40,7 +40,9 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -90,7 +92,7 @@ using Limits = std::array<uint64_t, STANDARD_VECTOR_SIZE>;
 using Distances = std::array<int64_t, STANDARD_VECTOR_SIZE>;
 
 [[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
-  throw InvalidInputException(std::string{message});
+  throw InvalidInputException(message);
 }
 
 template<typename OnNull, typename F>
@@ -531,7 +533,7 @@ template<bool kRefusesEmpty>
 void Jaccard(DataChunk& args, ExpressionState& state, Vector& result) {
   WithBatch(args, state, result, kStrings,
             [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
-              if (kRefusesEmpty) {
+              if constexpr (kRefusesEmpty) {
                 ForEachRow(batch, [&](idx_t row) {
                   if (batch.a[row].Empty() || batch.b[row].Empty()) {
                     ThrowInvalidInput(kJaccardEmpty);
@@ -728,8 +730,7 @@ void ReadReaches(const DataChunk& args, const irs::DistanceBatch& batch,
                        [&](double bound) { return condition.Reach(bound); });
     return;
   }
-  const uint64_t unit =
-    Hugeint::POWERS_OF_TEN[DecimalType::GetScale(type)].lower;
+  const uint64_t unit = kPowersOfTen<uint64_t>[DecimalType::GetScale(type)];
   const auto reach = [&](auto scaled) {
     const auto floor = scaled / unit;
     return floor < static_cast<uint64_t>(Condition::kUnreached)
@@ -909,10 +910,8 @@ CheckedFunction CheckedFunctionOf(const BoundFunctionExpression& call) {
     return function;
   }
   const auto& limit = *children[kStrings];
-  return IsConstant(limit) &&
-             downCast<BoundConstantExpression>(limit).GetValue().IsNull()
-           ? function
-           : CheckedFunction{};
+  const auto* value = BoundConstantExpression::TryGet(limit);
+  return value && value->IsNull() ? function : CheckedFunction{};
 }
 
 bool HoldsEveryDistance(const LogicalType& type) {
@@ -946,7 +945,7 @@ std::unique_ptr<Expression> TryCheck(ExpressionType comparison,
   }
   std::vector<std::unique_ptr<Expression>> children;
   std::vector<LogicalType> types;
-  for (auto* child : {&strings[0], &strings[1], &bound}) {
+  for (auto* child : {strings.data(), &strings[1], &bound}) {
     types.push_back((*child)->GetReturnType());
     children.push_back(std::move(*child));
   }

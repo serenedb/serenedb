@@ -35,6 +35,7 @@
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/fsst.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"

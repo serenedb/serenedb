@@ -58,7 +58,8 @@ class RowIdSet {
 //! A RowIdDeduplicator under a lock: works for any row-ID layout.
 class LockedRowIdSet final : public RowIdSet {
  public:
-  LockedRowIdSet(ClientContext& context, std::vector<LogicalType> row_id_types);
+  LockedRowIdSet(ClientContext& context, std::vector<LogicalType> row_id_types)
+    : rows(context, std::move(row_id_types)) {}
 
   idx_t Register(DataChunk& input, idx_t row_id_start) final;
 

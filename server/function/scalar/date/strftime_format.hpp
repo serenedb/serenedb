@@ -102,12 +102,12 @@ struct StrTimeFormat {
   static std::string ParseFormatSpecifier(const std::string& format_string,
                                           StrTimeFormat& format);
 
-  inline bool HasFormatSpecifier(StrTimeSpecifier s) const {
+  bool HasFormatSpecifier(StrTimeSpecifier s) const {
     return absl::c_linear_search(specifiers, s);
   }
   std::span<const StrTimeSpecifier> Specifiers() const { return specifiers; }
   //! If the string format is empty
-  bool Empty() const;
+  bool Empty() const { return format_specifier.empty(); }
 
   //! The full format specifier, for error messages
   std::string format_specifier;
@@ -186,7 +186,7 @@ struct StrfTimeFormat
 struct StrpTimeFormat
   : public StrTimeFormat {  // NOLINT: work-around bug in clang-tidy
  public:
-  StrpTimeFormat();
+  StrpTimeFormat() {}
 
   //! Type-safe parsing argument
   struct ParseResult {

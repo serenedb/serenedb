@@ -27,454 +27,205 @@
 
 #include <algorithm>
 #include <limits>
-#include <mutex>
+#include <ranges>
 
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
-namespace bytes_trie {
 
-constexpr int32_t MAX_BRANCH_LINEAR_SUB_NODE_LENGTH = 5;
-constexpr int32_t MIN_LINEAR_MATCH = 0x10;
-constexpr int32_t MAX_LINEAR_MATCH_LENGTH = 0x10;
-constexpr int32_t MIN_VALUE_LEAD = MIN_LINEAR_MATCH + MAX_LINEAR_MATCH_LENGTH;
-constexpr int32_t VALUE_IS_FINAL = 1;
-constexpr int32_t MIN_ONE_BYTE_VALUE_LEAD = MIN_VALUE_LEAD / 2;
-constexpr int32_t MAX_ONE_BYTE_VALUE = 0x40;
-constexpr int32_t MIN_TWO_BYTE_VALUE_LEAD =
-  MIN_ONE_BYTE_VALUE_LEAD + MAX_ONE_BYTE_VALUE + 1;
-constexpr int32_t MAX_TWO_BYTE_VALUE = 0x1AFF;
-constexpr int32_t MIN_THREE_BYTE_VALUE_LEAD =
-  MIN_TWO_BYTE_VALUE_LEAD + (MAX_TWO_BYTE_VALUE >> 8) + 1;
-constexpr int32_t FOUR_BYTE_VALUE_LEAD = 0x7E;
-constexpr int32_t MAX_ONE_BYTE_DELTA = 0xBF;
-constexpr int32_t MIN_TWO_BYTE_DELTA_LEAD = MAX_ONE_BYTE_DELTA + 1;
-constexpr int32_t MIN_THREE_BYTE_DELTA_LEAD = 0xF0;
-constexpr int32_t FOUR_BYTE_DELTA_LEAD = 0xFE;
+struct BytesEncoding {
+  using Unit = uint8_t;
+  static constexpr int32_t MIN_LINEAR_MATCH = 0x10;
+  static constexpr int32_t MIN_VALUE_LEAD = 0x20;
+  static constexpr int32_t VALUE_IS_FINAL = 1;
 
-int32_t ReadValue(const uint8_t* pos, int32_t lead) {
-  if (lead < MIN_TWO_BYTE_VALUE_LEAD) {
-    return lead - MIN_ONE_BYTE_VALUE_LEAD;
-  }
-  if (lead < MIN_THREE_BYTE_VALUE_LEAD) {
-    return ((lead - MIN_TWO_BYTE_VALUE_LEAD) << 8) | *pos;
-  }
-  if (lead < FOUR_BYTE_VALUE_LEAD) {
-    return ((lead - MIN_THREE_BYTE_VALUE_LEAD) << 16) | (pos[0] << 8) | pos[1];
-  }
-  if (lead == FOUR_BYTE_VALUE_LEAD) {
-    return (pos[0] << 16) | (pos[1] << 8) | pos[2];
-  }
-  return static_cast<int32_t>((static_cast<uint32_t>(pos[0]) << 24) |
-                              (pos[1] << 16) | (pos[2] << 8) | pos[3]);
-}
-
-const uint8_t* SkipValue(const uint8_t* pos, int32_t lead) {
-  if (lead >= (MIN_TWO_BYTE_VALUE_LEAD << 1)) {
-    if (lead < (MIN_THREE_BYTE_VALUE_LEAD << 1)) {
-      ++pos;
-    } else if (lead < (FOUR_BYTE_VALUE_LEAD << 1)) {
-      pos += 2;
-    } else {
-      pos += 3 + ((lead >> 1) & 1);
+  //! A number of one to five bytes, whose first one says how many follow it
+  template<int32_t ONE, int32_t TWO, int32_t THREE, int32_t FOUR>
+  static int32_t ReadNumber(const uint8_t*& pos, int32_t lead) {
+    if (lead < TWO) {
+      return lead - ONE;
     }
-  }
-  return pos;
-}
-
-const uint8_t* SkipValue(const uint8_t* pos) {
-  int32_t lead = *pos++;
-  return SkipValue(pos, lead);
-}
-
-const uint8_t* JumpByDelta(const uint8_t* pos) {
-  int32_t delta = *pos++;
-  if (delta >= MIN_TWO_BYTE_DELTA_LEAD) {
-    if (delta < MIN_THREE_BYTE_DELTA_LEAD) {
-      delta = ((delta - MIN_TWO_BYTE_DELTA_LEAD) << 8) | *pos++;
-    } else if (delta < FOUR_BYTE_DELTA_LEAD) {
-      delta =
-        ((delta - MIN_THREE_BYTE_DELTA_LEAD) << 16) | (pos[0] << 8) | pos[1];
-      pos += 2;
-    } else if (delta == FOUR_BYTE_DELTA_LEAD) {
-      delta = (pos[0] << 16) | (pos[1] << 8) | pos[2];
-      pos += 3;
-    } else {
-      delta = static_cast<int32_t>((static_cast<uint32_t>(pos[0]) << 24) |
-                                   (pos[1] << 16) | (pos[2] << 8) | pos[3]);
-      pos += 4;
+    if (lead < THREE) {
+      return ((lead - TWO) << 8) | *pos++;
     }
-  }
-  return pos + delta;
-}
-
-const uint8_t* SkipDelta(const uint8_t* pos) {
-  int32_t delta = *pos++;
-  if (delta >= MIN_TWO_BYTE_DELTA_LEAD) {
-    if (delta < MIN_THREE_BYTE_DELTA_LEAD) {
-      ++pos;
-    } else if (delta < FOUR_BYTE_DELTA_LEAD) {
-      pos += 2;
-    } else {
-      pos += 3 + (delta & 1);
+    auto number = static_cast<uint32_t>(lead < FOUR ? lead - THREE : *pos++);
+    for (auto more = lead > FOUR ? 3 : 2; more > 0; more--) {
+      number = (number << 8) | *pos++;
     }
+    return static_cast<int32_t>(number);
   }
-  return pos;
-}
-
-TrieResult ValueResult(int32_t node) {
-  return static_cast<TrieResult>(
-    static_cast<uint8_t>(TrieResult::INTERMEDIATE_VALUE) -
-    (node & VALUE_IS_FINAL));
-}
-
-}  // namespace bytes_trie
-}  // namespace
-
-TrieResult BytesTrie::BranchNext(const uint8_t* pos, int32_t length,
-                                 int32_t in_byte) {
-  using namespace bytes_trie;
-  if (length == 0) {
-    length = *pos++;
+  static int32_t ReadValue(const uint8_t*& pos) {
+    const int32_t lead = *pos++ >> 1;
+    return ReadNumber<0x10, 0x51, 0x6C, 0x7E>(pos, lead);
   }
-  ++length;
-  while (length > MAX_BRANCH_LINEAR_SUB_NODE_LENGTH) {
-    if (in_byte < *pos++) {
-      length >>= 1;
-      pos = JumpByDelta(pos);
-    } else {
-      length = length - (length >> 1);
-      pos = SkipDelta(pos);
+  static int32_t ReadDelta(const uint8_t*& pos) {
+    const int32_t lead = *pos++;
+    return ReadNumber<0, 0xC0, 0xF0, 0xFE>(pos, lead);
+  }
+  static int32_t GetValue(const uint8_t* pos) { return ReadValue(pos); }
+  //! The node behind a value
+  static int32_t SkipValue(const uint8_t*& pos) {
+    ReadValue(pos);
+    return *pos++;
+  }
+};
+
+struct UCharsEncoding {
+  using Unit = uint16_t;
+  static constexpr int32_t MIN_LINEAR_MATCH = 0x30;
+  static constexpr int32_t MIN_VALUE_LEAD = 0x40;
+  static constexpr int32_t VALUE_IS_FINAL = 0x8000;
+
+  //! A number of one to three units, whose first one says how many follow it
+  template<int32_t TWO, int32_t THREE>
+  static int32_t ReadNumber(const uint16_t*& pos, int32_t lead) {
+    if (lead < TWO) {
+      return lead;
     }
+    const int32_t high = lead < THREE ? lead - TWO : *pos++;
+    return (high << 16) | *pos++;
   }
-  do {
-    if (in_byte == *pos++) {
-      TrieResult result;
-      int32_t node = *pos;
-      if (node & VALUE_IS_FINAL) {
-        result = TrieResult::FINAL_VALUE;
-      } else {
-        ++pos;
-        node >>= 1;
-        int32_t delta;
-        if (node < MIN_TWO_BYTE_VALUE_LEAD) {
-          delta = node - MIN_ONE_BYTE_VALUE_LEAD;
-        } else if (node < MIN_THREE_BYTE_VALUE_LEAD) {
-          delta = ((node - MIN_TWO_BYTE_VALUE_LEAD) << 8) | *pos++;
-        } else if (node < FOUR_BYTE_VALUE_LEAD) {
-          delta =
-            ((node - MIN_THREE_BYTE_VALUE_LEAD) << 16) | (pos[0] << 8) | pos[1];
-          pos += 2;
-        } else if (node == FOUR_BYTE_VALUE_LEAD) {
-          delta = (pos[0] << 16) | (pos[1] << 8) | pos[2];
-          pos += 3;
-        } else {
-          delta = static_cast<int32_t>((static_cast<uint32_t>(pos[0]) << 24) |
-                                       (pos[1] << 16) | (pos[2] << 8) | pos[3]);
-          pos += 4;
-        }
-        pos += delta;
-        node = *pos;
-        result =
-          node >= MIN_VALUE_LEAD ? ValueResult(node) : TrieResult::NO_VALUE;
-      }
-      position = pos;
-      return result;
+  static int32_t ReadValue(const uint16_t*& pos) {
+    const int32_t lead = *pos++ & 0x7FFF;
+    return ReadNumber<0x4000, 0x7FFF>(pos, lead);
+  }
+  static int32_t ReadDelta(const uint16_t*& pos) {
+    const int32_t lead = *pos++;
+    return ReadNumber<0xFC00, 0xFFFF>(pos, lead);
+  }
+  //! A value that is not final shares its first unit with the node behind it
+  static int32_t ReadNodeValue(const uint16_t*& pos) {
+    const int32_t lead = *pos++;
+    if (lead < 0x4040) {
+      return (lead >> 6) - 1;
     }
-    --length;
-    pos = SkipValue(pos);
-  } while (length > 1);
-  if (in_byte == *pos++) {
-    position = pos;
+    const int32_t high =
+      lead < 0x7FC0 ? ((lead & 0x7FC0) - 0x4040) >> 6 : *pos++;
+    return (high << 16) | *pos++;
+  }
+  static int32_t GetValue(const uint16_t* pos) {
+    return *pos & VALUE_IS_FINAL ? ReadValue(pos) : ReadNodeValue(pos);
+  }
+  static int32_t SkipValue(const uint16_t*& pos) {
+    const int32_t node = *pos & (MIN_VALUE_LEAD - 1);
+    ReadNodeValue(pos);
+    return node;
+  }
+};
+
+//! A position in a trie whose nodes are branches, runs of units that follow one
+//! another, and values in front of both
+template<typename ENCODING>
+class DictionaryTrie {
+ public:
+  using Unit = ENCODING::Unit;
+
+  explicit DictionaryTrie(const Unit* units) : position(units) {}
+
+  //! Moves on by a unit, which is possible until a result says that nothing
+  //! follows
+  TrieResult Next(int32_t unit) {
+    if (run_length >= 0) {
+      return MatchRun(position, run_length, unit);
+    }
+    auto pos = position;
     int32_t node = *pos;
-    return node >= MIN_VALUE_LEAD ? ValueResult(node) : TrieResult::NO_VALUE;
-  }
-  position = nullptr;
-  return TrieResult::NO_MATCH;
-}
-
-TrieResult BytesTrie::NextImpl(const uint8_t* pos, int32_t in_byte) {
-  using namespace bytes_trie;
-  for (;;) {
-    int32_t node = *pos++;
-    if (node < MIN_LINEAR_MATCH) {
-      return BranchNext(pos, node, in_byte);
-    } else if (node < MIN_VALUE_LEAD) {
-      int32_t length = node - MIN_LINEAR_MATCH;
-      if (in_byte == *pos++) {
-        remaining_match_length = --length;
-        position = pos;
-        return (length < 0 && (node = *pos) >= MIN_VALUE_LEAD)
-                 ? ValueResult(node)
-                 : TrieResult::NO_VALUE;
-      }
-      break;
-    } else if (node & VALUE_IS_FINAL) {
-      break;
-    } else {
-      pos = SkipValue(pos, node);
-    }
-  }
-  position = nullptr;
-  return TrieResult::NO_MATCH;
-}
-
-TrieResult BytesTrie::First(int32_t in_byte) {
-  remaining_match_length = -1;
-  if (in_byte < 0) {
-    in_byte += 0x100;
-  }
-  return NextImpl(bytes, in_byte);
-}
-
-TrieResult BytesTrie::Next(int32_t in_byte) {
-  using namespace bytes_trie;
-  const uint8_t* pos = position;
-  if (!pos) {
-    return TrieResult::NO_MATCH;
-  }
-  if (in_byte < 0) {
-    in_byte += 0x100;
-  }
-  int32_t length = remaining_match_length;
-  if (length >= 0) {
-    if (in_byte == *pos++) {
-      remaining_match_length = --length;
-      position = pos;
-      int32_t node;
-      return (length < 0 && (node = *pos) >= MIN_VALUE_LEAD)
-               ? ValueResult(node)
-               : TrieResult::NO_VALUE;
-    }
-    position = nullptr;
-    return TrieResult::NO_MATCH;
-  }
-  return NextImpl(pos, in_byte);
-}
-
-int32_t BytesTrie::GetValue() const {
-  const uint8_t* pos = position;
-  int32_t lead = *pos++;
-  return bytes_trie::ReadValue(pos, lead >> 1);
-}
-
-namespace {
-namespace uchars_trie {
-
-constexpr int32_t MAX_BRANCH_LINEAR_SUB_NODE_LENGTH = 5;
-constexpr int32_t MIN_LINEAR_MATCH = 0x30;
-constexpr int32_t MAX_LINEAR_MATCH_LENGTH = 0x10;
-constexpr int32_t MIN_VALUE_LEAD = MIN_LINEAR_MATCH + MAX_LINEAR_MATCH_LENGTH;
-constexpr int32_t NODE_TYPE_MASK = MIN_VALUE_LEAD - 1;
-constexpr int32_t VALUE_IS_FINAL = 0x8000;
-constexpr int32_t MAX_ONE_UNIT_VALUE = 0x3FFF;
-constexpr int32_t MIN_TWO_UNIT_VALUE_LEAD = MAX_ONE_UNIT_VALUE + 1;
-constexpr int32_t THREE_UNIT_VALUE_LEAD = 0x7FFF;
-constexpr int32_t MAX_ONE_UNIT_NODE_VALUE = 0xFF;
-constexpr int32_t MIN_TWO_UNIT_NODE_VALUE_LEAD =
-  MIN_VALUE_LEAD + ((MAX_ONE_UNIT_NODE_VALUE + 1) << 6);
-constexpr int32_t THREE_UNIT_NODE_VALUE_LEAD = 0x7FC0;
-constexpr int32_t MAX_ONE_UNIT_DELTA = 0xFBFF;
-constexpr int32_t MIN_TWO_UNIT_DELTA_LEAD = MAX_ONE_UNIT_DELTA + 1;
-constexpr int32_t THREE_UNIT_DELTA_LEAD = 0xFFFF;
-
-int32_t ReadValue(const uint16_t* pos, int32_t lead) {
-  if (lead < MIN_TWO_UNIT_VALUE_LEAD) {
-    return lead;
-  }
-  if (lead < THREE_UNIT_VALUE_LEAD) {
-    return ((lead - MIN_TWO_UNIT_VALUE_LEAD) << 16) | *pos;
-  }
-  return (pos[0] << 16) | pos[1];
-}
-
-const uint16_t* SkipValue(const uint16_t* pos, int32_t lead) {
-  if (lead >= MIN_TWO_UNIT_VALUE_LEAD) {
-    if (lead < THREE_UNIT_VALUE_LEAD) {
-      ++pos;
-    } else {
-      pos += 2;
-    }
-  }
-  return pos;
-}
-
-const uint16_t* SkipValue(const uint16_t* pos) {
-  int32_t lead = *pos++;
-  return SkipValue(pos, lead & 0x7FFF);
-}
-
-int32_t ReadNodeValue(const uint16_t* pos, int32_t lead) {
-  if (lead < MIN_TWO_UNIT_NODE_VALUE_LEAD) {
-    return (lead >> 6) - 1;
-  }
-  if (lead < THREE_UNIT_NODE_VALUE_LEAD) {
-    return (((lead & 0x7FC0) - MIN_TWO_UNIT_NODE_VALUE_LEAD) << 10) | *pos;
-  }
-  return (pos[0] << 16) | pos[1];
-}
-
-const uint16_t* SkipNodeValue(const uint16_t* pos, int32_t lead) {
-  if (lead >= MIN_TWO_UNIT_NODE_VALUE_LEAD) {
-    if (lead < THREE_UNIT_NODE_VALUE_LEAD) {
-      ++pos;
-    } else {
-      pos += 2;
-    }
-  }
-  return pos;
-}
-
-const uint16_t* JumpByDelta(const uint16_t* pos) {
-  int32_t delta = *pos++;
-  if (delta >= MIN_TWO_UNIT_DELTA_LEAD) {
-    if (delta == THREE_UNIT_DELTA_LEAD) {
-      delta = (pos[0] << 16) | pos[1];
-      pos += 2;
-    } else {
-      delta = ((delta - MIN_TWO_UNIT_DELTA_LEAD) << 16) | *pos++;
-    }
-  }
-  return pos + delta;
-}
-
-const uint16_t* SkipDelta(const uint16_t* pos) {
-  int32_t delta = *pos++;
-  if (delta >= MIN_TWO_UNIT_DELTA_LEAD) {
-    if (delta == THREE_UNIT_DELTA_LEAD) {
-      pos += 2;
+    if (node >= ENCODING::MIN_VALUE_LEAD) {
+      node = ENCODING::SkipValue(pos);
     } else {
       ++pos;
     }
+    return node < ENCODING::MIN_LINEAR_MATCH
+             ? MatchBranch(pos, node, unit)
+             : MatchRun(pos, node - ENCODING::MIN_LINEAR_MATCH, unit);
   }
-  return pos;
-}
+  int32_t GetValue() const { return ENCODING::GetValue(position); }
 
-TrieResult ValueResult(int32_t node) {
-  return static_cast<TrieResult>(
-    static_cast<uint8_t>(TrieResult::INTERMEDIATE_VALUE) - (node >> 15));
-}
+ private:
+  static constexpr int32_t MAX_LINEAR_BRANCH = 5;
 
-}  // namespace uchars_trie
-}  // namespace
-
-TrieResult UCharsTrie::BranchNext(const uint16_t* pos, int32_t length,
-                                  int32_t unit) {
-  using namespace uchars_trie;
-  if (length == 0) {
-    length = *pos++;
-  }
-  ++length;
-  while (length > MAX_BRANCH_LINEAR_SUB_NODE_LENGTH) {
-    if (unit < *pos++) {
-      length >>= 1;
-      pos = JumpByDelta(pos);
-    } else {
-      length = length - (length >> 1);
-      pos = SkipDelta(pos);
-    }
-  }
-  do {
-    if (unit == *pos++) {
-      TrieResult result;
-      int32_t node = *pos;
-      if (node & VALUE_IS_FINAL) {
-        result = TrieResult::FINAL_VALUE;
-      } else {
-        ++pos;
-        int32_t delta;
-        if (node < MIN_TWO_UNIT_VALUE_LEAD) {
-          delta = node;
-        } else if (node < THREE_UNIT_VALUE_LEAD) {
-          delta = ((node - MIN_TWO_UNIT_VALUE_LEAD) << 16) | *pos++;
-        } else {
-          delta = (pos[0] << 16) | pos[1];
-          pos += 2;
-        }
-        pos += delta;
-        node = *pos;
-        result =
-          node >= MIN_VALUE_LEAD ? ValueResult(node) : TrieResult::NO_VALUE;
-      }
-      position = pos;
-      return result;
-    }
-    --length;
-    pos = SkipValue(pos);
-  } while (length > 1);
-  if (unit == *pos++) {
+  TrieResult StopAt(const Unit* pos) {
     position = pos;
-    int32_t node = *pos;
-    return node >= MIN_VALUE_LEAD ? ValueResult(node) : TrieResult::NO_VALUE;
+    const int32_t node = *pos;
+    if (node < ENCODING::MIN_VALUE_LEAD) {
+      return TrieResult::NO_VALUE;
+    }
+    return node & ENCODING::VALUE_IS_FINAL ? TrieResult::FINAL_VALUE
+                                           : TrieResult::INTERMEDIATE_VALUE;
   }
-  position = nullptr;
-  return TrieResult::NO_MATCH;
-}
-
-TrieResult UCharsTrie::NextImpl(const uint16_t* pos, int32_t unit) {
-  using namespace uchars_trie;
-  int32_t node = *pos++;
-  for (;;) {
-    if (node < MIN_LINEAR_MATCH) {
-      return BranchNext(pos, node, unit);
-    } else if (node < MIN_VALUE_LEAD) {
-      int32_t length = node - MIN_LINEAR_MATCH;
+  //! The run goes on for the given number of units after the one that is
+  //! matched
+  TrieResult MatchRun(const Unit* pos, int32_t length, int32_t unit) {
+    if (unit != *pos++) {
+      return TrieResult::NO_MATCH;
+    }
+    run_length = length - 1;
+    if (length == 0) {
+      return StopAt(pos);
+    }
+    position = pos;
+    return TrieResult::NO_VALUE;
+  }
+  TrieResult MatchBranch(const Unit* pos, int32_t length, int32_t unit) {
+    if (length == 0) {
+      length = *pos++;
+    }
+    ++length;
+    while (length > MAX_LINEAR_BRANCH) {
+      if (unit < *pos++) {
+        length >>= 1;
+        const auto delta = ENCODING::ReadDelta(pos);
+        pos += delta;
+      } else {
+        length -= length >> 1;
+        ENCODING::ReadDelta(pos);
+      }
+    }
+    for (; length > 1; --length) {
       if (unit == *pos++) {
-        remaining_match_length = --length;
-        position = pos;
-        return (length < 0 && (node = *pos) >= MIN_VALUE_LEAD)
-                 ? ValueResult(node)
-                 : TrieResult::NO_VALUE;
+        if (!(*pos & ENCODING::VALUE_IS_FINAL)) {
+          const auto delta = ENCODING::ReadValue(pos);
+          pos += delta;
+        }
+        return StopAt(pos);
       }
+      ENCODING::ReadValue(pos);
+    }
+    return unit == *pos ? StopAt(pos + 1) : TrieResult::NO_MATCH;
+  }
+
+  const Unit* position;
+  //! How many units of a run are left, or a negative number at a node
+  int32_t run_length = -1;
+};
+
+//! Follows a text through a dictionary for as long as a word can still match,
+//! and returns how many code points that took. `next` provides the unit of the
+//! next one until the text ends, and `found` gets the trie and the code points
+//! of every word on the way.
+template<typename ENCODING, typename NEXT, typename FOUND>
+int32_t MatchWords(const uint8_t* dictionary, NEXT&& next, FOUND&& found) {
+  DictionaryTrie<ENCODING> trie(
+    reinterpret_cast<const ENCODING::Unit*>(dictionary));
+  int32_t code_points = 0;
+  int32_t unit;
+  while (next(unit)) {
+    const auto result = trie.Next(unit);
+    ++code_points;
+    if (TrieHasValue(result)) {
+      found(trie, code_points);
+    }
+    if (!TrieHasNext(result)) {
       break;
-    } else if (node & VALUE_IS_FINAL) {
-      break;
-    } else {
-      pos = SkipNodeValue(pos, node);
-      node &= NODE_TYPE_MASK;
     }
   }
-  position = nullptr;
-  return TrieResult::NO_MATCH;
+  return code_points;
 }
 
-TrieResult UCharsTrie::First(int32_t unit) {
-  remaining_match_length = -1;
-  return NextImpl(units, unit);
-}
-
-TrieResult UCharsTrie::Next(int32_t unit) {
-  using namespace uchars_trie;
-  const uint16_t* pos = position;
-  if (!pos) {
-    return TrieResult::NO_MATCH;
-  }
-  int32_t length = remaining_match_length;
-  if (length >= 0) {
-    if (unit == *pos++) {
-      remaining_match_length = --length;
-      position = pos;
-      int32_t node;
-      return (length < 0 && (node = *pos) >= MIN_VALUE_LEAD)
-               ? ValueResult(node)
-               : TrieResult::NO_VALUE;
-    }
-    position = nullptr;
-    return TrieResult::NO_MATCH;
-  }
-  return NextImpl(pos, unit);
-}
-
-int32_t UCharsTrie::GetValue() const {
-  using namespace uchars_trie;
-  const uint16_t* pos = position;
-  int32_t lead = *pos++;
-  return (lead & VALUE_IS_FINAL) ? ReadValue(pos, lead & 0x7FFF)
-                                 : ReadNodeValue(pos, lead);
-}
+}  // namespace
 
 void EngineText::Load(const uint8_t* data, size_t size, size_t start,
                       size_t end, BreakUnits units) {
@@ -516,110 +267,43 @@ size_t EngineText::Find(int32_t position) const {
   return static_cast<size_t>(entry - native.begin()) - 1;
 }
 
-void EngineText::SetNativeIndex(int32_t position) { index = Find(position); }
-
 void EngineText::MoveIndex32(int32_t delta) {
   auto target = static_cast<int64_t>(index) + delta;
   index = static_cast<size_t>(std::max<int64_t>(
     0, std::min<int64_t>(target, static_cast<int64_t>(count))));
 }
 
-size_t EngineText::ByteOffset(int32_t position) const {
-  return bytes[Find(position)];
-}
-
 namespace {
 
-constexpr int32_t TRANSFORM_TYPE_OFFSET = 0x1000000;
-constexpr int32_t TRANSFORM_TYPE_MASK = 0x7F000000;
-constexpr int32_t TRANSFORM_OFFSET_MASK = 0x1FFFFF;
-constexpr uint8_t TRIE_TYPE_UCHARS = 1;
+constexpr uint32_t DICTIONARY_BLOCK_MASK = 0x1FFFFF;
 
 const uint8_t* LoadDictionary(BreakDictionaryId id) {
-  static const uint8_t* loaded[5] = {};
-  static std::once_flag once[5];
-  auto index = static_cast<size_t>(id);
-  std::call_once(once[index], [&] {
-    loaded[index] = LoadUnit(text_units[break_dictionaries[index].unit]).data;
-  });
-  return loaded[index];
+  static irs::Lazy<const uint8_t*> loaded[5];
+  const auto index = static_cast<size_t>(id);
+  return loaded[index].Get(
+    [&] { return LoadUnit(text_units[break_dictionaries[index].unit]).data; });
 }
 
-}  // namespace
+//! The dictionary of a script that has a block of its own, in which every code
+//! point is a byte: its offset in the block
+struct BlockDictionary {
+  explicit BlockDictionary(BreakDictionaryId id)
+    : trie(LoadDictionary(id)),
+      block_start(static_cast<int32_t>(
+        break_dictionaries[static_cast<size_t>(id)].transform &
+        DICTIONARY_BLOCK_MASK)) {}
 
-DictionaryMatcher::DictionaryMatcher(BreakDictionaryId id)
-  : trie(LoadDictionary(id)),
-    trie_type(break_dictionaries[static_cast<size_t>(id)].trie_type),
-    transform(break_dictionaries[static_cast<size_t>(id)].transform) {}
-
-int32_t DictionaryMatcher::Transform(int32_t c) const {
-  if ((static_cast<int32_t>(transform) & TRANSFORM_TYPE_MASK) ==
-      TRANSFORM_TYPE_OFFSET) {
-    if (c == 0x200D) {
-      return 0xFF;
-    }
+  int32_t UnitOf(int32_t c) const {
     if (c == 0x200C) {
       return 0xFE;
     }
-    int32_t delta =
-      c - (static_cast<int32_t>(transform) & TRANSFORM_OFFSET_MASK);
-    if (delta < 0 || 0xFD < delta) {
-      return -1;
-    }
-    return delta;
+    const auto offset = c - block_start;
+    return c == 0x200D || offset < 0 || offset > 0xFD ? 0xFF : offset;
   }
-  return c;
-}
 
-int32_t DictionaryMatcher::Matches(EngineText& text, int32_t max_length,
-                                   int32_t limit, int32_t* lengths,
-                                   int32_t* cp_lengths, int32_t* values,
-                                   int32_t& prefix) const {
-  int32_t starting_index = text.NativeIndex();
-  int32_t word_count = 0;
-  int32_t code_points_matched = 0;
-  auto run = [&](auto& trie, auto map) {
-    for (int32_t c = text.Next32(); c >= 0; c = text.Next32()) {
-      auto result =
-        code_points_matched == 0 ? trie.First(map(c)) : trie.Next(map(c));
-      int32_t length_matched = text.NativeIndex() - starting_index;
-      code_points_matched += 1;
-      if (TrieHasValue(result)) {
-        if (word_count < limit) {
-          if (values) {
-            values[word_count] = trie.GetValue();
-          }
-          if (lengths) {
-            lengths[word_count] = length_matched;
-          }
-          if (cp_lengths) {
-            cp_lengths[word_count] = code_points_matched;
-          }
-          ++word_count;
-        }
-        if (result == TrieResult::FINAL_VALUE) {
-          break;
-        }
-      } else if (result == TrieResult::NO_MATCH) {
-        break;
-      }
-      if (length_matched >= max_length) {
-        break;
-      }
-    }
-  };
-  if (trie_type == TRIE_TYPE_UCHARS) {
-    UCharsTrie trie(GetUnits());
-    run(trie, [](int32_t c) { return c; });
-  } else {
-    BytesTrie trie(this->trie);
-    run(trie, [this](int32_t c) { return Transform(c); });
-  }
-  prefix = code_points_matched;
-  return word_count;
-}
-
-namespace {
+  const uint8_t* trie;
+  int32_t block_start;
+};
 
 struct CodePointSet {
   const CodePointRange* ranges;
@@ -684,14 +368,29 @@ bool IsThaiSuffix(int32_t c) {
 
 class PossibleWord {
  public:
-  int32_t Candidates(EngineText& text, const DictionaryMatcher& dictionary,
+  int32_t Candidates(EngineText& text, const BlockDictionary& dictionary,
                      int32_t range_end) {
     int32_t start = text.NativeIndex();
     if (start != offset) {
       offset = start;
-      count =
-        dictionary.Matches(text, range_end - start, POSSIBLE_WORD_LIST_MAX,
-                           cu_lengths, cp_lengths, nullptr, prefix);
+      count = 0;
+      prefix = MatchWords<BytesEncoding>(
+        dictionary.trie,
+        [&](int32_t& unit) {
+          if (text.NativeIndex() >= range_end) {
+            return false;
+          }
+          const auto c = text.Next32();
+          unit = dictionary.UnitOf(c);
+          return c >= 0;
+        },
+        [&](const auto&, int32_t code_points) {
+          if (count < POSSIBLE_WORD_LIST_MAX) {
+            cu_lengths[count] = text.NativeIndex() - start;
+            cp_lengths[count] = code_points;
+            count++;
+          }
+        });
       if (count <= 0) {
         text.SetNativeIndex(start);
       }
@@ -736,7 +435,7 @@ int32_t DictionaryEngines::DivideSoutheastAsian(BreakDictionaryId id,
                                                 int32_t range_end,
                                                 std::vector<int32_t>& breaks) {
   auto& engine = GetEngine(id);
-  DictionaryMatcher dictionary(id);
+  BlockDictionary dictionary(id);
   if (engine.thai) {
     text.SetNativeIndex(range_start);
     text.MoveIndex32(MIN_WORD_SPAN);
@@ -900,40 +599,6 @@ bool IsKatakana(uint32_t c) {
          (c >= 0xFF66 && c <= 0xFF9F);
 }
 
-bool IsHangulSyllable(uint32_t c) { return c >= 0xAC00 && c <= 0xD7A3; }
-
-int32_t MatchCj(const uint16_t* trie_units, std::span<const uint32_t> text,
-                size_t start, int32_t max_length, int32_t limit,
-                int32_t* cp_lengths, int32_t* values) {
-  UCharsTrie trie(trie_units);
-  int32_t word_count = 0;
-  int32_t code_points_matched = 0;
-  int32_t length_matched = 0;
-  for (size_t i = start; i < text.size(); i++) {
-    auto c = static_cast<int32_t>(text[i]);
-    auto result = code_points_matched == 0 ? trie.First(c) : trie.Next(c);
-    length_matched +=
-      static_cast<int32_t>(irs::utf8_utils::Utf16LengthFromChar32(text[i]));
-    code_points_matched += 1;
-    if (TrieHasValue(result)) {
-      if (word_count < limit) {
-        values[word_count] = trie.GetValue();
-        cp_lengths[word_count] = code_points_matched;
-        ++word_count;
-      }
-      if (result == TrieResult::FINAL_VALUE) {
-        break;
-      }
-    } else if (result == TrieResult::NO_MATCH) {
-      break;
-    }
-    if (length_matched >= max_length) {
-      break;
-    }
-  }
-  return word_count;
-}
-
 }  // namespace
 
 int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
@@ -974,8 +639,7 @@ int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
       }
       Normalizer::Normalize(NormalizationForm::NFKC, cj_fragment.data(),
                             cj_fragment.size(), cj_fragment_normalized);
-      cj_normalized.insert(cj_normalized.end(), cj_fragment_normalized.begin(),
-                           cj_fragment_normalized.end());
+      cj_normalized.append_range(cj_fragment_normalized);
       cj_normalized_map.resize(cj_normalized.size(), cj_map[fragment_start]);
     }
     cj_normalized_map.push_back(cj_map[cj_chars.size()]);
@@ -990,18 +654,35 @@ int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
   cj_previous.assign(static_cast<size_t>(code_points) + 1, -1);
   cj_values.assign(static_cast<size_t>(code_points) + 1, 0);
   cj_lengths.assign(static_cast<size_t>(code_points) + 1, 0);
-  DictionaryMatcher dictionary(BreakDictionaryId::CJ);
-  auto trie = dictionary.GetUnits();
+  const auto dictionary = LoadDictionary(BreakDictionaryId::CJ);
 
   bool previous_katakana = false;
   for (int32_t i = 0; i < code_points; ++i) {
     if (cj_best[i] == UNREACHED) {
       continue;
     }
-    int32_t count =
-      MatchCj(trie, cj_chars, static_cast<size_t>(i), MAX_WORD_SIZE,
-              code_points, cj_lengths.data(), cj_values.data());
-    if ((count == 0 || cj_lengths[0] != 1) && !IsHangulSyllable(cj_chars[i])) {
+    int32_t count = 0;
+    int32_t next = i;
+    int32_t word_size = 0;
+    MatchWords<UCharsEncoding>(
+      dictionary,
+      [&](int32_t& unit) {
+        if (next == code_points || word_size >= MAX_WORD_SIZE) {
+          return false;
+        }
+        const auto c = cj_chars[next++];
+        word_size +=
+          static_cast<int32_t>(irs::utf8_utils::Utf16LengthFromChar32(c));
+        unit = static_cast<int32_t>(c);
+        return true;
+      },
+      [&](const auto& trie, int32_t length) {
+        cj_values[count] = trie.GetValue();
+        cj_lengths[count] = length;
+        count++;
+      });
+    if ((count == 0 || cj_lengths[0] != 1) &&
+        !Normalizer::IsHangulSyllable(cj_chars[i])) {
       cj_values[count] = MAX_SNLP;
       cj_lengths[count] = 1;
       count++;
@@ -1048,9 +729,8 @@ int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
 
   int32_t previous_position = -1;
   int32_t corrected = 0;
-  for (auto boundary = cj_boundaries.rbegin(); boundary != cj_boundaries.rend();
-       ++boundary) {
-    int32_t position = cj_map[static_cast<size_t>(*boundary)];
+  for (const auto boundary : std::views::reverse(cj_boundaries)) {
+    int32_t position = cj_map[static_cast<size_t>(boundary)];
     if (position > previous_position) {
       if (position != range_start) {
         breaks.push_back(position);
@@ -1142,5 +822,4 @@ int32_t DictionaryEngines::FindBreaks(EngineText& text,
   return found;
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

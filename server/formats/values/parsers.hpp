@@ -21,7 +21,9 @@
 #pragma once
 
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 
 namespace duckdb {
@@ -110,7 +112,7 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
       return fn(ParsedAs<bool>(), [](const char* value, idx_t size, bool& out) {
-        return TryCastStringBool(value, size, out, STRICT);
+        return TryCastStringBool({value, size}, out, STRICT);
       });
     case LogicalTypeId::TINYINT:
       return fn(ParsedAs<int8_t>(), IntegerParser<FORM, int8_t>{limit});
@@ -149,13 +151,13 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
       }
       return fn(ParsedAs<date_t>(),
                 [](const char* value, idx_t size, date_t& out) {
-                  return TextParse::Date<FORM>(value, size, out).Ok();
+                  return TextParse::Temporal<FORM>(value, size, out).Ok();
                 });
     }
     case LogicalTypeId::TIME:
       return fn(ParsedAs<dtime_t>(),
                 [](const char* value, idx_t size, dtime_t& out) {
-                  return TextParse::Time<FORM>(value, size, out).Ok();
+                  return TextParse::Temporal<FORM>(value, size, out).Ok();
                 });
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ: {
@@ -169,7 +171,7 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
       if (type.id() == LogicalTypeId::TIMESTAMP) {
         return fn(ParsedAs<timestamp_t>(),
                   [](const char* value, idx_t size, timestamp_t& out) {
-                    return TextParse::Timestamp<FORM>(value, size, out).Ok();
+                    return TextParse::Temporal<FORM>(value, size, out).Ok();
                   });
       }
       return fn(ParsedAs<timestamp_t>(),
@@ -184,22 +186,11 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
       uint8_t width;
       uint8_t scale;
       type.GetDecimalProperties(width, scale);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return fn(ParsedAs<int16_t>(),
-                    DecimalParser<int16_t>{limit, separator, width, scale});
-        case PhysicalType::INT32:
-          return fn(ParsedAs<int32_t>(),
-                    DecimalParser<int32_t>{limit, separator, width, scale});
-        case PhysicalType::INT64:
-          return fn(ParsedAs<int64_t>(),
-                    DecimalParser<int64_t>{limit, separator, width, scale});
-        case PhysicalType::INT128:
-          return fn(ParsedAs<hugeint_t>(),
-                    DecimalParser<hugeint_t>{limit, separator, width, scale});
-        default:
-          throw InternalException("Invalid physical type for a decimal");
-      }
+      return irs::Resolve<DecimalTypes>(
+        type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return fn(ParsedAs<T>(),
+                    DecimalParser<T>{limit, separator, width, scale});
+        });
     }
     default:
       return unsupported();
@@ -210,7 +201,7 @@ template<typename FORM, typename FN>
 bool WithValueParser(const LogicalType& type, const ValueParseContext& context,
                      FN&& fn) {
   return VisitValueParser<FORM>(
-    type, context, std::forward<FN>(fn), [&]() -> bool {
+    type, context, std::forward<FN>(fn), [&] -> bool {
       throw InternalException("No value parser for %s", type.ToString());
     });
 }

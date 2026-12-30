@@ -13,6 +13,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <memory>
 #include <tuple>
 
@@ -176,8 +177,8 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
 
   if (options.quote.IsSetByUser() && options.escape.IsSetByUser()) {
     // User set quote and escape, that's our only candidate then
-    quote_escape_candidates.push_back(
-      {options.quote.GetValue(), options.escape.GetValue()});
+    quote_escape_candidates.emplace_back(options.quote.GetValue(),
+                                         options.escape.GetValue());
   } else if (options.quote.IsSetByUser()) {
     // Only quote is set, look for escape matches.
     for (auto& candidate : default_quote_escape) {
@@ -187,12 +188,12 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
     }
     if (quote_escape_candidates.empty()) {
       // This is an uncommon quote
-      quote_escape_candidates.push_back(
-        {options.quote.GetValue(), options.quote.GetValue()});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\0'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\\'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\"'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\''});
+      quote_escape_candidates.emplace_back(options.quote.GetValue(),
+                                           options.quote.GetValue());
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\0');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\\');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\"');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\'');
     }
   } else if (options.escape.IsSetByUser()) {
     // Only Escape is set, look for quote matches
@@ -203,10 +204,10 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
     }
     if (quote_escape_candidates.empty()) {
       // This is an uncommon escape
-      quote_escape_candidates.push_back(
-        {options.escape.GetValue(), options.escape.GetValue()});
-      quote_escape_candidates.push_back({'\"', options.escape.GetValue()});
-      quote_escape_candidates.push_back({'\'', options.escape.GetValue()});
+      quote_escape_candidates.emplace_back(options.escape.GetValue(),
+                                           options.escape.GetValue());
+      quote_escape_candidates.emplace_back('\"', options.escape.GetValue());
+      quote_escape_candidates.emplace_back('\'', options.escape.GetValue());
     }
   } else {
     // Nothing is set

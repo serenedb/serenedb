@@ -39,8 +39,8 @@ class GroupingSetTable {
 
   std::unique_ptr<GroupedAggregateHashTable> CreateHT(
     ClientContext& context, const idx_t capacity, const idx_t radix_bits) const;
-  std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
-  const TupleDataLayout& GetLayout() const;
+  std::shared_ptr<TupleDataLayout> GetLayoutPtr() const { return layout_ptr; }
+  const TupleDataLayout& GetLayout() const { return *layout_ptr; }
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 

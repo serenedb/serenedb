@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+CREATE INDEX i_index ON integers(i);
+
+loop pair 0 500
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO integers VALUES (2 * ${pair});
+
+statement ok
+ROLLBACK;
+
+statement ok
+INSERT INTO integers VALUES (2 * ${pair} + 1);
+
+endloop
+
+loop batch 0 9
+
+statement ok
+INSERT INTO integers SELECT i FROM range(1000) t(i);
+
+endloop
+
+query
+SELECT count(*) AS n FROM integers;
+----
+n
+9500
+
+query
+SELECT count(*) AS n FROM integers WHERE i < 1000000;
+----
+n
+9500
+
+query
+SELECT i % 2 AS parity, min(n) AS smallest, max(n) AS largest
+FROM (SELECT i, count(*) AS n FROM integers GROUP BY i) counts
+GROUP BY i % 2 ORDER BY parity;
+----
+parity	smallest	largest
+0	9	9
+1	10	10

@@ -20,9 +20,6 @@
 
 namespace duckdb {
 
-LogicalSpatialJoin::LogicalSpatialJoin(JoinType join_type_p)
-  : join_type(join_type_p) {}
-
 std::vector<ColumnBinding> LogicalSpatialJoin::GetColumnBindings() {
   auto left_bindings =
     MapBindings(children[0]->GetColumnBindings(), left_projection_map);
@@ -42,8 +39,7 @@ std::vector<ColumnBinding> LogicalSpatialJoin::GetColumnBindings() {
   if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
     return right_bindings;
   }
-  left_bindings.insert(left_bindings.end(), right_bindings.begin(),
-                       right_bindings.end());
+  left_bindings.append_range(right_bindings);
   return left_bindings;
 }
 
@@ -52,7 +48,7 @@ void LogicalSpatialJoin::ResolveColumnBindings(
   auto& cond = downCast<BoundFunctionExpression>(*spatial_predicate);
 
   res.VisitOperator(*children[0]);
-  res.VisitExpression(&cond.GetChildrenMutable()[0]);
+  res.VisitExpression(cond.GetChildrenMutable().data());
 
   res.VisitOperator(*children[1]);
   res.VisitExpression(&cond.GetChildrenMutable()[1]);
@@ -76,10 +72,10 @@ void LogicalSpatialJoin::ResolveTypes() {
   // for any other join we project both sides
   auto right_types = MapTypes(children[1]->types, right_projection_map);
   if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
-    types = right_types;
+    types = std::move(right_types);
     return;
   }
-  types.insert(types.end(), right_types.begin(), right_types.end());
+  types.append_range(right_types);
 }
 
 PhysicalOperator& LogicalSpatialJoin::CreatePlan(

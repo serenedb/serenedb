@@ -50,7 +50,6 @@ using sdb::catalog::Change;
 using sdb::catalog::JobDefinition;
 using sdb::catalog::JobSchedule;
 using sdb::catalog::Kind;
-using sdb::catalog::Object;
 
 namespace {
 
@@ -112,7 +111,7 @@ std::string UnseenTables(Binder& binder, std::string_view script) {
     }
   };
   Parser parser{sdb::ConnectionContext::Get(binder.context).GetParserOptions()};
-  parser.ParseQuery(std::string{script});
+  parser.ParseQuery(script);
   for (const auto& statement : parser.statements) {
     if (const auto* node = QueryOf(*statement)) {
       VisitTree(*node, sdb::catalog::TreeReader{

@@ -44,8 +44,6 @@ std::unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo& file,
                                  CachingMode::CACHE_REMOTE_ONLY);
 }
 
-ReadCSVData::ReadCSVData() {}
-
 void ReadCSVTableFunction::ReadCSVAddNamedParameters(
   TableFunction& table_function) {
   // the reader keeps the default of every option in CSVReaderOptions - an
@@ -142,14 +140,7 @@ static bool PushdownProjectionExpression(
   // separate finalize expressions, not parsed from the file. Retyping them
   // here would desync those expressions, so leave the cast in place.
   // See test/sql/copy/csv/csv_hive.test
-  for (const auto& partition :
-       bind_data.reader_bind.hive_partitioning_indexes) {
-    if (partition.index == idx) {
-      return false;
-    }
-  }
-  if (bind_data.reader_bind.filename_idx.IsValid() &&
-      bind_data.reader_bind.filename_idx.GetIndex() == idx) {
+  if (bind_data.reader_bind.IsPathColumn(idx)) {
     return false;
   }
   if (ColumnTypeWasSpecified(bind_data, idx)) {

@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -127,20 +128,16 @@ std::string AsOperator(const FunctionExpression& call) {
 
 const FunctionWord* FindWord(std::span<const FunctionWord> words,
                              std::string_view name) {
-  const auto found = absl::c_find_if(
-    words, [&](const FunctionWord& word) { return word.name == name; });
-  return found == words.end() ? nullptr : &*found;
+  return irs::FindBy(words, &FunctionWord::name, name);
 }
 
 }  // namespace
 
 const OperatorFunction* FindOperatorFunction(std::string_view symbol,
                                              size_t operands) {
-  const auto* known =
-    absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
-      return entry.symbol == symbol && entry.operands == operands;
-    });
-  return known == std::end(kOperatorFunctions) ? nullptr : known;
+  return irs::FindIf(kOperatorFunctions, [&](const OperatorFunction& entry) {
+    return entry.symbol == symbol && entry.operands == operands;
+  });
 }
 
 std::string OperatorToString(const QualifiedName& function,

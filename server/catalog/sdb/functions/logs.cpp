@@ -39,6 +39,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
@@ -78,13 +79,8 @@ void ScanLogs(ClientContext&, TableFunctionInput& input, DataChunk& output) {
 double LogProgress(ClientContext&, const FunctionData*,
                    const GlobalTableFunctionState* global_state) {
   const auto& state = downCast<LogScanState>(*global_state);
-  if (state.scan.rows == 0) {
-    return 100;
-  }
-  return std::min(
-    100.0,
-    100.0 * static_cast<double>(state.scanned.load(std::memory_order_relaxed)) /
-      static_cast<double>(state.scan.rows));
+  return Percent(state.scanned.load(std::memory_order_relaxed),
+                 state.scan.rows);
 }
 
 template<LogTable Table>

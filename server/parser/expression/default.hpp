@@ -21,12 +21,14 @@ class DefaultExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::DEFAULT;
 
  public:
-  DefaultExpression();
+  DefaultExpression()
+    : ParsedExpression(ExpressionType::VALUE_DEFAULT,
+                       ExpressionClass::DEFAULT) {}
 
  public:
   bool IsScalar() const override { return false; }
 
-  std::string ToString() const override;
+  std::string ToString() const override { return "DEFAULT"; }
   bool Equals(const ParsedExpression& other) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;

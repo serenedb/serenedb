@@ -36,7 +36,7 @@ namespace irs::fill {
 Node::ptr MakePostingDocs(const detail::PostingClause& posting,
                           const SegmentView&) {
   SDB_ASSERT(posting.state.cookie.docs_count != 0);
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   const auto* const doc = detail::DocOf(own);
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
@@ -55,14 +55,14 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
                             const detail::ScoredCtx& ctx,
                             ScoreMergeType merge) {
   SDB_ASSERT(posting.state.cookie.docs_count != 0);
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   const auto& meta = posting.state.cookie;
   const auto* const doc = detail::DocOf(own);
   const auto bounds = detail::BoundsOf(own);
   const auto freq = detail::FreqOf(own);
 
-  if (posting.stats.stats == nullptr) {
+  if (!posting.stats.stats) {
     return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
       using Leaf = detail::PlainFillScored<Input>;
       return std::make_unique<Impl<Leaf>>(meta, doc, detail::LayoutOf(own),
@@ -94,9 +94,9 @@ Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
                                   const detail::ScoredCtx& ctx,
                                   ScoreMergeType merge) {
   SDB_ASSERT(posting.state.cookie.docs_count == 1);
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& meta = posting.state.cookie;
-  if (posting.stats.stats == nullptr) {
+  if (!posting.stats.stats) {
     return std::make_unique<Impl<InlineDocs>>(meta);
   }
   const auto value =

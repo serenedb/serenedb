@@ -29,16 +29,6 @@
 
 namespace duckdb {
 
-struct TryCastFloatingOperator {
-  template<typename OP, typename T>
-  static bool Operation(string_t input) {
-    T result;
-    std::string error_message;
-    CastParameters parameters(false, &error_message);
-    return OP::Operation(input, result, parameters);
-  }
-};
-
 static bool StartsWithNumericDate(std::string& separator,
                                   const string_t& value) {
   auto begin = value.GetData();
@@ -124,8 +114,6 @@ void CSVSniffer::SetDateFormat(CSVStateMachine& candidate,
   date_format.Set(ParsedDateFormat(format_specifier), false);
 }
 
-idx_t CSVSniffer::LinesSniffed() const { return lines_sniffed; }
-
 bool CSVSniffer::EmptyOrOnlyHeader() const {
   return (single_row_file &&
           best_candidate->state_machine->dialect_options.header.GetValue()) ||
@@ -207,7 +195,7 @@ bool CSVSniffer::CanYouCastIt(ClientContext& context, const string_t value,
       std::string error_message;
       Value str_value(value);
       auto new_value = str_value.TryCastAs(context, type, &error_message, true);
-      return new_value.has_value() && error_message.empty();
+      return new_value && error_message.empty();
     }
   }
 }
@@ -240,7 +228,7 @@ void CSVSniffer::GenerateDateFormats(DateTimestampSniffing& format_candidate,
   for (const auto format_template : DateFormatTemplates(sql_type)) {
     auto format_string = GenerateDateFormat(separator, format_template);
     // don't parse ISO 8601
-    if (format_string.find("%Y-%m-%d") == std::string::npos) {
+    if (!format_string.contains("%Y-%m-%d")) {
       format_candidate.generated_formats.push_back(
         &ParsedDateFormat(format_string));
       format_candidate.generated.push_back(std::move(format_string));
@@ -262,9 +250,7 @@ void CSVSniffer::InitializeDateAndTimeStampDetection(
       user_format->second.GetValue().format_specifier);
   } else {
     GenerateDateFormats(format_candidate, separator, sql_type.id());
-    format_candidate.format.insert(format_candidate.format.end(),
-                                   format_candidate.generated.begin(),
-                                   format_candidate.generated.end());
+    format_candidate.format.append_range(format_candidate.generated);
   }
 }
 
@@ -328,7 +314,6 @@ static idx_t FirstUnsettled(const StrpTimeFormat& format,
                             const ValidityMask& validity, idx_t row,
                             idx_t end) {
   constexpr bool DATE = std::is_same_v<T, date_t>;
-  using Form = TextForm::DuckDBStrict;
   StrpTimeFormat::ParseResult result;
   return FirstUnparsed<T>(
     values, validity, row, end, [&](const char* value, idx_t size, T& out) {
@@ -342,14 +327,8 @@ static idx_t FirstUnsettled(const StrpTimeFormat& format,
           return result.TryToTimestamp(out);
         }
       }
-      if (!StartsWithLongYear(value, size)) {
-        return false;
-      }
-      if constexpr (DATE) {
-        return TextParse::Date<Form>(value, size, out).Ok();
-      } else {
-        return TextParse::Timestamp<Form>(value, size, out).Ok();
-      }
+      return StartsWithLongYear(value, size) &&
+             TextParse::Temporal<TextForm::DuckDBStrict>(value, size, out).Ok();
     });
 }
 

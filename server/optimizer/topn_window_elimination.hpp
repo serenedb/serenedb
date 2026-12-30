@@ -45,7 +45,8 @@ struct TopNWindowEliminationParameters {
 
 class TopNWindowElimination : public BaseColumnPruner {
  public:
-  TopNWindowElimination(ClientContext& context, Optimizer& optimizer);
+  TopNWindowElimination(ClientContext& context, Optimizer& optimizer)
+    : context(context), optimizer(optimizer) {}
 
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);

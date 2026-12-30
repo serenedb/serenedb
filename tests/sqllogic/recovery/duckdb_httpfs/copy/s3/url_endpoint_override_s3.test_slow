@@ -1,0 +1,55 @@
+control substitution on
+
+statement ok
+SET s3_enable_deprecated_url_parameters = true;
+
+statement ok
+SET s3_url_scheme_aliases = ['oss'];
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+COPY (SELECT 'payload'::BLOB)
+TO 'oss://test-bucket/${__DATABASE__}/sample?s3_endpoint=${MINIO_HOST}:${MINIO_PORT}' (FORMAT blob);
+
+foreach provider oss r2 s3
+
+query
+SELECT content = 'payload'::BLOB AS intact
+FROM read_blob('${provider}://test-bucket/${__DATABASE__}/sample?s3_endpoint=${MINIO_HOST}:${MINIO_PORT}');
+----
+intact
+t
+
+endloop
+
+statement ok
+SET s3_endpoint = 'ftp://invalid';
+
+statement ok
+SET s3_use_ssl = true;
+
+query
+SELECT content = 'payload'::BLOB AS intact
+FROM read_blob('oss://test-bucket/${__DATABASE__}/sample?s3_endpoint=http%3A%2F%2F${MINIO_HOST}%3A${MINIO_PORT}');
+----
+intact
+t
+
+statement error
+FROM read_blob('s3://test-bucket/${__DATABASE__}/sample?s3_region=one&s3_%72egion=two');
+----
+db error: ERROR: Duplicate S3 URL query parameter 's3_region'

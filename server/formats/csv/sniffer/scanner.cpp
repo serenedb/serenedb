@@ -88,9 +88,6 @@ CsvSniffScanner& CsvSniffScanner::ParseChunk(idx_t rows) {
   return *this;
 }
 
-CsvSniffSource::CsvSniffSource(CSVBufferManager& manager_p)
-  : manager(manager_p), starts{0} {}
-
 bool CsvSniffSource::Next() const {
   if (last) {
     return false;
@@ -132,14 +129,6 @@ idx_t CsvSniffSource::View(idx_t offset, idx_t want,
   views.push_back(RowView{std::make_shared<CsvBufferView>(std::move(handle)),
                           data, offset, size});
   return size;
-}
-
-idx_t CsvSniffSource::Read(char* data, idx_t count, idx_t offset) const {
-  return ReadViews(data, count, offset);
-}
-
-optional_idx CsvSniffSource::End() const {
-  return last ? optional_idx(starts.back()) : optional_idx();
 }
 
 CsvColumnCounter::CsvColumnCounter(
@@ -205,10 +194,6 @@ idx_t CsvColumnCounter::SkipRows(CSVBufferManager& buffer_manager,
       return DConstants::INVALID_INDEX;
     }
   }
-}
-
-bool CsvColumnCounter::FinishedFile() const {
-  return finished || window.PartsEnd() == window.PartsBegin();
 }
 
 bool CsvColumnCounter::AtEnd() const {

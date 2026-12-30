@@ -68,11 +68,11 @@ void CSVSniffer::RefineTypes() {
   for (idx_t column_idx = 0;
        column_idx < best_sql_types_candidates_per_column_idx.size();
        column_idx++) {
-    LogicalType d_type =
-      best_sql_types_candidates_per_column_idx[column_idx].back();
-    if (best_sql_types_candidates_per_column_idx[column_idx].size() ==
-          best_candidate->GetStateMachine()
-            .options.auto_type_candidates.size() &&
+    const auto& column_candidates =
+      best_sql_types_candidates_per_column_idx[column_idx];
+    LogicalType d_type = column_candidates.back();
+    if (column_candidates.size() == best_candidate->GetStateMachine()
+                                      .options.auto_type_candidates.size() &&
         default_null_to_varchar && !best_candidate->FinishedFile()) {
       // We only default SQLNull to Varchar if we haven't finished the file yet.
       d_type = LogicalType::VARCHAR;

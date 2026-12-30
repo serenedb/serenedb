@@ -31,7 +31,9 @@ class FixedDecimalColumnWriter : public PrimitiveColumnWriter {
  public:
   FixedDecimalColumnWriter(ParquetWriter& writer,
                            ParquetColumnSchema&& column_schema,
-                           std::vector<Identifier> schema_path_p);
+                           std::vector<Identifier> schema_path_p)
+    : PrimitiveColumnWriter(writer, std::move(column_schema),
+                            std::move(schema_path_p)) {}
   ~FixedDecimalColumnWriter() override = default;
 
  public:
@@ -42,7 +44,9 @@ class FixedDecimalColumnWriter : public PrimitiveColumnWriter {
                    idx_t chunk_start, idx_t chunk_end) override;
 
   idx_t GetRowSize(const Vector& vector, const idx_t index,
-                   const PrimitiveColumnWriterState& state) const override;
+                   const PrimitiveColumnWriterState& state) const override {
+    return sizeof(hugeint_t);
+  }
 };
 
 }  // namespace duckdb

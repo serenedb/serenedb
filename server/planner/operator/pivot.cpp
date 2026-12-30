@@ -17,9 +17,6 @@
 
 namespace duckdb {
 
-LogicalPivot::LogicalPivot()
-  : LogicalOperator(LogicalOperatorType::LOGICAL_PIVOT) {}
-
 LogicalPivot::LogicalPivot(TableIndex pivot_idx,
                            std::unique_ptr<LogicalOperator> plan,
                            BoundPivotInfo info_p)
@@ -42,8 +39,6 @@ std::vector<ColumnBinding> LogicalPivot::GetColumnBindings() {
 std::vector<TableIndex> LogicalPivot::GetTableIndex() const {
   return std::vector<TableIndex>{pivot_index};
 }
-
-void LogicalPivot::ResolveTypes() { this->types = bound_pivot.types; }
 
 std::string LogicalPivot::GetName() const {
 #ifdef DEBUG

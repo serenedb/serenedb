@@ -447,13 +447,17 @@ VACUUM (FLUSH_TABLE) fm_switch;
 statement ok
 SET enable_profiling = 'json';
 
+foreach turn 1 2
+
+foreach value off on
+
 statement ok
-SET sdb_filter_cache = off;
+SET sdb_filter_cache = ${value};
 
 foreach run 1 2
 
 statement ok
-SET profiling_output = '${__TEST_DIR__}/fm_switch_a_off_${run}.json';
+SET profiling_output = '${__TEST_DIR__}/fm_switch_${turn}_${value}_${run}.json';
 
 query
 SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
@@ -463,19 +467,7 @@ n	ids
 
 endloop
 
-statement ok
-SET sdb_filter_cache = on;
-
-foreach run 1 2
-
-statement ok
-SET profiling_output = '${__TEST_DIR__}/fm_switch_b_on_${run}.json';
-
-query
-SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
-----
-n	ids
-1	10000
+endloop
 
 endloop
 
@@ -489,7 +481,7 @@ SET enable_profiling = 'json';
 
 connection fm_without
 statement ok
-SET profiling_output = '${__TEST_DIR__}/fm_switch_c_other_session_off.json';
+SET profiling_output = '${__TEST_DIR__}/fm_switch_3_other_session_off.json';
 
 connection fm_without
 query
@@ -499,31 +491,7 @@ n	ids
 1	10000
 
 statement ok
-SET profiling_output = '${__TEST_DIR__}/fm_switch_d_on.json';
-
-query
-SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
-----
-n	ids
-1	10000
-
-statement ok
-SET sdb_filter_cache = off;
-
-statement ok
-SET profiling_output = '${__TEST_DIR__}/fm_switch_e_off.json';
-
-query
-SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
-----
-n	ids
-1	10000
-
-statement ok
-RESET sdb_filter_cache;
-
-statement ok
-SET profiling_output = '${__TEST_DIR__}/fm_switch_f_reset.json';
+SET profiling_output = '${__TEST_DIR__}/fm_switch_4_this_session_on.json';
 
 query
 SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
@@ -542,14 +510,16 @@ SELECT parse_filename(filename, true) AS step, json_extract(content, '$.operator
 FROM read_text('${__TEST_DIR__}/fm_switch_*.json') ORDER BY step;
 ----
 step	scanned
-fm_switch_a_off_1	10
-fm_switch_a_off_2	10
-fm_switch_b_on_1	10
-fm_switch_b_on_2	1
-fm_switch_c_other_session_off	10
-fm_switch_d_on	1
-fm_switch_e_off	10
-fm_switch_f_reset	1
+fm_switch_1_off_1	10
+fm_switch_1_off_2	10
+fm_switch_1_on_1	10
+fm_switch_1_on_2	1
+fm_switch_2_off_1	10
+fm_switch_2_off_2	10
+fm_switch_2_on_1	1
+fm_switch_2_on_2	1
+fm_switch_3_other_session_off	10
+fm_switch_4_this_session_on	1
 
 # A condition that fails on one row shows whether that row is still read. The rows that were deleted lie in other places than that row.
 

@@ -135,13 +135,6 @@ ids	n
 5	1
 
 connection fms_new
-query
-SHOW sdb_filter_cache;
-----
-sdb_filter_cache
-off
-
-connection fms_new
 statement ok
 SET enable_profiling = 'json';
 

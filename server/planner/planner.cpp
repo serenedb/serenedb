@@ -16,6 +16,9 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -220,6 +223,23 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   return bound;
 }
 
+static bool IsMissingName(const std::exception& exception) {
+  if (!dynamic_cast<const irs::SqlException*>(&exception) &&
+      !ErrorData{exception}.ExtraInfo().contains("sqlstate")) {
+    return false;
+  }
+  switch (irs::pg::ToSqlError(exception).errcode) {
+    case ERRCODE_UNDEFINED_COLUMN:
+    case ERRCODE_UNDEFINED_FUNCTION:
+    case ERRCODE_UNDEFINED_OBJECT:
+    case ERRCODE_UNDEFINED_SCHEMA:
+    case ERRCODE_UNDEFINED_TABLE:
+      return true;
+    default:
+      return false;
+  }
+}
+
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   for (auto& [name, type] : parameter_type_hints) {
     type = CurrentType(*binder, type);
@@ -244,7 +264,8 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   } catch (const std::exception& ex) {
     const auto type = ErrorData{ex}.Type();
     if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
-        (!parameters.assumes_result_types || Exception::IsSystemError(type))) {
+        (!parameters.assumes_result_types || Exception::IsSystemError(type) ||
+         IsMissingName(ex))) {
       throw;
     }
     names = {"unknown"};

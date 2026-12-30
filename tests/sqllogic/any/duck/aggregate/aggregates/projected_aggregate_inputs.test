@@ -1,0 +1,78 @@
+statement ok
+CREATE TABLE aggregate_inputs AS
+SELECT i, CASE WHEN i % 7 <> 0 THEN i % 97 END AS x,
+       CASE WHEN i % 11 <> 0 THEN i % 53 END AS y,
+       CASE WHEN i % 13 <> 0 THEN i % 5 < 2 END AS a,
+       i >= 2048 AND i < 4096 AS b
+FROM range(4101) t(i);
+
+query
+SELECT count(*) AS n FROM aggregate_inputs WHERE a;
+----
+n
+1514
+
+query
+SELECT count(x) AS nx, sum(x) AS sx, min(y) AS lo, max(y) AS hi,
+       regr_count(x, y) AS xy, regr_count(y, y) AS yy,
+       sum(x + y) AS added, sum(x * y) AS multiplied
+FROM aggregate_inputs;
+----
+nx	sx	lo	hi	xy	yy	added	multiplied
+3515	167925	0	52	3196	3728	235567	3954698
+
+query
+SELECT count(*) FILTER (WHERE a) AS n, sum(x) FILTER (WHERE b) AS sx,
+       count(y) FILTER (WHERE a) AS ny, regr_count(y, x) FILTER (WHERE a) AS yx,
+       regr_count(x, x) FILTER (WHERE b) AS xx, count(*) FILTER (WHERE NOT a) AS rejected,
+       sum(x) AS total, count(*) FILTER (WHERE b) AS middle
+FROM aggregate_inputs;
+----
+n	sx	ny	yx	xx	rejected	total	middle
+1514	83949	1376	1180	1755	2271	167925	2048
+
+query
+SELECT count(*) FILTER (WHERE a) AS n, sum(x) FILTER (WHERE b) AS sx,
+       count(y) FILTER (WHERE a) AS ny, regr_count(y, x) FILTER (WHERE a) AS yx,
+       regr_count(x, x) FILTER (WHERE b) AS xx, count(*) FILTER (WHERE NOT a) AS rejected,
+       sum(x) AS total, count(*) FILTER (WHERE b) AS middle
+FROM aggregate_inputs WHERE i % 13 <> 2;
+----
+n	sx	ny	yx	xx	rejected	total	middle
+1388	77624	1261	1082	1620	2081	155027	1891
+
+query
+SELECT count(DISTINCT x) FILTER (WHERE a AND i < 18) AS distinct_x,
+       count(*) FILTER (WHERE b) AS n, sum(DISTINCT y) FILTER (WHERE a) AS distinct_y,
+       sum(y) AS sy, count(DISTINCT x) AS all_x, max(x) FILTER (WHERE a) AS hi,
+       regr_count(y, x) FILTER (WHERE b) AS yx
+FROM aggregate_inputs;
+----
+distinct_x	n	distinct_y	sy	all_x	hi	yx
+7	2048	1378	96639	97	96	1596
+
+query
+SELECT string_agg(x::VARCHAR, ',' ORDER BY i DESC) FILTER (WHERE a AND i < 18) AS labels,
+       (first(struct_pack(v := x) ORDER BY i DESC) FILTER (WHERE a AND b)).v AS last_x,
+       sum(x) FILTER (WHERE a AND NOT a) AS no_sum,
+       regr_count(y, x) FILTER (WHERE a AND NOT a) AS no_pairs
+FROM aggregate_inputs;
+----
+labels	last_x	no_sum	no_pairs
+16,15,11,10,6,5,1	17	NULL	0
+
+query
+WITH RECURSIVE steps(n, v) AS (
+    SELECT 0, 1
+    UNION ALL
+    SELECT max(n) + 1, coalesce(sum(v + 1) FILTER (WHERE n % 2 = 0), 0)::INTEGER
+    FROM steps HAVING max(n) < 4
+)
+SELECT n, v FROM steps ORDER BY n;
+----
+n	v
+0	1
+1	2
+2	0
+3	1
+4	0

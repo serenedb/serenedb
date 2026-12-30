@@ -84,8 +84,8 @@ struct IcebergTransform {
 };
 
 struct IdentityTransform {
-  static Value ApplyTransform(const Value& constant,
-                              const IcebergTransform& transform) {
+  static const Value& ApplyTransform(const Value& constant,
+                                     const IcebergTransform&) {
     return constant;
   }
   static bool CompareEqual(const Value& constant,

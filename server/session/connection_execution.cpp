@@ -957,13 +957,15 @@ ConnectionContext::DescribeExecution(
     if (planner.plan) {
       OnShownPlan(*planner.binder, *planner.plan, *bound);
     }
-    planner.binder->Reads().found.clear();
-    PlanAhead({
-      .statement = std::move(statement),
-      .planned_at = std::move(planned_at),
-      .binder = planner.binder,
-      .plan = std::move(planner.plan),
-    });
+    if (statement) {
+      planner.binder->Reads().found.clear();
+      PlanAhead({
+        .statement = std::move(statement),
+        .planned_at = std::move(planned_at),
+        .binder = planner.binder,
+        .plan = std::move(planner.plan),
+      });
+    }
     bound->names = std::move(planner.names);
     bound->types = std::move(planner.types);
     bound->properties = planner.properties;

@@ -13,6 +13,8 @@
 
 #include "iresearch/utils/geo/offset_curves.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

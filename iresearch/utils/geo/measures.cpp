@@ -24,6 +24,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
@@ -35,23 +36,34 @@ namespace {
 using duckdb::idx_t;
 
 template<typename Term>
-double SumOf(idx_t count, Term&& term) noexcept {
+IRS_FORCE_INLINE double SumOf(idx_t count, Term&& term) noexcept {
   constexpr idx_t kLanes = 4;
-  std::array<double, kLanes> lanes{};
   const auto whole = count - count % kLanes;
+  double first = 0;
+  double second = 0;
+  double third = 0;
+  double fourth = 0;
   for (idx_t at = 0; at != whole; at += kLanes) {
-    for (idx_t lane = 0; lane != kLanes; ++lane) {
-      lanes[lane] += term(at + lane);
-    }
+    first += term(at);
+    second += term(at + 1);
+    third += term(at + 2);
+    fourth += term(at + 3);
   }
-  for (auto at = whole; at != count; ++at) {
-    lanes[at - whole] += term(at);
+  if (whole != count) {
+    first += term(whole);
   }
-  return (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+  if (whole + 1 < count) {
+    second += term(whole + 1);
+  }
+  if (whole + 2 < count) {
+    third += term(whole + 2);
+  }
+  return (first + second) + (third + fourth);
 }
 
 template<typename Function>
-double WithXY(const Vertices& vertices, Function&& function) noexcept {
+IRS_FORCE_INLINE double WithXY(const Vertices& vertices,
+                               Function&& function) noexcept {
   if (vertices.Stride() == sizeof(double)) {
     const auto* xs = vertices.Column(0);
     const auto* ys = vertices.Column(1);
@@ -62,13 +74,7 @@ double WithXY(const Vertices& vertices, Function&& function) noexcept {
                   [&](idx_t vertex) { return vertices.Y(vertex); });
 }
 
-}  // namespace
-
-double RingArea(const Vertices& ring) noexcept {
-  return std::abs(SignedRingArea(ring));
-}
-
-double SignedRingArea(const Vertices& ring) noexcept {
+IRS_FORCE_INLINE double AreaOfRing(const Vertices& ring) noexcept {
   SDB_ASSERT(ring.size() > 1);
   return WithXY(ring, [&](auto x, auto y) {
     const auto origin = x(0);
@@ -77,6 +83,16 @@ double SignedRingArea(const Vertices& ring) noexcept {
     });
     return twice / 2;
   });
+}
+
+}  // namespace
+
+double RingArea(const Vertices& ring) noexcept {
+  return std::abs(AreaOfRing(ring));
+}
+
+double SignedRingArea(const Vertices& ring) noexcept {
+  return AreaOfRing(ring);
 }
 
 namespace {
@@ -95,7 +111,9 @@ struct Plane {
     });
   }
 
-  static double AreaOf(const Vertices& ring) noexcept { return RingArea(ring); }
+  static double AreaOf(const Vertices& ring) noexcept {
+    return std::abs(AreaOfRing(ring));
+  }
 };
 
 struct Space : Plane {

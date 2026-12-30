@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "iresearch/runtime/config.hpp"
@@ -28,6 +29,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -221,6 +223,44 @@ TEST(logical_type_test, concrete_types_are_complete_and_placeholders_are_not) {
   EXPECT_FALSE(LogicalType{LogicalTypeId::INVALID}.IsComplete());
   EXPECT_FALSE(LogicalType{LogicalTypeId::UNKNOWN}.IsComplete());
   EXPECT_FALSE(LogicalType{LogicalTypeId::ANY}.IsComplete());
+}
+
+TEST(logical_type_test, nested_type_names_show_only_declared_fields) {
+  const auto choices = LogicalType::UNION({
+    {"n", LogicalType::INTEGER},
+    {"A\"B", LogicalType::LIST(LogicalType::ARRAY(LogicalType::VARCHAR, 3))},
+  });
+  const auto type = LogicalType::STRUCT({
+    {"select", LogicalType::DECIMAL(12, 2)},
+    {"choices", LogicalType::MAP(LogicalType::VARCHAR, choices)},
+    {"rest", LogicalType::TUPLE({LogicalType::INTEGER, LogicalType::BOOLEAN})},
+  });
+  EXPECT_EQ(
+    "STRUCT(\"select\" DECIMAL(12,2), choices MAP(VARCHAR, UNION(n "
+    "INTEGER, \"A\"\"B\" VARCHAR[3][])), rest TUPLE(INTEGER, BOOLEAN))",
+    type.ToString());
+}
+
+TEST(logical_type_test, type_names_keep_unspecified_dimensions) {
+  EXPECT_EQ("LIST", LogicalType{LogicalTypeId::LIST}.ToString());
+  EXPECT_EQ("MAP", LogicalType{LogicalTypeId::MAP}.ToString());
+  EXPECT_EQ("STRUCT", LogicalType::STRUCT({}).ToString());
+  const auto any =
+    LogicalType::ARRAY(LogicalType::INTEGER, duckdb::optional_idx::Invalid());
+  EXPECT_EQ("INTEGER[ANY]", any.ToString());
+}
+
+TEST(logical_type_test, type_names_continue_after_deeply_nested_children) {
+  auto child = LogicalType::LIST(LogicalType::INTEGER).WithOid(kOid, "keys");
+  std::string expected = "STRUCT(nested keys";
+  for (uint32_t i = 0; i < 32; ++i) {
+    child = LogicalType::ARRAY(LogicalType::LIST(child), 3);
+    expected += "[][3]";
+  }
+  expected += ", tail VARCHAR)";
+  const auto type =
+    LogicalType::STRUCT({{"nested", child}, {"tail", LogicalType::VARCHAR}});
+  EXPECT_EQ(expected, type.ToString());
 }
 
 TEST(logical_type_test, parses_config_scalars_lists_and_arrays) {

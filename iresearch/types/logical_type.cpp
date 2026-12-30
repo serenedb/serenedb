@@ -12,6 +12,7 @@
 #include "iresearch/types/logical_type.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
@@ -22,6 +23,8 @@
 #include <cmath>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
+#include <span>
+#include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
@@ -30,6 +33,7 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/oid.hpp"
 #include "iresearch/types/string_type.hpp"
@@ -448,30 +452,47 @@ static std::string TypeModifierListToString(
 }
 
 std::string LogicalType::ToString() const {
-  // nested types are rendered with an explicit stack to avoid unbounded
-  // recursion
-  struct StackEntry {
-    optional_ptr<const LogicalType> type;
-    std::string text;
+  struct Parent {
+    const LogicalType* type;
+    std::span<const std::pair<Identifier, LogicalType>> fields;
   };
   std::string result;
-  std::vector<StackEntry> stack;
-  auto push_text = [&](std::string text) {
-    stack.push_back(StackEntry{nullptr, std::move(text)});
+  absl::InlinedVector<Parent, 8> stack;
+  const auto next_field = [&](Parent& parent) {
+    const auto& [name, child] = parent.fields.front();
+    parent.fields = parent.fields.subspan(1);
+    if (parent.type->id() == LogicalTypeId::STRUCT ||
+        parent.type->id() == LogicalTypeId::UNION) {
+      SQLIdentifierFormatter{}(&result, name);
+      result += ' ';
+    }
+    return &child;
   };
-  auto push_type = [&](const LogicalType& type) {
-    stack.push_back(StackEntry{&type, std::string()});
-  };
-  push_type(*this);
 
-  while (!stack.empty()) {
-    auto entry = std::move(stack.back());
-    stack.pop_back();
-    if (!entry.type) {
-      result += entry.text;
+  const LogicalType* next = this;
+  while (next || !stack.empty()) {
+    if (!next) {
+      auto& parent = stack.back();
+      if (!parent.fields.empty()) {
+        result += ", ";
+        next = next_field(parent);
+        continue;
+      }
+      if (parent.type->id() == LogicalTypeId::LIST) {
+        result += "[]";
+      } else if (parent.type->id() == LogicalTypeId::ARRAY) {
+        if (const auto size = ArrayType::GetSize(*parent.type)) {
+          absl::StrAppend(&result, "[", size, "]");
+        } else {
+          result += "[ANY]";
+        }
+      } else {
+        result += ')';
+      }
+      stack.pop_back();
       continue;
     }
-    auto& type = *entry.type;
+    const auto& type = *std::exchange(next, nullptr);
     if (type.IsNamed()) {
       absl::StrAppend(
         &result, type.Name(),
@@ -482,77 +503,33 @@ std::string LogicalType::ToString() const {
     }
     switch (type.id()) {
       case LogicalTypeId::TUPLE:
-      case LogicalTypeId::STRUCT: {
-        const char* name =
-          type.id() == LogicalTypeId::TUPLE ? "TUPLE" : "STRUCT";
-        if (!type.HasParameters() || StructType::GetChildTypes(type).empty()) {
-          result += name;
-          break;
-        }
-        auto& child_types = StructType::GetChildTypes(type);
-        auto print_names = type.id() == LogicalTypeId::STRUCT;
-        push_text(")");
-        for (idx_t i = child_types.size(); i > 0; i--) {
-          auto& child = child_types[i - 1];
-          push_type(child.second);
-          if (print_names) {
-            push_text(absl::StrCat(SQLIdentifier::ToString(child.first), " "));
-          }
-          if (i > 1) {
-            push_text(", ");
-          }
-        }
-        push_text(absl::StrCat(name, "("));
-        break;
-      }
-      case LogicalTypeId::LIST: {
+      case LogicalTypeId::STRUCT:
+      case LogicalTypeId::UNION:
+      case LogicalTypeId::MAP: {
+        result += magic_enum::enum_name(type.id());
         if (!type.HasParameters()) {
-          result += "LIST";
           break;
         }
-        push_text("[]");
-        push_type(ListType::GetChildType(type));
+        const auto& row =
+          type.id() == LogicalTypeId::MAP ? ListType::GetChildType(type) : type;
+        const auto fields = std::span{StructType::GetChildTypes(row)}.subspan(
+          type.id() == LogicalTypeId::UNION ? 1 : 0);
+        if (fields.empty()) {
+          break;
+        }
+        result += '(';
+        stack.push_back({&type, fields});
+        next = next_field(stack.back());
         break;
       }
+      case LogicalTypeId::LIST:
       case LogicalTypeId::ARRAY: {
         if (!type.HasParameters()) {
-          result += "ARRAY";
-          break;
+          result += magic_enum::enum_name(type.id());
+        } else {
+          stack.push_back({&type, {}});
+          next = &ListOrArrayChildType(type);
         }
-        auto size = ArrayType::GetSize(type);
-        push_text(size == 0 ? "[ANY]" : absl::StrCat("[", size, "]"));
-        push_type(ArrayType::GetChildType(type));
-        break;
-      }
-      case LogicalTypeId::MAP: {
-        if (!type.HasParameters()) {
-          result += "MAP";
-          break;
-        }
-        push_text(")");
-        push_type(MapType::ValueType(type));
-        push_text(", ");
-        push_type(MapType::KeyType(type));
-        push_text("MAP(");
-        break;
-      }
-      case LogicalTypeId::UNION: {
-        if (!type.HasParameters()) {
-          result += "UNION";
-          break;
-        }
-        auto count = UnionType::GetMemberCount(type);
-        push_text(")");
-        for (idx_t i = count; i > 0; i--) {
-          push_type(UnionType::GetMemberType(type, i - 1));
-          push_text(absl::StrCat(
-            SQLIdentifier::ToString(UnionType::GetMemberName(type, i - 1)),
-            " "));
-          if (i > 1) {
-            push_text(", ");
-          }
-        }
-        push_text("UNION(");
         break;
       }
       case LogicalTypeId::DECIMAL: {

@@ -732,41 +732,6 @@ uint32_t RefreshInterval(const CatalogView& view, Oid index) {
   return milliseconds;
 }
 
-std::string IndexText(const Printer& printer, const Object& object) {
-  const auto& index = object.As<IndexDefinition>();
-  const auto& view = printer.View();
-  const auto& relation = view.Get(object.header.parent);
-  duckdb::CreateIndexInfo info;
-  info.name = duckdb::QualifiedName{Identifier{object.header.name}};
-  info.relation = printer.SubjectOf(relation);
-  info.method = kInvertedIndexTypeName;
-  const auto names = NamesOfColumns(relation);
-  const auto parsed = [&](const auto& element) {
-    return Parsed(printer, element,
-                  AttributeOf(printer, object, element, [&](Oid column) {
-                    const auto it = names.find(column);
-                    return it == names.end() ? std::string_view{} : it->second;
-                  }));
-  };
-  info.keys.reserve(index.keys.size());
-  for (const auto& key : index.keys) {
-    info.keys.push_back(parsed(key));
-  }
-  for (const auto& column : index.included) {
-    (column.expression ? info.keys : info.included).push_back(parsed(column));
-  }
-  info.predicate = Current(printer, index.predicate, &object);
-  info.options = index.options;
-  if (relation.header.kind == Kind::View) {
-    info.options.emplace(
-      kReindexIntervalSetting,
-      duckdb::Value::UINTEGER(RefreshInterval(view, object.header.oid)));
-  }
-  info.tablespace = TablespaceOf(view, index.tablespace);
-  info.unique = index.unique;
-  return TextOf(info);
-}
-
 std::string TriggerText(const Printer& printer, const Object& object) {
   const auto& trigger = object.As<TriggerDefinition>();
   const auto& table = printer.View().Get(object.header.parent);
@@ -1217,6 +1182,40 @@ std::string Printer::Query(const duckdb::QueryNode& query) const {
   return WithCurrentNames(*this, query)->ToString();
 }
 
+duckdb::CreateIndexInfo Printer::Index(const Object& object) const {
+  const auto& index = object.As<IndexDefinition>();
+  const auto& relation = _view.Get(object.header.parent);
+  duckdb::CreateIndexInfo info;
+  info.name = duckdb::QualifiedName{Identifier{object.header.name}};
+  info.relation = SubjectOf(relation);
+  info.method = kInvertedIndexTypeName;
+  const auto names = NamesOfColumns(relation);
+  const auto parsed = [&](const auto& element) {
+    return Parsed(*this, element,
+                  AttributeOf(*this, object, element, [&](Oid column) {
+                    const auto it = names.find(column);
+                    return it == names.end() ? std::string_view{} : it->second;
+                  }));
+  };
+  info.keys.reserve(index.keys.size());
+  for (const auto& key : index.keys) {
+    info.keys.push_back(parsed(key));
+  }
+  for (const auto& column : index.included) {
+    (column.expression ? info.keys : info.included).push_back(parsed(column));
+  }
+  info.predicate = Current(*this, index.predicate, &object);
+  info.options = index.options;
+  if (relation.header.kind == Kind::View) {
+    info.options.emplace(
+      kReindexIntervalSetting,
+      duckdb::Value::UINTEGER(RefreshInterval(_view, object.header.oid)));
+  }
+  info.tablespace = TablespaceOf(_view, index.tablespace);
+  info.unique = index.unique;
+  return info;
+}
+
 std::string Printer::Create(const Object& object, Script part) const {
   const auto with_late = [&](std::string text) {
     if (part == Script::Whole) {
@@ -1239,7 +1238,7 @@ std::string Printer::Create(const Object& object, Script part) const {
     case Kind::Dictionary:
       return DictionaryText(*this, object);
     case Kind::Index:
-      return IndexText(*this, object);
+      return TextOf(Index(object));
     case Kind::Trigger:
       return part == Script::BeforeRows ? std::string{}
                                         : TriggerText(*this, object);

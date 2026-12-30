@@ -33,6 +33,7 @@
 #include "server/catalog/oid.hpp"
 #include "server/catalog/view.hpp"
 #include "server/parser/expression/function.hpp"
+#include "server/parser/info/create_index.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node.hpp"
@@ -74,6 +75,8 @@ class Printer final {
   std::string Expression(const duckdb::ParsedExpression& expression) const;
   std::string Expression(const DomainCheck& check) const;
   std::string Query(const duckdb::QueryNode& query) const;
+
+  duckdb::CreateIndexInfo Index(const Object& index) const;
 
   std::string Create(const Object& object, Script part = Script::Whole) const;
   std::string AfterRows(const Object& object) const;

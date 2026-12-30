@@ -304,6 +304,22 @@ CREATE TABLE t1 AS
     FROM t2
     LIMIT 0;
 
+# DOCS_TEST: like_001
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+CREATE TABLE like_orders (id INTEGER PRIMARY KEY, total DECIMAL(10, 2) NOT NULL DEFAULT 0 CHECK (total >= 0));
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE archived_orders (
+    LIKE like_orders INCLUDING ALL EXCLUDING INDEXES,
+    archived_at TIMESTAMP DEFAULT now()
+);
+
 # DOCS_TEST: example_018
 
 statement ok

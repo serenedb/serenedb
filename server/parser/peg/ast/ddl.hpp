@@ -98,7 +98,13 @@ struct ColumnWithClauses {
   std::string conflict;
 };
 
-using TableElement = std::variant<ColumnWithClauses, ParsedConstraint>;
+struct LikeOption {
+  std::vector<LikePart> parts;
+  bool included = true;
+};
+
+using TableElement =
+  std::variant<ColumnWithClauses, ParsedConstraint, LikeClause>;
 
 struct TableClause {
   std::unique_ptr<CreateTableInfo> info;

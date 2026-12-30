@@ -1279,6 +1279,14 @@ TableElement:
     - CreateTableColumnElement
     - CreateTableColumnDefinition
     - CreateTableConstraint
+    - CreateTableLike
+
+LikeOption:
+  type: "LikeOption"
+  rules:
+    - LikeOption
+    - IncludedPart
+    - ExcludedPart
 
 ColumnWithClauses:
   type: "ColumnWithClauses"

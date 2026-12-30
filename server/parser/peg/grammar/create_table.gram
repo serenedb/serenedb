@@ -53,7 +53,11 @@ TableQualification <- TableName '.'
 ReservedTableQualification <- ReservedTableName '.'
 
 CreateTableColumnList <- List(CreateTableColumnElement)
-CreateTableColumnElement <- CreateTableColumnDefinition / CreateTableConstraint
+CreateTableColumnElement <- CreateTableLike / CreateTableColumnDefinition / CreateTableConstraint
+CreateTableLike <- 'LIKE' QualifiedName LikeOption*
+LikeOption <- IncludedPart / ExcludedPart
+IncludedPart <- 'INCLUDING' ColLabel
+ExcludedPart <- 'EXCLUDING' ColLabel
 CreateTableColumnDefinition <- ColumnDefinition
 CreateTableConstraint <- TopLevelConstraint
 ColumnDefinition <- Identifier Type? GeneratedColumn? ColumnConstraint*

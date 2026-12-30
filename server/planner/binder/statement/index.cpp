@@ -787,6 +787,16 @@ std::string_view RunsAlone(const ReindexStatement& statement) {
 
 }  // namespace
 
+void CopyIndexes(ClientContext& context, const RunScope* scope, Oid table,
+                 std::span<const CopiedIndex> indexes) {
+  for (const auto& index : indexes) {
+    const auto binder = BinderToRun(context, scope);
+    auto created = MakeIndex(*binder, index.info, binder->View().Get(table));
+    created.object.header.comment = index.comment;
+    CreateOnTable(context, scope, created);
+  }
+}
+
 BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info) {
   const ObjectName name{info.relation};
   auto found = FindTarget(binder, {

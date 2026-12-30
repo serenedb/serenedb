@@ -399,6 +399,7 @@ struct GlobalBinderState {
   identifier_map_t<BoundMacroArgument> bound_macro_arguments;
   std::vector<MacroParameterReference> macro_parameters;
   idx_t macro_type_probing = 0;
+  bool leaves_text_bodies = false;
   idx_t relation_references = 0;
   sdb::catalog::PrivilegeCheck relation_check;
   idx_t denied_reference = 0;
@@ -502,6 +503,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
   void AddBoundView(const sdb::catalog::Object& view);
 
+  void LeaveTextBodies() { global_binder_state->leaves_text_bodies = true; }
+  bool LeavesBodyOf(const sdb::catalog::FunctionDefinition& function) const;
   optional_ptr<DefinitionRecorder> GetRecorder() const {
     return global_binder_state->recorder;
   }

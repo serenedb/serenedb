@@ -131,7 +131,7 @@ id	is_open	is_known
 
 
 query
-SELECT enum_range(NULL::aer_state)::TEXT AS range;
+SELECT enum_range(NULL::aer_state) AS range;
 ----
 range
 {open,running,"it's done"}
@@ -155,3 +155,52 @@ DROP DOMAIN aer_open;
 
 statement ok
 DROP TYPE aer_state;
+
+
+# two values swap their names, and a table made before in this session follows
+statement ok
+CREATE TYPE aer_side AS ENUM ('left', 'right');
+
+
+statement ok
+CREATE TABLE aer_sides (id INT, s aer_side);
+
+
+statement ok
+CREATE TEMPORARY TABLE aer_temp (id INT, s aer_side);
+
+
+statement ok
+INSERT INTO aer_sides VALUES (1, 'left'), (2, 'right');
+
+
+statement ok
+INSERT INTO aer_temp VALUES (1, 'left'), (2, 'right');
+
+
+statement ok
+ALTER TYPE aer_side RENAME VALUE 'left' TO 'other';
+
+
+statement ok
+ALTER TYPE aer_side RENAME VALUE 'right' TO 'left';
+
+
+statement ok
+ALTER TYPE aer_side RENAME VALUE 'other' TO 'right';
+
+
+query
+SELECT a.id, a.s, t.id AS same FROM aer_sides a JOIN aer_temp t ON a.s = t.s ORDER BY a.id;
+----
+id	s	same
+1	right	1
+2	left	2
+
+
+statement ok
+DROP TABLE aer_sides, aer_temp;
+
+
+statement ok
+DROP TYPE aer_side;

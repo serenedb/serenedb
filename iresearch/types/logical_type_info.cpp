@@ -134,8 +134,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
       (server != 0 && name != other.name)) {
     return false;
   }
-  const bool is_stored = !sdb::catalog::IsBuiltin(oid);
-  if (!is_stored &&
+  if (sdb::catalog::IsBuiltin(oid) &&
       !ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
     return false;
   }
@@ -146,8 +145,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
     return false;
   }
   StackDepth::Check();
-  return (is_stored && type == LogicalTypeInfoType::ENUM_TYPE_INFO) ||
-         EqualsInternal(&other);
+  return EqualsInternal(&other);
 }
 
 bool LogicalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
@@ -345,16 +343,17 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
   }
 }
 
-// Equalities are only used in enums with different catalog entries
 bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<EnumTypeInfo>(*other_p);
   if (dict_type != other.dict_type) {
     return false;
   }
   D_ASSERT(dict_type == EnumDictType::VECTOR_DICT);
-  // We must check if both enums have the same size
-  if (other.dict_size != dict_size) {
+  if (other.dict_size != dict_size || other.labels_hash != labels_hash) {
     return false;
+  }
+  if (!sdb::catalog::IsBuiltin(oid)) {
+    return true;
   }
   auto other_vector_ptr =
     FlatVector::GetData<string_t>(other.values_insert_order);

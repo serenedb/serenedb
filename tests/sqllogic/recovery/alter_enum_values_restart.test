@@ -130,7 +130,7 @@ id	s	is_late
 
 connection after_second_crash
 query
-SELECT enum_range(NULL::aev_state)::TEXT AS range;
+SELECT enum_range(NULL::aev_state) AS range;
 ----
 range
 {first,new,running,paused,closed,lost}

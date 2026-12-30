@@ -162,7 +162,7 @@ ALTER TYPE aeb_state ADD VALUE 'first' BEFORE 'new';
 
 
 query
-SELECT enum_range(NULL::aeb_state)::TEXT AS range;
+SELECT enum_range(NULL::aeb_state) AS range;
 ----
 range
 {new,running,paused,closed,last}

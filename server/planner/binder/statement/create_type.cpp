@@ -373,7 +373,7 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
   const auto& object = *found.object;
   const auto& definition = object.As<TypeDefinition>();
   if (definition.type.id() != LogicalTypeId::ENUM ||
-      definition.type.HasBase()) {
+      sdb::catalog::HasBaseType(object)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG(object.header.name, " is not an enum"));
   }

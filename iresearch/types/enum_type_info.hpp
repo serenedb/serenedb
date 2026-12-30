@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/hash.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -39,6 +40,7 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
         throw InternalException(
           "Attempted to create ENUM type with NULL value");
       }
+      labels_hash = CombineHash(Hash(labels_hash), Hash(data[idx]));
       if (!positions->try_emplace(data[idx], UnsafeNumericCast<T>(i)).second) {
         throw InvalidInputException(
           "Attempted to create ENUM type with duplicate value %s",
@@ -49,8 +51,8 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
   }
 
   std::unique_ptr<LogicalTypeInfo> Share() const {
-    return std::unique_ptr<LogicalTypeInfo>(
-      new EnumTypeInfoTemplated(values_insert_order, GetDictSize(), values));
+    return std::unique_ptr<LogicalTypeInfo>(new EnumTypeInfoTemplated(
+      values_insert_order, GetDictSize(), labels_hash, values));
   }
 
   static std::unique_ptr<EnumTypeInfoTemplated> Deserialize(
@@ -83,9 +85,11 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 
  private:
   EnumTypeInfoTemplated(const Vector& values_insert_order_p, idx_t size_p,
+                        hash_t labels_hash_p,
                         std::shared_ptr<const string_map_t<T>> values_p)
-    : EnumTypeInfo(values_insert_order_p, size_p),
-      values(std::move(values_p)) {}
+    : EnumTypeInfo(values_insert_order_p, size_p), values(std::move(values_p)) {
+    labels_hash = labels_hash_p;
+  }
 
   std::shared_ptr<const string_map_t<T>> values;
 };

@@ -118,10 +118,10 @@ struct EnumTypeInfo : public LogicalTypeInfo {
   std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
  protected:
-  // Equalities are only used in enums with different catalog entries
   bool EqualsInternal(const LogicalTypeInfo* other_p) const override;
 
   Vector values_insert_order;
+  hash_t labels_hash = 0;
 
  private:
   EnumDictType dict_type;

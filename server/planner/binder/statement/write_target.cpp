@@ -253,6 +253,25 @@ void WriteTarget::RefuseInsert(uint32_t column) const {
     ERR_DETAIL("Column \"", generated, "\" is a generated column."));
 }
 
+bool WriteTarget::KeepsOwnValue(uint32_t column,
+                                InsertOverriding overriding) const {
+  using enum sdb::catalog::Column::Identity;
+  const auto& known = columns[column];
+  if (source || known.identity == None) {
+    return false;
+  }
+  if (known.identity == Always && overriding == InsertOverriding::NONE) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+      ERR_MSG("cannot insert a non-DEFAULT value into column \"", known.name,
+              "\""),
+      ERR_DETAIL("Column \"", known.name,
+                 "\" is an identity column defined as GENERATED ALWAYS."),
+      ERR_HINT("Use OVERRIDING SYSTEM VALUE to override."));
+  }
+  return overriding == InsertOverriding::USER_VALUE;
+}
+
 void WriteTarget::RefuseValues(size_t expected, size_t given) const {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                   ERR_MSG("table \"", name, "\" has ", expected,

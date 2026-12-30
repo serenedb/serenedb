@@ -121,7 +121,6 @@ These fail, because SereneDB lacks the statement they need:
 
 - `Session.begin_nested()`, which needs `SAVEPOINT`
 - `with_for_update()`, which needs `SELECT ... FOR UPDATE`
-- `Identity()` columns, which need `GENERATED ... AS IDENTITY`
 
 The psycopg dialect (`postgresql+psycopg://`) connects only with `use_native_hstore=False`, and `inspect(engine).get_columns()` fails with it.
 

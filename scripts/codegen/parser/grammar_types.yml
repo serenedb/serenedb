@@ -322,6 +322,13 @@ TableActionClause:
     - SetDefault
     - SetNotNull
     - ValidateTableConstraint
+    - AddIdentity
+    - DropIdentity
+    - SetIdentity
+    - IdentitySetting
+    - SetIdentityKind
+    - SetIdentityOption
+    - IdentityRestart
 
 FunctionBodyClause:
   type: "FunctionBodyClause"
@@ -1188,6 +1195,14 @@ AlterServerOption:
     - PlainServerOption
     - SetServerOption
 
+ParsedIdentity:
+  type: "ParsedIdentity"
+  rules:
+    - IdentityOptions
+    - IdentityOption
+    - IdentitySequenceName
+    - IdentitySequenceOption
+
 SequenceOptions:
   type: "SequenceOptions"
   rules:
@@ -1205,8 +1220,8 @@ SequenceOptions:
     - SeqStartWith
     - SequenceOption
 
-AlterSequenceClause:
-  type: "AlterSequenceClause"
+SequenceChange:
+  type: "SequenceChange"
   rules:
     - AlterSequenceOption
     - AlterSequenceSetting
@@ -1288,6 +1303,7 @@ ColumnClause:
     - DomainConstraint
     - NamedDomainConstraint
     - DomainConstraintElement
+    - IdentityConstraint
 
 String:
   type: "std::string"
@@ -1455,10 +1471,6 @@ Bool:
     - TruncateIdentityClause
     - TruncateRestart
     - TruncateContinue
-    - OverridingClause
-    - OverridingKind
-    - OverridingSystem
-    - OverridingUser
     - AnyOrAll
     - SubqueryAny
     - SubqueryAll
@@ -1498,6 +1510,9 @@ Bool:
     - RunningSemantics
     - FinalSemantics
     - QuantifierReluctant
+    - IdentityKind
+    - IdentityAlways
+    - IdentityByDefault
 
 Int64:
   type: "int64_t"
@@ -1697,6 +1712,14 @@ DiscardTarget:
     - DiscardPlans
     - DiscardSequences
     - DiscardTemp
+
+InsertOverriding:
+  type: "InsertOverriding"
+  rules:
+    - OverridingClause
+    - OverridingKind
+    - OverridingSystem
+    - OverridingUser
 
 InsertColumnOrder:
   type: "InsertColumnOrder"

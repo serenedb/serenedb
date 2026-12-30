@@ -156,8 +156,10 @@ std::unique_ptr<MergeIntoAction>
 PEGTransformerFactory::TransformInsertValuesList(
   PEGTransformer& transformer,
   const std::optional<std::vector<std::string>>& insert_column_list,
+  const std::optional<InsertOverriding>& overriding,
   std::vector<std::unique_ptr<ParsedExpression>> expression) {
   auto result = std::make_unique<MergeIntoAction>();
+  result->overriding = overriding.value_or(InsertOverriding::NONE);
   if (insert_column_list) {
     result->insert_columns = StringsToIdentifiers(*insert_column_list);
   }

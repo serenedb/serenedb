@@ -81,8 +81,9 @@ struct CompressionClause {
   uint8_t level = 0;
 };
 
-using ColumnClause = std::variant<NullClause, DefaultClause, CollationClause,
-                                  CompressionClause, ParsedConstraint>;
+using ColumnClause =
+  std::variant<NullClause, DefaultClause, CollationClause, CompressionClause,
+               ParsedConstraint, ParsedIdentity>;
 
 struct GeneratedClause {
   SharedExpression value;
@@ -126,12 +127,6 @@ struct OpclassClause {
 struct IndexColumnsClause {
   std::vector<ParsedIndexKey> keys;
   std::vector<ParsedIndexKey> included;
-};
-
-struct AlterSequenceClause {
-  SequenceOptions options;
-  std::optional<int64_t> restart_with;
-  bool restart = false;
 };
 
 struct JobBodyClause {

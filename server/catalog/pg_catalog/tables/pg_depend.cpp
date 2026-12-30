@@ -157,14 +157,19 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
 
   void Row(const Object& object, const catalog::SequenceDefinition& sequence) {
     const auto self = Namespace(object);
-    if (sequence.table == 0 || !Allows<"deptype">('a')) {
+    if (sequence.table == 0 ||
+        (!Allows<"deptype">('a') && !Allows<"deptype">('i'))) {
       return;
     }
     const auto& table = View().Get(sequence.table);
+    const auto* column =
+      ColumnOf(table.As<catalog::TableDefinition>(), sequence.column);
+    const char type =
+      column && column->identity != catalog::Column::Identity::None ? 'i' : 'a';
     if (Sees(table)) {
       Depend(self,
              {kPgClassTable, sequence.table, AttnumOf(table, sequence.column)},
-             'a');
+             type);
     }
   }
 

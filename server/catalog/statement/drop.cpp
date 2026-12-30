@@ -382,6 +382,7 @@ Object Without(Object object, std::span<const Dropped> dropped) {
       if (without_default.contains(column.oid)) {
         column.value.reset();
         column.content = Column::Content::Plain;
+        column.identity = Column::Identity::None;
       }
     }
     std::erase_if(table->constraints, [&](const Constraint& constraint) {
@@ -433,6 +434,31 @@ void Remove(Change& change, const Closure& closure) {
   }
 }
 
+void RefuseIdentity(Change& change, std::span<const Dropped> targets) {
+  for (const auto& target : targets) {
+    const auto* sequence = target.object->If<SequenceDefinition>();
+    if (!sequence || sequence->table == 0) {
+      continue;
+    }
+    const auto& table = change.Get(sequence->table);
+    const auto* column =
+      ColumnOf(table.As<TableDefinition>(), sequence->column);
+    if (!column || column->identity == Column::Identity::None ||
+        absl::c_any_of(targets, [&](const Dropped& other) {
+          return other.object->header.oid == sequence->table &&
+                 (other.part == 0 || other.part == column->oid);
+        })) {
+      continue;
+    }
+    const auto owner = DescribeDropped(change.Names(), {&table, column->oid});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+      ERR_MSG("cannot drop ", DescribeDropped(change.Names(), target),
+              " because ", owner, " requires it"),
+      ERR_HINT("You can drop ", owner, " instead."));
+  }
+}
+
 }  // namespace
 
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type,
@@ -443,6 +469,7 @@ bool Uses(const CatalogView& view, const duckdb::LogicalType& type,
 }
 
 void Drop(Change& change, std::span<const Dropped> targets, bool cascade) {
+  RefuseIdentity(change, targets);
   const Closure closure{change, targets};
   const auto kind =
     targets.empty() ? Kind::None : targets.front().object->header.kind;

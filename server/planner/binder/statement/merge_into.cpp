@@ -279,7 +279,8 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
       }
       continue;
     }
-    if (is_default) {
+    if (is_default || (!rows.inserts_checked &&
+                       target.KeepsOwnValue(column, action.overriding))) {
       if (target.ServerFills() &&
           indexes[PhysicalIndex{known.in_row}] == DConstants::INVALID_INDEX) {
         continue;

@@ -17,7 +17,7 @@ SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statemen
 - `SAVEPOINT`
 - `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
 - `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
-- `CREATE UNLOGGED TABLE` and identity columns
+- `CREATE UNLOGGED TABLE`
 - `DO`
 
 SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY`, `UNLISTEN` and `CREATE PUBLICATION` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
@@ -35,6 +35,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | DROP TABLE              | Yes           |     |
 | Default Values          | Yes           |   |
 | GENERATED               | Yes           |  |
+| Identity Columns        | Yes           | `GENERATED ... AS IDENTITY` with its options, `OVERRIDING` and the forms of `ALTER TABLE`; see [Identity Columns](../sql/statements/create-table.md#identity-columns) |
 | Check Constraints       | Yes           |   |
 | Not-Null Constraints    | Yes           |   |
 | Unique Constraints      | Yes           |   |
@@ -833,7 +834,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_get_function_sqlbody            | Yes           | The body of a function made with `RETURN` or `BEGIN ATOMIC`; `NULL` for a macro and a body given as a string, which `prosrc` shows |
 | pg_get_partkeydef                  | Yes           | Always `NULL`, as is `pg_get_partition_constraintdef`: there are no partitioned tables |
 | pg_get_statisticsobjdef            | Yes           | Always `NULL`, as are `pg_get_statisticsobjdef_columns` and `pg_get_statisticsobjdef_expressions`: there are no extended statistics |
-| pg_get_serial_sequence             | Yes           | The sequence that belongs to the column: one made with `SERIAL`, or with `OWNED BY` |
+| pg_get_serial_sequence             | Yes           | The sequence that belongs to the column: one made with `SERIAL` or `GENERATED ... AS IDENTITY`, or with `OWNED BY` |
 | pg_get_replica_identity_index      | Yes           | The index of the table's primary key; `NULL` for a table without one |
 | format_type                        | Yes           | Prints type modifiers, for example `numeric(10,2)`, `character varying(50)` and `timestamp(3) without time zone` |
 | to_regclass                        | Yes           | Also `to_regtype`, `to_regtypemod`, `to_regproc`, `to_regprocedure`, `to_regnamespace`, `to_regrole`, `to_regcollation`, `to_regoper` and `to_regoperator`; they return `NULL` where the cast would fail |

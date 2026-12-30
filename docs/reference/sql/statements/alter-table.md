@@ -202,6 +202,20 @@ The `DROP DEFAULT` clause removes the default value of a column, resetting it to
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_026" />
 
+## Identity columns
+
+These forms change the [identity](./create-table.md#identity-columns) of a column:
+
+| Form | Effect |
+| :--- | :----- |
+| `ALTER COLUMN c ADD GENERATED ⟨ALWAYS or BY DEFAULT⟩ AS IDENTITY [(options)]` | Makes the column an identity column. It has to be `NOT NULL` and without a default. The rows that are there keep their values, so start the sequence behind them with `START WITH`. |
+| `ALTER COLUMN c SET GENERATED ⟨ALWAYS or BY DEFAULT⟩` | Changes who gives the values. |
+| `ALTER COLUMN c SET ⟨option⟩` | Changes one option of the sequence, such as `SET INCREMENT BY 10` or `SET MAXVALUE 1000`, as [`ALTER SEQUENCE`](./create-sequence.md#changing-a-sequence) does. |
+| `ALTER COLUMN c RESTART [WITH value]` | Lets the sequence go on at its start value or at `value`. |
+| `ALTER COLUMN c DROP IDENTITY [IF EXISTS]` | Makes it an ordinary column again and drops the sequence. |
+
+<SqlLogicTest id="reference/sql/statements/alter-table/identity" />
+
 ## `ADD PRIMARY KEY`
 
 The `ADD PRIMARY KEY` clause promotes one or more existing columns to the table's primary key. The chosen columns are made implicitly `NOT NULL`, and the constraint is enforced from that point on:

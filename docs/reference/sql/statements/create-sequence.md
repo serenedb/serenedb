@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_sequence
 title: CREATE SEQUENCE
-description: "Create a sequence with CREATE SEQUENCE and set its start, increment and limits. Fill primary keys with nextval and restart it with ALTER SEQUENCE."
+description: "Create a sequence with CREATE SEQUENCE and set its start, increment and limits. Fill primary keys with nextval, and change or restart it with ALTER SEQUENCE."
 split: headings
 sidebar_position: 17
 ---
@@ -95,6 +95,14 @@ With `CACHE`, each session takes that many numbers at once and hands them out fr
 
 <SqlLogicTest id="sql/statements/create_sequence/cache/example_019" />
 
+### Changing a Sequence
+
+`ALTER SEQUENCE` takes the [options](#parameters) of `CREATE SEQUENCE`, changes the ones that it names and keeps the others:
+
+<SqlLogicTest id="reference/sql/statements/create-sequence/alter_001" />
+
+The numbers go on from the last one, which has to be within the new limits. A new type with `AS` brings its own limits, unless the sequence has others. The change is part of the transaction, like a restart.
+
 ### Restarting a Sequence
 
 `ALTER SEQUENCE ... RESTART` puts a sequence back at its start value, and `RESTART WITH value` at the given value: the next `nextval` returns that value. As in PostgreSQL, the restart is part of the transaction, so when the transaction rolls back, the sequence goes on from where it was. [`TRUNCATE ... RESTART IDENTITY`](./delete.md#the-truncate-statement) restarts the sequences that the truncated tables own, through `SERIAL` columns or `OWNED BY`, in the same way.
@@ -146,7 +154,7 @@ Sequences compute with `BIGINT` numbers, so their range can't go beyond that of 
 
 As in PostgreSQL, a sequence can skip values after a crash: at most one step, plus the values sessions had cached. A step starts at 32 values. It grows to one sixteenth of the values taken so far, rounded up to a power of two, and is at most 4096. With a `CACHE` larger than that, it is the `CACHE` size. A committed value is never handed out twice. A value drawn by a transaction that never committed can be handed out again after the crash. A `setval` survives a crash once its transaction has committed. A server that stopped cleanly skips nothing.
 
-`ALTER SEQUENCE ... RESTART` and `TRUNCATE ... RESTART IDENTITY` take effect for other sessions when their transaction commits; until then `nextval` goes on for them, also with the values they have cached. A transaction that writes rows with values of a sequence fails at its `COMMIT` with a serialization error (`40001`) when another transaction is restarting that sequence or has restarted it meanwhile, since the sequence would give those values again; PostgreSQL makes it wait instead. Other transactions use the restarted sequence from their next statement on, also when they keep their snapshot, as under `REPEATABLE READ`. A rename of the sequence stops nobody.
+`ALTER SEQUENCE` and `TRUNCATE ... RESTART IDENTITY` take effect for other sessions when their transaction commits; until then `nextval` goes on for them, also with the values they have cached. A transaction that writes rows with values of a sequence fails at its `COMMIT` with a serialization error (`40001`) when another transaction is restarting that sequence, or changing its increment, its limits or `CYCLE`, or has done so meanwhile, since the sequence would give those values again; PostgreSQL makes it wait instead. Other transactions use the restarted sequence from their next statement on, also when they keep their snapshot, as under `REPEATABLE READ`. A rename of the sequence stops nobody.
 
 A column that has a sequence as its `DEFAULT` depends on that sequence. `ALTER TABLE ... ALTER COLUMN ... SET DEFAULT` changes the default. Here it becomes `NULL`, so the rows inserted afterwards don't take numbers from the sequence:
 

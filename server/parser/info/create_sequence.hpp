@@ -31,7 +31,7 @@
 namespace duckdb {
 
 struct SequenceOptions {
-  std::string ToString() const;
+  std::string ToString(std::string_view before = " ") const;
 
   std::optional<LogicalType> type;
   std::optional<int64_t> start;
@@ -43,6 +43,14 @@ struct SequenceOptions {
   bool no_min = false;
   bool no_max = false;
   std::optional<QualifiedColumnName> owned_by;
+};
+
+struct SequenceChange {
+  std::string ToString(std::string_view before = " ") const;
+
+  SequenceOptions options;
+  std::optional<int64_t> restart_with;
+  bool restart = false;
 };
 
 struct CreateSequenceInfo final

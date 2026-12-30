@@ -54,6 +54,14 @@ statement error (42703)
 PREPARE pnm AS SELECT coalesce($1, $2), no_such_col FROM pnm_prices;
 
 
+statement error (42703)
+PREPARE pnm AS SELECT abs($1), no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT id FROM pnm_prices WHERE id = $1 + 1 ORDER BY no_such_col;
+
+
 statement error (42P01)
 PREPARE pnm AS SELECT $1 UNION ALL SELECT id FROM no_such_table;
 

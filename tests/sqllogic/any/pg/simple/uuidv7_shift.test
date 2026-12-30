@@ -1,7 +1,7 @@
 control substitution on
 
 # uuidv7(shift) adds the shift to the current time as now() + shift does, in the session's time zone
-foreach zone America/New_York Australia/Lord_Howe UTC
+foreach zone America/New_York Australia/Lord_Howe Asia/Kolkata UTC
 
 statement ok
 SET TimeZone = '${zone}';
@@ -12,6 +12,13 @@ FROM (VALUES (INTERVAL '2 months'), ('60 days'), ('4 months'), ('6 months'), ('8
 ----
 as_now
 t
+
+query
+SELECT count(*) AS shifts, count(*) FILTER (WHERE abs(extract(epoch FROM uuid_extract_timestamp(uuidv7(shift)) - (clock_timestamp() + shift))) >= 600) AS wrong
+FROM (SELECT make_interval(months => m, days => d, hours => h) AS shift FROM generate_series(-30, 30, 3) m, generate_series(-200, 200, 40) d, generate_series(-30, 30, 10) h) shifts;
+----
+shifts	wrong
+1617	0
 
 endloop
 

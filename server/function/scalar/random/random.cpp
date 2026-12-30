@@ -191,8 +191,10 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
     }
     if (!added || *added != shift) {
       timestamp_tz_t at;
-      if (!moment ||
-          !ICUScalarFast::TryAddInterval(*info.lut, *moment, shift, at.value)) {
+      const bool simple = moment && moment->TryAdd(shift, at.value);
+      if (!simple && (!info.lut ||
+                      !ICUScalarFast::TryAddInterval(
+                        *info.lut, timestamp_tz_t{second}, shift, at.value))) {
         if (!calendar) {
           calendar.emplace(*info.calendar, info.cal_setting);
         }

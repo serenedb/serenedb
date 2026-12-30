@@ -163,31 +163,64 @@ struct ICUScalarFast {
     return true;
   }
 
-  struct Moment {
+  class Moment final {
+   public:
     static std::optional<Moment> Of(const ZoneLUT& lut, int64_t micros) {
-      Moment moment{.micros = micros};
-      return ICUTimeBucketFast::TryWall(lut, micros, moment.offset, moment.wall)
-               ? std::optional{moment}
-               : std::nullopt;
+      const auto period = lut.PeriodAround(micros);
+      if (!period) {
+        return std::nullopt;
+      }
+      Moment moment;
+      moment._micros = micros;
+      moment._period = *period;
+      int64_t days = 0;
+      SplitCivilDays<CIVIL_MICROS_PER_DAY>(micros + period->offset, days,
+                                           moment._time);
+      int32_t year = 0;
+      int32_t month = 0;
+      Date::Convert(date_t(static_cast<int32_t>(days)), year, month,
+                    moment._day);
+      moment._month = int64_t{year} * 12 + month - 1;
+      return moment;
     }
 
-    int64_t micros = 0;
-    int64_t offset = 0;
-    int64_t wall = 0;
+    bool TryAdd(interval_t interval, int64_t& result) const {
+      const bool forward =
+        interval.months >= 0 && interval.days >= 0 && interval.micros >= 0;
+      const bool backward = interval.months <= 0 && interval.days <= 0 &&
+                            interval.micros <= 0 &&
+                            (interval.months == 0 || interval.micros == 0);
+      if ((!forward && !backward) || interval.days < -MAX_DAYS ||
+          interval.days > MAX_DAYS) {
+        return false;
+      }
+      int64_t moved = _micros;
+      if (interval.months != 0) {
+        const int64_t index = _month + interval.months;
+        const auto year = DateTrunc::FloorDiv<int64_t>(index, 12);
+        if (year < 1 || year > 9999) {
+          return false;
+        }
+        const auto month = static_cast<int32_t>(index - year * 12) + 1;
+        const auto day =
+          std::min(_day, Date::MonthDays(static_cast<int32_t>(year), month));
+        const auto date =
+          Date::FromDate(static_cast<int32_t>(year), month, day);
+        moved = int64_t{date.days} * Interval::MICROS_PER_DAY + _time -
+                _period.offset;
+      }
+      moved += int64_t{interval.days} * Interval::MICROS_PER_DAY;
+      return TryAddOperator::Operation(moved, interval.micros, result) &&
+             _period.Contains(result);
+    }
+
+   private:
+    int64_t _micros = 0;
+    int64_t _time = 0;
+    int64_t _month = 0;
+    int32_t _day = 0;
+    ZonePeriod _period;
   };
-
-  static inline bool TryAddInterval(const ZoneLUT& lut, const Moment& base,
-                                    interval_t interval, int64_t& result) {
-    const bool days_first = interval.days == 0 || interval.micros == 0 ||
-                            (interval.days > 0 && interval.micros > 0);
-    if (interval.months != 0 || !days_first || interval.days < -MAX_DAYS ||
-        interval.days > MAX_DAYS) {
-      return TryAddInterval(lut, timestamp_tz_t{base.micros}, interval, result);
-    }
-    return ICUTimeBucketFast::TryCalendarAddDays(
-             lut, base.micros, base.offset, base.wall, interval.days, result) &&
-           TryAddOperator::Operation(result, interval.micros, result);
-  }
 
   enum class Operation : uint8_t {
     ADD,

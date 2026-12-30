@@ -33,6 +33,7 @@ namespace duckdb {
 namespace {
 
 constexpr uint64_t kExactDoubles = uint64_t{1} << 53;
+constexpr double kWholeSlack = 0x1p-20;
 constexpr uint64_t kSimpleParts = uint64_t{1} << 17;
 constexpr uint64_t kShortDecimalParts = 10'000'000;
 constexpr uint64_t kConvergentParts = uint64_t{1} << 24;
@@ -126,22 +127,23 @@ std::optional<Offset> Scale(const absl::uint128 distance,
   if (!(estimate.value < 0x1p128)) {
     return std::nullopt;
   }
-  if (distance <= kExactDoubles) {
-    const auto length = static_cast<double>(absl::Uint128Low64(distance));
-    const auto scaled = length * estimate.value;
-    if (scaled >= 0x1p128) {
-      return std::nullopt;
-    }
-    const auto error = length * estimate.error;
-    const auto nearest = std::nearbyint(scaled);
-    if (error < 0.5 && std::abs(scaled - nearest) <= error) {
-      return Offset{absl::uint128(nearest), {0, 1}};
-    }
-    const auto whole = std::floor(scaled);
-    const auto rest = scaled - whole;
-    return Offset{absl::uint128(whole), {rest, 1 - rest}};
+  const bool is_short = estimate.value == static_cast<float>(estimate.value);
+  if (is_short && distance > kExactDoubles) {
+    return Scale(distance, ToRatio(estimate.value));
   }
-  return Scale(distance, ToRatio(estimate.value));
+  const auto length = uhugeint_t::ToFloat<double>(distance);
+  const auto scaled = length * estimate.value;
+  if (scaled >= 0x1p128) {
+    return std::nullopt;
+  }
+  const auto nearest = std::nearbyint(scaled);
+  if (std::abs(scaled - nearest) <=
+      std::max(kWholeSlack, length * estimate.error)) {
+    return Offset{absl::uint128(nearest), {0, 1}};
+  }
+  const auto whole = std::floor(scaled);
+  const auto rest = scaled - whole;
+  return Offset{absl::uint128(whole), {rest, 1 - rest}};
 }
 
 bool IsNear(const double value, const double part, const double slack) {

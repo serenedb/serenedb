@@ -1376,6 +1376,12 @@ struct FillGap {
 };
 
 template<typename T>
+bool IsWhole(const T value) {
+  return std::abs(value) <= 2 / std::numeric_limits<T>::epsilon() &&
+         value == std::trunc(value);
+}
+
+template<typename T>
 Fraction FindFillFraction(const T prev, const T at, const T next) {
   if (prev == next) {
     // Duplicate X values, so pick the first.
@@ -1383,6 +1389,11 @@ Fraction FindFillFraction(const T prev, const T at, const T next) {
   }
   const bool negative = (at < prev) != (next < prev);
   if constexpr (std::is_floating_point_v<T>) {
+    if (IsWhole(prev) && IsWhole(at) && IsWhole(next)) {
+      return FindFillFraction(static_cast<int64_t>(prev),
+                              static_cast<int64_t>(at),
+                              static_cast<int64_t>(next));
+    }
     double x = at;
     double x0 = prev;
     double x1 = next;
@@ -1397,7 +1408,7 @@ Fraction FindFillFraction(const T prev, const T at, const T next) {
       .magnitude =
         Estimate{
           .value = std::abs(x - x0) / length,
-          .error = 4 * std::numeric_limits<T>::epsilon() * (widest / length),
+          .error = 16 * std::numeric_limits<T>::epsilon() * (widest / length),
         },
       .negative = negative,
     };

@@ -74,36 +74,6 @@ const Vector& VariantVector::GetData(const Vector& vec) {
   return StructVector::GetEntries(vec)[3];
 }
 
-const UnifiedVectorFormat& UnifiedVariantVector::GetKeys(
-  const RecursiveUnifiedVectorFormat& vec) {
-  return vec.children[0].unified;
-}
-
-const UnifiedVectorFormat& UnifiedVariantVector::GetKeysEntry(
-  const RecursiveUnifiedVectorFormat& vec) {
-  return vec.children[0].children[0].unified;
-}
-
-const UnifiedVectorFormat& UnifiedVariantVector::GetChildren(
-  const RecursiveUnifiedVectorFormat& vec) {
-  return vec.children[1].unified;
-}
-
-const UnifiedVectorFormat& UnifiedVariantVector::GetChildrenKeysIndex(
-  const RecursiveUnifiedVectorFormat& vec) {
-  return vec.children[1].children[0].children[0].unified;
-}
-
-const UnifiedVectorFormat& UnifiedVariantVector::GetChildrenValuesIndex(
-  const RecursiveUnifiedVectorFormat& vec) {
-  return vec.children[1].children[0].children[1].unified;
-}
-
-const UnifiedVectorFormat& UnifiedVariantVector::GetValues(
-  const RecursiveUnifiedVectorFormat& vec) {
-  return vec.children[2].unified;
-}
-
 const UnifiedVectorFormat& UnifiedVariantVector::GetValuesTypeId(
   const RecursiveUnifiedVectorFormat& vec) {
   auto& values = vec.children[2];
@@ -114,11 +84,6 @@ const UnifiedVectorFormat& UnifiedVariantVector::GetValuesByteOffset(
   const RecursiveUnifiedVectorFormat& vec) {
   auto& values = vec.children[2];
   return values.children[0].children[1].unified;
-}
-
-const UnifiedVectorFormat& UnifiedVariantVector::GetData(
-  const RecursiveUnifiedVectorFormat& vec) {
-  return vec.children[3].unified;
 }
 
 }  // namespace duckdb

@@ -108,8 +108,7 @@ struct RowRunState {
   bool ever_quoted;
 };
 
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && \
-  !defined(_MSC_VER)
+#if defined(__x86_64__)
 #define DUCKDB_ROW_RUN_AVX512 1
 bool RowRunAvx512Supported();
 template<bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE>
@@ -397,7 +396,7 @@ struct RowRunShapes {
 template<typename SIMD, bool EXTRACT, bool STRICT_ROWS, bool QUOTES,
          bool ESCAPE, bool SHAPE>
 static void RowRunBlocks(const RowRunArgs& a, RowRunState& s) {
-  using Vector = typename SIMD::Vector;
+  using Vector = SIMD::Vector;
   alignas(64) uint64_t block_masks[3][ROW_RUN_BATCH];
   uint64_t* const term_masks = block_masks[0];
   uint64_t* const delim_masks = block_masks[1];
@@ -533,7 +532,7 @@ static void RowRunBlocks(const RowRunArgs& a, RowRunState& s) {
                 vector.Equal('\n'), vector.Equal(delimiter));
     non_ascii |= running && high;
   }
-  const auto space_after = [&]() -> uint64_t {
+  const auto space_after = [&] -> uint64_t {
     if (pos == run_start) {
       return s.start_space;
     }
@@ -547,7 +546,7 @@ static void RowRunBlocks(const RowRunArgs& a, RowRunState& s) {
     typename SIMD::QuoteScan quote_scan;
     Vector seen;
     idx_t classified = 0;
-    const auto classify = [&]<bool INLINE_QUOTES> [[gnu::always_inline]] () {
+    const auto classify = [&]<bool INLINE_QUOTES> [[gnu::always_inline]] {
       for (; classified < blocks; classified++) {
         const char* const block = batch + classified * ROW_RUN_BLOCK;
         __builtin_prefetch(block + ROW_RUN_PREFETCH);

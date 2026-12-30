@@ -135,8 +135,8 @@ ScoreFunction TFIDF::PrepareScorer(const ScoreContext& ctx) const {
 
   const uint32_t* norm = _normalize ? FieldNormsOf(ctx) : nullptr;
 
-  return Resolve(norm, [&]<bool HasNorms>() {
-    return Resolve(scale, [&]<bool HasScale>() {
+  return Resolve(norm, [&]<bool HasNorms> {
+    return Resolve(scale, [&]<bool HasScale> {
       const auto* stats = stats_cast(ctx.stats);
       return ScoreFunction::Make<TfIdfScore<HasNorms, HasScale>>(
         norm, ctx.boost, *stats, freq, scale);

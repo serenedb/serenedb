@@ -44,7 +44,9 @@ class BlockAllocator {
 
   //! Resize physical memory (can only be increased)
   void Resize(idx_t new_physical_memory_size);
-  idx_t GetPhysicalMemorySize() const;
+  idx_t GetPhysicalMemorySize() const {
+    return physical_memory_size.load(std::memory_order_relaxed);
+  }
 
   //! Allocation functions (same API as Allocator)
   data_ptr_t AllocateData(idx_t size) const;
@@ -58,17 +60,25 @@ class BlockAllocator {
                    idx_t thread_count) const;
   void FlushAll(optional_idx extra_memory = optional_idx()) const;
   //! Memory freed since the last flush, which the allocator may still hold
-  idx_t GetDeallocatedSinceFlush() const;
+  idx_t GetDeallocatedSinceFlush() const {
+    return deallocated_since_flush.Get(false);
+  }
   idx_t ClaimDeallocated(idx_t threshold) const;
-  void AddDeallocated(idx_t size) const;
+  void AddDeallocated(const idx_t size) const {
+    deallocated_since_flush.Add(size, SharedCounter::SlotIndex());
+  }
 
  private:
-  bool IsActive() const;
-  bool IsEnabled() const;
+  bool IsActive() const {
+    return virtual_memory_space.load(std::memory_order_relaxed);
+  }
+  bool IsEnabled() const {
+    return physical_memory_size.load(std::memory_order_relaxed) != 0;
+  }
   bool IsInPool(data_ptr_t pointer) const;
 
-  idx_t ModuloBlockSize(idx_t n) const;
-  idx_t DivBlockSize(idx_t n) const;
+  idx_t ModuloBlockSize(const idx_t n) const { return n & (block_size - 1); }
+  idx_t DivBlockSize(const idx_t n) const { return n >> block_size_div_shift; }
 
   uint32_t GetBlockID(data_ptr_t pointer) const;
   data_ptr_t GetPointer(uint32_t block_id) const;

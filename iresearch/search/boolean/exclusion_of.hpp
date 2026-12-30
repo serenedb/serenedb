@@ -283,6 +283,17 @@ Result BuildExclusion(Exclusion& exclusion, const SegmentView& segment,
 }
 
 template<typename Result, typename P = NoPins, typename Make>
+Result BuildAnyExclusion(Exclusion& exclusion, const SegmentView& segment,
+                         Make&& make) {
+  if constexpr (kMayExcludeNothing<P>) {
+    if (exclusion.Empty()) {
+      return make.template operator()<utils::Empty>(std::forward_as_tuple());
+    }
+  }
+  return BuildExclusion<Result, P>(exclusion, segment, make);
+}
+
+template<typename Result, typename P = NoPins, typename Make>
 Result BuildWindowExclusion(Exclusion& exclusion, const SegmentView& segment,
                             Make&& make) {
   const auto probed = [](auto& build) {

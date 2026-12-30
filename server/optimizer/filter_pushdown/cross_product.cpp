@@ -92,12 +92,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(
   if (deferred_filters.empty()) {
     return result;
   }
-  auto filter = std::make_unique<LogicalFilter>();
-  filter->expressions = std::move(deferred_filters);
-  filter->children.push_back(std::move(result));
-  if (filter->children[0]->has_estimated_cardinality) {
-    filter->SetEstimatedCardinality(filter->children[0]->estimated_cardinality);
-  }
+  auto filter = std::make_unique<LogicalFilter>(std::move(deferred_filters),
+                                                std::move(result));
+  filter->CopyEstimateFrom(*filter->children[0]);
   return std::move(filter);
 }
 

@@ -642,7 +642,7 @@ const Shown& CurrentNames::ShownBy(const duckdb::QueryNode& node) {
   }
   const auto add = [&](const duckdb::QueryNode& child) {
     const auto& from = ShownBy(child);
-    shown.names.insert(shown.names.end(), from.names.begin(), from.names.end());
+    shown.names.append_range(from.names);
     shown.is_open |= from.is_open;
   };
   if (node.type == duckdb::QueryNodeType::SET_OPERATION_NODE) {

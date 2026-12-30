@@ -88,8 +88,9 @@ struct ByNestedOptions {
              [&]<typename T>(const T& v) {
                if constexpr (std::is_same_v<T, Match>) {
                  return v == std::get<T>(rhs.match);
+               } else {
+                 return true;
                }
-               return true;
              },
              match) &&
            merge_type == rhs.merge_type && equal(child.get(), rhs.child.get());

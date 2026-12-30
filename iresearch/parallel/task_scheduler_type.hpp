@@ -21,7 +21,4 @@ enum class TaskSchedulerType : uint8_t {
   ENUM_SIZE,
 };
 
-static constexpr size_t TASK_SCHEDULER_TYPE_COUNT =
-  static_cast<size_t>(TaskSchedulerType::ENUM_SIZE);
-
 }  // namespace duckdb

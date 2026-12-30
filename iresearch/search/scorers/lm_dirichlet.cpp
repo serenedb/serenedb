@@ -124,10 +124,6 @@ void LMDirichlet::Explain(const ScoreContext& ctx,
     out);
 }
 
-std::string LMDirichlet::ToString() const {
-  return absl::StrCat("lm_dirichlet(mu=", _mu, ")");
-}
-
 bool LMDirichlet::equals(const Scorer& other) const noexcept {
   if (!Scorer::equals(other)) {
     return false;

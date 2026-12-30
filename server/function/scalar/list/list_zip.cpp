@@ -62,8 +62,7 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
     idx_t len = truncate_to_shortest ? std::numeric_limits<idx_t>::max() : 0;
     for (idx_t i = 0; i < args_size; i++) {
       idx_t curr_size = 0;
-      if (input_lists[i].has_value() &&
-          ListVector::GetListSize(args.data[i]) > 0) {
+      if (input_lists[i] && ListVector::GetListSize(args.data[i]) > 0) {
         auto list_entry = (*input_lists[i])[row_idx];
         if (list_entry.IsValid()) {
           curr_size = list_entry.GetValue().length;
@@ -87,8 +86,8 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
   std::vector<SelectionVector> selections;
   std::vector<ValidityMask> has_element;
   for (idx_t i = 0; i < args_size; i++) {
-    selections.push_back(SelectionVector(result_size));
-    has_element.push_back(ValidityMask(result_size));
+    selections.emplace_back(result_size);
+    has_element.emplace_back(result_size);
   }
 
   idx_t offset = 0;
@@ -99,7 +98,7 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
       idx_t curr_off = 0;
       idx_t curr_len = 0;
 
-      if (input_lists[i].has_value()) {
+      if (input_lists[i]) {
         auto list_entry = (*input_lists[i])[row_idx];
         if (list_entry.IsValid()) {
           auto list = list_entry.GetValue();
@@ -173,12 +172,11 @@ static std::unique_ptr<FunctionData> ListZipBind(
       case LogicalTypeId::ARRAY:
         child =
           BoundCastExpression::AddArrayCastToList(context, std::move(child));
-        struct_children.emplace_back(std::make_pair(
-          std::string(), ListType::GetChildType(child->GetReturnType())));
+        struct_children.emplace_back(
+          std::string(), ListType::GetChildType(child->GetReturnType()));
         break;
       case LogicalTypeId::SQLNULL:
-        struct_children.emplace_back(
-          std::make_pair(std::string(), LogicalTypeId::SQLNULL));
+        struct_children.emplace_back(std::string(), LogicalTypeId::SQLNULL);
         break;
       case LogicalTypeId::UNKNOWN:
         throw ParameterNotResolvedException();

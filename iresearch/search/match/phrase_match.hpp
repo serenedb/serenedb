@@ -22,6 +22,7 @@
 
 #include <cstdint>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::detail {

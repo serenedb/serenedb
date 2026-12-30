@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "gtest/gtest.h"
-#include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/utils/system/process_util.hpp"
 
 namespace {
@@ -32,9 +31,8 @@ TEST(ProcessUtilTest, UnverifiableProcessIdsAreTreatedAsLive) {
   EXPECT_TRUE(ProcessUtil::ProcessIsRunning(0));
   EXPECT_TRUE(ProcessUtil::ProcessIsRunning(-1));
 
-  duckdb::LocalFileSystem fs;
-  EXPECT_NO_THROW(ProcessUtil::GetProcessDescription(fs, pid));
-  EXPECT_NO_THROW(ProcessUtil::GetProcessDescription(fs, 0));
+  EXPECT_NO_THROW(ProcessUtil::GetProcessDescription(pid));
+  EXPECT_NO_THROW(ProcessUtil::GetProcessDescription(0));
 }
 
 }  // namespace

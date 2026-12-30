@@ -37,7 +37,7 @@ class PhraseBound {
   PhraseBound(const SegmentView& segment, const TermReader& field,
               const irs::detail::ScoreArgs& args, bool stored)
     : _stored{stored} {
-    SDB_ASSERT(args.scorer != nullptr);
+    SDB_ASSERT(args.scorer);
     if (auto source = args.scorer->PrepareScoreBoundSource()) {
       _func = irs::detail::PrepareScore(args, segment, field.meta(), *source);
       _source = std::move(source);
@@ -49,7 +49,7 @@ class PhraseBound {
   template<typename Slots>
   doc_id_t AdvanceBlock(Slots& slots, doc_id_t target) {
     const auto* const index = Index(slots);
-    if (index == nullptr) {
+    if (!index) {
       return doc_limits::kEOF;
     }
     _block = index->Find(_block, target);
@@ -59,7 +59,7 @@ class PhraseBound {
   template<typename Slots>
   score_t MaxScore(Slots& slots, doc_id_t last) {
     const auto* const index = Index(slots);
-    if (index == nullptr) {
+    if (!index) {
       return std::numeric_limits<score_t>::max();
     }
     const auto n = index->Size();

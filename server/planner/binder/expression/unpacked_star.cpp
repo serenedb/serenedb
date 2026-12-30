@@ -11,7 +11,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
+#include <ranges>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/function.hpp"
@@ -70,7 +70,7 @@ static void ReplaceInFunction(std::unique_ptr<ParsedExpression>& expr,
     }
     expression_list_t columns;
     AddChild(argument.GetExpressionMutable(), columns, star_list, star, regex);
-    absl::c_move(columns, std::back_inserter(arguments));
+    arguments.append_range(std::views::as_rvalue(columns));
   }
   function_expr.GetArgumentsMutable() = std::move(arguments);
 

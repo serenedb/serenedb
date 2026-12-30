@@ -11,6 +11,8 @@
 
 #include "server/optimizer/rule/regex_optimizations.hpp"
 
+#include <absl/strings/ascii.h>
+
 #include <memory>
 #include <span>
 
@@ -31,13 +33,13 @@ namespace duckdb {
 
 struct LikeString {
   bool exists = true;
-  std::string like_string = "";
+  std::string like_string;
 };
 
 static void AddCharacter(char chr, LikeString& ret, bool contains) {
   // if the character is a control character, then don't return a possible LIKE
   // match
-  if (iscntrl(static_cast<unsigned char>(chr))) {
+  if (absl::ascii_iscntrl(chr)) {
     ret.exists = false;
     return;
   }
@@ -90,7 +92,7 @@ static LikeString GetLikeStringEscaped(re2::Regexp* regexp,
     auto rune = regexp->rune();
     AddCodepoint(rune, ret, contains);
   }
-  D_ASSERT(ret.like_string.size() >= 1 || !ret.exists);
+  D_ASSERT(!ret.like_string.empty() || !ret.exists);
   return ret;
 }
 
@@ -294,13 +296,12 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
 
   std::string options_str = "k";
   if (root.GetChildrenMutable().size() == 4) {
-    auto& options_const =
-      downCast<BoundConstantExpression>(*root.GetChildrenMutable()[3]);
-    if (options_const.GetValue().IsNull() ||
-        options_const.GetValue().type().id() != LogicalTypeId::VARCHAR) {
+    const auto* options =
+      BoundConstantExpression::TryGetText(*root.GetChildrenMutable()[3]);
+    if (!options) {
       return nullptr;
     }
-    options_str = StringValue::Get(options_const.GetValue()) + options_str;
+    options_str = *options + options_str;
   }
 
   std::vector<std::unique_ptr<Expression>> extract_children;

@@ -23,6 +23,7 @@
 #include <algorithm>
 
 #include "iresearch/analysis/token_sink.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 

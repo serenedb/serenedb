@@ -36,7 +36,7 @@ class ByNestedQuery : public QueryBuilderImpl<ByNestedQuery> {
                              const QueryBuilder& child) noexcept {
     const auto docs = static_cast<uint32_t>(segment.Docs());
     const auto* const range = std::get_if<Match>(&match);
-    if (range == nullptr || range->min == 0) {
+    if (!range || range->min == 0) {
       return docs;
     }
     return std::min(docs, child.EstimateMax());
@@ -70,7 +70,7 @@ class ByNestedQuery : public QueryBuilderImpl<ByNestedQuery> {
  private:
   bool IsNoneMatch() const noexcept {
     const auto* range = std::get_if<Match>(&_match);
-    return range != nullptr && *range == kMatchNone;
+    return range && *range == kMatchNone;
   }
 
   ParentProvider _parent;

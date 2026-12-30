@@ -40,7 +40,9 @@ class ParameterExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::PARAMETER;
 
  public:
-  ParameterExpression();
+  ParameterExpression()
+    : ParsedExpression(ExpressionType::VALUE_PARAMETER,
+                       ExpressionClass::PARAMETER) {}
 
  public:
   const duckdb::Identifier& Identifier() const { return identifier; }
@@ -48,7 +50,9 @@ class ParameterExpression : public ParsedExpression {
   bool IsScalar() const override { return true; }
   bool HasParameter() const override { return true; }
 
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return absl::StrCat("$", identifier.GetIdentifierName());
+  }
 
   bool Equals(const ParsedExpression& other) const override;
 

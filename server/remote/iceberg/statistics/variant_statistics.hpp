@@ -43,7 +43,7 @@ class IcebergVariantBounds {
 
   //! True if a shredding type and at least one shredded field bound were
   //! collected.
-  bool HasBounds() const;
+  bool HasBounds() const { return variant_type_str && !fields.empty(); }
 
   //! Build the serialized parquet-variant bounds blobs (metadata + value
   //! concatenated) for the lower and upper bounds.

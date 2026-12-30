@@ -34,6 +34,7 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 

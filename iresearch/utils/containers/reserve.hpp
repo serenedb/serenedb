@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iterator>
+#include <ranges>
 #include <span>
 
 namespace irs::containers {
@@ -44,9 +44,7 @@ void AppendParts(Values& all, std::span<Part> parts, Values Part::* values) {
   }
   ReserveMore(all, count);
   for (auto& part : parts) {
-    auto& own = part.*values;
-    all.insert(all.end(), std::make_move_iterator(own.begin()),
-               std::make_move_iterator(own.end()));
+    all.append_range(std::views::as_rvalue(part.*values));
   }
 }
 

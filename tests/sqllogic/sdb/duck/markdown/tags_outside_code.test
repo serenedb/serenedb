@@ -122,3 +122,12 @@ SELECT md_extract_tags(E'- - ```` w\n``` #one`#in ` ````') AS after_items,
 ----
 after_items	before_a_fence	after_a_quote	after_indented_code	after_tildes	closes_behind_the_last	line_without_its_quote	behind_a_closing_fence	number_alone	empty_item
 {"(one,2)"}	{"(one,2)"}	{"(one,3)"}	{"(one,4)"}	{"(one,6)"}	{}	{"(one,3)"}	{"(one,3)","(two,3)"}	{"(one,3)"}	{"(one,1)","(two,3)"}
+
+# only a list that starts with 1 can begin inside of a paragraph
+query
+SELECT md_extract_tags(E'a ` #in\n2. b` #out') AS two,
+       md_extract_tags(E'a ` #one\n1. b` #two') AS one,
+       md_extract_tags(E'a ` #one\n- b` #two') AS bullet;
+----
+two	one	bullet
+{"(out,2)"}	{"(one,1)","(two,2)"}	{"(one,1)","(two,2)"}

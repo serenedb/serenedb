@@ -3035,7 +3035,7 @@ class BlockStarts {
     const auto text = line.substr(std::min(begin, line.size()));
     const bool alone = StandsAlone(text);
     const auto mark = ItemMark(text);
-    const bool is_item = mark > 0 && (in_list || !IsBlank(text.substr(mark)));
+    const bool is_item = mark > 0 && (in_list || EndsParagraph(text, mark));
     const bool starts = _ended || alone || quotes > _quotes || is_item;
     _ended = alone;
     if (starts) {
@@ -3061,6 +3061,11 @@ class BlockStarts {
     }
     const auto mark = std::min(text.find_first_not_of('#'), text.size());
     return mark > 0 && mark <= LONGEST_HEADING_MARK && EndsMark(text, mark);
+  }
+
+  static bool EndsParagraph(std::string_view text, size_t mark) {
+    return (mark == 1 || text.substr(0, mark - 1) == "1") &&
+           !IsBlank(text.substr(mark));
   }
 
   static size_t ItemMark(std::string_view text) {

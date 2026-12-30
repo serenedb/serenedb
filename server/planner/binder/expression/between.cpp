@@ -94,11 +94,11 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
   }
 
   // first try to bind the children of the case expression
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::array sides{BindChild(expr.InputMutable(), depth, error),
                    BindChild(expr.LowerBoundMutable(), depth, error),
                    BindChild(expr.UpperBoundMutable(), depth, error)};
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   CompareAsOneType(expr, sides, "BETWEEN");

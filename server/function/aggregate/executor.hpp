@@ -17,7 +17,8 @@
 #include <utility>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -942,8 +943,9 @@ class AggregateExecutor {
       }
       const auto multiplicity = multiplicity_data[multiplicity_idx];
       if (multiplicity < 0) {
-        throw InvalidInputException(
-          "combine_aggr multiplicity must be non-negative");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("combine_aggr multiplicity must be non-negative"));
       }
       if (multiplicity == 0) {
         continue;

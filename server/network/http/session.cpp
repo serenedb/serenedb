@@ -20,6 +20,8 @@
 
 #include "server/network/http/session.hpp"
 
+#include "server/network/http/common.hpp"
+
 namespace sdb::network {
 
 yaclib::Task<bool> HttpSession::Negotiate() {
@@ -160,15 +162,12 @@ auto HttpSession::DecodeRequestBody(HttpRequest& request) -> BodyDecoding {
     out.Commit(false);
     request.body = _decoded.Written();
     return {};
+  } catch (const irs::ProgramLimitExceeded&) {
+    return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
+  } catch (const irs::DataException&) {
+    return {http::HttpStatus::BadRequest, "bad_content_encoding"};
   } catch (const irs::SqlException& error) {
-    switch (error.error().errcode) {
-      case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
-        return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
-      case ERRCODE_DATA_EXCEPTION:
-        return {http::HttpStatus::BadRequest, "bad_content_encoding"};
-      default:
-        return {http::HttpStatus::InternalServerError, "internal"};
-    }
+    return {http::StatusOf(error.Code()), "internal"};
   }
 }
 
@@ -327,10 +326,11 @@ yaclib::Task<> HttpSession::Serve() {
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {
-            SDB_ERROR(HTTP, "request handler failed: ",
-                      duckdb::ErrorData{e}.RawMessage());
+            const auto error = irs::pg::ToSqlError(e);
+            SDB_ERROR(HTTP,
+                      "request handler failed: ", irs::pg::FullMessage(error));
             if (!writer.HeadWritten()) {
-              writer.Error(http::HttpStatus::InternalServerError, "internal");
+              writer.Error(http::StatusOf(error.errcode), "internal");
             }
           }
           if (_connection_ctx) {
@@ -369,7 +369,7 @@ yaclib::Task<> HttpSession::Serve() {
     }
   } catch (const std::exception& e) {
     SDB_ERROR(HTTP, "http session terminated by exception: ",
-              duckdb::ErrorData{e}.RawMessage());
+              irs::pg::FullMessage(irs::pg::ToSqlError(e)));
   }
   co_await DrainSendOnTask();
   co_return {};

@@ -12,6 +12,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -43,8 +45,10 @@ RecursiveDependentJoinPlanner::PlanPairDependentLateralJoin(
   auto correlated_columns =
     LateralBinder::InsertLateralScope(*right, left_bindings);
   if (correlated_columns.empty()) {
-    throw InternalException(
-      "Pair-dependent join condition did not produce lateral correlations");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Pair-dependent join condition did not produce lateral correlations"));
   }
   return binder.PlanLateralJoin(std::move(left), std::move(right),
                                 correlated_columns, join_type, nullptr);

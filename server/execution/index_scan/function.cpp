@@ -228,16 +228,11 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
   return result;
 }
 
-bool KeepsSmallBatches(duckdb::ExecutionContext& context,
+bool KeepsSmallBatches(duckdb::OperatorCachingMode mode,
                        const ScanGlobalState& g) {
   if (!g.pushed_filters || !g.pushed_filters->HasFilters() ||
-      g.Bind().scan_order) {
-    return false;
-  }
-  using Mode = duckdb::OperatorCachingMode;
-  const auto mode =
-    duckdb::PhysicalOperator::SelectOperatorCachingMode(context);
-  if (mode == Mode::NONE || mode == Mode::PARTITIONED) {
+      g.Bind().scan_order || mode == duckdb::OperatorCachingMode::NONE ||
+      mode == duckdb::OperatorCachingMode::PARTITIONED) {
     return false;
   }
   for (size_t column = 0; column != g.projected_types.size(); ++column) {
@@ -529,9 +524,13 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::Stream: {
+      const auto mode =
+        duckdb::PhysicalOperator::SelectOperatorCachingMode(context);
       const auto init = [&](auto l) {
         l->BindOffsets(g);
-        if (KeepsSmallBatches(context, g)) {
+        l->collects_hits =
+          mode != duckdb::OperatorCachingMode::NONE && !g.Bind().scan_order;
+        if (KeepsSmallBatches(mode, g)) {
           l->small = std::make_unique<SmallBatches>(g.in_output);
         }
         result = std::move(l);

@@ -49,11 +49,12 @@ bool IsDense(duckdb::idx_t hits, duckdb::idx_t span) noexcept {
 
 HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
                        irs::field_id pk_field_id, bool track_scores,
-                       bool prefetch)
+                       bool prefetch, bool collects)
   : _projections{projections},
     _pk_field_id{pk_field_id},
     _track_scores{track_scores},
-    _prefetch{prefetch} {
+    _prefetch{prefetch},
+    _collects{collects && !prefetch} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
 }
@@ -69,6 +70,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _bound = true;
   _len = 0;
   _window = 0;
+  _windows = 0;
   _group = 0;
   _batch = 0;
   _compact = false;
@@ -162,7 +164,6 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   }
 
   _filters.FinishBind();
-  _collects = HasFilters() && _filters.PicksRows();
 }
 
 void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
@@ -253,10 +254,10 @@ void HitBatcher::Finalize() {
     return;
   }
   CloseWindow();
-  if (!Ready()) {
-    KeepSparseGroup();
+  if (!Ready() && HasFilters()) {
+    FilterSparse();
   }
-  if (_ready == Pending::None && _len != 0) {
+  if (!Ready() && _len != 0) {
     _ready = Pending::Scratch;
     _group = _len;
     _batch = _len;
@@ -307,38 +308,45 @@ void HitBatcher::Compact() {
   }
 }
 
-duckdb::idx_t HitBatcher::FilterGroup(duckdb::idx_t hits) {
-  auto* docs = _docs.data() + _group;
-  auto* scores = _track_scores ? ScoreData() + _group : nullptr;
+duckdb::idx_t HitBatcher::FilterHits(duckdb::idx_t hits) {
+  auto* docs = _docs.data();
+  auto* scores = _track_scores ? ScoreData() : nullptr;
+  auto kept = hits;
   if (_score_state && scores) {
-    hits = ColFilterChain::FilterDocsScores(*_score_state, docs, scores, hits);
+    kept = ColFilterChain::FilterDocsScores(*_score_state, docs, scores, kept);
   }
-  return _filters.PickRows(docs, scores, hits);
+  kept = _filters.PickRows(docs, scores, kept);
+  if (const auto rest = _len - hits; rest != 0 && kept != hits) {
+    std::copy_n(docs + hits, rest, docs + kept);
+    if (scores) {
+      std::copy_n(scores + hits, rest, scores + kept);
+    }
+  }
+  return kept;
 }
 
-void HitBatcher::KeepSparseGroup() {
-  const auto hits = _window - _group;
+void HitBatcher::FilterSparse() {
+  constexpr uint32_t kMostTogether = 64;
+  const auto hits = std::exchange(_window, 0);
   if (hits == 0) {
     return;
   }
-  const auto kept = FilterGroup(hits);
-  if (const auto rest = _len - _window; rest != 0 && kept != hits) {
-    std::copy_n(_docs.begin() + _window, rest, _docs.begin() + _group + kept);
-    if (_track_scores) {
-      auto* scores = ScoreData();
-      std::copy_n(scores + _window, rest, scores + _group + kept);
-    }
+  _windows = 0;
+  if (_collects) {
+    _together = std::min(2 * _together, kMostTogether);
   }
-  const auto window = _len - _window;
-  _window = _group + kept;
-  _len = _window;
+  const auto kept = FilterHits(hits);
+  const auto rest = _len - hits;
   if (kept != 0) {
-    const uint64_t anchor = Row(_group);
+    _len = kept;
+    const uint64_t anchor = Row(0);
     ScatterGroup(anchor,
-                 static_cast<duckdb::idx_t>(Row(_len - 1) - anchor + 1));
-    _group = _len;
+                 static_cast<duckdb::idx_t>(Row(kept - 1) - anchor + 1));
+    _ready = Pending::Scratch;
+    _batch = kept;
+    _compact = true;
   }
-  _len += window;
+  _len = kept + rest;
 }
 
 void HitBatcher::CloseWindow() {
@@ -353,21 +361,20 @@ void HitBatcher::CloseWindow() {
   }
   const auto span =
     static_cast<duckdb::idx_t>(Row(_len - 1) - Row(_window) + 1);
-  if (!_collects || IsDense(hits, span)) {
-    KeepSparseGroup();
-    CloseDense();
+  if (!_filters.PicksRows() || IsDense(hits, span)) {
+    FilterSparse();
+    if (Ready()) {
+      _compact_dense = true;
+    } else {
+      _ready = Pending::Dense;
+      _batch = _len;
+    }
     return;
   }
-  _window = _len;
   constexpr duckdb::idx_t kFilteredTogether = 256;
-  if (_prefetch || _window - _group >= kFilteredTogether ||
-      _len == STANDARD_VECTOR_SIZE) {
-    KeepSparseGroup();
-  }
-  if (_len == STANDARD_VECTOR_SIZE) {
-    _ready = Pending::Scratch;
-    _batch = _len;
-    _compact = true;
+  _window = _len;
+  if (++_windows >= _together || _len >= kFilteredTogether) {
+    FilterSparse();
   }
 }
 

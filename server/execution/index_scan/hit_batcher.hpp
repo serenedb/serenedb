@@ -41,7 +41,8 @@ namespace irs {
 class HitBatcher {
  public:
   HitBatcher(std::span<const ColumnstoreProjection> projections,
-             irs::field_id pk_field_id, bool track_scores, bool prefetch);
+             irs::field_id pk_field_id, bool track_scores, bool prefetch,
+             bool collects);
 
   HitBatcher(const HitBatcher&) = delete;
   HitBatcher& operator=(const HitBatcher&) = delete;
@@ -133,8 +134,8 @@ class HitBatcher {
   void CloseWindow();
   void CloseDense();
   void CloseGroup();
-  duckdb::idx_t FilterGroup(duckdb::idx_t hits);
-  void KeepSparseGroup();
+  duckdb::idx_t FilterHits(duckdb::idx_t hits);
+  void FilterSparse();
   void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
   void ScatterGroup(uint64_t anchor, duckdb::idx_t span);
   std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
@@ -167,7 +168,10 @@ class HitBatcher {
   const irs::field_id _pk_field_id;
   const bool _track_scores;
   const bool _prefetch;
+  const bool _collects;
   uint32_t _seg_idx = 0;
+  uint32_t _windows = 0;
+  uint32_t _together = 1;
 
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;
@@ -214,7 +218,6 @@ class HitBatcher {
   bool _compact = false;
   bool _compact_dense = false;
   bool _bound = false;
-  bool _collects = false;
 };
 
 }  // namespace irs

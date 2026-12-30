@@ -362,7 +362,7 @@ target_link_libraries(
         search-benchmark-common
 )
 sdb_precompile_headers(iresearch-tests REUSE_FROM iresearch-test-support)
-sdb_unfused_sources(iresearch-tests "utils/geo/")
+sdb_unfused_sources(iresearch-tests "utils/geo/globe_test")
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(

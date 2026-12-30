@@ -34,6 +34,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -265,12 +266,13 @@ TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
   ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
   ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
     << stream.Error();
-  stream.Outgoing().emplace_back(body.data(), body.size());
+  for (size_t at = 0, size = 0; at != body.size(); at += size) {
+    size = std::min(at % 40009 + 1, body.size() - at);
+    stream.Outgoing().emplace_back(body.data() + at, size);
+  }
   EXPECT_EQ(stream.TryWrite(), Stream::Status::Again);
   EXPECT_LE(stream.PendingOutput(), Stream::kInputSize + 1024);
-  const auto unencrypted =
-    stream.Outgoing().empty() ? 0 : stream.Outgoing().back().size();
-  EXPECT_GE(unencrypted, body.size() / 2);
+  EXPECT_LE(stream.BytesSent(), body.size() / 2);
 
   read.Notify();
   EXPECT_TRUE(stream.Write()) << stream.Error();
@@ -285,15 +287,17 @@ TEST_F(StreamTlsTest, OnlyTheLastRecordOfAWriteIsLimited) {
     std::vector<size_t> records;
   };
   const std::vector<Case> cases{
+    {{0}, {}},
     {{100}, {100}},
+    {{0, 32, 1022, 0, 9}, {1063}},
     {{8192}, {8192}},
     {{8193}, {1, 8192}},
     {{16384}, {8192, 8192}},
-    {{20000}, {11808, 8192}},
-    {{100000}, {16384, 16384, 16384, 16384, 16384, 9888, 8192}},
+    {{20000}, {16384, 3616}},
+    {{100000}, {16384, 16384, 16384, 16384, 16384, 16384, 1696}},
     {{70000}, {16384, 16384, 16384, 16384, 4464}},
-    {{200, 30000}, {200, 16384, 5424, 8192}},
-    {{9000, 5}, {9000, 5}},
+    {{200, 30000}, {16384, 5624, 8192}},
+    {{9000, 5}, {813, 8192}},
     {{9000, 0, 0}, {808, 8192}},
   };
   uint16_t port = 0;

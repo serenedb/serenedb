@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE payload_rows AS
+SELECT i, [i, i + 1] AS pair, struct_pack(id := i, tag := 'label-' || i) AS info,
+       CASE WHEN i % 2048 = 0 THEN NULL ELSE 'long payload for row ' || i END AS note
+FROM range(4097) t(i);
+
+query
+SELECT count(*) AS joined, count(r.note) AS present, sum(l.i) AS total,
+       bool_and(r.pair[1] = l.i AND r.info.id = l.i AND r.pair[2] = l.i + 1) AS aligned
+FROM payload_rows l JOIN payload_rows r ON l.i = r.i;
+----
+joined	present	total	aligned
+4097	4094	8390656	t
+
+query
+SELECT count(*) AS joined, count(r.note) AS present,
+       bool_and(r.pair[1] = l.i AND r.info.tag = 'label-' || l.i) AS aligned
+FROM payload_rows l JOIN payload_rows r ON l.i > r.i - 1 AND l.i < r.i + 1;
+----
+joined	present	aligned
+4097	4094	t
+
+query
+WITH shifted AS (
+  SELECT i, lead(info, 2) OVER (ORDER BY i) AS next_info,
+         lead(pair, 1) OVER (ORDER BY i) AS next_pair
+  FROM payload_rows
+)
+SELECT i, next_info.tag AS tag, next_pair[2] AS following
+FROM shifted
+WHERE i IN (2046, 2047, 2048, 4094, 4095, 4096)
+ORDER BY i;
+----
+i	tag	following
+2046	label-2048	2048
+2047	label-2049	2049
+2048	label-2050	2050
+4094	label-4096	4096
+4095	NULL	4097
+4096	NULL	NULL
+
+query
+WITH projected AS MATERIALIZED (
+  SELECT info, note, i, pair, pair AS duplicate FROM payload_rows
+)
+SELECT i % 4 AS bucket, count(DISTINCT info.id) FILTER (WHERE note IS NOT NULL) AS tagged,
+       count(DISTINCT pair[2]) AS unique_next, bool_and(duplicate = pair) AS same
+FROM projected
+GROUP BY bucket ORDER BY bucket;
+----
+bucket	tagged	unique_next	same
+0	1022	1025	t
+1	1024	1024	t
+2	1024	1024	t
+3	1024	1024	t

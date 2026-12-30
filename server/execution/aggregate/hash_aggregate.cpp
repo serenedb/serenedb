@@ -535,7 +535,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
     if (aggregate.GetFilter()) {
       DataChunk filter_chunk;
       auto& filtered_data = sink.filter_set.GetFilterData(idx);
-      filter_chunk.InitializeEmpty(filtered_data.filtered_payload.GetTypes());
+      filter_chunk.InitializeEmpty(filtered_data.filtered_payload);
 
       // Add the filter Vector (BOOL)
       auto& filter_ref = *aggregate.GetFilter();
@@ -560,7 +560,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
       // Because the 'input' chunk needs to be re-used after this, we need to
       // create a duplicate of it, that we can apply the filter to
       DataChunk filtered_input;
-      filtered_input.InitializeEmpty(chunk.GetTypes());
+      filtered_input.InitializeEmpty(chunk);
 
       for (idx_t group_idx = 0;
            group_idx < grouped_aggregate_data.groups.size(); group_idx++) {

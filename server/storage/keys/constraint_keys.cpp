@@ -249,7 +249,7 @@ std::vector<duckdb::Value> ConstraintKeyEncoder::ValuesOf(
   duckdb::DataChunk& chunk, std::span<const ColumnId> column_ids,
   duckdb::idx_t row) const {
   duckdb::DataChunk one;
-  one.InitializeEmpty(chunk.GetTypes());
+  one.InitializeEmpty(chunk);
   one.Slice(chunk, row, row + 1);
   std::vector<duckdb::Value> values;
   values.reserve(_key.columns.size());

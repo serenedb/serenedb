@@ -11,6 +11,7 @@
 
 #include "server/execution/sample/reservoir.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -308,7 +309,7 @@ void ReservoirSample::UpdateSampleAppend(DataChunk& this_, DataChunk& other,
   if (other.size() == 0) {
     return;
   }
-  D_ASSERT(this_.GetTypes() == other.GetTypes());
+  D_ASSERT(absl::c_equal(this_.GetTypesView(), other.GetTypesView()));
 
   for (idx_t i = 0; i < this_.ColumnCount(); i++) {
     D_ASSERT(this_.data[i].GetVectorType() == VectorType::FLAT_VECTOR);
@@ -466,7 +467,7 @@ void ReservoirSamplePercentage::AddToReservoir(DataChunk& input) {
       if (append_to_next_sample > 0) {
         // we need to also add to the next sample
         DataChunk new_chunk;
-        new_chunk.InitializeEmpty(input.GetTypes());
+        new_chunk.InitializeEmpty(input);
         new_chunk.Slice(input, *FlatVector::IncrementalSelectionVector(),
                         append_to_current_sample_count);
         new_chunk.Flatten();

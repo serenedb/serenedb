@@ -46,13 +46,15 @@ JoinHashTable::BuildState::BuildState(JoinHashTable& ht)
   : selection(STANDARD_VECTOR_SIZE) {
   auto& allocator = ht.buffer_manager.GetBufferAllocator();
   auto& types = ht.layout_ptr->GetTypes();
-  source.Initialize(allocator, types, std::vector<bool>(types.size(), false));
   std::vector<bool> initialize_indices(types.size(), false);
-  for (idx_t i = 0; i < ht.build_types.size(); i++) {
-    initialize_indices[ht.condition_types.size() + i] =
-      bool(ht.GetDictSurvivingColumn(i));
+  source.Initialize(allocator, types, initialize_indices);
+  if (ht.HasDictSurvivingColumns()) {
+    for (idx_t i = 0; i < ht.build_types.size(); i++) {
+      initialize_indices[ht.condition_types.size() + i] =
+        bool(ht.GetDictSurvivingColumn(i));
+    }
+    dictionary_indices.Initialize(allocator, types, initialize_indices);
   }
-  dictionary_indices.Initialize(allocator, types, initialize_indices);
   hashes.Initialize(allocator, {LogicalType::HASH, LogicalType::HASH});
 }
 

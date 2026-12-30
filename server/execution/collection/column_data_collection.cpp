@@ -11,7 +11,10 @@
 
 #include "server/execution/collection/column_data_collection.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+
+#include <ranges>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
@@ -212,12 +215,13 @@ Value ColumnDataRowCollection::GetValue(idx_t column, idx_t index) const {
 //===--------------------------------------------------------------------===//
 // ColumnDataChunkIterator
 //===--------------------------------------------------------------------===//
+static std::vector<column_t> AllColumnIds(idx_t count) {
+  return std::vector<column_t>(std::from_range,
+                               std::views::iota(column_t{0}, count));
+}
+
 ColumnDataChunkIterationHelper ColumnDataCollection::Chunks() const {
-  std::vector<column_t> column_ids;
-  for (idx_t i = 0; i < ColumnCount(); i++) {
-    column_ids.push_back(i);
-  }
-  return Chunks(column_ids);
+  return Chunks(AllColumnIds(ColumnCount()));
 }
 
 ColumnDataChunkIterationHelper ColumnDataCollection::Chunks(
@@ -232,12 +236,11 @@ ColumnDataChunkIterationHelper::ColumnDataChunkIterationHelper(
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::
   ColumnDataChunkIterator(optional_ptr<const ColumnDataCollection> collection_p,
                           std::vector<column_t> column_ids_p)
-  : collection(collection_p),
-    scan_chunk(std::make_unique<DataChunk>()),
-    row_index(0) {
+  : collection(collection_p), row_index(0) {
   if (!collection) {
     return;
   }
+  scan_chunk = std::make_unique<DataChunk>();
   collection->InitializeScan(scan_state, std::move(column_ids_p));
   collection->InitializeScanChunk(scan_state, *scan_chunk);
   collection->Scan(scan_state, *scan_chunk);
@@ -1066,7 +1069,7 @@ static bool IsComplexType(const LogicalType& type) {
 void ColumnDataCollection::Append(ColumnDataAppendState& state,
                                   DataChunk& input) {
   D_ASSERT(!finished_append);
-  D_ASSERT(types == input.GetTypes());
+  D_ASSERT(absl::c_equal(input.GetTypesView(), types));
 
   auto& segment = *segments.back();
   for (idx_t vector_idx = 0; vector_idx < types.size(); vector_idx++) {
@@ -1122,12 +1125,7 @@ void ColumnDataCollection::Append(const ColumnDataCollection& other) {
 //===--------------------------------------------------------------------===//
 void ColumnDataCollection::InitializeScan(
   ColumnDataScanState& state, ColumnDataScanProperties properties) const {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    column_ids.push_back(i);
-  }
-  InitializeScan(state, std::move(column_ids), properties);
+  InitializeScan(state, AllColumnIds(ColumnCount()), properties);
 }
 
 void ColumnDataCollection::InitializeScan(
@@ -1157,7 +1155,7 @@ void ColumnDataCollection::InitializeScan(
 bool ColumnDataCollection::Scan(ColumnDataParallelScanState& state,
                                 ColumnDataLocalScanState& lstate,
                                 DataChunk& result) const {
-  D_ASSERT(result.GetTypes() == types);
+  D_ASSERT(absl::c_equal(result.GetTypesView(), types));
   result.Reset();
 
   idx_t chunk_index;
@@ -1185,14 +1183,7 @@ void ColumnDataCollection::InitializeScanChunk(Allocator& allocator,
 
 void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState& state,
                                                DataChunk& chunk) const {
-  std::vector<LogicalType> chunk_types;
-  chunk_types.reserve(state.column_ids.size());
-  for (idx_t i = 0; i < state.column_ids.size(); i++) {
-    auto column_idx = state.column_ids[i];
-    D_ASSERT(column_idx < types.size());
-    chunk_types.push_back(types[column_idx]);
-  }
-  chunk.Initialize(allocator->GetAllocator(), chunk_types);
+  chunk.InitializeProjected(allocator->GetAllocator(), types, state.column_ids);
 }
 
 bool ColumnDataCollection::NextScanIndex(ColumnDataScanState& state,
@@ -1388,7 +1379,7 @@ idx_t ColumnDataCollection::ChunkCount() const {
 
 void ColumnDataCollection::FetchChunk(idx_t chunk_idx,
                                       DataChunk& result) const {
-  D_ASSERT(result.GetTypes() == types);
+  D_ASSERT(absl::c_equal(result.GetTypesView(), types));
   D_ASSERT(chunk_idx < ChunkCount());
   for (auto& segment : segments) {
     if (chunk_idx >= segment->ChunkCount()) {

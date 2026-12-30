@@ -122,7 +122,7 @@ static void EnumRangeBoundaryFunction(DataChunk& input, ExpressionState& state,
 
 static void EnumCodeFunction(DataChunk& input, ExpressionState& state,
                              Vector& result) {
-  D_ASSERT(input.GetTypes().size() == 1);
+  D_ASSERT(input.ColumnCount() == 1);
   result.Reinterpret(input.data[0]);
 }
 

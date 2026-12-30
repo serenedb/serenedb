@@ -24,6 +24,11 @@ SET allowed_configs=['TimeZone']
 statement ok
 SET allowed_configs=['pivot_limit', 'EXPLAIN_output', 'memory_limit', 'statement_timeout']
 
+query
+SELECT current_setting('allowed_configs')
+----
+[explain_output, memory_limit, pivot_limit, statement_timeout]
+
 statement ok
 SET lock_configuration=true
 

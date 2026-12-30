@@ -1,4 +1,4 @@
-# description: the table of a thread that grows with its groups is given up when its rows and the copies of their texts would reach the limit, also if the rows only refer to the texts: then it holds no dictionary any more, only the scan holds that of its last block, and with a higher limit the table holds all four
+# description: the table of a thread that grows with its groups is given up when its rows and the copies of their texts would reach the limit, also if the rows only refer to the texts: then no dictionary is held any more, and with a higher limit the table holds all four
 
 control substitution on
 
@@ -89,15 +89,15 @@ SET GLOBAL sdb_object_cache_size = 1;
 
 onlyif limit=72MB
 query
-SELECT memory_usage_bytes BETWEEN 1 AND 700000 AS only_the_scan FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT memory_usage_bytes AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
-only_the_scan
-t
+held
+0
 
 
 onlyif limit=200MB
 query
-SELECT memory_usage_bytes > 1500000 AS every_dictionary FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT memory_usage_bytes >= 4 * 450000 AS every_dictionary FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
 every_dictionary
 t

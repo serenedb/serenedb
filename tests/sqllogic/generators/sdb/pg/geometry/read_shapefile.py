@@ -217,7 +217,20 @@ t.expect("SELECT n, ST_AsText(geom) AS geom FROM shp_idx WHERE n IN (1, 2048, 20
          ["n", "geom"], [[i, f"POINT({i} -{i})"] for i in (1, 2048, 2049, COUNT)])
 t.expect("SELECT count(*) AS c FROM ((SELECT * FROM shp_rows EXCEPT SELECT * FROM shp_idx) UNION ALL "
          "(SELECT * FROM shp_idx EXCEPT SELECT * FROM shp_rows))", ["c"], [[0]])
+t.expect(f"SELECT n FROM shp_idx WHERE n IN (1, 2048, 2049, {COUNT}) AND geom && ST_MakeEnvelope(2, -2048, 2048, -2) "
+         "ORDER BY n", ["n"], [[2048]])
 t.statement("DROP VIEW shp_rows CASCADE")
+
+t.section("The index finds only the rows that are still there after the file has lost some.")
+write_shapefile("shrinks", POINT, [point(i, i) for i in range(1, 6)], [N], [[str(i).encode()] for i in range(1, 6)])
+t.statement("CREATE VIEW shrinking AS SELECT * FROM read_shapefile('${__TEST_DIR__}/shrinks.shp')")
+t.statement("CREATE INDEX shrinking_idx ON shrinking USING inverted(n)")
+t.expect("SELECT n, ST_AsText(geom) AS geom FROM shrinking_idx WHERE n IN (2, 5) ORDER BY n", ["n", "geom"],
+         [[2, "POINT(2 2)"], [5, "POINT(5 5)"]])
+write_shapefile("shrinks", POINT, [point(i, i) for i in range(1, 4)], [N], [[str(i).encode()] for i in range(1, 4)])
+t.expect("SELECT n, ST_AsText(geom) AS geom FROM shrinking_idx WHERE n IN (2, 5) ORDER BY n", ["n", "geom"],
+         [[2, "POINT(2 2)"]])
+t.statement("DROP VIEW shrinking CASCADE")
 
 t.section("A .dbf with fewer records than shapes gives the rest no attributes.")
 write_shapefile("fewer", POINT, [point(1, 1), point(2, 2), point(3, 3)], [N, ("v", "N", 4, 0)],
@@ -324,5 +337,24 @@ t.expect("SELECT regexp_replace(file_name, '.*/', '') AS file, shape_type, shape
           ["pointm.shp", "POINT M", 1, "BOX(0 0,0 0)", "NULL"],
           ["polys.shp", "POLYGON", 5, "BOX(0 0,0 0)", "NULL"],
           ["pts.shp", "POINT", 3, "BOX(1 -4,3.5 2)", "NULL"]])
+
+KINDS = [(13, "LINESTRING ZM"), (15, "POLYGON ZM"), (18, "MULTIPOINT ZM"), (21, "POINT M"), (23, "LINESTRING M"),
+         (25, "POLYGON M"), (28, "MULTIPOINT M")]
+for kind, _ in KINDS:
+    write_shapefile(f"kind_{kind}", kind, [], [N], [])
+t.expect("SELECT shape_type FROM shapefile_metadata('${__TEST_DIR__}/kind_*.shp') ORDER BY file_name", ["shape_type"],
+         [[name] for _, name in KINDS])
+
+t.section("A header may claim a million shapes more than the index has, and the fields of a .dbf may end before "
+          "its header does.")
+write_shapefile("claims", POINT, [point(1, 2), point(3, 4)], [N], [[b"1"], [b"2"]])
+shp, shx = shapefile(POINT, [point(1, 2), point(3, 4)])
+write("claims.shx", header(POINT, 50 + 4 * (1 << 20), (0, 0, 0, 0)) + shx[100:])
+t.expect(read("claims", "n, ST_AsText(geom) AS geom"), ["n", "geom"], [[1, "POINT(1 2)"], [2, "POINT(3 4)"]])
+write_shapefile("backlink", POINT, [point(1, 2)], [N], [[b"1"]])
+table = dbf([N], [[b"1"]])
+size = struct.unpack_from("<H", table, 8)[0]
+write("backlink.dbf", table[:8] + struct.pack("<H", size + 263) + table[10:size] + bytes(263) + table[size:])
+t.expect(read("backlink", "*").replace("SELECT *", "SELECT n, ST_AsText(geom) AS geom"), ["n", "geom"], [[1, "POINT(1 2)"]])
 
 t.write()

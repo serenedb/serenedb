@@ -39,6 +39,7 @@
 #include "server/formats/flatgeobuf/output.hpp"
 #include "server/formats/flatgeobuf/read_flatgeobuf.hpp"
 #include "server/function/binder.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
@@ -105,7 +106,8 @@ std::vector<BoundOrderByNode> OrderFeatures(
   std::vector<BoundOrderByNode> orders;
   if (data.with_index) {
     std::vector<std::unique_ptr<Expression>> arguments;
-    arguments.push_back(std::move(columns[data.geometry]));
+    arguments.push_back(BoundCastExpression::AddCastToType(
+      context, std::move(columns[data.geometry]), LogicalType::GEOMETRY()));
     orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
                         FunctionBinder{context}.BindScalarFunction(
                           "st_hilbert", std::move(arguments)));
@@ -124,12 +126,15 @@ struct EncodedRows final : PreparedBatchData {
     for (auto& block : other.blocks) {
       blocks.push_back(std::move(block));
     }
+    bytes += other.bytes;
     other.output = {};
     other.blocks.clear();
+    other.bytes = 0;
   }
 
   fgb::Output output;
   std::vector<Block> blocks;
+  idx_t bytes = 0;
 };
 
 class Encoder {
@@ -160,6 +165,7 @@ class Encoder {
     std::memcpy(pin.GetDataMutable(), _bytes.data(), _bytes.size());
     rows.blocks.push_back(
       {.memory = pin.GetBlockHandle(), .size = _bytes.size()});
+    rows.bytes += _bytes.size();
     _bytes.clear();
   }
 
@@ -232,6 +238,12 @@ std::unique_ptr<PreparedBatchData> PrepareBatch(
   return rows;
 }
 
+idx_t SizeSoFar(GlobalFunctionData& global) {
+  auto& state = downCast<WriterState>(global);
+  absl::MutexLock guard{state.lock};
+  return state.rows.bytes;
+}
+
 void FlushBatch(ClientContext&, FunctionData&, GlobalFunctionData& global,
                 PreparedBatchData& batch) {
   auto& state = downCast<WriterState>(global);
@@ -298,6 +310,7 @@ void SetFlatGeobufWriter(CopyFunction& function) {
   function.flush_batch = FlushBatch;
   function.desired_batch_size = DesiredBatchSize;
   SetCopyFileCallbacks(function);
+  function.file_size_bytes = SizeSoFar;
   function.parallel_sink = true;
 }
 

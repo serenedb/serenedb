@@ -180,11 +180,60 @@ write("names", MAGIC + header(POINT, [("a", "Int"), ("a", "Int"), ("geom", "Int"
 t.expect("SELECT string_agg(column_name, ' ') AS names FROM (DESCRIBE FROM read_flatgeobuf("
          "'${__TEST_DIR__}/names.fgb'))", ["names"], [["a a_1 geom geom_1"]])
 
-t.section("Damaged files.")
 ONE = feature(shape(1, 2))
 INT = [("a", "Int")]
 TWO = [feature(shape(1, 2)), feature(shape(3, 4))]
 INDEXED = MAGIC + header(POINT, count=2, node_size=16)
+write("no_count", MAGIC + header(POINT, node_size=16) + b"".join(TWO))
+t.expect(read("no_count", "ST_AsText(geom) AS geom"), ["geom"], [["POINT(1 2)"], ["POINT(3 4)"]])
+t.expect("SELECT feature_count, has_index FROM flatgeobuf_metadata('${__TEST_DIR__}/no_count.fgb')",
+         ["feature_count", "has_index"], [["NULL", "f"]])
+
+t.section("An index over a view fetches single features. When the file has lost some since, the others are found, and "
+          "when it is damaged, the query says so.")
+ROWS = [feature(shape(at, at), value(0, "Int", at)) for at in range(1, 6)]
+
+
+def places(rows):
+    return [sum(len(row) for row in rows[:at]) for at in range(len(rows))]
+
+
+def with_tree(rows):
+    return MAGIC + header(POINT, INT, count=len(rows), node_size=16) + tree(*places(rows)) + b"".join(rows)
+
+
+def without_tree(rows):
+    return MAGIC + header(POINT, INT) + b"".join(rows)
+
+
+def fetch(name, wanted="2, 5"):
+    return f"SELECT a, ST_AsText(geom) AS geom FROM {name}_idx WHERE a IN ({wanted}) ORDER BY a"
+
+
+for name, build in [("tree", with_tree), ("plain", without_tree)]:
+    write(name, build(ROWS))
+    t.statement(f"CREATE VIEW {name}_rows AS SELECT * FROM read_flatgeobuf('${{__TEST_DIR__}}/{name}.fgb')")
+    t.statement(f"CREATE INDEX {name}_idx ON {name}_rows USING inverted(a)")
+    t.expect(fetch(name), ["a", "geom"], [[2, "POINT(2 2)"], [5, "POINT(5 5)"]])
+    t.expect(f"SELECT a FROM {name}_idx WHERE a IN (1, 2, 5) AND geom && ST_MakeEnvelope(2, 2, 3, 3) ORDER BY a",
+             ["a"], [[2]])
+    write(name, build(ROWS[:3]))
+    t.expect(fetch(name), ["a", "geom"], [[2, "POINT(2 2)"]])
+HEAD = MAGIC + header(POINT, INT, count=5, node_size=16)
+for data, error in [
+    (HEAD + tree(0, 10 ** 6, 0, 0, 0) + b"".join(ROWS), "its index has the wrong place of feature 1"),
+    (HEAD + tree(*[len(b"".join(ROWS)) - 2] * 5) + b"".join(ROWS), "its last feature is cut off"),
+    (HEAD + tree(*places(ROWS)) + ROWS[0] + struct.pack("<I", 10 ** 6) + b"".join(ROWS)[len(ROWS[0]) + 4:],
+     "a feature ends after the file"),
+]:
+    write("tree", data)
+    t.error(fetch("tree", "2"), error)
+for data, error in [(b"\x01\x00", "its last feature is cut off"), (struct.pack("<I", 1000), "feature 5 ends after the file")]:
+    write("plain", without_tree(ROWS) + data)
+    t.error(fetch("plain", "2"), error)
+t.statement("DROP VIEW tree_rows, plain_rows CASCADE")
+
+t.section("Damaged files.")
 for name, data, error in [
     ("empty", b"", "it is only 0 bytes long"),
     ("short", MAGIC, "it is only 8 bytes long"),

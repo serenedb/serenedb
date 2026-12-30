@@ -36,18 +36,35 @@ def deltas(tag, values):
     return packed(tag, [zigzag(value) for value in values])
 
 
-def blob(kind, content, raw_size=None, blob_size=None, is_raw=False):
+def lz4(content):
+    """A block of literals only."""
+    size = len(content)
+    if size < 15:
+        return bytes([size << 4]) + content
+    rest = size - 15
+    return b"\xf0" + b"\xff" * (rest // 255) + bytes([rest % 255]) + content
+
+
+def zstd(content):
+    """A frame of one raw block."""
+    return b"\x28\xb5\x2f\xfd\xa0" + struct.pack("<I", len(content)) + struct.pack(
+        "<I", 1 | len(content) << 3)[:3] + content
+
+
+def blob(kind, content, raw_size=None, blob_size=None, is_raw=False, codec=3, index=b""):
+    pack = {3: zlib.compress, 4: bytes, 5: bytes, 6: lz4, 7: zstd}
     data = (message(1, content) if is_raw else
             number(2, len(content) if raw_size is None else raw_size) +
-            message(3, zlib.compress(content)))
-    header = message(1, kind) + number(3, len(data) if blob_size is None else blob_size)
+            (message(codec, pack[codec](content)) if codec else b""))
+    header = (message(1, kind) + (message(2, index) if index else b"") +
+              number(3, len(data) if blob_size is None else blob_size))
     return struct.pack(">i", len(header)) + header + data
 
 
-def osm(*groups):
-    table = b"".join(message(1, string) for string in STRINGS)
+def osm(*groups, strings=STRINGS, more=b"", **options):
+    table = b"".join(message(1, string) for string in strings)
     return (blob(HEADER, b"") +
-            blob(DATA, message(1, table) + b"".join(message(2, group) for group in groups)))
+            blob(DATA, message(1, table) + b"".join(message(2, group) for group in groups) + more, **options))
 
 
 def tags(keys, values):
@@ -136,6 +153,37 @@ t.expect("SELECT count(*) AS c FROM ((SELECT * FROM osm_elements EXCEPT SELECT *
          "(SELECT * FROM osm_idx EXCEPT SELECT * FROM osm_elements))", ["c"], [[0]])
 t.statement("DROP VIEW osm_elements CASCADE")
 
+t.section("Blobs of other compressions, with a long header, and what a newer version of the format may add.")
+UNKNOWN = number(77, 5) + message(78, b"new")
+for name, options in [("lz4", {"codec": 6}), ("zstd", {"codec": 7}), ("long_header", {"index": b"i" * 500})]:
+    write(name, osm(node(ID, TAG, COORDINATES), way(ID, TAG, INFO, deltas(8, [1, 1, -1])), **options))
+    t.expect(f"SELECT kind, id, lat, lon, refs FROM read_osm('${{__TEST_DIR__}}/{name}.osm.pbf')",
+             ["kind", "id", "lat", "lon", "refs"],
+             [["node", -4, 1, 2, "NULL"], ["way", 7, "NULL", "NULL", "{1,2,1}"]])
+write("newer", osm(node(ID, TAG, COORDINATES, message(4, number(1, 3) + UNKNOWN), UNKNOWN),
+                   message(2, deltas(1, [1]) + deltas(8, [10 ** 7]) + deltas(9, [10 ** 7]) + UNKNOWN),
+                   way(ID, deltas(8, [1, 1]), deltas(9, [5, 5]), deltas(10, [6, 6]), UNKNOWN),
+                   relation() + UNKNOWN, UNKNOWN, more=UNKNOWN))
+t.expect("SELECT kind, id, lat, lon, refs, version FROM read_osm('${__TEST_DIR__}/newer.osm.pbf')",
+         ["kind", "id", "lat", "lon", "refs", "version"],
+         [["node", -4, 1, 2, "NULL", 3], ["node", 1, 1, 1, "NULL", "NULL"], ["way", 7, "NULL", "NULL", "{1,2}", "NULL"],
+          ["relation", 7, "NULL", "NULL", "{5}", "NULL"]])
+
+t.section("Coordinates and times in other units, from another origin.")
+write("units", osm(node(ID, COORDINATES), dense(info=DENSE_INFO),
+                   more=number(17, 1000) + number(18, 1) + number(19, 5 * 10 ** 8) + number(20, -10 ** 9)))
+t.expect("SELECT id, lat, lon, timestamp FROM read_osm('${__TEST_DIR__}/units.osm.pbf')",
+         ["id", "lat", "lon", "timestamp"],
+         [[-4, 10.5, 19, "NULL"], [1, 10.5, 9, "1970-01-12 13:46:40+00"], [2, 20.5, 19, "1970-01-12 13:46:40.001+00"]])
+
+t.section("An index whose file has become another one since finds the rows that are still there.")
+write("changing", osm(dense(ids=5, lats=5, lons=5, keys_values=())))
+t.statement("CREATE VIEW changing_elements AS SELECT * FROM read_osm('${__TEST_DIR__}/changing.osm.pbf')")
+t.statement("CREATE INDEX changing_idx ON changing_elements USING inverted(id)")
+t.expect("SELECT id, lat FROM changing_idx WHERE id >= 2 AND lat < 5 ORDER BY id", ["id", "lat"],
+         [[2, 2], [3, 3], [4, 4]])
+t.statement("DROP VIEW changing_elements CASCADE")
+
 t.section("Damaged files.")
 for name, data, error in [
     ("empty", b"", "it does not start with an OSMHeader"),
@@ -148,6 +196,10 @@ for name, data, error in [
      "a blob claims 2147483647 bytes"),
     ("zero_raw_size", blob(HEADER, b"") + blob(DATA, b"", raw_size=0),
      "a blob claims 0 bytes"),
+    ("no_data", blob(HEADER, b"") + blob(DATA, b"", codec=0), "a blob has no data"),
+    ("lzma", osm(codec=4), "is compressed with LZMA, which is not supported"),
+    ("bzip2", osm(codec=5), "is compressed with bzip2, which is not supported"),
+    ("text", osm(node(ID, COORDINATES), strings=(b"", b"\xff")), "has a string that is not valid UTF-8"),
     ("no_id", osm(node(COORDINATES)), "an element has no id"),
     ("no_way_id", osm(way(TAG)), "an element has no id"),
     ("no_coordinates", osm(node(ID)), "a node has no coordinates"),

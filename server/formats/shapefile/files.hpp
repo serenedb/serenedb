@@ -53,7 +53,6 @@ enum class ShapeType : int32_t {
   PolyLineM = 23,
   PolygonM = 25,
   MultiPointM = 28,
-  MultiPatch = 31,
 };
 
 constexpr bool HasZ(ShapeType type) noexcept {
@@ -129,7 +128,6 @@ class ShpFile {
 
   ShapeType Type() const noexcept { return _type; }
   uint32_t Count() const noexcept { return _count; }
-  uint64_t Size() const noexcept { return _shp_size; }
   const std::array<double, 4>& Min() const noexcept { return _min; }
   const std::array<double, 4>& Max() const noexcept { return _max; }
 

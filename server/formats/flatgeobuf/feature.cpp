@@ -326,7 +326,7 @@ void PropertyReader::Decode(Vector& out, uint32_t column,
       return absl::little_endian::Load<T>(place);
     });
   };
-  const auto& [name, type, precision, scale] = _header.columns[column];
+  const auto& [name, type] = _header.columns[column];
   switch (type) {
     case ColumnType::Byte:
       number.template operator()<int8_t>();

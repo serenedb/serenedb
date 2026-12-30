@@ -67,9 +67,7 @@ Header ReadHeader(std::span<const std::byte> bytes) {
     header.columns.push_back(
       {.name = std::string{column.String(at(ColumnField::Name))},
        .type = static_cast<ColumnType>(
-         column.Scalar<uint8_t>(at(ColumnField::Type), 0)),
-       .precision = column.Scalar<int32_t>(at(ColumnField::Precision), -1),
-       .scale = column.Scalar<int32_t>(at(ColumnField::Scale), -1)});
+         column.Scalar<uint8_t>(at(ColumnField::Type), 0))});
   }
   if (const auto crs = root.Table(at(HeaderField::Crs)); crs.Exists()) {
     const auto organization = crs.String(at(CrsField::Organization));
@@ -98,12 +96,6 @@ std::string WriteHeader(const Header& header) {
     const auto name = builder.CreateString(column.name);
     builder.StartTable();
     builder.AddOffset(at(ColumnField::Name), name);
-    if (column.precision >= 0) {
-      builder.AddScalar(at(ColumnField::Precision), column.precision);
-    }
-    if (column.scale >= 0) {
-      builder.AddScalar(at(ColumnField::Scale), column.scale);
-    }
     builder.AddScalar(at(ColumnField::Type), std::to_underlying(column.type));
     columns.push_back(builder.EndTable());
   }

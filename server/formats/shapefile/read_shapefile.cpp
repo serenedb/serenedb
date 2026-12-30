@@ -647,8 +647,6 @@ std::string_view NameOf(shp::ShapeType type) {
       return "POLYGON M";
     case MultiPointM:
       return "MULTIPOINT M";
-    case MultiPatch:
-      return "MULTIPATCH";
   }
   return "";
 }

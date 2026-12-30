@@ -79,8 +79,6 @@ enum class HeaderField : uint8_t {
 enum class ColumnField : uint8_t {
   Name = 0,
   Type = 1,
-  Precision = 5,
-  Scale = 6,
 };
 
 enum class CrsField : uint8_t {
@@ -110,8 +108,6 @@ inline constexpr uint16_t kNodeSize = 16;
 struct Column {
   std::string name;
   ColumnType type = ColumnType::String;
-  int32_t precision = -1;
-  int32_t scale = -1;
 };
 
 using Bounds = std::array<double, 4>;

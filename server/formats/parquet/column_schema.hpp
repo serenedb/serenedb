@@ -168,8 +168,6 @@ struct ParquetColumnSchema {
   uint32_t type_scale = 0;
   duckdb_parquet::Type::type parquet_type = duckdb_parquet::Type::INT32;
   ParquetExtraTypeInfo type_info = ParquetExtraTypeInfo::NONE;
-  //! Whether the column can be recognized as a GEOMETRY type
-  bool allow_geometry = false;
   std::vector<ParquetColumnSchema> children;
   optional_idx field_id;
   //! Whether a column is nullable or not

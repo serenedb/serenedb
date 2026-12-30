@@ -128,7 +128,6 @@ struct StoreWrites {
   bool replaces_rows = false;
   bool insertion_order = false;
   bool alone = false;
-  bool merge_inserted = false;
   bool removed_rows = false;
   // The keys the table enforces, and what this transaction's rows were
   // checked against: the keys of the rows it still buffers, how many of those

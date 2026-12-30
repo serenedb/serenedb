@@ -197,9 +197,10 @@ class WinnerReader {
 class GroupCounts {
  public:
   GroupCounts(duckdb::ClientContext& context, const GroupKeys& keys,
-              size_t limit, size_t windows, size_t threads);
+              size_t limit, size_t threads);
 
   size_t Threads() const { return _threads; }
+  void SetWindows(size_t windows) { _windows.resize(windows); }
   HashRunWriter& NewWriter();
   void CollectRuns();
   void Search(size_t thread);

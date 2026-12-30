@@ -336,14 +336,13 @@ void WinnerReader::NoteKeys(duckdb::DataChunk& rows) {
 }
 
 GroupCounts::GroupCounts(duckdb::ClientContext& context, const GroupKeys& keys,
-                         size_t limit, size_t windows, size_t threads)
+                         size_t limit, size_t threads)
   : _context{context},
     _allocator{duckdb::BufferAllocator::Get(context)},
     _keys{keys},
     _limit{limit},
     _threads{threads},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)},
-    _windows(windows),
     _writers(threads),
     _readers(threads),
     _tops(threads) {

@@ -298,6 +298,7 @@ void CountGroups(ScanGlobalState& g, irs::TopGroups& top) {
     g.col_filters.clear();
     g.pushed_filters = nullptr;
   } else {
+    g.counts->SetWindows(windows);
     std::erase_if(g.cs_projections,
                   [&](const auto& projection) { return !is_key(projection); });
   }

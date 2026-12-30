@@ -91,23 +91,23 @@ bool KeySampler::Look(size_t place, duckdb::DataChunk& rows) {
   return look->Add(rows);
 }
 
-bool KeySampler::Leave(size_t place, size_t windows) {
-  _places[place].windows = windows;
+bool KeySampler::Leave(size_t place, size_t read_rows) {
+  _places[place].read_rows = read_rows;
   return _open_places.fetch_sub(1, std::memory_order_acq_rel) == 1;
 }
 
-KeySample KeySampler::Summarize(size_t windows, size_t limit) const {
+KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   static constexpr size_t kSlotsPerRun = 2;
   static constexpr size_t kFrequentKeys = 256;
   KeySample sample;
   size_t runs = 0;
-  double rows_per_window = 0;
-  for (const auto& [look, windows_of_look] : _places) {
+  double passed_shares = 0;
+  for (const auto& [look, read_rows] : _places) {
     if (look) {
       sample.places += 1;
       sample.rows += static_cast<double>(look->Rows());
-      rows_per_window += static_cast<double>(look->PassedRows()) /
-                         static_cast<double>(windows_of_look);
+      passed_shares += static_cast<double>(look->PassedRows()) /
+                       static_cast<double>(read_rows);
       runs += look->Runs().size();
     }
   }
@@ -119,7 +119,7 @@ KeySample KeySampler::Summarize(size_t windows, size_t limit) const {
   std::vector<const SampledKey*> frequent;
   const size_t runs_of_frequent = runs / kFrequentKeys + 2;
   uint8_t place = 0;
-  for (const auto& [look, windows_of_look] : _places) {
+  for (const auto& [look, read_rows] : _places) {
     if (!look) {
       continue;
     }
@@ -160,8 +160,8 @@ KeySample KeySampler::Summarize(size_t windows, size_t limit) const {
   for (const auto* const key : frequent) {
     sample.rows_of_winners += key->rows;
   }
-  sample.rows_of_table = rows_per_window / static_cast<double>(_count) *
-                         static_cast<double>(windows);
+  sample.rows_of_table = passed_shares / static_cast<double>(_count) *
+                         static_cast<double>(rows_of_table);
   return sample;
 }
 

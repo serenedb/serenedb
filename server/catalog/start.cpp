@@ -276,17 +276,6 @@ void MakeFirstObjects(LogContents& contents, bool default_database) {
                                std::make_shared<DatabaseDefinition>()));
 }
 
-void RequireNoTablespace(duckdb::FileSystem& fs,
-                         const ServerDirectory& layout) {
-  const auto owner = irs::TryReadWhole<std::string>(
-    duckdb::QueryContext{}, fs, fs.JoinPath(layout.directory, kOwnerFile));
-  if (owner && owner->size() == kLocationOwnerBytes) {
-    SDB_FATAL(STARTUP, "'", layout.directory,
-              "' is the location of a tablespace: refusing to create a server "
-              "in it");
-  }
-}
-
 Log::Identity CreateServer(duckdb::FileSystem& fs, const CatalogStart& start) {
   const auto& layout = start.directory;
   if (start.require_existing) {
@@ -372,9 +361,6 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
                 "directory of its own, or start with --abandon_wal=",
                 wal_id, " and lose those commits");
     }
-  }
-  if (!stored) {
-    RequireNoTablespace(fs, layout);
   }
   opened.wal_id = claimed && !restore ? claimed->wal : UniqueId::New();
   if (remote) {
@@ -512,14 +498,16 @@ void RequirePresent(const StoresByPath& stores) {
 }
 
 bool RemoveOrphans(std::span<const StoreListing> listings,
-                   std::span<const std::shared_ptr<search::Store>> stores) {
-  irs::containers::FlatHashSet<std::string> keep;
-  for (const auto& store : stores) {
-    store->CollectFiles(keep);
-  }
+                   const StoresByPath& stores) {
   auto& pins = Pins::Get();
   bool removed = true;
   for (const auto& listing : listings) {
+    irs::containers::FlatHashSet<std::string> keep;
+    if (const auto it = stores.find(listing.directory); it != stores.end()) {
+      for (const auto* relation : it->second) {
+        relation->RunningAs<search::Store>().CollectFiles(keep);
+      }
+    }
     std::vector<std::string> orphans;
     for (const auto& file : listing.files) {
       uint64_t id = 0;
@@ -656,7 +644,8 @@ void StartCatalog(const CatalogStart& start) {
     }
   };
   give_running(true);
-  RequirePresent(PathsOf(*version));
+  const auto paths = PathsOf(*version);
+  RequirePresent(paths);
   give_running(false);
   std::vector<std::string> directories{directory.StoreDir()};
   for (const auto& [_, object] : contents.objects) {
@@ -680,7 +669,7 @@ void StartCatalog(const CatalogStart& start) {
   context.RunFunctionInTransaction(
     [&] { tidy = search::RecoverSearchStorages(context, stores); });
   if (sweep) {
-    tidy = RemoveOrphans(listings, stores) && tidy;
+    tidy = RemoveOrphans(listings, paths) && tidy;
   }
   ReleaseDroppedLocations();
   EndStorageWork(tidy);

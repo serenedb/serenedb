@@ -836,7 +836,7 @@ def test_a_backup_on_an_object_store_restores_in_another_prefix(
             _wal_owner(tmp_path / "b")[1]
 
 
-def test_a_server_and_a_tablespace_never_share_a_prefix(tmp_path: Path) -> None:
+def test_a_tablespace_is_refused_where_a_server_or_another_is(tmp_path: Path) -> None:
     with FakeS3() as fake:
         home, placed = f"home-{tmp_path.name}", f"placed-{tmp_path.name}"
         env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
@@ -863,14 +863,6 @@ def test_a_server_and_a_tablespace_never_share_a_prefix(tmp_path: Path) -> None:
                                      f"'{scheme}://bucket/{placed}'")
         finally:
             assert server.stop() == 0, server.output()
-
-        refused = _Server(f"s3a://bucket/{placed}", tmp_path / "b", env)
-        try:
-            assert not refused.wait_ready()
-            assert ("is the location of a tablespace: refusing to create a "
-                    "server in it" in refused.output()), refused.output()
-        finally:
-            refused.stop()
 
 
 def test_an_object_store_server_directory_needs_local_directories(

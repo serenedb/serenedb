@@ -992,6 +992,57 @@ def run(binary):
             'JWT authentication failed for user "alice"')
         su(f"SET sdb_ident = '{maps}'")
 
+        for kind, rule, token in (
+                ("jwt", jwt_rule, jwt),
+                ("oauth", f"oauth issuer={issuer.url} "
+                          "scope=\"openid db\" map=mail",
+                 issuer.token(claims))):
+            su(f"SET hba = 'host all all 127.0.0.1/32 {rule} "
+               "password_method=scram-sha-256'")
+            by_token = (200, f"{kind}:alice@example.com")
+            refused = 'password authentication failed for user "alice"'
+            check(f"{kind} by role, a role's password",
+                  login(f"{tcp} user=alice", "alice_db_pw"),
+                  "scram-sha-256:alice")
+            check(f"{kind} by role, a wrong password",
+                  login(f"{tcp} user=alice", "nope").endswith(refused), True)
+            check(f"{kind} by role, a token of a role with a password",
+                  login(f"{tcp} user=alice", token).endswith(refused), True)
+            check(f"http {kind} by role, a role's password",
+                  http_login(srv.http_port, "alice", "alice_db_pw"),
+                  (200, "scram-sha-256:alice"))
+            check(f"http {kind} by role, a token of a role with a password",
+                  bearer_login(srv.http_port, token)[0], 401)
+            su("ALTER ROLE alice VALID UNTIL '2000-01-01'")
+            check(f"{kind} by role, an expired password",
+                  login(f"{tcp} user=alice", "alice_db_pw").endswith(refused),
+                  True)
+            check(f"http {kind} by role, a token beside an expired password",
+                  bearer_login(srv.http_port, token)[0], 401)
+            su("ALTER ROLE alice PASSWORD NULL VALID UNTIL 'infinity'")
+            check(f"{kind} by role, a token of a role without a password",
+                  login(f"{tcp} user=alice", token) if kind == "jwt"
+                  else oauth_login(srv.port, "alice", f"Bearer {token}"),
+                  "jwt:alice@example.com" if kind == "jwt" else ("ok", b""))
+            check(f"http {kind} by role, the password a role had",
+                  http_login(srv.http_port, "alice", "alice_db_pw")[0], 401)
+            keep_alive = http.client.HTTPConnection("127.0.0.1", srv.http_port,
+                                                    timeout=30)
+            try:
+                check(f"http {kind} by role, a kept-alive bearer",
+                      bearer_login(srv.http_port, token, keep_alive), by_token)
+                su("ALTER ROLE alice PASSWORD 'alice_db_pw'")
+                check(f"http {kind} by role, the same bearer once the role "
+                      "has a password",
+                      bearer_login(srv.http_port, token, keep_alive)[0], 401)
+            finally:
+                keep_alive.close()
+        psql(f"{tcp} user=postgres", "SET password_encryption = 'md5'; "
+             "ALTER ROLE alice PASSWORD 'alice_db_pw'")
+        check("oauth by role, an md5 password",
+              login(f"{tcp} user=alice", "alice_db_pw").endswith(refused), True)
+        su("ALTER ROLE alice PASSWORD 'alice_db_pw'")
+
         secret = os.urandom(32)
         keys = os.path.join(pki, "jwks.json")
         with open(keys, "w") as out:

@@ -115,6 +115,11 @@ hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
         credential->scram ? hba::Method::Scram : hba::Method::Md5;
     }
   }
+  if (decision.rule &&
+      decision.rule->password_method != hba::Method::ImplicitReject &&
+      ReadRoleLogin(user).has_password) {
+    decision.method = decision.rule->password_method;
+  }
   return decision;
 }
 
@@ -186,6 +191,7 @@ RoleLogin ReadRoleLogin(std::string_view user) {
   RoleLogin login{
     .oid = role->header.oid,
     .can_login = Has(definition.options, catalog::RoleOption::Login),
+    .has_password = !definition.password.empty(),
   };
   if (definition.valid_until) {
     login.valid_until = definition.valid_until->value;

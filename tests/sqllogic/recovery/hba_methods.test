@@ -11,7 +11,7 @@ host all all ::/0 oauth issuer=https://issuer.example.com scope="openid db" map=
 host all all db.example.com trust
 host all all samenet reject
 host all all 100.64.0.0/10 radius radiusservers="r1, r2" radiussecrets=shared radiusports=1812 radiusidentifiers="sdb1,sdb2"
-host all all 203.0.113.0/24 jwt map=office jwt_jwks_url=https://keys.example.com/jwks jwt_jwks_path=/etc/serened/jwks.json jwt_issuers="https://a.example.com, https://b.example.com" jwt_audiences=api jwt_matching_claim_key=email';
+host all all 203.0.113.0/24 jwt map=office jwt_jwks_url=https://keys.example.com/jwks jwt_jwks_path=/etc/serened/jwks.json jwt_issuers="https://a.example.com, https://b.example.com" jwt_audiences=api jwt_matching_claim_key=email password_method=scram-sha-256';
 
 query
 SELECT rule_number, line_number, type, user_name, address, netmask, auth_method, options
@@ -28,7 +28,7 @@ rule_number	line_number	type	user_name	address	netmask	auth_method	options
 11	8	host	{all}	db.example.com	NULL	trust	NULL
 12	9	host	{all}	samenet	NULL	reject	NULL
 13	10	host	{all}	100.64.0.0	255.192.0.0	radius	{"radiusservers=r1,r2",radiussecrets=shared,"radiusidentifiers=sdb1,sdb2",radiusports=1812}
-14	11	host	{all}	203.0.113.0	255.255.255.0	jwt	{map=office,jwt_jwks_path=/etc/serened/jwks.json,jwt_jwks_url=https://keys.example.com/jwks,"jwt_issuers=https://a.example.com,https://b.example.com",jwt_audiences=api,jwt_matching_claim_key=email}
+14	11	host	{all}	203.0.113.0	255.255.255.0	jwt	{map=office,password_method=scram-sha-256,jwt_jwks_path=/etc/serened/jwks.json,jwt_jwks_url=https://keys.example.com/jwks,"jwt_issuers=https://a.example.com,https://b.example.com",jwt_audiences=api,jwt_matching_claim_key=email}
 
 statement error
 SET hba = 'host all all 0.0.0.0/0 radius radiusservers="r1,r2,r3" radiussecrets=s radiusports="1812,1813"';
@@ -58,6 +58,18 @@ statement error
 SET hba = 'host all all 0.0.0.0/0 jwt jwt_jwks_path=/k jwt_audiences=y jwt_issuers="a,"';
 ----
 db error: ERROR: invalid hba ruleset: line 1: could not parse "jwt_issuers" list "a,"
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 jwt jwt_jwks_path=/k jwt_issuers=x jwt_audiences=y password_method=password';
+----
+db error: ERROR: invalid hba ruleset: line 1: invalid value for password_method: "password"
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 ldap ldapserver=ldap1 ldapprefix=uid= password_method=scram-sha-256';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication option "password_method" is only valid for authentication methods oauth and jwt
 
 
 statement error

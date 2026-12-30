@@ -324,6 +324,18 @@ bool ParseOption(Rule& rule, std::string_view name, std::string value,
     rule.map = std::move(value);
     return true;
   }
+  if (name == "password_method") {
+    if (method != Method::Oauth && method != Method::Jwt) {
+      return only_for("oauth and jwt");
+    }
+    if (value != MethodName(Method::Scram)) {
+      error =
+        absl::StrCat("invalid value for password_method: \"", value, "\"");
+      return false;
+    }
+    rule.password_method = Method::Scram;
+    return true;
+  }
   if (name == "clientcert" || name == "clientname") {
     if (rule.conntype != ConnType::HostSsl) {
       error =
@@ -825,6 +837,10 @@ std::vector<std::string> RenderOptions(const Rule& rule) {
   std::vector<std::string> options;
   if (!rule.map.empty()) {
     options.push_back(absl::StrCat("map=", rule.map));
+  }
+  if (rule.password_method != Method::ImplicitReject) {
+    options.push_back(
+      absl::StrCat("password_method=", MethodName(rule.password_method)));
   }
   if (rule.clientcert != ClientCert::Off) {
     options.emplace_back(rule.clientcert == ClientCert::VerifyCa

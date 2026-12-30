@@ -171,6 +171,7 @@ struct Rule {
   uint32_t file = 0;
   ConnType conntype = ConnType::Host;
   Method method = Method::ImplicitReject;
+  Method password_method = Method::ImplicitReject;
   ClientCert clientcert = ClientCert::Off;
   ClientName clientname = ClientName::Cn;
   AddrMatcher address;

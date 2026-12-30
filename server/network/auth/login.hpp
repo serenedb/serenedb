@@ -68,6 +68,7 @@ hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
 struct RoleLogin {
   catalog::Oid oid = 0;
   bool can_login = false;
+  bool has_password = false;
   bool password_expired = false;
   int64_t valid_until = std::numeric_limits<int64_t>::max();
 };

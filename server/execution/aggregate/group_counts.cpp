@@ -379,12 +379,12 @@ bool GroupCounts::HasWinnersIn(size_t first_window, size_t end_window) const {
 }
 
 void GroupCounts::Search(size_t thread) {
-  _steps.Run(0, 1, [&](size_t) { CollectRuns(); });
-  _steps.Run(1, kLoadRanges, [&](size_t range) { SumLoads(range); });
-  _steps.Run(2, 1, [&](size_t) { ChooseFirstBins(); });
+  _steps.Run(0, kLoadRanges, [&](size_t range) { SumLoads(range); });
+  _steps.Run(1, 1, [&](size_t) { ChooseFirstBins(); });
   for (auto* pass = _first_pass.get(); pass; pass = pass->next.get()) {
     RunPass(*pass, thread);
   }
+  _tops[thread].reset();
 }
 
 void GroupCounts::CollectRuns() {
@@ -494,6 +494,7 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
                  }
                });
   });
+  pass.dividers[thread].reset();
   pass.steps.Run(3, 1, [&](size_t) { EndPass(pass); });
 }
 
@@ -509,9 +510,6 @@ void GroupCounts::Divide(HashRunBlock& block, HashRunDivider& divider) const {
 }
 
 void GroupCounts::EndPass(Pass& pass) {
-  for (auto& divider : pass.dividers) {
-    divider.reset();
-  }
   if (pass.number + 1 < _passes) {
     pass.next = std::make_unique<Pass>(pass.number + 1, _parts, _threads);
   } else if (!Settle()) {
@@ -540,7 +538,6 @@ bool GroupCounts::Settle() {
   }
   _winners = std::make_unique<Winners>(_found->Items());
   _found.reset();
-  _tops.clear();
   _memory->SetZero();
   return true;
 }

@@ -201,6 +201,7 @@ class GroupCounts {
 
   size_t Threads() const { return _threads; }
   HashRunWriter& NewWriter();
+  void CollectRuns();
   void Search(size_t thread);
   bool HasWinners() const { return static_cast<bool>(_winners); }
   bool HasWinnersIn(size_t first_window, size_t end_window) const;
@@ -226,7 +227,6 @@ class GroupCounts {
     std::unique_ptr<Pass> next;
   };
 
-  void CollectRuns();
   void SumLoads(size_t range);
   void ChooseFirstBins();
   void TakeBins();
@@ -248,7 +248,7 @@ class GroupCounts {
   std::atomic<size_t> _writing{0};
   std::atomic<size_t> _reading{0};
 
-  duckdb::SharedSteps _steps{3};
+  duckdb::SharedSteps _steps{2};
   std::vector<HashRunBlock*> _blocks;
   size_t _runs = 0;
   size_t _spare_ties = 0;

@@ -311,6 +311,7 @@ bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
       break;
     case Read::Counts:
       SDB_PARK_ONCE_ON_FAILURE("pause_between_group_reads");
+      _counts->CollectRuns();
       ParallelFor(context, _counts->Threads(),
                   [&](size_t thread) { _counts->Search(thread); });
       _read = Read::Winners;

@@ -253,8 +253,10 @@ bool NumericStats::ConstantsCoverRange(const BaseStatistics& stats,
 bool NumericStats::IsConstant(const BaseStatistics& stats) {
   const auto& data = GetDataUnsafe(stats);
   if (!data.has_min || !data.has_max) {
-    throw InternalException(
-      "IsConstant() called on statistics that does not have min and max");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "IsConstant() called on statistics that does not have min and max"));
   }
   return irs::Resolve<FixedWidthTypes>(
     stats.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
@@ -269,9 +271,9 @@ void SetNumericValueInternal(const Value& input, const LogicalType& type,
     return;
   }
   if (input.type().InternalType() != type.InternalType()) {
-    throw InternalException(
-      "SetMin or SetMax called with Value that does not match statistics' "
-      "column value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("SetMin or SetMax called with Value that does not "
+                            "match statistics' column value"));
   }
   has_val = true;
   irs::Resolve<FixedWidthTypes>(
@@ -339,8 +341,9 @@ bool NumericStats::HasMax(const BaseStatistics& stats) {
 
 Value NumericStats::Min(const BaseStatistics& stats) {
   if (!NumericStats::HasMin(stats)) {
-    throw InternalException(
-      "Min() called on statistics that does not have min");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Min() called on statistics that does not have min"));
   }
   return NumericValueUnionToValue(stats.GetType(),
                                   NumericStats::GetDataUnsafe(stats).min);
@@ -348,8 +351,9 @@ Value NumericStats::Min(const BaseStatistics& stats) {
 
 Value NumericStats::Max(const BaseStatistics& stats) {
   if (!NumericStats::HasMax(stats)) {
-    throw InternalException(
-      "Max() called on statistics that does not have max");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Max() called on statistics that does not have max"));
   }
   return NumericValueUnionToValue(stats.GetType(),
                                   NumericStats::GetDataUnsafe(stats).max);
@@ -458,18 +462,18 @@ void NumericStats::TemplatedVerify(const BaseStatistics& stats,
         LessThan::Operation(
           entry.GetValue(),
           min_value.GetValueUnsafe<T>())) {  // LCOV_EXCL_START
-      throw InternalException(
-        "Statistics mismatch: value is smaller than min.\nStatistics: "
-        "%s\nVector: %s",
-        stats.ToString(), vector.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Statistics mismatch: value is smaller than min.\nStatistics: ",
+                stats.ToString(), "\nVector: ", vector.ToString()));
     }  // LCOV_EXCL_STOP
     if (!max_value.IsNull() &&
         GreaterThan::Operation(entry.GetValue(),
                                max_value.GetValueUnsafe<T>())) {
-      throw InternalException(
-        "Statistics mismatch: value is bigger than max.\nStatistics: "
-        "%s\nVector: %s",
-        stats.ToString(), vector.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Statistics mismatch: value is bigger than max.\nStatistics: ",
+                stats.ToString(), "\nVector: ", vector.ToString()));
     }
   }
 }

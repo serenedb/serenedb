@@ -25,6 +25,7 @@
 #include <limits>
 
 #include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/leaf/probe.hpp"
 #include "iresearch/search/plan/collect.hpp"
 
 namespace irs::detail {
@@ -40,7 +41,7 @@ bool TakeProbes(std::span<const PostingClause> terms,
                 std::span<const QueryBuilder::ptr> filters,
                 const SegmentView& segment, uint64_t candidates,
                 std::vector<probe::Erased>& probes) {
-  return CollectNodes(
+  const bool taken = CollectNodes(
     terms, filters, false, probes,
     [&](const PostingClause& term) {
       return ProbeOf(term, nullptr, segment, candidates);
@@ -49,6 +50,15 @@ bool TakeProbes(std::span<const PostingClause> terms,
       return ProbeOf(PostingClause{TermState{nullptr, PostingMeta{}}}, &child,
                      segment, candidates);
     });
+  if (probes.size() > probe::kFewLeaves &&
+      KeepsNotes(terms, filters, candidates)) {
+    using Any = probe::OrLeaves<probe::Erased, 0, false, true>;
+    auto any = std::make_unique<probe::Impl<Any>>(probes.size(),
+                                                  probe::TakeLeaves{probes});
+    probes.clear();
+    probes.emplace_back(std::move(any));
+  }
+  return taken;
 }
 
 FoldPtr FoldExcludes(std::span<const PostingClause> terms,

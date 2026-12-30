@@ -783,7 +783,8 @@ idx_t ExpressionFilterExecutor::FilterSelection(SelectionVector& sel,
           break;
         }
         if (sel_index < offset) [[unlikely]] {
-          throw InternalException("sel_index < offset in expression filter");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("sel_index < offset in expression filter"));
         }
         current_sel.set_index(current_count++, sel_index - offset);
       }

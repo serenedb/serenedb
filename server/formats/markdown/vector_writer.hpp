@@ -29,7 +29,7 @@
 #include <vector>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -52,7 +52,7 @@ inline void WriteString(Vector& vector, idx_t row, std::string_view value) {
 inline void WriteCheckedString(Vector& vector, idx_t row,
                                std::string_view value) {
   if (!Value::StringIsValid(value.data(), value.size())) {
-    throw ErrorManager::InvalidUnicodeError(value, "value construction");
+    irs::utf8_utils::ThrowInvalid(value, "value construction");
   }
   WriteString(vector, row, value);
 }

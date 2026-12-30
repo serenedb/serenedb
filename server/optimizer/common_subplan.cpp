@@ -666,7 +666,7 @@ class PlanSignature {
     try {  // Operators will throw if they cannot serialize, so we need to
            // try/catch here
       op.Serialize(state.serializer);
-    } catch (std::exception&) {
+    } catch (const irs::SqlError&) {
       can_materialize = false;
     }
     state.serializer.End();

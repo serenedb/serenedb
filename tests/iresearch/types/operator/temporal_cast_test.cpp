@@ -26,7 +26,7 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/operator/cast.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
 namespace {
 
@@ -45,8 +45,8 @@ std::string ErrorOf(const auto& input) {
   try {
     return ConvertToString::Operation<DST>(
       duckdb::Cast::Operation<std::decay_t<decltype(input)>, DST>(input));
-  } catch (const std::exception& error) {
-    return ErrorData{error}.RawMessage();
+  } catch (const irs::SqlException& error) {
+    return error.Message();
   }
 }
 

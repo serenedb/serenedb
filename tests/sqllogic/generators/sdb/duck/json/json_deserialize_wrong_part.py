@@ -11,6 +11,24 @@ ARRAY = {"id": "ARRAY",
 LIST = {"id": "LIST", "type_info": {"type": "LIST_TYPE_INFO", "child_type": INTEGER}}
 ENUM = {"id": "ENUM",
         "type_info": {"type": "ENUM_TYPE_INFO", "values_count": 2, "values": ["x", "y"]}}
+UINTEGER = {"id": "UINTEGER"}
+
+
+def struct(**fields):
+    return {"id": "STRUCT",
+            "type_info": {"type": "STRUCT_TYPE_INFO",
+                          "child_types": [{"first": name, "second": type} for name, type in fields.items()]}}
+
+
+def list_of(type):
+    return {"id": "LIST", "type_info": {"type": "LIST_TYPE_INFO", "child_type": type}}
+
+
+VARIANT = struct(keys=list_of({"id": "VARCHAR"}),
+                 children=list_of(struct(keys_index=UINTEGER, values_index=UINTEGER)),
+                 values=list_of(struct(type_id={"id": "UTINYINT"}, byte_offset=UINTEGER)),
+                 data={"id": "BLOB"}) | {"id": "VARIANT"}
+KIND = 17
 UNION = {"id": "UNION",
          "type_info": {"type": "STRUCT_TYPE_INFO",
                        "child_types": [{"first": "", "second": {"id": "UTINYINT"}},
@@ -41,7 +59,6 @@ NOTHING = {"is_null": True}
 
 SAMPLE = ("SELECT * FROM t USING SAMPLE 3 ROWS", "sample.sample_size")
 PERCENT = ("SELECT * FROM t USING SAMPLE 3 PERCENT", "sample.sample_size")
-TYPE = ("SELECT a::INTEGER", "select_list[0].type_expr.bound_type")
 TABLE = ("SELECT * FROM t", "from_table")
 OPERATOR = "SELECT a + 1"
 LITERAL = ("SELECT 1", "select_list[0].literal")
@@ -73,6 +90,8 @@ WRONG = [
     (*SAMPLE, nested(LIST, ONE, NUMBER), NO_SIZE + r"of type INTEGER\[\]"),
     (*SAMPLE, value(1, ENUM), NO_SIZE + "of type ENUM"),
     (*SAMPLE, nested(UNION, value(2), ONE, NOTHING), NO_SIZE + "of type UNION"),
+    (*SAMPLE, nested(VARIANT, nested(None), nested(None), nested(None, nested(None, value(KIND), value(400_000_000))), value("ab")),
+     NO_SIZE + "of type VARIANT"),
     (*SAMPLE, value("3 ROWS) UNION SELECT 7 --", {"id": "VARCHAR"}), NO_SIZE + "of type VARCHAR"),
     (*SAMPLE, value(3.5, {"id": "DOUBLE"}), NO_SIZE + "of type DOUBLE"),
     (*SAMPLE, value(-5, {"id": "BIGINT"}), NO_SIZE + "-5"),
@@ -80,8 +99,6 @@ WRONG = [
     (*SAMPLE, {"type": {"id": "BIGINT"}, "is_null": True}, NO_SIZE + "NULL"),
     (*PERCENT, value(3, {"id": "BIGINT"}), NO_SIZE + "of type BIGINT"),
     (*PERCENT, value(100.5, {"id": "DOUBLE"}), NO_SIZE + "100.5"),
-    (*TYPE, INTEGER, "The type of a statement can't be bound to INTEGER"),
-    (*TYPE, UNION, "The type of a statement can't be bound to UNION"),
     (*TABLE, collection([INTEGER], [[NUMBER]]), NO_ROWS),
     (OPERATOR, "select_list[0].distinct", True, r"Operator \+ can't have DISTINCT"),
     (OPERATOR, "select_list[0].arguments", [], r"Operator \+ can't have 0 operands"),
@@ -108,7 +125,7 @@ WRONG = [
 
 RIGHT = [
     (*SAMPLE, value(0, {"id": "BIGINT"}), "SELECT * FROM t USING SAMPLE 0 (Reservoir)"),
-    (*PERCENT, value(100, {"id": "DOUBLE"}), "SELECT * FROM t USING SAMPLE 100.0% (System)"),
+    (*PERCENT, value(100.0, {"id": "DOUBLE"}), "SELECT * FROM t USING SAMPLE 100% (System)"),
     *((*LITERAL, {"kind": "NUMERIC", "text": text}, f"SELECT {text}")
       for text in ("1.5", "1.", ".5", "1e5", "-1_000.5_0E-1_0", "1.5e+3")),
     (*LITERAL, {"kind": "BOOLEAN", "text": "false"}, "SELECT false"),

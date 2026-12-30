@@ -33,9 +33,9 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/types/type_map.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/value_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -646,18 +646,56 @@ TEST(Hash, RepeatedTextsHashLikeOnesThatAreNot) {
                         : duckdb::Value{absl::StrCat(
                             i % 2 == 0 ? "" : "longer than twelve bytes ", i)});
   }
-  for (const duckdb::idx_t in_runs : {kRows, duckdb::idx_t{300}}) {
-    duckdb::SelectionVector rows{kRows};
-    duckdb::Vector flat{duckdb::LogicalType::VARCHAR, kRows};
-    duckdb::FlatVector::SetSize(flat, kRows);
-    for (duckdb::idx_t i = 0; i < kRows; ++i) {
-      rows.set_index(i, i < in_runs ? i / 5 : i);
+  constexpr auto kShapes =
+    std::to_array<std::pair<duckdb::idx_t, duckdb::idx_t>>(
+      {{kRows, kRows}, {300, kRows}, {256, 257}});
+  for (const auto& [in_runs, count] : kShapes) {
+    duckdb::SelectionVector rows{count};
+    duckdb::Vector flat{duckdb::LogicalType::VARCHAR, count};
+    duckdb::FlatVector::SetSize(flat, count);
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      rows.set_index(i, i < in_runs ? i / 5 : kRows - count + i);
       flat.SetValue(i, texts.GetValue(rows.get_index(i)));
     }
-    const duckdb::Vector repeated{texts, rows, kRows};
+    const duckdb::Vector repeated{texts, rows, count};
     ASSERT_EQ(repeated.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
     ASSERT_FALSE(duckdb::DictionaryVector::CanCacheHashes(repeated));
-    EXPECT_EQ(HashAll({&repeated, 1}, kRows), HashAll({&flat, 1}, kRows));
+    EXPECT_EQ(HashAll({&repeated, 1}, count), HashAll({&flat, 1}, count));
+  }
+}
+
+TEST(Hash, StructsHashAlikeInEveryNumberOfRows) {
+  constexpr duckdb::idx_t kMost = 2048;
+  const auto text = duckdb::LogicalType::VARCHAR;
+  duckdb::Vector texts{text, kRows};
+  duckdb::FlatVector::SetSize(texts, kRows);
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    texts.SetValue(i,
+                   duckdb::Value{absl::StrCat("longer than twelve bytes ", i)});
+  }
+  const auto empty =
+    duckdb::Value::STRUCT(duckdb::child_list_t<duckdb::Value>{});
+  const auto type = duckdb::LogicalType::STRUCT(
+    {{"a", text}, {"b", text}, {"c", text}, {"d", empty.type()}});
+  const auto hash_rows = [&](duckdb::idx_t count) {
+    duckdb::SelectionVector rows{count};
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      rows.set_index(i, i * 7919 % kRows);
+    }
+    duckdb::Vector structs{type, count};
+    duckdb::FlatVector::SetSize(structs, count);
+    auto& fields = duckdb::StructVector::GetEntries(structs);
+    for (size_t field = 0; field < 3; ++field) {
+      fields[field].Reference(duckdb::Vector{texts, rows, count});
+    }
+    fields[3].Reference(duckdb::Vector{empty, duckdb::count_t{count}});
+    return HashAll({&structs, 1}, count);
+  };
+  const auto expected = hash_rows(kMost);
+  for (duckdb::idx_t count = 8; count < kMost; count += 8) {
+    ASSERT_TRUE(
+      absl::c_equal(hash_rows(count), std::span{expected}.first(count)))
+      << count;
   }
 }
 

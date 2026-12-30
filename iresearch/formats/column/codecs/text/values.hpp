@@ -42,7 +42,6 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
-#include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::text {
@@ -80,15 +79,30 @@ class Values final : public State {
  private:
   static constexpr uint64_t kMinRepeat = 2;
   static constexpr uint32_t kRowsTogether = 128;
+  static constexpr uint64_t kFewestRows = 8192;
   static constexpr size_t kRecent = 2048;
-  static constexpr uint64_t kMostMissed = 512;
-  static constexpr uint64_t kFoundPerMissed = 4;
+  static constexpr uint64_t kMostMissed = 1024;
 
   using Distinct = std::vector<duckdb::string_t>;
-  using Texts = duckdb::VectorIterator<duckdb::string_t>;
   using Words = std::array<uint64_t, 2>;
 
   static constexpr Words kNoText{~uint64_t{0}, ~uint64_t{0}};
+
+  struct Texts {
+    uint64_t PlaceOf(uint64_t row) const noexcept {
+      return sel ? sel[row] : row;
+    }
+    bool IsValid(uint64_t place) const noexcept {
+      return validity[place / 64] >> (place % 64) & 1;
+    }
+    const duckdb::string_t& operator[](uint64_t row) const noexcept {
+      return values[PlaceOf(row)];
+    }
+
+    const duckdb::string_t* values;
+    const duckdb::sel_t* sel;
+    const duckdb::validity_t* validity;
+  };
 
   struct Hashed {
     const duckdb::string_t& value;
@@ -114,12 +128,12 @@ class Values final : public State {
 
   void Add(const duckdb::Vector& input);
   template<bool kNulls>
-  void AddRows(const Texts& texts, std::span<uint32_t> rows);
+  void AddRows(Texts texts, std::span<uint32_t> rows);
   template<bool kNulls>
-  uint32_t SplitBySameBytes(const Texts& texts, uint64_t first,
+  uint32_t SplitBySameBytes(Texts texts, uint64_t first,
                             std::span<uint32_t> run_of, Runs& runs);
   template<bool kNulls>
-  uint32_t SplitByEqualTexts(const Texts& texts, uint64_t first,
+  uint32_t SplitByEqualTexts(Texts texts, uint64_t first,
                              std::span<uint32_t> run_of, Runs& runs);
   uint32_t CodeOf(const Hashed& key);
   Recent& RecentOf(const Words& words) noexcept;

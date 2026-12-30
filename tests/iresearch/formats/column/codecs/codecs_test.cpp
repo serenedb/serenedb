@@ -44,6 +44,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1408,17 +1409,20 @@ TEST_F(ColCodecsTest, NamedCodecSealsEverySegment) {
   }
 }
 
-class ColTextValuesTest : public ColCodecsTest,
-                          public ::testing::WithParamInterface<bool> {};
+class ColTextValuesTest
+  : public ColCodecsTest,
+    public ::testing::WithParamInterface<std::tuple<bool, uint64_t>> {};
 
-INSTANTIATE_TEST_SUITE_P(Nulls, ColTextValuesTest, ::testing::Bool(),
-                         [](const auto& info) {
-                           return info.param ? "WithNulls" : "WithoutNulls";
-                         });
+INSTANTIATE_TEST_SUITE_P(
+  Rows, ColTextValuesTest,
+  ::testing::Combine(::testing::Bool(), ::testing::Values(1'000, 10'000)),
+  [](const auto& info) {
+    return absl::StrCat(std::get<1>(info.param),
+                        std::get<0>(info.param) ? "WithNulls" : "WithoutNulls");
+  });
 
 TEST_P(ColTextValuesTest, EveryRowGetsTheCodeOfItsText) {
-  constexpr uint64_t kRows = 10'000;
-  const bool has_nulls = GetParam();
+  const auto [has_nulls, rows] = GetParam();
   tests::WriteScratch scratch{TestEnv::MemoryRoot()};
   auto& ctx = scratch.Ctx();
   const auto flush = [](const irs::codecs::Codec&, duckdb::BaseStatistics,
@@ -1439,11 +1443,11 @@ TEST_P(ColTextValuesTest, EveryRowGetsTheCodeOfItsText) {
                                               {2048, true}});
   for (const auto& [run, different] : kRuns) {
     std::mt19937_64 random{run};
-    std::vector<std::optional<std::string>> texts(kRows);
+    std::vector<std::optional<std::string>> texts(rows);
     std::string current;
     uint64_t bytes = 0;
     uint64_t nulls = 0;
-    for (uint64_t row = 0; row < kRows; ++row) {
+    for (uint64_t row = 0; row < rows; ++row) {
       if (row % run == 0) {
         const auto number = random() % different;
         current = absl::StrCat(
@@ -1470,8 +1474,8 @@ TEST_P(ColTextValuesTest, EveryRowGetsTheCodeOfItsText) {
                                 " texts, pieces of ", piece, ", shared ",
                                 is_shared));
       std::vector<irs::WriteChunk> chunks;
-      for (uint64_t at = 0; at < kRows; at += piece) {
-        const auto count = std::min(piece, kRows - at);
+      for (uint64_t at = 0; at < rows; at += piece) {
+        const auto count = std::min(piece, rows - at);
         if (is_shared) {
           duckdb::SelectionVector sel{count};
           for (uint64_t i = 0; i < count; ++i) {
@@ -1493,13 +1497,13 @@ TEST_P(ColTextValuesTest, EveryRowGetsTheCodeOfItsText) {
         .ctx = &ctx,
         .flush = flush,
         .tuning = tuning,
-        .rows = {chunks, kRows},
+        .rows = {chunks, rows},
       };
       const auto& values = checkpoint.Get<irs::codecs::text::Values>();
       EXPECT_EQ(values.null_count, nulls);
       EXPECT_EQ(values.raw, bytes);
-      ASSERT_EQ(values.codes.size(), kRows);
-      for (uint64_t row = 0; row < kRows; ++row) {
+      ASSERT_EQ(values.codes.size(), rows);
+      for (uint64_t row = 0; row < rows; ++row) {
         const auto code = values.codes[row];
         if (!texts[row]) {
           ASSERT_EQ(code, 0u) << row;

@@ -31,7 +31,6 @@
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
-#include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace irs::codecs::text {
@@ -49,7 +48,7 @@ Values::Values(ColumnDataCheckpointData& data) {
     last_distinct == 0 ? rows : std::min(rows, last_distinct);
   distinct.reserve(expected);
   _codes.reserve(expected);
-  if (rows > kMostMissed) {
+  if (rows >= kFewestRows) {
     _recent.resize(kRecent);
   }
   for (const auto& chunk : data.rows.chunks) {
@@ -82,51 +81,55 @@ uint32_t Values::RecentCode(const string_t& text) noexcept {
 }
 
 template<bool kNulls>
-uint32_t Values::SplitBySameBytes(const Texts& texts, uint64_t first,
+uint32_t Values::SplitBySameBytes(Texts texts, uint64_t first,
                                   std::span<uint32_t> run_of, Runs& runs) {
-  const auto* last = _last;
-  auto [head, tail] = last ? std::bit_cast<Words>(*last) : kNoText;
-  uint32_t count = 0;
+  auto [head, tail] = _last ? std::bit_cast<Words>(*_last) : kNoText;
+  uint64_t count = 0;
   uint64_t nulls = 0;
   uint64_t bytes = 0;
-  for (uint32_t i = 0; i < run_of.size(); ++i) {
-    const auto entry = texts[first + i];
-    if (kNulls && !entry.IsValid()) {
+  for (uint64_t i = 0; i < run_of.size(); ++i) {
+    const auto place = texts.PlaceOf(first + i);
+    if (kNulls && !texts.IsValid(place)) {
       run_of[i] = Runs::kNull;
       ++nulls;
       continue;
     }
-    const auto& text = entry.GetValueUnsafe();
-    const auto [text_head, text_tail] = std::bit_cast<Words>(text);
-    runs.begins[count] = i;
+    const auto [text_head, text_tail] =
+      std::bit_cast<Words>(texts.values[place]);
+    runs.begins[count] = static_cast<uint32_t>(i);
     count += ((text_head ^ head) | (text_tail ^ tail)) != 0;
-    run_of[i] = Runs::kLast + count;
+    run_of[i] = static_cast<uint32_t>(Runs::kLast + count);
     head = text_head;
     tail = text_tail;
-    last = &text;
-    bytes += text.GetSize();
+    bytes += static_cast<uint32_t>(text_head);
   }
-  _last = last;
+  if (nulls != run_of.size()) {
+    auto i = run_of.size() - 1;
+    while (run_of[i] == Runs::kNull) {
+      --i;
+    }
+    _last = &texts[first + i];
+  }
   null_count += nulls;
   raw += bytes;
-  return count;
+  return static_cast<uint32_t>(count);
 }
 
 template<bool kNulls>
-uint32_t Values::SplitByEqualTexts(const Texts& texts, uint64_t first,
+uint32_t Values::SplitByEqualTexts(Texts texts, uint64_t first,
                                    std::span<uint32_t> run_of, Runs& runs) {
   const auto* last = _last;
   uint32_t count = 0;
   uint64_t nulls = 0;
   uint64_t bytes = 0;
-  for (uint32_t i = 0; i < run_of.size(); ++i) {
-    const auto entry = texts[first + i];
-    if (kNulls && !entry.IsValid()) {
+  for (uint64_t i = 0; i < run_of.size(); ++i) {
+    const auto place = texts.PlaceOf(first + i);
+    if (kNulls && !texts.IsValid(place)) {
       run_of[i] = Runs::kNull;
       ++nulls;
       continue;
     }
-    const auto& text = entry.GetValueUnsafe();
+    const auto& text = texts.values[place];
     bytes += text.GetSize();
     if (!last || text != *last) {
       runs.fresh[count++] = text;
@@ -141,7 +144,7 @@ uint32_t Values::SplitByEqualTexts(const Texts& texts, uint64_t first,
 }
 
 template<bool kNulls>
-void Values::AddRows(const Texts& texts, std::span<uint32_t> rows) {
+void Values::AddRows(Texts texts, std::span<uint32_t> rows) {
   Runs runs;
   runs.code_of[Runs::kNull] = 0;
   auto* const code_of = runs.code_of.data() + Runs::kFirst;
@@ -161,7 +164,7 @@ void Values::AddRows(const Texts& texts, std::span<uint32_t> rows) {
     if (looks_at_recent) {
       fresh = 0;
       for (uint32_t run = 0; run < count; ++run) {
-        const auto& text = texts[first + runs.begins[run]].GetValueUnsafe();
+        const auto& text = texts[first + runs.begins[run]];
         const auto code = RecentCode(text);
         code_of[run] = code;
         if (code == 0) {
@@ -172,10 +175,12 @@ void Values::AddRows(const Texts& texts, std::span<uint32_t> rows) {
       _found += count - fresh;
       _missed += fresh;
     }
-    duckdb::VectorOperations::Hash(
-      duckdb::PhysicalType::VARCHAR,
-      duckdb::const_data_ptr_cast(runs.fresh.data()), fresh,
-      runs.hashes.data());
+    if (fresh != 0) {
+      duckdb::VectorOperations::Hash(
+        duckdb::PhysicalType::VARCHAR,
+        duckdb::const_data_ptr_cast(runs.fresh.data()), fresh,
+        runs.hashes.data());
+    }
     for (uint32_t i = 0; i < fresh; ++i) {
       const auto& text = runs.fresh[i];
       const auto code = CodeOf({text, runs.hashes[i]});
@@ -192,7 +197,7 @@ void Values::AddRows(const Texts& texts, std::span<uint32_t> rows) {
       code = runs.code_of[code];
     }
     _last_code = runs.code_of[Runs::kLast + count];
-    if (_missed >= kMostMissed && _found < _missed * kFoundPerMissed) {
+    if (_missed >= kMostMissed && _found < _missed) {
       _recent.clear();
     }
   }
@@ -202,8 +207,14 @@ void Values::Add(const duckdb::Vector& input) {
   const auto base = codes.size();
   codes.resize(base + input.size());
   const std::span rows{codes.data() + base, input.size()};
-  const auto texts = input.Values<string_t>();
-  if (texts.CanHaveNull()) {
+  duckdb::UnifiedVectorFormat format;
+  input.ToUnifiedFormat(format);
+  const Texts texts{
+    .values = duckdb::UnifiedVectorFormat::GetData<string_t>(format),
+    .sel = format.sel->data(),
+    .validity = format.validity.GetData(),
+  };
+  if (format.validity.CanHaveNull()) {
     AddRows<true>(texts, rows);
   } else {
     AddRows<false>(texts, rows);

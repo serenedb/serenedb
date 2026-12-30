@@ -321,8 +321,8 @@ class Room {
     static_assert(std::is_trivially_destructible_v<T>);
     const auto lines = (count * sizeof(T) + sizeof(Line) - 1) / sizeof(Line);
     if (lines <= _on_stack.size() - _used) {
-      return reinterpret_cast<T*>(
-        &_on_stack[std::exchange(_used, _used + lines)]);
+      return reinterpret_cast<T*>(_on_stack.data() +
+                                  std::exchange(_used, _used + lines));
     }
     auto& piece =
       _allocated.emplace_back(std::make_unique_for_overwrite<Line[]>(lines));
@@ -1185,7 +1185,7 @@ void SetLoads(Column& column, const Vector& vector, Rows rows, Room& room) {
 }
 
 bool AreCostlyToHash(const Column& column, PhysicalType type, Rows rows) {
-  constexpr idx_t kShortList = 2;
+  constexpr idx_t kShortList = 1;
   const auto is_valid = [&](idx_t row) {
     return !column.validity || IsValid(column.validity, row);
   };

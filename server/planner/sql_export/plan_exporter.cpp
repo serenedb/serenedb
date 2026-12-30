@@ -252,8 +252,6 @@ LogicalPlanSQLExportContext::ExportInput(
     return Result::Failure(exported);
   }
   auto& child = exported.GetValue();
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
-                                                      {child});
   auto plain = LogicalPlanSQLExportHelpers::PlainScope(*child.relation.query);
   auto expression_context =
     LogicalPlanSQLExportHelpers::CreateBindingContext({child}, {plain});

@@ -24,7 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <exception>
-#include <iterator>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -77,8 +77,7 @@ std::vector<ReleasedSegment> ReleasedSegments::Take() {
 
 void ReleasedSegments::Return(std::vector<ReleasedSegment> segments) {
   absl::MutexLock lock{&_mutex};
-  _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
-                   std::make_move_iterator(segments.end()));
+  _segments.append_range(std::views::as_rvalue(segments));
 }
 
 bool ReleasedSegments::Empty() const {
@@ -242,10 +241,7 @@ void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
   std::vector<std::string> names;
   for (const auto& segment : segments) {
     auto files = SegmentFileNames(segment.name, segment.kinds);
-    irs::containers::ReserveMore(names, files.size());
-    for (auto& name : files) {
-      names.push_back(std::move(name));
-    }
+    names.append_range(std::views::as_rvalue(files));
   }
   if (!RemoveIndexFiles(fs, root, names)) {
     released.Return(std::move(segments));

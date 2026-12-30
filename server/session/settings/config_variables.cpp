@@ -2017,7 +2017,7 @@ std::vector<duckdb::ConfigurationOption> ServerSettings() {
   auto settings = duckdb::LibrarySettings();
   settings[duckdb::AsyncThreadsSetting::SettingIndex].set_callback =
     SetAsyncThreads;
-  absl::c_move(duckdb::GeneratedSettings(), std::back_inserter(settings));
+  settings.append_range(std::views::as_rvalue(duckdb::GeneratedSettings()));
   settings.reserve(settings.size() + std::size(kSettings));
   for (const auto& [name, setting] : kSettings) {
     settings.push_back({

@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <iterator>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,8 +72,8 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
       .elem = MetaRows(meta.children[0]),
     });
   }
-  absl::c_move(part.data, std::back_inserter(meta.data));
-  absl::c_move(part.validity, std::back_inserter(meta.validity));
+  meta.data.append_range(std::views::as_rvalue(part.data));
+  meta.validity.append_range(std::views::as_rvalue(part.validity));
   for (size_t i = 0; i != part.children.size(); ++i) {
     AppendPart(meta.children[i], part.children[i]);
   }

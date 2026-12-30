@@ -154,9 +154,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   // Streaming takes priority over partitioning
   const bool has_streaming = !streaming_windows.empty();
   if (has_streaming) {
-    for (auto& expr_idx : partitioned_windows) {
-      blocking_windows.emplace_back(expr_idx);
-    }
+    blocking_windows.append_range(partitioned_windows);
     partitioned_windows.clear();
   }
 

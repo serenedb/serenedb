@@ -15,11 +15,13 @@
 
 #include <algorithm>
 #include <memory>
+#include <ranges>
 #include <vector>
 
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_scan_states.hpp"
+#include "server/session/result/batched_data_collection.hpp"
 #include "server/session/result/format.hpp"
 #include "server/session/result/query_result_memory_type.hpp"
 #include "server/session/result/unit.hpp"
@@ -137,9 +139,7 @@ class DefaultRetainedCollection : public RetainedResultCollection {
   void Combine(RetainedResultCollection& local_p) override {
     auto& local = downCast<DefaultRetainedCollection<FORMAT>>(local_p);
     local.FlushPartial();
-    for (auto& entry : local.entries) {
-      entries.push_back(std::move(entry));
-    }
+    entries.append_range(std::views::as_rvalue(local.entries));
     total_rows += local.total_rows;
     local.entries.clear();
     local.total_rows = 0;

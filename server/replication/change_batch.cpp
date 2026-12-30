@@ -678,10 +678,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
   auto statement = std::make_unique<duckdb::CopyStatement>();
   auto& info = *statement->info;
   info.table = NameOf(table);
-  info.select_list.reserve(columns.size());
-  for (const auto& column : columns) {
-    info.select_list.emplace_back(column);
-  }
+  info.select_list.append_range(columns);
   info.is_from = true;
   info.file_path = "/dev/stdin";
   info.format = binary ? "binary" : "text";

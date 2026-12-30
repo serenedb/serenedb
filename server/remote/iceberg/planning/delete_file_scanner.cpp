@@ -525,9 +525,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
       std::make_shared<IcebergDeleteData>(IcebergDeleteType::POSITIONAL_DELETE);
     for (auto& position : positions) {
       combined->MergeRows(*position);
-      combined->source_files.insert(combined->source_files.end(),
-                                    position->source_files.begin(),
-                                    position->source_files.end());
+      combined->source_files.append_range(position->source_files);
     }
     assembled = std::move(combined);
   }

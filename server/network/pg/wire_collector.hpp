@@ -24,10 +24,10 @@
 #include <absl/container/btree_map.h>
 
 #include <atomic>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -293,7 +293,7 @@ class WireSinkContext {
       queued_bytes.store(0, std::memory_order_relaxed);
       _ahead_bytes.store(0, std::memory_order_relaxed);
       ready.swap(_early);
-      absl::c_move(_blocked, std::back_inserter(ready));
+      ready.append_range(std::views::as_rvalue(_blocked));
       _blocked.clear();
     }
     duckdb::CallbackAll(ready);

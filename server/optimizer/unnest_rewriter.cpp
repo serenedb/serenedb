@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -627,9 +628,7 @@ void UnnestRewriter::UpdateRHSBindings(
     }
 
     // add the existing expressions again
-    for (auto& expr : existing_expressions) {
-      proj.expressions.push_back(std::move(expr));
-    }
+    proj.expressions.append_range(std::views::as_rvalue(existing_expressions));
 
     proj.ResolveOperatorTypes();
   }

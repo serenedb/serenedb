@@ -12,6 +12,7 @@
 #include "server/optimizer/rule/list_comprehension_rewrite.hpp"
 
 #include <optional>
+#include <ranges>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/find.hpp"
@@ -258,9 +259,7 @@ std::unique_ptr<Expression> BuildListComprehensionRewrite(
   // the lambda keeps its argument position, the captures follow it
   apply_children.push_back(
     MakeLambdaChild(*apply_lambda, false, std::move(lambda_parameter_names)));
-  for (auto& captured_child : match.captured_children) {
-    apply_children.push_back(std::move(captured_child));
-  }
+  apply_children.append_range(std::views::as_rvalue(match.captured_children));
 
   auto apply_bind_info = std::make_unique<ListLambdaBindData>(
     apply_return_type, std::move(apply_lambda));

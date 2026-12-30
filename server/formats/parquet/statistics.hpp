@@ -35,9 +35,7 @@
 namespace duckdb_parquet {
 
 struct ColumnChunk;
-struct ColumnMetaData;
 struct FileMetaData;
-struct SchemaElement;
 struct Statistics;
 
 }  // namespace duckdb_parquet
@@ -47,7 +45,6 @@ class Allocator;
 class TableFilter;
 class ThriftFileTransport;
 class ParquetReader;
-enum class LogicalTypeId : uint8_t;
 
 struct LogicalType;
 struct ParquetColumnSchema;

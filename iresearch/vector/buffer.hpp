@@ -24,7 +24,6 @@
 
 namespace duckdb {
 
-class BufferHandle;
 struct LogicalType;
 struct UnifiedVectorFormat;
 class VectorBuffer;

@@ -255,7 +255,7 @@ struct OptionGroup {
 
  private:
   void CollectOptions(std::vector<OptionInfo>& result) const {
-    result.insert(result.end(), options.begin(), options.end());
+    result.append_range(options);
     for (const auto& subgroup : subgroups) {
       subgroup.CollectOptions(result);
     }

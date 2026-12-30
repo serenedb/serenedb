@@ -20,9 +20,7 @@
 #include "server/optimizer/join_order/cost_model.hpp"
 #include "server/optimizer/join_order/plan_enumerator.hpp"
 #include "server/optimizer/relation_statistics/helper.hpp"
-#include "server/planner/expression/list.hpp"
 #include "server/planner/operator/join_type.hpp"
-#include "server/planner/operator/list.hpp"
 
 namespace duckdb {
 

@@ -11,6 +11,7 @@
 
 #include "server/execution/scan/positional_scan.hpp"
 
+#include <ranges>
 #include <utility>
 
 #include "iresearch/parallel/interrupt.hpp"
@@ -44,8 +45,7 @@ PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan& physical_plan,
     auto& right_scan = downCast<PhysicalPositionalScan>(right);
     auto& right_tables = right_scan.child_tables;
     child_tables.reserve(child_tables.size() + right_tables.size());
-    std::move(right_tables.begin(), right_tables.end(),
-              std::back_inserter(child_tables));
+    child_tables.append_range(std::views::as_rvalue(right_tables));
   } else {
     throw InternalException("Invalid right input for PhysicalPositionalScan");
   }

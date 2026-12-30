@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <ranges>
 #include <span>
 
 #include "iresearch/types/expression_type.hpp"
@@ -167,7 +168,7 @@ std::unique_ptr<ParsedExpression> InvokeOver(
   arguments.reserve(values.size() + 1);
   arguments.push_back(
     std::make_unique<LambdaExpression>(std::move(names), std::move(body)));
-  std::move(values.begin(), values.end(), std::back_inserter(arguments));
+  arguments.append_range(std::views::as_rvalue(values));
   auto invoke = FunctionExpression::Builtin("invoke", std::move(arguments));
   invoke->SetAlias(std::move(alias));
   return invoke;

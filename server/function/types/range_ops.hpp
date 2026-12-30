@@ -527,7 +527,7 @@ Multirange<typename Traits::Element> MultirangeUnion(
   const Multirange<typename Traits::Element>& left,
   const Multirange<typename Traits::Element>& right) {
   auto ranges = left;
-  ranges.insert(ranges.end(), right.begin(), right.end());
+  ranges.append_range(right);
   return Normalize<Traits>(std::move(ranges));
 }
 

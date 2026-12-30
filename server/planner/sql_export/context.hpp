@@ -20,8 +20,6 @@ namespace duckdb {
 class Expression;
 class BoundExpressionSQLExportState;
 class LogicalOperator;
-class LogicalComparisonJoin;
-struct LogicalExtensionOperator;
 class ClientContext;
 
 struct LogicalPlanSQLExportedChild {

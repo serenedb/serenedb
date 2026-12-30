@@ -395,7 +395,7 @@ void FetchAnswer(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
                  AnnJoinLocalState& l) {
   l.unique.clear();
   for (const auto& pool : l.pools) {
-    l.unique.insert(l.unique.end(), pool.begin(), pool.end());
+    l.unique.append_range(pool);
   }
   SortByAddress(l.unique);
   l.unique.erase(
@@ -430,7 +430,7 @@ void FetchAnswer(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
     } else {
       l.answer_chunk->Append(*fetched.chunk,
                              duckdb::VectorAppendMode::ALLOW_RESIZE);
-      l.row_hits.insert(l.row_hits.end(), hits.begin(), hits.end());
+      l.row_hits.append_range(hits);
     }
   }
   l.answer_row.clear();

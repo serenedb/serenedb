@@ -76,7 +76,6 @@ class BaseExpression {
   //! The expression class of the node
   ExpressionClass expression_class;
 
- protected:
  public:
   //! Returns true if this expression is an aggregate or not.
   /*!

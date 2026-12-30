@@ -62,15 +62,15 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
     auto files = GetGlobFiles(context, fs.JoinPath(directory, "*.md"));
     auto markdown_files =
       GetGlobFiles(context, fs.JoinPath(directory, "*.markdown"));
-    files.insert(files.end(), markdown_files.begin(), markdown_files.end());
+    files.append_range(markdown_files);
     absl::c_sort(files);
-    result.insert(result.end(), files.begin(), files.end());
+    result.append_range(files);
   };
   auto processPath = [&](const std::string& markdown_path) {
     // First: attempt to use the path as a glob
     auto glob_files = GetGlobFiles(context, markdown_path);
     if (!glob_files.empty()) {
-      result.insert(result.end(), glob_files.begin(), glob_files.end());
+      result.append_range(glob_files);
       return;
     }
 

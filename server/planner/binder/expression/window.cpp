@@ -11,6 +11,8 @@
 
 #include "server/parser/expression/window.hpp"
 
+#include <ranges>
+
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -357,9 +359,8 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
     sql_type, std::move(aggregate), std::move(window_func),
     std::move(bind_info));
   result->GetChildrenMutable() = std::move(children);
-  for (auto& bound_partition : bound_partitions) {
-    result->PartitionsMutable().push_back(std::move(bound_partition));
-  }
+  result->PartitionsMutable().append_range(
+    std::views::as_rvalue(bound_partitions));
   result->IgnoreNullsMutable() = window.IgnoreNulls();
   result->DistinctMutable() = window.Distinct();
 

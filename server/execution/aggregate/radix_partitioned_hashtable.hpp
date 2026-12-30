@@ -19,8 +19,6 @@ namespace duckdb {
 class GlobalSinkState;
 class LocalSinkState;
 
-struct AggregatePartition;
-
 class RadixPartitionedHashTable final : public GroupingSetTable {
  public:
   RadixPartitionedHashTable(GroupingSet& grouping_set,

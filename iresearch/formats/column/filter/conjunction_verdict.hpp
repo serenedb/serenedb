@@ -27,7 +27,7 @@ namespace duckdb {
 template<bool IS_AND>
 FilterPropagateResult CombineConjunction(FilterPropagateResult result,
                                          FilterPropagateResult child_result) {
-  if (IS_AND) {
+  if constexpr (IS_AND) {
     if (child_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
         child_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
       return child_result;
@@ -53,7 +53,7 @@ FilterPropagateResult CombineConjunction(FilterPropagateResult result,
 
 template<bool IS_AND>
 bool IsTerminal(FilterPropagateResult result) {
-  if (IS_AND) {
+  if constexpr (IS_AND) {
     return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
            result == FilterPropagateResult::FILTER_FALSE_OR_NULL;
   }

@@ -25,7 +25,6 @@ namespace duckdb {
 class BlockMemory;
 class Allocator;
 class TemporaryRunFile;
-class AsyncTask;
 class BufferPool;
 class TemporaryMemoryManager;
 class BlockManager;

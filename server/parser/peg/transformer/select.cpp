@@ -13,6 +13,8 @@
 
 #include <absl/strings/match.h>
 
+#include <ranges>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -107,9 +109,8 @@ PEGTransformerFactory::TransformSelectStatementInternal(
     }
     select_statement->node->cte_map = std::move(*cte_map);
   }
-  for (auto& result_modifier : result_modifiers) {
-    select_statement->node->modifiers.push_back(std::move(result_modifier));
-  }
+  select_statement->node->modifiers.append_range(
+    std::views::as_rvalue(result_modifiers));
   if (select_statement->node->type == QueryNodeType::SELECT_NODE) {
     auto& select_node = downCast<SelectNode>(*select_statement->node);
     if (select_node.from_table->type == TableReferenceType::SHOW_REF) {
@@ -929,8 +930,7 @@ std::vector<GroupingSet> PEGTransformerFactory::GroupByExpressionUnfolding(
   } else if (group_by_expr.type == GroupByExpressionInfoType::GROUPING_SETS) {
     for (auto& child_expr : group_by_expr.children) {
       auto child_sets = GroupByExpressionUnfolding(child_expr, map, result);
-      result_sets.insert(result_sets.end(), child_sets.begin(),
-                         child_sets.end());
+      result_sets.append_range(child_sets);
     }
   } else if (group_by_expr.type == GroupByExpressionInfoType::CUBE ||
              group_by_expr.type == GroupByExpressionInfoType::ROLLUP) {

@@ -70,7 +70,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"

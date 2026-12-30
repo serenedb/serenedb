@@ -23,7 +23,6 @@
 namespace duckdb {
 
 class ParquetReader;
-struct hugeint_t;
 
 template<bool FIXED>
 static std::unique_ptr<ColumnReader> CreateDecimalReaderInternal(

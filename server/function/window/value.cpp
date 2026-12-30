@@ -34,7 +34,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 class WindowValueGlobalState : public WindowExecutorGlobalState {
  public:
-  using WindowCollectionPtr = std::unique_ptr<WindowCollection>;
   WindowValueGlobalState(
     ClientContext& client, const WindowExecutor& executor,
     const idx_t payload_count, const ValidityMask& partition_mask,

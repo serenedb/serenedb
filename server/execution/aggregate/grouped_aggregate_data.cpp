@@ -131,9 +131,7 @@ void GroupedAggregateData::InitializeGroupby(
     }
     aggregates.push_back(std::move(expr));
   }
-  for (const auto& pay_filters : payload_types_filters) {
-    payload_types.push_back(pay_filters);
-  }
+  payload_types.append_range(payload_types_filters);
 }
 
 void GroupedAggregateData::InitializeDistinct(

@@ -2176,11 +2176,10 @@ void PipelineBroadcastExchange::DeactivateAllConsumersLocked() {
 
 void PipelineBroadcastExchange::WakeReadersLocked(
   std::vector<InterruptState>& readers, ReaderWakeMode mode) {
-  readers.insert(readers.end(), blocked_readers.begin(), blocked_readers.end());
+  readers.append_range(blocked_readers);
   blocked_readers.clear();
   if (mode == ReaderWakeMode::ALL) {
-    readers.insert(readers.end(), blocked_batch_claim_readers.begin(),
-                   blocked_batch_claim_readers.end());
+    readers.append_range(blocked_batch_claim_readers);
     blocked_batch_claim_readers.clear();
   }
 }
@@ -2199,14 +2198,13 @@ void PipelineBroadcastExchange::WakeWritersLocked(
     log_entries.push_back({ExchangeLogEvent::LOW_WATERMARK_WAKE,
                            active_consumers, buffer->BufferedCount()});
   }
-  writers.insert(writers.end(), blocked_writers.begin(), blocked_writers.end());
+  writers.append_range(blocked_writers);
   blocked_writers.clear();
 }
 
 void PipelineBroadcastExchange::WakeAppendersLocked(
   std::vector<InterruptState>& appenders) {
-  appenders.insert(appenders.end(), blocked_appenders.begin(),
-                   blocked_appenders.end());
+  appenders.append_range(blocked_appenders);
   blocked_appenders.clear();
 }
 

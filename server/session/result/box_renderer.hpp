@@ -21,9 +21,6 @@
 
 namespace duckdb {
 
-class ColumnDataCollection;
-class ColumnDataRowCollection;
-
 enum class ValueRenderAlignment {
   LEFT,
   MIDDLE,

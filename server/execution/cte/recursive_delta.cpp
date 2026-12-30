@@ -176,10 +176,8 @@ RecursiveCTEKeyDeltaState::RecursiveCTEKeyDeltaState(
   key_scan_rows.Initialize(Allocator::Get(context), op.hash_key_types);
   std::vector<LogicalType> comparison_types;
   comparison_types.reserve(op.payload_types.size() * 2);
-  comparison_types.insert(comparison_types.end(), op.payload_types.begin(),
-                          op.payload_types.end());
-  comparison_types.insert(comparison_types.end(), op.payload_types.begin(),
-                          op.payload_types.end());
+  comparison_types.append_range(op.payload_types);
+  comparison_types.append_range(op.payload_types);
   for (auto& comparison : op.payload_comparisons) {
     if (comparison) {
       comparison_rows.InitializeEmpty(comparison_types);

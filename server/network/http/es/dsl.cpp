@@ -28,6 +28,7 @@
 #include <simdjson.h>
 
 #include <optional>
+#include <ranges>
 #include <string_view>
 
 #include "iresearch/types/name/quoting.hpp"
@@ -434,13 +435,11 @@ Clause TranslateBool(JsonValue value, const Scope& scope) {
     const auto key = Key(entry);
     if (key == "must" || key == "filter") {
       auto group = TranslateGroup(Value(entry), scope, key);
-      must.insert(must.end(), std::make_move_iterator(group.begin()),
-                  std::make_move_iterator(group.end()));
+      must.append_range(std::views::as_rvalue(group));
     } else if (key == "must_not") {
       auto group = TranslateGroup(Value(entry),
                                   Scope{scope.fields, /*negated=*/true}, key);
-      must_not.insert(must_not.end(), std::make_move_iterator(group.begin()),
-                      std::make_move_iterator(group.end()));
+      must_not.append_range(std::views::as_rvalue(group));
     } else if (key == "should") {
       should = TranslateGroup(Value(entry), scope, key);
     } else if (key == "minimum_should_match") {

@@ -135,8 +135,7 @@ static bool CombineMissingColumns(ErrorData& current, ErrorData new_error) {
   if (new_candidates.empty()) {
     new_candidates.emplace_back(new_entry->second);
   }
-  current_candidates.insert(current_candidates.end(), new_candidates.begin(),
-                            new_candidates.end());
+  current_candidates.append_range(new_candidates);
 
   // run the similarity ranking on both sets of candidates
   irs::containers::FlatHashSet<std::string_view> candidates;

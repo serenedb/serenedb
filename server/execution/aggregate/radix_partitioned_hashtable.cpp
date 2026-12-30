@@ -19,6 +19,7 @@
 #include <bit>
 #include <functional>
 #include <limits>
+#include <ranges>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/pool.hpp"
@@ -347,7 +348,7 @@ struct RadixHTSinkData {
     data->Combine(*other.data);
     absl::c_transform(table_counts, other.table_counts, table_counts.begin(),
                       std::plus{});
-    absl::c_move(other.spare_data, std::back_inserter(spare_data));
+    spare_data.append_range(std::views::as_rvalue(other.spare_data));
     spare_data.push_back(std::move(other.data));
   }
 
@@ -2193,7 +2194,8 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   if (const auto sink_data = gstate.sink_data.Take()) {
     gstate.uncombined_data = std::move(sink_data->data);
     table_counts = std::move(sink_data->table_counts);
-    absl::c_move(sink_data->spare_data, std::back_inserter(gstate.spare_data));
+    gstate.spare_data.append_range(
+      std::views::as_rvalue(sink_data->spare_data));
   }
 
   if (!gstate.uncombined_exported_data.empty() &&

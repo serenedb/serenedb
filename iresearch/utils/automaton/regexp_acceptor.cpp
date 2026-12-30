@@ -27,6 +27,7 @@
 #include <atomic>
 #include <memory>
 #include <new>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -300,8 +301,7 @@ std::vector<bstring> SuffixesOf(re2::Regexp* re) {
       if (sub.empty()) {
         return {};
       }
-      out.insert(out.end(), std::make_move_iterator(sub.begin()),
-                 std::make_move_iterator(sub.end()));
+      out.append_range(std::views::as_rvalue(sub));
     }
     return out;
   }
@@ -367,8 +367,7 @@ bool Constrain(re2::Regexp* re, std::vector<bstring>& suffixes,
     return true;
   }
   if (auto own = SuffixesOf(re); !own.empty()) {
-    suffixes.insert(suffixes.end(), std::make_move_iterator(own.begin()),
-                    std::make_move_iterator(own.end()));
+    suffixes.append_range(std::views::as_rvalue(own));
     return true;
   }
   std::vector<re2::Regexp*> pieces;
@@ -538,8 +537,7 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, std::vector<bstring>& out) {
             out.size() + part.size() > kMaxLiterals) {
           return false;
         }
-        out.insert(out.end(), std::make_move_iterator(part.begin()),
-                   std::make_move_iterator(part.end()));
+        out.append_range(std::views::as_rvalue(part));
       }
       return true;
     }
@@ -1200,8 +1198,7 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     std::vector<bstring> words;
     if (tree && finite) {
       finite = FiniteLanguage(tree, 0, words);
-      _literals.insert(_literals.end(), std::make_move_iterator(words.begin()),
-                       std::make_move_iterator(words.end()));
+      _literals.append_range(std::views::as_rvalue(words));
     }
   }
   if (finite && _literals.size() <= kMaxLiterals) {

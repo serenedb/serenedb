@@ -766,9 +766,7 @@ void BoundExpressionSQLExportState::ExportChildren(
              input.expression->GetReturnType() == *input.expected_type);
     auto child = Export(*input.expression, child_path);
     if (child.HasError()) {
-      for (auto& issue : child.GetIssues()) {
-        issues.push_back(issue);
-      }
+      issues.append_range(child.GetIssues());
     } else {
       result[child_index] = std::move(child.GetValue());
     }

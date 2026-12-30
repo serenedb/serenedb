@@ -42,7 +42,6 @@ namespace duckdb {
 
 class Binder;
 class BoundAggregateFunction;
-class BufferManager;
 class ColumnDataCollection;
 class Deserializer;
 class FunctionExpression;

@@ -193,12 +193,8 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
       for (auto& partition_index : partition_indices) {
         partition_columns.emplace_back(original_column_names[partition_index]);
       }
-      std::vector<Value> csv_partition_columns;
-      csv_partition_columns.reserve(partition_columns.size());
-      for (const auto& partition_column : partition_columns) {
-        csv_partition_columns.push_back(partition_column);
-      }
-      csv_copy_options["partition_by"] = std::move(csv_partition_columns);
+      csv_copy_options["partition_by"] =
+        std::vector<Value>(std::from_range, partition_columns);
     } else if (option_name == "write_partition_columns") {
       // Handled below by keeping the partition columns inside the JSON object.
       // We do not forward this to the CSV writer, as that would write the

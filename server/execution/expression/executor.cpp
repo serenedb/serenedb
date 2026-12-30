@@ -28,7 +28,14 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/context.hpp"
 #include "server/function/scalar/struct/utils.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
 
@@ -580,16 +587,16 @@ static inline idx_t DefaultSelectLoop(const SelectionVector* bsel,
     auto bidx = bsel->get_index(i);
     auto result_idx = sel->get_index(i);
     if ((NO_NULL || mask.RowIsValid(bidx)) && bdata[bidx] > 0) {
-      if (HAS_TRUE_SEL) {
+      if constexpr (HAS_TRUE_SEL) {
         true_sel->set_index(true_count++, result_idx);
       }
     } else {
-      if (HAS_FALSE_SEL) {
+      if constexpr (HAS_FALSE_SEL) {
         false_sel->set_index(false_count++, result_idx);
       }
     }
   }
-  if (HAS_TRUE_SEL) {
+  if constexpr (HAS_TRUE_SEL) {
     return true_count;
   } else {
     return count - false_count;

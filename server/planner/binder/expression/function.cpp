@@ -16,6 +16,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <functional>
+#include <ranges>
 #include <span>
 
 #include "iresearch/runtime/config.hpp"
@@ -1037,9 +1038,8 @@ BindResult ExpressionBinder::BindLambdaFunction(
   }
 
   // push back the captures into the children vector
-  for (auto& capture : bound_lambda.CapturesMutable()) {
-    bound_function_expr.GetChildrenMutable().push_back(std::move(capture));
-  }
+  bound_function_expr.GetChildrenMutable().append_range(
+    std::views::as_rvalue(bound_lambda.CapturesMutable()));
   // the lambda stays in the children, so it must not hold on to the moved-from
   // capture slots
   bound_lambda.CapturesMutable().clear();

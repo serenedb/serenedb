@@ -175,12 +175,12 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
     UpdateDistinct(out, mode, chunk.data, chunk.count, _hashes);
     return;
   }
-  auto& full = _full_distinct[chunk.data.GetBufferRef().get()];
-  if (!full) {
-    full = std::make_unique<duckdb::DistinctStatistics>();
-    UpdateDistinct(*full, mode, chunk.data, chunk.count, _hashes);
+  const auto [full, added] =
+    _full_distinct.try_emplace(chunk.data.GetBufferRef().get());
+  if (added) {
+    UpdateDistinct(full->second, mode, chunk.data, chunk.count, _hashes);
   }
-  out.Merge(*full);
+  out.Merge(full->second);
 }
 
 std::unique_ptr<ColumnReader> HotColumnReader::Make(StagedColumn&& column,

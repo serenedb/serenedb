@@ -25,12 +25,7 @@
 
 namespace duckdb {
 
-class Event;
-class Executor;
 class PhysicalOperator;
-class Pipeline;
-class PipelineBuildState;
-class MetaPipeline;
 class InterruptState;
 
 // LCOV_EXCL_START

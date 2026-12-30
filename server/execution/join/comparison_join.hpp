@@ -17,10 +17,6 @@
 
 namespace duckdb {
 
-class ColumnDataCollection;
-struct ColumnDataScanState;
-class LogicalGet;
-
 //! PhysicalJoin represents the base class of the join operators
 class PhysicalComparisonJoin : public PhysicalJoin {
  public:

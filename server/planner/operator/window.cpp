@@ -32,8 +32,7 @@ void LogicalWindow::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
 }
 
 void LogicalWindow::ResolveTypes() {
-  types.insert(types.end(), children[0]->types.begin(),
-               children[0]->types.end());
+  types.append_range(children[0]->types);
   for (auto& expr : expressions) {
     types.push_back(expr->GetReturnType());
   }

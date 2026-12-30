@@ -23,7 +23,6 @@
 
 namespace duckdb {
 
-class BatchedDataCollection;
 class ChunkRetainedCollection;
 class ClientContext;
 class ColumnDataCollection;

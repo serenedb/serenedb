@@ -26,7 +26,6 @@ class LogicalAggregate;
 class LogicalComparisonJoin;
 class LogicalCTERef;
 class LogicalDependentJoin;
-class LogicalExpressionGet;
 class LogicalJoin;
 
 bool ReadsText(const Expression& expr);

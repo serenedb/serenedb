@@ -100,11 +100,7 @@ inline void TupleDataWithinListValueStore(const string_t& source,
 }
 
 template<typename T>
-void TupleDataValueVerify(const LogicalType&, const T&) {
-#ifdef DEBUG
-  // NOP
-#endif
-}
+void TupleDataValueVerify(const LogicalType&, const T&) {}
 
 template<>
 inline void TupleDataValueVerify(const LogicalType& type,

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -433,7 +434,7 @@ void RowSorter::AddPieces(Local& local) {
     const size_t not_freed = NotFreed(missing);
     const bool spills = _can_spill && (over != 0 || not_freed != 0);
     if (spills || !may_cut) {
-      absl::c_move(local.pieces, std::back_inserter(_pieces));
+      _pieces.append_range(std::views::as_rvalue(local.pieces));
       _piece_count = _pieces.size();
       local.pieces.clear();
       local.pieces_bytes = 0;
@@ -504,7 +505,7 @@ void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
     joined = RowMerge::Scan{merge, 0, local.buffers}.WritePiece();
     if (joined.addresses) {
       for (SortedPiece& piece : merge.TakePieces()) {
-        absl::c_move(piece.rows, std::back_inserter(joined.rows));
+        joined.rows.append_range(std::views::as_rvalue(piece.rows));
         joined.texts.Add(std::move(piece.texts));
       }
     }

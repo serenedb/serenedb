@@ -402,10 +402,10 @@ bool LateMaterialization::TryLookupJoin(
   if (lookup_source && key_resolved) {
     auto key_indexes = LateMaterializationHelper::GetOrInsertRowIds(
       get, info.source_row_id_columns, key_columns);
-    indexes.insert(indexes.end(), key_indexes.begin(), key_indexes.end());
+    indexes.append_range(key_indexes);
   }
   const auto carried_offset = indexes.size();
-  indexes.insert(indexes.end(), carried.begin(), carried.end());
+  indexes.append_range(carried);
 
   auto rhs_bindings = ConstructRHS(op, indexes);
   auto final_index = rhs_bindings[0].table_index;

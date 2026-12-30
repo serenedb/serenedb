@@ -20,13 +20,28 @@
 #include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/barrier.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/secure_view.hpp"
+#include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/type.hpp"
+#include "server/planner/operator/window.hpp"
 
 namespace duckdb {
 
@@ -1348,8 +1363,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     join_operators.push_back(std::move(descriptor));
 
     auto subtree_operators = std::move(left.operators);
-    subtree_operators.insert(subtree_operators.end(), right.operators.begin(),
-                             right.operators.end());
+    subtree_operators.append_range(right.operators);
     subtree_operators.push_back(current_operator);
     return {set_manager.Union(left.relations, right.relations),
             std::move(subtree_operators)};

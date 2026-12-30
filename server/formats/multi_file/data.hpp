@@ -279,7 +279,6 @@ struct MultiFileConstantMapIndex {
  public:
   explicit MultiFileConstantMapIndex(idx_t index) : index(index) {}
 
- public:
  private:
   idx_t index;
 };

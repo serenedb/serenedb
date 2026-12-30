@@ -23,9 +23,7 @@
 namespace duckdb {
 
 class ClientContext;
-struct MatcherToken;
 class TokenIterator;
-class GroupByNode;
 
 enum class QueryCompleteness : uint8_t {
   Complete,

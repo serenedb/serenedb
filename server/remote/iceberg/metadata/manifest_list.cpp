@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <optional>
+#include <ranges>
 
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -318,9 +319,7 @@ static IcebergManifestListEntry CreateManifestListEntry(
   }
 
   auto& stored_entries = manifest_list_entry.GetOrCreateManifestEntries();
-  stored_entries.insert(stored_entries.end(),
-                        std::make_move_iterator(manifest_entries.begin()),
-                        std::make_move_iterator(manifest_entries.end()));
+  stored_entries.append_range(std::views::as_rvalue(manifest_entries));
   return manifest_list_entry;
 }
 

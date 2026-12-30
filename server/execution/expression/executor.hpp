@@ -23,7 +23,6 @@ namespace duckdb {
 
 class Allocator;
 class ClientContext;
-class ExecutionContext;
 
 class LazyColumns {
  public:

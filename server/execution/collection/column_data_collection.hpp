@@ -16,7 +16,6 @@
 namespace duckdb {
 
 class BufferManager;
-class BlockHandle;
 class ClientContext;
 struct ColumnDataCopyFunction;
 class ColumnDataAllocator;

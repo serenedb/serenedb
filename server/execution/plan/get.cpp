@@ -106,10 +106,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
         op.table_filters.HasMultiColumnFilters()) {
       table_filters = MoveTableFilters(op.table_filters);
     }
-    std::vector<idx_t> projection_indices;
-    for (auto& projection_id : op.projection_ids) {
-      projection_indices.push_back(projection_id);
-    }
+    std::vector<idx_t> projection_indices{std::from_range, op.projection_ids};
     optional_idx ordinality_idx;
     if (op.ordinality_idx.IsValid()) {
       auto output_count = projection_indices.empty()
@@ -310,10 +307,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
     proj.children.push_back(table_scan);
     return proj;
   }
-  std::vector<idx_t> projection_indices;
-  for (auto& proj_id : op.projection_ids) {
-    projection_indices.push_back(proj_id);
-  }
+  std::vector<idx_t> projection_indices{std::from_range, op.projection_ids};
 
   auto& table_scan = Make<PhysicalTableScan>(
     op.types, op.function, std::move(op.bind_data), op.returned_types,

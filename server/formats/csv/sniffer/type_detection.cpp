@@ -235,9 +235,7 @@ void CSVSniffer::InitializeDateAndTimeStampDetection(
       user_format->second.GetValue().format_specifier);
   } else {
     GenerateDateFormats(format_candidate, separator, sql_type.id());
-    format_candidate.format.insert(format_candidate.format.end(),
-                                   format_candidate.generated.begin(),
-                                   format_candidate.generated.end());
+    format_candidate.format.append_range(format_candidate.generated);
   }
 }
 

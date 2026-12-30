@@ -67,11 +67,8 @@ namespace duckdb {
 
 // Forward declare
 struct QualifiedName;
-struct CompiledGrammar;
 struct MatcherToken;
 struct GroupingExpressionMap;
-class Matcher;
-class TokenIterator;
 
 enum class GroupByExpressionInfoType : uint8_t {
   EXPRESSION,

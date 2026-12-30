@@ -91,8 +91,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   const auto& build_types = build.GetTypes();
 
   join_op.types = build_types;
-  join_op.types.insert(join_op.types.end(), probe_types.begin(),
-                       probe_types.end());
+  join_op.types.append_range(probe_types);
 
   // Project pk
   LogicalType pk_type = LogicalType::BIGINT;

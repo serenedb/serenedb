@@ -30,7 +30,21 @@
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/filter/expression_filter.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/pivot.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/unnest.hpp"
+#include "server/planner/operator/window.hpp"
 
 namespace duckdb {
 
@@ -73,8 +87,7 @@ static std::vector<ColumnBinding> GetExpandedColumnBindings(
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN: {
       auto left_bindings = GetExpandedColumnBindings(*op.children[0]);
       auto right_bindings = GetExpandedColumnBindings(*op.children[1]);
-      left_bindings.insert(left_bindings.end(), right_bindings.begin(),
-                           right_bindings.end());
+      left_bindings.append_range(right_bindings);
       return left_bindings;
     }
     default:
@@ -152,7 +165,7 @@ class PlanSignatureTableIndexMap {
  private:
   template<ConversionType TYPE>
   void Initialize(LogicalOperator& op) {
-    if (TYPE == ConversionType::TO_CANONICAL) {
+    if constexpr (TYPE == ConversionType::TO_CANONICAL) {
       // Clear temporary data structures
       to_canonical_table_index.clear();
       restore_original_table_index.clear();
@@ -248,7 +261,7 @@ class PlanSignatureTableIndexMap {
         break;
     }
 #ifdef D_ASSERT_IS_ENABLED
-    if (TYPE == ConversionType::TO_CANONICAL) {
+    if constexpr (TYPE == ConversionType::TO_CANONICAL) {
       D_ASSERT(table_indices == table_indices_verification);
     }
 #endif
@@ -260,7 +273,7 @@ class PlanSignatureTableIndexMap {
       case LogicalOperatorType::LOGICAL_ANY_JOIN:
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
         auto& join = downCast<LogicalJoin>(op);
-        if (TYPE == ConversionType::TO_CANONICAL) {
+        if constexpr (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(join.left_projection_map));
           projection_maps.push_back(std::move(join.right_projection_map));
@@ -274,7 +287,7 @@ class PlanSignatureTableIndexMap {
       }
       case LogicalOperatorType::LOGICAL_FILTER: {
         auto& filter = downCast<LogicalFilter>(op);
-        if (TYPE == ConversionType::TO_CANONICAL) {
+        if constexpr (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(filter.projection_map));
         } else {
@@ -286,7 +299,7 @@ class PlanSignatureTableIndexMap {
       }
       case LogicalOperatorType::LOGICAL_ORDER_BY: {
         auto& order = downCast<LogicalOrder>(op);
-        if (TYPE == ConversionType::TO_CANONICAL) {
+        if constexpr (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(order.projection_map));
         } else {
@@ -610,7 +623,6 @@ class PlanSignatureCreateState {
       allocator(BufferAllocator::Get(context)),
       table_index_map(allocator) {}
 
- public:
  public:
   //! For serializing operators to a binary string
   MemoryStream stream;
@@ -1308,9 +1320,7 @@ class CommonSubplanFinder {
     while (!stack.empty()) {
       auto& op = stack.back().get();
       stack.pop_back();
-      for (auto& table_index : op.GetTableIndex()) {
-        table_indices.push_back(table_index);
-      }
+      table_indices.append_range(op.GetTableIndex());
       for (auto child = op.children.rbegin(); child != op.children.rend();
            ++child) {
         stack.push_back(**child);
@@ -1446,10 +1456,7 @@ class CommonSubplanFinder {
   GetSortedSubplans() {
     // Grab entries from map, and sort by smallest plans first
     std::vector<std::reference_wrapper<subplan_map_t::value_type>>
-      subplan_infos;
-    for (auto& entry : subplans) {
-      subplan_infos.push_back(entry);
-    }
+      subplan_infos{std::from_range, subplans};
     absl::c_sort(subplan_infos,
                  [](std::reference_wrapper<subplan_map_t::value_type> lhs,
                     std::reference_wrapper<subplan_map_t::value_type> rhs) {

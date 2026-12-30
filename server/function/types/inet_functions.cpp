@@ -205,7 +205,7 @@ static bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
     auto text = JSON ? buffer + 1 : buffer;
     size_t written =
       WITH_MASK ? cidr_to_string(inet, text) : ipaddress_to_string(inet, text);
-    if (JSON) {
+    if constexpr (JSON) {
       buffer[0] = '"';
       buffer[written + 1] = '"';
       written += 2;
@@ -791,7 +791,7 @@ static void AbbrevFunction(DataChunk& args, ExpressionState& state,
     args.data[0], result, args.size(),
     [&](INET_T input) -> PrimitiveType<string_t> {
       const auto inet = AddressOf(input);
-      if (!CIDR) {
+      if constexpr (!CIDR) {
         char buffer[INET_MAX_LENGTH + 1];
         return StringVector::AddString(result, buffer,
                                        ipaddress_to_string(inet, buffer));

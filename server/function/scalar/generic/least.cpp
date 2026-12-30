@@ -398,7 +398,7 @@ void LeastGreatestFunction(DataChunk& args, ExpressionState& state,
       // non-constant input: result is not a constant vector
       result_type = VectorType::FLAT_VECTOR;
     }
-    if (BASE_OP::IS_STRING) {
+    if constexpr (BASE_OP::IS_STRING) {
       // for string vectors we add a reference to the heap of the children
       StringVector::AddHeapReference(result_vector, input.data[col_idx]);
     }

@@ -27,7 +27,8 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/tz_calendar.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 
 namespace duckdb {
 

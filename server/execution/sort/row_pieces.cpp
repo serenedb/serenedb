@@ -25,7 +25,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <iterator>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -75,7 +75,7 @@ void RowHeap::Place(duckdb::Allocator& allocator,
 }
 
 void RowHeap::Add(RowHeap&& more) {
-  absl::c_move(more._blocks, std::back_inserter(_blocks));
+  _blocks.append_range(std::views::as_rvalue(more._blocks));
   _bytes += more._bytes;
   _used += more._used;
 }

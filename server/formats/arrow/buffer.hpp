@@ -19,8 +19,6 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 
-struct ArrowSchema;
-
 namespace duckdb {
 
 struct ArrowBuffer {

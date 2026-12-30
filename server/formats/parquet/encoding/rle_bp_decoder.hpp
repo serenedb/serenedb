@@ -129,7 +129,7 @@ class RleBpDecoder {
     // Read the next run's indicator int, it could be a literal or repeated run.
     // The int is encoded as a vlq-encoded value.
     if (bitpack_pos != 0) {
-      if (CHECKED) {
+      if constexpr (CHECKED) {
         buffer_.inc(1);
       } else {
         buffer_.unsafe_inc(1);
@@ -146,7 +146,7 @@ class RleBpDecoder {
       repeat_count_ = indicator_value >> 1;
       // (ARROW-4018) this is not big-endian compatible, lol
       current_value_ = 0;
-      if (CHECKED) {
+      if constexpr (CHECKED) {
         buffer_.available(byte_encoded_len);
       }
       for (auto i = 0; i < byte_encoded_len; i++) {

@@ -38,12 +38,7 @@ namespace duckdb {
 
 struct TableFunctionMultiFileSettings;
 class ClientContext;
-class ExecutionContext;
-enum class FileExpandResult : uint8_t;
 struct LogicalType;
-struct MultiFileBindData;
-struct MultiFileGlobalState;
-struct MultiFileOptions;
 
 struct ParquetReadGlobalState : public GlobalTableFunctionState {
   explicit ParquetReadGlobalState(optional_ptr<const PhysicalOperator> op_p)

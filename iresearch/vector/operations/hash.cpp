@@ -123,7 +123,7 @@ void StructLoopHash(const Vector& input, Vector& hashes,
   if (children.empty()) {
     // an empty struct has no fields to hash: for the first hash every row gets
     // the same constant value.
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
       FlatVector::SetSize(hashes, count_t(count));
       *ConstantVector::GetData<hash_t>(hashes) =
@@ -132,8 +132,8 @@ void StructLoopHash(const Vector& input, Vector& hashes,
     return;
   }
   idx_t col_no = 0;
-  if (HAS_RSEL) {
-    if (FIRST_HASH) {
+  if constexpr (HAS_RSEL) {
+    if constexpr (FIRST_HASH) {
       VectorOperations::Hash(children[col_no++], hashes, *rsel, count);
     } else {
       VectorOperations::CombineHash(hashes, children[col_no++], *rsel, count);
@@ -142,7 +142,7 @@ void StructLoopHash(const Vector& input, Vector& hashes,
       VectorOperations::CombineHash(hashes, children[col_no++], *rsel, count);
     }
   } else {
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       VectorOperations::Hash(children[col_no++], hashes, count);
     } else {
       VectorOperations::CombineHash(hashes, children[col_no++], count);
@@ -216,7 +216,7 @@ struct ListHashOp {
       if (idata.validity.RowIsValid(lidx) && entry.length > 0) {
         unprocessed.set_index(remaining++, ridx);
         cursor.set_index(ridx, entry.offset);
-      } else if (FIRST_HASH) {
+      } else if constexpr (FIRST_HASH) {
         hdata[ridx] = HashOp::NULL_HASH;
       }
       // Empty or NULL non-first elements have no effect.
@@ -229,7 +229,7 @@ struct ListHashOp {
 
     // Merge the first position hash into the main hash
     idx_t position = 1;
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       remaining = 0;
       for (idx_t i = 0; i < count; ++i) {
         const auto ridx = unprocessed.get_index(i);
@@ -302,14 +302,14 @@ struct ArrayHashOp {
       for (idx_t i = 0; i < count; i++) {
         auto lidx = idata.sel->get_index(i);
         if (idata.validity.RowIsValid(lidx)) {
-          if (FIRST_HASH) {
+          if constexpr (FIRST_HASH) {
             hdata[i] = 0;
           }
           for (idx_t j = 0; j < array_size; j++) {
             auto offset = lidx * array_size + j;
             hdata[i] = CombineHashScalar(hdata[i], chdata[offset]);
           }
-        } else if (FIRST_HASH) {
+        } else if constexpr (FIRST_HASH) {
           hdata[i] = HashOp::NULL_HASH;
         }
       }
@@ -332,7 +332,7 @@ struct ArrayHashOp {
           VectorOperations::Hash(dict_vec, array_hashes, array_size);
           auto ahdata = FlatVector::GetDataMutable<hash_t>(array_hashes);
 
-          if (FIRST_HASH) {
+          if constexpr (FIRST_HASH) {
             hdata[ridx] = 0;
           }
           // Combine the hashes of the array
@@ -341,7 +341,7 @@ struct ArrayHashOp {
             // Clear the hash for the next iteration
             ahdata[j] = 0;
           }
-        } else if (FIRST_HASH) {
+        } else if constexpr (FIRST_HASH) {
           hdata[ridx] = HashOp::NULL_HASH;
         }
       }

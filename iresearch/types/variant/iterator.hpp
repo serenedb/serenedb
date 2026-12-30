@@ -22,7 +22,6 @@
 namespace duckdb {
 
 class Vector;
-struct UnifiedVectorFormat;
 
 //! The order in which the children of an OBJECT are iterated
 enum class VariantIterationOrder {

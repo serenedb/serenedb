@@ -28,7 +28,6 @@
 
 namespace duckdb {
 
-struct GeometryStatsData;
 class StringHeap;
 
 enum class GeometryType : uint8_t {

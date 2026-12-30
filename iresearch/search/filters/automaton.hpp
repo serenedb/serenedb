@@ -31,7 +31,6 @@
 namespace irs {
 
 class AutomatonFilter;
-struct FilterVisitor;
 
 struct AutomatonOptions {
   using FilterType = AutomatonFilter;

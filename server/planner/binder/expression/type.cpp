@@ -123,8 +123,6 @@ LogicalType ParseTypeName(std::string_view str, ClientContext& context) {
   }
 }
 
-using sdb::catalog::NameSet;
-
 Value ConstantOf(ClientContext& context, const Expression& bound,
                  std::string_view what, QueryLocation location) {
   if (const auto* value = BoundConstantExpression::TryGet(bound)) {

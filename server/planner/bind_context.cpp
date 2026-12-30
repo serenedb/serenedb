@@ -24,7 +24,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iterator>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -1055,8 +1054,8 @@ void BindContext::GetTypesAndNames(
   std::vector<Identifier>& result_names,
   std::vector<LogicalType>& result_types) const {
   for (const auto& binding : bindings_list) {
-    absl::c_copy(binding->GetColumnNames(), std::back_inserter(result_names));
-    absl::c_copy(binding->GetColumnTypes(), std::back_inserter(result_types));
+    result_names.append_range(binding->GetColumnNames());
+    result_types.append_range(binding->GetColumnTypes());
   }
 }
 
@@ -1175,13 +1174,13 @@ void BindContext::AddCTEBinding(TableIndex index, const Identifier& name,
 }
 
 void BindContext::AddContext(BindContext other) {
-  absl::c_move(other.bindings_list, std::back_inserter(bindings_list));
+  bindings_list.append_range(std::views::as_rvalue(other.bindings_list));
   output.append_range(other.output);
   for (auto& [column, sets] : other.using_columns) {
     using_columns[column].insert(sets.begin(), sets.end());
   }
   plans.append_range(other.plans);
-  absl::c_move(other.row_marks, std::back_inserter(row_marks));
+  row_marks.append_range(std::views::as_rvalue(other.row_marks));
 }
 
 std::unique_ptr<ParsedExpression> BindContext::NullWithoutRow(

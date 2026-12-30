@@ -753,7 +753,7 @@ static TableFunction MarkdownKindFunction(
     {"extract_extensions", LogicalType(LogicalTypeId::VARCHAR)},
     {"include_filepath", LogicalType(LogicalTypeId::BOOLEAN)},
   };
-  params.insert(params.end(), kind_params.begin(), kind_params.end());
+  params.append_range(kind_params);
   function.GetSignature().WithTypedKwargs(
     "options", [&params](TypedKwargs& kwargs) {
       for (const auto& param : params) {

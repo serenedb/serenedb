@@ -29,11 +29,8 @@
 
 namespace duckdb {
 
-class BlockHandle;
 class GroupedAggregateHashTable;
 class RowBins;
-
-struct FlushMoveState;
 
 //! GroupedAggregateHashTable is a linear probing HT that is used for computing
 //! aggregates

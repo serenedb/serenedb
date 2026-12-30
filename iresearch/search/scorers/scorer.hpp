@@ -51,7 +51,6 @@ namespace irs {
 class SegmentView;
 struct ScorerOptions;
 class SegmentNorms;
-struct TermReader;
 class ColumnArgsFetcher;
 
 inline constexpr score_t kNoBoost{1.f};

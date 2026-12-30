@@ -15,7 +15,12 @@
 
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/peg/keywords/keywords.hpp"
+#include "server/parser/peg/matcher/end_of_input.hpp"
 #include "server/parser/peg/matcher/factory.hpp"
+#include "server/parser/peg/matcher/identifier.hpp"
+#include "server/parser/peg/matcher/number_literal.hpp"
+#include "server/parser/peg/matcher/operator.hpp"
+#include "server/parser/peg/matcher/string_literal.hpp"
 
 namespace duckdb {
 

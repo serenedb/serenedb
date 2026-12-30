@@ -370,7 +370,7 @@ std::string FetchSql(const ClickHouseOwn& own, const RemoteObject& object,
     absl::StrAppend(&found, ", t.__sdb_c", i);
   }
   std::vector<uint32_t> read{key.begin(), key.end()};
-  read.insert(read.end(), columns.begin(), columns.end());
+  read.append_range(columns);
   return absl::StrCat(
     "SELECT e.ord", found, " FROM (SELECT ", selected,
     FromText(
@@ -499,7 +499,7 @@ class ClickHouseSession final : public SqlSession {
     const auto batches = writer.Body();
     request.body.reserve(batches.size() + 2);
     request.body.emplace_back(head);
-    request.body.insert(request.body.end(), batches.begin(), batches.end());
+    request.body.append_range(batches);
     request.body.emplace_back(tail);
     std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT};
     std::vector<const ClickHouseType*> sources{nullptr};

@@ -695,7 +695,7 @@ idx_t GroupMerger::MergePart(const idx_t part) {
   idx_t run_count = 0;
   for (const auto& run : sink.runs) {
     const auto added = run->RowsOf(part, sink.parts.size());
-    merged.insert(merged.end(), added.begin(), added.end());
+    merged.append_range(added);
     run_count += !added.empty();
   }
   const auto row_count = merged.size();
@@ -1033,7 +1033,7 @@ void GroupTopNGlobalSinkState::Collect(ClientContext& context,
   std::optional<GroupMerger> merger;
   collected.Add(std::move(rows), [&](std::vector<data_ptr_t>& best,
                                      const std::vector<data_ptr_t>& other) {
-    best.insert(best.end(), other.begin(), other.end());
+    best.append_range(other);
     if (!merger) {
       merger.emplace(context, top_n, *this);
     }
@@ -1100,7 +1100,7 @@ void GroupTopNGlobalSinkState::Sort(ClientContext& context,
         }
       });
     for (const auto& part : parts) {
-      rows.insert(rows.end(), part.rows.begin(), part.rows.end());
+      rows.append_range(part.rows);
     }
   }
   rows = irs::FirstRows(context, bound, runs[0]->Groups(), rows);

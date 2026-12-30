@@ -17,6 +17,7 @@
 #include <absl/strings/strip.h>
 
 #include <limits>
+#include <ranges>
 #include <span>
 
 #include "iresearch/types/date_part_specifier.hpp"
@@ -216,9 +217,7 @@ PEGTransformerFactory::TransformExpressionStatement(
         downCast<ColumnRefExpression>(*expressions[0]).ColumnNames()));
     select_node->select_list.push_back(std::make_unique<StarExpression>());
   } else {
-    for (auto& expr : expressions) {
-      select_node->select_list.push_back(std::move(expr));
-    }
+    select_node->select_list.append_range(std::views::as_rvalue(expressions));
     select_node->from_table = std::make_unique<EmptyTableRef>();
   }
 
@@ -370,9 +369,8 @@ PEGTransformerFactory::TransformNestedSchemaTableColumnName(
   column_names.push_back(std::move(catalog_qualification));
   column_names.push_back(std::move(reserved_schema_qualification));
   column_names.push_back(std::move(reserved_schema_qualification_1));
-  for (auto& qualification : reserved_schema_qualification_2) {
-    column_names.push_back(std::move(qualification));
-  }
+  column_names.append_range(
+    std::views::as_rvalue(reserved_schema_qualification_2));
   column_names.push_back(std::move(reserved_column_name));
   return std::make_unique<ColumnRefExpression>(std::move(column_names));
 }
@@ -466,9 +464,8 @@ PEGTransformerFactory::TransformFunctionExpression(
     auto expr = std::move(*over_clause);
     expr->SetQualifiedName(std::move(function));
 
-    for (auto& arg : function_children) {
-      expr->GetArgumentsMutable().push_back(std::move(arg));
-    }
+    expr->GetArgumentsMutable().append_range(
+      std::views::as_rvalue(function_children));
 
     expr->HasIgnoreNullsMutable() =
       function_expression_arguments.has_ignore_nulls;
@@ -681,9 +678,7 @@ static std::unique_ptr<ParsedExpression> MakeRow(
     throw ParserException(
       "wrong number of parameters on right side of OVERLAPS expression");
   }
-  for (auto& bound : right) {
-    left.push_back(std::move(bound));
-  }
+  left.append_range(std::views::as_rvalue(right));
   return std::make_unique<FunctionExpression>("overlaps", std::move(left));
 }
 
@@ -2335,9 +2330,7 @@ PEGTransformerFactory::TransformSliceBound(
   } else {
     slice_bounds.push_back(OperatorExpression::EmptySliceBound());
   }
-  for (auto& bound : *slice_upper_bound) {
-    slice_bounds.push_back(std::move(bound));
-  }
+  slice_bounds.append_range(std::views::as_rvalue(*slice_upper_bound));
   return slice_bounds;
 }
 
@@ -2816,9 +2809,7 @@ PEGTransformerFactory::TransformCoalesceExpression(
   std::vector<std::unique_ptr<ParsedExpression>> expression) {
   auto result =
     std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-  for (auto& expr : expression) {
-    result->GetChildrenMutable().push_back(std::move(expr));
-  }
+  result->GetChildrenMutable().append_range(std::views::as_rvalue(expression));
   return std::move(result);
 }
 
@@ -2991,9 +2982,7 @@ PEGTransformerFactory::TransformSubstringParameters(
   std::vector<std::unique_ptr<ParsedExpression>> substring_from_for) {
   std::vector<std::unique_ptr<ParsedExpression>> results;
   results.push_back(std::move(expression));
-  for (auto& arg : substring_from_for) {
-    results.push_back(std::move(arg));
-  }
+  results.append_range(std::views::as_rvalue(substring_from_for));
   return results;
 }
 

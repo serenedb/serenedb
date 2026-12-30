@@ -91,7 +91,7 @@ KeyedRows KeysOf(std::span<const duckdb::LogicalType> group_types,
   const auto orders = OrdersByColumn(types, modifiers);
   std::vector<duckdb::idx_t> output(beside.size());
   absl::c_iota(output, columns.size());
-  types.insert(types.end(), beside.begin(), beside.end());
+  types.append_range(beside);
   return {orders, types, output, KeyedRows::Texts::Whole};
 }
 

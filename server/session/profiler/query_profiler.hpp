@@ -39,11 +39,9 @@
 namespace duckdb {
 
 class BaseTreeRenderer;
-class ExpressionExecutor;
 class ProfilingNode;
 class PhysicalOperator;
 class TreeRenderer;
-class SQLStatement;
 struct MetricsTimer;
 class OperatorProfiler;
 
@@ -189,7 +187,6 @@ class QueryProfiler {
   //! terminal-print paths.
   void PrintProfilerOutput(optional_ptr<TreeRenderer> renderer) const;
 
- public:
  private:
   ClientContext& context;
 

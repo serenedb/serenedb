@@ -57,7 +57,6 @@ class TerminalProgressBarDisplay : public ProgressBarDisplay {
     double percentage, double elapsed_seconds,
     double observed_progress_per_second = 0.0);
 
- private:
  public:
   ProgressBarDisplayInfo display_info;
 

@@ -28,6 +28,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/formats/column/hot_reader.hpp"
@@ -759,7 +760,7 @@ void MergeSegmentPatches(std::vector<SegmentPatch>& into,
                                     return lhs.field == rhs.field;
                                   });
     if (it->same_rows && !it->rows.empty() && !patch.rows.empty()) {
-      absl::c_move(patch.rows, std::back_inserter(it->rows));
+      it->rows.append_range(std::views::as_rvalue(patch.rows));
     } else {
       it->rows.clear();
     }
@@ -1292,9 +1293,9 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     if (!patch.staged.empty()) {
       SDB_ASSERT(patch.staged.size() == patch.fields.size());
       target->staged.resize(target->patches.size());
-      absl::c_copy(patch.staged, std::back_inserter(target->staged));
+      target->staged.append_range(patch.staged);
     }
-    absl::c_copy(patch.fields, std::back_inserter(target->patches));
+    target->patches.append_range(patch.fields);
   }
   delta.manifest = commit.manifest;
   return delta;

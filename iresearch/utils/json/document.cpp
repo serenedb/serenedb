@@ -1792,7 +1792,7 @@ struct JSONPathCapture {
                                  bool& valid) {
     valid = true;
     if constexpr (std::is_same<T, string_t>::value) {
-      if (OUTPUT == JSONPathOutput::SCALAR) {
+      if constexpr (OUTPUT == JSONPathOutput::SCALAR) {
         valid = false;
         return simdjson::SUCCESS;
       }

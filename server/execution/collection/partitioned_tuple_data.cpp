@@ -216,7 +216,7 @@ idx_t PartitionedTupleData::TakeHashedRows(
     if (PREFETCH && i + PREFETCH_DISTANCE < append_count) {
       const auto& ahead = cursors[partition_of(i + PREFETCH_DISTANCE)];
       __builtin_prefetch(ahead.rows.next, 1);
-      if (HEAP) {
+      if constexpr (HEAP) {
         __builtin_prefetch(ahead.heap.next, 1);
       }
     }
@@ -228,11 +228,11 @@ idx_t PartitionedTupleData::TakeHashedRows(
     }
     const auto row = cursor.rows.Take(row_width);
     rows[i] = row;
-    if (HEAP) {
+    if constexpr (HEAP) {
       heaps[i] = cursor.heap.Take(heap_size);
       total_heap_size += heap_size;
     }
-    if (DESTRUCTOR) {
+    if constexpr (DESTRUCTOR) {
       layout.ClearDestructorStates(row);
     }
   }

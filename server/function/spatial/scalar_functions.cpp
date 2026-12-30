@@ -2736,10 +2736,10 @@ struct ST_ForceBase {
         func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
           variant.AddParameter("geom", LogicalType::GEOMETRY());
 
-          if (IMPL::HAS_Z) {
+          if constexpr (IMPL::HAS_Z) {
             variant.AddParameter("z", LogicalType::DOUBLE);
           }
-          if (IMPL::HAS_M) {
+          if constexpr (IMPL::HAS_M) {
             variant.AddParameter("m", LogicalType::DOUBLE);
           }
 
@@ -6247,8 +6247,8 @@ struct PointAccessFunctionBase {
         func.SetCategory("property");
       });
 
-    if (OP::ORDINATE == VertexOrdinate::X ||
-        OP::ORDINATE == VertexOrdinate::Y) {
+    if constexpr (OP::ORDINATE == VertexOrdinate::X ||
+                  OP::ORDINATE == VertexOrdinate::Y) {
       FunctionBuilder::RegisterScalar(
         loader, OP::NAME, [](ScalarFunctionBuilder& func) {
           func.AddVariant([](ScalarFunctionVariantBuilder& variant) {

@@ -11,6 +11,8 @@
 
 #include "server/parser/expression/subquery.hpp"
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/function.hpp"
@@ -75,9 +77,7 @@ static void ExtractSubqueryChildren(
     // semantics.
     return;
   }
-  for (auto& row_child : function.GetChildrenMutable()) {
-    result.push_back(std::move(row_child));
-  }
+  result.append_range(std::views::as_rvalue(function.GetChildrenMutable()));
 }
 
 static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(

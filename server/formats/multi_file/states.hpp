@@ -174,7 +174,7 @@ struct MultiFileReaderData {
   std::vector<LogicalType> GetExtraColumns(
     const MultiFileReaderGlobalState& global_state) const {
     auto result = global_state.extra_columns;
-    result.insert(result.end(), extra_columns.begin(), extra_columns.end());
+    result.append_range(extra_columns);
     return result;
   }
 

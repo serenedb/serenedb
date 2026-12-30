@@ -3,8 +3,8 @@
 #pragma once
 
 #include "server/formats/arena_span.hpp"
+#include "server/formats/parquet/thrift/compact_reader.hpp"
 #include "server/formats/parquet/thrift/compact_writer.hpp"
-#include "server/formats/parquet/thrift/view.hpp"
 #include "windows_compatibility.h"
 
 #include <cstdint>

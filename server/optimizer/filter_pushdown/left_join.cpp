@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <memory>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -164,12 +165,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
         // now we can do more pushdown
         // move all filters we added to the left_pushdown back into the filter
         // list
-        for (auto& left_filter : left_pushdown.filters) {
-          filters.push_back(std::move(left_filter));
-        }
-        for (auto& filter : remaining_filters) {
-          filters.push_back(std::move(filter));
-        }
+        filters.append_range(std::views::as_rvalue(left_pushdown.filters));
+        filters.append_range(std::views::as_rvalue(remaining_filters));
         // now push down the inner join
         return PushdownInnerJoin(std::move(op), left_bindings, right_bindings);
       }
@@ -225,9 +222,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
     right_pushdown.RewriteChild(*op, 1);
   }
 
-  for (auto& filter : remaining_filters) {
-    filters.push_back(std::move(filter));
-  }
+  filters.append_range(std::views::as_rvalue(remaining_filters));
 
   return PushFinalFilters(std::move(op));
 }

@@ -289,7 +289,7 @@ static void DecodeQuantileSortKey(AggregateFinalizeData& finalize_data,
                                   string_t sort_key, Vector& result,
                                   idx_t result_idx) {
   const OrderModifiers modifiers;
-  if (COLLATED) {
+  if constexpr (COLLATED) {
     auto& key =
       downCast<CollatedQuantileValues>(*finalize_data.input.local_state).key;
     key.Reset();

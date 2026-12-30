@@ -1039,9 +1039,6 @@ bool GroupedAggregateHashTable::UpdateAggregatesClustered(
   if (skip_lookups) {
     return false;
   }
-  if (sizeof(uintptr_t) < sizeof(uint64_t)) {
-    return false;
-  }
   ClusteredAggr clustered;
   if (ht_offsets_valid) {
     if (capacity >= ClusteredAggr::MAX_GID_COUNT) {
@@ -1194,7 +1191,7 @@ static void GroupedAggregateHashTableInnerLoop(
          inner_iteration_count++) {
       auto& entry = entries[ht_offset];
       if (!entry.IsOccupied()) {
-        if (CREATE_MISSING) {
+        if constexpr (CREATE_MISSING) {
           entry.SetSalt(salt);
         }
         empty_vector.set_index(empty_count++, index);
@@ -1645,9 +1642,7 @@ void GroupedAggregateHashTable::Combine(GroupedAggregateHashTable& other) {
 void GroupedAggregateHashTable::AdoptAllocators(
   GroupedAggregateHashTable& other) {
   stored_allocators.emplace_back(other.aggregate_allocator);
-  for (const auto& stored_allocator : other.stored_allocators) {
-    stored_allocators.emplace_back(stored_allocator);
-  }
+  stored_allocators.append_range(other.stored_allocators);
 }
 
 void GroupedAggregateHashTable::Combine(

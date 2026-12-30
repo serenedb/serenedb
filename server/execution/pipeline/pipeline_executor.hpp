@@ -24,8 +24,6 @@
 
 namespace duckdb {
 
-class Executor;
-
 //! The result of executing a PipelineExecutor
 enum class PipelineExecuteResult {
   //! PipelineExecutor is fully executed: the source is completely exhausted

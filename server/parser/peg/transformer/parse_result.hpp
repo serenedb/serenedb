@@ -79,7 +79,6 @@ inline std::string TokenTypeToString(TokenType type) {
   }
 }
 
-class PEGTransformer;  // Forward declaration
 struct CompiledGrammarRule;
 
 enum class ParseResultType : uint8_t {

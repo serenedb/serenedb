@@ -46,11 +46,11 @@ static void TemplatedWritePlain(Vector& col, ColumnWriterStatistics* stats,
     TGT target_value = OP::template Operation<SRC, TGT>(ptr[r]);
     OP::template HandleStats<SRC, TGT>(stats, target_value);
 
-    if (COPY_DIRECTLY_FROM_VECTOR) {
+    if constexpr (COPY_DIRECTLY_FROM_VECTOR) {
       continue;
     }
 
-    if (std::is_arithmetic<TGT>::value) {
+    if constexpr (std::is_arithmetic_v<TGT>) {
       local_write[local_write_count++] = target_value;
       if (local_write_count == STANDARD_VECTOR_SIZE) {
         ser.WriteData(data_ptr_cast(local_write),
@@ -62,13 +62,13 @@ static void TemplatedWritePlain(Vector& col, ColumnWriterStatistics* stats,
     }
   }
 
-  if (COPY_DIRECTLY_FROM_VECTOR) {
+  if constexpr (COPY_DIRECTLY_FROM_VECTOR) {
     ser.WriteData(const_data_ptr_cast(&ptr[chunk_start]),
                   (chunk_end - chunk_start) * sizeof(TGT));
     return;
   }
 
-  if (std::is_arithmetic<TGT>::value) {
+  if constexpr (std::is_arithmetic_v<TGT>) {
     ser.WriteData(data_ptr_cast(local_write), local_write_count * sizeof(TGT));
   }
   // Else we already wrote to stream
@@ -378,7 +378,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
     state.dictionary.IterateValues([&](const SRC& src_value,
                                        const TGT& tgt_value) {
-      if (!STATS_PER_OCCURRENCE) {
+      if constexpr (!STATS_PER_OCCURRENCE) {
         // update the statistics
         OP::template HandleStats<SRC, TGT>(stats, tgt_value);
       }
@@ -449,7 +449,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
             continue;
           }
           const auto& src_value = data_ptr[r];
-          if (STATS_PER_OCCURRENCE) {
+          if constexpr (STATS_PER_OCCURRENCE) {
             OP::template HandleStats<SRC, TGT>(
               stats, OP::template Operation<SRC, TGT>(src_value));
           }

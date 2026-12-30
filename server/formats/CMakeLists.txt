@@ -227,7 +227,6 @@ sdb_unity_sources(
     parquet/writer/list.cpp
     parquet/writer/primitive.cpp
     parquet/writer/struct.cpp
-    parquet/writer/variant.cpp
 )
 
 sdb_unity_sources(

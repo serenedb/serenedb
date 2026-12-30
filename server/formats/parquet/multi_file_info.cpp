@@ -61,13 +61,10 @@
 
 namespace duckdb {
 
-class BaseStatistics;
 class ClientContext;
 class DataChunk;
-class ExecutionContext;
 class Expression;
 class LogicalGet;
-class PhysicalOperator;
 
 struct ParquetMetadataCacheEntry {
   ParquetMetadataCacheEntry(std::shared_ptr<ParquetFileMetadataCache> metadata,

@@ -99,7 +99,7 @@ hash_t HashBytes(const_data_ptr_t ptr, const idx_t len) noexcept {
   }
 
   if (remainder != 0) {
-    if (AT_LEAST_8_BYTES) {
+    if constexpr (AT_LEAST_8_BYTES) {
       D_ASSERT(len >= 8);
       // Load remaining (<8) bytes (with a Load instead of a memcpy)
       const auto inv_rem = 8U - remainder;

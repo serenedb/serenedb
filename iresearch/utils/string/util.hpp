@@ -28,8 +28,6 @@
 
 namespace duckdb {
 
-struct string_t;
-
 /**
  * String Utility Functions
  * Note that these are not the most efficient implementations (i.e., they copy

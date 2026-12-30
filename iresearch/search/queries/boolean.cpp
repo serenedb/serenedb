@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <iterator>
 #include <memory>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/search/count/disjoint.hpp"
@@ -121,8 +121,7 @@ void Classify(BooleanQuery::PreparedBucket& bucket) {
 
 template<typename To, typename From>
 void Append(To& to, From& from) {
-  to.insert(to.end(), std::make_move_iterator(from.begin()),
-            std::make_move_iterator(from.end()));
+  to.append_range(std::views::as_rvalue(from));
   from.clear();
 }
 

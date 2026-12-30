@@ -350,7 +350,7 @@ void RangeWriter::Push(size_t level, const Child& child) {
     group.meta = child.meta;
   }
   if (level != 0) {
-    group.docs.insert(group.docs.end(), child.docs.begin(), child.docs.end());
+    group.docs.append_range(child.docs);
   }
   group.docs_count += child.docs_count;
   const uint32_t fanout = level == 0 ? kLeafFanout : kFanout;

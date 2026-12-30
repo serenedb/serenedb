@@ -845,7 +845,7 @@ struct TextParse {
  private:
   template<typename STORE, bool NEGATIVE>
   static bool AppendDigit(STORE& value, uint8_t digit) {
-    if (NEGATIVE) {
+    if constexpr (NEGATIVE) {
       if (value < (NumericLimits<STORE>::Minimum() + digit) / 10) [[unlikely]] {
         return false;
       }
@@ -966,7 +966,7 @@ struct TextParse {
         }
         return false;
       }
-      if (NEGATIVE) {
+      if constexpr (NEGATIVE) {
         state.result = state.result * 10 - digit;
       } else {
         state.result = state.result * 10 + digit;
@@ -1132,7 +1132,7 @@ struct TextParse {
     }
     if constexpr (!POSTGRES) {
       if (base == 10 && ptr != end && (*ptr == '.' || (*ptr | 0x20) == 'e')) {
-        if (STRICT) {
+        if constexpr (STRICT) {
           return Failed(TextFailure::SYNTAX, ptr - value);
         }
         return IntegerWithFraction<T>(value, size, out);
@@ -1405,7 +1405,7 @@ struct TextParse {
         return Failed(TextFailure::SYNTAX, size);
       }
       if (*ptr == '+') {
-        if (STRICT) {
+        if constexpr (STRICT) {
           return Failed(TextFailure::SYNTAX, ptr - value);
         }
         ptr++;

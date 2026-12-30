@@ -21,8 +21,6 @@
 
 namespace duckdb {
 
-class ClientContext;
-class FileSystem;
 class IcebergScanOrder;
 struct IcebergTableFilters;
 

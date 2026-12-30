@@ -45,7 +45,7 @@ static std::vector<LogicalType> CombineJoinTypes(
     return std::vector<LogicalType>();
   }
   auto result = left_types;
-  result.insert(result.end(), right_types.begin(), right_types.end());
+  result.append_range(right_types);
   return result;
 }
 
@@ -75,8 +75,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
 
       // combine bindings to resolve predicate
       auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), right_bindings.begin(),
-                               right_bindings.end());
+      combined_bindings.append_range(right_bindings);
       auto combined_types = CombineJoinTypes(left_bindings, left_types,
                                              right_bindings, right_types);
 
@@ -114,8 +113,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       auto left_types = types;
       VisitOperator(*op.children[1]);
       auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), bindings.begin(),
-                               bindings.end());
+      combined_bindings.append_range(bindings);
       auto combined_types =
         CombineJoinTypes(left_bindings, left_types, bindings, types);
       SetBindings(std::move(combined_bindings), std::move(combined_types));

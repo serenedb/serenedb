@@ -13,18 +13,15 @@
 
 #include <absl/algorithm/container.h>
 
+#include <ranges>
+
 #include "iresearch/io/files/file_system.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
 static std::vector<OpenFileInfo> PathsToFiles(std::vector<std::string> paths) {
-  std::vector<OpenFileInfo> result;
-  result.reserve(paths.size());
-  for (auto& path : paths) {
-    result.emplace_back(std::move(path));
-  }
-  return result;
+  return {std::from_range, std::views::as_rvalue(paths)};
 }
 
 GlobMultiFileList::GlobMultiFileList(ClientContext& context_p,
@@ -107,9 +104,7 @@ bool GlobMultiFileList::ExpandNextPath() const {
 
   // sort the files and add them to the list of files
   absl::c_sort(glob_files);
-  expanded_files.insert(expanded_files.end(),
-                        std::make_move_iterator(glob_files.begin()),
-                        std::make_move_iterator(glob_files.end()));
+  expanded_files.append_range(std::views::as_rvalue(glob_files));
 
   return true;
 }

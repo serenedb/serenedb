@@ -14,9 +14,14 @@
 #include <math.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/window.hpp"
 
 namespace duckdb {
 

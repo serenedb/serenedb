@@ -15,8 +15,8 @@
 
 #include <algorithm>
 #include <bit>
-#include <iterator>
 #include <limits>
+#include <ranges>
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/simd.hpp"
@@ -518,7 +518,8 @@ void PerfectAggregateHashTable::TakeAllocator(
   // FIXME: Destroy()-function of the hash table expects an allocator in some
   // cases (e.g., for sorted aggregates)
   stored_allocators.push_back(std::move(other.aggregate_allocator));
-  absl::c_move(other.stored_allocators, std::back_inserter(stored_allocators));
+  stored_allocators.append_range(
+    std::views::as_rvalue(other.stored_allocators));
   other.stored_allocators.clear();
   other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }

@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
+#include <ranges>
+
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -834,10 +836,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
             manifest_file.file.manifest_path);
         }
       }
-      irs::containers::ReserveMore(manifest_entries, decoded_entries.size());
-      for (auto& entry : decoded_entries) {
-        manifest_entries.push_back(std::move(entry));
-      }
+      manifest_entries.append_range(std::views::as_rvalue(decoded_entries));
       if (manifest_scan_info.read_state) {
         auto& read_state = *manifest_scan_info.read_state;
         read_state.PushBatch(ManifestReadBatch(manifest_file_idx, start_index,

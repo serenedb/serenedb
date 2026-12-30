@@ -295,8 +295,8 @@ def struct_printer(name, fields, enums):
 def outputs(enums, structs):
     order = struct_order(structs)
     types_h = BANNER + ["#pragma once", "", '#include "server/formats/arena_span.hpp"',
+                        '#include "server/formats/parquet/thrift/compact_reader.hpp"',
                         '#include "server/formats/parquet/thrift/compact_writer.hpp"',
-                        '#include "server/formats/parquet/thrift/view.hpp"',
                         '#include "windows_compatibility.h"', "", "#include <cstdint>", "#include <ostream>",
                         "#include <string>", "#include <string_view>", "", "namespace duckdb_parquet {", "",
                         "using duckdb::ArenaAllocator;", "using duckdb::ArenaSpan;", "using duckdb::ThriftCompactReader;",

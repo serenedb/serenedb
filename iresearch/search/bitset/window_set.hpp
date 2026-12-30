@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -292,9 +293,7 @@ Result BuildWindowSet(std::span<const Term> terms, const TermReader* field,
       }
       leaves.emplace_back(std::move(node));
     }
-    for (auto& node : rest) {
-      leaves.emplace_back(std::move(node));
-    }
+    leaves.append_range(std::views::as_rvalue(rest));
     return make.template operator()<fill::SetLeaves<fill::Erased>>(
       leaves.size(), [&](fill::Erased& leaf, size_t i) {
         leaf = fill::Erased{std::move(leaves[i])};

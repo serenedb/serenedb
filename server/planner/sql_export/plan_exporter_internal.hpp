@@ -20,22 +20,9 @@ namespace duckdb {
 
 class Expression;
 class LogicalOperator;
-class LogicalMaterializedCTE;
-class LogicalCTERef;
-class LogicalRecursiveCTE;
-class LogicalComparisonJoin;
-class LogicalColumnDataGet;
 class LogicalGet;
-class LogicalExpressionGet;
-class LogicalFilter;
 class LogicalProjection;
-class LogicalSecureView;
-class LogicalSample;
-class LogicalPivot;
-class LogicalLimit;
-class LogicalSetOperation;
 class LogicalAggregate;
-struct LogicalExtensionOperator;
 class ClientContext;
 
 using LogicalPlanSQLFieldResult =

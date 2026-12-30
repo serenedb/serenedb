@@ -390,9 +390,7 @@ class PhysicalNestedLoopJoinState : public CachingOperatorState {
       pred_executor.AddExpression(*op.predicate);
       pred_matches.Initialize();
       auto predicate_types = op.children[0].get().GetTypes();
-      for (auto& type : op.children[1].get().GetTypes()) {
-        predicate_types.push_back(type);
-      }
+      predicate_types.append_range(op.children[1].get().GetTypes());
       pred_input.Initialize(allocator, predicate_types);
     }
     ResetState();

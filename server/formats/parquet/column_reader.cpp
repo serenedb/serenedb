@@ -56,10 +56,8 @@
 namespace duckdb {
 
 class Allocator;
-struct hugeint_t;
 
 using duckdb_parquet::CompressionCodec;
-using duckdb_parquet::ConvertedType;
 using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
 using duckdb_parquet::Type;

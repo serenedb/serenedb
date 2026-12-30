@@ -645,8 +645,7 @@ int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
       }
       Normalizer::Normalize(NormalizationForm::NFKC, cj_fragment.data(),
                             cj_fragment.size(), cj_fragment_normalized);
-      cj_normalized.insert(cj_normalized.end(), cj_fragment_normalized.begin(),
-                           cj_fragment_normalized.end());
+      cj_normalized.append_range(cj_fragment_normalized);
       cj_normalized_map.resize(cj_normalized.size(), cj_map[fragment_start]);
     }
     cj_normalized_map.push_back(cj_map[cj_chars.size()]);

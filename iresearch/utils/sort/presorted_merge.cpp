@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/utils/containers/find.hpp"
@@ -335,9 +336,7 @@ void PresortedMerge::Locate(PresortedPartitionState& state,
 void PresortedMerge::EndPartition(PresortedPartitionState& state) {
   _bounds.clear();
   _bounds.emplace_back(_inputs.size(), 0);
-  for (auto& positions : state.located) {
-    _bounds.push_back(std::move(positions));
-  }
+  _bounds.append_range(std::views::as_rvalue(state.located));
   auto& last = _bounds.emplace_back();
   last.reserve(_inputs.size());
   for (const auto& input : _inputs) {

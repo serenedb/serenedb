@@ -721,11 +721,7 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         terms.push_back(ByPhraseOptions::TermOf(word.part));
         break;
       case SlotKind::Set:
-        irs::containers::ReserveMore(
-          terms, std::get<TermSetOptions>(word.part).terms.size());
-        for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
-          terms.push_back(term);
-        }
+        terms.append_range(std::get<TermSetOptions>(word.part).terms);
         break;
       case SlotKind::Expansion:
         break;

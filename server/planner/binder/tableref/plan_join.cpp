@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <ranges>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -305,12 +307,8 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
 
   // Reconstruct full conditions vector
   std::vector<JoinCondition> all_conditions;
-  for (auto& cond : comparison_conditions) {
-    all_conditions.push_back(std::move(cond));
-  }
-  for (auto& cond : non_comparison_conditions) {
-    all_conditions.push_back(std::move(cond));
-  }
+  all_conditions.append_range(std::views::as_rvalue(comparison_conditions));
+  all_conditions.append_range(std::views::as_rvalue(non_comparison_conditions));
 
   // what type of join to create now?
   // Case 1: ASOF join - use comparison join (all conditions already in vector)

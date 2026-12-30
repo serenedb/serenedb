@@ -39,7 +39,7 @@ bool ConvertUnionToVariant(
     }
   }
 
-  if (IGNORE_NULLS) {
+  if constexpr (IGNORE_NULLS) {
     return true;
   }
 

@@ -50,7 +50,6 @@ using sdb::catalog::Change;
 using sdb::catalog::JobDefinition;
 using sdb::catalog::JobSchedule;
 using sdb::catalog::Kind;
-using sdb::catalog::Object;
 
 namespace {
 

@@ -528,15 +528,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(
     }
   }
   if (flags.DirectIO()) {
-#if defined(__sun) && defined(__SVR4)
-    throw InvalidInputException("DIRECT_IO not supported on Solaris");
-#endif
-#if defined(__DARWIN__) || defined(__APPLE__) || defined(__OpenBSD__)
-    // OSX does not have O_DIRECT, instead we need to use fcntl afterwards to
-    // support direct IO
-#else
     open_flags |= O_DIRECT;
-#endif
   }
 
   // Determine permissions

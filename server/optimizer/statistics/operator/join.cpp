@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <limits>
+#include <ranges>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
@@ -538,9 +539,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   filter->children.emplace_back(std::move(child));
   child = std::move(filter);
 
-  for (auto& filter_expr : filter_exprs) {
-    child->expressions.emplace_back(std::move(filter_expr));
-  }
+  child->expressions.append_range(std::views::as_rvalue(filter_exprs));
 
   // not allowed to let filter pushdown change mark joins to semi joins.
   // semi joins are potentially slower AND the conversion can ruin column

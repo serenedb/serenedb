@@ -20,7 +20,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
+#include <ranges>
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -273,7 +273,7 @@ std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(
         composites.insert(same_input, std::move(hooked));
       }
     }
-    absl::c_move(composites, std::back_inserter(candidates[group_idx]));
+    candidates[group_idx].append_range(std::views::as_rvalue(composites));
   }
   return candidates;
 }
@@ -392,8 +392,7 @@ class AliasResolver {
           if (level > 0) {
             alias.links.push_back(current);
           }
-          alias.links.insert(alias.links.end(), branch_links.begin(),
-                             branch_links.end());
+          alias.links.append_range(branch_links);
           alias.definitions = std::move(branches);
         }
       }

@@ -22,8 +22,6 @@
 
 namespace duckdb {
 
-struct IcebergScanPlanContext;
-
 //! Plans Iceberg data-file scans independently of DuckDB's MultiFileReader API.
 //! A planner represents one filtered view; filtered views share the underlying
 //! provider and manifest read state but own their pruning, ordering, and

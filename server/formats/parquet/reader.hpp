@@ -57,7 +57,6 @@
 
 namespace duckdb_parquet {
 
-struct EncryptionAlgorithm;
 struct FileMetaData;
 struct RowGroup;
 struct SchemaElement;
@@ -73,7 +72,6 @@ namespace duckdb {
 class Allocator;
 class ClientContext;
 class BaseStatistics;
-class TableFilterSet;
 class ParquetEncryptionConfig;
 class ParquetReader;
 class DataChunk;

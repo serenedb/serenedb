@@ -1729,8 +1729,7 @@ std::string markdown_utils::RenderInlinesToMarkdown(
   JSONTreeParser& parser, const std::vector<MarkdownBlock>& inlines) {
   std::vector<std::pair<std::string_view, std::string_view>> attributes;
   for (const auto& element : inlines) {
-    attributes.insert(attributes.end(), element.attributes.begin(),
-                      element.attributes.end());
+    attributes.append_range(element.attributes);
   }
   const auto* next_attribute = attributes.data();
   std::vector<MdBlockView> views;

@@ -51,7 +51,6 @@ namespace irs::codecs {
 namespace {
 
 using duckdb::const_data_ptr_t;
-using duckdb::data_ptr_t;
 using duckdb::idx_t;
 using duckdb::validity_t;
 

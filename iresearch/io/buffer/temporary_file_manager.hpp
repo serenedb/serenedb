@@ -20,6 +20,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -224,7 +225,7 @@ class TemporaryFileMap {
   using temporary_buffer_size_map_t =
     irs::containers::FlatHashMap<TemporaryBufferSize, T>;
   using temporary_file_map_t =
-    irs::containers::FlatHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
+    irs::containers::NodeHashMap<idx_t, TemporaryFileHandle>;
 
  public:
   explicit TemporaryFileMap(TemporaryFileManager& manager);

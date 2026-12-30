@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -149,9 +150,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(
   op = std::make_unique<LogicalCrossProduct>(std::move(op->children[0]),
                                              std::move(op->children[1]));
   if (can_pullup) {
-    for (auto& expr : expressions) {
-      filters_expr_pullup.push_back(std::move(expr));
-    }
+    filters_expr_pullup.append_range(std::views::as_rvalue(expressions));
   } else {
     op = GeneratePullupFilter(std::move(op), expressions);
   }

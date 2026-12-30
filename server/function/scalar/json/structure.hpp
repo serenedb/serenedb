@@ -17,8 +17,6 @@
 namespace duckdb {
 
 struct JSONStructureDescription;
-struct DateFormatMap;
-struct StrpTimeFormat;
 class MutableDateFormatMap;
 
 //! Sticky ISO-8601 offset observation across refinement vectors and parallel

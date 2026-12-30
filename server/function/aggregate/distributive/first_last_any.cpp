@@ -188,7 +188,7 @@ struct FirstFunction : public FirstFunctionBase {
                         AggregateUnaryInput& unary_input) {
     if (LAST || !state.is_set) {
       if (!unary_input.RowIsValid()) {
-        if (!SKIP_NULLS) {
+        if constexpr (!SKIP_NULLS) {
           state.is_set = true;
           state.value_is_valid = false;
         }
@@ -226,7 +226,7 @@ struct FirstFunction : public FirstFunctionBase {
         state.value = vals[idx];
         return true;
       }
-      if (!SKIP_NULLS) {
+      if constexpr (!SKIP_NULLS) {
         state.is_set = true;
         state.value_is_valid = false;
         return true;
@@ -273,7 +273,7 @@ struct FirstFunctionStringBase : public FirstFunctionBase {
   static void SetValue(STATE& state, AggregateInputData& input_data,
                        string_t value, bool is_null) {
     if (is_null) {
-      if (!SKIP_NULLS) {
+      if constexpr (!SKIP_NULLS) {
         state.is_set = true;
         state.value_is_valid = false;
       }

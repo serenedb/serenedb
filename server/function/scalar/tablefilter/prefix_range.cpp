@@ -138,7 +138,7 @@ class PrefixRangeBitmap {
   static void SetBit(uint64_t* state_bitmap, idx_t bit_idx) {
     const auto word_idx = bit_idx >> WORD_SHIFT;
     const auto mask = 1ULL << (bit_idx & WORD_MASK);
-    if (PARALLEL) {
+    if constexpr (PARALLEL) {
       // Shared build lanes are published only after every finalize task
       // completes.
       auto& slot =

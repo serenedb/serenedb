@@ -137,8 +137,8 @@ class SegmentReader final {
   containers::FlatHashMap<field_id, FieldDicts> _by_field;
   std::vector<field_id> _ids;
 #ifndef IRESEARCH_NO_VECTOR
-  containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
-  containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
+  containers::NodeHashMap<field_id, HnswIndex> _hnsw;
+  containers::NodeHashMap<field_id, CentroidsTree> _centroids;
   containers::NodeHashMap<field_id, Lazy<std::unique_ptr<const AnnEntries>>>
     _entries;
 #endif

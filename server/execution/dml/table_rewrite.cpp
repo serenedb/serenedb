@@ -26,8 +26,8 @@
 
 #include <algorithm>
 #include <array>
-#include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -199,7 +199,7 @@ ColumnPlan PlanColumns(const Rewrite& rewrite,
     }
     for (const auto& key : sink.ConstraintKeys()) {
       plan.scanned.insert(key.Key().columns.begin(), key.Key().columns.end());
-      absl::c_move(key.ExpressionReads(), std::back_inserter(reads));
+      reads.append_range(std::views::as_rvalue(key.ExpressionReads()));
     }
     for (const auto& read : reads) {
       plan.scanned.insert(read.column);

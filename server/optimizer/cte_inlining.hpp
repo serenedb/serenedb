@@ -16,9 +16,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 #include "server/planner/operator/deep_copy.hpp"
-#include "server/planner/operator/list.hpp"
 #include "server/planner/operator/operator.hpp"
 
 namespace duckdb {

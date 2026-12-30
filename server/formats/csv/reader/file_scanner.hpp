@@ -23,7 +23,6 @@
 
 namespace duckdb {
 
-struct ReadCSVData;
 class CSVFileScan;
 
 //! Struct holding information over a CSV File we will scan

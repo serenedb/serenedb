@@ -258,8 +258,7 @@ PEGTransformerFactory::TransformSpecializedOptionList(
     specialized_option_tail) {
   std::vector<GenericCopyOption> result{specialized_option};
   if (specialized_option_tail) {
-    result.insert(result.end(), specialized_option_tail->begin(),
-                  specialized_option_tail->end());
+    result.append_range(*specialized_option_tail);
   }
   return result;
 }

@@ -23,10 +23,6 @@ namespace duckdb {
 class BuiltinFunctions;
 struct LogicalType;
 struct FunctionData;
-class ScalarFunction;
-class AggregateFunction;
-class ClientContext;
-class Expression;
 class BindScalarFunctionInput;
 class BindAggregateFunctionInput;
 

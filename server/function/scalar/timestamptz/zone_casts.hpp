@@ -33,7 +33,7 @@
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 
 namespace duckdb {

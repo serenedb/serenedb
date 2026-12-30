@@ -30,8 +30,6 @@ class ConnectionContext;
 }  // namespace sdb
 namespace duckdb {
 
-class QueryResult;
-
 class InProgressBatch {
  public:
   //! The batch's units, in arrival order.

@@ -28,8 +28,6 @@ namespace duckdb {
 
 enum class PhysicalType : uint8_t;
 struct LogicalType;
-struct hugeint_t;
-class optional_idx;  // NOLINT: matching std style
 struct QueryLocation;
 
 template<typename T>

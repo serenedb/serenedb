@@ -23,11 +23,7 @@
 
 namespace duckdb {
 
-class TableRef;
-class Expression;
 class ClientContext;
-class CastFunctionSet;
-struct CastParameters;
 struct CastLocalStateParameters;
 struct JSONScanInfo;
 class BuiltinFunctions;

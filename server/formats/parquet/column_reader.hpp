@@ -306,7 +306,7 @@ class ColumnReader {
                                   const uint64_t num_values,
                                   idx_t row_offset = 0) {
     if (!HAS_DEFINES && CONVERSION::PlainConstantSize() > 0) {
-      if (CHECKED) {
+      if constexpr (CHECKED) {
         plain_data.inc(num_values * CONVERSION::PlainConstantSize());
       } else {
         plain_data.unsafe_inc(num_values * CONVERSION::PlainConstantSize());

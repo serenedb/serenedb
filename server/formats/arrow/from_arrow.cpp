@@ -1490,7 +1490,7 @@ static void ArrowScanColumnToDuckDB(
                         rows, count);
     return;
   }
-  auto& expression = *entry->second;
+  auto& expression = entry->second;
   expression.input.Reset();
   for (idx_t i = 0; i < expression.input.ColumnCount(); i++) {
     ArrowColumnToDuckDB(scan_state, arrow_convert_data,

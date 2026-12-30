@@ -17,7 +17,6 @@
 namespace duckdb {
 
 class Serializer;
-class Deserializer;
 
 enum class FileNameSegmentType : uint8_t {
   LITERAL,

@@ -29,8 +29,6 @@ class ConnectionContext;
 }  // namespace sdb
 namespace duckdb {
 
-class QueryResult;
-
 class SimpleBufferedData : public BufferedData {
  public:
   static constexpr const BufferedData::Type TYPE = BufferedData::Type::SIMPLE;

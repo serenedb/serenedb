@@ -208,9 +208,7 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
       seg_cls.segment_dead = true;
       seg_cls.active.clear();
     } else {
-      seg_cls.active.insert(seg_cls.active.end(),
-                            column_form_cls.active.begin(),
-                            column_form_cls.active.end());
+      seg_cls.active.append_range(column_form_cls.active);
     }
   }
   classified_seg = seg;
@@ -235,8 +233,7 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
     return nullptr;
   }
   l.column_specs.assign(l.dual_cls.active.begin(), l.dual_cls.active.end());
-  l.column_specs.insert(l.column_specs.end(), l.seg_cls.active.begin(),
-                        l.seg_cls.active.end());
+  l.column_specs.append_range(l.seg_cls.active);
   l.column_verify.Begin(seg, l.column_specs, *g.client_context,
                         l.filter_states);
   return l.column_verify.Empty() ? nullptr : &l.column_verify;

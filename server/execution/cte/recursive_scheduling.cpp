@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <bit>
+#include <ranges>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
@@ -582,9 +583,7 @@ void RecursiveCTESchedulerState::ClearExecutors() {
                      .first;
     }
     auto& shared_executors = pool_entry->second;
-    for (auto& executor : entry.second) {
-      shared_executors.push_back(std::move(executor));
-    }
+    shared_executors.append_range(std::views::as_rvalue(entry.second));
   }
   cached_executors.clear();
 }
@@ -788,7 +787,7 @@ static std::vector<bool> FindLaterStages(
     if (!later[current]) {
       later[current] = true;
       auto& dependents = plan.stages[current].dependents;
-      pending.insert(pending.end(), dependents.begin(), dependents.end());
+      pending.append_range(dependents);
     }
   }
   return later;
@@ -942,10 +941,8 @@ BuildRecursivePipelineSchedulePlan(
         resolved_dependencies.insert(recursive_dependency);
         continue;
       }
-      for (auto transitive_dependency :
-           schedule->stages[dependency].dependencies) {
-        pending_dependencies.push_back(transitive_dependency);
-      }
+      pending_dependencies.append_range(
+        schedule->stages[dependency].dependencies);
     }
     for (auto recursive_dependency : resolved_dependencies) {
       plan->stages[recursive_stage_idx].dependency_count++;
@@ -953,9 +950,8 @@ BuildRecursivePipelineSchedulePlan(
         recursive_stage_idx);
     }
   }
-  for (auto& pipeline : schedule->initialize_on_schedule_pipelines) {
-    plan->initialize_on_schedule_pipelines.push_back(pipeline);
-  }
+  plan->initialize_on_schedule_pipelines.append_range(
+    schedule->initialize_on_schedule_pipelines);
   CollectSinks(*plan, recursive_sink);
   return plan;
 }

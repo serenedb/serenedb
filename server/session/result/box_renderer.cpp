@@ -15,6 +15,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -1795,9 +1796,7 @@ void BoxRendererImplementation::PotentiallyExpandRow(
     rows.emplace_back(RenderRowType::SEPARATOR);
   }
   rows.push_back(std::move(row));
-  for (auto& extra_row : extra_rows) {
-    rows.push_back(std::move(extra_row));
-  }
+  rows.append_range(std::views::as_rvalue(extra_rows));
 }
 
 void BoxRendererImplementation::ComputeRenderWidths(
@@ -1949,9 +1948,7 @@ void BoxRendererImplementation::ComputeRenderWidths(
         }
         // add all columns to the second-largest list of columns
         auto& second_largest_column_list = entry->second;
-        second_largest_column_list.insert(second_largest_column_list.end(),
-                                          column_list.begin(),
-                                          column_list.end());
+        second_largest_column_list.append_range(column_list);
         // delete this entry from the shorten map and continue
         shorten_amount_required_map.erase(largest_width);
         shorten_amount_required -= total_potential_shorten_width;

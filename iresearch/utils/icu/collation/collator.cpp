@@ -23,7 +23,7 @@
 #include <utility>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/collation/data.hpp"
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -875,18 +875,14 @@ Collator::Collator(const CollationInfo& info)
 
 const Collator& Collator::Get(std::string_view collation) {
   static absl::Mutex lock;
-  static irs::containers::FlatHashMap<const CollationInfo*,
-                                      std::unique_ptr<const Collator>>
+  static irs::containers::NodeHashMap<const CollationInfo*, const Collator>
     collators;
 
   const auto info = FindCollation(absl::AsciiStrToLower(collation));
   absl::MutexLock guard(lock);
-  auto& collator = collators[info];
-  if (!collator) {
-    collator = info ? std::make_unique<const Collator>(*info)
-                    : std::make_unique<const Collator>(CollationSettings{});
-  }
-  return *collator;
+  return (info ? collators.try_emplace(info, *info)
+               : collators.try_emplace(info, CollationSettings{}))
+    .first->second;
 }
 
 void Collator::BuildFastPath() {

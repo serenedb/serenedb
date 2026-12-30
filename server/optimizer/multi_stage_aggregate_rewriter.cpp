@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/aggregate_rewrite.hpp"
 #include "server/optimizer/aggregate_rewrite_helper.hpp"
@@ -330,9 +332,8 @@ static bool TryMergeRewrite(AggregateRewriteSet& target, idx_t source_index,
   auto result = std::move(candidate.result);
   RebindRewriteExpression(result, replacements);
   for (idx_t stage_idx = 0; stage_idx < additions.size(); stage_idx++) {
-    for (auto& aggregate : additions[stage_idx]) {
-      target.plan->stages[stage_idx].aggregates.push_back(std::move(aggregate));
-    }
+    target.plan->stages[stage_idx].aggregates.append_range(
+      std::views::as_rvalue(additions[stage_idx]));
   }
   target.aggregate_indices.push_back(source_index);
   target.results.push_back(std::move(result));

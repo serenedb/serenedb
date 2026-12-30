@@ -85,7 +85,7 @@ std::unique_ptr<BaseStatistics> LengthPropagateStats(
   }
   auto result = NumericStats::CreateUnknown(expr.GetReturnType());
   if (auto range = StringStats::TryGetCodePointRange(child_stats[0])) {
-    if (!COUNTS_CODEPOINTS) {
+    if constexpr (!COUNTS_CODEPOINTS) {
       range->min = std::min<idx_t>(range->min, 1);
     }
     NumericStats::SetMin(result,

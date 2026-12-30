@@ -32,7 +32,6 @@ class TableFunctionSet;
 class TableFunctionFileReaderOptions;
 class TableFunctionMultiFileWrapper;
 class TableFilterSet;
-class LogicalGet;
 class Expression;
 class ClientContext;
 class DataChunk;

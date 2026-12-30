@@ -39,8 +39,6 @@ class ConnectionContext;
 }  // namespace sdb
 namespace duckdb {
 
-class BoxRendererContext;
-struct BoxRendererConfig;
 class BufferedData;
 class PreparedStatementData;
 class QueryResult;

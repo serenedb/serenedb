@@ -20,11 +20,7 @@
 namespace duckdb {
 
 class VectorCache;
-class DictionaryBuffer;
 class DictionaryEntry;
-class VectorStringBuffer;
-class VectorStructBuffer;
-class VectorListBuffer;
 struct SelCache;
 enum class VectorConstructorAction;
 

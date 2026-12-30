@@ -28,8 +28,10 @@
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/join_type.hpp"
-#include "server/planner/operator/list.hpp"
 #include "server/planner/operator/operator.hpp"
 #include "server/planner/operator/visitor.hpp"
 

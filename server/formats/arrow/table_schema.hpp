@@ -23,10 +23,6 @@
 
 namespace duckdb {
 
-struct RuntimeConfig;
-
-struct ArrowArrayScanState;
-
 typedef void (*cast_arrow_duck_t)(ClientContext& context, Vector& source,
                                   Vector& result, idx_t count);
 

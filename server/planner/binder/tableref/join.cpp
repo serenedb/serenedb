@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <memory>
+#include <ranges>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -243,7 +244,7 @@ std::unique_ptr<UsingColumnSet> Merge(JoinType type, JoinColumn column) {
   auto& columns = set->columns;
   for (const auto* side : {&column.left, &column.right}) {
     if (side->merged) {
-      absl::c_copy(side->merged->columns, std::back_inserter(columns));
+      columns.append_range(side->merged->columns);
     } else {
       columns.push_back(side->column);
     }
@@ -456,8 +457,8 @@ BoundStatement Binder::Bind(JoinRef& ref) {
     .types = std::move(join.left.types),
     .names = std::move(join.left.names),
   };
-  absl::c_move(join.right.types, std::back_inserter(result.types));
-  absl::c_move(join.right.names, std::back_inserter(result.names));
+  result.types.append_range(std::views::as_rvalue(join.right.types));
+  result.names.append_range(std::views::as_rvalue(join.right.names));
   result.plan = CreatePlan(join);
   return result;
 }

@@ -25,9 +25,13 @@
 #include "server/parser/parser.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/expression_get.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/join.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
 #include "server/planner/operator/order.hpp"
 
 namespace duckdb {

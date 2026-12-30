@@ -197,9 +197,7 @@ void AsyncWriteQueue::ScheduleTasksInternal(bool force) {
     active_tasks += schedule_count;
     pending_tasks += schedule_count;
     scheduled_pending_bytes += scheduled_bytes;
-    for (auto bytes : task_bytes) {
-      pending_task_bytes.push_back(bytes);
-    }
+    pending_task_bytes.append_range(task_bytes);
   }
   for (idx_t task_idx = 0; task_idx < schedule_count; task_idx++) {
     std::unique_ptr<AsyncWriteQueueTask> task;

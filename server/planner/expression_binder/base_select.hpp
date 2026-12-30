@@ -17,7 +17,6 @@
 
 namespace duckdb {
 
-class BoundColumnRefExpression;
 class WindowExpression;
 
 class BoundSelectNode;

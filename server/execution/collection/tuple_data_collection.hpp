@@ -25,7 +25,6 @@ class TaskScheduler;
 class TupleDataAllocator;
 struct TupleDataScatterFunction;
 struct TupleDataGatherFunction;
-struct RowOperationsState;
 
 typedef void (*tuple_data_scatter_function_t)(
   const Vector& source, const TupleDataVectorFormat& source_format,
@@ -192,7 +191,7 @@ class TupleDataCollection {
       const auto heap_limit = cursor.heap.limit;
       const auto run_end = std::min(count, i + cursor.rows.Free() / row_width);
       for (; i < run_end; i++, row += row_width) {
-        if (HEAP) {
+        if constexpr (HEAP) {
           if (heap_sizes[i] > idx_t(heap_limit - heap)) {
             break;
           }
@@ -200,7 +199,7 @@ class TupleDataCollection {
           heap += heap_sizes[i];
         }
         rows[i] = row;
-        if (DESTRUCTOR) {
+        if constexpr (DESTRUCTOR) {
           layout.ClearDestructorStates(row);
         }
       }

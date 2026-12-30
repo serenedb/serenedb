@@ -25,7 +25,6 @@ class LogicalOperator;
 class PhysicalOperator;
 class Pipeline;
 class ProfilingNode;
-struct PipelineRenderNode;
 
 struct RenderTreeNode {
  public:

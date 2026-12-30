@@ -165,7 +165,7 @@ static bool CastParts(const BoundCastInfo& cast,
 template<bool CUSTOM_DELIMITER>
 static bool SplitListParts(const string_t& input, idx_t& child_end,
                            Vector& child, const CastParameters& parameters) {
-  if (CUSTOM_DELIMITER) {
+  if constexpr (CUSTOM_DELIMITER) {
     return VectorStringToList::SplitStringList(
       input,
       downCast<StringToListBoundCastData>(*parameters.cast_data)

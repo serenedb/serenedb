@@ -73,8 +73,8 @@ class SereneDBSearchInsert : public TableWrite {
 
  protected:
   search::KeyConflict _conflict = search::KeyConflict::Unique;
-  const RowRules _rules;
   const duckdb::RowIdHandling _row_id_handling;
+  const RowRules _rules;
 };
 
 class SereneDBSearchUpsert final : public SereneDBSearchInsert {

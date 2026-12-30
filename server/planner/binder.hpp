@@ -401,6 +401,7 @@ struct GlobalBinderState {
   }
 
   bool follows_types = false;
+  bool leaves_text_bodies = false;
   BindingMode mode = BindingMode::STANDARD_BINDING;
   uint32_t open_calls = 0;
   idx_t bound_tables = 0;
@@ -408,7 +409,6 @@ struct GlobalBinderState {
   identifier_map_t<BoundMacroArgument> bound_macro_arguments;
   std::vector<MacroParameterReference> macro_parameters;
   idx_t macro_type_probing = 0;
-  bool leaves_text_bodies = false;
   idx_t relation_references = 0;
   sdb::catalog::PrivilegeCheck relation_check;
   idx_t denied_reference = 0;

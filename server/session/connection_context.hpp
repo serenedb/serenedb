@@ -463,9 +463,10 @@ class ConnectionContext final
 
   pg::ProgressCommand pending_copy_command = pg::ProgressCommand::None;
   pg::ProgressIoType pending_copy_io = pg::ProgressIoType::None;
-  catalog::Oid pending_copy_relid = 0;
-
+  bool plans_ahead = false;
+  bool replays_rows = false;
   uint32_t job_depth = 0;
+  catalog::Oid pending_copy_relid = 0;
 
   std::unique_ptr<replication::OriginSession> replication_origin;
 
@@ -492,14 +493,12 @@ class ConnectionContext final
   std::unique_ptr<duckdb::PhysicalOperator> (*get_result_collector)(
     duckdb::ClientContext& context,
     duckdb::PreparedStatementData& data) = nullptr;
-  bool plans_ahead = false;
   irs::containers::FlatHashMap<std::string,
                                std::shared_ptr<duckdb::PreparedStatementEntry>>
     prepared_statements;
   irs::containers::FlatHashMap<std::string, OpenCursor> cursors;
   duckdb::optional_ptr<const AccessScope> access_scope;
   duckdb::optional_ptr<const duckdb::StatementProperties> planned_properties;
-  bool replays_rows = false;
 
  private:
   class NestedQuery;

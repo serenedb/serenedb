@@ -46,7 +46,7 @@ class ReindexStatement final
  public:
   ReindexStatement(ReindexScope scope, QualifiedName name,
                    bool concurrently = false)
-    : scope{scope}, name{std::move(name)}, concurrently{concurrently} {}
+    : scope{scope}, concurrently{concurrently}, name{std::move(name)} {}
 
   std::string ToString() const final {
     const auto written = name.ToString();
@@ -56,9 +56,9 @@ class ReindexStatement final
   }
 
   ReindexScope scope;
+  bool concurrently;
   QualifiedName name;
   Reference reference;
-  bool concurrently;
 };
 
 }  // namespace duckdb

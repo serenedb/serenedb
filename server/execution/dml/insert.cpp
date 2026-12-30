@@ -118,8 +118,8 @@ SereneDBSearchInsert::SereneDBSearchInsert(
                estimated_cardinality,
                return_chunk,
                order},
-    _rules{std::move(rules)},
-    _row_id_handling{row_id_handling} {
+    _row_id_handling{row_id_handling},
+    _rules{std::move(rules)} {
   if (_rules.parallel_unsafe) {
     plan.SetParallelUnsafe();
   }

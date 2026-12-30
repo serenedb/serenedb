@@ -160,6 +160,16 @@ static std::unique_ptr<FunctionData> JSONTransformBind(
     bound_function.GetReturnType());
 }
 
+static std::unique_ptr<FunctionData> JSONTransformDeserialize(
+  Deserializer& deserializer, BoundScalarFunction& bound_function) {
+  auto data =
+    VariableReturnBindData::Deserialize(deserializer, bound_function);
+  bound_function.SetParallelUnsafe(BoundCastExpression::IsParallelUnsafe(
+    deserializer.Get<ClientContext&>(), nullptr,
+    downCast<VariableReturnBindData>(*data).stype));
+  return data;
+}
+
 bool JSONTransform::CastValues(Vector& source, Vector& result,
                                const idx_t count, JSONTransformOptions& options,
                                bool success) {
@@ -569,7 +579,7 @@ static void GetTransformFunctionInternal(ScalarFunctionSet& set,
   ScalarFunction fun({}, LogicalType::ANY, TransformFunction<false>,
                      JSONTransformBind, nullptr, JSONTransformLocalState::Init);
   fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(VariableReturnBindData::Deserialize);
+  fun.SetDeserializeCallback(JSONTransformDeserialize);
   fun.GetSignature()
     .AddParameter("json", input_type)
     .AddParameter("structure", LogicalType::VARCHAR);
@@ -589,7 +599,7 @@ static void GetTransformStrictFunctionInternal(ScalarFunctionSet& set,
   ScalarFunction fun({}, LogicalType::ANY, TransformFunction<true>,
                      JSONTransformBind, nullptr, JSONTransformLocalState::Init);
   fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(VariableReturnBindData::Deserialize);
+  fun.SetDeserializeCallback(JSONTransformDeserialize);
   fun.GetSignature()
     .AddParameter("json", input_type)
     .AddParameter("structure", LogicalType::VARCHAR);

@@ -91,6 +91,25 @@ INSERT INTO scc_rows SELECT a FROM scc_rows;
 
 
 statement ok
+CREATE TABLE scc_documents (doc JSON);
+
+
+statement ok
+CREATE INDEX scc_document_index ON scc_documents USING inverted ((json_transform(doc, '{"a": "scc_d"}').a));
+
+
+statement count 80000
+INSERT INTO scc_documents SELECT json_object('a', a) FROM scc_rows;
+
+
+query
+SELECT count(*) AS rows FROM scc_document_index;
+----
+rows
+80000
+
+
+statement ok
 CREATE VIEW scc_v AS SELECT a, a::scc_d AS d FROM scc_rows;
 
 
@@ -143,7 +162,7 @@ DROP VIEW scc_v CASCADE;
 
 
 statement ok
-DROP TABLE scc_rows, scc_copied, scc_names;
+DROP TABLE scc_rows, scc_copied, scc_documents, scc_names;
 
 
 statement ok

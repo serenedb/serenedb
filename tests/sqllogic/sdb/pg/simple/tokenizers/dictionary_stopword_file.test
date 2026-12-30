@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+COPY (SELECT word FROM (VALUES ('over'), ('and'), ('over')) AS t(word) ORDER BY word)
+TO '${__TEST_DIR__}/dictionary_words.txt' (HEADER false);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_words AS split_text(case := 'lower') |
+    remove_stopwords(stopwords := ['the'], stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_hex AS split_text(case := 'lower') |
+    remove_stopwords(stopwords := ['746865'], stopwords_path := '${__TEST_DIR__}/dictionary_words.txt', hex := true);
+
+statement count 1
+COPY (SELECT decode('ff0a616e640a', 'hex')) TO '${__TEST_DIR__}/dictionary_words.txt' (FORMAT BLOB);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_bytes AS split_text_csv(' ') |
+    remove_stopwords(stopwords := ['the'], stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+
+statement ok
+COPY (SELECT 'fox' AS word) TO '${__TEST_DIR__}/dictionary_words.txt' (HEADER false);
+
+query
+SELECT ts_lexize('dsw_words', 'The fox and the cat over the hill') AS words,
+       ts_lexize('dsw_hex', 'The fox and the cat over the hill') AS hex_words,
+       list_transform(ts_lexize('dsw_bytes', '\xff2074686520616e6420666f78'::BYTEA), lambda x: hex(x)) AS byte_words;
+----
+words	hex_words	byte_words
+{fox,cat,hill}	{fox,cat,hill}	{666F78}
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsw_bytes;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsw_hex;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsw_words;

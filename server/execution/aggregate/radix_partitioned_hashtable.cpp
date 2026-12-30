@@ -1712,9 +1712,11 @@ static void KeepWithinLimit(ClientContext& context,
   // Check if we're approaching the memory limit
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
+  const auto uncopied_size =
+    config.GrowsTables() ? ht.GetStringReferences().ReferredSize() : 0;
   const auto total_size = aggregate_allocator_size +
                           ht.GetPartitionedData().SizeInBytes() +
-                          ht.Capacity() * sizeof(ht_entry_t);
+                          uncopied_size + ht.Capacity() * sizeof(ht_entry_t);
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {

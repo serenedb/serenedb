@@ -129,6 +129,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
     result->options.name_list = *file_input.expected_names;
     result->options.sql_type_list = *file_input.expected_types;
     result->key_names = source.key_names;
+    result->names_differ_only_in_case = source.names_differ_only_in_case;
     result->feature_columns = source.feature_columns;
     // the date/timestamp formats that auto-detection settled on are part of how
     // the scan is read
@@ -304,6 +305,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     result->options = first.options;
     result->parsed_options = first.parsed_options;
     result->key_names = first.key_names;
+    result->names_differ_only_in_case = first.names_differ_only_in_case;
     result->feature_columns = first.feature_columns;
     result->date_format_map =
       std::make_unique<DateFormatMap>(*first.date_format_map);
@@ -351,7 +353,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
                                saw_every_record, result->feature_columns,
                                return_types, names);
 
-  result->key_names = IdentifiersToStrings(names);
+  result->SetKeys(names, return_types);
   JSONScan::DeduplicateColumnNames(names);
   result->options.name_list = names;
   result->options.sql_type_list = return_types;

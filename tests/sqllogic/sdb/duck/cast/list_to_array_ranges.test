@@ -31,6 +31,22 @@ SELECT ((['ignored', 'a sufficiently long string', NULL, 'ignored'])[2:3])::VARC
 pair
 {"a sufficiently long string",NULL}
 
+query
+SELECT TRY_CAST([42] AS INTEGER[2]) AS wrong_size, TRY_CAST(NULL::INT[] AS INT[2]) AS absent;
+----
+wrong_size	absent
+NULL	NULL
+
+query
+SELECT count(*) AS n, bool_and(pair[1] = i AND pair[2] = i + 1) AS matches
+FROM (
+    SELECT i, ([i - 1, i, i + 1, i + 2])[2:3]::BIGINT[2] AS pair
+    FROM range(4097) t(i)
+) t;
+----
+n	matches
+4097	t
+
 statement ok
 RESET disabled_optimizers;
 

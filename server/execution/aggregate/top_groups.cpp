@@ -118,11 +118,10 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
     return nullptr;
   }
   GroupKeys keys;
-  GroupKeys input_keys{.are_columns = true};
+  GroupKeys input_keys;
   for (const auto& group : data.groups) {
     keys.expressions.push_back(group->Copy());
-    input_keys.columns.push_back(
-      downCast<BoundReferenceExpression>(*group).Index());
+    input_keys.expressions.push_back(group->Copy());
     input_keys.types.push_back(group->GetReturnType());
   }
   std::reference_wrapper<duckdb::PhysicalOperator> source = input;

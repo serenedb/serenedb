@@ -208,9 +208,7 @@ inline void CompactCounts(KeyCandidates& candidates, size_t parts) {
 class TopKeys {
  public:
   TopKeys(size_t limit, size_t spare_ties, TopFloor& floor)
-    : _most_ties{limit + spare_ties},
-      _floor{floor},
-      _candidates{floor, limit, spare_ties, true} {}
+    : _floor{floor}, _candidates{floor, limit, spare_ties, true} {}
 
   template<typename ForEachChunk>
   void Count(size_t part, size_t parts, const ForEachChunk& for_each_chunk);
@@ -223,8 +221,7 @@ class TopKeys {
     void Restart(size_t runs, size_t shift);
     void Add(HashRuns runs);
     bool Reach(uint64_t least) const;
-    size_t Select(HashRuns runs, LoadRange taken, uint64_t* out) const;
-    std::span<const uint16_t> All() const { return _loads; }
+    size_t Select(HashRuns runs, uint64_t least, uint64_t* out) const;
 
    private:
     static constexpr size_t kMostBins = size_t{1} << 17;
@@ -243,11 +240,9 @@ class TopKeys {
   }
   void CountExactly(uint64_t least, uint64_t* runs, size_t count, size_t parts);
 
-  const size_t _most_ties;
   TopFloor& _floor;
   Loads _loads;
   Loads _finer;
-  HeaviestFirst<uint16_t> _rounds;
   ScratchVector<uint64_t> _left;
   std::vector<KeyCount> _table;
   KeyCandidates _candidates;
@@ -264,25 +259,16 @@ void TopKeys::Count(size_t part, size_t parts,
   _candidates.StartPart(part);
   _loads.Restart(runs, kShifts[0]);
   for_each_chunk([&](HashRuns chunk) { _loads.Add(chunk); });
-  const auto count_taken = [&] {
-    const uint64_t least = LeastKept(part);
-    const auto taken = _rounds.Taken(least);
-    if (!_loads.Reach(taken.low)) {
-      return;
-    }
-    uint64_t* const left = RoomFor(_left, runs);
-    size_t count = 0;
-    for_each_chunk([&](HashRuns chunk) {
-      count += _loads.Select(chunk, taken, left + count);
-    });
-    CountExactly(least, left, count, parts);
-  };
-  _rounds.TakeAll();
-  if (LeastKept(part) == 1 && _rounds.Start(_loads.All(), _most_ties, 0)) {
-    count_taken();
-    _rounds.TakeRest();
+  const uint64_t least = LeastKept(part);
+  if (!_loads.Reach(least)) {
+    return;
   }
-  count_taken();
+  uint64_t* const left = RoomFor(_left, runs);
+  size_t count = 0;
+  for_each_chunk([&](HashRuns chunk) {
+    count += _loads.Select(chunk, least, left + count);
+  });
+  CountExactly(least, left, count, parts);
 }
 
 }  // namespace irs

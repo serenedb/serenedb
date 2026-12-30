@@ -492,7 +492,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   search::ReadView view;
   size_t total_segments = 0;
   bool remote = false;
-  bool may_stop_early = false;
   const VectorScorerOptions* vector_scorer = nullptr;
   std::optional<size_t> top_k;
   size_t top_offset = 0;

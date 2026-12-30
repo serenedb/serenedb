@@ -44,25 +44,13 @@ constexpr size_t kRunsPerPart = size_t{1} << 16;
 }  // namespace
 
 KeyReader::KeyReader(duckdb::ClientContext& context, const GroupKeys& keys)
-  : _keys{keys} {
-  if (keys.are_columns) {
-    _values.InitializeEmpty(keys.types);
-  } else {
-    _executor.emplace(context, keys.expressions);
-    _values.Initialize(context, keys.types);
-  }
+  : _executor{context, keys.expressions} {
+  _values.Initialize(context, keys.types);
 }
 
 duckdb::DataChunk& KeyReader::Read(duckdb::DataChunk& rows) {
-  if (_executor) {
-    _values.Reset();
-    _executor->Execute(rows, _values);
-    return _values;
-  }
-  for (size_t key = 0; key < _keys.columns.size(); ++key) {
-    _values.data[key].Reference(rows.data[_keys.columns[key]]);
-  }
-  _values.SetCardinalityUnsafe(rows.size());
+  _values.Reset();
+  _executor.Execute(rows, _values);
   return _values;
 }
 
@@ -122,8 +110,7 @@ void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
   const size_t count = rows.size();
   const bool is_constant =
     _hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
-  const bool splits = !is_constant && 4 * _runs.count >= 3 * count;
-  const size_t runs = is_constant ? 1 : splits ? count : _runs.count;
+  const size_t runs = is_constant ? 1 : _runs.count;
   auto& block = BlockFor(runs + (sel ? kWindowWords : 0));
   auto* const words = reinterpret_cast<uint64_t*>(_pin.GetDataMutable());
   auto* const out = words + block.runs;
@@ -135,24 +122,12 @@ void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
   } else {
     const auto* const hashes =
       duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
-    if (_runs.count == count) {
-      for (size_t i = 0; i < count; ++i) {
-        out[i] = HashRun::Of(hashes[i], 1);
-      }
-      for (size_t i = 0; i < count; ++i) {
-        ++loads[HashRun::BinOf(hashes[i])];
-      }
-    } else {
-      const auto* const starts = _runs.starts.data();
-      for (size_t i = 0; i < _runs.count; ++i) {
-        const uint32_t length = starts[i + 1] - starts[i];
-        loads[HashRun::BinOf(hashes[i])] += length;
-        if (splits) {
-          std::fill_n(out + starts[i], length, HashRun::Of(hashes[i], 1));
-        } else {
-          out[i] = HashRun::Of(hashes[i], length);
-        }
-      }
+    const auto* const starts = _runs.starts.data();
+    const bool has_single_rows = runs == count;
+    for (size_t i = 0; i < runs; ++i) {
+      const uint32_t length = has_single_rows ? 1 : starts[i + 1] - starts[i];
+      out[i] = HashRun::Of(hashes[i], length);
+      loads[HashRun::BinOf(hashes[i])] += length;
     }
   }
   SDB_ASSERT(!_windows[window].block);
@@ -199,15 +174,8 @@ Winners::Winners(std::span<const KeyCount> keys)
 }
 
 bool Winners::HasAny(HashRuns runs) const {
-  static constexpr size_t kPiece = 128;
   bool has = false;
-  while (!has && !runs.empty()) {
-    const auto piece = runs.first(std::min(kPiece, runs.size()));
-    if (_bins.HasAny(piece)) {
-      ForEachIn(piece, [&](size_t, size_t) { has = true; });
-    }
-    runs = runs.subspan(piece.size());
-  }
+  ForEachIn(runs, [&](size_t, size_t) { has = true; });
   return has;
 }
 
@@ -279,11 +247,10 @@ size_t WinnerReader::Select(size_t window_index, size_t offset, size_t rows,
   }
   const auto* const words = _runs.Of(*window.block);
   const HashRuns runs{words + window.begin, window.runs};
-  const bool has_all = _winner_keys.Count() == _winners.Count();
   auto* const selected = sel.data();
   size_t count = 0;
   const auto take = [&](size_t at, size_t slot) IRS_FORCE_INLINE {
-    if (!has_all && !_winner_keys.Has(slot)) {
+    if (!_winner_keys.Has(slot)) {
       _new_winners.emplace_back(count, slot);
     }
     selected[count++] = at;
@@ -346,8 +313,7 @@ GroupCounts::GroupCounts(duckdb::ClientContext& context, const GroupKeys& keys,
     _windows(windows),
     _writers(threads),
     _readers(threads),
-    _tops(threads),
-    _live(windows) {
+    _tops(threads) {
   const auto block =
     duckdb::BufferManager::GetBufferManager(context).GetBlockAllocSize();
   _memory->SetMinimumReservation(threads *
@@ -368,22 +334,15 @@ WinnerReader& GroupCounts::NewReader() {
   return *reader;
 }
 
-bool GroupCounts::HasWinnersIn(size_t first_window, size_t end_window) {
-  auto& known = _live[first_window];
-  auto live = known.load(std::memory_order_relaxed);
-  if (live == Liveness::Unknown) {
-    PinnedHashRuns pinned{duckdb::BufferManager::GetBufferManager(_context)};
-    const auto windows =
-      std::span{_windows}.subspan(first_window, end_window - first_window);
-    const bool has_any = absl::c_any_of(windows, [&](const auto& window) {
-      return window.runs != 0 &&
-             _winners->HasAny(
-               {pinned.Of(*window.block) + window.begin, window.runs});
-    });
-    live = has_any ? Liveness::Live : Liveness::Dead;
-    known.store(live, std::memory_order_relaxed);
-  }
-  return live == Liveness::Live;
+bool GroupCounts::HasWinnersIn(size_t first_window, size_t end_window) const {
+  PinnedHashRuns pinned{duckdb::BufferManager::GetBufferManager(_context)};
+  const auto windows =
+    std::span{_windows}.subspan(first_window, end_window - first_window);
+  return absl::c_any_of(windows, [&](const auto& window) {
+    return window.runs != 0 &&
+           _winners->HasAny(
+             {pinned.Of(*window.block) + window.begin, window.runs});
+  });
 }
 
 void GroupCounts::Search(size_t thread) {
@@ -406,7 +365,7 @@ void GroupCounts::CollectRuns() {
   }
   static constexpr double kKeys = uint64_t{1} << 52;
   const auto runs = static_cast<double>(_runs);
-  _spare_ties = 16 + static_cast<size_t>(runs * runs / kKeys);
+  _spare_ties = 1 + static_cast<size_t>(2 * runs * runs / kKeys);
   _found = std::make_unique<KeyCandidates>(_floor, _limit, _spare_ties, true);
 }
 

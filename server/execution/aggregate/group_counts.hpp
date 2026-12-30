@@ -60,8 +60,7 @@ class KeyReader {
   duckdb::DataChunk& Read(duckdb::DataChunk& rows);
 
  private:
-  const GroupKeys& _keys;
-  std::optional<duckdb::ExpressionExecutor> _executor;
+  duckdb::ExpressionExecutor _executor;
   duckdb::DataChunk _values;
 };
 
@@ -204,7 +203,7 @@ class GroupCounts {
   HashRunWriter& NewWriter();
   void Search(size_t thread);
   bool HasWinners() const { return static_cast<bool>(_winners); }
-  bool HasWinnersIn(size_t first_window, size_t end_window);
+  bool HasWinnersIn(size_t first_window, size_t end_window) const;
   WinnerReader& NewReader();
   void AddGroups(size_t groups) {
     _groups.fetch_add(groups, std::memory_order_relaxed);
@@ -216,12 +215,6 @@ class GroupCounts {
   }
 
  private:
-  enum class Liveness : uint8_t {
-    Unknown,
-    Dead,
-    Live,
-  };
-
   struct Pass {
     Pass(size_t number, size_t parts, size_t threads)
       : number{number}, parts{parts}, dividers(threads) {}
@@ -275,7 +268,6 @@ class GroupCounts {
   std::unique_ptr<KeyCandidates> _found;
 
   std::unique_ptr<Winners> _winners;
-  std::vector<std::atomic<Liveness>> _live;
   std::atomic<size_t> _groups{0};
 };
 

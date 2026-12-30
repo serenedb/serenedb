@@ -45,8 +45,7 @@ class ExplainValue {
   }
   explicit ExplainValue(ExplainNode node);
 
-  //! A duration, formatted like an operator's timing; deterministic renderers
-  //! print it as zero
+  //! A duration, formatted like an operator's timing
   static ExplainValue Timing(double seconds);
   static ExplainValue Section(ExplainNode node);
 

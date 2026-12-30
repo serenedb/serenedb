@@ -110,7 +110,7 @@ Here is `EXPLAIN ANALYZE` on a join. The output starts with the `Total Time` of 
 
 <SqlLogicTest id="analytics/performance/query-plans/analyze_002" />
 
-The `deterministic` key of `profiling_renderer_settings` prints every timing as zero and leaves out the bytes read and written, in the `text` and `compact` formats, so the output of a query stays the same from run to run.
+With `EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF)` the output of a query stays the same from run to run.
 
 <a id="the-format-option"></a>
 <a id="see-also"></a>

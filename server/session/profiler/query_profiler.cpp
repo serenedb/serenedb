@@ -660,30 +660,20 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer& ss,
 }
 
 void QueryProfiler::RenderSummary(BaseTreeRenderer& ss) const {
-  // "deterministic" renderer setting: zero out non-deterministic values
-  // (timing, IO bytes) so EXPLAIN ANALYZE output is byte-stable in tests.
-  auto& render_settings = context.config.profiling_renderer_settings;
-  auto det_entry = render_settings.find("deterministic");
-  bool deterministic =
-    det_entry != render_settings.end() &&
-    det_entry->second.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
-
   // summary box, styled to match the operator boxes (rounded corners, title in
   // the top border)
   const std::string title = "Summary";
   std::vector<std::pair<std::string, std::string>> rows;
-  rows.emplace_back("Total Time: ",
-                    deterministic
-                      ? RenderTiming(0.0)
-                      : RenderTiming(query_metrics.GetStringMetricInSeconds(
-                          "query.total_time")));
+  rows.emplace_back(
+    "Total Time: ",
+    RenderTiming(query_metrics.GetStringMetricInSeconds("query.total_time")));
   const idx_t bytes_read = context.counters.bytes_read;
-  if (!deterministic && bytes_read > 0) {
+  if (bytes_read > 0) {
     rows.emplace_back("Data Read: ",
                       StringUtil::BytesToHumanReadableString(bytes_read, 1000));
   }
   const idx_t bytes_written = context.counters.bytes_written;
-  if (!deterministic && bytes_written > 0) {
+  if (bytes_written > 0) {
     rows.emplace_back("Data Written: ", StringUtil::BytesToHumanReadableString(
                                           bytes_written, 1000));
   }

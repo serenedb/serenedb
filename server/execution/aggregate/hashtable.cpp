@@ -1011,7 +1011,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
     sink_count += groups.size();
     return result.GetIndex();
   }
-  state.runs.Hash(groups, state.hashes);
+  state.runs.Hash(groups, payload, state.hashes);
   return AddChunk(groups, state.runs, state.hashes, payload, filter);
 }
 

@@ -1036,7 +1036,7 @@ void SelectedGroups::AppendTo(duckdb::DataChunk& groups,
 }
 
 void SelectedGroups::Hash() {
-  _runs.Hash(*_taken_groups, _hashes);
+  _runs.Hash(*_taken_groups, *_taken_payload, _hashes);
   _taken_runs = &_runs;
   _taken_hashes = &_hashes;
 }
@@ -1954,7 +1954,7 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
     table.AddChunk(groups, payload, filter);
     return true;
   }
-  _runs.Hash(groups, _hashes);
+  _runs.Hash(groups, payload, _hashes);
   _hashes.Flatten();
   const size_t known = _first.SelectKnown(
     {FlatVector::GetData<duckdb::hash_t>(_hashes), _runs.count}, _sel);

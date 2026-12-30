@@ -33,8 +33,8 @@ namespace duckdb {
 class GroupRuns {
  public:
   bool Find(DataChunk& chunk, idx_t most);
-  DataChunk& Reduce(DataChunk& chunk);
-  void Hash(DataChunk& chunk, Vector& hashes);
+  DataChunk& Reduce(DataChunk& chunk, idx_t most);
+  void Hash(DataChunk& chunk, const DataChunk& payload, Vector& hashes);
 
   template<typename T>
   void Expand(Vector& vector) const {

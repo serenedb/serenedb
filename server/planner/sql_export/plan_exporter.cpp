@@ -15,7 +15,6 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -50,9 +49,6 @@ static std::optional<Value> ConstantSQLInput(const Expression& expression,
                                              LogicalOperator& input) {
   if (const auto* value = BoundConstantExpression::TryGet(expression)) {
     return *value;
-  }
-  if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
-    return ConstantSQLInput(*wrapped, input);
   }
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
       input.children.size() != 1) {
@@ -256,8 +252,6 @@ LogicalPlanSQLExportContext::ExportInput(
     return Result::Failure(exported);
   }
   auto& child = exported.GetValue();
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
-                                                      {child});
   auto plain = LogicalPlanSQLExportHelpers::PlainScope(*child.relation.query);
   auto expression_context =
     LogicalPlanSQLExportHelpers::CreateBindingContext({child}, {plain});

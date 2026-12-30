@@ -42,15 +42,6 @@ struct RegrSOperation : public PairAggregate<RegrSOperation<MEAN, SQUARES>> {
     state = {moments.count, {moments.count, moments.*MEAN, moments.*SQUARES}};
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    RegrCountFunction::Combine<uint64_t, OP>(source.count, target.count,
-                                             aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.var_pop, target.var_pop, aggr_input_data);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {

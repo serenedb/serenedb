@@ -59,7 +59,8 @@ bool ScoreFloorApplies(const ScanBindData& bind) {
   }
   return bind.score.vector &&
          bind.score.vector->score_emit == ScoreEmit::Identity &&
-         bind.score.vector->quant == irs::VectorQuantization::None;
+         (bind.score.vector->maxsim ||
+          bind.score.vector->quant == irs::VectorQuantization::None);
 }
 
 duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
@@ -93,14 +94,16 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
       }
       continue;
     }
+    bool is_floor = false;
     if (ScoreFloorApplies(bind)) {
-      bool exact = false;
-      const auto floor = StaticScoreFloor(*conjunct, exact);
+      const auto floor = StaticScoreFloor(*conjunct, is_floor);
       bind.score.static_floor = std::max(bind.score.static_floor, floor);
-      if (exact && collector_enforces) {
+      if (is_floor && collector_enforces) {
         continue;
       }
     }
+    bind.score.rank_exactly |=
+      !is_floor && bind.score.vector && bind.score.vector->maxsim;
     residue.push_back(std::move(conjunct));
   }
   if (residue.empty()) {

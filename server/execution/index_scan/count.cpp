@@ -72,6 +72,9 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
         l.root = std::move(plan);
         l.root_seg = unit.seg;
       }
+      if (g.null_vectors) {
+        CheckNullVectors(g, l, unit.seg, range.begin, range.end);
+      }
       l.local_count += l.root->Run(range.begin, range.end);
       l.local_count += l.root->Finish();
       l.root_end = range.end;

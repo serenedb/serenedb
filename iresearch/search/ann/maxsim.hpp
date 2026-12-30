@@ -49,9 +49,14 @@ class MaxSimCandidates {
   }
 
  private:
+  struct Reached {
+    score_t excess = 0;
+    uint32_t unbounded = 0;
+  };
+
   BatchCollectors _tokens;
   irs::containers::FlatHashMap<doc_id_t, score_t> _best;
-  irs::containers::FlatHashMap<doc_id_t, score_t> _excess;
+  irs::containers::FlatHashMap<doc_id_t, Reached> _reached;
   std::vector<MaxSimBound> _bounds;
   std::vector<size_t> _group_first;
 };

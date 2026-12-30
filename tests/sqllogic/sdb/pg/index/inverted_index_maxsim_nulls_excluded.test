@@ -1,0 +1,131 @@
+control substitution on
+
+# A NULL vector in a row that WHERE excludes doesn't fail maxsim(), whichever
+# part of the scan checks the condition. One in a row that WHERE keeps does.
+
+statement ok
+CREATE TABLE plain (id INTEGER, name TEXT, toks FLOAT[2][]);
+
+statement ok
+INSERT INTO plain VALUES (1, 'a', [[1, 0]]), (2, 'null', [NULL]), (3, 'c', [[0.5, 0]]), (4, 'coordinate', [[1, NULL]]);
+
+statement ok
+CREATE TABLE t_ivf AS SELECT * FROM plain;
+
+statement ok
+CREATE INDEX x_ivf ON t_ivf USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+VACUUM (FLUSH_TABLE) t_ivf;
+
+statement ok
+CREATE TABLE t_hnsw AS SELECT * FROM plain;
+
+statement ok
+CREATE INDEX x_hnsw ON t_hnsw USING inverted (id, toks hnsw (metric = 'ip', quant = 'none'));
+
+statement ok
+VACUUM (FLUSH_TABLE) t_hnsw;
+
+# Rows that no flush has indexed yet
+
+statement ok
+CREATE TABLE t_unflushed (id INTEGER, name TEXT, toks FLOAT[2][]);
+
+statement ok
+CREATE INDEX x_unflushed ON t_unflushed USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+INSERT INTO t_unflushed SELECT * FROM plain;
+
+# Rows whose name is read from the file, after the index has found them
+
+statement ok
+COPY plain TO '${__TEST_DIR__}/maxsim_nulls_excluded.parquet';
+
+statement ok
+CREATE VIEW files AS SELECT id, name, toks::FLOAT[2][] AS toks
+FROM read_parquet('${__TEST_DIR__}/maxsim_nulls_excluded.parquet');
+
+statement ok
+CREATE INDEX x_view ON files USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+foreach source plain x_ivf x_hnsw x_unflushed x_view
+
+query
+SELECT id FROM ${source} WHERE name IN ('a', 'c') ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 1;
+----
+id
+1
+
+query
+SELECT id FROM ${source} WHERE name IN ('a', 'c') ORDER BY maxsim(toks, [[1, 0]]) LIMIT 1;
+----
+id
+3
+
+query
+SELECT id, maxsim(toks, [[1, 0]]) AS s FROM ${source} WHERE name IN ('a', 'c') ORDER BY id;
+----
+id	s
+1	1
+3	0.5
+
+query
+SELECT id FROM ${source} WHERE name IN ('a', 'c') AND maxsim(toks, [[1, 0]]) > 0.6;
+----
+id
+1
+
+query
+SELECT count(*) AS n FROM ${source} WHERE name IN ('a', 'c') AND maxsim(toks, [[1, 0]]) > 0.6;
+----
+n
+1
+
+query error
+SELECT id FROM ${source} WHERE name IN ('a', 'null') ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 1;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+query error
+SELECT id FROM ${source} WHERE name IN ('a', 'coordinate') ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 1;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+query error
+SELECT id, maxsim(toks, [[1, 0]]) AS s FROM ${source} WHERE name IN ('a', 'null') ORDER BY id;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+query error
+SELECT count(*) AS n FROM ${source} WHERE name IN ('a', 'null') AND maxsim(toks, [[1, 0]]) > 0.6;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+endloop
+
+# The same searches without the vector index
+
+statement ok
+SET sdb_ann_force_exact = true;
+
+foreach source x_ivf x_hnsw x_unflushed x_view
+
+query
+SELECT id FROM ${source} WHERE name IN ('a', 'c') ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 1;
+----
+id
+1
+
+query error
+SELECT id FROM ${source} WHERE name IN ('a', 'null') ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 1;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+endloop

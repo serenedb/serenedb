@@ -29,8 +29,8 @@
 
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sort/select.hpp"
 
@@ -63,11 +63,6 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
                                           entries->End(doc));
     }
   }
-  for (const auto doc : entries->InvalidRows()) {
-    if (!admitted || admitted->Contains(doc)) {
-      duckdb::ThrowMaxSimNullDocument();
-    }
-  }
   const TokenRows tokens{*entries, token_mask ? token_mask->Words() : nullptr};
   const QueryBatch batch{.vectors = vectors, .d = d, .tokens = &tokens};
   const auto count = batch.Size();
@@ -78,14 +73,13 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
   size_t group = 0;
   uint32_t first = 0;
   for (const auto end : group_ends) {
-    _excess.clear();
+    _reached.clear();
     score_t base = 0;
+    uint32_t unbounded = 0;
     for (auto v = first; v < end; ++v) {
       auto& collector = collectors[v];
       auto hits = collector.Flush();
-      if (hits.empty()) {
-        continue;
-      }
+      const bool bounded = hits.size() >= collector.K();
       if (hits.size() > collector.K()) {
         ordering::Select(hits.data(), hits.size(), collector.K(),
                          [](const ScoreDoc& a, const ScoreDoc& b) {
@@ -108,14 +102,26 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
           }
         }
       }
+      if (!bounded) {
+        lowest = 0;
+        ++unbounded;
+      }
       base += lowest;
       for (const auto& [doc, score] : _best) {
-        _excess[doc] += score - lowest;
+        auto& row = _reached[doc];
+        row.excess += score - lowest;
+        row.unbounded += !bounded;
       }
     }
     const auto from = _bounds.size();
-    for (const auto& [row, excess] : _excess) {
-      _bounds.push_back({.doc = row, .upper = base + excess});
+    containers::ReserveMore(_bounds, _reached.size());
+    for (const auto& [doc, row] : _reached) {
+      _bounds.push_back({
+        .doc = doc,
+        .upper = row.unbounded == unbounded
+                   ? base + row.excess
+                   : std::numeric_limits<score_t>::infinity(),
+      });
     }
     absl::c_sort(
       std::span{_bounds}.subspan(from),

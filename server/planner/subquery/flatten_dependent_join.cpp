@@ -2273,7 +2273,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(
         "output");
     }
     const auto position = NumericCast<idx_t>(it - child_bindings.begin());
-    get.projected_input.push_back(position);
+    if (!get.ProjectsAllInput()) {
+      get.projected_input.push_back(position);
+    }
     binding = fixed_bindings[position];
   }
 

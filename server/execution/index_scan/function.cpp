@@ -255,6 +255,9 @@ VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
       std::max(vs.ef_construction,
                state.top_k ? static_cast<uint32_t>(*state.top_k) : uint32_t{1});
   }
+  if (vs.maxsim) {
+    state.null_vectors = std::make_unique<NullVectors[]>(state.reader.size());
+  }
   state.vector_scorer = &vs;
   return vs;
 }
@@ -365,7 +368,8 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   EnsureLookupable(*state, ss);
   const auto where = state->ClaimedWhere();
   if (ss.score.vector) {
-    const auto& vs = PrepareVectorScorer(*state, context, *ss.score.vector);
+    auto& vs = PrepareVectorScorer(*state, context, *ss.score.vector);
+    vs.exact |= ss.score.rank_exactly;
     SDB_ENSURE(!vs.query_vector.empty(),
                "a vector search has a query vector to search for");
     state->owned_filter =
@@ -453,11 +457,13 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   }
   state->stats_barrier.Reset(static_cast<uint32_t>(state->total_segments));
 
-  if (state->shape == ScanShape::TopK) {
+  if (state->shape == ScanShape::TopK || state->shape == ScanShape::Ann ||
+      state->null_vectors) {
     BuildFetchedCopy(*state);
+  }
+  if (state->shape == ScanShape::TopK) {
     InitTopKGlobal(*state, context);
   } else if (state->shape == ScanShape::Ann) {
-    BuildFetchedCopy(*state);
     InitAnnGlobal(*state, context);
   }
   return state;

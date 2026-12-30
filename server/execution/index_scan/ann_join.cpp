@@ -39,6 +39,7 @@
 #include "iresearch/search/scorers/vector_similarity.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -477,6 +478,12 @@ void SearchRows(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
       AppendNullRows(l, first, end);
     }
     return;
+  }
+  if (g.scan.null_vectors) {
+    for (uint32_t seg = 0; seg < g.scan.reader.size(); ++seg) {
+      CheckNullVectors(g.scan, l, seg, irs::doc_limits::kMin,
+                       irs::doc_limits::kEOF);
+    }
   }
   auto collectors = l.top.Reset(count, g.k, g.scan.score_static_floor);
   l.pools.resize(count);

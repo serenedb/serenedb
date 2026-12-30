@@ -421,6 +421,11 @@ struct ScanSegment {
   bool planned = false;
 };
 
+struct NullVectors {
+  irs::BlockingOnce find;
+  std::vector<irs::doc_id_t> rows;
+};
+
 class ScanBarrier {
  public:
   void Reset(uint32_t total) noexcept {
@@ -490,6 +495,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   size_t top_offset = 0;
   bool empty_answer = false;
   std::optional<VectorScorerOptions> owned_vector_scorer;
+  std::unique_ptr<NullVectors[]> null_vectors;
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
   duckdb::optional_idx row_limit;
@@ -891,6 +897,9 @@ irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
 irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
                                             ScanGlobalState& g,
                                             AnnLocalState& l);
+
+void CheckNullVectors(ScanGlobalState& g, const ScanLocalState& l, uint32_t seg,
+                      irs::doc_id_t min, irs::doc_id_t max);
 
 ScanChecks ColumnChecks(const ScanGlobalState& g);
 

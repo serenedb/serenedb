@@ -165,6 +165,9 @@ void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     const uint32_t width = std::min<uint64_t>(span, end - row);
     const irs::doc_id_t min = row;
     const irs::doc_id_t max = min + width;
+    if (g.null_vectors) {
+      CheckNullVectors(g, l, l.unit.seg, min, max);
+    }
     auto n = [&] {
       if constexpr (Scored) {
         return l.root->Run(min, max, batcher.WindowHead(), batcher.ScoreHead());

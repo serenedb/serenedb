@@ -1,0 +1,110 @@
+control substitution on
+
+# A condition on the score is checked on the score itself, never on the bound
+# the index ranks its candidates by. Row 1 scores 1.05 + 0.1; its bound is 1.35,
+# since the second query vector finds only the rows from 200 on.
+
+statement ok
+CREATE TABLE plain (id INTEGER, toks FLOAT[2][]);
+
+statement ok
+INSERT INTO plain
+  SELECT 1, [[1.05, 0.1]]::FLOAT[2][]
+  UNION ALL SELECT 100 + i, [[0.9 - i * 0.001, 0]]::FLOAT[2][] FROM range(30) t(i)
+  UNION ALL SELECT 200 + i, [[0, 0.3 - i * 0.001]]::FLOAT[2][] FROM range(30) t(i);
+
+statement ok
+CREATE TABLE indexed AS SELECT * FROM plain;
+
+statement ok
+CREATE INDEX x_ivf ON indexed USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+CREATE INDEX x_ivf_sq8 ON indexed USING inverted (id, toks ivf (metric = 'ip', quant = 'sq8'));
+
+statement ok
+CREATE INDEX x_hnsw ON indexed USING inverted (id, toks hnsw (metric = 'ip', quant = 'none'));
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+foreach source plain x_ivf x_ivf_sq8 x_hnsw
+
+query
+SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) < 1.3
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+id
+1
+
+query
+SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) < 1 AND maxsim(toks, [[1, 0], [0, 1]]) > 0.5
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 2;
+----
+id
+100
+101
+
+query
+SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) > 1.18
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+id
+
+query
+SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) > 0.899
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 5;
+----
+id
+1
+100
+
+statement ok
+PREPARE below AS SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) < 1.3
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT $1;
+
+query
+EXECUTE below(1);
+----
+id
+1
+
+statement ok
+DEALLOCATE below;
+
+endloop
+
+# Only a condition that isn't a lower bound gives up the index's ranking
+
+query
+EXPLAIN SELECT id FROM x_ivf WHERE maxsim(toks, [[1, 0], [0, 1]]) < 1.3
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────────╮
+│ Index: x_ivf                        │
+│ Lookup: search                      │
+│ Score: maxsim(toks, FLOAT[2][])     │
+│ Exact:                              │
+│ brute force over the stored vectors │
+│ Top: 1                              │
+│ Projections: id                     │
+│ Column Filter:                      │
+│ sdb_inverted_index_score < 1.3      │
+│ ~12 rows                            │
+╰─────────────────────────────────────╯
+
+query
+EXPLAIN SELECT id FROM x_ivf_sq8 WHERE maxsim(toks, [[1, 0], [0, 1]]) > 1.18
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────╮
+│ Index: x_ivf_sq8                │
+│ Lookup: search                  │
+│ Score: maxsim(toks, FLOAT[2][]) │
+│ Top: 1                          │
+│ Min Score: 1.18                 │
+│ Projections: id                 │
+│ ~12 rows                        │
+╰─────────────────────────────────╯

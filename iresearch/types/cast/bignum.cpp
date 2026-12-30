@@ -12,6 +12,7 @@
 #include "iresearch/types/bignum.hpp"
 
 #include <bit>
+#include <vector>
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/cast/default.hpp"

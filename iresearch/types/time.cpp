@@ -440,11 +440,8 @@ idx_t Time::WriteUTCOffset(int32_t offset_secs, char* data) {
   return length;
 }
 
-std::string Time::ToUTCOffset(int hour_offset, int minute_offset) {
+std::string Time::UTCOffsetText(int32_t offset_secs) {
   char buffer[UTC_OFFSET_MAX_LENGTH];
-  const auto offset_secs =
-    (hour_offset * Interval::MINS_PER_HOUR + minute_offset) *
-    Interval::SECS_PER_MINUTE;
   return std::string(buffer, WriteUTCOffset(offset_secs, buffer));
 }
 

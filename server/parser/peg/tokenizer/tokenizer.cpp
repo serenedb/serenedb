@@ -380,10 +380,7 @@ static idx_t SkipToSpecial(std::string_view sql, idx_t pos,
   return std::min<idx_t>(FindSpecial(sql, pos, match), sql.size() - 1);
 }
 
-static idx_t UnicodeTokenEnd(std::string_view sql, idx_t start, idx_t end) {
-  if (!HasUnicodePrefix(sql.substr(start))) {
-    return end;
-  }
+static idx_t UnicodeTokenEnd(std::string_view sql, idx_t end) {
   constexpr std::string_view keyword = "UESCAPE";
   auto rest = absl::StripLeadingAsciiWhitespace(sql.substr(end));
   if (!absl::StartsWithIgnoreCase(rest, keyword)) {
@@ -429,6 +426,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
   auto state = TokenizeState::STANDARD;
   idx_t last_pos = 0;
   bool escape_string = false;
+  bool unicode_string = false;
   bool continues_string = false;
   idx_t string_end = sql.size();
   char quoted_identifier_delimiter = '"';
@@ -453,6 +451,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             last_pos = i;
             continues_string = ContinuesString(behavior, string_end, i);
             escape_string &= continues_string;
+            unicode_string &= continues_string;
             break;
           case StandardByteClass::QUOTED_IDENTIFIER:
             state = TokenizeState::QUOTED_IDENTIFIER;
@@ -578,6 +577,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
               last_pos = i;
               continues_string = false;
               escape_string = false;
+              unicode_string = true;
               i += 2;
               break;
             }
@@ -588,6 +588,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
               last_pos = i;
               continues_string = false;
               escape_string = c == 'E' || c == 'e';
+              unicode_string = false;
               i++;
               break;
             }
@@ -728,11 +729,14 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             // escaped - skip escape
             i++;
           } else {
-            i = UnicodeTokenEnd(sql, last_pos, i + 1) - 1;
+            const auto quote = i;
+            if (unicode_string) {
+              i = UnicodeTokenEnd(sql, i + 1) - 1;
+            }
             behavior.PushToken(last_pos, i + 1, TokenType::STRING_LITERAL);
             behavior.tokens.back().continues_string = continues_string;
             last_pos = i + 1;
-            string_end = last_pos;
+            string_end = i == quote ? last_pos : sql.size();
             state = TokenizeState::STANDARD;
           }
         }
@@ -745,7 +749,9 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             // escaped - skip escape
             i++;
           } else {
-            i = UnicodeTokenEnd(sql, last_pos, i + 1) - 1;
+            if (HasUnicodePrefix(sql.substr(last_pos))) {
+              i = UnicodeTokenEnd(sql, i + 1) - 1;
+            }
             behavior.PushToken(last_pos, i + 1, TokenType::IDENTIFIER);
             last_pos = i + 1;
             state = TokenizeState::STANDARD;

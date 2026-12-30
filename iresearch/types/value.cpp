@@ -56,6 +56,7 @@
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -1827,6 +1828,7 @@ std::string Value::ToSQLString() const {
 std::string Value::NestedToSQLString(
   const Value& value,
   const std::function<std::string(const Value&)>& child_to_sql) {
+  StackDepth::Check();
   auto& type = value.type();
   switch (type.id()) {
     case LogicalTypeId::TUPLE:
@@ -2526,6 +2528,7 @@ bool Value::HasSameData(const Value& other) const {
   if (type == PhysicalType::VARCHAR) {
     return StringValue::Get(*this) == StringValue::Get(other);
   }
+  StackDepth::Check();
   return absl::c_equal(value_info_->Get<NestedValueInfo>().GetValues(),
                        other.value_info_->Get<NestedValueInfo>().GetValues(),
                        [](const Value& left, const Value& right) {

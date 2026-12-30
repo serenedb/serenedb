@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -1063,7 +1064,13 @@ class StateSource {
 
   bool IsSameAggregate(const StateSource& other) const {
     return _aggregate == other._aggregate && _orders == other._orders &&
-           Separator() == other.Separator();
+           Separator() == other.Separator() &&
+           (_orders.empty() ||
+            absl::c_equal(Columns(), other.Columns(),
+                          [](const auto& left, const auto& right) {
+                            return absl::EqualsIgnoreCase(left.first,
+                                                          right.first);
+                          }));
   }
 
   StateCast CastTo(const StateSource& target) const {

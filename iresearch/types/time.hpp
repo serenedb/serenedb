@@ -48,9 +48,9 @@ class Time {
   static idx_t FieldsEnd(const char* buf, idx_t len);
 
   //! Convert a UTC offset to ±HH[:MM]
-  static std::string ToUTCOffset(int hour_offset, int minute_offset);
   static constexpr idx_t UTC_OFFSET_MAX_LENGTH = 1 + 2 + 1 + 2 + 1 + 2;
   static idx_t WriteUTCOffset(int32_t offset_secs, char* data);
+  static std::string UTCOffsetText(int32_t offset_secs);
 
   static dtime_t FromTime(int32_t hour, int32_t minute, int32_t second,
                           int32_t microseconds = 0);

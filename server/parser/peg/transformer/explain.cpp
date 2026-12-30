@@ -16,7 +16,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/formats/values/postgres_bool.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
@@ -32,15 +31,6 @@ ProfilerPrintFormat ParseProfilerPrintFormat(const Value& val) {
   // ClientContext); only normalize it here
   return ProfilerPrintFormat(
     absl::AsciiStrToLower(val.GetValue<std::string>()));
-}
-
-static bool ParseExplainBoolean(const GenericCopyOption& option) {
-  if (option.expression) {
-    return ParsePostgresBoolOption({Value(option.expression->ToString())},
-                                   option.name.GetIdentifierName());
-  }
-  return ParsePostgresBoolOption(option.children,
-                                 option.name.GetIdentifierName());
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
@@ -85,9 +75,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
         }
         sql_is_set = true;
       } else if (option_name == "analyze") {
-        explain_type = ParseExplainBoolean(option)
-                         ? ExplainType::EXPLAIN_ANALYZE
-                         : ExplainType::EXPLAIN_STANDARD;
+        explain_type = option.IsOn() ? ExplainType::EXPLAIN_ANALYZE
+                                     : ExplainType::EXPLAIN_STANDARD;
       } else {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("Unimplemented explain type: ", option_name));

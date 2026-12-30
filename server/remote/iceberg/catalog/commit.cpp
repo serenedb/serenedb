@@ -297,7 +297,7 @@ class Stage final {
       if (lineage &&
           manifest.file.content == IcebergManifestContentType::DATA) {
         *snapshot.added_rows +=
-          static_cast<int64_t>(*manifest.file.counts->added_rows_count);
+          static_cast<int64_t>(*manifest.file.counts.added_rows_count);
       }
       WriteManifest(_writer, manifest);
       list.AddNewManifestFile(std::move(manifest));

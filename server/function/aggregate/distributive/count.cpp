@@ -11,6 +11,7 @@
 
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/clustered.hpp"
@@ -73,7 +74,7 @@ struct CountFunction : public BaseCountFunction {
 
   static bool IgnoreNull() { return true; }
 
-  static inline void CountFlatLoop(STATE** __restrict states,
+  static inline void CountFlatLoop(STATE** IRS_RESTRICT states,
                                    const ValidityMask& mask, idx_t count) {
     if (mask.CanHaveNull()) {
       idx_t base_idx = 0;
@@ -109,7 +110,7 @@ struct CountFunction : public BaseCountFunction {
   }
   using STATE_PTR = STATE* const*;
 
-  static inline void CountScatterLoop(STATE_PTR __restrict states,
+  static inline void CountScatterLoop(STATE_PTR IRS_RESTRICT states,
                                       const SelectionVector& isel,
                                       const SelectionVector& ssel,
                                       ValidityMask& mask, idx_t count) {

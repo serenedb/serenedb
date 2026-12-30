@@ -20,6 +20,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -739,6 +740,9 @@ void BaseStatistics::Verify(const Vector& vector, idx_t count) const {
 }
 
 BaseStatistics BaseStatistics::FromConstantType(const Value& input) {
+  if (input.type().IsNested()) {
+    StackDepth::Check();
+  }
   switch (GetStatsType(input.type())) {
     case StatisticsType::NUMERIC_STATS: {
       auto result = NumericStats::CreateEmpty(input.type());

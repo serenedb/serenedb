@@ -14,6 +14,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
@@ -296,6 +297,7 @@ Value VectorListBuffer::GetValue(const LogicalType& type, idx_t index) const {
 
 template<typename T>
 T& ListVector::GetEntryInternal(T& vector) {
+  StackDepth::Check();
   D_ASSERT(vector.GetType().id() == LogicalTypeId::LIST ||
            vector.GetType().id() == LogicalTypeId::MAP);
   if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {

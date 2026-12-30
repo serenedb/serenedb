@@ -341,8 +341,8 @@ void TupleDataAllocator::InitializeChunkStateInternal(
     // Set up row locations for the scan
     const auto row_width = layout.GetRowWidth();
     const auto base_row_ptr = GetRowPointer(pin_state, part);
-    for (idx_t i = 0; i < next; i++) {
-      row_locations[offset + i] = base_row_ptr + i * row_width;
+    for (idx_t i = 0, row = 0; i < next; i++, row += row_width) {
+      row_locations[offset + i] = base_row_ptr + row;
     }
 
     if (layout.AllConstant()) {  // Can't have a heap
@@ -728,6 +728,8 @@ BufferHandle& TupleDataAllocator::PinRowBlock(TupleDataPinState& pin_state,
     D_ASSERT(row_block_index < row_blocks.size());
     auto& row_block = row_blocks[row_block_index];
     D_ASSERT(row_block.handle);
+    D_ASSERT(pin_state.properties != TupleDataPinProperties::ALREADY_PINNED ||
+             row_block.handle->GetMemory().GetReaders() != 0);
     it =
       pin_state.row_handles
         .emplace(row_block_index, buffer_manager.Pin(context, row_block.handle))
@@ -743,6 +745,8 @@ BufferHandle& TupleDataAllocator::PinHeapBlock(
     D_ASSERT(heap_block_index < heap_blocks.size());
     auto& heap_block = heap_blocks[heap_block_index];
     D_ASSERT(heap_block.handle);
+    D_ASSERT(pin_state.properties != TupleDataPinProperties::ALREADY_PINNED ||
+             heap_block.handle->GetMemory().GetReaders() != 0);
     it = pin_state.heap_handles
            .emplace(heap_block_index,
                     buffer_manager.Pin(context, heap_block.handle))

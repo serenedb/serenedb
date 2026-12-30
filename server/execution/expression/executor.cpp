@@ -17,6 +17,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -575,7 +576,7 @@ idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
 
 template<bool NO_NULL, bool HAS_TRUE_SEL, bool HAS_FALSE_SEL>
 static inline idx_t DefaultSelectLoop(const SelectionVector* bsel,
-                                      const uint8_t* __restrict bdata,
+                                      const uint8_t* IRS_RESTRICT bdata,
                                       ValidityMask& mask,
                                       const SelectionVector* sel, idx_t count,
                                       SelectionVector* true_sel,

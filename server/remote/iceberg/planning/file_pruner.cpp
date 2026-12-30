@@ -309,14 +309,14 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
   if (delete_manifest.partition_spec_id != data_manifest.partition_spec_id) {
     return false;
   }
-  if (!delete_manifest.partitions.has_partitions) {
+  auto& field_summaries = delete_manifest.partitions;
+  if (field_summaries.empty()) {
     //! NOTE: This is conservative: the manifest doesn't have partition stats,
     //! but the partition spec matches So the manifest entries in the delete
     //! manifest might still apply
     return true;
   }
 
-  auto& field_summaries = delete_manifest.partitions.field_summary;
   if (delete_partition_spec.fields.size() != field_summaries.size()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Delete manifest has ", field_summaries.size(),
@@ -553,11 +553,11 @@ bool IcebergFilePruner::ManifestMatchesFilter(
                             " which doesn't exist"));
   }
   auto& partition_spec = partition_spec_it->second;
-  if (!manifest.partitions.has_partitions) {
+  auto& field_summaries = manifest.partitions;
+  if (field_summaries.empty()) {
     return true;
   }
 
-  auto& field_summaries = manifest.partitions.field_summary;
   if (partition_spec.fields.size() != field_summaries.size()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),

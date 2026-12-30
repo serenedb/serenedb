@@ -14,6 +14,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -340,6 +341,7 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::FlattenSliceInternal(
 }
 
 std::vector<Vector>& StructVector::GetEntries(Vector& vector) {
+  StackDepth::Check();
   D_ASSERT(vector.GetType().id() == LogicalTypeId::STRUCT ||
            vector.GetType().id() == LogicalTypeId::TUPLE ||
            vector.GetType().id() == LogicalTypeId::UNION ||

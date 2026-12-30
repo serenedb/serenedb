@@ -16,6 +16,7 @@
 #include <tuple>
 #include <type_traits>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -325,11 +326,11 @@ struct ScalarExecutor {
   template<uint64_t SELECTION_MASK, typename RESULT_TYPE, typename ADAPTER,
            typename LEFT_TYPE, typename RIGHT_TYPE>
   static void ExecuteGenericBinaryNullable(
-    const LEFT_TYPE* __restrict left_data,
-    const RIGHT_TYPE* __restrict right_data,
+    const LEFT_TYPE* IRS_RESTRICT left_data,
+    const RIGHT_TYPE* IRS_RESTRICT right_data,
     const std::array<UnifiedVectorFormat, 2>& formats,
     const std::array<const sel_t*, 2>& selections,
-    RESULT_TYPE* __restrict result_data, idx_t count,
+    RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
     auto& left_validity = formats[0].validity;
     auto& right_validity = formats[1].validity;
@@ -349,10 +350,10 @@ struct ScalarExecutor {
   template<typename RESULT_TYPE, typename ADAPTER, typename LEFT_TYPE,
            typename RIGHT_TYPE>
   static void ExecuteGenericBinaryNullableSwitch(
-    const LEFT_TYPE* __restrict left_data,
-    const RIGHT_TYPE* __restrict right_data,
+    const LEFT_TYPE* IRS_RESTRICT left_data,
+    const RIGHT_TYPE* IRS_RESTRICT right_data,
     const std::array<UnifiedVectorFormat, 2>& formats,
-    RESULT_TYPE* __restrict result_data, idx_t count,
+    RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
     std::array<const sel_t*, 2> selections = {
       {formats[0].sel->data(), formats[1].sel->data()}};
@@ -391,10 +392,10 @@ struct ScalarExecutor {
   template<uint64_t SELECTION_MASK, typename RESULT_TYPE, typename ADAPTER,
            typename LEFT_TYPE, typename RIGHT_TYPE>
   static void ExecuteGenericBinaryNoNull(
-    const LEFT_TYPE* __restrict left_data,
-    const RIGHT_TYPE* __restrict right_data,
+    const LEFT_TYPE* IRS_RESTRICT left_data,
+    const RIGHT_TYPE* IRS_RESTRICT right_data,
     const std::array<const sel_t*, 2>& selections,
-    RESULT_TYPE* __restrict result_data, idx_t count,
+    RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
     auto left_selection = selections[0];
     auto right_selection = selections[1];
@@ -425,10 +426,10 @@ struct ScalarExecutor {
   template<typename RESULT_TYPE, typename ADAPTER, typename LEFT_TYPE,
            typename RIGHT_TYPE>
   static void ExecuteGenericBinaryNoNullSwitch(
-    const LEFT_TYPE* __restrict left_data,
-    const RIGHT_TYPE* __restrict right_data,
+    const LEFT_TYPE* IRS_RESTRICT left_data,
+    const RIGHT_TYPE* IRS_RESTRICT right_data,
     const std::array<UnifiedVectorFormat, 2>& formats,
-    RESULT_TYPE* __restrict result_data, idx_t count,
+    RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
     std::array<const sel_t*, 2> selections = {
       {formats[0].sel->data(), formats[1].sel->data()}};
@@ -875,7 +876,7 @@ struct ScalarExecutor {
   template<bool RIGHT_CONSTANT, bool CAN_HAVE_NULL, typename SINK,
            typename CONSTANT_TYPE, typename GENERIC_TYPE, typename ADAPTER>
   static idx_t SelectGenericConstantLoop(CONSTANT_TYPE constant,
-                                         const GENERIC_TYPE* __restrict data,
+                                         const GENERIC_TYPE* IRS_RESTRICT data,
                                          const SelectionVector& generic_sel,
                                          const ValidityMask& validity,
                                          const SelectionVector& sel,

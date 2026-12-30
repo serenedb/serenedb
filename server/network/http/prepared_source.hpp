@@ -34,27 +34,32 @@
 namespace sdb::network {
 
 struct CachedStatement {
+  duckdb::Connection* connection = nullptr;
   duckdb::PreparedStatement* statement = nullptr;
   irs::pg::SqlErrorData error;
 };
 
 inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
                                      std::string_view sql) {
+  CachedStatement result;
   try {
-    auto& connection = ctx.Connection();
+    result.connection = &ctx.Connection();
     auto& cache = ctx.PreparedSlot(slot);
-    if (auto* statement = cache.Find(sql)) {
-      return {.statement = statement};
+    result.statement = cache.Find(sql);
+    if (result.statement) {
+      return result;
     }
-    auto statement = connection.Prepare(sql);
+    auto statement = result.connection->Prepare(sql);
     if (statement->HasError()) {
-      return {.error = statement->GetErrorObject()};
+      result.error = statement->GetErrorObject();
+    } else {
+      result.statement = &cache.Insert(std::string{sql}, std::move(statement),
+                                       PreparedSlotCapacity(slot));
     }
-    return {.statement = &cache.Insert(std::string{sql}, std::move(statement),
-                                       PreparedSlotCapacity(slot))};
   } catch (const std::exception& error) {
-    return {.error = irs::pg::ToSqlError(error)};
+    result.error = irs::pg::ToSqlError(error);
   }
+  return result;
 }
 
 }  // namespace sdb::network

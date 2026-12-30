@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <span>
+#include <vector>
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/text/parse.hpp"
@@ -306,47 +307,17 @@ std::string Bignum::EncodeBignum(const string_t& value, idx_t start_pos,
   return result;
 }
 
-void Bignum::GetByteArray(std::vector<uint8_t>& byte_array, bool& is_negative,
-                          const string_t& blob) {
-  if (blob.GetSize() < 4) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                    ERR_MSG("Invalid blob size."));
-  }
-  auto blob_ptr = blob.GetData();
-
-  // Determine if the number is negative
-  is_negative = (blob_ptr[0] & 0x80) == 0;
-  byte_array.reserve(blob.GetSize() - 3);
-  if (is_negative) {
-    for (idx_t i = 3; i < blob.GetSize(); i++) {
-      byte_array.push_back(static_cast<uint8_t>(~blob_ptr[i]));
-    }
-  } else {
-    for (idx_t i = 3; i < blob.GetSize(); i++) {
-      byte_array.push_back(static_cast<uint8_t>(blob_ptr[i]));
-    }
-  }
-}
-
 // typos:ignore-next-line
 // Following CPython and Knuth (TAOCP, Volume 2 (3rd edn), section 4.4, Method
 // 1b).
 std::string Bignum::BignumToVarchar(const bignum_t& blob) {
+  const BignumDigits number(blob);
+  const auto size = number.bytes.size();
   std::string decimal_string;
-  std::vector<uint8_t> byte_array;
-  bool is_negative;
-  GetByteArray(byte_array, is_negative, blob.data);
   std::vector<digit_t> digits;
-  // Rounding byte_array to digit_bytes multiple size, so that we can process
-  // every digit_bytes bytes at a time without if check in the for loop
-  idx_t padding_size = (-byte_array.size()) & (DIGIT_BYTES - 1);
-  byte_array.insert(byte_array.begin(), padding_size, 0);
-  for (idx_t i = 0; i < byte_array.size(); i += DIGIT_BYTES) {
-    digit_t hi = 0;
-    for (idx_t j = 0; j < DIGIT_BYTES; j++) {
-      hi |= UnsafeNumericCast<digit_t>(byte_array[i + j])
-            << (8 * (DIGIT_BYTES - j - 1));
-    }
+  for (size_t from = 0, end = (size - 1) % DIGIT_BYTES + 1; from < size;
+       from = end, end += DIGIT_BYTES) {
+    auto hi = static_cast<digit_t>(number.Read(from, end - from));
 
     for (idx_t j = 0; j < digits.size(); j++) {
       twodigit_t tmp =
@@ -381,7 +352,7 @@ std::string Bignum::BignumToVarchar(const bignum_t& blob) {
     remain /= 10;
   } while (remain != 0);
 
-  if (is_negative) {
+  if (number.is_negative) {
     decimal_string += '-';
   }
   // Reverse the string to get the correct decimal representation

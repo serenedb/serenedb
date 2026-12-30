@@ -13,7 +13,6 @@
 
 #include <memory>
 #include <optional>
-#include <span>
 
 #include "iresearch/io/cache/caching_file_system.hpp"
 #include "iresearch/io/cache/caching_mode.hpp"
@@ -100,8 +99,6 @@ class CachingFileSystemWrapper
   void FileSync(FileHandle& handle) override;
   void SyncDirectory(const std::string& directory,
                      optional_ptr<FileOpener> opener = nullptr) override;
-  void SyncFiles(std::span<const std::string> paths,
-                 optional_ptr<FileOpener> opener = nullptr) override;
 
   FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,

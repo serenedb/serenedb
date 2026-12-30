@@ -72,7 +72,6 @@ struct IcebergTransform {
 
   static bool TransformFunctionSupported(const std::string& transform_name);
   LogicalType GetSerializedType(const LogicalType& input) const;
-  LogicalType GetBoundsType(const LogicalType& input) const;
   std::string PartitionValueToString(const Value& partition_value) const;
   void SetBucketOrTruncateValue(idx_t value);
 

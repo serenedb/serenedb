@@ -67,13 +67,15 @@ class SortKeyBoundaryFilter {
                         std::span<const LogicalType> types,
                         std::vector<OrderModifiers> modifiers);
 
+  void TakeNewest(const SortKeyBoundary& boundary);
   idx_t Select(const SortKeyBoundary& boundary, DataChunk& keys, bool inclusive,
                SelectionVector& sel);
   bool Slice(const SortKeyBoundary& boundary, DataChunk& keys, DataChunk& rows,
              SelectionVector& sel);
 
  private:
-  void Refresh(const SortKeyBoundary& boundary);
+  void TryTakeNewest(const SortKeyBoundary& boundary);
+  void DecodeKey();
   void Compare(const Vector& input, idx_t col, Vector& result, idx_t count);
   const int8_t* DictionaryOrders(const Vector& input, idx_t count);
   void GatherOrders(const int8_t* dictionary, const Vector& input, idx_t count);

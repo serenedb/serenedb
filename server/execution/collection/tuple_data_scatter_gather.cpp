@@ -14,6 +14,7 @@
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
@@ -41,14 +42,14 @@ constexpr idx_t TupleDataWithinListFixedSize<string_t>() {
 
 template<typename T>
 static void TupleDataValueStore(const T& source,
-                                data_t* __restrict const& row_location,
+                                data_t* IRS_RESTRICT const& row_location,
                                 const idx_t& offset_in_row, data_ptr_t&) {
   Store<T>(source, row_location + offset_in_row);
 }
 
 template<>
 inline void TupleDataValueStore(const string_t& source,
-                                data_t* __restrict const& row_location,
+                                data_t* IRS_RESTRICT const& row_location,
                                 const idx_t& offset_in_row,
                                 data_ptr_t& heap_location) {
 #ifdef DEBUG

@@ -129,6 +129,17 @@ void SortTextsInPlace(std::span<duckdb::string_t> texts) {
   }
 }
 
+std::span<const duckdb::string_t> SortedTexts(
+  std::span<const duckdb::string_t> texts,
+  std::vector<duckdb::string_t>& scratch) {
+  if (absl::c_is_sorted(texts)) {
+    return texts;
+  }
+  scratch.assign_range(texts);
+  TextSorter{}.Sort(scratch);
+  return scratch;
+}
+
 KeyColumns::Column::Column(const duckdb::LogicalType& type,
                            duckdb::OrderModifiers modifiers)
   : type{type.InternalType()},

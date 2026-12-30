@@ -80,6 +80,9 @@ std::span<const ordering::WordRow> SortTexts(
   const duckdb::string_t* texts, ordering::SortBuffer<ordering::WordRow>& rows,
   size_t n);
 void SortTextsInPlace(std::span<duckdb::string_t> texts);
+std::span<const duckdb::string_t> SortedTexts(
+  std::span<const duckdb::string_t> texts,
+  std::vector<duckdb::string_t>& scratch);
 
 void OrderedWords(const duckdb::Vector& values, size_t count, uint64_t* to);
 

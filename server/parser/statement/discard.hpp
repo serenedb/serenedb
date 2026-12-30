@@ -35,6 +35,7 @@ enum class DiscardTarget : uint8_t {
   PLANS,
   SEQUENCES,
   TEMP,
+  LISTENERS,
 };
 
 class DiscardStatement final
@@ -43,7 +44,9 @@ class DiscardStatement final
   explicit DiscardStatement(DiscardTarget target) : target{target} {}
 
   std::string ToString() const final {
-    return absl::StrCat("DISCARD ", magic_enum::enum_name(target), ";");
+    return target == DiscardTarget::LISTENERS
+             ? "UNLISTEN *;"
+             : absl::StrCat("DISCARD ", magic_enum::enum_name(target), ";");
   }
 
   DiscardTarget target;

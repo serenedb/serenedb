@@ -64,8 +64,8 @@ void Store::Select(Call& call, const ReadOptions& read) const {
 Version Store::VersionOf(const http::Headers&) const { return {}; }
 
 void Store::Unsupported(std::string_view what) const {
-  throw duckdb::NotImplementedException("%s is not supported for '%s'",
-                                        std::string{what}, Display({}));
+  throw duckdb::NotImplementedException("%s is not supported for '%s'", what,
+                                        Display({}));
 }
 
 void Store::DeleteMany(std::span<const std::string> keys) {
@@ -156,8 +156,7 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
   const auto display = Display(call.key);
   if (!failure.Received()) {
-    throw duckdb::IOException("%s for HTTP %s to '%s'", failure.error,
-                              std::string{method},
+    throw duckdb::IOException("%s for HTTP %s to '%s'", failure.error, method,
                               failure.url.empty() ? display : failure.url);
   }
   const std::string reason{sdb::network::http::ReasonPhrase(failure.status)};
@@ -166,11 +165,10 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   for (const auto& [name, value] : failure.headers) {
     headers.emplace_back(name, value);
   }
-  throw duckdb::HTTPException(failure.status, failure.body, headers, reason,
-                              "HTTP %s error %s '%s' (HTTP %d %s)%s",
-                              std::string{method}, std::string{Verb(call.op)},
-                              display, static_cast<int>(failure.status), reason,
-                              Explain(call, failure));
+  throw duckdb::HTTPException(
+    failure.status, failure.body, headers, reason,
+    "HTTP %s error %s '%s' (HTTP %d %s)%s", method, Verb(call.op), display,
+    static_cast<int>(failure.status), reason, Explain(call, failure));
 }
 
 bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {

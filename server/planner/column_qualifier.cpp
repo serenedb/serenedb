@@ -152,7 +152,7 @@ void SpellField(Binder& binder, const LogicalType& type,
   if (is_recorded) {
     recorder->Name(field.node, field.parts_behind, Identifier{match.name});
   }
-  written = std::string{match.name};
+  written = match.name;
 }
 
 void ReplaceColumns(

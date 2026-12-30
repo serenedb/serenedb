@@ -160,7 +160,7 @@ ObjectIdentity IdentifyType(const Session& session, uint64_t oid) {
   if (const auto* builtin = FindBuiltinType(static_cast<int64_t>(oid))) {
     identity.schema = std::string{
       FindSystemObject(irs::pg::kSystemNamespaces, builtin->nsp)->name};
-    identity.name = std::string{builtin->name};
+    identity.name = builtin->name;
     return identity;
   }
   const auto& object = *FindShownOwner(session, oid);

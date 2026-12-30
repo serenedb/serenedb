@@ -230,7 +230,7 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
   throw duckdb::NotImplementedException(
     "Google credentials of type '%s' are not supported; use a service account "
     "key or the application default credentials of a user",
-    std::string{type});
+    type);
 }
 
 std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,

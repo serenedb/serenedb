@@ -53,8 +53,7 @@ constexpr std::string_view kAssertionType =
   "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
 [[noreturn]] void Unavailable(std::string_view source, std::string_view why) {
-  throw duckdb::IOException("%s is unavailable: %s", std::string{source},
-                            std::string{why});
+  throw duckdb::IOException("%s is unavailable: %s", source, why);
 }
 
 http::Options Defaults() { return cloud::TokenOptions(http::Options{}); }
@@ -433,7 +432,7 @@ std::shared_ptr<cloud::TokenSource> Item(std::string_view item,
     return Chain("env;workload_identity;managed_identity;cli", proxy);
   }
   throw duckdb::InvalidInputException("Unknown credential provider found: %s",
-                                      std::string{item});
+                                      item);
 }
 
 }  // namespace
@@ -466,7 +465,7 @@ std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain,
   }
   if (sources.empty()) {
     throw duckdb::InvalidInputException(
-      "The Azure credential chain '%s' names no provider", std::string{chain});
+      "The Azure credential chain '%s' names no provider", chain);
   }
   return std::make_shared<Chained>(std::move(sources));
 }

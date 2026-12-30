@@ -57,7 +57,7 @@ constexpr const char* kPrefixes[] = {"azure://", "az://", "abfss://",
     "account>.<endpoint>/<container>/[<path>] or "
     "abfs[s]://<container>@<storage "
     "account>.<endpoint>/[<path>]",
-    std::string{url});
+    url);
 }
 
 std::string Setting(duckdb::optional_ptr<duckdb::FileOpener> opener,

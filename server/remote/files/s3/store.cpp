@@ -226,7 +226,7 @@ auto TakeHeaders(http::Options& options, Kind kind) {
     if (auto owned = Owned(name, kind)) {
       throw duckdb::InvalidInputException(
         "Configured S3 header \"%s\" conflicts with HTTPFS-owned header \"%s\"",
-        name, std::string{*owned});
+        name, *owned);
     }
   }
   return extra;

@@ -89,8 +89,7 @@ bool IsIpv6(std::string_view text) {
 uint16_t PortOf(std::string_view text) {
   const auto port = ParsePort(text);
   if (!port) {
-    throw duckdb::InvalidInputException("Invalid S3 endpoint port '%s'",
-                                        std::string{text});
+    throw duckdb::InvalidInputException("Invalid S3 endpoint port '%s'", text);
   }
   return *port;
 }
@@ -265,7 +264,7 @@ bool Flag(std::string_view value, std::string_view name) {
   }
   throw duckdb::IOException(
     "Incorrect setting found for %s, allowed values are: 'true' or 'false'",
-    std::string{name});
+    name);
 }
 
 Version TakeVersion(Kind kind,
@@ -571,7 +570,7 @@ Style ParseStyle(std::string_view style) {
   throw duckdb::InvalidInputException(
     "Invalid S3 URL style '%s': expected 'vhost', 'virtual', 'path', or an "
     "empty string",
-    std::string{style});
+    style);
 }
 
 Endpoint Endpoint::Parse(std::string_view text, bool https) {

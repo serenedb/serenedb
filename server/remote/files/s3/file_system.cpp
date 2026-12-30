@@ -43,9 +43,8 @@ std::string_view VersionName(VersionKind kind) {
 
 void ReadOnly(const Version& version) {
   if (version.IsSet()) {
-    throw duckdb::NotImplementedException(
-      "%s is only supported for reading",
-      std::string{VersionName(version.kind)});
+    throw duckdb::NotImplementedException("%s is only supported for reading",
+                                          VersionName(version.kind));
   }
 }
 
@@ -325,7 +324,7 @@ std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
   if (object.version.IsSet()) {
     throw duckdb::NotImplementedException(
       "The %s parameter cannot be used with glob patterns",
-      std::string{VersionName(object.version.kind)});
+      VersionName(object.version.kind));
   }
   ListTarget target{
     .store = store,

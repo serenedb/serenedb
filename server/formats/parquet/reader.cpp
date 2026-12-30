@@ -1095,7 +1095,7 @@ static void ValidateVariantColumn(
     throw InvalidInputException(
       "Failed to read Parquet file \"%s\": VARIANT column \"%s\" must have a "
       "'metadata' and a 'value' column",
-      file, std::string{column});
+      file, column);
   }
   for (const auto& child : children) {
     if (child.name == "metadata" || child.name == "value") {
@@ -1103,13 +1103,13 @@ static void ValidateVariantColumn(
         throw InvalidInputException(
           "Failed to read Parquet file \"%s\": the '%s' column of VARIANT "
           "column \"%s\" must be a binary BYTE_ARRAY column",
-          file, child.name, std::string{column});
+          file, child.name, column);
       }
     } else if (HasNonBinaryShreddedValue(child)) {
       throw InvalidInputException(
         "Failed to read Parquet file \"%s\": the 'value' column of a shredded "
         "field of VARIANT column \"%s\" must be a binary BYTE_ARRAY column",
-        file, std::string{column});
+        file, column);
     }
   }
 }

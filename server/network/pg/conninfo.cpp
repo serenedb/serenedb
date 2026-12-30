@@ -384,7 +384,7 @@ bool ParseServiceFile(const std::string& path, std::string_view service,
                                    "\", line ", number));
     }
     if (!values[*index]) {
-      values[*index] = std::string{text.substr(separator + 1)};
+      values[*index] = text.substr(separator + 1);
     }
   }
   return found;

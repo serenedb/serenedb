@@ -400,7 +400,7 @@ std::string SsoToken(const Files& files, std::string_view profile,
     };
     start_url = value("sso_start_url");
     region = value("sso_region");
-    key = std::string{session};
+    key = session;
     refreshable = true;
   } else {
     start_url = files.Get(profile, "sso_start_url");
@@ -587,15 +587,14 @@ std::optional<Credentials> FromProfile(const Files& files,
     throw duckdb::InvalidInputException(
       "Ambiguous role arn. Role_arn '%s' defined in profile '%s'. Role_arn "
       "'%s' defined in secret statement",
-      std::string{role}, std::string{profile}, std::string{role_override});
+      role, profile, role_override);
   }
   auto external = files.Get(profile, "external_id");
   if (!external.empty() && !external_override.empty()) {
     throw duckdb::InvalidInputException(
       "Ambiguous external id. external_id '%s' defined in profile '%s'. "
       "external_id '%s' defined in secret statement",
-      std::string{external}, std::string{profile},
-      std::string{external_override});
+      external, profile, external_override);
   }
   if (role.empty()) {
     role = role_override;
@@ -836,7 +835,7 @@ std::optional<Credentials> Provider::Fetch() {
       throw duckdb::InvalidInputException(
         "Unknown provider found while parsing AWS credential chain string: "
         "'%s'",
-        std::string{item});
+        item);
     }
   }
   for (const auto item : items) {

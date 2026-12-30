@@ -332,7 +332,7 @@ bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
     if (!absl::StartsWith(key, prefix)) {
       throw duckdb::IOException(
         "Malformed list response for \"%s\": \"%s\" is not below it",
-        store.Display(prefix), std::string{key});
+        store.Display(prefix), key);
     }
     return std::string{key.substr(prefix.size())};
   };

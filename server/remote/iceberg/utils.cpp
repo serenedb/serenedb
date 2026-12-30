@@ -132,7 +132,7 @@ std::string IcebergUtils::GetFullPath(std::string_view iceberg_path,
   throw InvalidConfigurationException(
     "Could not create full path from Iceberg Path (%s) and the relative path "
     "(%s)",
-    std::string{iceberg_path}, std::string{recorded_path});
+    iceberg_path, recorded_path);
 }
 
 }  // namespace duckdb

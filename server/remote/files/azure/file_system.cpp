@@ -173,12 +173,11 @@ std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
   if (flags.OpenForReading() &&
       (flags.OpenForWriting() || flags.OpenForAppending())) {
     throw duckdb::NotImplementedException(
-      "Unsupported: cannot open an Azure %s in read+write mode",
-      std::string{kind});
+      "Unsupported: cannot open an Azure %s in read+write mode", kind);
   }
   if (flags.OpenForAppending()) {
     throw duckdb::NotImplementedException(
-      "Unsupported: cannot open an Azure %s in append mode", std::string{kind});
+      "Unsupported: cannot open an Azure %s in append mode", kind);
   }
   auto store = Open(file.path, opener);
   auto key = store->Location().path;

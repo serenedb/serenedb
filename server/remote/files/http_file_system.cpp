@@ -53,7 +53,7 @@ std::string Join(std::string_view base, std::string_view segment) {
   throw duckdb::IOException(
     "Failed to parse '%s'. Please format url like: "
     "'hf://datasets/my-username/my-dataset/path/to/file.parquet'",
-    std::string{url});
+    url);
 }
 
 std::string NextPage(std::string_view link) {
@@ -62,8 +62,7 @@ std::string NextPage(std::string_view link) {
       absl::StrSplit(absl::StripSuffix(part, ";"), ';');
     if (pieces.size() != 2) {
       throw duckdb::IOException(
-        "Unexpected link header for huggingface pagination: %s",
-        std::string{link});
+        "Unexpected link header for huggingface pagination: %s", link);
     }
     if (absl::StripAsciiWhitespace(pieces[1]) != "rel=\"next\"") {
       continue;
@@ -71,8 +70,7 @@ std::string NextPage(std::string_view link) {
     auto target = absl::StripAsciiWhitespace(pieces[0]);
     if (!absl::StartsWith(target, "<") || !absl::EndsWith(target, ">")) {
       throw duckdb::IOException(
-        "Unexpected link header for huggingface pagination: %s",
-        std::string{link});
+        "Unexpected link header for huggingface pagination: %s", link);
     }
     return std::string{target.substr(1, target.size() - 2)};
   }
@@ -160,7 +158,7 @@ HfUrl HfUrl::Parse(std::string_view url) {
       "Failed to parse: '%s'. Only Hugging Face datasets, spaces, or buckets "
       "are supported, so the url should start with 'hf://datasets', "
       "'hf://spaces', or 'hf://buckets'",
-      std::string{url});
+      url);
   }
   const auto owner_end = url.find('/', type_end + 1);
   if (owner_end == std::string_view::npos) {
@@ -174,8 +172,7 @@ HfUrl HfUrl::Parse(std::string_view url) {
   if (at != std::string_view::npos && at < slash) {
     if (result.Bucket()) {
       throw duckdb::IOException(
-        "Hugging Face buckets do not support revisions: '%s'",
-        std::string{url});
+        "Hugging Face buckets do not support revisions: '%s'", url);
     }
     result.repository = url.substr(type_end + 1, at - type_end - 1);
     result.revision = url.substr(at + 1, slash - at - 1);

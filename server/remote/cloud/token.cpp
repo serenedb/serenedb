@@ -100,21 +100,21 @@ http::Options TokenOptions(const http::Options& base) {
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field) {
   if (response.status != 200) {
-    throw duckdb::IOException(
-      "Could not get a token from %s: %s", std::string{source},
-      response.status == 0 ? response.error
-                           : absl::StrCat("HTTP ", response.status, " ",
-                                          response.body.substr(0, 500)));
+    throw duckdb::IOException("Could not get a token from %s: %s", source,
+                              response.status == 0
+                                ? response.error
+                                : absl::StrCat("HTTP ", response.status, " ",
+                                               response.body.substr(0, 500)));
   }
   auto json = Json::Parse(response.body);
   if (!json) {
     throw duckdb::IOException("Could not get a token from %s: invalid JSON",
-                              std::string{source});
+                              source);
   }
   Token token{.value = std::string{json->Text(token_field)}};
   if (token.value.empty()) {
-    throw duckdb::IOException("Could not get a token from %s: no %s",
-                              std::string{source}, std::string{token_field});
+    throw duckdb::IOException("Could not get a token from %s: no %s", source,
+                              token_field);
   }
   const auto now = UnixNow();
   if (auto lifetime = json->Integer("expires_in")) {

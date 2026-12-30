@@ -1372,8 +1372,6 @@ Bool:
     - WithDataOnly
     - WithNoData
     - ChainClause
-    - CommitAction
-    - PreserveOrDelete
     - Generated
     - GeneratedAlways
     - GeneratedByDefault
@@ -1398,8 +1396,6 @@ Bool:
     - SchemaOrData
     - CopySchema
     - CopyData
-    - PreserveRows
-    - DeleteRows
     - DistinctOrAll
     - DistinctKeyword
     - AllKeyword
@@ -1530,6 +1526,15 @@ ConstraintCheckMode:
     - ConstraintTiming
     - ImmediateConstraint
     - DeferredConstraint
+
+OnCommit:
+  type: "OnCommit"
+  rules:
+    - CommitAction
+    - CommitEffect
+    - PreserveRows
+    - DeleteRows
+    - DropAtCommit
 
 TriggerTiming:
   type: "TriggerTiming"

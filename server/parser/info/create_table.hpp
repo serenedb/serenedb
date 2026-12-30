@@ -32,6 +32,7 @@
 #include "server/catalog/definition.hpp"
 #include "server/parser/constraint_check_mode.hpp"
 #include "server/parser/info/create.hpp"
+#include "server/parser/on_commit.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node.hpp"
@@ -98,6 +99,7 @@ struct CreateTableInfo final
   Identifier tablespace;
   std::shared_ptr<const QueryNode> query;
   bool with_data = true;
+  OnCommit on_commit = OnCommit::PreserveRows;
 };
 
 }  // namespace duckdb

@@ -1,0 +1,254 @@
+# CREATE TEMPORARY TABLE ... ON COMMIT: what the end of a transaction does to the table and its rows
+
+query
+SELECT set_config('client_min_messages', 'warning', false) AS level;
+----
+level
+warning
+
+
+# DROP: the table lives as long as the transaction
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE onc_drop (id INT PRIMARY KEY, name TEXT, num SERIAL) ON COMMIT DROP;
+
+statement ok
+CREATE INDEX onc_drop_name ON onc_drop (name);
+
+statement ok
+INSERT INTO onc_drop (id, name) SELECT i, 'name ' || i FROM generate_series(1, 5000) g(i);
+
+query
+SELECT count(*) AS rows, max(name) AS last, max(num) AS num FROM onc_drop;
+----
+rows	last	num
+5000	name 999	5000
+
+
+statement ok
+ALTER TABLE onc_drop ADD COLUMN extra INT DEFAULT 1;
+
+statement ok
+CREATE TEMP VIEW onc_view AS SELECT id, extra FROM onc_drop WHERE id < 3;
+
+query
+SELECT * FROM onc_view ORDER BY id;
+----
+id	extra
+1	1
+2	1
+
+
+statement ok
+COMMIT;
+
+statement error (42P01)
+SELECT * FROM onc_drop;
+
+query
+SELECT relname FROM pg_class WHERE relname LIKE 'onc%';
+----
+relname
+
+
+# A statement of its own is a transaction too
+
+statement ok
+CREATE TEMP TABLE onc_alone (a INT) ON COMMIT DROP;
+
+statement ok
+CREATE TEMP TABLE onc_alone ON COMMIT DROP AS SELECT 1 AS a;
+
+statement error (42P01)
+SELECT * FROM onc_alone;
+
+# The rows of an upsert, loaded first and merged then
+
+statement ok
+CREATE TABLE onc_target (id INT PRIMARY KEY, name TEXT);
+
+statement ok
+INSERT INTO onc_target VALUES (1, 'old'), (2, 'stays');
+
+foreach round 1 2
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE onc_load ON COMMIT DROP AS SELECT * FROM onc_target LIMIT 0;
+
+statement ok
+INSERT INTO onc_load VALUES (1, 'new'), (3, 'added');
+
+statement ok
+INSERT INTO onc_target SELECT * FROM onc_load ON CONFLICT (id) DO UPDATE SET name = excluded.name;
+
+statement ok
+COMMIT;
+
+endloop
+
+query
+SELECT * FROM onc_target ORDER BY id;
+----
+id	name
+1	new
+2	stays
+3	added
+
+
+# DELETE ROWS: the table stays, its rows go
+
+statement ok
+CREATE TEMP TABLE onc_rows (id INT PRIMARY KEY, name TEXT) ON COMMIT DELETE ROWS;
+
+statement ok
+INSERT INTO onc_rows VALUES (1, 'gone at once');
+
+query
+SELECT count(*) AS rows FROM onc_rows;
+----
+rows
+0
+
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO onc_rows SELECT i, 'name ' || i FROM generate_series(1, 5000) g(i);
+
+statement ok
+DELETE FROM onc_rows WHERE id > 4000;
+
+statement ok
+UPDATE onc_rows SET name = 'changed' WHERE id = 1;
+
+query
+SELECT count(*) AS rows, min(name) AS first FROM onc_rows;
+----
+rows	first
+4000	changed
+
+
+statement ok
+COMMIT AND CHAIN;
+
+query
+SELECT count(*) AS rows FROM onc_rows;
+----
+rows
+0
+
+
+statement ok
+INSERT INTO onc_rows VALUES (1, 'again');
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) AS rows FROM onc_rows;
+----
+rows
+0
+
+
+# PRESERVE ROWS is what happens without the clause
+
+statement ok
+CREATE TEMP TABLE onc_kept (a INT) ON COMMIT PRESERVE ROWS;
+
+statement ok
+INSERT INTO onc_kept VALUES (1);
+
+query
+SELECT * FROM onc_kept;
+----
+a
+1
+
+
+# A transaction that fails takes the table along
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE onc_failed (a INT) ON COMMIT DROP;
+
+statement error (22012)
+SELECT 1 / (SELECT count(*) FROM onc_failed);
+
+statement ok
+COMMIT;
+
+statement error (42P01)
+SELECT * FROM onc_failed;
+
+# A table that keeps its rows can't refer to one that loses them
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE onc_parent (id INT PRIMARY KEY) ON COMMIT DELETE ROWS;
+
+statement ok
+CREATE TEMP TABLE onc_child (id INT REFERENCES onc_parent);
+
+statement ok
+INSERT INTO onc_parent VALUES (1);
+
+statement error
+COMMIT;
+----
+db error: ERROR: unsupported ON COMMIT and foreign key combination
+DETAIL: Table "onc_child" references "onc_parent", but they do not have the same ON COMMIT setting.
+
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE onc_parent (id INT PRIMARY KEY) ON COMMIT DELETE ROWS;
+
+statement ok
+CREATE TEMP TABLE onc_child (id INT REFERENCES onc_parent) ON COMMIT DELETE ROWS;
+
+statement ok
+INSERT INTO onc_parent VALUES (1);
+
+statement ok
+INSERT INTO onc_child VALUES (1);
+
+statement ok
+COMMIT;
+
+query
+SELECT (SELECT count(*) FROM onc_parent) AS parents, (SELECT count(*) FROM onc_child) AS children;
+----
+parents	children
+0	0
+
+
+# Only temporary tables end with a transaction
+
+statement error
+CREATE TABLE onc_stored (a INT) ON COMMIT DROP;
+----
+db error: ERROR: ON COMMIT can only be used on temporary tables
+
+
+statement error
+CREATE TABLE onc_stored ON COMMIT DELETE ROWS AS SELECT 1 AS a;
+----
+db error: ERROR: ON COMMIT can only be used on temporary tables
+
+
+statement ok
+DROP TABLE onc_child, onc_parent, onc_kept, onc_rows, onc_target;

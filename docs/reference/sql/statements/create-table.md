@@ -64,6 +64,20 @@ Create a temporary table from a CSV file (automatically detecting column names a
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_009" />
 
+`ON COMMIT` says what the end of a transaction does to the table:
+
+| Clause | At the end of each transaction |
+| :--- | :--- |
+| `ON COMMIT PRESERVE ROWS` | Nothing. This is the default |
+| `ON COMMIT DELETE ROWS` | The table loses its rows |
+| `ON COMMIT DROP` | The table is dropped, with the views and other objects that depend on it |
+
+A statement outside a transaction block is a transaction of its own, so there `ON COMMIT DROP` leaves no table behind. Load rows into a table that lives as long as the transaction, then merge them:
+
+<SqlLogicTest id="reference/sql/statements/create-table/temporary_on_commit" />
+
+In `CREATE TEMP TABLE ... AS`, the clause stands before `AS`. A table that keeps its rows can't have a foreign key to one with `ON COMMIT DELETE ROWS`: the transaction that writes to the referenced table fails when it commits.
+
 The `temp_directory` [setting](../../settings.md) names the directory for rows of temporary tables and intermediate results of queries that do not fit in memory. By default it is `temp` in the server directory. To use another directory, set it:
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_010" />

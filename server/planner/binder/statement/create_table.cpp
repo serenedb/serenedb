@@ -139,6 +139,7 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
     binder, info.tablespace, database ? database->header.oid : 0,
     place.in.temporary ? "temporary objects cannot be placed in a tablespace"
                        : "");
+  definition.on_commit = info.on_commit;
   if (!place.session_object) {
     place.session_object = table.session_object;
   }
@@ -212,6 +213,10 @@ BoundStatement BindCreateTable(Binder& binder, CreateTableInfo& info) {
     return BindNotice(
       binder, kCreateTable,
       absl::StrCat("relation \"", name, "\" already exists, skipping"));
+  }
+  if (info.on_commit != OnCommit::PreserveRows && !place.in.temporary) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+                    ERR_MSG("ON COMMIT can only be used on temporary tables"));
   }
   if (!info.partition.empty() && !place.in.server) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

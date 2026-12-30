@@ -162,8 +162,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ExportLimitExpression(
       context.NextRelationAlias(),
       LogicalPlanSQLExportHelpers::FieldIdentifier(0)};
     replacements.emplace_back(names, std::move(resolved.GetValue()));
-    return ResolvedSQLColumnReference{
-      std::move(names), input.types[column]};
+    return ResolvedSQLColumnReference{std::move(names), input.types[column]};
   };
   auto result = BoundExpressionSQLExporter::ExportAtPath(
     expression, expression_context, expression_path);

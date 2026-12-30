@@ -19,6 +19,9 @@ namespace duckdb {
 
 class DbpDecoder {
  public:
+  static constexpr std::string_view NAME = "DELTA_BINARY_PACKED";
+  static constexpr bool DECODES_FLOATS = false;
+
   DbpDecoder(const data_ptr_t buffer, const uint32_t buffer_len)
     : buffer_(buffer, buffer_len),
       //<block size in values> <number of miniblocks in a block> <total value

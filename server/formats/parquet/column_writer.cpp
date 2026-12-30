@@ -567,12 +567,12 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         StandardColumnWriter<string_t, string_t, ParquetStringOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::UUID:
-      return std::make_unique<StandardColumnWriter<
-        hugeint_t, ParquetUUIDTargetType, ParquetUUIDOperator>>(
+      return std::make_unique<
+        StandardColumnWriter<hugeint_t, ParquetUUIDBytes, ParquetUUIDOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::INTERVAL:
       return std::make_unique<StandardColumnWriter<
-        interval_exact_t, ParquetIntervalTargetType, ParquetIntervalOperator>>(
+        interval_exact_t, ParquetIntervalBytes, ParquetIntervalOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::ENUM:
       return std::make_unique<EnumColumnWriter>(writer, std::move(schema),
@@ -614,13 +614,12 @@ hash_t Hash(interval_exact_t val) {
 }
 
 template<>
-hash_t Hash(ParquetIntervalTargetType val) {
-  return Hash(const_char_ptr_cast(val.bytes),
-              ParquetIntervalTargetType::PARQUET_INTERVAL_SIZE);
+hash_t Hash(ParquetIntervalBytes val) {
+  return Hash(const_char_ptr_cast(val.bytes), sizeof(val.bytes));
 }
 
 template<>
-hash_t Hash(ParquetUUIDTargetType val) {
+hash_t Hash(ParquetUUIDBytes val) {
   return Hash(const_char_ptr_cast(val.bytes), sizeof(val.bytes));
 }
 

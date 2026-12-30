@@ -226,15 +226,6 @@ class StringStatisticsState : public ColumnWriterStatistics {
   bool MaxIsExact() override { return !max_truncated; }
 };
 
-struct ParquetUUIDTargetType {
-  data_t bytes[16];
-
-  friend bool operator<(const ParquetUUIDTargetType& lhs,
-                        const ParquetUUIDTargetType& rhs) {
-    return memcmp(lhs.bytes, rhs.bytes, sizeof(lhs.bytes)) < 0;
-  }
-};
-
 class GeoStatisticsState final : public ColumnWriterStatistics {
  public:
   explicit GeoStatisticsState() { geo_stats.SetEmpty(); }

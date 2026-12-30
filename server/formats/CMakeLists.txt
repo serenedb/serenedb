@@ -195,8 +195,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     formats_parquet_decoder
-    parquet/decoder/byte_stream_split.cpp
-    parquet/decoder/delta_binary_packed.cpp
     parquet/decoder/delta_byte_array.cpp
     parquet/decoder/delta_length_byte_array.cpp
     parquet/decoder/dictionary.cpp

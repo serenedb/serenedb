@@ -18,6 +18,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/fixed_bytes.hpp"
 #include "server/formats/parquet/interval.hpp"
 #include "server/formats/parquet/timestamp.hpp"
 #include "server/formats/parquet/writer/stats.hpp"
@@ -175,12 +176,6 @@ struct ParquetStringOperator
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
     return std::make_unique<StringStatisticsState>();
   }
-};
-
-struct ParquetIntervalTargetType {
-  static constexpr const idx_t PARQUET_INTERVAL_SIZE =
-    ParquetIntervalUtils::PARQUET_INTERVAL_SIZE;
-  data_t bytes[PARQUET_INTERVAL_SIZE];
 };
 
 struct ParquetIntervalOperator : public BaseParquetOperator {

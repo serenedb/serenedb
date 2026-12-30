@@ -15,6 +15,7 @@
 #include <malloc.h>
 
 #include <atomic>
+#include <limits>
 
 #include "iresearch/utils/system/time_point.hpp"
 #endif
@@ -24,17 +25,19 @@ namespace {
 
 void MallocTrim(idx_t pad) {
 #if defined(__GLIBC__)
-  static constexpr int64_t TRIM_INTERVAL_MS = 100;
-  static std::atomic<int64_t> LAST_TRIM_TICK_MS{-TRIM_INTERVAL_MS};
+  static constexpr int64_t kIntervalMs = 100;
+  static constexpr auto kTrimming = std::numeric_limits<int64_t>::max();
+  static constinit std::atomic<int64_t> gNextTickMs{0};
 
-  auto last_trim_tick_ms = LAST_TRIM_TICK_MS.load();
-  const auto current_tick_ms = TimePoint::GetTickMs();
-  if (current_tick_ms - last_trim_tick_ms >= TRIM_INTERVAL_MS &&
-      LAST_TRIM_TICK_MS.compare_exchange_strong(
-        last_trim_tick_ms, current_tick_ms, std::memory_order_acquire,
-        std::memory_order_relaxed)) {
-    malloc_trim(pad);
+  auto next_tick_ms = gNextTickMs.load(std::memory_order_relaxed);
+  if (TimePoint::GetTickMs() < next_tick_ms ||
+      !gNextTickMs.compare_exchange_strong(next_tick_ms, kTrimming,
+                                           std::memory_order_relaxed)) {
+    return;
   }
+  malloc_trim(pad);
+  gNextTickMs.store(TimePoint::GetTickMs() + kIntervalMs,
+                    std::memory_order_relaxed);
 #endif
 }
 

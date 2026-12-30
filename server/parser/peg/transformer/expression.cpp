@@ -112,66 +112,43 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
   std::string_view lowercase_name,
   std::vector<FunctionArgument>& function_children,
   ParserRewriteCallForm call_form) {
-  auto reject_named_arguments = [&function_children](const char* context) {
+  const auto make_operator = [&](ExpressionType type, const char* context) {
+    auto result = std::make_unique<OperatorExpression>(type);
+    auto& children = result->GetChildrenMutable();
+    children.reserve(function_children.size());
     for (auto& arg : function_children) {
       if (arg.HasName()) {
         throw ParserException("Named arguments are not supported in %s",
                               context);
       }
+      children.push_back(std::move(arg.GetExpressionMutable()));
     }
+    return result;
   };
 
   if (lowercase_name == "unpack") {
     if (function_children.size() != 1) {
       throw ParserException("Wrong number of arguments to the UNPACK operator");
     }
-    reject_named_arguments("UNPACK operator");
-    auto expr =
-      std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_UNPACK);
-    for (auto& arg : function_children) {
-      expr->GetChildrenMutable().push_back(
-        std::move(arg.GetExpressionMutable()));
-    }
-    return std::move(expr);
+    return make_operator(ExpressionType::OPERATOR_UNPACK, "UNPACK operator");
   }
   if (lowercase_name == "try") {
     if (function_children.size() != 1) {
       throw ParserException(
         "Wrong number of arguments provided to TRY expression");
     }
-    reject_named_arguments("TRY expression");
-    auto try_expression =
-      std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_TRY);
-    for (auto& arg : function_children) {
-      try_expression->GetChildrenMutable().push_back(
-        std::move(arg.GetExpressionMutable()));
-    }
-    return std::move(try_expression);
+    return make_operator(ExpressionType::OPERATOR_TRY, "TRY expression");
   }
   if (lowercase_name == "construct_array") {
-    reject_named_arguments("array constructors");
-    auto construct_array =
-      std::make_unique<OperatorExpression>(ExpressionType::ARRAY_CONSTRUCTOR);
-    for (auto& arg : function_children) {
-      construct_array->GetChildrenMutable().push_back(
-        std::move(arg.GetExpressionMutable()));
-    }
-    return std::move(construct_array);
+    return make_operator(ExpressionType::ARRAY_CONSTRUCTOR,
+                         "array constructors");
   }
   if (lowercase_name == "ifnull") {
     if (function_children.size() != 2) {
       throw ParserException("Wrong number of arguments to IFNULL.");
     }
-    reject_named_arguments("IFNULL expressions");
-
-    //  Two-argument COALESCE
-    auto coalesce_op =
-      std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-    coalesce_op->GetChildrenMutable().push_back(
-      std::move(function_children[0].GetExpressionMutable()));
-    coalesce_op->GetChildrenMutable().push_back(
-      std::move(function_children[1].GetExpressionMutable()));
-    return std::move(coalesce_op);
+    return make_operator(ExpressionType::OPERATOR_COALESCE,
+                         "IFNULL expressions");
   }
   // COALESCE has a grammar rule of its own (CoalesceExpression), which is how
   // the plain path spells it. Reaching the plain path under this name therefore
@@ -180,14 +157,8 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
   // The method chain has no grammar form, so the rewrite is its only route.
   if (lowercase_name == "coalesce" &&
       call_form == ParserRewriteCallForm::METHOD_CHAIN) {
-    reject_named_arguments("COALESCE expressions");
-    auto coalesce_op =
-      std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-    for (auto& arg : function_children) {
-      coalesce_op->GetChildrenMutable().push_back(
-        std::move(arg.GetExpressionMutable()));
-    }
-    return std::move(coalesce_op);
+    return make_operator(ExpressionType::OPERATOR_COALESCE,
+                         "COALESCE expressions");
   }
   if (lowercase_name == "date") {
     if (function_children.size() != 1) {
@@ -228,9 +199,7 @@ PEGTransformerFactory::TransformExpressionStatement(
         downCast<ColumnRefExpression>(*expressions[0]).ColumnNames()));
     select_node->select_list.push_back(std::make_unique<StarExpression>());
   } else {
-    for (auto& expr : expressions) {
-      select_node->select_list.push_back(std::move(expr));
-    }
+    select_node->select_list = std::move(expressions);
     select_node->from_table = std::make_unique<EmptyTableRef>();
   }
 
@@ -419,9 +388,8 @@ PEGTransformerFactory::TransformFunctionExpression(
     (!has_schema || function.schema == irs::StaticStrings::kPgCatalogSchema);
   bool export_clause = has_result;
   auto distinct = function_expression_arguments.distinct;
-  auto function_children = std::move(function_expression_arguments.arguments);
-  auto order_modifier = std::make_unique<OrderModifier>();
-  order_modifier->orders = std::move(function_expression_arguments.order_bys);
+  auto& function_children = function_expression_arguments.arguments;
+  auto& orders = function_expression_arguments.order_bys;
 
   std::unique_ptr<ParsedExpression> filter_expr;
   if (filter_clause) {
@@ -432,19 +400,19 @@ PEGTransformerFactory::TransformFunctionExpression(
       throw ParserException(
         "DISTINCT is not allowed in combination with WITHIN GROUP");
     }
-    if (!order_modifier->orders.empty()) {
+    if (!orders.empty()) {
       throw ParserException(
         "Cannot use multiple ORDER BY statements with WITHIN GROUP");
     }
-    order_modifier->orders = std::move(*within_group_clause);
-    if (order_modifier->orders.size() != 1) {
+    orders = std::move(*within_group_clause);
+    if (orders.size() != 1) {
       throw ParserException(
         "Cannot use multiple ORDER BY clauses with WITHIN GROUP");
     }
   }
   if (function_children.size() == 1 &&
       ExpressionIsUnqualifiedStar(function_children[0].GetExpression()) &&
-      !distinct && order_modifier->orders.empty()) {
+      !distinct && orders.empty()) {
     // COUNT(*) gets converted into COUNT()
     function_children.clear();
   }
@@ -469,15 +437,14 @@ PEGTransformerFactory::TransformFunctionExpression(
     auto expr = std::move(*over_clause);
     expr->SetQualifiedName(std::move(function));
 
-    for (auto& arg : function_children) {
-      expr->GetArgumentsMutable().push_back(std::move(arg));
+    if (!function_children.empty()) {
+      expr->GetArgumentsMutable() = std::move(function_children);
     }
-
     expr->HasIgnoreNullsMutable() =
       function_expression_arguments.has_ignore_nulls;
     expr->IgnoreNullsMutable() = function_expression_arguments.ignore_nulls;
     expr->FilterMutable() = std::move(filter_expr);
-    expr->ArgOrdersMutable() = std::move(order_modifier->orders);
+    expr->ArgOrdersMutable() = std::move(orders);
     expr->DistinctMutable() = distinct;
     transformer.in_window_definition = false;
     return std::move(expr);
@@ -534,11 +501,11 @@ PEGTransformerFactory::TransformFunctionExpression(
                               name.GetIdentifierName(), "\"."));
     }
   }
-  auto result = std::make_unique<FunctionExpression>(
+  auto order_modifier = std::make_unique<OrderModifier>();
+  order_modifier->orders = std::move(orders);
+  return std::make_unique<FunctionExpression>(
     std::move(function), std::move(function_children), std::move(filter_expr),
     std::move(order_modifier), distinct, false, export_clause);
-
-  return std::move(result);
 }
 
 MethodArguments PEGTransformerFactory::TransformFunctionExpressionArgumentList(
@@ -2287,9 +2254,8 @@ PEGTransformerFactory::TransformMethodExpression(
     Identifier{std::move(col_label)}, std::move(arguments));
   result->DistinctMutable() = method_expression_arguments.distinct;
   if (!method_expression_arguments.order_bys.empty()) {
-    auto order_by = std::make_unique<OrderModifier>();
-    order_by->orders = std::move(method_expression_arguments.order_bys);
-    result->OrderByMutable() = std::move(order_by);
+    result->OrderByMutable()->orders =
+      std::move(method_expression_arguments.order_bys);
   }
   return result;
 }
@@ -2842,12 +2808,8 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCoalesceExpression(
   PEGTransformer& transformer,
   std::vector<std::unique_ptr<ParsedExpression>> expression) {
-  auto result =
-    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-  for (auto& expr : expression) {
-    result->GetChildrenMutable().push_back(std::move(expr));
-  }
-  return std::move(result);
+  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE,
+                                              std::move(expression));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -3202,13 +3164,7 @@ PEGTransformerFactory::TransformCaseExpression(
   std::vector<CaseCheck> case_when_then,
   std::optional<std::unique_ptr<ParsedExpression>> case_else) {
   auto result = std::make_unique<CaseExpression>();
-
-  for (auto& case_expr : case_when_then) {
-    CaseCheck new_case;
-    new_case.when_expr = std::move(case_expr.when_expr);
-    new_case.then_expr = std::move(case_expr.then_expr);
-    result->CaseChecksMutable().push_back(std::move(new_case));
-  }
+  result->CaseChecksMutable() = std::move(case_when_then);
   if (case_else) {
     result->ElseMutable() = std::move(*case_else);
   } else {

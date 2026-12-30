@@ -1,0 +1,61 @@
+query
+SELECT id,
+       CASE k WHEN 1 THEN coalesce(a, b, 11)
+              WHEN 2 THEN coalesce(b, a, 22)
+              WHEN 3 THEN NULL ELSE 99 END AS picked,
+       CASE WHEN a IS NULL THEN b WHEN a > b THEN a ELSE b END AS larger
+FROM (VALUES (1, 1, NULL, 7), (2, 1, 5, 6), (3, 2, 8, 3),
+             (4, 2, NULL, NULL), (5, 3, 4, 9), (6, NULL, 8, 5)) t(id, k, a, b)
+ORDER BY id;
+----
+id	picked	larger
+1	7	7
+2	5	6
+3	3	8
+4	22	NULL
+5	NULL	9
+6	99	8
+
+query
+SELECT DISTINCT ON (coalesce(k, 0), CASE WHEN flag THEN 1 ELSE 0 END)
+       id, k, flag
+FROM (VALUES (1, NULL, false), (2, 0, false), (3, NULL, true), (4, 1, false),
+             (5, 1, true), (6, 1, false), (7, 2, true)) t(id, k, flag)
+ORDER BY coalesce(k, 0), CASE WHEN flag THEN 1 ELSE 0 END, id DESC
+LIMIT 3 OFFSET 1;
+----
+id	k	flag
+3	NULL	t
+6	1	f
+5	1	t
+
+query
+SELECT id, lag(v, 1, -1) OVER w AS prior_v, lead(v, 1, -2) OVER w AS next_v,
+       count(*) OVER w AS seen, sum(v) FILTER (WHERE v >= 10) OVER w AS total
+FROM (VALUES (1, 1, 7), (2, 1, NULL), (3, 1, 11), (4, 2, 13), (5, 2, 17)) t(id, k, v)
+WINDOW w AS (PARTITION BY k ORDER BY id)
+ORDER BY id;
+----
+id	prior_v	next_v	seen	total
+1	-1	NULL	1	NULL
+2	7	11	2	NULL
+3	NULL	-2	3	11
+4	-1	17	1	13
+5	13	-2	2	30
+
+query
+SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY score DESC) AS mid,
+       string_agg(label, '/' ORDER BY score, label DESC) FILTER (WHERE score IS NOT NULL) AS labels,
+       count(*) AS n
+FROM (VALUES ('a', 2), ('b', NULL), ('c', 1), ('d', 2), ('e', 7)) t(label, score);
+----
+mid	labels	n
+2	c/d/a/e	5
+
+query
+SELECT id FROM (VALUES (4), (1), (3), (2)) t(id)
+ORDER BY id DESC LIMIT 2 OFFSET 1;
+----
+id
+3
+2

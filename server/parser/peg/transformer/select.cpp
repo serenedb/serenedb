@@ -13,6 +13,7 @@
 
 #include <absl/strings/match.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -97,8 +98,21 @@ PEGTransformerFactory::TransformSelectStatementInternal(
   auto select_statement =
     transformer.Transform<std::unique_ptr<SelectStatement>>(
       list_pr.GetChild(1));
-  std::vector<std::unique_ptr<ResultModifier>> result_modifiers;
-  transformer.TransformOptional(list_pr, 2, result_modifiers);
+  auto& modifiers_opt = list_pr.Child<OptionalParseResult>(2);
+  if (modifiers_opt.HasResult()) {
+    auto additions =
+      transformer.Transform<std::vector<std::unique_ptr<ResultModifier>>>(
+        modifiers_opt.GetResult());
+    auto& modifiers = select_statement->node->modifiers;
+    if (modifiers.empty()) {
+      modifiers = std::move(additions);
+    } else {
+      irs::containers::ReserveMore(modifiers, additions.size());
+      for (auto& modifier : additions) {
+        modifiers.push_back(std::move(modifier));
+      }
+    }
+  }
   if (cte_map) {
     if (!select_statement->node->cte_map.map.empty()) {
       throw ParserException(
@@ -106,9 +120,6 @@ PEGTransformerFactory::TransformSelectStatementInternal(
         "multiple WITH clauses not allowed");
     }
     select_statement->node->cte_map = std::move(*cte_map);
-  }
-  for (auto& result_modifier : result_modifiers) {
-    select_statement->node->modifiers.push_back(std::move(result_modifier));
   }
   if (select_statement->node->type == QueryNodeType::SELECT_NODE) {
     auto& select_node = downCast<SelectNode>(*select_statement->node);
@@ -1220,6 +1231,7 @@ PEGTransformerFactory::TransformResultModifiers(
   std::optional<std::unique_ptr<ResultModifier>> limit_offset) {
   std::vector<std::unique_ptr<ResultModifier>> result;
   if (order_by_clause) {
+    result.reserve(limit_offset ? 2 : 1);
     auto order_modifier = std::make_unique<OrderModifier>();
     order_modifier->orders = std::move(*order_by_clause);
     result.push_back(std::move(order_modifier));
@@ -1319,9 +1331,8 @@ std::unique_ptr<SelectNode> PEGTransformerFactory::TransformSelectClause(
   auto result = std::make_unique<SelectNode>();
   if (distinct_clause && distinct_clause->is_distinct) {
     auto distinct_modifier = std::make_unique<DistinctModifier>();
-    for (auto& distinct_on : distinct_clause->distinct_targets) {
-      distinct_modifier->distinct_on_targets.push_back(distinct_on->Copy());
-    }
+    distinct_modifier->distinct_on_targets =
+      std::move(distinct_clause->distinct_targets);
     result->modifiers.push_back(std::move(distinct_modifier));
   }
   if (!target_list) {

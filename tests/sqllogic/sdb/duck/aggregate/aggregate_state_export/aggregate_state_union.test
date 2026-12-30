@@ -121,14 +121,24 @@ SELECT finalize(combine_aggr(s)) FROM (
 4
 
 
-statement error
+query
 SELECT finalize(combine_aggr(s)) FROM (
 	SELECT to_aggregate_state([{'v0': 1, 'v1': 2}], 'count', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
 	UNION ALL
 	SELECT to_aggregate_state([{'v0': 'one', 'v1': 2}], 'count', ['VARCHAR'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
 ) t;
 ----
-db error: ERROR: cannot cast the state of count(text ORDER BY integer NULLS LAST) to the state of count(integer ORDER BY integer NULLS LAST)
+2
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 'one', 'v1': 2}], 'count', ['VARCHAR'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 2}], 'count', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+2
 
 
 statement error

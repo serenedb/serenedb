@@ -1064,6 +1064,11 @@ class StateSource {
     if (const auto orders = properties.find("order_bys");
         orders != properties.end()) {
       ParseOrderBys(orders->second, Columns().size(), _orders);
+      for (idx_t at = 0; at < _arguments.size(); at++) {
+        if (!_arguments[at].IsComplete()) {
+          _arguments[at] = Columns()[at].second;
+        }
+      }
     }
   }
 

@@ -1907,6 +1907,35 @@ INSTANTIATE_TEST_SUITE_P(
     irs::AnnInfo::Quantizer{.kind = irs::VectorQuantization::None},
     irs::AnnInfo::Quantizer{.kind = irs::VectorQuantization::PQ, .pq_m = 4}));
 
+TEST(HnswPqGraphTest, ParallelCosineEncodingKeepsASingleRowTail) {
+  constexpr auto kMetric = irs::VectorMetric::Cosine;
+  constexpr auto kQuant = irs::VectorQuantization::PQ;
+  const auto workers = TestWorkers();
+  auto options = MakeWriterOptions(kMetric, kQuant);
+  options.workers = &workers;
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto writer = dir.Session(std::move(options));
+  std::vector<float> query(kDim);
+  query[0] = 3.f;
+  auto longer = query;
+  longer[0] = 4.f;
+  longer[1] = 3.f;
+  for (size_t i = 0; i <= STANDARD_VECTOR_SIZE; ++i) {
+    auto doc = writer.Insert();
+    if (i == 1 || i == STANDARD_VECTOR_SIZE) {
+      WriteVectorAt(*doc.Columns(), doc.DocId(), i == 1 ? longer : query);
+    } else {
+      WriteNullAt(*doc.Columns(), doc.DocId(), 50.f);
+    }
+  }
+  dir.Commit(writer);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1U, reader.size());
+  auto filter = MakeKnnFilter(query, kMetric, kQuant, 64);
+  const std::vector<irs::doc_id_t> expected{STANDARD_VECTOR_SIZE, 1};
+  EXPECT_EQ(expected, RunKnn(reader, filter));
+}
+
 TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
   constexpr uint32_t kD = 64;
   constexpr size_t kRows = 3000;

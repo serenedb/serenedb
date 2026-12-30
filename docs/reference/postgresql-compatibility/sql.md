@@ -97,7 +97,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | CREATE SCHEMA              | Partial       | [`CREATE SCHEMA`](../sql/statements/create-schema.md) takes no `CREATE` or `GRANT` statements after the name; it adds `OR REPLACE` |
 | DROP SCHEMA                | Yes           |      |
 | search_path                | Yes           |              |
-| Table Inheritance          | No            |                                                                |
+| Table Inheritance          | No            | `ONLY` before a table name is accepted: there are no child tables that it could leave out |
 | Table Partitioning         | No            |                                                                |
 | Foreign Data Wrappers      | Partial       | Built-in wrappers for [`CREATE SERVER`](../sql/statements/create-server.md), with `GRANT USAGE ON FOREIGN DATA WRAPPER`; no `CREATE FOREIGN DATA WRAPPER`, user mappings or foreign tables |
 | Views                      | Partial       | [Views](../sql/statements/create-view.md) are read-only, so `WITH CHECK OPTION` is not supported; a view with `SELECT *` also returns the columns the table gets later |

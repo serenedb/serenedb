@@ -714,6 +714,9 @@ TableRef:
 BaseTableRef:
   type: "std::unique_ptr<BaseTableRef>"
   rules:
+    - RelationExpr
+    - OnlyTableInParens
+    - OnlyTable
     - BaseTableName
     - UnqualifiedBaseTableName
     - SchemaReservedTable
@@ -1428,7 +1431,6 @@ Bool:
     - DropBehavior
     - CascadeDropBehavior
     - RestrictDropBehavior
-    - TruncateOnly
     - TruncateStar
     - TruncateIdentityClause
     - TruncateRestart

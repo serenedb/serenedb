@@ -353,6 +353,7 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
       auto first_agg = function_binder.BindAggregateFunction(
         std::move(first_fun), std::move(first_children), nullptr,
         AggregateType::NON_DISTINCT);
+      first_agg->FunctionMutable().SetNeedsOrder(false);
 
       expressions.push_back(std::move(first_agg));
       std::vector<std::unique_ptr<Expression>> count_children;

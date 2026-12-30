@@ -579,6 +579,7 @@ std::unique_ptr<FunctionData> BindDecimalFirst(
   function.ReplaceImplementation(
     GetFirstFunction<LAST, SKIP_NULLS>(decimal_type));
   function.SetName(std::move(name));
+  function.SetNeedsOrder(true);
   function.SetDistinctDependent(
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   function.SetDirectRewriteCallback(RewriteOrderedFirst<LAST, SKIP_NULLS>);
@@ -606,6 +607,7 @@ std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
   function.ReplaceImplementation(
     GetFirstOperator<LAST, SKIP_NULLS>(input_type));
   function.SetName(std::move(name));
+  function.SetNeedsOrder(true);
   function.SetDistinctDependent(
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   function.SetDirectRewriteCallback(RewriteOrderedFirst<LAST, SKIP_NULLS>);

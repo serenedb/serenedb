@@ -74,6 +74,9 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
     return PipelineExternalInputSupport::SUPPORTED;
   }
 
+  OperatorPartitionInfo RequiredPartitionInfo() const override {
+    return AggregateObject::RequiredPartitionInfo(aggregates);
+  }
   bool SinkOrderDependent() const override;
 
  private:

@@ -1266,6 +1266,7 @@ struct ST_AsMVT {
         AggregateFunction agg({LogicalTypeId::ANY}, LogicalType::BLOB,
                               StateSize, Initialize, Update, Combine, Finalize,
                               nullptr, Bind);
+        agg.SetNeedsOrder(true);
 
         // Push the variants∂
         func.SetFunction(agg);

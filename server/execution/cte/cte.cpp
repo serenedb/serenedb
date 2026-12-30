@@ -481,7 +481,7 @@ static idx_t MostRowsInOrderOf(const PhysicalOperator& op) {
     case PhysicalOperatorType::CTE_SCAN:
       return downCast<PhysicalColumnDataScan>(op).most_rows_in_order;
     case PhysicalOperatorType::WINDOW:
-      return DEFAULT_ROW_GROUP_SIZE;
+      return 0;
     default:
       return std::numeric_limits<idx_t>::max();
   }

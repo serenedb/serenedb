@@ -281,6 +281,7 @@ std::unique_ptr<Expression> ListRewriteRule::Rewrite(
   additional_expressions.emplace_back(std::move(nulls));
 
   order_bys.reset();
+  aggr.FunctionMutable().SetNeedsOrder(false);
 
   return nullptr;
 }

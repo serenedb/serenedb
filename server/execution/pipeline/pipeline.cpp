@@ -158,13 +158,19 @@ bool Pipeline::TakesRowsInOrder() const {
     const auto& exchange = downCast<PhysicalCTE>(*sink).exchange;
     return exchange && exchange->FeedsRowsInOrder();
   }
-  return sink->ResultDependsOnOrder() &&
-         !sink->RequiredPartitionInfo().RequiresBatchIndex();
+  return sink->RequiredPartitionInfo().order_dependent;
 }
 
 bool Pipeline::ReadsInOrder() const {
-  return source->SourceOrder() == OrderPreservationType::FIXED_ORDER &&
-         TakesRowsInOrder();
+  if (source->SourceOrder() != OrderPreservationType::FIXED_ORDER) {
+    return false;
+  }
+  if (source->type == PhysicalOperatorType::CTE_SCAN ||
+      sink->type == PhysicalOperatorType::CTE) {
+    return TakesRowsInOrder();
+  }
+  return sink->ResultDependsOnOrder() &&
+         !sink->RequiredPartitionInfo().RequiresBatchIndex();
 }
 
 bool Pipeline::SupportsParallelism() const {

@@ -395,6 +395,7 @@ struct AggregateFunctionProperties : FunctionProperties {
 
   AggregateOrderDependent order_dependent =
     AggregateOrderDependent::ORDER_DEPENDENT;
+  bool needs_order = false;
   AggregateDistinctDependent distinct_dependent =
     AggregateDistinctDependent::DISTINCT_DEPENDENT;
   bool single_value_identity = false;
@@ -418,6 +419,8 @@ class BaseAggregateFunction
   void SetOrderDependent(AggregateOrderDependent value) noexcept {
     properties.order_dependent = value;
   }
+  bool NeedsOrder() const noexcept { return properties.needs_order; }
+  void SetNeedsOrder(bool value) noexcept { properties.needs_order = value; }
   AggregateDistinctDependent GetDistinctDependent() const noexcept {
     return properties.distinct_dependent;
   }

@@ -1303,6 +1303,7 @@ void FlattenDependentJoins::AddCorrelatedFirstAggregates(
     auto first_fun = function_binder.BindAggregateFunction(
       first_aggregate, std::move(aggr_children), nullptr,
       AggregateType::NON_DISTINCT);
+    first_fun->FunctionMutable().SetNeedsOrder(false);
     aggr.expressions.push_back(std::move(first_fun));
   }
 }

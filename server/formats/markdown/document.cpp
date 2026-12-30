@@ -2827,7 +2827,13 @@ static std::string_view BlockMargin(std::string_view line) {
 
 class CodeLineScan {
  public:
+  CodeLineScan() = default;
+  CodeLineScan(bool in_list, bool in_html, bool lost)
+    : html{in_html ? Html::Open : Html::None}, in_list{in_list}, lost{lost} {}
+
   bool InList() const { return in_list; }
+  bool InHtml() const { return html == Html::Open; }
+  bool IsLost() const { return lost; }
 
   LineKind Next(std::string_view line) {
     if (lost) {
@@ -3088,7 +3094,9 @@ class BlockStarts {
 struct LinesSinceBlank {
   size_t begin = 0;
   idx_t number = 0;
-  CodeLineScan scan;
+  bool in_list = false;
+  bool in_html = false;
+  bool lost = false;
 };
 
 struct LaterTicks {
@@ -3099,13 +3107,14 @@ struct LaterTicks {
 static LaterTicks TicksBehind(std::string_view text, idx_t line_number,
                               LinesSinceBlank lines, CodeBlocks& code_blocks) {
   LaterTicks later{.paragraph_end = text.size()};
+  CodeLineScan scan{lines.in_list, lines.in_html, lines.lost};
   BlockStarts starts;
   std::string_view line;
   for (auto begin = lines.begin; NextLine(text, lines.begin, line);
        begin = lines.begin) {
     ++lines.number;
-    const bool in_list = lines.scan.InList();
-    const auto kind = lines.scan.Next(line);
+    const bool in_list = scan.InList();
+    const auto kind = scan.Next(line);
     const bool is_code =
       kind == LineKind::Code ||
       ((kind == LineKind::NeedsParser ||
@@ -3175,7 +3184,11 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
     ++line_number;
     const auto kind = scan.Next(line);
     if (line.empty()) {
-      lines = {.begin = position, .number = line_number, .scan = scan};
+      lines = {.begin = position,
+               .number = line_number,
+               .in_list = scan.InList(),
+               .in_html = scan.InHtml(),
+               .lost = scan.IsLost()};
       continue;
     }
     const auto line_end = begin + line.size();

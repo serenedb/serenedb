@@ -21,6 +21,12 @@
       "files": ["resources/licenses/alp/LICENSE"]
     },
     {
+      "name": "Apache Arrow ADBC",
+      "url": "https://arrow.apache.org/adbc",
+      "license": "Apache-2.0",
+      "files": ["server/remote/adbc/LICENSE"]
+    },
+    {
       "name": "Apache Parquet",
       "url": "https://parquet.apache.org",
       "license": "Apache-2.0",

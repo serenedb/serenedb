@@ -3,7 +3,7 @@
 # General excludes, files can also be excluded on a hook level.
 exclude: |
   (?x)
-  ^docs/.*|resources/.*|third_party/.*/.*|LICENSE
+  ^docs/.*|resources/.*|third_party/.*/.*|LICENSE|^server/remote/adbc/adbc\.h$
 default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: meta

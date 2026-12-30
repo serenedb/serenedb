@@ -41,12 +41,12 @@ each_one	flag	list	nothing
 11	1	1	t
 
 query
-SELECT k, first(a ORDER BY i)::INT AS first, arg_max(a, i)::INT AS last, mode(a)::INT AS mode FROM dna GROUP BY k ORDER BY k;
+SELECT k, first(a ORDER BY i)::INT AS first, arg_max(a, i)::INT AS last, mode(a ORDER BY a)::INT AS mode FROM dna GROUP BY k ORDER BY k;
 ----
 k	first	last	mode
-0	3	1	3
-1	1	3	1
-2	2	0	2
+0	3	1	1
+1	1	3	0
+2	2	0	0
 
 query
 SELECT x.i, y.a::INT AS before FROM dna x ASOF LEFT JOIN dna y ON x.k = y.k AND x.i > y.i ORDER BY x.i LIMIT 5;

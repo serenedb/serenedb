@@ -533,7 +533,7 @@ class StatementWriter final {
     }
     switch (constraint.type) {
       case ConstraintType::NotNull:
-        Add("NOT NULL ");
+        Add("NOT NULL", constraint.columns.empty() ? "" : " ");
         List(constraint.columns, [&](const auto& name) { Name(name); });
         break;
       case ConstraintType::Check:
@@ -675,11 +675,7 @@ class StatementWriter final {
       }
       for (const auto& constraint : type.domain->constraints) {
         Add(" ");
-        if (constraint.type == ConstraintType::NotNull) {
-          Add("NOT NULL");
-        } else {
-          Constraint(constraint);
-        }
+        Constraint(constraint);
       }
       return;
     }

@@ -11,6 +11,10 @@
 
 #include "server/planner/expression/function.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -275,20 +279,10 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
     }
     return value_stats;
   }
-  std::vector<BaseStatistics> stats;
-  stats.reserve(func.GetChildrenMutable().size());
-  for (idx_t i = 0; i < func.GetChildrenMutable().size(); i++) {
-    auto stat = PropagateExpression(func.GetChildrenMutable()[i]);
-    if (!stat) {
-      stats.push_back(BaseStatistics::CreateUnknown(
-        func.GetChildrenMutable()[i]->GetReturnType()));
-    } else {
-      stats.push_back(stat->Copy());
-    }
-  }
   if (func.Function().GetName() == InvokeFun::Name) {
-    return PropagateInvoke(func, stats);
+    return PropagateInvoke(func);
   }
+  auto stats = PropagateArguments(func.GetChildrenMutable());
   auto constant_stats = PropagateConstantInputs(context, func, stats);
   if (constant_stats) {
     return constant_stats;
@@ -303,17 +297,12 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
 }
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(
-  BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats) {
+  BoundFunctionExpression& invoke) {
   auto& children = invoke.GetChildrenMutable();
   auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
-  const auto parameter_count = lambda.ParameterCount();
-  std::vector<BaseStatistics> columns;
-  columns.reserve(children.size() - 1);
-  for (idx_t column = 0; column + 1 < children.size(); column++) {
-    columns.push_back(
-      stats[column < parameter_count ? parameter_count - column : column + 1]
-        .Copy());
-  }
+  auto columns = PropagateArguments(std::span{children}.subspan(1));
+  auto parameters = std::span{columns}.first(lambda.ParameterCount());
+  absl::c_reverse(parameters);
   auto body = lambda.LambdaExpr()->Copy();
   auto outer_columns = lambda_columns;
   lambda_columns = &columns;

@@ -13,6 +13,8 @@
 
 #include <absl/time/clock.h>
 
+#include <utility>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -50,6 +52,26 @@ StatisticsPropagator::StatisticsPropagator(
     mode(mode_p),
     root(root_p) {
   root->ResolveOperatorTypes();
+}
+
+std::vector<BaseStatistics> StatisticsPropagator::CollectArgumentStatistics(
+  std::span<std::unique_ptr<Expression>> arguments) {
+  struct Unknown {
+    const LogicalType& type;
+    operator BaseStatistics() const {
+      return BaseStatistics::CreateUnknown(type);
+    }
+  };
+  std::vector<BaseStatistics> stats;
+  stats.reserve(arguments.size());
+  for (auto& argument : arguments) {
+    if (auto stat = PropagateExpression(argument)) {
+      stats.push_back(std::move(*stat));
+    } else {
+      stats.emplace_back(Unknown{argument->GetReturnType()});
+    }
+  }
+  return stats;
 }
 
 void StatisticsPropagator::ReplaceWithEmptyResult(

@@ -69,19 +69,11 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     // statistics.
     if (over_expr.AggregateFunction()) {
       auto& agg_children = over_expr.GetChildrenMutable();
-      std::vector<BaseStatistics> child_stats;
-      child_stats.reserve(agg_children.size());
-      for (auto& child : agg_children) {
-        auto stat = PropagateExpression(child);
-        if (!stat) {
-          child_stats.push_back(
-            BaseStatistics::CreateUnknown(child->GetReturnType()));
-        } else {
-          child_stats.push_back(stat->Copy());
-        }
-      }
       auto& aggregate = *over_expr.AggregateFunctionMutable();
-      if (aggregate.GetCallbacks().HasStatisticsCallback()) {
+      const bool has_callback =
+        aggregate.GetCallbacks().HasStatisticsCallback();
+      auto child_stats = PropagateArguments(agg_children, has_callback);
+      if (has_callback) {
         AggregateStatisticsInput input(over_expr.BindInfo(), child_stats,
                                        node_stats.get());
         const idx_t child_count = agg_children.size();

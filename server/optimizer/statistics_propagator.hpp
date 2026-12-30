@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/types/statistics/base.hpp"
@@ -180,6 +182,21 @@ class StatisticsPropagator {
                                  const BaseStatistics& stats_after,
                                  double max_kept_share);
 
+  std::vector<BaseStatistics> PropagateArguments(
+    std::span<std::unique_ptr<Expression>> arguments, bool collect = true) {
+    if (arguments.empty()) {
+      return {};
+    }
+    if (collect) {
+      return CollectArgumentStatistics(arguments);
+    }
+    for (auto& argument : arguments) {
+      PropagateExpression(argument);
+    }
+    return {};
+  }
+  std::vector<BaseStatistics> CollectArgumentStatistics(
+    std::span<std::unique_ptr<Expression>> arguments);
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);
   std::unique_ptr<BaseStatistics> PropagateExpression(
@@ -203,7 +220,7 @@ class StatisticsPropagator {
   std::unique_ptr<BaseStatistics> PropagateExpression(
     BoundOperatorExpression& expr, std::unique_ptr<Expression>& expr_ptr);
   std::unique_ptr<BaseStatistics> PropagateInvoke(
-    BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats);
+    BoundFunctionExpression& invoke);
 
   std::unique_ptr<BaseStatistics> PropagateComparison(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>& expr_ptr);

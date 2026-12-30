@@ -510,26 +510,42 @@ void ColumnReader::PrefetchPrefix(size_t block,
   file->Hint(_segments[block].file_offset, bytes);
 }
 
-bool ColumnReader::HasReadHeader(size_t block,
-                                 const duckdb::InputFile& file) const noexcept {
-  const auto* notes = _different_rows.TryGet();
+ColumnReader::BlockNote& ColumnReader::NoteOf(size_t block) const {
+  return _notes.Get(
+    [&] { return std::make_unique<BlockNote[]>(_segments.size()); })[block];
+}
+
+std::optional<duckdb::FileRange> ColumnReader::KnownCodes(
+  size_t block, const ScanColumn& column) const noexcept {
+  const auto* notes = _notes.TryGet();
+  const auto codes =
+    notes ? notes[block].codes.load(std::memory_order_relaxed) : 0;
+  if (codes == 0) {
+    return std::nullopt;
+  }
   const auto& m = _segments[block];
-  const auto bytes = std::min(m.byte_size, codecs::kMostHeaderBytes);
-  return notes && notes[block].load(std::memory_order_relaxed) != 0 &&
-         file.Warm(m.file_offset, bytes) == bytes;
+  const auto begin = codes >> 32;
+  return duckdb::FileRange{
+    .offset = m.file_offset + begin,
+    .size = Functions(block, column).prefix_bytes ? m.byte_size - begin
+                                                  : codes & 0xFFFFFFFF,
+  };
 }
 
 duckdb::FileRange ColumnReader::CodesOf(size_t block,
                                         const duckdb::InputFile& file,
                                         const ScanColumn& column) const {
+  if (const auto codes = KnownCodes(block, column)) {
+    return *codes;
+  }
   const auto& m = _segments[block];
-  const auto& function = Functions(block, column);
-  const auto codes = function.codes_range(
-    file.Data() + m.file_offset, m.byte_size, m.tuple_count, m.codec->type);
-  return {
-    .offset = m.file_offset + codes.offset,
-    .size = function.prefix_bytes ? m.byte_size - codes.offset : codes.size,
-  };
+  const auto codes = Functions(block, column)
+                       .codes_range(file.Data() + m.file_offset, m.byte_size,
+                                    m.tuple_count, m.codec->type);
+  SDB_ASSERT(codes.offset != 0 && m.byte_size >> 32 == 0);
+  NoteOf(block).codes.store(codes.offset << 32 | codes.size,
+                            std::memory_order_relaxed);
+  return *KnownCodes(block, column);
 }
 
 duckdb::FileRange ColumnReader::GuessCodes(size_t block,
@@ -539,8 +555,8 @@ duckdb::FileRange ColumnReader::GuessCodes(size_t block,
   const auto& m = _segments[block];
   const auto block_end = m.file_offset + m.byte_size;
   if (Functions(block, s.column).codes_range) {
-    if (HasReadHeader(block, file)) {
-      return CodesOf(block, file, s.column);
+    if (const auto known = KnownCodes(block, s.column)) {
+      return *known;
     }
     const auto& codes = *s.distinct->unread_codes;
     const auto share = codes.end - codes.begin;
@@ -568,7 +584,7 @@ bool ColumnReader::ReadaheadValues(size_t block, const duckdb::InputFile& file,
   auto& d = *s.distinct;
   const auto& first = _segments[block];
   const bool guesses = d.unread_codes->end != 0;
-  if (!guesses && !HasReadHeader(block, file)) {
+  if (!guesses && !KnownCodes(block, s.column)) {
     if (first.byte_size <= duckdb::InputFile::HINT_CHUNK ||
         !Functions(block, s.column).codes_range) {
       return false;
@@ -650,7 +666,8 @@ void ColumnReader::PrefetchValues(size_t block, const ReadContext& ctx,
   auto& next = s.distinct->unseen_block;
   for (next = std::max(next, block + 1); next < s.advised_end; ++next) {
     const auto& m = _segments[next];
-    if (!BytesInMemory(*file, m.file_offset,
+    if (!KnownCodes(next, s.column) &&
+        !BytesInMemory(*file, m.file_offset,
                        std::min(m.byte_size, codecs::kMostHeaderBytes))) {
       break;
     }
@@ -1175,9 +1192,7 @@ uint64_t ColumnReader::RunValues(ScanState& s, const RunWindow& window,
 }
 
 void ColumnReader::NoteDifferentRows(size_t block, uint64_t rows) const {
-  auto& note = _different_rows.Get([&] {
-    return std::make_unique<std::atomic<uint32_t>[]>(_segments.size());
-  })[block];
+  auto& note = NoteOf(block).different_rows;
   if (note.load(std::memory_order_relaxed) != rows) {
     note.store(static_cast<uint32_t>(rows), std::memory_order_relaxed);
   }
@@ -1192,14 +1207,15 @@ uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
     return std::min(_row_count, _patch_base->DifferentRows(false) +
                                   patch.Count() * STANDARD_VECTOR_SIZE);
   }
-  const auto* notes = _different_rows.TryGet();
+  const auto* notes = _notes.TryGet();
   uint64_t rows = 0;
   for (size_t block = 0; block != _segments.size(); ++block) {
     const auto& segment = _segments[block];
-    const auto noted = HoldsOneValue(block) ? 1
-                       : notes && (alone || segment.codec->decompression.runs)
-                         ? notes[block].load(std::memory_order_relaxed)
-                         : 0;
+    const auto noted =
+      HoldsOneValue(block) ? 1
+      : notes && (alone || segment.codec->decompression.runs)
+        ? notes[block].different_rows.load(std::memory_order_relaxed)
+        : 0;
     rows += noted != 0 ? noted : segment.tuple_count;
   }
   return rows;

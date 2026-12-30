@@ -225,7 +225,7 @@ class LogTest : public ::testing::Test {
 
   void StartOver() const {
     Log::StartOver(*_fs, _dir.string(),
-                   Log::ReadHead(*_fs, SnapshotPath().string())->number);
+                   *Log::ReadHead(*_fs, SnapshotPath().string()));
   }
 
   struct Written {
@@ -717,6 +717,31 @@ TEST_F(LogTest, ALogThatStartsOverContinuesAfterTheSnapshot) {
   EXPECT_EQ(_records, (std::vector{Half('A'), Payload('D')}));
 }
 
+TEST_F(LogTest, ALogStartsOverBehindARecordLargerThanAFile) {
+  const auto pin = (_root / "pin").string();
+  const auto goes_on = [&](char fill) {
+    {
+      auto log = Open();
+      EXPECT_EQ(_records, std::vector{Payload('A')});
+      log->Append(Bytes(Payload(fill)));
+    }
+    Open();
+    EXPECT_EQ(_records, (std::vector{Payload('A'), Payload(fill)}));
+  };
+  {
+    auto log = Open();
+    const auto end =
+      log->Append(Bytes(std::string(Log::kChunkBytes + kPayload, 'L')));
+    Snapshot(*log, end, {Payload('A')});
+    log->Pin(pin);
+  }
+  StartOver();
+  goes_on('B');
+  Log::Restore(*_fs, pin, _dir.string(), SnapshotPath().string(),
+               {.server_id = UniqueId::New()});
+  goes_on('C');
+}
+
 TEST_F(LogTest, ANextChunkThatCannotBeWrittenIsNotUsed) {
   {
     auto log = Open();
@@ -901,7 +926,7 @@ TEST_F(LogTest, ACrashAtAnyStepLosesNothingThatWasSynced) {
   const auto start_over = [](duckdb::FileSystem& fs,
                              const std::filesystem::path& root) {
     Log::StartOver(fs, (root / "wal").string(),
-                   Log::ReadHead(fs, (root / "snapshot").string())->number);
+                   *Log::ReadHead(fs, (root / "snapshot").string()));
   };
   const auto crash = [&] {
     ++crashes;

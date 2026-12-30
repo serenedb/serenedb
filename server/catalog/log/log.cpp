@@ -188,6 +188,16 @@ Log::Identity IdentityOf(const SnapshotHeader& header) {
           .mock_nonce = header.mock_nonce};
 }
 
+Log::Head HeadOf(const SnapshotHeader& header) {
+  return {
+    .identity = IdentityOf(header),
+    .clean = header.clean != 0,
+    .number = header.number,
+    .begin = header.begin,
+    .covered = header.covered,
+  };
+}
+
 std::optional<duckdb::StorageVersion> WalVersion(
   const std::string& path, duckdb::BufferedFileReader& file) {
   if (file.FileSize() < Log::kChunkHeaderBytes) {
@@ -559,15 +569,8 @@ std::optional<Log::Head> Log::ReadHead(duckdb::FileSystem& fs,
   if (!file) {
     return std::nullopt;
   }
-  const auto header = CheckHeader(
-    snapshot, ReadRecordAt(*file, snapshot, 0, file->GetFileSize()));
-  return Head{
-    .identity = IdentityOf(header),
-    .clean = header.clean != 0,
-    .number = header.number,
-    .begin = header.begin,
-    .covered = header.covered,
-  };
+  return HeadOf(CheckHeader(
+    snapshot, ReadRecordAt(*file, snapshot, 0, file->GetFileSize())));
 }
 
 bool Log::HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
@@ -627,11 +630,15 @@ void Log::Copy(duckdb::FileSystem& fs, const std::string& from,
 }
 
 void Log::StartOver(duckdb::FileSystem& fs, const std::string& dir,
-                    uint64_t number) {
+                    const Head& head) {
   fs.CreateDirectoryExtended(
     dir, {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
   RemoveLogFiles(fs, dir);
-  FillChunk(*CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(number))));
+  const auto file =
+    CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(head.number)));
+  const auto start = kChunkHeaderBytes + head.covered - head.begin;
+  file->Truncate(std::max(kChunkBytes, start));
+  FillChunk(*file);
   fs.SyncDirectory(dir);
 }
 
@@ -643,7 +650,7 @@ void Log::Create(duckdb::FileSystem& fs, const std::string& dir,
   const auto write = [&](duckdb::FileHandle& file) {
     WriteRecords(file, header, SegmentsRecord({}), records);
   };
-  StartOver(fs, dir, header.number);
+  StartOver(fs, dir, HeadOf(header));
   if (remote) {
     irs::CreateWhole(fs, snapshot, write);
   } else {
@@ -670,7 +677,7 @@ void Log::Restore(duckdb::FileSystem& fs, const std::string& pin,
       WriteRecords(file, header, past.segments, past.records);
     },
     true);
-  StartOver(fs, dir, header.number);
+  StartOver(fs, dir, HeadOf(header));
 }
 
 Log::Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot)

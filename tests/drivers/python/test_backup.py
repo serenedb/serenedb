@@ -581,6 +581,39 @@ def test_a_restored_sequence_goes_on_behind_its_values(tmp_path: Path) -> None:
         restored.stop()
 
 
+def test_a_backup_right_after_a_commit_larger_than_a_wal_file_restores(
+        tmp_path: Path) -> None:
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    copy = tmp_path / "copy"
+    comment = "x" * (17 << 20)
+    try:
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("CREATE TABLE t (id BIGINT)")
+            conn.execute(f"COMMENT ON TABLE t IS '{comment}'")
+            conn.execute("SELECT pg_backup_start('large')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = conn.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+    finally:
+        source.stop()
+
+    (copy / "backup_label").write_text(label)
+    restored = Serened(SERENED_BIN, datadir=str(copy),
+                       log_path=str(tmp_path / "restored.log"))
+    try:
+        restored.start()
+        with _connect(restored) as conn:
+            conn.execute("INSERT INTO t VALUES (1)")
+        restored.restart()
+        with _connect(restored) as conn:
+            assert conn.execute(
+                "SELECT id, length(obj_description('t'::regclass)) FROM t").fetchone() == (
+                    1, len(comment))
+    finally:
+        restored.stop()
+
+
 @pytest.mark.faults
 def test_backup_without_its_snapshot_refuses_to_boot(tmp_path: Path) -> None:
     copy = _retained_backup(tmp_path)

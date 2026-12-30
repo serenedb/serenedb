@@ -116,3 +116,40 @@ ids	n
 4844980	40
 
 endloop
+
+# A window with a deleted row stays unknown: an older snapshot still finds the row.
+
+connection fms_older
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection fms_older
+query
+SELECT count(*) AS n FROM fms;
+----
+n
+262144
+
+statement ok
+DELETE FROM fms WHERE id = 6;
+
+foreach run 1 2
+
+query
+SELECT count(*) AS n FROM fms WHERE k = 47514;
+----
+n
+0
+
+endloop
+
+connection fms_older
+query
+SELECT count(*) AS n FROM fms WHERE k = 47514;
+----
+n
+1
+
+connection fms_older
+statement ok
+COMMIT;

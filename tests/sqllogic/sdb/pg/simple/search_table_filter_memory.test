@@ -340,13 +340,13 @@ round	charts	fewest	most
 1	20	64	64
 2	20	2	3
 
-# Long texts: a block holds fewer rows than a scan reads at once, and it ends inside 32 rows. A comparison that comes for the third time still has nothing left to read.
+# Long texts: a block holds fewer rows than a scan reads at once, and it ends inside 32 rows. A filter that comes again still has nothing left to read, the last rows of the table included.
 
 statement ok
-CREATE TABLE fm_long (line TEXT) WITH (compaction_interval = 0, row_group_size = 10240);
+CREATE TABLE fm_long (id BIGINT, line TEXT) WITH (compaction_interval = 0, row_group_size = 10240);
 
 statement ok
-INSERT INTO fm_long SELECT repeat(md5(i::TEXT), 40) FROM range(40960) t(i);
+INSERT INTO fm_long SELECT i, repeat(md5(i::TEXT), 40) FROM range(40965) t(i);
 
 statement ok
 VACUUM (FLUSH_TABLE) fm_long;
@@ -360,13 +360,13 @@ t	t
 statement ok
 SET enable_profiling = 'json';
 
-foreach round 1 2 3
+foreach round 1 2
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/fm_long_${round}.json';
 
 query
-SELECT count(*) AS found FROM fm_long WHERE line = 'f';
+SELECT count(*) AS found FROM fm_long WHERE line LIKE '%g%';
 ----
 found
 0
@@ -384,9 +384,54 @@ SELECT split_part(parse_filename(filename, true), '_', 3) AS round, json_extract
 FROM read_text('${__TEST_DIR__}/fm_long_*.json') ORDER BY round;
 ----
 round	scanned
-1	4
-2	4
-3	0
+1	5
+2	0
+
+# The 32 rows around the end of a block are known only when all of them were read.
+
+foreach run 1 2
+
+query
+SELECT count(*) AS found FROM fm_long WHERE line LIKE '%abc%';
+----
+found
+290
+
+endloop
+
+# The same when a deleted row is missing there: an older snapshot still finds it.
+
+connection fm_older
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection fm_older
+query
+SELECT count(*) AS n FROM fm_long;
+----
+n
+40965
+
+statement ok
+DELETE FROM fm_long USING (SELECT start + count AS block_end FROM pragma_storage_info('fm_long') WHERE segment_type = 'VARCHAR')
+WHERE line LIKE '%abc%' AND id >= block_end - block_end % 32 AND id < block_end;
+
+query
+SELECT count(*) < 290 AS fewer FROM fm_long WHERE line LIKE '%abc%';
+----
+fewer
+t
+
+connection fm_older
+query
+SELECT count(*) AS found FROM fm_long WHERE line LIKE '%abc%';
+----
+found
+290
+
+connection fm_older
+statement ok
+COMMIT;
 
 # A condition that fails on one row shows whether that row is still read. The rows that were deleted lie in other places than that row.
 
@@ -606,6 +651,40 @@ SELECT count(*) = (SELECT count(*) FILTER (WHERE concat(k) = '12') FROM fm) AS e
 ----
 every_row	some
 t	t
+
+# A row that an update took out of a filter is still found by an older snapshot.
+
+connection fm_older
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection fm_older
+query
+SELECT count(*) AS n FROM fm;
+----
+n
+262146
+
+statement ok
+UPDATE fm SET words = 'changed' WHERE id = 200000;
+
+query
+SELECT id FROM fm WHERE words LIKE '%line 52489 h%';
+----
+id
+99997
+
+connection fm_older
+query
+SELECT id FROM fm WHERE words LIKE '%line 52489 h%' ORDER BY id;
+----
+id
+99997
+200000
+
+connection fm_older
+statement ok
+COMMIT;
 
 statement ok
 DROP TABLE fm;

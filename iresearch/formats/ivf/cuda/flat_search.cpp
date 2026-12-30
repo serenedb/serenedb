@@ -20,7 +20,10 @@
 
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <algorithm>
+#include <utility>
 
 #include "iresearch/formats/ivf/cuda/kernels/select_best.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -65,6 +68,9 @@ void FlatSearch::Unload() noexcept {
 
 void FlatSearch::Assign(const float* centroids, size_t k, float* dis,
                         int64_t* ids) {
+  absl::Cleanup wait = [&] noexcept {
+    cudaStreamSynchronize(_context.Stream());
+  };
   UploadCentroids(centroids, k);
   Search(_rows, _sample.get(), _n, k);
   _ids.resize(_n);
@@ -72,24 +78,33 @@ void FlatSearch::Assign(const float* centroids, size_t k, float* dis,
   CheckCuda(cudaMemcpyAsync(dis, _best.get(), _n * sizeof(float),
                             cudaMemcpyDeviceToHost, stream),
             "downloading distances");
+  SDB_IF_FAILURE("irs::cuda::FlatSearch::Assign") {
+    throw CudaException{
+      "assigning the training sample: intentional debug error"};
+  }
   CheckCuda(cudaMemcpyAsync(_ids.data(), _best_id.get(), _n * sizeof(uint32_t),
                             cudaMemcpyDeviceToHost, stream),
             "downloading assignments");
+  std::move(wait).Cancel();
   _context.Synchronize("assigning the training sample");
   std::copy_n(_ids.data(), _n, ids);
 }
 
 void FlatSearch::AssignRows(size_t k, const float* centroids, size_t n,
                             const float* rows, std::vector<uint32_t>& out) {
-  SDB_IF_FAILURE("irs::cuda::FlatSearch::AssignRows") {
-    throw CudaException{"assigning vectors: intentional debug error"};
-  }
+  absl::Cleanup wait = [&] noexcept {
+    cudaStreamSynchronize(_context.Stream());
+  };
   UploadCentroids(centroids, k);
   Search(rows, nullptr, n, k);
   out.resize(n);
   CheckCuda(cudaMemcpyAsync(out.data(), _best_id.get(), n * sizeof(uint32_t),
                             cudaMemcpyDeviceToHost, _context.Stream()),
             "downloading assignments");
+  SDB_IF_FAILURE("irs::cuda::FlatSearch::AssignRows") {
+    throw CudaException{"assigning vectors: intentional debug error"};
+  }
+  std::move(wait).Cancel();
   _context.Synchronize("assigning vectors");
 }
 

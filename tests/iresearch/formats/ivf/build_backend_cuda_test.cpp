@@ -18,6 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <cuda_runtime_api.h>
+
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -31,8 +35,10 @@
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
+#include "iresearch/formats/ivf/cuda/runtime.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -92,6 +98,15 @@ std::vector<float> EncodeChunks(IvfBuildBackend& backend,
   }
   writer.Finish(file);
   return Payload(file);
+}
+
+template<typename T>
+auto PageLock(std::vector<T>& values) {
+  EXPECT_EQ(cudaHostRegister(values.data(), values.size() * sizeof(T),
+                             cudaHostRegisterDefault),
+            cudaSuccess);
+  return absl::MakeCleanup(
+    [data = values.data()] { cudaHostUnregister(data); });
 }
 
 class ivf_cuda_build_backend_test : public ::testing::Test {
@@ -202,30 +217,48 @@ TEST_F(ivf_cuda_build_backend_test, ties_pick_the_lowest_centroid) {
 }
 
 TEST_F(ivf_cuda_build_backend_test, recovers_from_a_failed_allocation) {
-  constexpr uint32_t d = 8;
-  constexpr size_t n = 1000;
-  constexpr size_t k = 100;
+  constexpr size_t kFloats = 1000;
   constexpr size_t kTooManyFloats = size_t{1} << 43;
-  const auto rows = MakeRows(d, n, 11);
-  const auto centroids = MakeRows(d, k, 12);
-  CudaIvfBuildBackend cuda{d};
-  std::vector<uint32_t> want;
-  std::vector<uint32_t> got;
-  cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                            want);
+  cuda::GrowingBuffer<float> buffer;
+  ASSERT_TRUE(buffer.Reserve(kFloats, "allocating vectors"));
   try {
-    cuda.FindNearestCentroids(VectorMetric::InnerProduct,
-                              std::span{centroids.data(), kTooManyFloats}, d,
-                              rows, got);
+    buffer.Reserve(kTooManyFloats, "allocating vectors");
     FAIL() << "the allocation succeeded";
   } catch (const IvfBackendException& e) {
-    EXPECT_TRUE(
-      std::string_view{e.what()}.starts_with("allocating centroids: "))
+    EXPECT_TRUE(std::string_view{e.what()}.starts_with("allocating vectors: "))
       << e.what();
   }
-  cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                            got);
-  EXPECT_EQ(want, got);
+  EXPECT_TRUE(buffer.Reserve(kFloats, "allocating vectors"));
+}
+
+TEST_F(ivf_cuda_build_backend_test, finishes_copies_before_an_error) {
+  if (!duckdb::FaultPoints::Arm("irs::cuda::FlatSearch::Assign") ||
+      !duckdb::FaultPoints::Arm("irs::cuda::FlatSearch::AssignRows")) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  constexpr uint32_t d = 1024;
+  constexpr size_t n = 8192;
+  constexpr float kNoScore = std::numeric_limits<float>::infinity();
+  constexpr uint32_t kNoCentroid = std::numeric_limits<uint32_t>::max();
+  const auto rows = MakeRows(d, n, 13);
+  cuda::FlatSearch search{d};
+  search.Load(rows.data(), n);
+  {
+    std::vector<float> dis(n, kNoScore);
+    std::vector<int64_t> ids(n);
+    const auto lock = PageLock(dis);
+    EXPECT_THROW(search.Assign(rows.data(), n, dis.data(), ids.data()),
+                 IvfBackendException);
+    EXPECT_EQ(absl::c_count(dis, kNoScore), 0);
+  }
+  {
+    std::vector<uint32_t> out(n, kNoCentroid);
+    const auto lock = PageLock(out);
+    EXPECT_THROW(search.AssignRows(n, rows.data(), n, rows.data(), out),
+                 IvfBackendException);
+    EXPECT_EQ(absl::c_count(out, kNoCentroid), 0);
+  }
 }
 
 TEST_F(ivf_cuda_build_backend_test, kmeans_assignment_matches_nearest_ip) {

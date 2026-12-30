@@ -73,8 +73,8 @@ tests::IndexOptions HnswWriterOptions(std::vector<irs::SortKey> sort = {}) {
           .column_id = kVec,
           .d = kDim,
           .metric = irs::VectorMetric::L2Sqr,
-          .quant = {.kind = irs::VectorQuantization::None},
           .kind = irs::AnnKind::Hnsw,
+          .quant = {.kind = irs::VectorQuantization::None},
           .m = 8,
           .ef_construction = 64,
         };

@@ -47,14 +47,10 @@ size_t KeyLook::Add(duckdb::DataChunk& chunk) {
                 : duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
   const size_t rows = chunk.size();
   const size_t runs = is_constant ? 1 : _runs.count;
-  const auto* const starts = _runs.starts.data();
   for (size_t i = 0; i < runs; ++i) {
     const size_t key = hashes[i] % kKeys;
     _met[key / 64] |= uint64_t{1} << (key % 64);
-    _loads[key % kLoads] +=
-      static_cast<uint32_t>(is_constant    ? rows
-                            : runs == rows ? 1
-                                           : starts[i + 1] - starts[i]);
+    ++_loads[key % kLoads];
   }
   _row_count += rows;
   _run_count += runs;
@@ -75,7 +71,7 @@ double KeysMet::Groups() const {
   return DrawsForDistinct(std::min(keys + unmet, kKeys - 1), kKeys);
 }
 
-size_t KeyLooks::RowsOfTop(const KeyLook& look, const KeysMet& met) {
+size_t KeyLooks::RunsOfTop(const KeyLook& look, const KeysMet& met) {
   static constexpr uint64_t kOneLook = uint64_t{1} << 40;
   static constexpr double kFrequentKeys = 256;
   std::array<uint64_t, KeyLook::kLoads> frequent;
@@ -86,10 +82,10 @@ size_t KeyLooks::RowsOfTop(const KeyLook& look, const KeysMet& met) {
       const uint64_t more = kOneLook + load;
       sum = _loads[i].fetch_add(more, std::memory_order_relaxed) + more;
     }
-    const uint64_t rows = sum % kOneLook;
+    const uint64_t runs = sum % kOneLook;
     const uint64_t looks = sum / kOneLook;
-    frequent[count] = rows;
-    count += static_cast<double>(rows) * kFrequentKeys >= met.rows &&
+    frequent[count] = runs;
+    count += static_cast<double>(runs) * kFrequentKeys >= met.runs &&
              static_cast<double>(2 * looks) > met.looks;
   }
   if (count > look._top) {
@@ -122,7 +118,7 @@ KeysMet KeyLooks::Add(KeyLook& look) {
     met.once += std::popcount(once & ~twice);
     met.twice += std::popcount(twice & ~often);
   }
-  met.rows_of_top = static_cast<double>(RowsOfTop(look, met));
+  met.runs_of_top = static_cast<double>(RunsOfTop(look, met));
   look.Restart();
   return met;
 }

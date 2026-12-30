@@ -33,6 +33,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/aggregate/perfect_hash_budget.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/pipeline/finish_event.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -191,13 +192,13 @@ std::string_view TopGroups::Way() const {
 
 void TopGroups::SetScan(duckdb::ClientContext& context, size_t windows,
                         size_t live_windows, const void* version) {
-  static constexpr size_t kTrialsInTable = 10;
   _windows = windows;
   _live_windows = live_windows;
   _version = version;
-  _least_rows = static_cast<double>(
-    kTrialsInTable * KeyLook::kRows *
-    std::max(duckdb::TaskScheduler::QueryThreads(context), kLeastLooks));
+  _least_rows =
+    static_cast<double>(duckdb::TaskScheduler::QueryThreads(context) *
+                        duckdb::PerfectHashBudget::BYTES_PER_THREAD) /
+    static_cast<double>(_bytes_per_group);
   if (IsTrial() &&
       static_cast<double>(live_windows * STANDARD_VECTOR_SIZE) >= _least_rows) {
     _shared = std::make_unique<Shared>();
@@ -274,22 +275,17 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
 
 bool TopGroups::PaysToCount(const KeysMet& met, double rows_of_table,
                             double memory) const {
-  static constexpr size_t kSlotsOfTable = size_t{1} << 16;
+  static constexpr size_t kFirstSlots = size_t{1} << 15;
   const auto least_groups = static_cast<double>(
-    duckdb::GroupedAggregateHashTable::ResizeThreshold(kSlotsOfTable));
-  const double most_groups = met.MostGroupsIn(rows_of_table);
-  const double groups = std::min(met.Groups(), most_groups);
-  const double rows_of_top = met.rows_of_top / met.rows * rows_of_table;
-  const double rows_read_again =
-    std::min(rows_of_top, static_cast<double>(_live_windows)) *
-    STANDARD_VECTOR_SIZE;
-  const double bytes_of_groups =
-    most_groups * static_cast<double>(_bytes_per_group);
-  const double bytes_of_runs =
-    rows_of_table * met.runs / met.rows * sizeof(uint64_t);
-  return groups >= least_groups &&
-         rows_of_table / 2 + groups >= 2 * rows_of_top + rows_read_again / 32 &&
-         bytes_of_runs <= std::max(memory, bytes_of_groups);
+    duckdb::GroupedAggregateHashTable::ResizeThreshold(kFirstSlots));
+  const double scale = rows_of_table / met.rows;
+  const double most_groups = met.keys + met.once * scale;
+  const double not_stored = most_groups - met.runs_of_top * scale;
+  const double bytes_of_runs = met.runs * scale * sizeof(uint64_t);
+  return std::min(met.Groups(), most_groups) >= least_groups &&
+         not_stored >= _least_rows &&
+         bytes_of_runs <= std::max(memory, most_groups * static_cast<double>(
+                                                           _bytes_per_group));
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

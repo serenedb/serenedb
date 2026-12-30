@@ -61,14 +61,11 @@ class KeyLook {
 
 struct KeysMet {
   double Groups() const;
-  double MostGroupsIn(double rows_of_table) const {
-    return keys + once / rows * rows_of_table;
-  }
 
   double looks = 0;
   double rows = 0;
   double runs = 0;
-  double rows_of_top = 0;
+  double runs_of_top = 0;
   double keys = 0;
   double once = 0;
   double twice = 0;
@@ -79,7 +76,7 @@ class KeyLooks {
   KeysMet Add(KeyLook& look);
 
  private:
-  size_t RowsOfTop(const KeyLook& look, const KeysMet& met);
+  size_t RunsOfTop(const KeyLook& look, const KeysMet& met);
 
   std::array<std::array<std::atomic<uint64_t>, KeyLook::kKeys / 64>, 3> _met{};
   std::array<std::atomic<uint64_t>, KeyLook::kLoads> _loads{};

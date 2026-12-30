@@ -136,20 +136,11 @@ class StringStatisticsState : public ColumnWriterStatistics {
     // truncate a string for the min value
     // since 'AAA' < 'AAAA', we can just truncate the string
     D_ASSERT(str.GetSize() > max_size);
-    if (type == LogicalTypeId::BLOB) {
-      // for blobs - just truncate directly
-      return std::string(str.GetData(), max_size);
+    const auto text = str.AsView();
+    if (type == LogicalTypeId::VARCHAR) {
+      max_size = irs::utf8_utils::CharacterStart(text, max_size);
     }
-    D_ASSERT(type == LogicalTypeId::VARCHAR);
-    // for varchar we need to truncate to a valid UTF8 string - so we need to
-    // truncate to the last valid UTF8 byte
-    auto str_data = str.GetData();
-    for (; max_size > 0; max_size--) {
-      if (!irs::utf8_utils::IsContinuation(str_data[max_size])) {
-        break;
-      }
-    }
-    return std::string(str_data, max_size);
+    return std::string{text.substr(0, max_size)};
   }
 
   bool TryTruncateMax(string_t str, idx_t max_size, std::string& result,

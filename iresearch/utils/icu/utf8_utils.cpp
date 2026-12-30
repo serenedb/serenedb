@@ -269,10 +269,7 @@ bool ValidUpperBound(std::string_view str, std::string& result) {
     return false;
   }
   const auto* data = reinterpret_cast<const uint8_t*>(str.data());
-  size_t start = str.size() - 1;
-  while (start > 0 && IsContinuation(data[start])) {
-    start--;
-  }
+  const size_t start = CharacterStart(str, str.size() - 1);
   const uint8_t lead = data[start];
   if (!IsLead(lead)) {
     result.assign(str.data(), start);

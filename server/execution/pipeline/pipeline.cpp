@@ -113,6 +113,12 @@ bool Pipeline::GetProgress(ProgressData& progress) {
   return progress.IsValid();
 }
 
+ProgressData Pipeline::GetSourceProgress() {
+  const auto state = GetSourceState();
+  return state ? source->GetProgress(executor.context, *state)
+               : ProgressData::Unknown();
+}
+
 void Pipeline::GetDetailedProgress(PipelineProgress& progress) {
   D_ASSERT(source);
   idx_t source_cardinality =

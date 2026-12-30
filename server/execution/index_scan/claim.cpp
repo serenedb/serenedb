@@ -215,6 +215,7 @@ void ScanUnits::Slice() {
 bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
                       uint32_t& finished) noexcept {
   const auto slices = static_cast<uint32_t>(_slices.size() - 1);
+  Finished(std::exchange(finished, 0));
   for (;;) {
     auto packed = own.load(std::memory_order_relaxed);
     for (auto r = Unpack(packed); r.next < r.end; r = Unpack(packed)) {
@@ -225,7 +226,6 @@ bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
         return true;
       }
     }
-    Finished(std::exchange(finished, 0));
     if (_next.load(std::memory_order_relaxed) < slices) {
       if (const auto s = _next.fetch_add(1, std::memory_order_relaxed);
           s < slices) {
@@ -274,7 +274,9 @@ double ScanUnits::Progress() const noexcept {
   if (Size() == 0) {
     return -1;
   }
-  return duckdb::Percent(_done.load(std::memory_order_relaxed), Size());
+  const uint64_t halves = uint64_t{_done.load(std::memory_order_relaxed)} +
+                          _started.load(std::memory_order_relaxed);
+  return duckdb::Percent(halves, 2 * uint64_t{Size()});
 }
 
 namespace {
@@ -901,6 +903,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   }
   l.batch = claimed.next;
   l.unit = g.units.At(l.claimed_run, claimed.next++);
+  g.units.Started();
   l.has_unit = true;
   l.rg_units += l.unit.live;
   return true;

@@ -289,6 +289,7 @@ class ScanUnits {
       _done.fetch_add(count, std::memory_order_acq_rel);
     }
   }
+  void Started() noexcept { _started.fetch_add(1, std::memory_order_relaxed); }
   bool Done() const noexcept {
     return _done.load(std::memory_order_acquire) == Size();
   }
@@ -372,6 +373,7 @@ class ScanUnits {
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
+  std::atomic_uint32_t _started{0};
 };
 
 struct ScanOrderBound {

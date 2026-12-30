@@ -22,6 +22,7 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -426,7 +427,7 @@ static bool ImpossibleUnionCast(Vector& source, Vector& result, idx_t count,
   if (!success) {
     HandleCastError::AssignError(
       downCast<ImpossibleUnionCastData>(*parameters.cast_data).error,
-      parameters);
+      parameters, ERRCODE_CANNOT_COERCE);
   }
   ConstantVector::SetNull(result, count_t(count));
   return success;

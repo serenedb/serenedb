@@ -24,7 +24,8 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -35,7 +36,8 @@ namespace {
 constexpr int64_t MAX_DECIMAL_WIDTH = 38;
 
 [[noreturn]] void ThrowSchema(std::string_view message) {
-  throw InvalidInputException("Invalid Avro schema: %s", message);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                  ERR_MSG("Invalid Avro schema: ", message));
 }
 
 std::string_view StringMember(const JSONNode* object, std::string_view key) {
@@ -96,10 +98,10 @@ bool MakeDecimal(const JSONNode& object, LogicalType& type) {
     return false;
   }
   if (precision > MAX_DECIMAL_WIDTH) {
-    throw NotImplementedException(
-      "Avro decimal precision %lld is larger than the supported maximum of "
-      "%lld",
-      precision, MAX_DECIMAL_WIDTH);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Avro decimal precision ", precision,
+              " is larger than the supported maximum of ", MAX_DECIMAL_WIDTH));
   }
   type = LogicalType::DECIMAL(static_cast<uint8_t>(precision),
                               static_cast<uint8_t>(scale));
@@ -205,8 +207,9 @@ AvroType SchemaParser::Primitive(std::string_view type,
     }
     if (logical == "timestamp-nanos") {
       if (utc) {
-        throw NotImplementedException(
-          "Avro timestamp-nanos with adjust_to_utc not supported");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Avro timestamp-nanos with adjust_to_utc not supported"));
       }
       return Temporal(AvroKind::LONG, LogicalType::TIMESTAMP_NS,
                       AvroTimeUnit::NANOS);
@@ -283,7 +286,8 @@ AvroType SchemaParser::Record(const JSONNode& object, std::string_view name,
     ThrowSchema("record type must have \"fields\"");
   }
   if (!expanding.insert(full_name).second) {
-    throw InvalidInputException("Recursive Avro types not supported: %s", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Recursive Avro types not supported: ", name));
   }
   child_list_t<AvroType> children;
   children.reserve(fields->size);
@@ -303,7 +307,8 @@ AvroType SchemaParser::Record(const JSONNode& object, std::string_view name,
                                " must have a \"type\""));
     }
     if (field_name->size == 0) {
-      throw InvalidInputException("Empty avro field name");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Empty avro field name"));
     }
     auto child = Parse(*field_type, record_space);
     SetFieldId(field, "field-id", child);
@@ -438,8 +443,8 @@ AvroSchema ParseAvroSchema(const std::string& json) {
   JSONParseError error;
   auto root = parser.Parse(json.data(), json.size(), error);
   if (!root) {
-    throw InvalidInputException("Avro schema is not valid JSON: %s",
-                                error.message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Avro schema is not valid JSON: ", error.message));
   }
   AvroSchema result;
   SchemaParser schema_parser;

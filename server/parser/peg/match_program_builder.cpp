@@ -27,6 +27,8 @@
 #include <functional>
 #include <span>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/peg/match_program.hpp"
 #include "server/parser/peg/matcher/choice.hpp"
@@ -334,9 +336,9 @@ class MatchProgramBuilder {
     }
     auto& matcher = entry.matcher.get();
     if (entry.visited) {
-      throw InvalidInputException(
-        "Grammar rule '%s' refers to itself before it matches a token",
-        matcher.GetName());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Grammar rule '", matcher.GetName(),
+                              "' refers to itself before it matches a token"));
     }
     entry.visited = true;
     const auto number = Number(matcher);
@@ -373,8 +375,9 @@ class MatchProgramBuilder {
       case MatcherType::REPEAT: {
         auto& item = downCast<RepeatMatcher>(matcher).GetChildMatcher();
         if (add_child(item)) {
-          throw InvalidInputException(
-            "Grammar repeats '%s', which can match nothing", item.GetName());
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Grammar repeats '", item.GetName(),
+                                  "', which can match nothing"));
         }
         break;
       }
@@ -787,9 +790,9 @@ class MatchProgramBuilder {
                      : matcher;
     if (target.Type() == MatcherType::OPTIONAL ||
         (&target != &matcher && !is_probed)) {
-      throw InvalidInputException(
-        "Grammar uses the optional '%s' outside of a sequence",
-        matcher.GetName());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Grammar uses the optional '", matcher.GetName(),
+                              "' outside of a sequence"));
     }
     if (target.IsPackratMemoized()) {
       node.op = MatchOp::MEMOIZED;
@@ -832,9 +835,9 @@ class MatchProgramBuilder {
           break;
         }
         if (list.comma_list && !HasCommaListShape(list)) {
-          throw InvalidInputException(
-            "Grammar rule '%s' has to be written as D (',' D)* ','?",
-            matcher.GetName());
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Grammar rule '", matcher.GetName(),
+                                  "' has to be written as D (',' D)* ','?"));
         }
         node.op = list.comma_list ? MatchOp::COMMA_LIST : MatchOp::LIST;
         node.flags = list.suppress_suggestions ? MatchNode::NO_SUGGESTIONS : 0;

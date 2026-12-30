@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/parser.hpp"
@@ -103,7 +104,7 @@ TEST(SqlExportPlanExtensionsTest,
     explain.allow_unsupported_sql = allow_unsupported;
 #ifndef DUCKDB_CRASH_ON_ASSERT
     ASSERT_THROW(explain.CreateSQLResult(*connection.context, TableIndex(83)),
-                 InternalException);
+                 irs::InternalError);
 #endif
   }
 }

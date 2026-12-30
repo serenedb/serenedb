@@ -64,7 +64,7 @@ int ErrorOf(const auto& act) {
   try {
     act();
   } catch (const irs::SqlException& e) {
-    return e.error().errcode;
+    return e.Code();
   }
   return 0;
 }

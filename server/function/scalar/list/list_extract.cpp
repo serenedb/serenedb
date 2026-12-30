@@ -13,7 +13,8 @@
 
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -137,7 +138,8 @@ static void ListExtractFunction(DataChunk& args, ExpressionState& state,
       ConstantVector::SetNull(result, count_t(count));
       break;
     default:
-      throw NotImplementedException("Specifier type not implemented");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Specifier type not implemented"));
   }
 }
 
@@ -180,7 +182,8 @@ static std::unique_ptr<FunctionData> StringExtractBind(
   if (!index_value) {
     // the index is a constant that cannot be converted to an integer at all -
     // report that directly
-    throw ConversionException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(error));
   }
   if (index_value->IsNull() ||
       !SubstringInSupportedRange(BigIntValue::Get(*index_value), 1)) {

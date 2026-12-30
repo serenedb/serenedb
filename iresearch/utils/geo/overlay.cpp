@@ -293,13 +293,15 @@ bool EdgeOverlay::LabelAround(uint32_t node, size_t input) {
     const auto at = start + step;
     const auto half = halves[at < halves.size() ? at : at - halves.size()];
     auto& view = ViewsOf(half)[input];
-    if (view.kind != View::Kind::Boundary) {
-      view.on = where;
-      continue;
-    }
-    if (RightOf(half, input) != where) {
+    const bool is_boundary = view.kind == View::Kind::Boundary;
+    const auto known = is_boundary ? RightOf(half, input) : view.on;
+    if (known != where && known != Where::Unknown) {
       _conflict = _pieces.At(_graph.OriginOf(half));
       return false;
+    }
+    if (!is_boundary) {
+      view.on = where;
+      continue;
     }
     where = LeftOf(half, input);
   }
@@ -526,26 +528,30 @@ void EdgeOverlay::AddPoints(PlaneResult& result) const {
 
 bool EdgeOverlay::IsAreaPlausible(OverlayKind kind,
                                   const PlaneResult& result) const {
-  if (!_shapes[1] || result.RingCounts().empty()) {
+  if (!_shapes[1] || (!_is_area[0] && !_is_area[1])) {
     return true;
   }
   constexpr double kSlack = 0.1;
-  const auto less = [](double left, double right) {
-    return left <= right * (1 + kSlack);
-  };
+  constexpr double kNothing = 1e-10;
   const auto area = result.Area();
   const auto left = _shapes[0]->Area();
   const auto right = _shapes[1]->Area();
+  auto box = _shapes[0]->Bounds();
+  box.Add(_shapes[1]->Bounds());
+  const auto nothing = kNothing * box.Magnitude() *
+                       (box.high.x - box.low.x + box.high.y - box.low.y);
+  const auto less = [&](double lesser, double larger) {
+    return lesser <= larger * (1 + kSlack) + nothing;
+  };
   switch (kind) {
     case OverlayKind::Intersection:
       return less(area, left) && less(area, right);
     case OverlayKind::Difference:
-      return less(area, left) && area > left - right - kSlack * left;
+      return less(area, left) && less(left - right, area);
     case OverlayKind::SymmetricDifference:
       return less(area, left + right);
     case OverlayKind::Union:
-      return less(left, area) && less(right, area) &&
-             area >= (left - right) * (1 - kSlack);
+      return less(left, area) && less(right, area) && less(area, left + right);
   }
   return true;
 }

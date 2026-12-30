@@ -17,6 +17,8 @@
 
 #include <bit>
 #include <cmath>
+#include <limits>
+#include <utility>
 
 namespace irs::geo {
 namespace {
@@ -450,8 +452,7 @@ bool Noder::Split(const LineSet& lines, const Noding& noding, LineSet& pieces) {
     case Noding::Kind::Exact:
       return SplitExactly(lines, pieces);
     case Noding::Kind::Snapped:
-      SplitSnapped(lines, noding.size, pieces);
-      return true;
+      return SplitSnapped(lines, noding.size, pieces);
     case Noding::Kind::Grid:
       SplitOnGrid(lines, Grid{noding.size}, pieces);
       return true;
@@ -504,7 +505,7 @@ void Noder::MeetNear(const EdgeAt& left, const EdgeAt& right,
   touch(right.edge + 1, left.edge);
 }
 
-void Noder::SplitSnapped(const LineSet& lines, double tolerance,
+bool Noder::SplitSnapped(const LineSet& lines, double tolerance,
                          LineSet& pieces) {
   constexpr uint32_t kVerticesPerSeed = 100;
   constexpr double kGoldenRatio = 0.6180339887498949;
@@ -529,15 +530,23 @@ void Noder::SplitSnapped(const LineSet& lines, double tolerance,
       _moved.Close(line.source);
     }
   }
-  Start(_moved);
-  Index();
-  MarkReturns();
-  _pairs.ForEach(_tree, 2 * tolerance,
-                 [&](const EdgeAt& left, const EdgeAt& right) {
-                   MeetNear(left, right, tolerance);
-                   return true;
-                 });
-  Emit(pieces, /*whole=*/false);
+  constexpr int kMostRounds = 5;
+  for (int round = 0; round != kMostRounds; ++round) {
+    Start(_moved);
+    Index();
+    MarkReturns();
+    _pairs.ForEach(_tree, 2 * tolerance,
+                   [&](const EdgeAt& left, const EdgeAt& right) {
+                     MeetNear(left, right, tolerance);
+                     return true;
+                   });
+    Emit(pieces, /*whole=*/false);
+    if (!_has_rounded || !CrossAgain(pieces)) {
+      return true;
+    }
+    std::swap(pieces, _moved);
+  }
+  return false;
 }
 
 void Noder::MeetOnGrid(const EdgeAt& left, const EdgeAt& right,

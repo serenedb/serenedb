@@ -95,7 +95,7 @@ class Noder {
   double ZOn(uint32_t edge, const Point& at) const noexcept;
 
   bool SplitExactly(const LineSet& lines, LineSet& pieces);
-  void SplitSnapped(const LineSet& lines, double tolerance, LineSet& pieces);
+  bool SplitSnapped(const LineSet& lines, double tolerance, LineSet& pieces);
   void SplitOnGrid(const LineSet& lines, const Grid& grid, LineSet& pieces);
 
   void Start(const LineSet& lines);

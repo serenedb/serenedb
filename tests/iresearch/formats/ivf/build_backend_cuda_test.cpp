@@ -37,8 +37,10 @@
 
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
+#include "iresearch/formats/ivf/cuda/tree_search.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -124,15 +126,99 @@ std::vector<float> Payload(duckdb::MemoryStream& file) {
   return floats;
 }
 
-std::vector<uint32_t> Assign(IvfBuildBackend& backend,
-                             std::span<const float> centroids, uint32_t d,
-                             std::span<const float> rows) {
+class RowsAsCentroids final : public IvfTrainer {
+ public:
+  IvfClusters Train(std::span<const float> rows, uint32_t k, uint32_t /*niter*/,
+                    uint32_t /*seed*/) final {
+    IvfClusters clusters{.centroids = {rows.begin(), rows.end()},
+                         .assigned = std::vector<uint32_t>(k)};
+    std::iota(clusters.assigned.begin(), clusters.assigned.end(), 0);
+    return clusters;
+  }
+};
+
+CentroidsBuilder FlatTree(std::span<const float> centroids, uint32_t d) {
+  RowsAsCentroids trainer;
+  auto tree = CentroidsBuilder::CreateFromSample(
+    trainer, {centroids.begin(), centroids.end()}, d,
+    VectorMetric::InnerProduct,
+    {.posting_size = 1, .max_fanout = centroids.size() / d});
+  EXPECT_EQ(tree.Nodes().size(), 1);
+  EXPECT_EQ(tree.NumClusters(), centroids.size() / d);
+  return tree;
+}
+
+class UnevenGroups final : public IvfTrainer {
+ public:
+  explicit UnevenGroups(uint32_t d) : _d{d} {}
+
+  IvfClusters Train(std::span<const float> rows, uint32_t k, uint32_t /*niter*/,
+                    uint32_t /*seed*/) final {
+    const size_t n = rows.size() / _d;
+    IvfClusters clusters{.centroids = std::vector<float>(size_t{k} * _d),
+                         .assigned = std::vector<uint32_t>(n)};
+    for (size_t i = 0; i < n; ++i) {
+      const size_t cluster = i * i * k / (n * n);
+      clusters.assigned[i] = static_cast<uint32_t>(cluster);
+      std::copy_n(rows.data() + i * _d, _d,
+                  clusters.centroids.data() + cluster * _d);
+    }
+    return clusters;
+  }
+
+ private:
+  uint32_t _d;
+};
+
+std::vector<uint32_t> Descend(const CentroidsBuilder& tree, uint32_t d,
+                              std::span<const float> rows) {
+  const auto nodes = tree.Nodes();
+  std::vector<uint32_t> first_cluster;
+  uint32_t clusters = 0;
+  for (const auto& node : nodes) {
+    first_cluster.push_back(clusters);
+    clusters += static_cast<uint32_t>(node.Rows(d));
+  }
   std::vector<uint32_t> out;
-  backend
-    .Make(
-      IvfAssign{VectorMetric::InnerProduct, d, centroids, rows.size() / d, {}})
-    ->Assign(rows, out);
+  for (; !rows.empty(); rows = rows.subspan(d)) {
+    size_t node = 0;
+    size_t child = 0;
+    uint32_t cluster = 0;
+    do {
+      node = child;
+      float best = -std::numeric_limits<float>::infinity();
+      for (size_t c = 0; c < nodes[node].Rows(d); ++c) {
+        const float score =
+          Dot(rows.data(), nodes[node].centroids.data() + c * d, d);
+        if (score > best) {
+          best = score;
+          cluster = first_cluster[node] + static_cast<uint32_t>(c);
+          child = nodes[node].children[c];
+        }
+      }
+    } while (child != 0);
+    out.push_back(cluster);
+  }
   return out;
+}
+
+std::vector<uint32_t> Assign(IvfAssigner& assigner,
+                             std::span<const float> rows) {
+  std::vector<float> batch{rows.begin(), rows.end()};
+  const auto [ids, perm] = assigner.Assign(batch, {});
+  std::vector<uint32_t> out(ids.size());
+  for (size_t i = 0; i < ids.size(); ++i) {
+    out[perm[i]] = static_cast<uint32_t>(ids[i]);
+  }
+  return out;
+}
+
+std::vector<uint32_t> Assign(IvfBuildBackend& backend,
+                             const CentroidsBuilder& tree, uint32_t d,
+                             std::span<const float> rows) {
+  const auto assigner = backend.Make(
+    IvfAssign{VectorMetric::InnerProduct, d, &tree, rows.size() / d, {}});
+  return Assign(*assigner, rows);
 }
 
 IvfClusters Train(IvfBuildBackend& backend, std::span<const float> rows,
@@ -143,12 +229,12 @@ IvfClusters Train(IvfBuildBackend& backend, std::span<const float> rows,
 
 void AssignInChunks(IvfBuildBackend& backend, std::span<const float> rows,
                     uint32_t d, size_t max_rows) {
-  const auto assigner = backend.Make(
-    IvfAssign{VectorMetric::InnerProduct, d, rows.first(4 * d), max_rows, {}});
-  std::vector<uint32_t> ids;
+  const auto tree = FlatTree(rows.first(4 * d), d);
+  const auto assigner =
+    backend.Make(IvfAssign{VectorMetric::InnerProduct, d, &tree, max_rows, {}});
   while (!rows.empty()) {
     const auto chunk = rows.first(std::min(rows.size(), size_t{1100} * d));
-    assigner->Assign(chunk, ids);
+    Assign(*assigner, chunk);
     rows = rows.subspan(chunk.size());
   }
 }
@@ -233,20 +319,67 @@ TEST_F(ivf_cuda_build_backend_test, assigns_like_the_cpu) {
   const auto centroids = MakeRows(d, k, 2);
   CpuIvfBuildBackend cpu;
   CudaIvfBuildBackend cuda;
-  const auto want = Assign(cpu, centroids, d, rows);
+  const auto tree = FlatTree(centroids, d);
+  const auto want = Assign(cpu, tree, d, rows);
   const auto assigner =
-    cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids, 2 * n, {}});
-  std::vector<uint32_t> got;
-  assigner->Assign(rows, got);
-  ExpectNearTies(rows, centroids, d, want, got);
+    cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, &tree, 2 * n, {}});
+  ExpectNearTies(rows, centroids, d, want, Assign(*assigner, rows));
 
   constexpr size_t kTail = 700;
-  assigner->Assign(std::span{rows}.last(kTail * d), got);
-  ExpectNearTies(std::span{rows}.last(kTail * d), centroids, d,
-                 {want.end() - kTail, want.end()}, got);
+  const auto tail = std::span{rows}.last(kTail * d);
+  ExpectNearTies(tail, centroids, d, {want.end() - kTail, want.end()},
+                 Assign(*assigner, tail));
 
-  EXPECT_EQ(Assign(cuda, std::span{centroids}.first(d), d, rows),
-            std::vector<uint32_t>(n, 0));
+  const auto single = FlatTree(std::span{centroids}.first(d), d);
+  EXPECT_EQ(Assign(cuda, single, d, rows), std::vector<uint32_t>(n, 0));
+}
+
+TEST_F(ivf_cuda_build_backend_test, descends_to_the_nearest_leaf) {
+  constexpr size_t n = 4000;
+  constexpr size_t kTooManyRows = size_t{1} << 40;
+  constexpr std::array<size_t, 4> kChunks{2048, 1, 7, 1944};
+  for (const uint32_t d : {8U, 40U, 64U}) {
+    SCOPED_TRACE(d);
+    std::mt19937 rng{d};
+    std::uniform_int_distribution<int> small{-2, 2};
+    std::vector<float> rows(n * d);
+    for (float& v : rows) {
+      v = static_cast<float>(small(rng));
+    }
+    UnevenGroups trainer{d};
+    const auto tree = CentroidsBuilder::CreateFromSample(
+      trainer, rows, d, VectorMetric::InnerProduct,
+      {.posting_size = 100, .max_fanout = 40});
+    const auto& root = tree.Nodes()[0];
+    const auto root_leaves = absl::c_count(root.children, 0);
+    EXPECT_GT(root_leaves, 0);
+    EXPECT_LT(root_leaves, root.children.size());
+
+    const auto want = Descend(tree, d, rows);
+    if (d == 8) {
+      CpuIvfBuildBackend cpu;
+      EXPECT_EQ(Assign(cpu, tree, d, rows), want);
+    }
+    const auto root_size = root.Rows(d);
+    EXPECT_GT(absl::c_count_if(
+                want, [&](uint32_t cluster) { return cluster < root_size; }),
+              0);
+    EXPECT_GT(*absl::c_max_element(want), root_size);
+
+    for (const size_t max_rows : {n, kTooManyRows}) {
+      SCOPED_TRACE(max_rows);
+      CudaIvfBuildBackend cuda;
+      const auto assigner = cuda.Make(
+        IvfAssign{VectorMetric::InnerProduct, d, &tree, max_rows, {}});
+      std::vector<uint32_t> got;
+      for (const size_t chunk : kChunks) {
+        const auto ids =
+          Assign(*assigner, std::span{rows}.subspan(got.size() * d, chunk * d));
+        got.insert(got.end(), ids.begin(), ids.end());
+      }
+      EXPECT_EQ(got, want);
+    }
+  }
 }
 
 TEST_F(ivf_cuda_build_backend_test, pins_the_buffer_while_assigning) {
@@ -262,15 +395,15 @@ TEST_F(ivf_cuda_build_backend_test, pins_the_buffer_while_assigning) {
               cudaSuccess);
     return attributes.type;
   };
+  const auto tree = FlatTree(centroids, d);
   CudaIvfBuildBackend cuda;
-  const auto want = Assign(cuda, centroids, d, rows);
+  const auto want = Assign(cuda, tree, d, rows);
   for (int round = 0; round < 2; ++round) {
     auto assigner =
-      cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids, n, buffer});
+      cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, &tree, n, buffer});
     EXPECT_EQ(memory_type(), cudaMemoryTypeHost);
-    std::vector<uint32_t> got;
-    assigner->Assign(buffer, got);
-    EXPECT_EQ(got, want);
+    const auto got = assigner->Assign(buffer, {});
+    EXPECT_TRUE(absl::c_equal(got.ids, want));
     assigner.reset();
     EXPECT_EQ(memory_type(), cudaMemoryTypeUnregistered);
   }
@@ -284,8 +417,9 @@ TEST_F(ivf_cuda_build_backend_test, assigns_across_tiles_like_the_cpu) {
   const auto centroids = MakeRows(d, k, 7);
   CpuIvfBuildBackend cpu;
   CudaIvfBuildBackend cuda;
-  ExpectNearTies(rows, centroids, d, Assign(cpu, centroids, d, rows),
-                 Assign(cuda, centroids, d, rows));
+  const auto tree = FlatTree(centroids, d);
+  ExpectNearTies(rows, centroids, d, Assign(cpu, tree, d, rows),
+                 Assign(cuda, tree, d, rows));
 }
 
 TEST_F(ivf_cuda_build_backend_test, ties_pick_the_lowest_centroid) {
@@ -324,8 +458,9 @@ TEST_F(ivf_cuda_build_backend_test, ties_pick_the_lowest_centroid) {
   }
   CpuIvfBuildBackend cpu;
   CudaIvfBuildBackend cuda;
-  EXPECT_EQ(Assign(cpu, centroids, d, rows), lowest);
-  EXPECT_EQ(Assign(cuda, centroids, d, rows), lowest);
+  const auto tree = FlatTree(centroids, d);
+  EXPECT_EQ(Assign(cpu, tree, d, rows), lowest);
+  EXPECT_EQ(Assign(cuda, tree, d, rows), lowest);
 }
 
 TEST_F(ivf_cuda_build_backend_test, recovers_from_a_failed_allocation) {
@@ -361,13 +496,15 @@ TEST_F(ivf_cuda_build_backend_test,
   CudaIvfBuildBackend cuda;
   EXPECT_THROW(cuda::DeviceAllocate(kTooManyBytes, "allocating vectors"),
                IvfBackendException);
-  ExpectNearTies(rows, centroids, d, Assign(cpu, centroids, d, rows),
-                 Assign(cuda, centroids, d, rows));
+  const auto tree = FlatTree(centroids, d);
+  ExpectNearTies(rows, centroids, d, Assign(cpu, tree, d, rows),
+                 Assign(cuda, tree, d, rows));
 }
 
 TEST_F(ivf_cuda_build_backend_test, finishes_copies_before_an_error) {
   if (!duckdb::FaultPoints::Arm("irs::cuda::FlatSearch::Assign") ||
-      !duckdb::FaultPoints::Arm("irs::cuda::FlatSearch::AssignRows")) {
+      !duckdb::FaultPoints::Arm("irs::cuda::FlatSearch::AssignSample") ||
+      !duckdb::FaultPoints::Arm("irs::cuda::TreeSearch::Assign")) {
     GTEST_SKIP() << "this build has no fault injection";
   }
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
@@ -376,7 +513,8 @@ TEST_F(ivf_cuda_build_backend_test, finishes_copies_before_an_error) {
   constexpr float kNoScore = std::numeric_limits<float>::infinity();
   constexpr uint32_t kNoCentroid = std::numeric_limits<uint32_t>::max();
   const auto rows = MakeRows(d, n, 13);
-  cuda::FlatSearch search{d};
+  cuda::Context context{CUBLAS_DEFAULT_MATH};
+  cuda::FlatSearch search{context, d};
   search.LoadSample(rows.data(), n);
   {
     std::vector<float> dis(n, kNoScore);
@@ -390,7 +528,15 @@ TEST_F(ivf_cuda_build_backend_test, finishes_copies_before_an_error) {
     std::vector<uint32_t> out(n, kNoCentroid);
     const auto lock = PageLock(out);
     search.LoadCentroids(rows.data(), n);
-    EXPECT_THROW(search.AssignRows(rows.data(), n, /*cached=*/nullptr, out),
+    EXPECT_THROW(search.AssignSample(out), IvfBackendException);
+    EXPECT_EQ(absl::c_count(out, kNoCentroid), 0);
+  }
+  {
+    std::vector<uint32_t> out(n, kNoCentroid);
+    const auto lock = PageLock(out);
+    const auto tree = FlatTree(rows, d);
+    cuda::TreeSearch leaves{tree.Nodes(), d};
+    EXPECT_THROW(leaves.Assign(rows.data(), n, /*cached=*/nullptr, out),
                  IvfBackendException);
     EXPECT_EQ(absl::c_count(out, kNoCentroid), 0);
   }
@@ -406,7 +552,8 @@ TEST_F(ivf_cuda_build_backend_test, kmeans_assignment_matches_nearest_ip) {
   std::vector<int64_t> want_ids(n);
   NearestIP(rows.data(), n, centroids.data(), k, d, want_dis.data(),
             want_ids.data());
-  cuda::FlatSearch search{d};
+  cuda::Context context{CUBLAS_DEFAULT_MATH};
+  cuda::FlatSearch search{context, d};
   search.LoadSample(rows.data(), n);
   std::vector<float> dis(n);
   std::vector<int64_t> ids(n);

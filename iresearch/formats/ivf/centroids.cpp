@@ -802,7 +802,7 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
 }
 
 AssignedCentroids CentroidsBuilder::AssignCentroids(
-  IvfAssigner& root_assigner, std::span<float> data, size_t d,
+  std::span<float> data, size_t d,
   std::span<std::span<const float>> centroids_out) const {
   const size_t n = data.size() / d;
   AssignedCentroids result;
@@ -825,12 +825,8 @@ AssignedCentroids CentroidsBuilder::AssignCentroids(
     const auto& node = _nodes[node_index];
     const auto rows = data.subspan(start * d, count * d);
     const auto ids = std::span{result.ids}.subspan(start, count);
-    if (node_index == 0) {
-      root_assigner.Assign(rows, assigned);
-    } else {
-      AssignNearestRows(_metric, rows.data(), count, node.centroids.data(),
-                        static_cast<uint32_t>(node.Rows(d)), _d, assigned);
-    }
+    AssignNearestRows(_metric, rows.data(), count, node.centroids.data(),
+                      static_cast<uint32_t>(node.Rows(d)), _d, assigned);
     GroupRows(assigned, node.centroids, d, rows, ids,
               std::span{result.perm}.subspan(start, count),
               centroids_out.empty() ? centroids_out

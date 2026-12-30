@@ -38,7 +38,8 @@ constexpr size_t kSampleFreeMemoryShare = 2;
 
 }  // namespace
 
-FlatSearch::FlatSearch(uint32_t d) : _d{d}, _context{CUBLAS_DEFAULT_MATH} {}
+FlatSearch::FlatSearch(Context& context, uint32_t d)
+  : _context{context}, _d{d} {}
 
 void FlatSearch::LoadSample(const float* rows, size_t n) {
   UnloadSample();
@@ -100,38 +101,27 @@ void FlatSearch::Assign(const float* centroids, size_t k, float* dis,
 }
 
 void FlatSearch::AssignSample(std::vector<uint32_t>& out) {
-  SearchAndDownload(_rows, _sample.get(), _n, out);
-}
-
-void FlatSearch::AssignRows(const float* rows, size_t n, float* cached,
-                            std::vector<uint32_t>& out) {
-  if (cached) {
-    CheckCuda(cudaMemcpyAsync(cached, rows, n * _d * sizeof(float),
-                              cudaMemcpyHostToDevice, _context.Stream()),
-              "caching vectors");
-  }
-  SearchAndDownload(rows, cached, n, out);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-void FlatSearch::SearchAndDownload(const float* host_rows,
-                                   const float* device_rows, size_t n,
-                                   std::vector<uint32_t>& out) {
   absl::Cleanup wait = [&] noexcept {
     cudaStreamSynchronize(_context.Stream());
   };
-  Search(host_rows, device_rows, n);
-  out.resize(n);
-  CheckCuda(cudaMemcpyAsync(out.data(), _best_id.get(), n * sizeof(uint32_t),
+  Search(_rows, _sample.get(), _n);
+  out.resize(_n);
+  CheckCuda(cudaMemcpyAsync(out.data(), _best_id.get(), _n * sizeof(uint32_t),
                             cudaMemcpyDeviceToHost, _context.Stream()),
             "downloading assignments");
-  SDB_IF_FAILURE("irs::cuda::FlatSearch::AssignRows") {
+  SDB_IF_FAILURE("irs::cuda::FlatSearch::AssignSample") {
     throw CudaException{"assigning vectors: intentional debug error"};
   }
   std::move(wait).Cancel();
   _context.Synchronize("assigning vectors");
 }
+
+uint32_t* FlatSearch::AssignOnDevice(const float* rows, size_t n) {
+  Search(nullptr, rows, n);
+  return _best_id.get();
+}
+
+////////////////////////////////////////////////////////////////////////////////
 
 void FlatSearch::Search(const float* host_rows, const float* device_rows,
                         size_t n) {

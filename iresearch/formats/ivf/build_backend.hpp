@@ -35,6 +35,8 @@
 
 namespace irs {
 
+class CentroidsBuilder;
+
 class IvfBackendException : public std::runtime_error {
  public:
   explicit IvfBackendException(const std::string& what,
@@ -50,6 +52,11 @@ class IvfBackendException : public std::runtime_error {
 struct IvfClusters {
   std::vector<float> centroids;
   std::vector<uint32_t> assigned;
+};
+
+struct AssignedCentroids {
+  std::vector<size_t> ids;
+  std::vector<size_t> perm;
 };
 
 class IvfPayloadRows {
@@ -73,8 +80,8 @@ class IvfAssigner {
  public:
   virtual ~IvfAssigner() = default;
 
-  virtual void Assign(std::span<const float> rows,
-                      std::vector<uint32_t>& out) = 0;
+  virtual AssignedCentroids Assign(
+    std::span<float> rows, std::span<std::span<const float>> centroids_out) = 0;
 };
 
 class IvfEncoder {
@@ -102,7 +109,7 @@ struct IvfAssign {
 
   VectorMetric metric;
   uint32_t d;
-  std::span<const float> centroids;
+  const CentroidsBuilder* tree;
   size_t max_rows;
   std::span<float> buffer;
 };

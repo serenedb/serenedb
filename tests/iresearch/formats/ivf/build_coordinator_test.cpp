@@ -32,6 +32,7 @@
 
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/formats/ivf/build_coordinator.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/ivf/writer.hpp"
 #include "iresearch/formats/posting/writer.hpp"
@@ -66,8 +67,9 @@ std::vector<float> MakeRows(size_t n, uint32_t seed) {
   return rows;
 }
 
-std::vector<uint32_t> Mark(std::vector<uint32_t> ids) {
-  for (uint32_t& id : ids) {
+template<typename Id>
+std::vector<Id> Mark(std::vector<Id> ids) {
+  for (Id& id : ids) {
     id += kAccelerated;
   }
   return ids;
@@ -154,11 +156,13 @@ class FailingBackend final : public IvfBuildBackend {
   struct Assigner final : Strategy<IvfAssigner> {
     using Strategy<IvfAssigner>::Strategy;
 
-    void Assign(std::span<const float> rows, std::vector<uint32_t>& out) final {
-      out.assign(1, 0);
+    AssignedCentroids Assign(
+      std::span<float> rows,
+      std::span<std::span<const float>> centroids_out) final {
       this->_backend.Step();
-      this->_cpu->Assign(rows, out);
-      out = Mark(std::move(out));
+      auto assigned = this->_cpu->Assign(rows, centroids_out);
+      assigned.ids = Mark(std::move(assigned.ids));
+      return assigned;
     }
   };
 
@@ -207,7 +211,7 @@ class FailingBackend final : public IvfBuildBackend {
 
 struct Built {
   std::vector<IvfClusters> nodes;
-  std::vector<std::vector<uint32_t>> chunks;
+  std::vector<AssignedCentroids> chunks;
   std::vector<float> file;
 };
 
@@ -224,17 +228,22 @@ Built Build(std::unique_ptr<IvfBuildBackend> backend,
   }
   trainer.reset();
 
+  const auto tree = CentroidsBuilder::CreateFromSample(
+    *CpuIvfBuildBackend{}.Make(kTrain), {rows.begin(), rows.end()}, kDim,
+    VectorMetric::InnerProduct, {.posting_size = 50, .max_fanout = 10});
+  EXPECT_GT(tree.Nodes().size(), 1);
   auto assigner = coordinator.MakeAssigner({
     .metric = VectorMetric::InnerProduct,
     .d = kDim,
-    .centroids = built.nodes[0].centroids,
+    .tree = &tree,
     .max_rows = kRows,
     .buffer = {},
   });
   off = 0;
   for (const size_t n : kChunks) {
-    assigner->Assign(rows.subspan(off * kDim, n * kDim),
-                     built.chunks.emplace_back());
+    const auto chunk = rows.subspan(off * kDim, n * kDim);
+    std::vector<float> batch{chunk.begin(), chunk.end()};
+    built.chunks.push_back(assigner->Assign(batch, {}));
     off += n;
   }
   assigner.reset();
@@ -265,7 +274,7 @@ Built Build(std::unique_ptr<IvfBuildBackend> backend,
 
 void ExpectBuilt(const Built& got, const Built& cpu, size_t cpu_begin,
                  size_t cpu_end) {
-  const auto want = [&](size_t step, const std::vector<uint32_t>& ids) {
+  const auto want = [&]<typename Id>(size_t step, const std::vector<Id>& ids) {
     return step < cpu_begin || step >= cpu_end ? Mark(ids) : ids;
   };
   for (size_t i = 0; i < kNodes.size(); ++i) {
@@ -274,7 +283,8 @@ void ExpectBuilt(const Built& got, const Built& cpu, size_t cpu_begin,
               want(kFirstTrain + i, cpu.nodes[i].assigned));
   }
   for (size_t i = 0; i < kChunks.size(); ++i) {
-    EXPECT_EQ(got.chunks[i], want(kFirstAssign + i, cpu.chunks[i]));
+    EXPECT_EQ(got.chunks[i].ids, want(kFirstAssign + i, cpu.chunks[i].ids));
+    EXPECT_EQ(got.chunks[i].perm, cpu.chunks[i].perm);
   }
   ASSERT_EQ(got.file.size(), cpu.file.size());
   for (size_t i = 0; i < cpu.file.size(); ++i) {

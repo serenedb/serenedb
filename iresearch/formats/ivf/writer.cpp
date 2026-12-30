@@ -166,7 +166,7 @@ BuiltIvf IvfBuilder::Compute(IvfBuildCoordinator& coordinator,
     const auto assigner = coordinator.MakeAssigner({
       .metric = _info.metric,
       .d = d,
-      .centroids = centroids.RootCentroids(),
+      .tree = &centroids,
       .max_rows = rows,
       .buffer = {gather.data(), gather.capacity()},
     });
@@ -190,10 +190,10 @@ BuiltIvf IvfBuilder::Compute(IvfBuildCoordinator& coordinator,
       if (normalize) {
         NormalizeRows(gather.data(), gathered, d);
       }
-      auto assigned = centroids.AssignCentroids(
-        *assigner, {gather.data(), gathered * d}, d,
-        needs_centroid ? std::span{cents.data(), gathered}
-                       : std::span<std::span<const float>>{});
+      auto assigned =
+        assigner->Assign({gather.data(), gathered * d},
+                         needs_centroid ? std::span{cents.data(), gathered}
+                                        : std::span<std::span<const float>>{});
       SDB_ASSERT(assigned.ids.size() == gathered);
       const size_t base = doc_cluster.size();
       doc_cluster.resize(base + gathered);

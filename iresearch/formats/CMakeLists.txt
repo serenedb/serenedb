@@ -143,6 +143,7 @@ target_sources(
 
 if(SDB_IVF_BUILD_CUDA)
     set(cuda_kernels
+        ivf/cuda/kernels/descend_tree.cu
         ivf/cuda/kernels/gather.cu
         ivf/cuda/kernels/panorama.cu
         ivf/cuda/kernels/select_best.cu
@@ -156,6 +157,7 @@ if(SDB_IVF_BUILD_CUDA)
             ivf/cuda/payload_loader.cpp
             ivf/cuda/rotation.cpp
             ivf/cuda/runtime.cpp
+            ivf/cuda/tree_search.cpp
             ${cuda_kernels}
     )
     set_source_files_properties(

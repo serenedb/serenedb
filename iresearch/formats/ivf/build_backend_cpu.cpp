@@ -25,6 +25,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 
 namespace irs {
@@ -59,18 +60,18 @@ class CpuTrainerStrategy final : public IvfTrainer {
 
 class CpuAssignerStrategy final : public IvfAssigner {
  public:
-  explicit CpuAssignerStrategy(const IvfAssign& stage) : _stage{stage} {}
+  explicit CpuAssignerStrategy(const IvfAssign& stage)
+    : _d{stage.d}, _tree{*stage.tree} {}
 
-  void Assign(std::span<const float> rows, std::vector<uint32_t>& out) final {
-    const auto& centroids = _stage.centroids;
-    const uint32_t d = _stage.d;
-    AssignNearestRows(_stage.metric, rows.data(), rows.size() / d,
-                      centroids.data(),
-                      static_cast<uint32_t>(centroids.size() / d), d, out);
+  AssignedCentroids Assign(
+    std::span<float> rows,
+    std::span<std::span<const float>> centroids_out) final {
+    return _tree.AssignCentroids(rows, _d, centroids_out);
   }
 
  private:
-  IvfAssign _stage;
+  uint32_t _d;
+  const CentroidsBuilder& _tree;
 };
 
 class CpuEncoderStrategy final : public IvfEncoder {

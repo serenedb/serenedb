@@ -62,9 +62,13 @@ IvfClusters IvfBuildCoordinator::TrainerProxy::Train(
   return clusters;
 }
 
-void IvfBuildCoordinator::AssignerProxy::Assign(std::span<const float> rows,
-                                                std::vector<uint32_t>& out) {
-  _step.Run([&](IvfAssigner& assigner) { assigner.Assign(rows, out); });
+AssignedCentroids IvfBuildCoordinator::AssignerProxy::Assign(
+  std::span<float> rows, std::span<std::span<const float>> centroids_out) {
+  AssignedCentroids assigned;
+  _step.Run([&](IvfAssigner& assigner) {
+    assigned = assigner.Assign(rows, centroids_out);
+  });
+  return assigned;
 }
 
 void IvfBuildCoordinator::EncoderProxy::Encode(duckdb::WriteStream& out,

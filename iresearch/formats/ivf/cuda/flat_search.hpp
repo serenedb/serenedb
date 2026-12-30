@@ -31,7 +31,7 @@ namespace irs::cuda {
 
 class FlatSearch final : public KMeansAssigner {
  public:
-  explicit FlatSearch(uint32_t d);
+  FlatSearch(Context& context, uint32_t d);
 
   void LoadSample(const float* rows, size_t n);
 
@@ -43,17 +43,13 @@ class FlatSearch final : public KMeansAssigner {
 
   void AssignSample(std::vector<uint32_t>& out);
 
-  void AssignRows(const float* rows, size_t n, float* cached,
-                  std::vector<uint32_t>& out);
+  uint32_t* AssignOnDevice(const float* rows, size_t n);
 
  private:
   void Search(const float* host_rows, const float* device_rows, size_t n);
 
-  void SearchAndDownload(const float* host_rows, const float* device_rows,
-                         size_t n, std::vector<uint32_t>& out);
-
+  Context& _context;
   uint32_t _d;
-  Context _context;
   size_t _k = 0;
   const float* _rows = nullptr;
   size_t _n = 0;

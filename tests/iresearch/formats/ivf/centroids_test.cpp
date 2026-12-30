@@ -54,17 +54,6 @@ std::unique_ptr<IvfTrainer> CpuTrainer(VectorMetric metric, uint32_t d) {
   return CpuIvfBuildBackend{}.Make(IvfTrain{.metric = metric, .d = d});
 }
 
-std::unique_ptr<IvfAssigner> CpuAssigner(VectorMetric metric, uint32_t d,
-                                         const CentroidsBuilder& builder) {
-  return CpuIvfBuildBackend{}.Make(IvfAssign{
-    .metric = metric,
-    .d = d,
-    .centroids = builder.RootCentroids(),
-    .max_rows = std::numeric_limits<size_t>::max(),
-    .buffer = {},
-  });
-}
-
 IvfMeta WriteTree(duckdb::WriteStream& out, VectorMetric metric, uint32_t d,
                   std::span<const CentroidsNode> nodes) {
   IvfMeta meta{.offset = out.Position(),
@@ -179,9 +168,8 @@ void ExpectQueriesRouteToTrueNn(const CentroidsBuilder& builder,
   const size_t n = data.size() / d;
 
   std::vector<float> reordered(data.begin(), data.end());
-  const auto assigner = CpuAssigner(VectorMetric::L2Sqr, d, builder);
   auto assigned =
-    builder.AssignCentroids(*assigner, {reordered.data(), reordered.size()}, d);
+    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
   ASSERT_EQ(assigned.ids.size(), n);
   ASSERT_EQ(assigned.perm.size(), n);
   std::vector<size_t> row_cluster(n);
@@ -239,9 +227,8 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
 
   // Build-side assignment (reorders a copy; perm maps back to original rows).
   auto reordered = data;
-  const auto assigner = CpuAssigner(VectorMetric::L2Sqr, d, builder);
   auto assigned =
-    builder.AssignCentroids(*assigner, {reordered.data(), reordered.size()}, d);
+    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
   ASSERT_EQ(assigned.ids.size(), n);
   ASSERT_EQ(assigned.perm.size(), n);
   for (const size_t id : assigned.ids) {
@@ -349,9 +336,8 @@ TEST(centroids_builder_test, gathered_centroid_matches_search) {
 
   auto reordered = data;
   std::vector<std::span<const float>> gathered(n);
-  const auto assigner = CpuAssigner(VectorMetric::L2Sqr, d, builder);
-  auto assigned = builder.AssignCentroids(
-    *assigner, {reordered.data(), reordered.size()}, d, gathered);
+  auto assigned =
+    builder.AssignCentroids({reordered.data(), reordered.size()}, d, gathered);
 
   duckdb::MemoryStream file;
   const auto meta = builder.Serialize(file);
@@ -462,9 +448,8 @@ TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
 
   auto reordered = data;
   std::vector<std::span<const float>> cents(n);
-  const auto assigner = CpuAssigner(VectorMetric::L2Sqr, d, builder);
-  auto assigned = builder.AssignCentroids(
-    *assigner, {reordered.data(), reordered.size()}, d, cents);
+  auto assigned =
+    builder.AssignCentroids({reordered.data(), reordered.size()}, d, cents);
   for (size_t j = 0; j < n; ++j) {
     EXPECT_EQ(assigned.ids[j], 0u);
     ASSERT_EQ(cents[j].size(), d);
@@ -554,9 +539,8 @@ TEST(centroids_builder_test, cosine_multilevel_build_search_id_consistency) {
   const size_t n_clusters = builder.NumClusters();
 
   auto reordered = data;
-  const auto assigner = CpuAssigner(VectorMetric::Cosine, d, builder);
   auto assigned =
-    builder.AssignCentroids(*assigner, {reordered.data(), reordered.size()}, d);
+    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
   ASSERT_EQ(assigned.ids.size(), n);
   std::vector<size_t> build_id(n);
   for (size_t j = 0; j < n; ++j) {
@@ -630,9 +614,8 @@ TEST(centroids_builder_test, three_level_build_search_id_consistency) {
   const size_t n_clusters = builder.NumClusters();
 
   auto reordered = data;
-  const auto assigner = CpuAssigner(VectorMetric::L2Sqr, d, builder);
   auto assigned =
-    builder.AssignCentroids(*assigner, {reordered.data(), reordered.size()}, d);
+    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
   ASSERT_EQ(assigned.ids.size(), n);
   std::vector<size_t> build_id(n);
   for (size_t j = 0; j < n; ++j) {
@@ -1227,9 +1210,8 @@ TEST(centroids_builder_test,
   EXPECT_GT(n_clusters, target_leaves);
 
   auto reordered = data;
-  const auto assigner = CpuAssigner(VectorMetric::L2Sqr, d, builder);
   auto assigned =
-    builder.AssignCentroids(*assigner, {reordered.data(), reordered.size()}, d);
+    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
   ASSERT_EQ(assigned.ids.size(), n);
   std::vector<size_t> build_id(n);
   for (size_t j = 0; j < n; ++j) {

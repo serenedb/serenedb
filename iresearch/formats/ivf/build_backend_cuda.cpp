@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <cuda_runtime_api.h>
 
@@ -32,10 +33,12 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
 #include "iresearch/formats/ivf/cuda/panorama_packer.hpp"
 #include "iresearch/formats/ivf/cuda/payload_loader.hpp"
+#include "iresearch/formats/ivf/cuda/tree_search.hpp"
 #include "iresearch/formats/ivf/cuda/vector_cache.hpp"
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -48,7 +51,7 @@ namespace {
 class CudaTrainerStrategy final : public IvfTrainer {
  public:
   explicit CudaTrainerStrategy(const IvfTrain& stage)
-    : _d{stage.d}, _search{stage.d} {}
+    : _d{stage.d}, _context{CUBLAS_DEFAULT_MATH}, _search{_context, stage.d} {}
 
   IvfClusters Train(std::span<const float> rows, uint32_t k, uint32_t niter,
                     uint32_t seed) final {
@@ -74,6 +77,7 @@ class CudaTrainerStrategy final : public IvfTrainer {
 
  private:
   uint32_t _d;
+  cuda::Context _context;
   cuda::FlatSearch _search;
 };
 
@@ -82,27 +86,36 @@ class CudaAssignerStrategy final : public IvfAssigner {
   CudaAssignerStrategy(const IvfAssign& stage, cuda::VectorCache& cache)
     : _d{stage.d},
       _cache{cache},
-      _search{stage.d},
+      _search{stage.tree->Nodes(), stage.d},
       _buffer{cuda::TryRegister(stage.buffer)} {
-    _search.LoadCentroids(stage.centroids.data(), stage.centroids.size() / _d);
     _cache = cuda::VectorCache{stage.max_rows, _d};
   }
 
-  void Assign(std::span<const float> rows, std::vector<uint32_t>& out) final {
+  AssignedCentroids Assign(
+    std::span<float> rows,
+    std::span<std::span<const float>> centroids_out) final {
+    SDB_ASSERT(centroids_out.empty());
     absl::Cleanup drop_cache = [&] noexcept { _cache = {}; };
     SDB_IF_FAILURE("irs::CudaAssignerStrategy::Assign") {
       throw cuda::CudaException{"assigning vectors: intentional debug error"};
     }
     const size_t n = rows.size() / _d;
-    _search.AssignRows(rows.data(), n, _cache.Append(n), out);
+    _search.Assign(rows.data(), n, _cache.Append(n), _clusters);
     std::move(drop_cache).Cancel();
+    AssignedCentroids assigned{
+      .ids = {_clusters.begin(), _clusters.end()},
+      .perm = std::vector<size_t>(n),
+    };
+    absl::c_iota(assigned.perm, size_t{0});
+    return assigned;
   }
 
  private:
   uint32_t _d;
   cuda::VectorCache& _cache;
-  cuda::FlatSearch _search;
+  cuda::TreeSearch _search;
   cuda::RegisteredBuffer _buffer;
+  std::vector<uint32_t> _clusters;
 };
 
 class CudaGatherEncoderStrategy final : public IvfEncoder {
@@ -192,7 +205,7 @@ std::unique_ptr<IvfTrainer> CudaIvfBuildBackend::Make(const IvfTrain& stage) {
 
 std::unique_ptr<IvfAssigner> CudaIvfBuildBackend::Make(const IvfAssign& stage) {
   SDB_ASSERT(stage.metric == VectorMetric::InnerProduct);
-  if (stage.centroids.size() <= stage.d) {
+  if (stage.tree->NumClusters() <= 1) {
     return CpuIvfBuildBackend{}.Make(stage);
   }
   return std::make_unique<CudaAssignerStrategy>(stage, _cache);

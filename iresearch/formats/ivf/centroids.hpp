@@ -129,11 +129,6 @@ class CentroidsTree {
   Lazy<CentroidsNode> _root;
 };
 
-struct AssignedCentroids {
-  std::vector<size_t> ids;
-  std::vector<size_t> perm;
-};
-
 struct CentroidsBuildParams {
   size_t posting_size = 0;
   size_t max_fanout = 0;
@@ -166,14 +161,12 @@ class CentroidsBuilder {
   IvfMeta Serialize(duckdb::WriteStream& out) const;
 
   AssignedCentroids AssignCentroids(
-    IvfAssigner& root_assigner, std::span<float> data, size_t d,
+    std::span<float> data, size_t d,
     std::span<std::span<const float>> centroids_out = {}) const;
 
   size_t NumClusters() const noexcept { return _nodes.empty() ? 1 : _n_rows; }
 
-  std::span<const float> RootCentroids() const noexcept {
-    return _nodes.empty() ? std::span<const float>{} : _nodes[0].centroids;
-  }
+  std::span<const Node> Nodes() const noexcept { return _nodes; }
 
  private:
   static CentroidsBuilder BuildFromSample(IvfTrainer& trainer,

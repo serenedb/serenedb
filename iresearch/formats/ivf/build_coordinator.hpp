@@ -102,7 +102,9 @@ class IvfBuildCoordinator::AssignerProxy final : public IvfAssigner {
   AssignerProxy(IvfBuildCoordinator& coordinator, const IvfAssign& stage)
     : _step{coordinator, stage} {}
 
-  void Assign(std::span<const float> rows, std::vector<uint32_t>& out) final;
+  AssignedCentroids Assign(
+    std::span<float> rows,
+    std::span<std::span<const float>> centroids_out) final;
 
  private:
   Step<IvfAssign> _step;

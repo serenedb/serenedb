@@ -1,0 +1,129 @@
+control substitution on
+
+statement ok
+CREATE TABLE queue_times (elapsed TIME_NS, local_clock TIMETZ);
+
+statement ok
+INSERT INTO queue_times VALUES (TIME_NS '11:45:12.123456789', TIMETZ '11:45:12.123456+05:30');
+
+query
+SELECT part, date_part(part, elapsed) AS pudge, date_part(part, local_clock) AS chinchopa
+FROM queue_times CROSS JOIN unnest(['hour', 'minute', 'microseconds', 'timezone', 'timezone_hour', 'timezone_minute']) t(part)
+ORDER BY part;
+----
+part	pudge	chinchopa
+hour	11	11
+microseconds	12123456	12123456
+minute	45	45
+timezone	0	19800
+timezone_hour	0	5
+timezone_minute	0	30
+
+foreach clock elapsed local_clock
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('year')) t(part);
+----
+db error: ERROR: "time" units "year" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('quarter')) t(part);
+----
+db error: ERROR: "time" units "quarter" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('month')) t(part);
+----
+db error: ERROR: "time" units "month" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('dow')) t(part);
+----
+db error: ERROR: "time" units "dow" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('isoyear')) t(part);
+----
+db error: ERROR: "time" units "isoyear" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('day')) t(part);
+----
+db error: ERROR: "time" units "day" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('isodow')) t(part);
+----
+db error: ERROR: "time" units "isodow" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('doy')) t(part);
+----
+db error: ERROR: "time" units "doy" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('week')) t(part);
+----
+db error: ERROR: "time" units "week" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('yearweek')) t(part);
+----
+db error: ERROR: "time" units "yearweek" not recognized
+
+
+statement error
+SELECT date_part(part, ${clock}) FROM queue_times CROSS JOIN (VALUES ('era')) t(part);
+----
+db error: ERROR: "time" units "era" not recognized
+
+
+endloop
+
+statement error
+SELECT date_part(part, local_clock) FROM queue_times CROSS JOIN (VALUES ('decade')) t(part);
+----
+db error: ERROR: "time" units "decade" not recognized
+
+
+statement error
+SELECT date_part(part, local_clock) FROM queue_times CROSS JOIN (VALUES ('century')) t(part);
+----
+db error: ERROR: "time" units "century" not recognized
+
+
+statement error
+SELECT date_part(part, local_clock) FROM queue_times CROSS JOIN (VALUES ('millennium')) t(part);
+----
+db error: ERROR: "time" units "millennium" not recognized
+
+
+foreach part decade century millennium
+
+statement error
+SELECT date_part(part, elapsed) FROM queue_times CROSS JOIN (VALUES ('${part}')) t(part);
+----
+db error: ERROR: "time" units "year" not recognized
+
+
+endloop
+
+statement error
+SELECT date_part(part, elapsed) FROM queue_times CROSS JOIN (VALUES ('julian')) t(part);
+----
+db error: ERROR: "time_ns" units "julian" not recognized
+
+
+statement error
+SELECT date_part(part, local_clock) FROM queue_times CROSS JOIN (VALUES ('julian')) t(part);
+----
+db error: ERROR: "time_tz" units "julian" not recognized

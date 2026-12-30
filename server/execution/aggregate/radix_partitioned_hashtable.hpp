@@ -25,7 +25,7 @@ class LocalSinkState;
 struct AggregatePartition;
 
 struct GroupsSeen {
-  double tables = 0;
+  double looks = 0;
   double rows = 0;
   double lookups = 0;
   double groups = 0;

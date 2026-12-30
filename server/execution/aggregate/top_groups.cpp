@@ -207,7 +207,7 @@ void TopGroups::SetScan(size_t windows, size_t live_windows,
 
 bool TopGroups::Trial::Add(size_t more_rows) {
   rows += more_rows;
-  const bool has_looked = seen.tables != 0;
+  const bool has_looked = seen.looks != 0;
   if (++chunks < next_judgement && (has_looked || rows < kRowsPerLook)) {
     return false;
   }
@@ -232,7 +232,7 @@ bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
     return false;
   }
   const auto looks = static_cast<double>(std::min(threads, kMostLooks));
-  if (trial.seen.tables != 0 ||
+  if (trial.seen.looks != 0 ||
       _seen.front().load(std::memory_order_relaxed) >= looks) {
     size_t due = _next_decision.load(std::memory_order_relaxed);
     if (read_rows < due ||
@@ -247,7 +247,7 @@ bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
     return false;
   }
   const auto seen = Add(trial, *look, key_bits);
-  if (seen.tables < looks && seen.rows < looks * kRowsForMissingLook) {
+  if (seen.looks < looks && seen.rows < looks * kRowsForMissingLook) {
     return false;
   }
   if (!PaysToCount(context, seen, rows)) {
@@ -278,8 +278,8 @@ double TopGroups::KeysSeen(const duckdb::GroupsSeen& seen) const {
   for (const auto& word : _keys_seen) {
     bits += std::popcount(word.load(std::memory_order_relaxed));
   }
-  return std::clamp(DrawsForDistinct(static_cast<double>(bits), kKeyBits),
-                    seen.groups / seen.tables, seen.groups);
+  return std::min(DrawsForDistinct(static_cast<double>(bits), kKeyBits),
+                  seen.groups);
 }
 
 bool TopGroups::PaysToCount(duckdb::ClientContext& context,
@@ -295,8 +295,8 @@ bool TopGroups::PaysToCount(duckdb::ClientContext& context,
   }
   const double keys = KeysSeen(seen);
   const double values =
-    RareValues({.distinct = seen.earlier_groups / seen.tables,
-                .draws = seen.earlier_rows / seen.tables},
+    RareValues({.distinct = seen.earlier_groups / seen.looks,
+                .draws = seen.earlier_rows / seen.looks},
                {.distinct = keys, .draws = seen.rows},
                std::max(kMostGroupsPerRow * rows, keys));
   const double rare_part =

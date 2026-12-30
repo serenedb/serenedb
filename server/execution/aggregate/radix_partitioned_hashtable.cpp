@@ -1415,13 +1415,7 @@ std::optional<GroupsSeen> RadixPartitionedHashTable::LookAtGroups(
   if (ht.SkipsLookups() || !lstate.looks.Compares()) {
     return std::nullopt;
   }
-  std::vector<data_ptr_t> rows;
-  if (ht.GetMaterializedCount() == ht.Count()) {
-    rows = ht.AllRows();
-  } else {
-    rows.resize(ht.Count());
-    rows.resize(ht.GroupRows(rows.data(), rows.size()));
-  }
+  const auto rows = ht.AllRows();
   for (const auto row : rows) {
     const auto bit = ht.HashOf(row) % (BITS * key_bits.size());
     key_bits[bit / BITS] |= uint64_t(1) << (bit % BITS);
@@ -1438,17 +1432,13 @@ std::optional<GroupsSeen> RadixPartitionedHashTable::LookAtGroups(
     rows_of_top =
       std::accumulate(counts.get(), counts.get() + in_top, int64_t(0));
   }
-  const auto seen = lstate.SeenInTable();
-  const auto& earlier = lstate.looks.Before(seen);
+  const auto& earlier = lstate.looks.Before(lstate.SeenInTable());
   return GroupsSeen{
-    .tables = 1,
-    .rows = seen.draws,
-    .lookups = seen.draws * static_cast<double>(ht.GetLookupCount()) /
-               static_cast<double>(ht.GetSinkCount()),
-    .groups = seen.distinct,
-    .bytes = seen.distinct *
-             static_cast<double>(ht.GetPartitionedData().SizeInBytes()) /
-             static_cast<double>(ht.GetMaterializedCount()),
+    .looks = 1,
+    .rows = static_cast<double>(ht.GetSinkCount()),
+    .lookups = static_cast<double>(ht.GetLookupCount()),
+    .groups = static_cast<double>(rows.size()),
+    .bytes = static_cast<double>(ht.GetPartitionedData().SizeInBytes()),
     .rows_of_top = static_cast<double>(rows_of_top),
     .earlier_rows = earlier.draws,
     .earlier_groups = earlier.distinct,

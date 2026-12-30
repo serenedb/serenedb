@@ -30,9 +30,9 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // WindowNaiveAggregator
 //===--------------------------------------------------------------------===//
-WindowNaiveAggregator::WindowNaiveAggregator(
-  const WindowAggregateExecutor& executor, WindowSharedExpressions& shared)
-  : WindowAggregator(executor.wexpr, shared), executor(executor) {
+WindowNaiveAggregator::WindowNaiveAggregator(const BoundWindowExpression& wexpr,
+                                             WindowSharedExpressions& shared)
+  : WindowAggregator(wexpr, shared) {
   for (const auto& order : wexpr.ArgOrders()) {
     arg_order_idx.emplace_back(shared.RegisterSink(order.expression));
   }

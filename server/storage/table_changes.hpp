@@ -47,17 +47,28 @@ namespace sdb::search {
 
 inline void AddRowPositions(irs::DocRemovalBuilder& positions,
                             const duckdb::Vector& rows) {
-  auto places = rows.Values<int64_t>();
-  for (duckdb::idx_t i = 0; i < places.size();) {
-    const auto first = static_cast<uint64_t>(places.GetValueUnsafe(i));
-    auto end = first + 1;
-    while (++i < places.size() &&
-           static_cast<uint64_t>(places.GetValueUnsafe(i)) == end) {
-      ++end;
-    }
+  using connector::RowPositions;
+  const auto count = rows.size();
+  const RowPositions places{rows, count};
+  const auto add_run = [&](uint64_t first, duckdb::idx_t docs) {
     const auto doc = connector::RowPositionDoc(first);
     positions.AddRange(connector::RowPositionIndex(first), doc,
-                       doc + static_cast<irs::doc_id_t>(end - first));
+                       doc + static_cast<irs::doc_id_t>(docs));
+  };
+  if (count != 0 && places.IsRun(0, count)) {
+    add_run(places[0], count);
+    return;
+  }
+  for (duckdb::idx_t i = 0; i < count;) {
+    const auto [first, docs, end] = places.WordAt(i);
+    if (docs == ~uint64_t{0}) {
+      add_run(first, RowPositions::kWordDocs);
+    } else {
+      positions.Group(connector::RowPositionIndex(first))
+        .AddWord(connector::RowPositionDoc(first) / RowPositions::kWordDocs,
+                 docs);
+    }
+    i = end;
   }
 }
 

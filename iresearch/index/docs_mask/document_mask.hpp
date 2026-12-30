@@ -226,6 +226,7 @@ class DocumentMaskBuilder final {
 
   bool Add(doc_id_t doc);
   void AddRange(doc_id_t first, doc_id_t last);
+  void AddWord(uint32_t word, uint64_t docs);
   void AddSorted(std::span<const doc_id_t> docs);
   void AddShifted(const DocumentMask& mask, uint32_t offset);
   void AddShifted(const DocumentMaskBuilder& other, uint32_t offset);

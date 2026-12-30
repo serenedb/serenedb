@@ -25,11 +25,14 @@
 #include <roaring/containers/containers.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstring>
 #include <new>
 #include <roaring/roaring.hh>
 #include <utility>
 
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -531,6 +534,27 @@ void DocumentMaskBuilder::AddRange(doc_id_t first, doc_id_t last) {
   SDB_ASSERT(first <= last);
   roaring::api::roaring_bitmap_add_range(&_set, static_cast<uint32_t>(first),
                                          static_cast<uint32_t>(last));
+}
+
+void DocumentMaskBuilder::AddWord(uint32_t word, uint64_t docs) {
+  constexpr uint32_t kDocs = BitsRequired<uint64_t>();
+  constexpr uint32_t kWords = DocumentMask::kChunkDocs / kDocs;
+  auto& ra = _set.high_low_container;
+  const auto at =
+    roaring::internal::ra_get_index(&ra, static_cast<uint16_t>(word / kWords));
+  if (at >= 0 && ra.typecodes[at] == BITSET_CONTAINER_TYPE) {
+    auto& bits = *static_cast<Bitset*>(ra.containers[at]);
+    auto& known = bits.words[word % kWords];
+    bits.cardinality += std::popcount(docs & ~known);
+    known |= docs;
+    return;
+  }
+  std::array<uint32_t, kDocs> values;
+  size_t count = 0;
+  for (; docs != 0; docs &= docs - 1) {
+    values[count++] = word * kDocs + std::countr_zero(docs);
+  }
+  roaring::api::roaring_bitmap_add_many(&_set, count, values.data());
 }
 
 void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {

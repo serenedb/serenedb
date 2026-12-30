@@ -27,6 +27,7 @@
 #include <gtest/gtest.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
@@ -41,10 +42,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "server/network/io/thread_pool.hpp"
 #include "server/network/stream.hpp"
 #include "tests/server/network/http/test_server.hpp"
@@ -68,6 +71,25 @@ int Listen(uint16_t& port) {
   EXPECT_EQ(::listen(listener, 4), 0);
   port = ntohs(address.sin_port);
   return listener;
+}
+
+std::string Pattern(size_t size) {
+  std::string body(size, '\0');
+  for (size_t i = 0; i < size; ++i) {
+    body[i] = static_cast<char>('a' + i % 23);
+  }
+  return body;
+}
+
+std::string Receive(SSL* ssl, size_t size) {
+  std::string received;
+  char chunk[16 * 1024];
+  size_t got = 0;
+  while (received.size() < size &&
+         SSL_read_ex(ssl, chunk, sizeof(chunk), &got) == 1) {
+    received.append(chunk, got);
+  }
+  return received;
 }
 
 struct Authority {
@@ -150,6 +172,8 @@ class StreamTlsTest : public ::testing::Test {
   std::thread Peer(int listener, Serve serve) {
     return std::thread{[this, listener, serve = std::move(serve)] {
       const int fd = ::accept(listener, nullptr, nullptr);
+      const int on = 1;
+      ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
       auto* context = SSL_CTX_new(TLS_server_method());
       SSL_CTX_use_certificate(context, _leaf.cert);
       SSL_CTX_use_PrivateKey(context, _leaf.key);
@@ -243,10 +267,7 @@ TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
   const int listener = Listen(port);
   absl::Cleanup close_listener = [&] { ::close(listener); };
 
-  std::string body(32 << 20, '\0');
-  for (size_t i = 0; i < body.size(); ++i) {
-    body[i] = static_cast<char>('a' + i % 23);
-  }
+  const auto body = Pattern(32 << 20);
   absl::Notification read;
   std::string received;
   auto peer = Peer(listener, [&](SSL* ssl) {
@@ -254,14 +275,7 @@ TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
       return;
     }
     read.WaitForNotification();
-    char chunk[64 * 1024];
-    while (received.size() < body.size()) {
-      const int got = SSL_read(ssl, chunk, sizeof(chunk));
-      if (got <= 0) {
-        break;
-      }
-      received.append(chunk, static_cast<size_t>(got));
-    }
+    received = Receive(ssl, body.size());
   });
   absl::Cleanup join = [&] {
     ::shutdown(listener, SHUT_RDWR);
@@ -386,6 +400,7 @@ TEST_F(StreamTlsTest, TheLastTwoRecordsOfAWriteLeaveTogether) {
           return;
         }
       }
+      SSL_key_update(ssl, SSL_KEY_UPDATE_REQUESTED);
       SSL_write(ssl, chunk, 1);
     }
   });
@@ -427,21 +442,13 @@ TEST_F(StreamTlsTest, PartlySentWritesArriveInOrder) {
   const int listener = Listen(port);
   const int small = 16 * 1024;
   ::setsockopt(listener, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
-  std::string body(4 << 20, '\0');
-  for (size_t i = 0; i < body.size(); ++i) {
-    body[i] = static_cast<char>('a' + i % 23);
-  }
+  const auto body = Pattern(4 << 20);
   std::string received;
   auto peer = Peer(listener, [&](SSL* ssl) {
     if (SSL_accept(ssl) != 1) {
       return;
     }
-    char chunk[16 * 1024];
-    size_t got = 0;
-    while (received.size() < body.size() &&
-           SSL_read_ex(ssl, chunk, sizeof(chunk), &got) == 1) {
-      received.append(chunk, got);
-    }
+    received = Receive(ssl, body.size());
   });
   absl::Cleanup stop = [&] {
     ::shutdown(listener, SHUT_RDWR);
@@ -466,6 +473,52 @@ TEST_F(StreamTlsTest, PartlySentWritesArriveInOrder) {
   }
   std::move(stop).Invoke();
   EXPECT_TRUE(received == body);
+}
+
+TEST_F(StreamTlsTest, AnAlertWaitsForTheWriteInFlight) {
+  if (!duckdb::FaultPoints::Arm("pause_write_completed")) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  uint16_t port = 0;
+  const int listener = Listen(port);
+  int reason = 0;
+  auto peer = Peer(listener, [&](SSL* ssl) {
+    if (SSL_accept(ssl) != 1) {
+      return;
+    }
+    constexpr std::string_view kBroken{
+      "\x17\x03\x03\x00\x14no valid record here", 25};
+    ::send(SSL_get_fd(ssl), kBroken.data(), kBroken.size(), MSG_NOSIGNAL);
+    Receive(ssl, 1);
+    reason = ERR_GET_REASON(ERR_peek_last_error());
+  });
+  absl::Cleanup stop = [&] {
+    ::shutdown(listener, SHUT_RDWR);
+    peer.join();
+    ::close(listener);
+  };
+
+  absl::Notification written;
+  Stream stream{_pool.Next()};
+  ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
+  ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
+    << stream.Error();
+  stream.ArmWrite(
+    [&](const asio_ns::error_code&, size_t) { written.Notify(); });
+  char byte;
+  size_t read = 0;
+  auto status = Stream::Status::Again;
+  while (status == Stream::Status::Again) {
+    status = stream.TryRead({&byte, 1}, read);
+  }
+  EXPECT_EQ(status, Stream::Status::Failed);
+  EXPECT_NE(stream.PendingOutput(), 0);
+  duckdb::FaultPoints::Clear();
+  written.WaitForNotification();
+  ASSERT_EQ(stream.TryWrite(), Stream::Status::Done);
+  std::move(stop).Invoke();
+  EXPECT_EQ(reason, SSL_R_SSLV3_ALERT_BAD_RECORD_MAC);
 }
 
 TEST_F(StreamTlsTest, EachConnectionResumesWithASessionOfItsOwn) {

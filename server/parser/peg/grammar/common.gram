@@ -28,6 +28,7 @@ Statement <-
 	CheckpointStatement /
 	VacuumStatement /
 	ReindexStatement /
+	LockStatement /
 	ClusterStatement /
 	ResetStatement /
 	ExportStatement /

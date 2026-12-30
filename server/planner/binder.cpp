@@ -62,6 +62,7 @@
 #include "server/parser/statement/explain.hpp"
 #include "server/parser/statement/export.hpp"
 #include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/lock.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/merge_into.hpp"
 #include "server/parser/statement/pragma.hpp"
@@ -206,6 +207,8 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
       return Bind(downCast<VacuumStatement>(statement));
     case StatementType::REINDEX_STATEMENT:
       return Bind(downCast<ReindexStatement>(statement));
+    case StatementType::LOCK_STATEMENT:
+      return Bind(downCast<LockStatement>(statement));
     case StatementType::SET_CONSTRAINTS_STATEMENT:
       return Bind(downCast<SetConstraintsStatement>(statement));
     case StatementType::DECLARE_CURSOR_STATEMENT:

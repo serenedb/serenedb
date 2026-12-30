@@ -112,6 +112,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Prepared Statements        | Yes           |                                                 |
 | Cursors                    | Yes           | [`DECLARE`, `FETCH`, `MOVE` and `CLOSE`](../sql/statements/cursors.md) in every direction and `WITH HOLD`; a cursor needs `SCROLL` to go back once it has returned rows, and `WHERE CURRENT OF` is not supported |
 | Advisory Locks             | No            |                                                 |
+| LOCK TABLE                 | Partial       | `LOCK TABLE ... IN ACCESS SHARE MODE` in a `REPEATABLE READ` transaction, as [`pg_dump`](../../operate/backup.md#pg_dump) runs it: the transaction reads the tables as they were when it began, whatever other sessions drop or alter. The other modes are not supported, because [a transaction never waits for another one](#conflicts-are-errors-not-waits) |
 | CLUSTER                    | No            | A table keeps no order by an index. [`CREATE TABLE ... SORTED BY`](../sql/statements/create-table.md) keeps its rows in the order of a key |
 
 ## Data Manipulation

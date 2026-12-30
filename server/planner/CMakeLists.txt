@@ -111,6 +111,7 @@ sdb_unity_sources(
     binder/statement/insert.cpp
     binder/statement/job.cpp
     binder/statement/label_command.cpp
+    binder/statement/lock.cpp
     binder/statement/logical_plan.cpp
     binder/statement/merge_into.cpp
     binder/statement/place.cpp

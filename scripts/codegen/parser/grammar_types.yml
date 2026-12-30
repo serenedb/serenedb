@@ -94,6 +94,7 @@ SQLStatement:
     - DeclareCursorStatement
     - FetchStatement
     - CloseCursorStatement
+    - LockStatement
 
 ReindexStatement:
   type: "std::unique_ptr<ReindexStatement>"
@@ -1406,6 +1407,8 @@ String:
     - ReindexKind
     - ReindexDatabaseKind
     - ReindexConcurrently
+    - LockMode
+    - LockModeWord
 
 Bool:
   type: "bool"

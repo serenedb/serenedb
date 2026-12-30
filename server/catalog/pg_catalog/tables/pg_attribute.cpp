@@ -168,8 +168,6 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
     kAttribute, kText,
     Col<"attnotnull">([](const auto& row) { return row.system->not_null; }),
     Col<"attacl">([](const auto& row) -> SystemAcl {
-      static constexpr catalog::Grant kPublicSelect{
-        catalog::kPublic, catalog::kBootstrapRole, catalog::AclMode::Select};
       return row.is_public ? SystemAcl{std::span{&kPublicSelect, 1}}
                            : std::nullopt;
     }));

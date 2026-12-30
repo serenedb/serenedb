@@ -40,6 +40,7 @@ class RepeatedInstance(api.SqlInstance):
 
 class RepeatedWork(api.SqlBenchmark):
     name = "repeated-work"
+    wait_before_pairs = True
     scales = {"ci": 1}
     large_scale = "ci"
     cost = {"ci": 450.0}

@@ -85,6 +85,7 @@ class Run:
         self.setup = {}
         self.notes = []
         self.busy = []
+        self.pair_wait = self.opts.quiet_s if getattr(bench, "wait_before_pairs", False) else 0
         self.profiled = {}
         self.tuned = False
         self.boost = ""
@@ -255,10 +256,26 @@ class Run:
     def background(self):
         return api.background(getattr(inst, "pid", None) for inst in self.inst.values())[:2]
 
+    def wait_before_pair(self):
+        begin = time.monotonic()
+        limit = begin + self.pair_wait
+        busy = box.busy_cpus(0.5)
+        if busy <= self.opts.quiet_cpus:
+            return
+        self.log(f"pausing before the pair with {busy:.1f} other CPUs busy")
+        while busy > self.opts.quiet_cpus and time.monotonic() < limit:
+            busy = box.busy_cpus(0.5)
+        elapsed = time.monotonic() - begin
+        self.pair_wait = max(0, self.pair_wait - elapsed)
+        self.log(f"resuming after {elapsed:.1f}s with {busy:.1f} other CPUs busy")
+
     def round(self, rnd, case_ids, names):
         order = list(case_ids)
         random.Random(self.opts.seed * 1000003 + rnd).shuffle(order)
+        check = True
         for i, case_id in enumerate(order):
+            if self.pair_wait and check:
+                self.wait_before_pair()
             begin, before = self.background()
             for name in (names if (rnd + i) % 2 == 0 else names[::-1]):
                 if case_id in self.errors[name]:
@@ -271,6 +288,7 @@ class Run:
                 for metric, value in values.items():
                     self.record(case_id, metric, name, rnd, value)
             end, after = self.background()
+            check = after - before > self.opts.quiet_cpus * (end - begin)
             self.log(f"ambient {len(self.loads)} {rnd} {case_id} {end - begin:.6f} {after - before:.6f}")
         self.rounds[rnd] = len(order)
         self.busy.append(box.busy_cpus(0.5))
@@ -297,6 +315,9 @@ class Run:
         return word if 2 * n > max(self.opts.loads, len(votes)) else "unclear"
 
     def quiet(self):
+        if getattr(self.bench, "wait_before_pairs", False):
+            self.busy.append(box.busy_cpus(0.5))
+            return
         state = box.wait_quiet(self.opts.quiet_s, self.opts.quiet_cpus, self.log)
         self.busy.append(state["busy_cpus"])
         if self.opts.quiet_s and not state["quiet"]:

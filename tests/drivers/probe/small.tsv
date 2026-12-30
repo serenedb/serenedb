@@ -1,0 +1,17 @@
+! table	CREATE TABLE small WITH (compaction_interval = 0) AS SELECT i, hash(i) AS k, 'a page with a number ' || hash(i) AS url FROM range(4000000) t(i)
+small, numbers, 0.5M rows	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM small WHERE i < 500000 AND k % 1 = 0 GROUP BY k) q
+small, texts, 0.5M rows	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c, sum(i) AS s FROM small WHERE i < 500000 AND k % 1 = 0 GROUP BY url) q
+small, top 10 numbers, 0.5M rows	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM small WHERE i < 500000 AND k % 1 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+small, top 10 texts, 0.5M rows	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM small WHERE i < 500000 AND k % 1 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+small, numbers, 1M rows	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM small WHERE i < 1000000 AND k % 1 = 0 GROUP BY k) q
+small, texts, 1M rows	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c, sum(i) AS s FROM small WHERE i < 1000000 AND k % 1 = 0 GROUP BY url) q
+small, top 10 numbers, 1M rows	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM small WHERE i < 1000000 AND k % 1 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+small, top 10 texts, 1M rows	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM small WHERE i < 1000000 AND k % 1 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+small, numbers, 2M rows	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM small WHERE i < 2000000 AND k % 1 = 0 GROUP BY k) q
+small, texts, 2M rows	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c, sum(i) AS s FROM small WHERE i < 2000000 AND k % 1 = 0 GROUP BY url) q
+small, top 10 numbers, 2M rows	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM small WHERE i < 2000000 AND k % 1 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+small, top 10 texts, 2M rows	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM small WHERE i < 2000000 AND k % 1 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+small, numbers, 4M rows	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM small WHERE i < 4000000 AND k % 1 = 0 GROUP BY k) q
+small, texts, 4M rows	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c, sum(i) AS s FROM small WHERE i < 4000000 AND k % 1 = 0 GROUP BY url) q
+small, top 10 numbers, 4M rows	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM small WHERE i < 4000000 AND k % 1 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+small, top 10 texts, 4M rows	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM small WHERE i < 4000000 AND k % 1 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q

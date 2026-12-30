@@ -33,7 +33,6 @@
 #include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/get.hpp"
 
@@ -124,19 +123,14 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 }
 
 bool ReadsSeveralColumns(const duckdb::Expression& expr) {
-  std::optional<duckdb::ColumnBinding> first;
+  std::optional<duckdb::ColumnBinding> previous;
   bool several = false;
   duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
     expr, [&](const duckdb::BoundColumnRefExpression& column) {
-      several |= first && *first != column.Binding();
-      first = column.Binding();
+      several |= previous && *previous != column.Binding();
+      previous = column.Binding();
     });
   return several;
-}
-
-duckdb::ExpressionBarrier::Levels LevelsOf(const duckdb::TableFilter& filter) {
-  return duckdb::ExpressionBarrier::LevelsOf(
-    *duckdb::ExpressionFilter::GetExpressionFilter(filter, "LevelsOf").expr);
 }
 
 bool IsScore(const ScanBindData& bind, const duckdb::ColumnIndex& column) {
@@ -144,6 +138,21 @@ bool IsScore(const ScanBindData& bind, const duckdb::ColumnIndex& column) {
   return index < bind.columns.ids.size() &&
          bind.columns.ids[index] == kInvertedIndexScoreId;
 }
+
+bool FiltersUnstoredColumn(const ScanBindData& bind,
+                           const duckdb::LogicalGet& get,
+                           const duckdb::Expression& barrier) {
+  const auto level = duckdb::ExpressionBarrier::Level(barrier);
+  return absl::c_any_of(get.table_filters, [&](const auto& entry) {
+    const auto& column = get.GetColumnIds()[entry.GetIndex()];
+    return !IsScore(bind, column) && !IsStoreServed(bind, column) &&
+           duckdb::ExpressionBarrier::LevelsOf(entry.Filter()).lowest < level &&
+           duckdb::ExpressionBarrier::WaitsFor(barrier,
+                                               column.GetPrimaryIndex());
+  });
+}
+
+}  // namespace
 
 bool FiltersRows(const ScanBindData& bind) {
   const auto& [filter, index_only, duals, deferred, filter_scorers,
@@ -157,21 +166,6 @@ bool FiltersRows(const ScanBindData& bind) {
                            return ReadsSeveralColumns(*conjunct);
                          }));
 }
-
-bool FiltersUnstoredColumn(const ScanBindData& bind,
-                           const duckdb::LogicalGet& get,
-                           const duckdb::Expression& barrier) {
-  const auto level = duckdb::ExpressionBarrier::Level(barrier);
-  return absl::c_any_of(get.table_filters, [&](const auto& entry) {
-    const auto& column = get.GetColumnIds()[entry.GetIndex()];
-    return !IsScore(bind, column) && !IsStoreServed(bind, column) &&
-           LevelsOf(entry.Filter()).lowest < level &&
-           duckdb::ExpressionBarrier::WaitsFor(barrier,
-                                               column.GetPrimaryIndex());
-  });
-}
-
-}  // namespace
 
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
                                       const duckdb::LogicalIndex& col_idx) {
@@ -246,42 +240,37 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   // the scan tests the score first
   const bool pushed =
     col_id == kInvertedIndexScoreId
-      ? absl::c_none_of(get.table_filters,
-                        [&](const auto& entry) {
-                          return entry.GetIndex() != column &&
-                                 LevelsOf(entry.Filter()).lowest < level;
-                        })
+      ? absl::c_none_of(
+          get.table_filters,
+          [&](const auto& entry) {
+            return entry.GetIndex() != column &&
+                   duckdb::ExpressionBarrier::LevelsOf(entry.Filter()).lowest <
+                     level;
+          })
       : bind.relation.Reads(col_id);
   bind.score.guards_barrier |= pushed && level != 0;
   return pushed;
 }
 
-bool PushBarrierToRows(duckdb::LogicalGet& get,
-                       const duckdb::BoundColumnRefExpression& ref,
-                       const duckdb::Expression& expr) {
+bool CanRunAfterRows(const duckdb::LogicalGet& get,
+                     duckdb::ProjectionIndex column,
+                     const duckdb::Expression& barrier) {
+  const auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
+  return FiltersRows(bind) && !barrier.IsVolatile() &&
+         !barrier.HasParameter() &&
+         IsStoreServed(bind, get.GetColumnIds()[column]) &&
+         !FiltersUnstoredColumn(bind, get, barrier);
+}
+
+void PushToRows(duckdb::LogicalGet& get, duckdb::ProjectionIndex column,
+                std::unique_ptr<duckdb::Expression> barrier) {
   auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
-  const auto& column = get.GetColumnIds()[ref.Binding().column_index];
-  if (!duckdb::ExpressionBarrier::Contains(expr) || !FiltersRows(bind) ||
-      expr.IsVolatile() || expr.HasParameter() ||
-      !IsStoreServed(bind, column) || FiltersUnstoredColumn(bind, get, expr)) {
-    return false;
-  }
-  const auto index = column.GetPrimaryIndex();
-  auto filter = expr.Copy();
-  duckdb::ExpressionIterator::VisitExpressionMutable<
-    duckdb::BoundColumnRefExpression>(
-    filter, [](duckdb::BoundColumnRefExpression& ref,
-               std::unique_ptr<duckdb::Expression>& child) {
-      child = std::make_unique<duckdb::BoundReferenceExpression>(
-        ref.GetAlias(), ref.GetReturnType(), duckdb::idx_t{0});
-    });
+  const auto index = get.GetColumnIds()[column].GetPrimaryIndex();
   bind.search.row_filters.push_back({
     .columns = {bind.columns.ids[index]},
     .types = {bind.columns.types[index]},
-    .filter = std::make_shared<duckdb::ExpressionFilter>(std::move(filter)),
+    .filter = std::make_shared<duckdb::ExpressionFilter>(std::move(barrier)),
   });
-  bind.score.guards_barrier = true;
-  return true;
 }
 
 bool IResearchPushdownProjectionExpression(

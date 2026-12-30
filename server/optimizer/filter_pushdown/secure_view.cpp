@@ -21,6 +21,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -58,9 +59,13 @@ static bool RetainSecureViewFilter(std::unique_ptr<Expression>& expression,
 static bool AddTableColumns(
   const Expression& expr,
   std::span<const std::reference_wrapper<const LogicalProjection>> projections,
-  const LogicalGet& get, std::vector<column_t>& columns) {
+  const LogicalGet& get, column_binding_set_t& seen,
+  std::vector<column_t>& columns) {
   return ExpressionIterator::AllExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& ref) {
+      if (!seen.insert(ref.Binding()).second) {
+        return true;
+      }
       const auto& [table_index, column_index] = ref.Binding();
       const auto projection =
         absl::c_find_if(projections, [&](const LogicalProjection& proj) {
@@ -68,7 +73,7 @@ static bool AddTableColumns(
         });
       if (projection != projections.end()) {
         return AddTableColumns(*projection->get().expressions[column_index],
-                               projections, get, columns);
+                               projections, get, seen, columns);
       }
       const bool known = table_index == get.table_index &&
                          get.GetColumnIds()[column_index].HasPrimaryIndex();
@@ -99,13 +104,14 @@ static std::optional<std::vector<column_t>> ConditionColumns(
     }
   }
   const auto& get = downCast<LogicalGet>(*op);
+  column_binding_set_t seen;
   std::vector<column_t> columns;
   const bool known =
     get.children.empty() && !get.table_filters.HasFilters() &&
     !get.table_filters.HasMultiColumnFilters() &&
     absl::c_all_of(conditions, [&](const Expression& condition) {
       return !condition.HasSubquery() &&
-             AddTableColumns(condition, projections, get, columns);
+             AddTableColumns(condition, projections, get, seen, columns);
     });
   return known ? std::optional{std::move(columns)} : std::nullopt;
 }
@@ -126,6 +132,12 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
       op->children[0]->EstimateCardinality(optimizer.context));
   }
   FilterPushdown child_pushdown(optimizer, options);
+  const bool adds_barrier = absl::c_any_of(filters, [](const auto& f) {
+    return ExpressionBarrier::Required(*f->filter) &&
+           !ExpressionBarrier::IsBarrier(*f->filter);
+  });
+  const auto condition_columns =
+    adds_barrier ? ConditionColumns(secure_view) : std::nullopt;
   for (auto& f : filters) {
     auto expr = std::move(f->filter);
     if (secure_view.has_source) {
@@ -139,8 +151,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
     // of the boundary node instead
     secure_view.pushed_filters.push_back(expr->ToString());
     if (ExpressionBarrier::Required(*expr)) {
-      expr =
-        ExpressionBarrier::Wrap(std::move(expr), ConditionColumns(secure_view));
+      expr = ExpressionBarrier::Wrap(std::move(expr), condition_columns);
     }
     if (child_pushdown.AddFilter(std::move(expr)) ==
         FilterResult::UNSATISFIABLE) {

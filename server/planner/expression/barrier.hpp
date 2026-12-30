@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
 namespace duckdb {
 
@@ -46,9 +47,9 @@ struct ExpressionBarrier {
   //! Nothing has to wait for an optional filter, which removes only rows that
   //! others remove too
   static Levels LevelsOf(const Expression& filter);
+  static Levels LevelsOf(const TableFilter& filter);
   //! Whether the expression tree contains a barrier
   static bool Contains(const Expression& expr) { return Level(expr) != 0; }
-  //! Puts the filters in the order in which they have to run
   static void Sort(std::vector<std::unique_ptr<Expression>>& filters);
   //! Whether evaluating this expression is observable from the outside, and it
   //! must therefore be wrapped in a barrier before it can be pushed into a

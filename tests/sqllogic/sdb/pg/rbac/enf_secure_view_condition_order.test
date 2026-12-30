@@ -58,6 +58,10 @@ CREATE SECURE VIEW esvo_rowid AS SELECT id, s FROM esvo_data WHERE rowid <> 1;
 
 
 statement ok
+CREATE SECURE VIEW esvo_nested AS SELECT id, s FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM esvo_data) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q WHERE a > 0 AND id <> 2;
+
+
+statement ok
 CREATE SECURE VIEW esvo_places AS SELECT id, s, r FROM (SELECT *, rowid AS r FROM esvo_data) q WHERE id > 0;
 
 
@@ -250,7 +254,7 @@ reads_table	reads_view
 f	t
 
 
-foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_outer_places esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near esvo_range esvo_split_later esvo_join_list
+foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_nested esvo_outer_places esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near esvo_range esvo_split_later esvo_join_list
 
 connection esvo_r user=esvo_reader password=esvo_pw
 query

@@ -375,7 +375,7 @@ SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id 
 query
 EXPLAIN ANALYZE SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id < 5000 AND __internal_barrier(s::INT > 1)
 ----
-analyzed_plan	<REGEX>:[\s\S]*98 rows[\s\S]*
+analyzed_plan	<REGEX>:[\s\S]*TABLE_SCAN[\s\S]*Rows: 98 [\s\S]*Column Filter[\s\S]*
 
 query
 SELECT count(*) FROM scored_idx WHERE body @@ 'apple' AND id <> 2 AND s <> 'hidden' AND __internal_barrier(s::INT > 0) AND __internal_barrier(1 / bm25(scored_idx.tableoid)::VARCHAR::FLOAT > 0)
@@ -392,6 +392,30 @@ query
 SELECT count(*) FROM (SELECT id FROM many_vectors_idx WHERE maxsim(toks, [[1, 0], [0, 1]]) > 0.5 AND id <> 1 AND __internal_barrier(s::INT > 0) ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 5) q
 ----
 5
+
+statement ok
+CREATE TABLE worded(id INTEGER, body VARCHAR, a VARCHAR, b VARCHAR)
+
+statement ok
+INSERT INTO worded VALUES (1, 'apple pear', '1', '1'), (2, 'apple fig', '2', 'hidden'), (3, 'apple kiwi', 'hidden', '2')
+
+statement ok
+CREATE INDEX worded_idx ON worded USING inverted(body barrier_words) INCLUDE (a, b)
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM worded_idx WHERE a <> 'hidden' AND b <> 'hidden' AND __internal_barrier(a::INT > 0) AND __internal_barrier(b::INT > 0)
+----
+{apple,pear}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM worded_idx WHERE a <> 'hidden' AND b <> 'hidden' AND __internal_barrier(b::INT > 0) AND __internal_barrier(__internal_barrier(a::INT > 0))
+----
+{apple,pear}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM worded_idx WHERE a <> 'hidden' AND __internal_barrier(length(b) = 1) AND __internal_barrier(__internal_barrier(b::INT = 1))
+----
+{apple,pear}
 
 # a barrier is never pushed below an operator that removes rows
 statement ok

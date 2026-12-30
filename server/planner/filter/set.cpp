@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <ranges>
 
 #include "iresearch/utils/containers/find.hpp"
@@ -85,6 +86,18 @@ std::unique_ptr<TableFilterSet> TableFilterSet::Copy() const {
 
 static bool IsConjunctionAnd(const Expression& expr) {
   return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
+}
+
+bool TableFilterSet::TakesBarrier(ProjectionIndex col_idx, idx_t level) const {
+  auto lowest = level;
+  if (const auto same = TryGetFilterByColumnIndex(col_idx)) {
+    lowest = std::min(lowest, ExpressionBarrier::LevelsOf(*same).lowest);
+  }
+  return absl::c_all_of(filters, [&](const auto& entry) {
+    const auto other = ExpressionBarrier::LevelsOf(*entry.second);
+    return entry.first == col_idx || other.highest <= lowest ||
+           other.lowest >= level;
+  });
 }
 
 void TableFilterSet::PushFilter(ProjectionIndex col_idx,

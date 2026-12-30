@@ -71,6 +71,7 @@
 #include "server/optimizer/search/plan_common.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -2547,22 +2548,29 @@ void ClaimTsDictFilter(
 
 bool IResearchPushdownRemainingFilter(
   duckdb::LogicalGet& get, std::unique_ptr<duckdb::Expression>& filter) {
-  const auto* column = OnlyColumn(*filter);
-  if (!column) {
+  const auto* ref = OnlyColumn(*filter);
+  if (!ref) {
     return false;
-  }
-  if (!irs::utils::downCast<connector::ScanBindData>(*get.bind_data)
-         .ts_dict.Active()) {
-    return connector::PushBarrierToRows(get, *column, *filter);
   }
   const PlannedScan scan{get};
-  if (!IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)) {
+  auto& bind = scan.Bind();
+  const bool reads_terms = bind.ts_dict.Active();
+  const auto level = duckdb::ExpressionBarrier::Level(*filter);
+  const auto column = ref->Binding().column_index;
+  if (reads_terms
+        ? !IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)
+        : level == 0 || !connector::CanRunAfterRows(get, column, *filter)) {
     return false;
   }
-  const auto column_index = column->Binding().column_index;
-  get.table_filters.PushFilter(column_index,
-                               std::make_unique<duckdb::ExpressionFilter>(
-                                 ColumnFormOf(std::move(filter))));
+  bind.score.guards_barrier |= level != 0;
+  auto form = ColumnFormOf(std::move(filter));
+  if (level != 0 && (connector::FiltersRows(bind) ||
+                     !get.table_filters.TakesBarrier(column, level))) {
+    connector::PushToRows(get, column, std::move(form));
+  } else {
+    get.table_filters.PushFilter(
+      column, std::make_unique<duckdb::ExpressionFilter>(std::move(form)));
+  }
   return true;
 }
 

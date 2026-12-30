@@ -615,16 +615,11 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
   }
   BuildRowFilters(state, bind_data);
   if (state.col_filters.size() > 1) {
-    const auto levels_of = [](const ScanGlobalState::ColFilter& cf) {
-      return duckdb::ExpressionBarrier::LevelsOf(
-        *duckdb::ExpressionFilter::GetExpressionFilter(*cf.filter,
-                                                       "InitScanState")
-           .expr);
-    };
-    absl::c_stable_sort(state.col_filters,
-                        [&](const auto& left, const auto& right) {
-                          return levels_of(left) < levels_of(right);
-                        });
+    absl::c_stable_sort(
+      state.col_filters, [](const auto& left, const auto& right) {
+        return duckdb::ExpressionBarrier::LevelsOf(*left.filter) <
+               duckdb::ExpressionBarrier::LevelsOf(*right.filter);
+      });
   }
   if (!bind_data.plan_cache.deferred) {
     AddDeferredChecks(state, bind_data.search.deferred);

@@ -25,7 +25,6 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/empty_result.hpp"
 
 namespace duckdb {
@@ -107,26 +106,9 @@ bool FilterPushdown::PushdownBarrierFilter(LogicalGet& get,
       })) {
     return false;
   }
-  // the scan runs all filters of a column together, so one of any two columns
-  // has to be able to run completely before the other
-  const auto column = bindings[0].column_index;
-  const auto levels_of = [](const TableFilter& table_filter) {
-    return ExpressionBarrier::LevelsOf(*ExpressionFilter::GetExpressionFilter(
-                                          table_filter, "PushdownBarrierFilter")
-                                          .expr);
-  };
-  auto lowest = filter.barrier_level;
-  if (const auto same = get.table_filters.TryGetFilterByColumnIndex(column)) {
-    lowest = std::min(lowest, levels_of(*same).lowest);
-  }
-  for (const auto& entry : get.table_filters) {
-    if (entry.GetIndex() == column) {
-      continue;
-    }
-    const auto other = levels_of(entry.Filter());
-    if (other.highest > lowest && other.lowest < filter.barrier_level) {
-      return false;
-    }
+  if (!get.table_filters.TakesBarrier(bindings[0].column_index,
+                                      filter.barrier_level)) {
+    return false;
   }
   return combiner.TryPushdownGenericExpression(get, expr) ==
          FilterPushdownResult::PUSHED_DOWN_FULLY;

@@ -130,6 +130,12 @@ ExpressionBarrier::Levels ExpressionBarrier::LevelsOf(
   return levels.value_or(Levels{.highest = 0, .lowest = 0});
 }
 
+ExpressionBarrier::Levels ExpressionBarrier::LevelsOf(
+  const TableFilter& filter) {
+  return LevelsOf(
+    *ExpressionFilter::GetExpressionFilter(filter, "LevelsOf").expr);
+}
+
 void ExpressionBarrier::Sort(
   std::vector<std::unique_ptr<Expression>>& filters) {
   absl::c_stable_sort(filters, [](const auto& left, const auto& right) {

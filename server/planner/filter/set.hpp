@@ -32,6 +32,10 @@ class TableFilterSet {
   bool HasFilters() const { return !filters.empty(); }
   idx_t FilterCount() const { return filters.size(); }
   bool HasMultiColumnFilters() const { return !multi_column_filters.empty(); }
+  //! Whether a barrier can join the filters of the column. All filters of a
+  //! column run together, so of any two columns one has to be able to run
+  //! completely before the other
+  bool TakesBarrier(ProjectionIndex col_idx, idx_t level) const;
   bool HasFilter(ProjectionIndex col_idx) const {
     return filters.contains(col_idx);
   }

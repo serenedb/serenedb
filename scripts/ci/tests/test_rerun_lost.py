@@ -14,6 +14,7 @@ LOST = "The self-hosted runner lost communication with the server. Verify the ma
 SHUTDOWN = "The runner has received a shutdown signal. This can happen when the runner service is stopped."
 FAILED_TEST = "Process completed with exit code 1."
 CANCELED = "The operation was canceled."
+NO_MACHINE = "The job was not acquired by Runner of type hosted even after multiple attempts"
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 
@@ -75,6 +76,16 @@ def test_a_lost_vm_only_the_jobs_log_names_counts_and_another_cancel_or_a_test_t
 def test_a_real_failure_or_a_lost_runner_off_aws_is_left_alone():
     assert plan(run(1), {1: [job(11, "aws-i-0abc")]}, {11: [FAILED_TEST]}) is None
     assert plan(run(2), {2: [job(21, "ranetka-1")]}, {21: [LOST]}) is None
+
+
+def test_a_job_github_found_no_machine_for_asks_again_and_one_someone_cancelled_does_not():
+    macos = job(12, "", "cancelled")
+    assert plan(run(1, "jobs-schedule.yml", "main"), {1: [job(11, "aws-i-0abc", "success"), macos]},
+                {12: [NO_MACHINE]}) == ("rerun-failed-jobs", 1)
+    assert plan(run(1, "jobs-schedule.yml", "main"), {1: [job(11, "ranetka-1"), macos]},
+                {11: [FAILED_TEST], 12: [NO_MACHINE]}) == ("rerun-job", 12)
+    assert plan(run(1, "jobs-schedule.yml", "main"), {1: [macos]}, {12: [CANCELED]}) is None
+    assert plan(run(1, "jobs-schedule.yml", "main", conclusion="cancelled"), {1: [macos]}, {12: [NO_MACHINE]}) is None
 
 
 def test_a_run_gets_at_most_five_reruns():
@@ -168,7 +179,10 @@ def test_every_watched_workflow_hands_a_failed_run_to_rerun_lost_after_all_its_j
         handing = [name for name, block in jobs.items() if "gh workflow run rerun-lost.yml" in block]
         assert len(handing) == 1, workflow
         block = jobs[handing[0]]
-        assert "    if: failure()\n" in block and "      actions: write\n" in block, workflow
+        no_machine = [name for name, other in jobs.items() if "build-macos-reusable.yml" in other]
+        condition = " || ".join(["failure()", *(f"needs.{name}.result == 'abandoned'" for name in no_machine)])
+        assert f"    if: {condition}\n" in block and "      actions: write\n" in block, workflow
+        assert set(no_machine) <= needs_of(block), workflow
         assert ('gh workflow run rerun-lost.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID" '
                 '-f attempt="$GITHUB_RUN_ATTEMPT"') in block, workflow
         after, todo = set(), list(needs_of(block))

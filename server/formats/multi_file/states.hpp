@@ -211,7 +211,8 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   bool claims_in_order = true;
   std::atomic<idx_t> claim_budget{DConstants::INVALID_INDEX};
   std::atomic<idx_t> files_wanted{DConstants::INVALID_INDEX};
-  idx_t files_taken = 0;
+  std::atomic<idx_t> files_taken{0};
+  mutable std::atomic<bool> shows_progress{false};
   idx_t files_done = 0;
   idx_t run_files = 1;
   std::unique_ptr<HeldMemory> held_memory;

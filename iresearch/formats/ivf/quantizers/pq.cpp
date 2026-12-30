@@ -29,6 +29,7 @@
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/pq_codebook.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/sort/keys.hpp"
@@ -473,10 +474,10 @@ std::shared_ptr<const QuantizerCodebook> ProductQuantizerStats<M>::MakeCodebook(
     this, query);
 }
 
-uint32_t NearestCentroid(const float* __restrict x, uint32_t dsub,
-                         const float* __restrict cent_t,
-                         const float* __restrict cnorm,
-                         float* __restrict dist) {
+uint32_t NearestCentroid(const float* IRS_RESTRICT x, uint32_t dsub,
+                         const float* IRS_RESTRICT cent_t,
+                         const float* IRS_RESTRICT cnorm,
+                         float* IRS_RESTRICT dist) {
   float x2 = 0.f;
   for (uint32_t j = 0; j < dsub; ++j) {
     x2 += x[j] * x[j];
@@ -486,7 +487,7 @@ uint32_t NearestCentroid(const float* __restrict x, uint32_t dsub,
   }
   for (uint32_t j = 0; j < dsub; ++j) {
     const float xj = -2.f * x[j];
-    const float* __restrict cj = cent_t + j * kPq8Ksub;
+    const float* IRS_RESTRICT cj = cent_t + j * kPq8Ksub;
     for (size_t c = 0; c < kPq8Ksub; ++c) {
       dist[c] += xj * cj[c];
     }
@@ -633,8 +634,8 @@ void InitSpread(const float* x, size_t n, uint32_t dsub, uint32_t k,
     absl::c_fill(dist, 0.f);
     for (uint32_t j = 0; j < dsub; ++j) {
       const float pj = p[j];
-      const float* __restrict col = xt.data() + j * n;
-      float* __restrict d = dist.data();
+      const float* IRS_RESTRICT col = xt.data() + j * n;
+      float* IRS_RESTRICT d = dist.data();
       for (size_t r = 0; r < n; ++r) {
         const float t = col[r] - pj;
         d[r] += t * t;
@@ -1060,14 +1061,14 @@ class ProductQuantizer8Codebook final : public QuantizerCodebook {
     const float* norms = _stats->CentroidNorms();
     for (size_t m = 0; m < pq.m; ++m) {
       const float* q = query.data() + m * dsub;
-      const float* __restrict ct = cent_t + m * dsub * kPq8Ksub;
-      float* __restrict out = _lut.data() + m * kPq8Ksub;
+      const float* IRS_RESTRICT ct = cent_t + m * dsub * kPq8Ksub;
+      float* IRS_RESTRICT out = _lut.data() + m * kPq8Ksub;
       if constexpr (M == VectorMetric::L2Sqr) {
         float q2 = 0.f;
         for (size_t j = 0; j < dsub; ++j) {
           q2 += q[j] * q[j];
         }
-        const float* __restrict cn = norms + m * kPq8Ksub;
+        const float* IRS_RESTRICT cn = norms + m * kPq8Ksub;
         for (size_t c = 0; c < kPq8Ksub; ++c) {
           out[c] = cn[c] + q2;
         }

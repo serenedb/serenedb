@@ -42,13 +42,6 @@ constexpr size_t kPagesPerThread = 256;
 constexpr size_t kPagesPerRun = 3;
 constexpr size_t kLeastRuns = kPagesPerThread / kPagesPerRun;
 
-void AskFor(duckdb::ClientContext& context,
-            duckdb::TemporaryMemoryState& memory, size_t bytes) {
-  const size_t limit =
-    duckdb::TemporaryMemoryManager::Get(context).GetMemoryLimit(context);
-  memory.SetRemainingSizeAndUpdateReservation(context, std::min(bytes, limit));
-}
-
 size_t OutputBytes(const duckdb::LogicalType& type) {
   switch (type.InternalType()) {
     case duckdb::PhysicalType::STRUCT:
@@ -249,7 +242,7 @@ void RowSorter::AskForMemory() {
   constexpr size_t kStepShare = 8;
   const size_t wanted = _used + _spilling + CollectingBytes();
   if (wanted > _memory->GetRemainingSize()) {
-    AskFor(_context, *_memory, 2 * wanted);
+    _memory->AskFor(_context, 2 * wanted);
   } else if (wanted >
              std::min<size_t>(_asked_until, _memory->GetReservation())) {
     _memory->UpdateReservation(_context);
@@ -804,7 +797,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
   const size_t runs = _runs.size();
   const size_t merging_bytes =
     (runs == 0 ? 1 : kPeakOfReadingRuns) * MergingBytes(runs);
-  AskFor(_context, *_memory, _used + _threads * merging_bytes);
+  _memory->AskFor(_context, _used + _threads * merging_bytes);
   const size_t memory = _memory->GetReservation();
   const size_t free = memory - std::min<size_t>(memory, _used);
   const size_t threads =
@@ -870,7 +863,7 @@ size_t RowSorter::Merging::SplitForOneReader(duckdb::ClientContext& context) {
 
 size_t RowSorter::Merging::RoomFor(duckdb::ClientContext& context,
                                    size_t bytes) const {
-  AskFor(context, *memory, needed_bytes + bytes);
+  memory->AskFor(context, needed_bytes + bytes);
   const size_t reserved = memory->GetReservation();
   return std::min(bytes, reserved - std::min(reserved, needed_bytes));
 }

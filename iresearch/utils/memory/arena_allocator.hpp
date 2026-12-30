@@ -113,6 +113,8 @@ class ArenaAllocator final : public AllocatorBase {
   //! Get the currently allocated size in bytes (cached, read from
   //! "allocated_size")
   idx_t AllocationSize() const { return allocated_size; }
+  idx_t RoomInBlock() const { return static_cast<idx_t>(end - position); }
+  idx_t NextBlockSize() const;
 
   template<typename T, typename... ARGS>
   T* Make(ARGS&&... args) {

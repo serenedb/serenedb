@@ -111,6 +111,51 @@ TEST_F(TemporaryMemoryManagerTest, OperatorLimitAppliesWhenTheSessionIsFull) {
   auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
   EXPECT_EQ(state->GetReservation(), 8 * kMiB);
+
+  LimitServer(64 * kMiB);
+  state->SetRemainingSizeAndUpdateReservation(context, 256 * kMiB);
+  EXPECT_EQ(state->GetReservation(), 8 * kMiB);
+}
+
+TEST_F(TemporaryMemoryManagerTest, AskingForMoreDoesNotGiveLess) {
+  duckdb::ClientContext context;
+  auto& manager = duckdb::TemporaryMemoryManager::Get(context);
+  const auto limit = manager.GetMemoryLimit(context);
+  for (const duckdb::idx_t wanted_by_other : {0, 4, 16}) {
+    SCOPED_TRACE(wanted_by_other);
+    auto other = manager.Register(context);
+    other->SetZero();
+    if (wanted_by_other != 0) {
+      other->AskFor(context, wanted_by_other * kMiB);
+      EXPECT_EQ(other->GetReservation(), wanted_by_other * kMiB);
+    }
+    const auto left = limit - wanted_by_other * kMiB;
+    duckdb::idx_t before = 0;
+    for (const duckdb::idx_t wanted : {8, 16, 32, 48, 57, 58, 64, 128, 1024}) {
+      SCOPED_TRACE(wanted);
+      auto state = manager.Register(context);
+      state->AskFor(context, wanted * kMiB);
+      EXPECT_GE(state->GetReservation(), before);
+      EXPECT_LE(state->GetReservation(), left);
+      before = state->GetReservation();
+    }
+    EXPECT_GE(before, left / 8 * 7);
+  }
+}
+
+TEST_F(TemporaryMemoryManagerTest, SharesMemoryWithStatesThatAskForAllOfIt) {
+  duckdb::ClientContext context;
+  auto& manager = duckdb::TemporaryMemoryManager::Get(context);
+  auto first = manager.Register(context);
+  first->AskFor(context, 8 * kMiB);
+  auto second = manager.Register(context);
+  second->AskFor(context, 1024 * kMiB);
+  const auto before = second->GetReservation();
+  first->AskFor(context, 1024 * kMiB);
+  EXPECT_GE(first->GetReservation(), 8 * kMiB);
+  EXPECT_EQ(second->GetReservation(), before);
+  EXPECT_LE(first->GetReservation() + second->GetReservation(),
+            manager.GetMemoryLimit(context));
 }
 
 TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {
@@ -120,4 +165,6 @@ TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {
   auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
   EXPECT_EQ(state->GetReservation(), 128 * kMiB);
+  state->AskFor(context, 256 * kMiB);
+  EXPECT_EQ(state->GetReservation(), 256 * kMiB);
 }

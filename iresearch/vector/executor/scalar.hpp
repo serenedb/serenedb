@@ -17,7 +17,9 @@
 #include <type_traits>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -254,8 +256,9 @@ struct ScalarExecutor {
     auto assert_restrict = [&](auto input_index) {
       constexpr idx_t INPUT_INDEX = decltype(input_index)::value;
       if constexpr (!(CONSTANT_MASK & (uint64_t(1) << INPUT_INDEX))) {
-        auto data = std::get<INPUT_INDEX>(input_data);
-        ASSERT_RESTRICT(data, data + count, result_data, result_data + count);
+        const void* data = std::get<INPUT_INDEX>(input_data);
+        const void* end = std::get<INPUT_INDEX>(input_data) + count;
+        D_ASSERT(end <= result_data || result_data + count <= data);
       }
     };
     (assert_restrict(std::integral_constant<idx_t, Is>{}), ...);
@@ -372,8 +375,10 @@ struct ScalarExecutor {
                                         result_validity, adapter);
         return;
       default:
-        throw InternalException(
-          "Invalid nullable generic scalar executor selection profile");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Invalid nullable generic scalar executor selection profile"));
     }
   }
 
@@ -446,8 +451,10 @@ struct ScalarExecutor {
                                       adapter);
         return;
       default:
-        throw InternalException(
-          "Invalid non-null generic scalar executor selection profile");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Invalid non-null generic scalar executor selection profile"));
     }
   }
 
@@ -592,8 +599,9 @@ struct ScalarExecutor {
             }
             break;
           default:
-            throw InternalException(
-              "Invalid flat/constant scalar executor profile");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Invalid flat/constant scalar executor profile"));
         }
       }
     }
@@ -1069,7 +1077,8 @@ struct ScalarExecutor {
                       SelectionVector* true_sel, SelectionVector* false_sel,
                       ADAPTER& adapter) {
     if (!true_sel && !false_sel) {
-      throw InternalException("Either true or false sel must be set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Either true or false sel must be set"));
     }
     if (!sel) {
       sel = FlatVector::IncrementalSelectionVector();

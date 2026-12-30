@@ -109,7 +109,7 @@ static void EnumCodeFunction(DataChunk& input, ExpressionState& state,
 
 static void CheckEnumParameter(const Expression& expr) {
   if (expr.HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 }
 
@@ -118,7 +118,8 @@ static std::unique_ptr<FunctionData> BindEnumFunction(
   auto& arguments = input.GetArguments();
   CheckEnumParameter(*arguments[0]);
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM) {
-    throw BinderException("This function needs an ENUM as an argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("This function needs an ENUM as an argument"));
   }
   return nullptr;
 }
@@ -148,21 +149,25 @@ static std::unique_ptr<FunctionData> BindEnumRangeBoundaryFunction(
   }
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM &&
       arguments[0]->GetReturnType() != LogicalType::SQLNULL) {
-    throw BinderException("This function needs an ENUM as an argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("This function needs an ENUM as an argument"));
   }
   if (arguments[1]->GetReturnType().id() != LogicalTypeId::ENUM &&
       arguments[1]->GetReturnType() != LogicalType::SQLNULL) {
-    throw BinderException("This function needs an ENUM as an argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("This function needs an ENUM as an argument"));
   }
   if (arguments[0]->GetReturnType() == LogicalType::SQLNULL &&
       arguments[1]->GetReturnType() == LogicalType::SQLNULL) {
-    throw BinderException("This function needs an ENUM as an argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("This function needs an ENUM as an argument"));
   }
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::ENUM &&
       arguments[1]->GetReturnType().id() == LogicalTypeId::ENUM &&
       arguments[0]->GetReturnType() != arguments[1]->GetReturnType()) {
-    throw BinderException(
-      "The parameters need to link to ONLY one enum OR be NULL ");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("The parameters need to link to ONLY one enum OR be NULL "));
   }
   return nullptr;
 }

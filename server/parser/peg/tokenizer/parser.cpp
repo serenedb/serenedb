@@ -16,7 +16,8 @@
 
 #include <string>
 
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/marked_name.hpp"
 #include "server/parser/peg/matcher/matcher.hpp"
 #include "server/parser/peg/special_string_utils.hpp"
@@ -33,11 +34,10 @@ bool ParserTokenizerBehavior::IsEmptyQuotedIdentifier(std::string_view sql,
 void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type,
                                         bool unterminated) {
   if (type == TokenType::COMMENT && unterminated) {
-    throw ParserException::SyntaxError(
-      sql,
-      absl::StrCat("unterminated /* comment at or near \"",
-                   sql.substr(start, end - start), "\""),
-      optional_idx(start));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("unterminated /* comment at or near \"",
+                            sql.substr(start, end - start), "\""),
+                    CURSOR_POS(QueryLocation(start, 0)));
   }
   if (type == TokenType::IDENTIFIER) {
     CheckName(start, end);
@@ -56,8 +56,9 @@ void ParserTokenizerBehavior::CheckName(idx_t start, idx_t end) {
     name = name.substr(1, name.size() - 2);
   }
   if (name.empty()) {
-    throw ParserException::SyntaxError(sql, "zero-length delimited identifier",
-                                       optional_idx(start));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("zero-length delimited identifier"),
+                    CURSOR_POS(QueryLocation(start, 0)));
   }
   if (IsMarkedName(name)) {
     OnMarkedName(start);
@@ -76,11 +77,13 @@ void ParserTokenizerBehavior::OnLastToken(TokenizeState state,
                                           idx_t last_pos) {
   switch (state) {
     case TokenizeState::STRING_LITERAL:
-      throw ParserException::SyntaxError(sql, "unterminated string literal",
-                                         optional_idx(last_pos));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("unterminated string literal"),
+                      CURSOR_POS(QueryLocation(last_pos, 0)));
     case TokenizeState::QUOTED_IDENTIFIER:
-      throw ParserException::SyntaxError(sql, "unterminated quoted identifier",
-                                         optional_idx(last_pos));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("unterminated quoted identifier"),
+                      CURSOR_POS(QueryLocation(last_pos, 0)));
     default:
       break;
   }
@@ -88,8 +91,9 @@ void ParserTokenizerBehavior::OnLastToken(TokenizeState state,
 }
 
 void ParserTokenizerBehavior::OnMarkedName(idx_t start) {
-  throw ParserException::SyntaxError(
-    sql, "a name can't start with U+FFFE or U+FFFF", optional_idx(start));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                  ERR_MSG("a name can't start with U+FFFE or U+FFFF"),
+                  CURSOR_POS(QueryLocation(start, 0)));
 }
 
 void ParserTokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {
@@ -99,15 +103,15 @@ void ParserTokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {
     const auto base = prefix == 'x'   ? "hexadecimal"
                       : prefix == 'o' ? "octal"
                                       : "binary";
-    throw ParserException::SyntaxError(
-      sql, absl::StrCat("invalid ", base, " integer at or near \"", text, "\""),
-      optional_idx(start));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("invalid ", base, " integer at or near \"", text, "\""),
+      CURSOR_POS(QueryLocation(start, 0)));
   }
-  throw ParserException::SyntaxError(
-    sql,
-    absl::StrCat("trailing junk after numeric literal at or near \"", text,
-                 "\""),
-    optional_idx(start));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG("trailing junk after numeric literal at or near \"", text, "\""),
+    CURSOR_POS(QueryLocation(start, 0)));
 }
 
 }  // namespace duckdb

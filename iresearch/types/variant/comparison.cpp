@@ -31,6 +31,8 @@
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 
 namespace duckdb {
@@ -332,8 +334,9 @@ VariantComparisonType GetVariantComparisonType(VariantLogicalType type) {
     case VariantLogicalType::OBJECT:
       return VariantComparisonType::OBJECT;
     default:
-      throw NotImplementedException("Variant type %s is not supported",
-                                    magic_enum::enum_name(type));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Variant type ", magic_enum::enum_name(type),
+                              " is not supported"));
   }
 }
 
@@ -382,8 +385,9 @@ hugeint_t VariantGetTimestampValue(VariantLogicalType type_id,
     case VariantLogicalType::TIMESTAMP_NANOS:
       return hugeint_t(node.GetData<int64_t>());
     default:
-      throw InternalException(
-        "VariantGetTimestampValue called on non-TIMESTAMP type");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("VariantGetTimestampValue called on non-TIMESTAMP type"));
   }
 }
 
@@ -395,8 +399,9 @@ hugeint_t VariantGetTimestampTZValue(VariantLogicalType type_id,
     case VariantLogicalType::TIMESTAMP_NANOS_TZ:
       return hugeint_t(node.GetData<int64_t>());
     default:
-      throw InternalException(
-        "VariantGetTimestampTZValue called on non-TIMESTAMP_TZ type");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("VariantGetTimestampTZValue called on non-TIMESTAMP_TZ type"));
   }
 }
 
@@ -408,7 +413,8 @@ int64_t VariantGetTimeValue(VariantLogicalType type_id,
     case VariantLogicalType::TIME_NANOS:
       return node.GetData<int64_t>();
     default:
-      throw InternalException("VariantGetTimeValue called on non-TIME type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("VariantGetTimeValue called on non-TIME type"));
   }
 }
 

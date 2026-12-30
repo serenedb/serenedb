@@ -61,7 +61,7 @@ TEST(SqlFunctions, ARepeatedSignatureIsRefused) {
   sdb::catalog::Builtins builtins;
   duckdb::BuiltinFunctions loader{builtins};
   RegisterAnswer(loader);
-  EXPECT_THROW(RegisterAnswer(loader), duckdb::Exception);
+  EXPECT_THROW(RegisterAnswer(loader), irs::SqlException);
 }
 
 TEST(SqlFunctions, ARepeatedCastIsRefused) {
@@ -72,7 +72,7 @@ TEST(SqlFunctions, ARepeatedCastIsRefused) {
   casts.RegisterCastFunction(text, own, duckdb::DefaultCasts::NopCast);
   EXPECT_THROW(
     casts.RegisterCastFunction(text, own, duckdb::DefaultCasts::NopCast),
-    duckdb::Exception);
+    irs::SqlException);
 }
 
 }  // namespace

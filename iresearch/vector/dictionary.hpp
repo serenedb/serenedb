@@ -11,10 +11,46 @@
 
 #pragma once
 
+#include <atomic>
+#include <string>
+
+#include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
+
+class TextHashes final : public ObjectCacheEntry {
+ public:
+  explicit TextHashes(idx_t size);
+  explicit TextHashes(const Vector& texts);
+
+  idx_t GetEstimatedCacheMemory() const final {
+    return hashes.size() * sizeof(hash_t);
+  }
+  const Vector& GetAll(const Vector& texts);
+  const Vector& Get(const Vector& texts, const SelectionVector& entries,
+                    const SelectionVector* rows, idx_t count);
+
+ private:
+  bool GoesFirst() const final { return true; }
+
+  Vector hashes;
+  std::atomic<bool> complete{false};
+};
+
+struct CachedTexts {
+  GlobalObjectCache::Handle cache;
+  std::string key;
+  idx_t cached_size = 0;
+  idx_t row_count = 0;
+  idx_t mean_length = 0;
+  mutable idx_t holders = 0;
+
+  idx_t VectorCount() const {
+    return (row_count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
+  }
+};
 
 //! The DictionaryEntry holds a child Vector for dictionary-encoded vectors
 class DictionaryEntry {
@@ -32,7 +68,9 @@ class DictionaryEntry {
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
-  mutable std::unique_ptr<Vector> cached_hashes;
+  mutable std::shared_ptr<TextHashes> cached_hashes;
+  mutable bool looked_for_hashes = false;
+  std::weak_ptr<const CachedTexts> cached_texts;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a
@@ -172,7 +210,11 @@ struct DictionaryVector {
       .GetEntry()
       .global_dictionary;
   }
-  static const Vector& GetCachedHashes(const Vector& input);
+  static const Vector& GetCachedHashes(const Vector& input,
+                                       const SelectionVector* rows,
+                                       idx_t count);
+  static bool HasCachedHashes(const Vector& input);
+  static void KeepHashes(const Vector& input);
 };
 
 }  // namespace duckdb

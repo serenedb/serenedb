@@ -68,6 +68,7 @@ class GroupingSetTable {
   void SetGroupingValues();
   void InitializeLayout(std::vector<LogicalType> types);
   bool HashHoldsKey() const;
+  bool ReadsColumnOf(idx_t group) const;
 
   std::shared_ptr<TupleDataLayout> layout_ptr;
 };

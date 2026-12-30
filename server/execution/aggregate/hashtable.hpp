@@ -24,6 +24,7 @@
 #include "server/execution/collection/partitioned_tuple_data.hpp"
 #include "server/execution/collection/row_matcher.hpp"
 #include "server/execution/collection/row_operations.hpp"
+#include "server/execution/collection/string_references.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/group_runs.hpp"
 
@@ -187,7 +188,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! data in the group chunk. When resize = true, aggregates will not be
   //! computed but instead just assigned.
   idx_t AddChunk(DataChunk& groups, DataChunk& payload,
-                 const std::vector<idx_t>& filter);
+                 const std::vector<idx_t>& filter,
+                 optional_ptr<Vector> group_hashes = nullptr);
   idx_t AddChunk(DataChunk& groups, Vector& group_hashes, DataChunk& payload,
                  const std::vector<idx_t>& filter);
   idx_t AddChunk(DataChunk& groups, GroupRuns& runs, Vector& run_hashes,
@@ -327,6 +329,11 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void Repartition(TupleDataPinProperties properties =
                      TupleDataPinProperties::UNPIN_AFTER_DONE);
   std::shared_ptr<ArenaAllocator> GetAggregateAllocator();
+  void ReferToStrings(StringReferenceLimits& limits,
+                      optional_ptr<Pipeline> pipeline);
+  void KeepTextHashes(const DataChunk& groups);
+  void DropStringReferences();
+  StringReferences& GetStringReferences() { return string_references; }
 
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
@@ -434,6 +441,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! The data of the HT
   std::unique_ptr<PartitionedTupleData> partitioned_data;
   PartitionedTupleDataAppendState partitioned_append;
+  StringReferences string_references;
 
   //! Predicates for matching groups (always ExpressionType::COMPARE_EQUAL)
   std::vector<ExpressionType> predicates;
@@ -491,6 +499,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Destroy the HT
   void Destroy();
   void DestroyUncommitted(PartitionedTupleDataAppendState& append_state);
+
+  void PrefetchTexts(const DataChunk& groups, const data_ptr_t group_rows[],
+                     idx_t count);
 
   //! Initializes the PartitionedTupleData
   void InitializePartitionedData();

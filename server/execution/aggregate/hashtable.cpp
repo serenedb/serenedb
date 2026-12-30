@@ -25,6 +25,8 @@
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/prefetch.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
@@ -212,13 +214,31 @@ void GroupedAggregateHashTable::Repartition(
   D_ASSERT(old->GetPartitions().size() !=
            partitioned_data->GetPartitions().size());
   absl::Cleanup destroy = [&] { DestroyStates(*old); };
-  old->Repartition(context, *partitioned_data, nullptr, properties);
+  old->Repartition(context, *partitioned_data, nullptr, false, properties);
   std::move(destroy).Cancel();
 }
 
 std::shared_ptr<ArenaAllocator>
 GroupedAggregateHashTable::GetAggregateAllocator() {
   return aggregate_allocator;
+}
+
+void GroupedAggregateHashTable::ReferToStrings(
+  StringReferenceLimits& limits, const optional_ptr<Pipeline> pipeline) {
+  string_references.Enable(partitioned_append.chunk_state, *layout_ptr, limits,
+                           pipeline);
+}
+
+void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
+  if (partitioned_append.chunk_state.string_references &&
+      string_references.EnterBlock(groups)) {
+    absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
+  }
+}
+
+void GroupedAggregateHashTable::DropStringReferences() {
+  partitioned_append.chunk_state.string_references = nullptr;
+  string_references.Clear();
 }
 
 GroupedAggregateHashTable::~GroupedAggregateHashTable() { Destroy(); }
@@ -850,6 +870,55 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   return new_group_count;
 }
 
+static bool RarelyRepeatsCachedTexts(const Vector& input) {
+  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return false;
+  }
+  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
+  const auto texts = entry.cached_texts.lock();
+  return texts && input.size() * texts->VectorCount() < 2 * entry.data.size();
+}
+
+void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
+                                              const data_ptr_t group_rows[],
+                                              const idx_t count) {
+  const auto& rows = state.group_compare_vector;
+  for (idx_t column = 0; column < groups.ColumnCount(); column++) {
+    if (!RarelyRepeatsCachedTexts(groups.data[column])) {
+      continue;
+    }
+    const auto& format =
+      partitioned_append.chunk_state.vector_data[column].unified;
+    const auto texts = UnifiedVectorFormat::GetData<string_t>(format);
+    const auto offset = layout_ptr->GetOffsets()[column];
+    for (idx_t i = 0; i < count; i++) {
+      const auto row = rows.get_index_unsafe(i);
+      __builtin_prefetch(texts + format.sel->get_index(row));
+      __builtin_prefetch(group_rows[row] + offset);
+    }
+    for (idx_t i = 0; i < count; i++) {
+      const auto row = rows.get_index_unsafe(i);
+      const auto group_text = Load<string_t>(group_rows[row] + offset);
+      irs::PrefetchTwoLines(texts[format.sel->get_index(row)].GetData());
+      irs::PrefetchTwoLines(group_text.GetData());
+    }
+  }
+}
+
+static void SliceDictionary(Vector& result, Vector& input,
+                            const SelectionVector& entries, const idx_t count) {
+  auto entry = downCast<DictionaryBuffer>(input.BufferMutable()).GetEntryPtr();
+  if (DictionaryVector::HasCachedHashes(input)) {
+    result.Dictionary(std::move(entry), entries, count);
+    return;
+  }
+  result.Slice(entry->data, entries, count);
+  if (!entry->cached_texts.expired()) {
+    downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
+      entry->cached_texts;
+  }
+}
+
 optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
   DataChunk& groups, DataChunk& payload, const std::vector<idx_t>& filter) {
   // dictionary vector - check if this is a duplicate eliminated dictionary from
@@ -861,15 +930,14 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
     // storage
     return optional_idx();
   }
-  const auto& dictionary_vector = DictionaryVector::Child(dict_col);
   return AddDictionaryGroups(
     groups, payload, filter, opt_dict_size.GetIndex(),
     DictionaryVector::DictionaryId(dict_col),
     DictionaryVector::SelVector(dict_col),
     [&](DataChunk& unique_values, const SelectionVector& unique_entries,
         idx_t unique_count) {
-      unique_values.data[0].Slice(dictionary_vector, unique_entries,
-                                  unique_count);
+      SliceDictionary(unique_values.data[0], groups.data[0], unique_entries,
+                      unique_count);
     });
 }
 
@@ -929,9 +997,8 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(
                                         strides[col_idx + 1] /
                                         strides[col_idx]);
         }
-        unique_values.data[col_idx].Slice(
-          DictionaryVector::Child(groups.data[col_idx]), column_entries,
-          unique_count);
+        SliceDictionary(unique_values.data[col_idx], groups.data[col_idx],
+                        column_entries, unique_count);
       }
     });
 }
@@ -1005,15 +1072,33 @@ optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
-                                          const std::vector<idx_t>& filter) {
+                                          const std::vector<idx_t>& filter,
+                                          optional_ptr<Vector> group_hashes) {
   // check if we can use an optimized path that utilizes compressed vectors
   auto result = TryAddCompressedGroups(groups, payload, filter);
   if (result.IsValid()) {
     sink_count += groups.size();
     return result.GetIndex();
   }
-  state.runs.Hash(groups, state.hashes);
-  return AddChunk(groups, state.runs, state.hashes, payload, filter);
+  if (!group_hashes) {
+    state.runs.Hash(groups, state.hashes);
+    return AddChunk(groups, state.runs, state.hashes, payload, filter);
+  }
+#ifdef DEBUG
+  Vector computed_hashes(LogicalType::HASH, groups.size());
+  groups.Hash(computed_hashes);
+  for (idx_t i = 0; i < groups.size(); i++) {
+    D_ASSERT(FlatVector::GetData<hash_t>(computed_hashes)[i] ==
+             FlatVector::GetData<hash_t>(*group_hashes)[i]);
+  }
+#endif
+  state.runs.Reduce(groups);
+  if (state.runs.count != groups.size()) {
+    VectorOperations::Copy(*group_hashes, state.hashes, state.runs.starts,
+                           state.runs.count, 0, 0);
+    group_hashes = state.hashes;
+  }
+  return AddChunk(groups, state.runs, *group_hashes, payload, filter);
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, GroupRuns& runs,
@@ -1398,6 +1483,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
           state.group_compare_vector.get_index_unsafe(need_compare_idx);
         const auto& entry = entries[ht_offsets[index]];
         addresses[index] = entry.GetPointer();
+      }
+
+      if (!layout_ptr->AllConstant()) {
+        PrefetchTexts(groups, addresses, need_compare_count);
       }
 
       // Perform group comparisons
@@ -2336,6 +2425,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   Destroy();
   aggregate_allocator->Reset();
   stored_allocators.clear();
+  string_references.Clear();
 
   radix_bits = radix_bits_p;
   InitializePartitionedData();

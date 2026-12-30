@@ -13,9 +13,13 @@
 
 #include "iresearch/types/hash.hpp"
 
+#include <algorithm>
+#include <atomic>
+
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/prefetch.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -49,9 +53,11 @@ hash_t CachedHashOp::Operation(hash_t input) {
   return input;
 }
 
+constexpr hash_t kCombineFactor = 0xd6e8feb86659fd93U;
+
 hash_t CombineHashScalar(hash_t a, hash_t b) {
   a ^= a >> 32;
-  a *= 0xd6e8feb86659fd93U;
+  a *= kCombineFactor;
   return a ^ b;
 }
 
@@ -576,6 +582,68 @@ void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
 
 }  // namespace
 
+TextHashes::TextHashes(const idx_t size) : hashes(LogicalType::HASH, size) {
+  FlatVector::SetSize(hashes, count_t(size));
+  std::fill_n(FlatVector::GetDataMutable<hash_t>(hashes), size, 0);
+}
+
+TextHashes::TextHashes(const Vector& texts)
+  : hashes(LogicalType::HASH, texts.size()), complete(true) {
+  VectorOperations::Hash(texts, hashes);
+}
+
+static void HashIfUnknown(hash_t& known, const string_t& text,
+                          const bool is_null) {
+  const std::atomic_ref hash(known);
+  if (auto unknown = hash.load(std::memory_order_acquire); unknown == 0) {
+    hash.compare_exchange_strong(unknown, HashOp::Operation(text, is_null),
+                                 std::memory_order_acq_rel);
+  }
+}
+
+const Vector& TextHashes::GetAll(const Vector& texts) {
+  if (complete.load(std::memory_order_acquire)) {
+    return hashes;
+  }
+  const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
+  const auto strings = FlatVector::GetData<string_t>(texts);
+  const auto& validity = FlatVector::Validity(texts);
+  for (idx_t entry = 0; entry < hashes.size(); entry++) {
+    HashIfUnknown(known[entry], strings[entry], !validity.RowIsValid(entry));
+  }
+  complete.store(true, std::memory_order_release);
+  return hashes;
+}
+
+const Vector& TextHashes::Get(const Vector& texts,
+                              const SelectionVector& entries,
+                              const SelectionVector* rows, const idx_t count) {
+  if (complete.load(std::memory_order_acquire)) {
+    return hashes;
+  }
+  const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
+  const auto strings = FlatVector::GetData<string_t>(texts);
+  const auto& validity = FlatVector::Validity(texts);
+  const auto entry_of = [&](const idx_t i) {
+    return entries.get_index(rows ? rows->get_index(i) : i);
+  };
+  bool knows_all = true;
+  for (idx_t i = 0; i < count; i++) {
+    const auto entry = entry_of(i);
+    if (std::atomic_ref(known[entry]).load(std::memory_order_acquire) == 0) {
+      irs::PrefetchTwoLines(strings[entry].GetData());
+      knows_all = false;
+    }
+  }
+  if (!knows_all) {
+    for (idx_t i = 0; i < count; i++) {
+      const auto entry = entry_of(i);
+      HashIfUnknown(known[entry], strings[entry], !validity.RowIsValid(entry));
+    }
+  }
+  return hashes;
+}
+
 void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
   if (count == 0) {
     FlatVector::SetSize(result, count_t(0));
@@ -583,8 +651,9 @@ void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
   }
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(DictionaryVector::GetCachedHashes(input),
-                        DictionaryVector::SelVector(input), count);
+    Vector input_hashes(
+      DictionaryVector::GetCachedHashes(input, nullptr, count),
+      DictionaryVector::SelVector(input), count);
     TemplatedLoopHash<false, hash_t, true>(input_hashes, result, nullptr,
                                            count);
   } else {
@@ -596,7 +665,7 @@ void VectorOperations::Hash(const Vector& input, Vector& result,
                             const SelectionVector& sel, idx_t count) {
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(DictionaryVector::GetCachedHashes(input),
+    Vector input_hashes(DictionaryVector::GetCachedHashes(input, &sel, count),
                         DictionaryVector::SelVector(input), count);
     TemplatedLoopHash<true, hash_t, true>(input_hashes, result, &sel, count);
   } else {
@@ -644,8 +713,9 @@ void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    idx_t count) {
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(DictionaryVector::GetCachedHashes(input),
-                        DictionaryVector::SelVector(input), count);
+    Vector input_hashes(
+      DictionaryVector::GetCachedHashes(input, nullptr, count),
+      DictionaryVector::SelVector(input), count);
     TemplatedLoopCombineHash<false, hash_t, true>(input_hashes, hashes, nullptr,
                                                   count);
   } else {
@@ -657,12 +727,29 @@ void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    const SelectionVector& rsel, idx_t count) {
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(DictionaryVector::GetCachedHashes(input),
+    Vector input_hashes(DictionaryVector::GetCachedHashes(input, &rsel, count),
                         DictionaryVector::SelVector(input), count);
     TemplatedLoopCombineHash<true, hash_t, true>(input_hashes, hashes, &rsel,
                                                  count);
   } else {
     CombineHashTypeSwitch<true>(hashes, input, &rsel, count);
+  }
+}
+
+void VectorOperations::UncombineHash(Vector& hashes, const Vector& last_hashes,
+                                     const idx_t count) {
+  static constexpr auto kInverse = [] {
+    auto inverse = kCombineFactor;
+    while (inverse * kCombineFactor != 1) {
+      inverse *= 2 - inverse * kCombineFactor;
+    }
+    return inverse;
+  }();
+  auto* __restrict const combined = FlatVector::GetDataMutable<hash_t>(hashes);
+  const auto* __restrict const last = FlatVector::GetData<hash_t>(last_hashes);
+  for (idx_t i = 0; i < count; i++) {
+    const auto mixed = (combined[i] ^ last[i]) * kInverse;
+    combined[i] = mixed ^ (mixed >> 32);
   }
 }
 

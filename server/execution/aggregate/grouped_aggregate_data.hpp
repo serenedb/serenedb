@@ -57,6 +57,8 @@ class GroupedAggregateData {
   int64_t minimum = 0;
   ExpressionType minimum_comparison = ExpressionType::INVALID;
   Value minimum_value;
+  idx_t hashed_groups = 0;
+  optional_idx hash_column;
 
  public:
   idx_t GroupCount() const;

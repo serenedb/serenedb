@@ -275,6 +275,8 @@ A `count(DISTINCT x)` runs as a `HASH_GROUP_BY` on `x` and an aggregate above it
 - `Unread Groups`: the group keys nothing above reads. The `HASH_GROUP_BY` groups by them, but returns `NULL` in their place.
 - `Counted Groups`: only the number of groups is read, and the key is a boolean, an enum, or a number, a date or a time of at most 8 bytes. The `HASH_GROUP_BY` counts the different values and returns one row for each of them, without the value.
 
+A `count(DISTINCT x)` per group is usually two `HASH_GROUP_BY`s: the lower one keeps each pair of group key and `x` once, the upper one counts them per key. When a key is a text or a nested value and `x` has a fixed size, such as a number or a date, the lower one passes one more column up, the hash of the keys (`#2` in `Projections: #0, #2`), and the upper one doesn't hash the keys again.
+
 In `EXPLAIN ANALYZE` a scan can return fewer rows than the table has, even without a filter: when nothing above it depends on how often a row repeats, it leaves out rows that repeat earlier ones in all the columns it reads. This happens
 
 - under a `SELECT DISTINCT`, a `GROUP BY` without aggregates, a `UNION`, `EXCEPT` or `INTERSECT` without `ALL`, and aggregates that are all `DISTINCT` or ignore repeated values by themselves: `min`, `max`, `bool_and`, `bool_or`, `bit_and`, `bit_or`, `bitstring_agg` and `approx_count_distinct`;

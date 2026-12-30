@@ -9,9 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 
 #include "iresearch/types/null_value.hpp"
+#include "iresearch/types/type_util.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/vector/array.hpp"
@@ -21,11 +25,26 @@
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/writer.hpp"
+#include "server/execution/collection/string_references.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
 
 namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
+
+struct ReferredString {
+  string_t string;
+};
+
+template<>
+PhysicalType GetTypeId<ReferredString>() {
+  return PhysicalType::VARCHAR;
+}
+
+template<>
+ReferredString NullValue() {
+  return {NullValue<string_t>()};
+}
 
 template<typename T>
 static constexpr idx_t TupleDataWithinListFixedSize() {
@@ -143,6 +162,17 @@ void TupleDataCollection::ComputeHeapSizes(TupleDataChunkState& chunk_state,
     auto& source_format = chunk_state.vector_data[col_idx];
     ComputeHeapSizes(chunk_state.heap_sizes, source_v, source_format,
                      append_sel, append_count);
+  }
+
+  auto references = chunk_state.string_references;
+  const std::span heap_sizes{
+    FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes), append_count};
+  chunk_state.refers_to_strings =
+    references &&
+    references->TryRefer(new_chunk, chunk_state, append_sel, append_count,
+                         absl::c_accumulate(heap_sizes, idx_t{0}));
+  if (chunk_state.refers_to_strings) {
+    absl::c_fill(heap_sizes, 0);
   }
 }
 
@@ -752,19 +782,6 @@ void TupleDataCollection::Scatter(TupleDataChunkState& chunk_state,
 #endif
 }
 
-void TupleDataCollection::Scatter(TupleDataChunkState& chunk_state,
-                                  const Vector& source,
-                                  const column_t column_id,
-                                  const SelectionVector& append_sel,
-                                  const idx_t append_count) const {
-  const auto& scatter_function = scatter_functions[column_id];
-  scatter_function.function(
-    source, chunk_state.vector_data[column_id], append_sel, append_count,
-    layout, chunk_state.row_locations, chunk_state.heap_locations, column_id,
-    chunk_state.vector_data[column_id].unified,
-    scatter_function.child_functions);
-}
-
 template<typename T, bool HAS_APPEND_SEL, bool HAS_SOURCE_SEL, bool ALL_VALID>
 static void TupleDataTemplatedScatterInternal(
   const Vector&, const TupleDataVectorFormat& source_format,
@@ -862,6 +879,22 @@ static void TupleDataTemplatedScatter(
       }
     }
   }
+}
+
+void TupleDataCollection::Scatter(TupleDataChunkState& chunk_state,
+                                  const Vector& source,
+                                  const column_t column_id,
+                                  const SelectionVector& append_sel,
+                                  const idx_t append_count) const {
+  const auto& scatter_function = scatter_functions[column_id];
+  const auto refers = chunk_state.refers_to_strings &&
+                      source.GetType().InternalType() == PhysicalType::VARCHAR;
+  const auto scatter = refers ? TupleDataTemplatedScatter<ReferredString>
+                              : scatter_function.function;
+  scatter(source, chunk_state.vector_data[column_id], append_sel, append_count,
+          layout, chunk_state.row_locations, chunk_state.heap_locations,
+          column_id, chunk_state.vector_data[column_id].unified,
+          scatter_function.child_functions);
 }
 
 static void TupleDataStructScatter(

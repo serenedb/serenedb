@@ -458,6 +458,8 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
       num_threads(TaskScheduler::QueryThreads(context)),
       temporary_memory_state(
         TemporaryMemoryManager::Get(context).Register(context)),
+      string_reference_limits(*temporary_memory_state,
+                              JoinHashTable::MAXIMUM_POINTER_SIZE_PER_ROW),
       active_local_states(0),
       total_size(0),
       max_partition_size(0),
@@ -570,6 +572,7 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
   const idx_t num_threads;
   //! Temporary memory state for managing this operator's memory usage
   std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
+  StringReferenceLimits string_reference_limits;
 
   //! Global HT used by the join
   std::unique_ptr<JoinHashTable> hash_table;
@@ -879,6 +882,9 @@ SinkResultType PhysicalHashJoin::Sink(ExecutionContext& context,
                                             gstate.layout_gate.dict_info);
     lstate.hash_table->GetSinkCollection().InitializeAppendState(
       lstate.append_state);
+    lstate.hash_table->GetStringReferences().Enable(
+      lstate.append_state.chunk_state, *gstate.layout_gate.layout_ptr,
+      gstate.string_reference_limits, context.pipeline);
     lstate.append_state_initialised = true;
   }
 
@@ -1010,6 +1016,9 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext& context,
   auto& ht = *gstate.hash_table;
 
   ht.MergePerfectHashBounds(gstate.local_hash_tables);
+  for (const auto& local_ht : gstate.local_hash_tables) {
+    ht.GetStringReferences().Combine(local_ht.get().GetStringReferences());
+  }
   gstate.total_size =
     ht.GetTotalSize(gstate.local_hash_tables, gstate.max_partition_size,
                     gstate.max_partition_count);
@@ -1451,10 +1460,10 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
 
  public:
   void Schedule() override {
-    D_ASSERT(sink.hash_table->GetRadixBits() > built_radix_bits);
+    D_ASSERT(sink.hash_table->GetRadixBits() >= built_radix_bits);
     auto block_size = sink.hash_table->buffer_manager.GetBlockSize();
 
-    idx_t total_size = 0;
+    idx_t total_size = sink.hash_table->GetStringReferences().ReferredSize();
     idx_t total_count = 0;
     for (auto& local_ht : local_hts) {
       auto& sink_collection = local_ht.get().GetSinkCollection();
@@ -1462,7 +1471,7 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
       total_count += sink_collection.Count();
     }
     auto total_blocks = (total_size + block_size - 1) / block_size;
-    auto count_per_block = total_count / total_blocks;
+    auto count_per_block = std::max<idx_t>(total_count / total_blocks, 1);
     auto blocks_per_vector =
       std::max<idx_t>(STANDARD_VECTOR_SIZE / count_per_block, 2);
 
@@ -1504,6 +1513,7 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
   void FinishEvent() override {
     local_hts.clear();
     sink.owned_local_hash_tables.clear();
+    sink.hash_table->GetStringReferences().Clear();
 
     // Minimum reservation is now the new smallest partition size
     const auto num_partitions =
@@ -1598,10 +1608,11 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
       very_very_skewed =  // No point in repartitioning if it's this skewed
       ht.GetRadixBits() > 0 && static_cast<double>(max_partition_ht_size) >=
                                  0.8 * static_cast<double>(sink.total_size);
-    if (!very_very_skewed &&
-        max_partition_ht_size > sink.GetMaxExternalHTSize()) {
+    const auto needs_more_partitions =
+      !very_very_skewed && max_partition_ht_size > sink.GetMaxExternalHTSize();
+    const auto radix_bits_before = ht.GetRadixBits();
+    if (needs_more_partitions) {
       // We have to repartition
-      const auto radix_bits_before = ht.GetRadixBits();
       ht.SetRepartitionRadixBits(sink.GetMaxExternalHTSize(),
                                  sink.max_partition_size,
                                  sink.max_partition_count);
@@ -1613,6 +1624,8 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
                   {"partitions_after",
                    absl::StrCat(RadixPartitioning::NumberOfPartitions(
                      ht.GetRadixBits()))}});
+    }
+    if (needs_more_partitions || !ht.GetStringReferences().Empty()) {
       auto new_event = std::make_shared<HashJoinRepartitionEvent>(
         pipeline, *this, sink, sink.local_hash_tables, radix_bits_before);
       event.InsertEvent(std::move(new_event));
@@ -2159,6 +2172,7 @@ void HashJoinGlobalSourceState::PrepareBuild(HashJoinGlobalSinkState& sink) {
   if (!sink.external ||
       !ht.PrepareExternalFinalize(sink.GetMaxExternalHTSize())) {
     global_stage = HashJoinSourceStage::DONE;
+    ht.GetStringReferences().Clear();
     sink.temporary_memory_state->SetZero();
     return;
   }
@@ -2441,6 +2455,7 @@ SourceResultType PhysicalHashJoin::GetDataInternal(
         sink.scanned_data = false;
       } else {
         sink.hash_table->Reset();
+        sink.hash_table->GetStringReferences().Clear();
         sink.temporary_memory_state->SetZero();
       }
     }

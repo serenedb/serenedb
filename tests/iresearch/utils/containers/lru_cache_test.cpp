@@ -36,13 +36,14 @@ using Cache = duckdb::SharedLruCache<std::string, int32_t, std::string_view>;
 class SharedLruCacheTest : public ::testing::Test {
  protected:
   static Cache::Entries Prepare(std::string key, int32_t value,
-                                duckdb::idx_t weight = 100) {
+                                duckdb::idx_t weight = 100,
+                                bool goes_first = false) {
     return Cache::Prepare(std::move(key), std::make_shared<int32_t>(value),
-                          weight);
+                          weight, goes_first);
   }
 
-  void Put(std::string key, int32_t value) {
-    auto pending = Prepare(std::move(key), value);
+  void Put(std::string key, int32_t value, bool goes_first = false) {
+    auto pending = Prepare(std::move(key), value, 100, goes_first);
     ASSERT_EQ(_cache.Put(pending), 0);
     ASSERT_TRUE(pending.empty());
   }
@@ -159,6 +160,66 @@ TEST_F(SharedLruCacheTest, EvictionCanSpareValuesInUse) {
   Check("key1", 1);
   EXPECT_EQ(_cache.EvictOldest(1000, _removed), 100);
   EXPECT_EQ(_cache.Size(), 0);
+}
+
+TEST_F(SharedLruCacheTest, EntriesThatGoFirstAreEvictedNewestFirst) {
+  Put("key1", 1);
+  Put("first1", 2, true);
+  Put("first2", 3, true);
+  Put("key2", 4);
+  Check("first1", 2);
+  Check("first2", 3);
+  EXPECT_EQ(_cache.FirstWeight(), 200);
+
+  EXPECT_EQ(_cache.EvictOldest(1, _removed), 100);
+  EXPECT_FALSE(_cache.Get("first2"));
+  Check("first1", 2);
+  EXPECT_EQ(_cache.FirstWeight(), 100);
+
+  EXPECT_EQ(_cache.EvictOldest(150, _removed), 200);
+  EXPECT_FALSE(_cache.Get("first1"));
+  EXPECT_FALSE(_cache.Get("key1"));
+  Check("key2", 4);
+  EXPECT_EQ(_cache.FirstWeight(), 0);
+}
+
+TEST_F(SharedLruCacheTest, FirstWeightFollowsReplacementAndRemoval) {
+  Put("first", 1, true);
+  Put("key", 2);
+  auto larger = Prepare("first", 3, 250, true);
+  EXPECT_EQ(_cache.Put(larger), 100);
+  EXPECT_EQ(_cache.FirstWeight(), 250);
+  auto smaller = Prepare("first", 4, 50, true);
+  EXPECT_EQ(_cache.Put(smaller), 250);
+  EXPECT_EQ(_cache.FirstWeight(), 50);
+
+  EXPECT_EQ(_cache.Delete("key", _removed), 100);
+  EXPECT_EQ(_cache.FirstWeight(), 50);
+  EXPECT_EQ(_cache.Delete("first", _removed), 50);
+  EXPECT_EQ(_cache.FirstWeight(), 0);
+  EXPECT_EQ(_cache.Delete("first", _removed), 0);
+  EXPECT_EQ(_cache.FirstWeight(), 0);
+
+  Put("first", 5, true);
+  _cache.Clear(_removed);
+  EXPECT_EQ(_cache.FirstWeight(), 0);
+}
+
+TEST_F(SharedLruCacheTest, EntriesThatGoFirstCanBeInUse) {
+  Put("held", 1, true);
+  Put("idle", 2, true);
+  Put("key", 3);
+  const auto held = _cache.Get("held");
+  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, true, true), 100);
+  EXPECT_FALSE(_cache.Get("idle"));
+  EXPECT_EQ(_cache.Get("held"), held);
+  EXPECT_EQ(_cache.FirstWeight(), 100);
+
+  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, false, true), 100);
+  EXPECT_FALSE(_cache.Get("held"));
+  EXPECT_EQ(*held, 1);
+  EXPECT_EQ(_cache.FirstWeight(), 0);
+  Check("key", 3);
 }
 
 TEST_F(SharedLruCacheTest, ClearHandsBackAllEntries) {

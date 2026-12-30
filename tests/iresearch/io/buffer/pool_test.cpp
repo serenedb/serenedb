@@ -86,6 +86,18 @@ struct CachedObject final : duckdb::ObjectCacheEntry {
   uint64_t bytes;
 };
 
+class CachedExtra final : public duckdb::ObjectCacheEntry {
+ public:
+  explicit CachedExtra(uint64_t bytes) : _bytes{bytes} {}
+
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes; }
+
+ private:
+  bool GoesFirst() const final { return true; }
+
+  uint64_t _bytes;
+};
+
 std::shared_ptr<duckdb::BlockHandle> MakeBlock(
   uint64_t bytes, bool can_destroy,
   duckdb::BufferManager& buffers = irs::Runtime::Get().Buffers()) {
@@ -671,6 +683,123 @@ TEST_F(BufferPoolTest, CacheAdmissionUsesTheRoomLeftInTheTargetCache) {
   EXPECT_FALSE(cache.CanAdmit(target, 1));
   cache.Put(target, "disabled", std::make_shared<CachedObject>(kKiB));
   EXPECT_EQ(0, cache.GetEntryCount(target));
+}
+
+TEST_F(BufferPoolTest, EntriesThatGoFirstTakeNoRoomFromOthers) {
+  const duckdb::GlobalObjectCache::Scope first;
+  const duckdb::GlobalObjectCache::Scope second;
+  EvictEverything();
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(old);
+  };
+  cache.SetMaxMemory(4 * kMiB);
+  auto& pool = BufferPool::Get();
+  const auto before = pool.GetTagMemory(MemoryTag::OBJECT_CACHE);
+  const duckdb::GlobalObjectCache::Handle local{first};
+  const duckdb::GlobalObjectCache::Handle other{second};
+  cache.Put(local, "a", std::make_shared<CachedObject>(kMiB));
+  cache.Put(local, "a", std::make_shared<CachedExtra>(kMiB));
+  cache.Put(local, "b", std::make_shared<CachedExtra>(2 * kMiB));
+  EXPECT_EQ(4 * kMiB, cache.GetCurrentMemory());
+  EXPECT_TRUE(cache.CanAdmit(local, 3 * kMiB));
+  EXPECT_FALSE(cache.CanAdmit(local, 3 * kMiB + 1));
+  EXPECT_TRUE(cache.CanAdmit(local, kMiB, true));
+  EXPECT_FALSE(cache.CanAdmit(local, kMiB + 1, true));
+
+  auto held = cache.Get<CachedExtra>(local, "a");
+  cache.Put(other, "c", std::make_shared<CachedObject>(kMiB));
+  EXPECT_FALSE(cache.Get<CachedExtra>(local, "b"));
+  EXPECT_EQ(held, cache.Get<CachedExtra>(local, "a"));
+  EXPECT_EQ(3 * kMiB, cache.GetCurrentMemory());
+
+  cache.Put(local, "d", std::make_shared<CachedObject>(2 * kMiB));
+  EXPECT_FALSE(cache.Get<CachedExtra>(local, "a"));
+  EXPECT_TRUE(cache.Get<CachedObject>(local, "a"));
+  EXPECT_TRUE(cache.Get<CachedObject>(other, "c"));
+  EXPECT_TRUE(cache.Get<CachedObject>(local, "d"));
+  EXPECT_EQ(4 * kMiB, cache.GetCurrentMemory());
+  EXPECT_EQ(before + 5 * kMiB, pool.GetTagMemory(MemoryTag::OBJECT_CACHE));
+  EXPECT_TRUE(cache.CanAdmit(local, kMiB));
+  EXPECT_FALSE(cache.CanAdmit(local, kMiB + 1));
+  held.reset();
+  EXPECT_EQ(before + 4 * kMiB, pool.GetTagMemory(MemoryTag::OBJECT_CACHE));
+}
+
+TEST_F(BufferPoolTest, EntriesThatGoFirstAreCountedByKey) {
+  const duckdb::GlobalObjectCache::Scope scope;
+  EvictEverything();
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(old);
+  };
+  cache.SetMaxMemory(4 * kMiB);
+  const duckdb::GlobalObjectCache::Handle target{scope};
+  const auto check = [&](uint64_t bytes) {
+    EXPECT_EQ(bytes, cache.GetCurrentMemory());
+    EXPECT_TRUE(cache.CanAdmit(target, 3 * kMiB));
+    EXPECT_FALSE(cache.CanAdmit(target, 3 * kMiB + 1));
+    EXPECT_TRUE(cache.HasRoom(4 * kMiB - bytes));
+    EXPECT_FALSE(cache.HasRoom(4 * kMiB - bytes + 1));
+  };
+  cache.Put(target, "key", std::make_shared<CachedObject>(kMiB));
+  check(kMiB);
+  cache.Put(target, "key", std::make_shared<CachedExtra>(kMiB));
+  check(2 * kMiB);
+  cache.Put(target, "key", std::make_shared<CachedExtra>(2 * kMiB));
+  check(3 * kMiB);
+  const auto held = cache.Get<CachedExtra>(target, "key");
+  cache.Put(target, "key", std::make_shared<CachedExtra>(kMiB));
+  check(2 * kMiB);
+  cache.Delete<CachedExtra>(target, "key");
+  check(kMiB);
+  cache.Put(target, "key", held);
+  check(3 * kMiB);
+  cache.Put(target, "key", std::make_shared<CachedExtra>(5 * kMiB));
+  check(kMiB);
+}
+
+TEST_F(BufferPoolTest, MemoryPressureTakesIdleEntriesThatGoFirst) {
+  const duckdb::GlobalObjectCache::Scope first;
+  const duckdb::GlobalObjectCache::Scope second;
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  auto& pool = BufferPool::Get();
+  const MemoryLimit limit{5 * kMiB};
+  const duckdb::GlobalObjectCache::Handle local{first};
+  const duckdb::GlobalObjectCache::Handle other{second};
+  cache.Put(other, "old", std::make_shared<CachedObject>(kMiB));
+  cache.Put(local, "held", std::make_shared<CachedExtra>(kMiB));
+  cache.Put(local, "idle", std::make_shared<CachedExtra>(kMiB));
+  const auto held = cache.Get<CachedExtra>(local, "held");
+  cache.Put(other, "new", std::make_shared<CachedObject>(kMiB));
+  const auto block = MakeBlock(kMiB, true);
+  const auto data = pool.GetBufferAllocator().Allocate(2 * kMiB);
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  EXPECT_FALSE(cache.Get<CachedExtra>(local, "idle"));
+  EXPECT_EQ(held, cache.Get<CachedExtra>(local, "held"));
+  EXPECT_TRUE(cache.Get<CachedObject>(other, "old"));
+  EXPECT_TRUE(cache.Get<CachedObject>(other, "new"));
+  EXPECT_LE(pool.GetUsedMemory(), pool.GetMaxMemory());
+
+  EXPECT_THROW(pool.GetBufferAllocator().Allocate(3 * kMiB),
+               duckdb::OutOfMemoryException);
+  EXPECT_EQ(held, cache.Get<CachedExtra>(local, "held"));
+  EXPECT_EQ(kMiB, cache.GetCurrentMemory());
+}
+
+TEST_F(BufferPoolTest, EntriesThatGoFirstPushNothingOut) {
+  const duckdb::GlobalObjectCache::Scope scope;
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const MemoryLimit limit{4 * kMiB};
+  const duckdb::GlobalObjectCache::Handle target{scope};
+  cache.Put(target, "cached", std::make_shared<CachedObject>(kMiB));
+  const auto block = MakeBlock(5 * kMiB / 2, true);
+  cache.Put(target, "refused", std::make_shared<CachedExtra>(kMiB));
+  EXPECT_FALSE(cache.Get<CachedExtra>(target, "refused"));
+  EXPECT_TRUE(cache.Get<CachedObject>(target, "cached"));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  cache.Put(target, "fits", std::make_shared<CachedExtra>(kMiB / 4));
+  EXPECT_TRUE(cache.Get<CachedExtra>(target, "fits"));
 }
 
 TEST_F(BufferPoolTest, EvictionReleasesOnlyTheCachesOwnership) {

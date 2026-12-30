@@ -299,7 +299,7 @@ t
 
 # hr survives inside a container
 query
-SELECT md_blocks_to_md([{kind: 'block', element_type: 'div', content: NULL, level: 1, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'block', element_type: 'hr', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}]) LIKE '%---%';
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'div', content: NULL, level: 1, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'block', element_type: 'hr', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}]) = E'***\n\n';
 ----
 t
 

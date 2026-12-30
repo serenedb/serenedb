@@ -271,11 +271,19 @@ INSERT INTO cwk_sizes SELECT 12, 'table', value FROM sdb_metrics WHERE metric = 
 
 
 statement ok
+ALTER TABLE cwk.t ADD COLUMN d cwk.e;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 13, 'column of an enum type', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
 ALTER VIEW cwk.v SET (security_invoker = true);
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 13, 'view', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 14, 'view', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -283,7 +291,7 @@ ALTER SEQUENCE cwk.s OWNED BY cwk.t.a;
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 14, 'sequence', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 15, 'sequence', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -291,7 +299,7 @@ ALTER TYPE cwk.e RENAME TO e2;
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 15, 'enum type', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 16, 'enum type', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -299,7 +307,7 @@ ALTER DOMAIN cwk.d SET DEFAULT 'a';
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 16, 'domain', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 17, 'domain', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -307,7 +315,7 @@ ALTER DOMAIN cwk.d RENAME CONSTRAINT d_not TO d_never;
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 17, 'check of a domain', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 18, 'check of a domain', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -315,7 +323,7 @@ ALTER FUNCTION cwk.f(INT) RENAME TO f2;
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 18, 'function', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 19, 'function', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -323,7 +331,7 @@ ALTER TEXT SEARCH DICTIONARY cwk.dict RENAME TO dict2;
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 19, 'text search dictionary', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 20, 'text search dictionary', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -331,7 +339,7 @@ ALTER JOB cwk.j RENAME TO j2;
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 20, 'job', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 21, 'job', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -339,7 +347,7 @@ ALTER INDEX cwk.i RENAME TO i2;
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 21, 'index', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 22, 'index', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 statement ok
@@ -347,7 +355,7 @@ ALTER TABLE cwk.t DISABLE TRIGGER trg;
 
 
 statement ok
-INSERT INTO cwk_sizes SELECT 22, 'trigger', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+INSERT INTO cwk_sizes SELECT 23, 'trigger', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
 query
@@ -366,6 +374,7 @@ server	t
 schema	t
 subscription	t
 table	t
+column of an enum type	t
 view	t
 sequence	t
 enum type	t
@@ -431,6 +440,7 @@ check	d_never	true
 column	a	integer
 column	b	text
 column	c	integer
+column	d	cwk.e2
 database	cwk_db	7|600
 default privileges	r	41
 dictionary	dict2	600

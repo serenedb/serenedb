@@ -26,12 +26,13 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/formats/copy_options.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace {
 
-void VerifyTypeListsMatch(const std::vector<LogicalType>& columns_types,
-                          const std::vector<LogicalType>& override_types) {
+void VerifyTypeListsMatch(std::span<const LogicalType> columns_types,
+                          std::span<const LogicalType> override_types) {
   if (columns_types.size() != override_types.size()) {
     throw BinderException(
       "read_csv: the 'columns' option specifies %d column(s), but "
@@ -114,14 +115,16 @@ void CSVReaderOptions::SetDateFormat(LogicalTypeId type,
 
 void CSVReaderOptions::SetReadOption(
   const Identifier& loption, const Value& value,
-  const std::vector<Identifier>& expected_names) {
-  ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(true), loption, {value}),
+  std::span<const Identifier> expected_names) {
+  ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(true), loption,
+                              std::span(&value, 1)),
               loption, expected_names, false);
 }
 
-void CSVReaderOptions::ApplyOption(
-  const CsvOptionValue& option, const Identifier& key,
-  const std::vector<Identifier>& expected_names, bool write) {
+void CSVReaderOptions::ApplyOption(const CsvOptionValue& option,
+                                   const Identifier& key,
+                                   std::span<const Identifier> expected_names,
+                                   bool write) {
   auto& state = dialect_options.state_machine_options;
   switch (option.id) {
     case CopyOptionId::DELIMITER:
@@ -346,7 +349,7 @@ std::string CSVReaderOptions::ToString(
 
 static uint8_t GetCandidateSpecificity(const LogicalType& candidate_type) {
   //! Const ht with accepted auto_types and their weights in specificity
-  const irs::containers::NodeHashMap<uint8_t, uint8_t>
+  const irs::containers::FlatHashMap<uint8_t, uint8_t>
     auto_type_candidates_specificity{
       {static_cast<uint8_t>(LogicalTypeId::VARCHAR), 0},
       {static_cast<uint8_t>(LogicalTypeId::DOUBLE), 1},

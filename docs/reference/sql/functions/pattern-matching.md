@@ -55,6 +55,8 @@ The pattern must cover the whole string. To find text anywhere in the string, pu
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/example_003" />
 
+`string LIKE ANY (array)` tests the string against several patterns, and `string NOT LIKE ALL (array)` is `true` when none of them matches. [ANY, SOME and ALL](../expressions/operators.md#any-some-and-all) describes both forms.
+
 ### Escape `%` and `_`
 
 An escape character before `%` or `_` makes it match itself. Without an `ESCAPE` clause, `LIKE`, `ILIKE` and their negations use the backslash (`\`), as PostgreSQL does: `'a\%c'` matches `a%c` and not `azc`. Before any other character, the escape character matches that character, so `\\` matches one backslash. This works the same in a `WHERE` clause on a table:
@@ -122,6 +124,12 @@ The escape character (a backslash, unless an `ESCAPE` clause names another one) 
 The regular-expression match operators `~`, `~*`, `!~` and `!~*` match any part of the string, as in PostgreSQL. They are described under [Test whether text matches a regex](#test-whether-text-matches-a-regex).
 
 </DocCallout>
+
+### `substring` with `SIMILAR`
+
+`substring(string SIMILAR pattern ESCAPE escape)` returns the part of the string that two markers in the pattern enclose. A marker is the escape character followed by a double quote. The part of the pattern before the first marker matches as few characters as possible, and the part between the markers as many as possible. With one marker, everything after it is returned, and without a marker the whole string. The result is `NULL` when the pattern doesn't match the whole string.
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/substring_similar" />
 
 ## Globbing
 
@@ -395,13 +403,13 @@ The function is also called `string_split_regex` and `str_split_regex`.
 
 Some patterns also match an empty string, as `x*` does. Such a match doesn't split at the start of the string, at its end, or right after another match. So `regexp_split_to_array('axb', 'x*')` returns `{a,b}`.
 
-#### `regexp_split_to_table(string, regex)` {#regexp_split_to_tablestring-regex-options}
+#### `regexp_split_to_table(string, regex[, options])` {#regexp_split_to_tablestring-regex-options}
 
 Returns one row for each part, with the same parts as `regexp_split_to_array`. In `FROM`, the function can read a column of the table before it. [`WITH ORDINALITY`](../select/unnest.md#keeping-track-of-list-entry-positions) adds the position of each part:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_split_to_table" />
 
-`regexp_split_to_table` takes no options. To ignore letter case, start the pattern with `(?i)`.
+The [options](#options-for-regular-expression-functions) are those of `regexp_split_to_array`, such as `'i'` to ignore letter case.
 
 ### Count and locate regex matches
 

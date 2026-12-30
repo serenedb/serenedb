@@ -15,6 +15,7 @@
 
 #include "iresearch/common/enums/cache_validation_mode.hpp"
 #include "iresearch/common/file_name_extensions.hpp"
+#include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/formats/row_input.hpp"
@@ -84,7 +85,8 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
     flags(std::move(flags_p)),
     opener(opener_p),
     validate(ExternalFileCacheUtil::GetCacheValidationMode(
-      path_p, context.GetClientContext())),
+      path_p, context.Valid() ? context.GetClientContext()
+                              : FileOpener::TryGetClientContext(opener_p))),
     position(0) {
   // If caching is disabled, or if we must validate cache entries, we always
   // have to open the file
@@ -93,9 +95,19 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
     mode.IsAutoDetect()
       ? optional_idx(FileNameForRead(path.path, context).size())
       : optional_idx();
-  if (mode.IsCompressed() || !CacheAllowed() || Validate() ||
-      !irs::Runtime::Get().FileCache().TryGetFile(path.path, info) ||
-      (mode.IsAutoDetect() && info.auto_detected_name_length != name_length)) {
+  bool known =
+    !mode.IsCompressed() && CacheAllowed() && !Validate() &&
+    irs::Runtime::Get().FileCache().TryGetFile(path.path, info) &&
+    (!mode.IsAutoDetect() || info.auto_detected_name_length == name_length);
+  const auto indexed = path.Indexed();
+  if (known && indexed &&
+      ExternalFileCacheUtil::ChangedSinceIndexed(*indexed, info.validation)) {
+    validate = CacheValidationMode::VALIDATE_ALL;
+    info = {};
+    known = false;
+  }
+  if (!known) {
+    const auto observed_at = Timestamp::GetCurrentTimestamp();
     auto handle = GetFileHandle();
     anonymous_input = handle->IsAnonymousInput();
     cache_raw_bytes =
@@ -103,7 +115,8 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
     info.auto_detected_name_length = name_length;
     // Snapshot the metadata with a single Stats call, avoiding repeated
     // metadata lookups (e.g., fstat)
-    info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle);
+    info.validation = ExternalFileCacheUtil::GetValidationInfo(handle->Stats());
+    info.validation.observed_at = observed_at;
     info.can_seek = handle->CanSeek();
     info.on_disk = handle->OnDiskFile();
   }

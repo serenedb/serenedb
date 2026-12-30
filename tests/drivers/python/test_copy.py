@@ -533,6 +533,68 @@ def _await_parked(control: psycopg.Connection, point: str) -> None:
             time.sleep(0.05)
 
 
+@pytest.mark.parametrize("chunk", [1, 7, 100, 700, 1 << 20])
+@pytest.mark.parametrize("fmt", ["csv", "csv_escape"])
+def test_copy_from_stdin_reports_an_open_quote(
+        conn: psycopg.Connection, table_name: str, fmt: str,
+        chunk: int) -> None:
+    payload = _split_payload(fmt, _split_rows(200), True) + b'200,"open\r\n201,x'
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.errors.BadCopyFileFormat,
+                               match="unterminated CSV quoted field"):
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                              f"({_SPLIT_OPTIONS[fmt]})") as cp:
+                    for start in range(0, len(payload), chunk):
+                        cp.write(payload[start:start + chunk])
+            cur.execute(f'SELECT count(*) FROM public."{table_name}"')
+            assert cur.fetchone() == (0,)
+    finally:
+        _drop(conn, table_name)
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("fmt", ["csv", "text", "json"])
+def test_copy_from_stdin_keeps_rows_that_arrive_with_the_end(
+        own_server, conn: psycopg.Connection, table_name: str,
+        fmt: str) -> None:
+    rows = _split_rows(3)
+    _create_int_varchar(conn, table_name)
+    failures = []
+    parked = threading.Event()
+
+    def load() -> None:
+        try:
+            with conn.cursor() as cur:
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                              f"({_SPLIT_OPTIONS[fmt]})") as cp:
+                    cp.write(_split_payload(fmt, rows[:1], False))
+                    conn.pgconn.flush()
+                    assert parked.wait(timeout=60)
+                    cp.write(_split_payload(fmt, rows[1:], False))
+        except Exception as e:
+            failures.append(e)
+
+    control = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        control.execute("SET sdb_faults = 'pause_copy_take_empty'")
+        loader = threading.Thread(target=load, daemon=True)
+        loader.start()
+        _await_parked(control, "pause_copy_take_empty")
+        parked.set()
+        time.sleep(0.5)
+        control.execute("SET sdb_faults = 'pause_copy_take_empty:release'")
+        loader.join(timeout=60)
+        assert not loader.is_alive() and not failures, failures
+        assert conn.execute(f'SELECT count(*) FROM public."{table_name}"'
+                            ).fetchone() == (len(rows),)
+    finally:
+        control.execute("RESET sdb_faults")
+        control.close()
+        _drop(conn, table_name)
+
+
 _CUT_ROWS = {"csv": 100_000, "json": 70_000, "avro": 400_000, "binary": 200_000}
 
 
@@ -891,19 +953,54 @@ def test_copy_to_stdout_rows(conn: psycopg.Connection, table_name: str,
         ) as cp:
             cp.set_types(["int8"])
             assert list(cp.rows()) == []
+        cur.execute("SET SESSION preserve_insertion_order = true")
         cur.execute(f'CREATE TABLE public."{table_name}" AS '
                     f"SELECT i::BIGINT AS i FROM range(500000) t(i)")
         try:
-            for preserve in ("true", "false"):
+            for preserve in (True, False):
                 cur.execute(
                     f"SET SESSION preserve_insertion_order = {preserve}")
                 with cur.copy(
                     f'COPY public."{table_name}" TO STDOUT (FORMAT {fmt})'
                 ) as cp:
                     cp.set_types(["int8"])
-                    assert sorted(row[0] for row in cp.rows()) == list(
-                        range(500000))
+                    rows = [row[0] for row in cp.rows()]
+                assert (rows if preserve else sorted(rows)) == list(
+                    range(500000))
         finally:
+            _drop(conn, table_name)
+
+
+@pytest.mark.parametrize("fmt", ["TEXT", "CSV", "BINARY", "JSON"])
+def test_copy_from_stdin_in_order(conn: psycopg.Connection, table_name: str,
+                                  fmt: str) -> None:
+    count = 500_000
+    line = {"TEXT": "{0}\tvalue {0}\n", "CSV": "{0},value {0}\n",
+            "JSON": '{{"i": {0}, "v": "value {0}"}}\n'}.get(fmt)
+    with conn.cursor() as cur:
+        cur.execute(f'CREATE TABLE public."{table_name}" (i BIGINT, v TEXT)')
+        try:
+            cur.execute("SET SESSION preserve_insertion_order = true")
+            with cur.copy(
+                f'COPY public."{table_name}" FROM STDIN (FORMAT {fmt})'
+            ) as cp:
+                if line is None:
+                    cp.set_types(["int8", "text"])
+                    for i in range(count):
+                        cp.write_row((i, f"value {i}"))
+                else:
+                    for begin in range(0, count, 10_000):
+                        cp.write("".join(
+                            line.format(i) for i in range(begin,
+                                                          begin + 10_000)))
+            cur.execute(
+                "SELECT count(*), count(*) FILTER (WHERE prev >= i), "
+                "count(*) FILTER (WHERE v <> 'value ' || i) FROM ("
+                "SELECT i, v, lag(i) OVER (ORDER BY rowid) AS prev "
+                f'FROM public."{table_name}")')
+            assert cur.fetchone() == (count, 0, 0)
+        finally:
+            cur.execute("SET SESSION preserve_insertion_order = false")
             _drop(conn, table_name)
 
 

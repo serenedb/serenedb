@@ -1392,8 +1392,9 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
     return;
   }
   nr_bytes = std::min(nr_bytes, size - location);
-  for (idx_t at = 0; at < nr_bytes; at += WILL_NEED_CHUNK) {
-    const auto chunk = std::min(WILL_NEED_CHUNK, nr_bytes - at);
+  for (idx_t at = 0, chunk = 0; at < nr_bytes; at += chunk) {
+    chunk = std::min(WILL_NEED_CHUNK - (location + at) % WILL_NEED_CHUNK,
+                     nr_bytes - at);
 #ifdef __APPLE__
     radvisory advice;
     advice.ra_offset = NumericCast<off_t>(location + at);
@@ -2701,7 +2702,7 @@ FileWriteMode LocalFileSystem::GetWriteMode(FileHandle& handle) {
 
 bool LocalFileSystem::OnDiskFile(FileHandle& handle) { return true; }
 
-void LocalFileSystem::SyncFiles(const std::vector<std::string>& paths,
+void LocalFileSystem::SyncFiles(std::span<const std::string> paths,
                                 optional_ptr<FileOpener> opener) {
   std::vector<std::unique_ptr<FileHandle>> handles;
   handles.reserve(paths.size());
@@ -2910,7 +2911,7 @@ struct PathSplit {
   bool has_glob;
 };
 
-static bool HasMultipleCrawl(const std::vector<PathSplit>& splits) {
+static bool HasMultipleCrawl(std::span<const PathSplit> splits) {
   idx_t crawl_count = 0;
   for (auto& split : splits) {
     if (split.path == "**") {
@@ -2980,8 +2981,8 @@ struct LocalGlobResult : public LazyMultiFileList {
   optional_ptr<FileOpener> opener;
   std::vector<PathSplit> splits;
   bool absolute_path = false;
-  mutable std::priority_queue<ExpandDirectory> expand_directories;
   mutable bool finished = false;
+  mutable std::priority_queue<ExpandDirectory> expand_directories;
 };
 
 LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,

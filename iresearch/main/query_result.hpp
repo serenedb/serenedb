@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <functional>
+#include <span>
 #include <type_traits>
 
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -73,14 +74,14 @@ class BaseQueryResult {
  private:
   //! The type of the statement that created this result
   StatementType statement_type;
+  //! Whether or not execution was successful
+  bool success;
   //! Properties of the statement
   StatementProperties properties;
   //! The SQL types of the result
   std::vector<LogicalType> types;
   //! The names of the result
   std::vector<Identifier> names;
-  //! Whether or not execution was successful
-  bool success;
   //! The error (in case execution was not successful)
   ErrorData error;
 };
@@ -125,10 +126,10 @@ class QueryResult : public BaseQueryResult {
   //! column has. `can_rename` restricts which repeated names may be renamed -
   //! a repeated name it rejects is left alone
   static bool DeduplicateColumns(
-    std::vector<Identifier>& names,
+    std::span<Identifier> names,
     const std::function<bool(const Identifier&)>& can_rename = nullptr,
     const std::string& separator = ":");
-  static bool DeduplicateColumns(std::vector<std::string>& names,
+  static bool DeduplicateColumns(std::span<std::string> names,
                                  const std::string& separator = ":");
   template<typename NAME_OF, typename RENAME, typename CAN_RENAME>
   static bool DeduplicateNames(idx_t count, NAME_OF&& name_of, RENAME&& rename,

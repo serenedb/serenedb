@@ -18,6 +18,7 @@
 #include <array>
 #include <bit>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -157,7 +158,8 @@ struct MergeSortTree {
   void Build(ClientContext& context);
 
   // {nth index, remainder}
-  std::pair<idx_t, idx_t> SelectNth(const SubFrames& frames, idx_t n) const;
+  std::pair<idx_t, idx_t> SelectNth(std::span<const FrameBounds> frames,
+                                    idx_t n) const;
 
   inline ElementType NthElement(idx_t i) const {
     if (tree.empty() || tree.front().first.empty()) {
@@ -468,7 +470,7 @@ void MergeSortTree<E, O, CMP, F, C>::BuildPart(const idx_t level_idx,
 
 template<typename E, typename O, typename CMP, uint64_t F, uint64_t C>
 std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(
-  const SubFrames& frames, idx_t n) const {
+  std::span<const FrameBounds> frames, idx_t n) const {
   // Find Nth element in a top-down traversal
   idx_t result = 0;
 

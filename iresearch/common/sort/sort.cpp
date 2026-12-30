@@ -30,15 +30,14 @@
 
 namespace duckdb {
 
-Sort::Sort(ClientContext& context, const std::vector<BoundOrderByNode>& orders,
-           const std::vector<LogicalType>& input_types,
-           const std::vector<idx_t>& projection_map)
+Sort::Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
+           std::span<const LogicalType> input_types,
+           std::span<const idx_t> projection_map)
   : Sort(context, orders, input_types, projection_map, std::nullopt) {}
 
-Sort::Sort(ClientContext& context, const std::vector<BoundOrderByNode>& orders,
-           const std::vector<LogicalType>& input_types,
-           const std::vector<idx_t>& projection_map,
-           std::optional<SortTop> top_p)
+Sort::Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
+           std::span<const LogicalType> input_types,
+           std::span<const idx_t> projection_map, std::optional<SortTop> top_p)
   : rows(orders, input_types, projection_map, irs::KeyedRows::Texts::Packed),
     format(context, rows),
     top(std::move(top_p)) {

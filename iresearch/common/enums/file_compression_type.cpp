@@ -143,7 +143,7 @@ std::string_view FilePathWithoutCompression(std::string_view path) {
   return SplitFileName(path).path;
 }
 
-bool IsFileCompressed(std::string path, const FileCompressionType& type) {
+bool IsFileCompressed(std::string_view path, const FileCompressionType& type) {
   return type.IsCompressed() && SplitFileName(path).compression == type;
 }
 

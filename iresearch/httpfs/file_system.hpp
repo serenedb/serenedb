@@ -28,7 +28,6 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/httpfs/store.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <string>
 
@@ -84,7 +83,7 @@ class MetadataCache final {
  private:
   const bool _global;
   absl::Mutex _mutex;
-  containers::NodeHashMap<std::string, ObjectMeta> _entries
+  containers::FlatHashMap<std::string, ObjectMeta> _entries
     ABSL_GUARDED_BY(_mutex);
 };
 
@@ -112,11 +111,11 @@ class QueryState final {
 
 struct ReadPolicy {
   Condition condition = Condition::None;
+  bool validate_etag = true;
+  bool fallback = false;
   std::string condition_value;
   Version version;
   std::string etag;
-  bool validate_etag = true;
-  bool fallback = false;
 };
 
 enum class Trust : uint8_t {
@@ -139,14 +138,11 @@ class RemoteHandle : public duckdb::FileHandle {
 
   std::shared_ptr<Store> store;
   std::shared_ptr<duckdb::ExtendedOpenFileInfo> extended;
+  const duckdb::ExtendedOpenFileInfo* indexed = nullptr;
   std::string key;
   ObjectMeta meta;
   ReadPolicy read;
   std::atomic<Trust> trust = Trust::Confirmed;
-  Version requested;
-  std::shared_ptr<QueryState> query;
-  std::shared_ptr<FileState> state;
-  duckdb::Allocator* allocator = nullptr;
   bool initialized = false;
   bool full_download = false;
   bool fallback = true;
@@ -158,6 +154,10 @@ class RemoteHandle : public duckdb::FileHandle {
   bool fallback_setting = true;
   bool force_download = false;
   bool ignore_freshness = false;
+  Version requested;
+  std::shared_ptr<QueryState> query;
+  std::shared_ptr<FileState> state;
+  duckdb::Allocator* allocator = nullptr;
   uint64_t download_threshold = 0;
   std::unique_ptr<Upload> upload;
 
@@ -270,6 +270,7 @@ class RemoteFileSystem : public duckdb::FileSystem {
   bool TryRange(RemoteHandle& handle,
                 std::span<const duckdb::FileReadTarget> targets,
                 uint64_t location, duckdb::FileReadProgress* progress);
+  void ForgetChanged(const RemoteHandle& handle);
   void Check(RemoteHandle& handle, const http::Head& head);
   void CheckCached(RemoteHandle& handle, const Download::Data& data);
   [[noreturn]] void ConditionFailed(RemoteHandle& handle);

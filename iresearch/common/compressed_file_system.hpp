@@ -152,10 +152,10 @@ class CompressedFile : public FileHandle {
     return child_handle->IsAnonymousInput();
   }
 
-  CompressedFileSystem& compressed_fs;
-  std::unique_ptr<FileHandle> child_handle;
   //! Whether the file is opened for reading or for writing
   bool write = false;
+  CompressedFileSystem& compressed_fs;
+  std::unique_ptr<FileHandle> child_handle;
   //! The query context, used to attribute the (compressed) on-disk I/O of the
   //! child handle to the query
   QueryContext context;
@@ -176,11 +176,11 @@ class CompressedFile : public FileHandle {
   void Clear();  // for Initialize re-use to support FS.Reset()
   void WritePiece(const_data_ptr_t data, idx_t size, bool last);
 
+  bool initialized = false;
   //! The number of compressed bytes read from the child handle
   idx_t compressed_bytes_read = 0;
   //! The number of compressed bytes consumed by the decompressor (for progress)
   std::atomic<idx_t> compressed_bytes_consumed{0};
-  bool initialized = false;
   struct ReadState;
   std::unique_ptr<ReadState> reader;
   std::unique_ptr<PiecedFile> pieced;

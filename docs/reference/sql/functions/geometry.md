@@ -108,7 +108,7 @@ Creates a geometry from Well-Known Text (WKT). It reads the same WKT as a [cast 
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext" />
 
-Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead of an error. The argument only takes effect when it is named: a positional `true` is ignored.
+Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead of an error. The argument must have the same value for every row.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext_ignore_invalid" />
 
@@ -533,7 +533,7 @@ Returns the parts that belong to exactly one of the geometries. Like `ST_Union`,
 
 #### `ST_Buffer(geom, distance[, num_triangles])` {#st_buffer-function}
 
-Returns the area within `distance` of the geometry. A negative distance shrinks a polygon, and leaves nothing of a point or a line. The optional `num_triangles` sets the number of triangles used per quarter circle, which controls how round the result is.
+Returns the area within `distance` of the geometry. A negative distance shrinks a polygon, and leaves nothing of a point or a line. The optional `num_triangles` sets the number of triangles used per quarter circle, which controls how round the result is; a value above 16384 counts as 16384.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_buffer" />
 

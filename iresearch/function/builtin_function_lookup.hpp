@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -41,16 +42,16 @@ const sdb::catalog::Object* BuiltinOf(const BoundTableFunction& function);
 
 std::shared_ptr<const ScalarFunction> GetBuiltinScalarFunction(
   ClientContext& context, std::string_view name,
-  const std::vector<LogicalType>& arguments);
+  std::span<const LogicalType> arguments);
 std::shared_ptr<const AggregateFunction> GetBuiltinAggregateFunction(
   ClientContext& context, std::string_view name,
-  const std::vector<LogicalType>& arguments);
+  std::span<const LogicalType> arguments);
 std::shared_ptr<const AggregateFunction> TryGetBuiltinAggregateFunction(
   ClientContext& context, std::string_view name,
-  const std::vector<LogicalType>& arguments);
+  std::span<const LogicalType> arguments);
 std::shared_ptr<const WindowFunction> GetBuiltinWindowFunction(
   ClientContext& context, std::string_view name,
-  const std::vector<LogicalType>& arguments);
+  std::span<const LogicalType> arguments);
 
 std::unique_ptr<Expression> BindBuiltinScalarExpression(
   ClientContext& context, std::string_view name,

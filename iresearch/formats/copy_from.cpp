@@ -32,7 +32,7 @@ namespace {
 
 std::vector<std::unique_ptr<Expression>> BindDefaults(
   ClientContext& context, const CopyFromFunctionBindInput& input,
-  const std::vector<Identifier>& names) {
+  std::span<const Identifier> names) {
   const auto columns = sdb::connector::ColumnsOf(context, input.relation);
   irs::containers::FlatHashMap<std::string_view, uint32_t> positions;
   positions.reserve(columns.size());
@@ -78,8 +78,6 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(
   std::vector<Identifier>& expected_names,
   std::vector<LogicalType>& expected_types, CopyFormat format,
   bool end_marker_stripped) {
-  input.tf.get_partition_data = nullptr;
-  input.tf.order_preservation_type = OrderPreservationType::NO_ORDER;
   const bool infer_csv =
     format == CopyFormat::CSV && input.info.is_format_auto_detected;
   auto options = infer_csv ? CopyFormatOptions{}

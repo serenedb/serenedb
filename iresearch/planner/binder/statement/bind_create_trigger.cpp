@@ -119,9 +119,9 @@ BoundStatement BindCreateTrigger(Binder& binder, CreateTriggerInfo& info) {
   const ObjectName on{info.table};
   const auto found = FindTarget(binder, {
                                           .type = ObjectType::Table,
+                                          .any_relation = true,
                                           .name = on,
                                           .use = sdb::catalog::AclMode::Trigger,
-                                          .any_relation = true,
                                         });
   if (found.server) {
     sdb::catalog::ThrowRemoteCannot(*found.server, "have triggers");

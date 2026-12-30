@@ -110,6 +110,10 @@ bool TableFunctionFileReader::UseCastMap() const {
   return settings.supports_cast_map;
 }
 
+bool TableFunctionFileReader::UseExpressionMap() const {
+  return settings.supports_expression_map;
+}
+
 void TableFunctionFileReader::Reopen(ClientContext& context, OpenFileInfo next,
                                      idx_t file_idx) {
   D_ASSERT(global_state);
@@ -757,7 +761,7 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(
 
 void TableFunctionMultiFileWrapper::CombineSchemas(
   ClientContext& context,
-  const std::vector<std::shared_ptr<BaseUnionData>>& union_data,
+  std::span<const std::shared_ptr<BaseUnionData>> union_data,
   bool union_by_name, std::vector<LogicalType>& return_types,
   std::vector<Identifier>& names) {
   schema_combined = true;
@@ -851,9 +855,25 @@ void TableFunctionMultiFileWrapper::FinalizeBindData(
 //! itself - every file is re-bound against that combined schema, so what the
 //! files bound to on their own is of no use anymore
 void TableFunctionMultiFileWrapper::ReleaseBindData(
-  const std::vector<std::shared_ptr<BaseUnionData>>& union_data) {
+  std::span<const std::shared_ptr<BaseUnionData>> union_data) {
   for (auto& data : union_data) {
     downCast<TableFunctionUnionData>(*data).bind_data.reset();
+  }
+}
+
+void TableFunctionMultiFileWrapper::SetColumnType(MultiFileBindData& bind_data,
+                                                  idx_t column,
+                                                  const LogicalType& type) {
+  bind_data.types[column] = type;
+  bind_data.columns[column] = MultiFileColumnDefinition::CreateFromNameAndType(
+    bind_data.names[column], type);
+  if (!bind_data.reader_bind.schema.empty()) {
+    bind_data.reader_bind.schema[column].type = type;
+  }
+  auto& options =
+    downCast<TableFunctionMultiFileData>(*bind_data.bind_data).options;
+  if (column < options.expected_types.size()) {
+    options.expected_types[column] = type;
   }
 }
 

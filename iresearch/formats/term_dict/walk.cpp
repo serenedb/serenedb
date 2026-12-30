@@ -1240,7 +1240,6 @@ class AcceptorIterator : public SeekTermIterator {
   size_t _k;
   Position _position = Position::Before;
   TermAttr _term;
-  A::PayloadType _payload{};
   mutable Cursor _cursor;
   BlockMasks<A> _masks;
   ColdPlan<A> _plan;
@@ -1254,6 +1253,7 @@ class AcceptorIterator : public SeekTermIterator {
   Region _region{};
   HoldingCursor _holding;
   size_t _valid = 0;
+  A::PayloadType _payload{};
   bool _by_literal;
   uint32_t _at = 0;
   Cur _cur = Cur::kNone;

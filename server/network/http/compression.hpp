@@ -121,8 +121,8 @@ enum class Acceptance : uint8_t {
 
 struct Negotiation {
   ContentCoding coding = ContentCoding::Identity;
-  int level = kNoLevel;
   Acceptance acceptance = Acceptance::Ok;
+  int level = kNoLevel;
 };
 
 // Picks the coding to answer an Accept-Encoding with. Server preference

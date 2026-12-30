@@ -114,12 +114,12 @@ class GroupPruning {
     : value(value_p),
       strict(strict_p),
       nulls_first(nulls_first_p),
-      sign_type(sign_type_p),
       state_offset(state_offset_p),
       limit(limit_p),
       minimum(minimum_p),
       sign_column(sign_column_p),
-      floor(minimum_p) {}
+      floor(minimum_p),
+      sign_type(sign_type_p) {}
 
   int64_t KeptUnset() const {
     return nulls_first ? std::numeric_limits<int64_t>::max()
@@ -182,7 +182,6 @@ class GroupPruning {
   const PrunedValue value;
   const bool strict;
   const bool nulls_first;
-  const PhysicalType sign_type;
   const idx_t state_offset;
   const idx_t limit;
 
@@ -195,6 +194,7 @@ class GroupPruning {
   std::atomic<double> sampled_amount{0};
   std::atomic<idx_t> sampled_rows{0};
   std::atomic<bool> unsound{false};
+  const PhysicalType sign_type;
 };
 
 class TopCandidates {

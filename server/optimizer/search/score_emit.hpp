@@ -95,7 +95,6 @@ struct VectorScorerOptions {
   irs::VectorQuantization quant = irs::VectorQuantization::None;
   irs::field_id ann_id = irs::field_limits::invalid();
   uint32_t nb_bits = 0;
-  irs::AnnKind kind = irs::AnnKind::Ivf;
   uint32_t nprobe = 1;
   uint32_t min_search_fanout = 0;
   uint32_t max_search_fanout = 0;
@@ -110,6 +109,7 @@ struct VectorScorerOptions {
   irs::HnswColumnFilter hnsw_column_filter = irs::HnswColumnFilter::Auto;
   bool exact = false;
   float radius = std::numeric_limits<float>::max();
+  irs::AnnKind kind = irs::AnnKind::Ivf;
   bool radius_inclusive = false;
   bool maxsim = false;
   uint32_t maxsim_overfetch = 0;

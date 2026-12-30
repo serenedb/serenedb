@@ -67,9 +67,9 @@ struct PrintfSpecs {
   FormatSign sign = FormatSign::NONE;
   bool alt = false;
   char thousands = '\0';
+  char type = '\0';
   int32_t width = 0;
   int32_t precision = -1;
-  char type = '\0';
 };
 
 struct PrintfInteger {

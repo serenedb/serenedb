@@ -592,9 +592,9 @@ int Main(int argc, char** argv) {
       pq_m != 0 && cparts.size() > 2 ? ParseNumber<uint32_t>(cparts[2]) : 0;
     auto writer = MakeQuantizerWriter(
       AnnInfo::Quantizer{.kind = cfg.quant,
+                         .half_bit = cfg.half_bit,
                          .pq_m = pq_m,
                          .nb_bits = pq_m != 0 ? 0 : cfg.nb_bits,
-                         .half_bit = cfg.half_bit,
                          .query_bits = cfg.query_bits},
       d, metric, pq_niter, /*row_major=*/true);
     if (!writer) {

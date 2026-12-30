@@ -5011,16 +5011,16 @@ TEST_F(ColumnReaderTest, DistinctStatistics) {
   {
     irs::ColWriter w{dir.Tracker("seg")};
     auto& exact = w.OpenColumn(kExact, duckdb::LogicalType::BIGINT,
-                               {.skip_validity = true,
-                                .row_group_size = kRgSize,
+                               {.row_group_size = kRgSize,
+                                .skip_validity = true,
                                 .distinct = irs::DistinctStats::Exact});
     auto& sampled = w.OpenColumn(kSampled, duckdb::LogicalType::BIGINT,
-                                 {.skip_validity = true,
-                                  .row_group_size = kRgSize,
+                                 {.row_group_size = kRgSize,
+                                  .skip_validity = true,
                                   .distinct = irs::DistinctStats::Sampled});
     auto& none =
       w.OpenColumn(kNone, duckdb::LogicalType::BIGINT,
-                   {.skip_validity = true, .row_group_size = kRgSize});
+                   {.row_group_size = kRgSize, .skip_validity = true});
     uint64_t pos = 0;
     while (pos < kRows) {
       const auto take =

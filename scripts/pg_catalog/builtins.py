@@ -173,8 +173,8 @@ def generate(gen):
         f'{cpp_bool(byval)}, {cpp_char(typtype)}, {cpp_char(category)}, '
         f'{cpp_bool(preferred)}, {cpp_char(delim)}, {subscript}, {elem}, '
         f'{array}, {inp}, {outp}, {recv}, {send}, {modin}, {modout}, '
-        f'{analyze}, {cpp_char(align)}, {cpp_char(storage)}, {collation}, '
-        f'{basetype}, {relid}, {typmod}, {cpp_bool(notnull)}, '
+        f'{analyze}, {cpp_char(align)}, {cpp_char(storage)}, '
+        f'{cpp_bool(notnull)}, {collation}, {basetype}, {relid}, {typmod}, '
         f'{cpp_str(default)}}},'
         for (oid, name, namespace, length, byval, typtype, category,
              preferred, delim, subscript, elem, array, inp, outp, recv, send,

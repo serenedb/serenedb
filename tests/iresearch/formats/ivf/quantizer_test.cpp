@@ -1736,8 +1736,8 @@ CodeFixture BuildCodes(VectorQuantization quant, uint32_t d, uint32_t nb_bits,
                        bool half_bit = false, uint32_t query_bits = 0) {
   CodeFixture f;
   auto writer = MakeQuantizerWriter({.kind = quant,
-                                     .nb_bits = nb_bits,
                                      .half_bit = half_bit,
+                                     .nb_bits = nb_bits,
                                      .query_bits = query_bits},
                                     d, metric, 0, /*row_major=*/true);
   EXPECT_NE(writer, nullptr);
@@ -1842,8 +1842,8 @@ TEST_P(code_rekey_test, encode_into_matches_encode) {
                             GetParam().half_bit, GetParam().query_bits);
 
   auto writer = MakeQuantizerWriter({.kind = quant,
-                                     .nb_bits = nb_bits,
                                      .half_bit = GetParam().half_bit,
+                                     .nb_bits = nb_bits,
                                      .query_bits = GetParam().query_bits},
                                     d, metric, 0, /*row_major=*/true);
   ASSERT_NE(writer, nullptr);

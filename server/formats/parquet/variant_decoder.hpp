@@ -122,6 +122,9 @@ struct VariantValueMetadata {
  public:
   //! Short String header
   uint8_t string_size;
+  //! Whether the number of elements is encoded in 1 byte (false) or 4 bytes
+  //! (true)
+  bool is_large;
 
  public:
   //! Object header | Array header
@@ -130,9 +133,6 @@ struct VariantValueMetadata {
   uint32_t field_offset_size;
   //! Size in bytes for each 'field_id' entry
   uint32_t field_id_size;
-  //! Whether the number of elements is encoded in 1 byte (false) or 4 bytes
-  //! (true)
-  bool is_large;
 };
 
 void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end);

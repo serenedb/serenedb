@@ -627,13 +627,13 @@ void IResearchSetScanOrder(
       .null_order = options->null_order,
       .order_by = options->order_by,
       .column_type = options->column_type,
+      .single_key = options->single_order_key,
+      .keeps_any_groups = options->keeps_any_groups,
       .storage = options->column_idx,
       .skipped_groups = options->row_group_offset,
       .skipped_null_groups = options->leading_null_group_offset,
       .row_limit = options->row_limit,
       .group_limit = options->group_limit,
-      .single_key = options->single_order_key,
-      .keeps_any_groups = options->keeps_any_groups,
       .cost_above = options->cost_above,
     };
   };

@@ -148,11 +148,11 @@ struct BuiltinType {
   int32_t analyze;
   char align;
   char storage;
+  bool notnull;
   int32_t collation;
   int32_t basetype;
   int32_t relid;
   int32_t typmod;
-  bool notnull;
   std::string_view default_text;
 
   constexpr bool IsArray() const noexcept {

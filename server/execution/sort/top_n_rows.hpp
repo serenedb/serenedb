@@ -101,9 +101,9 @@ class TopNRows {
 
   duckdb::Allocator& _allocator;
   const KeyedRows& _columns;
-  const Texts _texts;
   KnownRows& _known;
   const size_t _limit;
+  const Texts _texts;
   const bool _shares;
   bool _is_cut = false;
   const size_t _batch_rows;

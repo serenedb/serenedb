@@ -62,8 +62,8 @@ class SmallBatches {
   uint32_t _in_a_row = 0;
   uint32_t _seen = 0;
   uint32_t _first;
-  const std::vector<bool>* _columns;
   uint32_t _before = 0;
+  const std::vector<bool>* _columns;
   duckdb::DataChunk _rows;
 };
 

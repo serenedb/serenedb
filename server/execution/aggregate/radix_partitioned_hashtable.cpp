@@ -1793,9 +1793,11 @@ static double RowsOfAllThreads(ExecutionContext& context,
     new_rows);
   const auto knows_rows = gstate.likely_rows == gstate.input_rows;
   static const bool part = irs::ProbeSide().starts_with("part") ||
-                           irs::ProbeSide().starts_with("both");
+                           (irs::ProbeSide().starts_with("both") ||
+                            irs::ProbeSide().starts_with("hand"));
   static const bool keep = irs::ProbeSide().starts_with("keep") ||
-                           irs::ProbeSide().starts_with("both");
+                           (irs::ProbeSide().starts_with("both") ||
+                            irs::ProbeSide().starts_with("hand"));
   if (part && !knows_rows && !gstate.radix_ht.op.StopsAtLimit()) {
     const auto read = context.pipeline->GetSourceProgress();
     return read.IsValid() && read.done > 0
@@ -1829,7 +1831,8 @@ static void ChoosePartitions(ExecutionContext& context,
   const idx_t tables_per_partition = pruning ? 4 : layout.AllConstant() ? 1 : 3;
   static const bool cured = irs::ProbeSide().starts_with("part") ||
                             irs::ProbeSide().starts_with("keep") ||
-                            irs::ProbeSide().starts_with("both");
+                            (irs::ProbeSide().starts_with("both") ||
+                            irs::ProbeSide().starts_with("hand"));
   const idx_t tables_per_thread =
     cured && !pruning && !layout.AllConstant() ? 2 : 1;
   const auto least_rows = std::max(
@@ -1839,7 +1842,8 @@ static void ChoosePartitions(ExecutionContext& context,
   if (RowsOfAllThreads(context, gstate, lstate, partitions, grows) <=
       static_cast<double>(least_rows)) {
     static const bool keep = irs::ProbeSide().starts_with("keep") ||
-                           irs::ProbeSide().starts_with("both");
+                           (irs::ProbeSide().starts_with("both") ||
+                            irs::ProbeSide().starts_with("hand"));
     const auto held =
       std::max<idx_t>(ht.GetMaterializedCount(), lstate.expected_groups);
     if (keep && !pruning && gstate.likely_rows != gstate.input_rows &&

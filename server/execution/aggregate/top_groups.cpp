@@ -219,7 +219,6 @@ bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
                       size_t threads, LookAtGroups look_at_groups) {
   static constexpr double kMostTrial = 0.1;
   static constexpr size_t kMostLooks = 8;
-  static constexpr size_t kRowsForMissingLook = 4 * kRowsPerLook;
   const auto chunks =
     static_cast<double>(Raise(_read_chunks, trial.noted_chunks, trial.chunks));
   const size_t read_rows = Raise(_read_rows, trial.noted_rows, trial.rows);
@@ -247,7 +246,7 @@ bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
     return false;
   }
   const auto seen = Add(trial, *look, key_bits);
-  if (seen.looks < looks && seen.rows < looks * kRowsForMissingLook) {
+  if (seen.rows < looks * kRowsPerLook) {
     return false;
   }
   if (!PaysToCount(context, seen, rows)) {

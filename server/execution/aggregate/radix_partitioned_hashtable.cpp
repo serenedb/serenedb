@@ -1412,7 +1412,8 @@ std::optional<GroupsSeen> RadixPartitionedHashTable::LookAtGroups(
   const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
   auto& ht = *lstate.ht;
-  if (ht.SkipsLookups() || !lstate.looks.Compares()) {
+  if (ht.SkipsLookups() || !lstate.looks.Compares() ||
+      ht.GetMaterializedCount() != AddedGroups(lstate)) {
     return std::nullopt;
   }
   const auto rows = ht.AllRows();

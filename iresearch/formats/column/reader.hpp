@@ -344,6 +344,8 @@ class ColumnReader {
    public:
     PointReader(const SegmentReader& col_reader, const ColumnReader& col,
                 bool random_access = false, const ScanColumn& column = {});
+    PointReader(ReadContext& ctx, const ColumnReader& col,
+                const ScanColumn& column);
 
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
@@ -394,7 +396,7 @@ class ColumnReader {
 
       const ColumnReader* reader;
       ScanColumn column;
-      std::vector<OpenBlock> open;
+      std::vector<std::unique_ptr<OpenBlock>> open;
       BlockWindow window{};
     };
 
@@ -411,7 +413,14 @@ class ColumnReader {
                      duckdb::idx_t out_offset);
     void Evict(uint64_t incoming);
 
-    ReadContext _ctx;
+   private:
+    PointReader(ReadContext* shared, const SegmentReader* col_reader,
+                bool random_access, const ColumnReader& col,
+                const ScanColumn& column);
+
+   protected:
+    std::optional<ReadContext> _own_ctx;
+    ReadContext& _ctx;
     const ColumnReader* _reader;
     ScanColumn _column;
     bool _stored;

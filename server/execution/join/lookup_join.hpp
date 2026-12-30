@@ -65,6 +65,7 @@ class PhysicalLookupJoin : public PhysicalOperator {
   bool SinkOrderDependent() const override { return ordered; }
 
   void FetchBatches(ExecutionContext& context, GlobalSinkState& sink) const;
+  void FetchColumns(ExecutionContext& context, GlobalSinkState& sink) const;
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 

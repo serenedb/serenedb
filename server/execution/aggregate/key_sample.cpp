@@ -21,28 +21,22 @@
 #include "server/execution/aggregate/key_sample.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
-#include <cstdint>
-#include <functional>
-#include <vector>
 
-#include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
-#include "iresearch/utils/sort/select.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace irs {
 namespace {
 
 struct Met {
-  uint16_t last_place = 0;
-  uint16_t places = 0;
+  uint8_t last_place = 0;
+  uint8_t places = 0;
 
-  bool In(uint16_t place) {
-    const bool is_new = last_place != place;
+  void In(uint8_t place) {
+    places += last_place != place;
     last_place = place;
-    places += is_new;
-    return is_new;
   }
 };
 
@@ -54,56 +48,99 @@ struct Load {
 
 }  // namespace
 
+void KeyLook::Add(duckdb::DataChunk& rows) {
+  auto& keys = _runs.Reduce(_keys.Read(rows));
+  for (auto& key : keys.data) {
+    if (key.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR) {
+      key.Flatten();
+    }
+  }
+  keys.Hash(_hashes);
+  _rows += rows.size();
+  if (_hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
+    _words.push_back(HashRun::Of(
+      *duckdb::ConstantVector::GetData<duckdb::hash_t>(_hashes), rows.size()));
+    return;
+  }
+  const auto* const hashes =
+    duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
+  const bool has_single_rows = _runs.count == rows.size();
+  const auto* const starts = _runs.starts.data();
+  for (size_t i = 0; i < _runs.count; ++i) {
+    _words.push_back(
+      HashRun::Of(hashes[i], has_single_rows ? 1 : starts[i + 1] - starts[i]));
+  }
+}
+
 double KeySample::Groups() const {
   const double unmet =
     (places - 1) / places * once * (once - 1) / (2 * (twice + 1));
   return DrawsForDistinct(std::min(keys + unmet, bins - 1), bins);
 }
 
-KeySample KeySample::Of(duckdb::ClientContext& context,
-                        std::span<const HashRunWindow> windows,
-                        size_t windows_per_place, size_t top) {
+bool KeySampler::Look(size_t place, duckdb::DataChunk& rows) {
+  auto& look = _looks[place].look;
+  if (!look) {
+    look = std::make_unique<KeyLook>(_context, _keys);
+  }
+  look->Add(rows);
+  return look->Rows() >= STANDARD_VECTOR_SIZE;
+}
+
+std::optional<KeySample> KeySampler::Leave(size_t place, size_t windows,
+                                           size_t top) {
+  _looks[place].windows = windows;
+  _looks[place].is_over.store(true, std::memory_order_release);
+  const size_t over = _over.fetch_add(1, std::memory_order_acq_rel) + 1;
+  if (over != _places && (over < kLeastPlaces || !std::has_single_bit(over))) {
+    return std::nullopt;
+  }
+  return Summarize(top);
+}
+
+KeySample KeySampler::Summarize(size_t top) const {
   static constexpr size_t kLoads = size_t{1} << 11;
   static constexpr size_t kBinsPerRun = 4;
   static constexpr double kFrequentKeys = 256;
   KeySample sample;
+  std::vector<HashRuns> looks;
   size_t runs = 0;
-  for (const auto& window : windows) {
-    runs += window.runs;
+  double rows_per_window = 0;
+  size_t places = 0;
+  for (const auto& place : _looks) {
+    if (!place.is_over.load(std::memory_order_acquire)) {
+      continue;
+    }
+    ++places;
+    if (!place.look) {
+      continue;
+    }
+    looks.push_back(place.look->Runs());
+    runs += place.look->Runs().size();
+    rows_per_window += static_cast<double>(place.look->Rows()) /
+                       static_cast<double>(place.windows);
+    sample.rows += static_cast<double>(place.look->Rows());
   }
   if (runs == 0) {
     return sample;
   }
+  sample.places = static_cast<double>(looks.size());
+  sample.runs = static_cast<double>(runs);
+  sample.rows_of_table = rows_per_window / static_cast<double>(places) *
+                         static_cast<double>(_windows);
   std::vector<Met> keys(std::bit_ceil(kBinsPerRun * runs));
   std::array<Load, kLoads> loads{};
-  PinnedHashRuns pinned{duckdb::BufferManager::GetBufferManager(context)};
-  uint16_t place = 0;
-  for (size_t first = 0; first < windows.size(); first += windows_per_place) {
-    ++place;
-    const auto of_place = windows.subspan(
-      first, std::min(windows_per_place, windows.size() - first));
-    size_t rows = 0;
-    for (const auto& window : of_place) {
-      if (window.runs == 0) {
-        continue;
-      }
-      const HashRuns words{pinned.Of(*window.block) + window.begin,
-                           window.runs};
-      for (const uint64_t run : words) {
-        const uint32_t length = HashRun::LengthOf(run);
-        const size_t key = HashRun::PartOf(run);
-        keys[key % keys.size()].In(place);
-        auto& load = loads[HashRun::BinOf(run) % kLoads];
-        load.rows += length;
-        load.runs += 1;
-        load.met.In(place);
-        rows += length;
-      }
+  uint8_t number = 0;
+  for (const auto look : looks) {
+    ++number;
+    for (const uint64_t run : look) {
+      keys[HashRun::PartOf(run) % keys.size()].In(number);
+      auto& load = loads[HashRun::BinOf(run) % kLoads];
+      load.rows += HashRun::LengthOf(run);
+      load.runs += 1;
+      load.met.In(number);
     }
-    sample.places += rows != 0;
-    sample.rows += static_cast<double>(rows);
   }
-  sample.runs = static_cast<double>(runs);
   sample.bins = static_cast<double>(keys.size());
   for (const auto& key : keys) {
     sample.keys += key.places != 0;

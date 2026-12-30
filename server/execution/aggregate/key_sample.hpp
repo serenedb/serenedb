@@ -20,19 +20,42 @@
 
 #pragma once
 
+#include <array>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <span>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
+#include "server/execution/group_runs.hpp"
 
 namespace irs {
 
-struct KeySample {
-  static KeySample Of(duckdb::ClientContext& context,
-                      std::span<const HashRunWindow> windows,
-                      size_t windows_per_place, size_t top);
+class KeyLook {
+ public:
+  KeyLook(duckdb::ClientContext& context, const GroupKeys& keys)
+    : _keys{context, keys} {}
 
+  void Add(duckdb::DataChunk& rows);
+
+  size_t Rows() const { return _rows; }
+  HashRuns Runs() const { return _words; }
+
+ private:
+  KeyReader _keys;
+  duckdb::GroupRuns _runs;
+  duckdb::Vector _hashes{duckdb::LogicalType::HASH};
+  std::vector<uint64_t> _words;
+  size_t _rows = 0;
+};
+
+struct KeySample {
   double Groups() const;
 
   double places = 0;
@@ -45,6 +68,35 @@ struct KeySample {
   double runs_of_top = 0;
   double rows_of_top = 0;
   double rows_of_table = 0;
+};
+
+class KeySampler {
+ public:
+  static constexpr size_t kMostPlaces = 16;
+  static constexpr size_t kLeastPlaces = 4;
+
+  KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
+             size_t places, size_t windows)
+    : _context{context}, _keys{keys}, _places{places}, _windows{windows} {}
+
+  bool Look(size_t place, duckdb::DataChunk& rows);
+  std::optional<KeySample> Leave(size_t place, size_t windows, size_t top);
+
+ private:
+  struct Place {
+    std::unique_ptr<KeyLook> look;
+    size_t windows = 0;
+    std::atomic<bool> is_over{false};
+  };
+
+  KeySample Summarize(size_t top) const;
+
+  duckdb::ClientContext& _context;
+  const GroupKeys& _keys;
+  const size_t _places;
+  const size_t _windows;
+  std::array<Place, kMostPlaces> _looks;
+  std::atomic<size_t> _over{0};
 };
 
 }  // namespace irs

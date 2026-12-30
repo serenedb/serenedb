@@ -85,9 +85,8 @@
 namespace irs {
 
 class GroupCounts;
-struct GroupKeys;
 class HashRunWriter;
-struct KeySample;
+class TopGroups;
 class WinnerReader;
 
 }  // namespace irs
@@ -562,6 +561,9 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   std::vector<ColFilter> col_filters;
   irs::GroupCounts* counts = nullptr;
+  irs::TopGroups* trial = nullptr;
+  std::vector<uint32_t> first_units;
+  std::atomic<size_t> next_first_unit{0};
   std::vector<std::vector<size_t>> first_windows;
   std::vector<ColFilter> dual_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
@@ -730,6 +732,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::OrderCursor order_cursor;
   bool has_unit = false;
   bool units_exhausted = false;
+  std::optional<size_t> first_unit;
   bool sample_seeded = false;
   ScanUnit unit;
   uint64_t batch = 0;
@@ -874,7 +877,6 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
-bool UnitLive(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);
 void BuildRowGroupChecks(const ScanGlobalState& g,
@@ -889,8 +891,7 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
 bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg);
-irs::KeySample SampleKeys(ScanGlobalState& g, duckdb::ClientContext& context,
-                          const irs::GroupKeys& keys, size_t top);
+void LeaveFirstUnit(ScanGlobalState& g, ScanLocalState& l, uint64_t row);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

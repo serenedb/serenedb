@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -44,54 +45,72 @@ namespace irs {
 
 class TopGroups {
  public:
-  TopGroups(GroupKeys keys, size_t groups, size_t bytes_per_group, size_t limit)
+  TopGroups(GroupKeys keys, size_t bytes_per_group, size_t limit,
+            size_t aggregates, bool depends_on_order)
     : _keys{std::move(keys)},
-      _groups{groups},
       _bytes_per_group{bytes_per_group},
-      _limit{limit} {}
+      _limit{limit},
+      _aggregates{aggregates},
+      _depends_on_order{depends_on_order} {}
 
   static std::shared_ptr<TopGroups> TryCreate(
     const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input,
-    size_t groups, size_t bytes_per_group);
+    size_t bytes_per_group);
 
   void Start() {
-    _read = Read::Sample;
+    _read = Read::Trial;
     _counts_first = false;
   }
-  void Stop() { _counts.reset(); }
+  void Stop() {
+    _sampler.reset();
+    _counts.reset();
+  }
   std::string_view Way() const;
 
-  bool MayCount() const;
-  bool CountsFirst(duckdb::ClientContext& context, const KeySample& sample);
-  void StartCounting(duckdb::ClientContext& context, size_t windows,
-                     const void* version);
-  bool KeepsGroups() const { return _read != Read::Counts; }
+  bool IsTrial() const { return _read == Read::Trial; }
+  bool DependsOnOrder() const { return _depends_on_order; }
+  void StartTrial(duckdb::ClientContext& context, size_t places, size_t windows,
+                  const void* version);
+  bool Look(size_t place, duckdb::DataChunk& rows) {
+    return _sampler->Look(place, rows);
+  }
+  void Leave(duckdb::ClientContext& context, size_t place, size_t windows);
+  bool EndsTrial() const {
+    return IsTrial() && _counts_first.load(std::memory_order_relaxed);
+  }
+
+  bool KeepsGroups() const { return !EndsTrial() && _read != Read::Counts; }
   bool ReadsWinners() const { return _read == Read::Winners; }
   bool ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
                   duckdb::ClientContext& context,
                   absl::FunctionRef<void(size_t threads)> restart);
 
   const GroupKeys& Keys() const { return _keys; }
-  size_t Limit() const { return _limit; }
   GroupCounts* Counts() const { return _counts.get(); }
   bool Reads(const void* version) const { return _version == version; }
 
  private:
   enum class Read : uint8_t {
     None,
-    Sample,
+    Trial,
     Counts,
     Winners,
     Everything,
   };
 
+  bool PaysToCount(duckdb::ClientContext& context,
+                   const KeySample& sample) const;
+
   const GroupKeys _keys;
-  const size_t _groups;
   const size_t _bytes_per_group;
   const size_t _limit;
+  const size_t _aggregates;
+  const bool _depends_on_order;
   Read _read = Read::None;
-  bool _counts_first = false;
+  std::atomic<bool> _counts_first{false};
+  size_t _windows = 0;
   const void* _version = nullptr;
+  std::unique_ptr<KeySampler> _sampler;
   std::unique_ptr<GroupCounts> _counts;
 };
 

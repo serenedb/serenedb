@@ -111,7 +111,7 @@ void ReadAgain(duckdb::Pipeline& pipeline, duckdb::Event& after) {
 
 std::shared_ptr<TopGroups> TopGroups::TryCreate(
   const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input,
-  size_t groups, size_t bytes_per_group) {
+  size_t bytes_per_group) {
   if (!RanksByRows(data)) {
     return nullptr;
   }
@@ -159,26 +159,43 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
   }
   keys.are_columns = keys.columns.size() == keys.expressions.size() &&
                      absl::c_all_of(keys.expressions, IsColumn);
-  scan.top_groups =
-    std::make_shared<TopGroups>(std::move(keys), groups, bytes_per_group,
-                                data.group_limit.limit.GetIndex());
+  const bool depends_on_order =
+    absl::c_any_of(data.aggregates, [](const auto& aggregate) {
+      return downCast<duckdb::BoundAggregateExpression>(*aggregate)
+               .Function()
+               .GetOrderDependent() ==
+             duckdb::AggregateOrderDependent::ORDER_DEPENDENT;
+    });
+  scan.top_groups = std::make_shared<TopGroups>(
+    std::move(keys), bytes_per_group, data.group_limit.limit.GetIndex(),
+    data.aggregates.size() - 1, depends_on_order);
   return scan.top_groups;
 }
 
 std::string_view TopGroups::Way() const {
   if (_read == Read::None) {
-    return "chosen from a sample";
+    return "chosen while reading";
   }
   return _counts_first ? "counted first" : "pruned while combining";
 }
 
-bool TopGroups::MayCount() const {
-  static const bool kNever = std::getenv("NO_SAMPLE");
-  return _read == Read::Sample && !kNever;
+void TopGroups::StartTrial(duckdb::ClientContext& context, size_t places,
+                           size_t windows, const void* version) {
+  _windows = windows;
+  _version = version;
+  _sampler = std::make_unique<KeySampler>(context, _keys, places, windows);
 }
 
-bool TopGroups::CountsFirst(duckdb::ClientContext& context,
-                            const KeySample& sample) {
+void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
+                      size_t windows) {
+  if (const auto sample = _sampler->Leave(place, windows, _limit);
+      sample && PaysToCount(context, *sample)) {
+    _counts_first.store(true, std::memory_order_relaxed);
+  }
+}
+
+bool TopGroups::PaysToCount(duckdb::ClientContext& context,
+                            const KeySample& sample) const {
   static const char* const kLog = std::getenv("RULE_LOG");
   static const bool kForce = std::getenv("FORCE_COUNT");
   const double threads = duckdb::TaskScheduler::QueryThreads(context);
@@ -186,27 +203,14 @@ bool TopGroups::CountsFirst(duckdb::ClientContext& context,
     fprintf(stderr,
             "seen places %.0f rows %.0f runs %.0f keys %.0f once %.0f twice "
             "%.0f topruns %.0f toprows %.0f "
-            "table %.0f groups %.0f estimate %zu width %zu threads %.0f\n",
+            "table %.0f groups %.0f estimate 0 width %zu threads %.0f\n",
             sample.places, sample.rows, sample.runs, sample.keys, sample.once,
             sample.twice, sample.runs_of_top, sample.rows_of_top,
             sample.rows_of_table, sample.places > 0 ? sample.Groups() : 0.0,
-            _groups, _bytes_per_group, threads);
+            _bytes_per_group, threads);
     fflush(stderr);
   }
-  _counts_first = kForce && sample.places > 0;
-  if (!_counts_first) {
-    _read = Read::Everything;
-  }
-  return _counts_first;
-}
-
-void TopGroups::StartCounting(duckdb::ClientContext& context, size_t windows,
-                              const void* version) {
-  _version = version;
-  _counts =
-    std::make_unique<GroupCounts>(context, _keys, _limit, windows,
-                                  duckdb::TaskScheduler::QueryThreads(context));
-  _read = Read::Counts;
+  return kForce && sample.places > 0;
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
@@ -214,6 +218,16 @@ bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
                            absl::FunctionRef<void(size_t threads)> restart) {
   const auto threads = duckdb::TaskScheduler::QueryThreads(context);
   switch (_read) {
+    case Read::Trial:
+      _sampler.reset();
+      if (!_counts_first) {
+        return false;
+      }
+      restart(threads);
+      _counts = std::make_unique<GroupCounts>(context, _keys, _limit, _windows,
+                                              threads);
+      _read = Read::Counts;
+      break;
     case Read::Counts:
       SDB_PARK_ONCE_ON_FAILURE("pause_between_group_reads");
       _counts->CollectRuns();
@@ -234,7 +248,6 @@ bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
       break;
     }
     case Read::None:
-    case Read::Sample:
     case Read::Everything:
       return false;
   }

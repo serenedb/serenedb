@@ -264,8 +264,7 @@ VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
 
 namespace {
 
-void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
-                 irs::TopGroups& top) {
+void CountGroups(ScanGlobalState& g, irs::TopGroups& top) {
   const auto is_key = [&](const irs::ColumnstoreProjection& projection) {
     return absl::c_linear_search(top.Keys().columns, projection.output_slot);
   };
@@ -275,20 +274,13 @@ void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
         top.Keys().columns.size()) {
     return;
   }
-  if (!top.Counts() && !top.MayCount()) {
+  g.counts = top.Counts();
+  if (!g.counts) {
+    g.trial = top.IsTrial() ? &top : nullptr;
     return;
   }
-  auto all = g.cs_projections;
-  if (!top.Counts() || !top.Counts()->HasWinners()) {
-    std::erase_if(g.cs_projections,
-                  [&](const auto& projection) { return !is_key(projection); });
-  }
-  if (!top.Counts() &&
-      !top.CountsFirst(context,
-                       SampleKeys(g, context, top.Keys(), top.Limit()))) {
-    g.cs_projections = std::move(all);
-    return;
-  }
+  SDB_ENSURE(top.Reads(g.view.version),
+             "both reads of a scan that counts groups see the same rows");
   size_t windows = 0;
   g.first_windows.reserve(g.reader.size());
   for (const auto& segment : g.reader) {
@@ -302,15 +294,12 @@ void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
     }
     first_windows.push_back(windows);
   }
-  if (!top.Counts()) {
-    top.StartCounting(context, windows, g.view.version);
-  }
-  SDB_ENSURE(top.Reads(g.view.version),
-             "both reads of a scan that counts groups see the same rows");
-  g.counts = top.Counts();
   if (g.counts->HasWinners()) {
     g.col_filters.clear();
     g.pushed_filters = nullptr;
+  } else {
+    std::erase_if(g.cs_projections,
+                  [&](const auto& projection) { return !is_key(projection); });
   }
 }
 
@@ -500,7 +489,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     if (const auto& top =
           irs::utils::downCast<duckdb::PhysicalTableScan>(*input.op)
             .top_groups) {
-      CountGroups(*state, context, *top);
+      CountGroups(*state, *top);
     }
   }
   BuildClaimPlan(*state, context);

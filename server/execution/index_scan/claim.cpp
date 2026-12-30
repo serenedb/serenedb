@@ -672,7 +672,7 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
 static void ChooseFirstUnits(ScanGlobalState& g,
                              duckdb::ClientContext& context) {
   static constexpr size_t kUnitsPerPlace = 16;
-  static constexpr size_t kStep = 5;
+  static constexpr double kGoldenRatio = 0.6180339887498949;
   const size_t units = g.units.Size();
   if (units < 2 * irs::KeySampler::kLeastPlaces ||
       (g.workers == 1 && g.trial->DependsOnOrder())) {
@@ -682,11 +682,10 @@ static void ChooseFirstUnits(ScanGlobalState& g,
   const size_t places =
     std::clamp(units / kUnitsPerPlace, irs::KeySampler::kLeastPlaces,
                irs::KeySampler::kMostPlaces);
-  const size_t parts = std::bit_ceil(places);
   for (size_t place = 0; place < places; ++place) {
-    const size_t part = place * kStep % parts;
-    g.first_units.push_back(
-      static_cast<uint32_t>((2 * part + 1) * units / (2 * parts)));
+    const double at = (static_cast<double>(place) + 0.5) * kGoldenRatio;
+    g.first_units.push_back(static_cast<uint32_t>((at - std::floor(at)) *
+                                                  static_cast<double>(units)));
   }
   size_t windows = 0;
   for (const auto& segment : g.reader) {

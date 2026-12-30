@@ -42,9 +42,10 @@ class KeyLook {
   KeyLook(duckdb::ClientContext& context, const GroupKeys& keys)
     : _keys{context, keys} {}
 
-  void Add(duckdb::DataChunk& rows);
+  bool Add(duckdb::DataChunk& rows);
 
   size_t Rows() const { return _rows; }
+  size_t PassedRows() const { return _passed_rows; }
   HashRuns Runs() const { return _words; }
 
  private:
@@ -53,6 +54,7 @@ class KeyLook {
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   std::vector<uint64_t> _words;
   size_t _rows = 0;
+  size_t _passed_rows = 0;
 };
 
 struct KeySample {

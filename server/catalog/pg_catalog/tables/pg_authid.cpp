@@ -48,9 +48,9 @@ class PgAuthid final : public SystemTableScan<kPgAuthidSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Instance,
+    .builtin = true,
     .kinds = kRoles,
     .indexes = kAuthidIndexes,
-    .builtin = true,
   }};
 
   static constexpr auto kRole = Shape<kSql, const Object>(

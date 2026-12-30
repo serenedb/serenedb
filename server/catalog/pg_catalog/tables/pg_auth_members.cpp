@@ -39,8 +39,8 @@ class PgAuthMembers final : public SystemTableScan<kPgAuthMembersSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Instance,
-    .kinds = kMemberships,
     .builtin = true,
+    .kinds = kMemberships,
   }};
 
   static constexpr auto kMember = Shape<kSql, const Object>(

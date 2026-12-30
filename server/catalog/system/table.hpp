@@ -339,11 +339,11 @@ enum class SystemScope : uint8_t {
 };
 
 struct CatalogSource {
-  std::span<const catalog::Kind> kinds;
-  std::span<const SystemIndex> indexes;
   SystemScope scope;
   bool builtin = false;
   bool of_all_sessions = false;
+  std::span<const catalog::Kind> kinds;
+  std::span<const SystemIndex> indexes;
 };
 
 struct SystemArea {

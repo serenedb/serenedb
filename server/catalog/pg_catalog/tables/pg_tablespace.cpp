@@ -40,9 +40,9 @@ class PgTablespace final : public SystemTableScan<kPgTablespaceSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Instance,
+    .builtin = true,
     .kinds = kTablespaces,
     .indexes = kTablespaceIndexes,
-    .builtin = true,
   }};
 
   static constexpr auto kTablespace =

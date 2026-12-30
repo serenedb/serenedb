@@ -1,0 +1,157 @@
+# description: with an empty cache, a query decodes only the texts it needs, and it gives the same answer when no text is kept. The texts of a block are kept once all of them were decoded for the second time, so every group is read twice first. LZ4 and ZSTD decode many texts together: a query that needs most of these pieces decodes all of them, so they are kept from its second run on
+
+control substitution on
+
+statement ok
+CREATE TABLE texts (n BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO texts SELECT i, CASE WHEN i % 4 = 0 THEN 'frequent text number ' || i // 4 % 20 ELSE 'a rare text with the number ' || i * 7919 % 60000 || ' and some more letters behind it' END FROM range(400000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) texts;
+
+statement ok
+RESET threads;
+
+foreach time first second
+
+statement ok
+CREATE OR REPLACE TEMP TABLE got AS SELECT t, count(*) AS c FROM texts GROUP BY t;
+
+endloop
+
+statement ok
+CREATE TABLE cached (what TEXT, bytes BIGINT);
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+statement ok
+CREATE OR REPLACE TEMP TABLE got AS SELECT t, count(*) AS c FROM texts GROUP BY t ORDER BY c DESC LIMIT 3;
+
+statement ok
+INSERT INTO cached SELECT 'the largest groups', memory_usage_bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+statement ok
+CREATE OR REPLACE TEMP TABLE got AS SELECT t, count(*) AS c FROM texts WHERE n < 40 GROUP BY t ORDER BY c DESC LIMIT 3;
+
+statement ok
+INSERT INTO cached SELECT 'few rows', memory_usage_bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+statement ok
+CREATE OR REPLACE TEMP TABLE got AS SELECT t, count(*) AS c FROM texts GROUP BY t;
+
+statement ok
+INSERT INTO cached SELECT 'every group', memory_usage_bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+query
+SELECT few.what, 3 * few.bytes < every.bytes AS is_small FROM cached few, cached every WHERE few.what <> 'every group' AND every.what = 'every group' ORDER BY few.what;
+----
+what	is_small
+few rows	t
+the largest groups	t
+
+foreach bytes 1 0
+
+statement ok
+SET GLOBAL sdb_object_cache_size = ${bytes};
+
+query
+SELECT t, count(*) AS c FROM texts GROUP BY t ORDER BY c DESC, t LIMIT 3;
+----
+t	c
+frequent text number 0	5000
+frequent text number 1	5000
+frequent text number 10	5000
+
+query
+SELECT t, count(*) AS c FROM texts GROUP BY t HAVING count(*) > 6 AND t LIKE 'a rare%' ORDER BY c DESC, t LIMIT 3;
+----
+t	c
+a rare text with the number 1 and some more letters behind it	7
+a rare text with the number 10 and some more letters behind it	7
+a rare text with the number 10001 and some more letters behind it	7
+
+query
+SELECT t, count(*) AS c FROM texts WHERE n < 40 GROUP BY t ORDER BY c DESC, t LIMIT 3;
+----
+t	c
+a rare text with the number 11271 and some more letters behind it	1
+a rare text with the number 14623 and some more letters behind it	1
+a rare text with the number 15838 and some more letters behind it	1
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, max(c) AS most FROM (SELECT t, count(*) AS c FROM texts WHERE n % 36 = 7 GROUP BY t);
+----
+groups	rows	most
+5000	11111	3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, max(c) AS most FROM (SELECT t, count(*) AS c FROM texts GROUP BY t);
+----
+groups	rows	most
+45020	400000	5000
+
+endloop
+
+statement ok
+CREATE TABLE pieces (n BIGINT, lz4 TEXT USING COMPRESSION dict_lz4, zstd TEXT USING COMPRESSION dict_zstd) WITH (compaction_interval = 0);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO pieces SELECT n, t, t FROM texts ORDER BY n;
+
+statement ok
+VACUUM (FLUSH_TABLE) pieces;
+
+statement ok
+RESET threads;
+
+foreach column lz4 zstd
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+foreach time first second
+
+query
+SELECT ${column} AS t, count(*) AS c FROM pieces WHERE n % 500 = 7 GROUP BY t ORDER BY c DESC, t LIMIT 3;
+----
+t	c
+a rare text with the number 15933 and some more letters behind it	7
+a rare text with the number 16433 and some more letters behind it	7
+a rare text with the number 16933 and some more letters behind it	7
+
+endloop
+
+query
+SELECT memory_usage_bytes > 1000000 AS is_kept FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+is_kept
+t
+
+endloop

@@ -351,6 +351,16 @@ void ColFilterChain::FinishBind() {
   _point_reads = ClassifyPointReads();
 }
 
+duckdb::TableFilterState* ColFilterChain::ValueFilter() const noexcept {
+  if (_cols.size() != 1 || !_rows.empty()) {
+    return nullptr;
+  }
+  const auto& c = _cols.front();
+  const bool judges_values = !c.output_slots.empty() && !c.nested &&
+                             !c.is_dynamic && !c.column_state->can_throw;
+  return judges_values ? c.column_state : nullptr;
+}
+
 template<bool Keep>
 duckdb::idx_t ColFilterChain::DenseMask(
   irs::doc_id_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> in,

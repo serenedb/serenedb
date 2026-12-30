@@ -60,6 +60,56 @@ struct CountStarFunction : public BaseCountFunction {
   }
 };
 
+struct AddCountsFunction : public BaseCountFunction, public ClusteredStateCopy {
+  template<typename INPUT_TYPE>
+  static AggregateFunction GetFunction(const LogicalType& type) {
+    auto fun = AggregateFunction::UnaryAggregate<int64_t, INPUT_TYPE, int64_t,
+                                                 AddCountsFunction>(
+      type, LogicalType::BIGINT);
+    fun.SetStateUpdateCallback(Scatter<INPUT_TYPE>);
+    return fun;
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& count,
+                        AggregateUnaryInput&) {
+    state += count;
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& count,
+                                AggregateUnaryInput&, idx_t rows) {
+    state += count * UnsafeNumericCast<STATE>(rows);
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& count,
+                                   idx_t rows = 1) {
+    local += count * UnsafeNumericCast<STATE>(rows);
+  }
+
+  static bool IgnoreNull() { return true; }
+
+  template<typename INPUT_TYPE>
+  static void Scatter(Vector inputs[], AggregateInputData& data, idx_t,
+                      Vector& states, idx_t count) {
+    const auto& counts = inputs[0];
+    if (data.clustered ||
+        counts.GetVectorType() != VectorType::CONSTANT_VECTOR ||
+        states.GetVectorType() != VectorType::FLAT_VECTOR) {
+      AggregateExecutor::UnaryScatter<int64_t, INPUT_TYPE, AddCountsFunction>(
+        inputs[0], states, data, count);
+      return;
+    }
+    D_ASSERT(!ConstantVector::IsNull(counts));
+    const int64_t rows = *ConstantVector::GetData<INPUT_TYPE>(counts);
+    auto* const* totals = FlatVector::GetData<int64_t*>(states);
+    for (idx_t i = 0; i != count; ++i) {
+      *totals[i] += rows;
+    }
+  }
+};
+
 struct CountFunction : public BaseCountFunction {
   using STATE = int64_t;
 
@@ -306,6 +356,22 @@ AggregateFunction CountFunctionBase::GetFunction() {
   fun.SetStructStateExport(GetCountStateType);
   fun.SetStatisticsCallback(CountPropagateStats);
   return fun;
+}
+
+std::unique_ptr<Expression> CountFunctionBase::AddCounts(
+  std::unique_ptr<Expression> counts) {
+  const auto type = counts->GetReturnType();
+  D_ASSERT(type == LogicalType::INTEGER || type == LogicalType::BIGINT);
+  auto fun = type == LogicalType::INTEGER
+               ? AddCountsFunction::GetFunction<int32_t>(type)
+               : AddCountsFunction::GetFunction<int64_t>(type);
+  fun.SetName(CountStarFun::Name);
+  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  std::vector<std::unique_ptr<Expression>> children;
+  children.push_back(std::move(counts));
+  return std::make_unique<BoundAggregateExpression>(
+    BoundAggregateFunction(std::move(fun)), std::move(children), nullptr,
+    nullptr, AggregateType::NON_DISTINCT);
 }
 
 AggregateFunction CountStarFun::GetFunction() {

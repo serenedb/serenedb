@@ -58,9 +58,8 @@ query
 EXPLAIN (FORMAT compact) SELECT cat, count(*) FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b GROUP BY cat;
 ----
 QUERY PLAN
-PROJECTION (est=2) Projections: cat, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=4) Index: tds_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=4) Index: tds_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 
 query

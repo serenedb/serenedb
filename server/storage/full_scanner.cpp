@@ -85,6 +85,7 @@ FullScanner::FullScanner(
         _filters.AttachOutputSlot(
           static_cast<irs::field_id>(projection.column_id),
           projection.output_slot, projection.output)) {
+      _filters_output = true;
       continue;
     }
     auto& b = _bound.emplace_back();
@@ -130,7 +131,7 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
       live = nullptr;
     }
   }
-  if (_filters.Empty()) {
+  if (_filters.Empty() || _keeps_every_row) {
     _selection = live;
     return live != nullptr ? live_count : count;
   }
@@ -142,6 +143,9 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
   }
   survivors = _filters.FilterWindow(start_row, count, _sel, survivors, &output);
   if (survivors == 0) {
+    if (_filters_output) {
+      output.Reset();
+    }
     return 0;
   }
   _filters.FinishOutputs(start_row, count, _sel, survivors, output);
@@ -194,6 +198,16 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           out);
   }
   FillAbsent(output);
+}
+
+irs::ColumnReader::ScanState* FullScanner::OnlyColumn(uint64_t row) noexcept {
+  _scanned_end = std::max(_scanned_end, row);
+  for (auto& filter : _filters.Cols()) {
+    if (!filter.output_slots.empty()) {
+      return &filter.scan;
+    }
+  }
+  return _bound.empty() ? nullptr : _bound.front().state.get();
 }
 
 uint64_t FullScanner::MultiDeadUntil(uint64_t row) {

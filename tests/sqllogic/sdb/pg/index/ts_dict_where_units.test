@@ -62,11 +62,10 @@ query
 EXPLAIN (FORMAT compact) SELECT s, count(*) FROM wu WHERE w < 40 GROUP BY s
 ----
 QUERY PLAN
-PROJECTION (est=5) Projections: s, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=5) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=8) Table: wu; TsDict: s; Projections: sdb_inverted_index_term$s, sdb_inverted_index_term_count$s
-      Index Filter:
-        Granular Range {Field: w(numeric); Range: <40}
+HASH_GROUP_BY (est=5) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=8) Table: wu; TsDict: s; Projections: sdb_inverted_index_term$s, sdb_inverted_index_term_count$s
+    Index Filter:
+      Granular Range {Field: w(numeric); Range: <40}
 
 
 query

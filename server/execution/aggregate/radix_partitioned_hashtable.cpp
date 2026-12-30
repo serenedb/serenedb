@@ -2025,7 +2025,9 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   if (!lstate.ht) {
     return;
   }
-  if (auto pruning = gstate.Pruning(); pruning && pruning->Samples()) {
+  const auto merges = gstate.sinking_threads != 1 || lstate.table_count != 1;
+  if (auto pruning = gstate.Pruning();
+      pruning && pruning->Samples() && merges) {
     pruning->Sample(*lstate.ht);
   }
 

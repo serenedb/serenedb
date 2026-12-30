@@ -410,6 +410,31 @@ class RunsReader final : public FrameReader<T> {
   static constexpr bool kHasRuns = true;
   static constexpr bool kFiltersRuns = true;
 
+  struct RunSpan {
+    std::span<const uint32_t> ends;
+    uint32_t begin = 0;
+    uint32_t end = 0;
+  };
+
+  RunSpan RunsUntil(uint64_t row, uint64_t end, std::span<T> values) {
+    SDB_ASSERT(end - row <= values.size());
+    Seek(row);
+    const auto begin = static_cast<uint32_t>(row - this->_begin);
+    const auto stop =
+      static_cast<uint32_t>(std::min(this->_end, end) - this->_begin);
+    const auto first = RunOf(begin);
+    _hint = static_cast<uint32_t>(GallopIndex(
+      first, _ends.size() - 1, [&](size_t run) { return _ends[run] < stop; }));
+    const auto count = _hint + 1 - first;
+    std::memcpy(values.data(), _values.data() + first, count * sizeof(T));
+    this->Rescale(values.data(), count);
+    return {
+      .ends = std::span{_ends}.subspan(first, count),
+      .begin = begin,
+      .end = stop,
+    };
+  }
+
   struct Runs {
     uint32_t first = 0;
     uint32_t count = 0;

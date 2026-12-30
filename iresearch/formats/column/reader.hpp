@@ -88,6 +88,13 @@ struct ColumnBlockMeta {
   uint64_t shared_size = 0;
 };
 
+struct TextBlocks {
+  uint64_t count = 0;
+  uint64_t rows = 0;
+  uint64_t constant_rows = 0;
+  uint64_t other_rows = 0;
+};
+
 struct ListPart {
   uint64_t row = 0;
   uint64_t code = 0;
@@ -196,6 +203,8 @@ class ColumnReader {
   std::span<const ColumnBlockMeta> DataBlocks() const noexcept {
     return _segments;
   }
+  bool CountsTexts(size_t block) const noexcept;
+  const TextBlocks& CountedTexts() const noexcept { return _text_blocks; }
   uint64_t DataBlockFirstRow(size_t block) const noexcept {
     SDB_ASSERT(block < _offsets.size());
     return _offsets[block];
@@ -442,6 +451,7 @@ class ColumnReader {
                std::vector<std::unique_ptr<ColumnReader>> children);
 
   void FinishStats(duckdb::BaseStatistics stats);
+  void ListTextBlocks() noexcept;
 
   duckdb::idx_t ScanVector(ScanState& s, duckdb::Vector& result,
                            duckdb::idx_t count,
@@ -539,6 +549,7 @@ class ColumnReader {
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
+  TextBlocks _text_blocks;
 };
 
 const ColumnReader& ListEndsColumn(const ColumnReader& list);

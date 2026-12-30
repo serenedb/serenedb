@@ -746,6 +746,7 @@ PatchedColumnReader::PatchedColumnReader(
     _blocks{std::move(blocks)},
     _patch{std::move(patch)} {
   _patch_base = &base;
+  ListTextBlocks();
   _validity_view = base.Validity();
   _row_count = base.RowCount();
   if (_patch->Count() == _row_count) {

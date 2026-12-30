@@ -197,11 +197,10 @@ query
 EXPLAIN (FORMAT compact) SELECT tag, count(*) AS n FROM t WHERE an @@ 'quick' GROUP BY tag
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: tag, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Table: t; TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
-      Index Filter:
-        Term {Field: an(string); Value: quick}
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=2) Table: t; TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
+    Index Filter:
+      Term {Field: an(string); Value: quick}
 
 
 # GROUPING SETS facets on a search table: one dictionary pass over several
@@ -247,10 +246,9 @@ EXPLAIN (FORMAT compact) SELECT cat, brand, count(*) AS n FROM g
 GROUP BY GROUPING SETS ((cat), (brand))
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: cat, brand, CAST(#2 AS BIGINT)
-  HASH_GROUP_BY (est=3) Groups: #0, #1; Aggregates: sum(#2)
-    PROJECTION (est=4) Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$brand, COALESCE(sdb_inverted_index_term_count$cat, sdb_inverted_index_term_count$brand)
-      IRESEARCH_SCAN (est=4) Table: g; TsDict: cat, brand; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat, sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
+HASH_GROUP_BY (est=3) Groups: #0, #1; Aggregates: count_star(#2)
+  PROJECTION (est=4) Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$brand, COALESCE(sdb_inverted_index_term_count$cat, sdb_inverted_index_term_count$brand)
+    IRESEARCH_SCAN (est=4) Table: g; TsDict: cat, brand; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat, sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
 
 # The keys served by two different indexes.
 statement ok

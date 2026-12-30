@@ -18,15 +18,33 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <limits>
+#include <exception>
+#include <string>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/planner/body_error.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
-TEST(ExceptionFormatValueTest, LargeUnsignedNumbersKeepTheirValue) {
-  EXPECT_EQ("4294967295 18446744073709551615 18446744073709551615",
-            duckdb::Exception::ConstructMessage(
-              "%llu %llu %llu", std::numeric_limits<unsigned>::max(),
-              std::numeric_limits<unsigned long>::max(),
-              std::numeric_limits<unsigned long long>::max()));
+namespace {
+
+TEST(BodyErrorTest, AnErrorThatOthersHoldGetsNoLines) {
+  const auto held = irs::MakeSqlError(SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_CONNECTION_FAILURE), ERR_MSG("could not get a token")));
+  const auto context = [&]() -> std::string {
+    try {
+      duckdb::InBody({"view", "outer"}, [&] {
+        duckdb::InBody({"view", "inner"},
+                       [&] { std::rethrow_exception(held); });
+      });
+    } catch (const irs::SqlError& error) {
+      EXPECT_EQ(ERRCODE_CONNECTION_FAILURE, error.Code());
+      return error.Error().context;
+    }
+    return "no error";
+  };
+  EXPECT_EQ("view \"inner\"\nview \"outer\"", context());
+  EXPECT_EQ("view \"inner\"\nview \"outer\"", context());
 }
+
+}  // namespace

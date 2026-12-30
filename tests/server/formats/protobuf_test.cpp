@@ -27,8 +27,7 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "server/formats/protobuf.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -187,9 +186,8 @@ void ExpectInvalid(std::string_view bytes, std::string_view reason,
   try {
     read(reader);
     FAIL() << "Accepted invalid Protobuf " << testing::PrintToString(bytes);
-  } catch (const duckdb::InvalidInputException& error) {
-    EXPECT_EQ(duckdb::ErrorData{error}.RawMessage(),
-              absl::StrCat("Invalid Protobuf: ", reason));
+  } catch (const irs::InvalidBinaryRepresentation& error) {
+    EXPECT_EQ(error.Message(), absl::StrCat("Invalid Protobuf: ", reason));
   }
 }
 

@@ -33,6 +33,7 @@
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -254,7 +255,7 @@ TEST_F(IndexInputTest, peek_refills_an_empty_window_and_reads_cross_blocks) {
   EXPECT_EQ(2 * kBlock - 5 + kRead, in.Position());
 
   in.Seek(3 * kBlock - 2);
-  EXPECT_THROW(in.Read<int32_t>(), duckdb::DataCorruptionException);
+  EXPECT_THROW(in.Read<int32_t>(), irs::DataCorrupted);
 }
 
 TEST_F(IndexInputTest, checked_cursor_over_bytes_stops_at_their_end) {
@@ -264,10 +265,10 @@ TEST_F(IndexInputTest, checked_cursor_over_bytes_stops_at_their_end) {
   EXPECT_EQ(1, in.Read<irs::byte_type>());
   EXPECT_EQ(1, in.Position());
   EXPECT_EQ(3, in.Pin(2, 1).Ptr()[0]);
-  EXPECT_THROW(in.Pin(2, 2), duckdb::DataCorruptionException);
-  EXPECT_THROW(in.Read<int32_t>(), duckdb::DataCorruptionException);
+  EXPECT_THROW(in.Pin(2, 2), irs::DataCorrupted);
+  EXPECT_THROW(in.Read<int32_t>(), irs::DataCorrupted);
   in.Seek(5);
-  EXPECT_THROW(in.Read<irs::byte_type>(), duckdb::DataCorruptionException);
+  EXPECT_THROW(in.Read<irs::byte_type>(), irs::DataCorrupted);
 }
 
 }  // namespace

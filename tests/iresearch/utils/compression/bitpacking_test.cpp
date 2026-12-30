@@ -30,7 +30,7 @@
 
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/compression/bitpacking_kernels.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
@@ -310,8 +310,8 @@ TEST(bitpacking_test, a_width_wider_than_the_type_is_an_error) {
   std::vector<uint8_t> packed(BitpackingPrimitives::GetRequiredSize(kGroup, 9));
   EXPECT_THROW(BitpackingPrimitives::PackBuffer<uint8_t>(
                  packed.data(), values.data(), kGroup, 9),
-               duckdb::InternalException);
+               irs::InternalError);
   EXPECT_THROW(BitpackingPrimitives::UnPackBuffer<uint8_t>(
                  values.data(), packed.data(), kGroup, 9),
-               duckdb::InternalException);
+               irs::InternalError);
 }

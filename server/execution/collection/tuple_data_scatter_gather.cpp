@@ -16,6 +16,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -252,9 +254,9 @@ void TupleDataCollection::ComputeHeapSizes(Vector& heap_sizes_v,
       break;
     }
     default:
-      throw NotImplementedException(
-        "ComputeHeapSizes for %s",
-        magic_enum::enum_name(source_v.GetType().id()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("ComputeHeapSizes for ",
+                              magic_enum::enum_name(source_v.GetType().id())));
   }
 }
 
@@ -290,9 +292,9 @@ void TupleDataCollection::WithinCollectionComputeHeapSizes(
                                                  append_count, list_data);
       break;
     default:
-      throw NotImplementedException(
-        "WithinListHeapComputeSizes for %s",
-        magic_enum::enum_name(source_v.GetType().id()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("WithinListHeapComputeSizes for ",
+                              magic_enum::enum_name(source_v.GetType().id())));
   }
 }
 
@@ -1082,8 +1084,10 @@ TupleDataScatterFunction TupleDataCollection::GetScatterFunction(
             GetScatterFunction(ArrayType::GetChildType(type), true));
           break;
         default:
-          throw InternalException(
-            "Unsupported type for TupleDataCollection::GetScatterFunction");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unsupported type for TupleDataCollection::GetScatterFunction"));
       }
     });
   return result;
@@ -1599,8 +1603,10 @@ static TupleDataGatherFunction TupleDataGetGatherFunctionInternal(
             ArrayType::GetChildType(type), true));
           break;
         default:
-          throw InternalException(
-            "Unsupported type for TupleDataCollection::GetGatherFunction");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unsupported type for TupleDataCollection::GetGatherFunction"));
       }
     });
   return TupleDataGatherFunction(function, std::move(child_functions));
@@ -1635,8 +1641,10 @@ TupleDataGatherFunction TupleDataCollection::GetGatherFunction(
         }
         break;
       default:
-        throw InternalException(
-          "Unsupported type for TupleDataCollection::GetGatherFunction");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Unsupported type for TupleDataCollection::GetGatherFunction"));
     }
     return TupleDataGatherFunction(function, std::move(child_functions));
   }

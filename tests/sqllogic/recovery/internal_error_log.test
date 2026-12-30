@@ -1,0 +1,65 @@
+statement ok
+SET logging_storage = 'memory';
+
+
+statement ok
+SET enable_logging = true;
+
+
+statement ok
+CREATE TABLE iel_docs AS SELECT i AS id, 'doc ' || i AS body FROM range(3) t(i);
+
+
+statement ok
+CREATE VIEW iel_view AS SELECT * FROM iel_docs;
+
+
+statement ok
+SET sdb_faults = 'Search::FailOnCommit';
+
+
+statement error
+CREATE INDEX iel_idx ON iel_view USING inverted(id) INCLUDE(body);
+----
+db error: ERROR: debug failure point
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE INDEX iel_idx ON iel_view USING inverted(id) INCLUDE(body);
+
+
+statement error
+COMMIT;
+----
+db error: ERROR: debug failure point
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement error
+SELECT 1 / (id - 1) AS quotient FROM iel_docs;
+----
+db error: ERROR: Division by zero in expression (1 // (id - 1)). Use TRY(...) to return NULL for this expression.
+
+
+statement error
+SELECT nosuch FROM iel_docs;
+----
+db error: ERROR: Referenced column "nosuch" not found in FROM clause!
+Candidate bindings: "body"
+
+
+query
+SELECT split_part(message, chr(10), 1) AS error, regexp_extract(message, 'STATEMENT: ([^;]*)', 1) AS statement,
+       message LIKE '%Stack Trace:%' AS stack
+FROM sdb_logs WHERE log_level = 'ERROR' ORDER BY timestamp;
+----
+error	statement	stack
+debug failure point	CREATE INDEX iel_idx ON iel_view USING inverted(id) INCLUDE(body)	t
+debug failure point	COMMIT	t

@@ -20,7 +20,8 @@
 
 #include "iresearch/utils/meta/enum_util.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -32,11 +33,12 @@ void ThrowUnrecognizedEnumValue(std::string_view value,
   candidates.reserve(names.size() + aliases.size());
   candidates.insert(candidates.end(), names.begin(), names.end());
   candidates.insert(candidates.end(), aliases.begin(), aliases.end());
-  throw NotImplementedException(
-    "Enum value: unrecognized value \"%s\" for enum \"%s\"\n%s", value,
-    enum_name,
-    StringUtil::CandidatesMessage(
-      StringUtil::TopNJaroWinkler(candidates, value), "Candidates"));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Enum value: unrecognized value \"", value, "\" for enum \"",
+            enum_name, "\"\n",
+            StringUtil::CandidatesMessage(
+              StringUtil::TopNJaroWinkler(candidates, value), "Candidates")));
 }
 
 }  // namespace duckdb

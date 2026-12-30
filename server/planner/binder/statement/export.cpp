@@ -148,12 +148,12 @@ class Exporter final {
         options.erase(option);
       }
     }
-    absl::erase_if(options, [&](const auto& option) {
-      const auto known = IsCsv() || _written.format == "text"
-                           ? FindCsvOption(option.first)
-                           : nullptr;
-      return known && !(known->uses & CsvOption::FROM);
-    });
+    if (IsCsv() || _written.format == "text") {
+      absl::erase_if(options, [](const auto& option) {
+        const auto known = FindCsvOption(option.first);
+        return known && !(known->uses & CsvOption::FROM);
+      });
+    }
     for (const auto& [name, option] :
          _binder->GetFullCopyOptionsList(_format, CopyOptionMode::WRITE_ONLY)) {
       if (option.mode == CopyOptionMode::WRITE_ONLY) {

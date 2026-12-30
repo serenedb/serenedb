@@ -54,7 +54,7 @@ sub_rec_renamed
 
 onlyif serenedb
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 onlyif serenedb
 statement error connection closed
@@ -86,7 +86,7 @@ FORCE CHECKPOINT;
 onlyif serenedb
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 onlyif serenedb
 connection after_crash

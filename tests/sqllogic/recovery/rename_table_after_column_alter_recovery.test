@@ -81,7 +81,7 @@ ALTER TABLE vjling_chat RENAME TO vjling_stream;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

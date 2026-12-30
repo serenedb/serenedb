@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -17,7 +17,7 @@ INSERT INTO bwc_db.public.t VALUES (1);
 
 
 statement ok
-SET sdb_faults = 'pause_checkpoint';
+SET GLOBAL sdb_faults = 'pause_checkpoint';
 
 
 connection checkpointer
@@ -27,7 +27,7 @@ FORCE CHECKPOINT bwc_db;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_checkpoint:parked';
+SET GLOBAL sdb_faults = '-pause_checkpoint:parked';
 
 
 connection cancelled
@@ -70,7 +70,7 @@ waiting for checkpoint to finish
 
 connection default
 statement ok
-SET sdb_faults = 'pause_checkpoint:release';
+SET GLOBAL sdb_faults = 'pause_checkpoint:release';
 
 
 wait

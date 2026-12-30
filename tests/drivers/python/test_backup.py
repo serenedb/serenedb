@@ -501,10 +501,10 @@ def _retained_backup(tmp_path: Path) -> Path:
             conn.execute("INSERT INTO docs SELECT i, 'second' FROM range(1000, 1100) r(i)")
             conn.execute("CHECKPOINT st")
             conn.execute("INSERT INTO docs SELECT i, 'third' FROM range(2000, 2100) r(i)")
-            conn.execute("SET sdb_faults = 'checkpoint_abort_before_truncate'")
+            conn.execute("SET GLOBAL sdb_faults = 'checkpoint_abort_before_truncate'")
             with pytest.raises(psycopg.Error, match="Checkpoint aborted before truncate"):
                 conn.execute("CHECKPOINT st")
-            conn.execute("SET sdb_faults = '-checkpoint_abort_before_truncate'")
+            conn.execute("SET GLOBAL sdb_faults = '-checkpoint_abort_before_truncate'")
             conn.execute("INSERT INTO docs SELECT i, 'fourth' FROM range(3000, 3010) r(i)")
             conn.execute("CREATE TABLE pad (id BIGINT, body BYTEA) WITH "
                          "(compaction_interval = 0, "
@@ -778,10 +778,10 @@ def test_backup_of_a_database_with_a_failed_checkpoint(tmp_path: Path, abort: st
             conn.execute("CHECKPOINT fc")
             conn.execute("INSERT INTO t SELECT i, 'unchecked' FROM range(1000, 1500) r(i)")
             conn.execute("INSERT INTO s SELECT i, 'unchecked' FROM range(100, 150) r(i)")
-            conn.execute(f"SET sdb_faults = 'checkpoint_abort_{abort}'")
+            conn.execute(f"SET GLOBAL sdb_faults = 'checkpoint_abort_{abort}'")
             with pytest.raises(psycopg.Error, match="Checkpoint aborted"):
                 conn.execute("CHECKPOINT fc")
-            conn.execute(f"SET sdb_faults = '-checkpoint_abort_{abort}'")
+            conn.execute(f"SET GLOBAL sdb_faults = '-checkpoint_abort_{abort}'")
             conn.execute("INSERT INTO t SELECT i, 'failed' FROM range(1500, 2000) r(i)")
             conn.execute("INSERT INTO s SELECT i, 'failed' FROM range(150, 200) r(i)")
 

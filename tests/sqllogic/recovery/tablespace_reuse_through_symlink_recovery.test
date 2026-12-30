@@ -32,7 +32,7 @@ statement ok
 VACUUM (FLUSH_TABLE) symlink_rows;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

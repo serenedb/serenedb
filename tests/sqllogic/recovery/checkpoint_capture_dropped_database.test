@@ -8,20 +8,20 @@ statement ok
 INSERT INTO ccdd_db.public.ccdd_docs VALUES (1, 'a'), (2, 'b');
 
 statement ok
-SET sdb_faults = 'capture_snapshot_listed';
+SET GLOBAL sdb_faults = 'capture_snapshot_listed';
 
 connection ccdd_checkpointer
 statement async ok
 CHECKPOINT;
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-capture_snapshot_listed:parked';
+SET GLOBAL sdb_faults = '-capture_snapshot_listed:parked';
 
 statement ok
 DROP DATABASE ccdd_db;
 
 statement ok
-SET sdb_faults = 'capture_snapshot_listed:release';
+SET GLOBAL sdb_faults = 'capture_snapshot_listed:release';
 
 wait
 

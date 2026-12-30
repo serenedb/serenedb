@@ -40,7 +40,7 @@ statement ok
 UPDATE ua_t SET id = 30 WHERE id = 3;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

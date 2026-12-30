@@ -5,7 +5,7 @@
 # succeeds is the assertion.
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -23,7 +23,7 @@ VACUUM (FLUSH_TABLE) bff;
 
 # Fails the columnstore scan the rebuild reads its rows through.
 statement ok
-SET sdb_faults = 'SearchIncludeFetchFault';
+SET GLOBAL sdb_faults = 'SearchIncludeFetchFault';
 
 
 statement error
@@ -33,7 +33,7 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 # The index never committed.

@@ -1891,12 +1891,12 @@ STATISTICS_FAULT = "slow_statistics_propagation"
 def test_statement_timeout_interrupts_planning(fault, query):
     with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
         c.execute("SET statement_timeout = '1s'")
-        c.execute(f"SET sdb_faults = '{fault}'")
+        c.execute(f"SET GLOBAL sdb_faults = '{fault}'")
         start = time.monotonic()
         with pytest.raises(psycopg.errors.QueryCanceled):
             c.execute(query)
         elapsed = time.monotonic() - start
-        c.execute("RESET sdb_faults")
+        c.execute("RESET GLOBAL sdb_faults")
     assert elapsed < 5, elapsed
 
 
@@ -1911,12 +1911,12 @@ def test_statement_timeout_interrupts_a_vacuum_merge():
                       "SELECT i, 'x' || i FROM range(500000) t(i)")
         c.execute("VACUUM (FLUSH_TABLE) vacuum_merge_timeout")
         c.execute("SET statement_timeout = '1s'")
-        c.execute("SET sdb_faults = 'slow_vacuum_merge'")
+        c.execute("SET GLOBAL sdb_faults = 'slow_vacuum_merge'")
         start = time.monotonic()
         with pytest.raises(psycopg.errors.QueryCanceled):
             c.execute("VACUUM (COMPACT_TABLE) vacuum_merge_timeout")
         elapsed = time.monotonic() - start
-        c.execute("RESET sdb_faults")
+        c.execute("RESET GLOBAL sdb_faults")
         c.execute("RESET statement_timeout")
         c.execute("DROP TABLE vacuum_merge_timeout")
     assert elapsed < 5, elapsed

@@ -73,7 +73,7 @@ t
 
 
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 statement ok
@@ -81,14 +81,14 @@ DROP TABLE dsr_s;
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 # Under the extended protocol the Sync that follows the SET is already the
 # next packet, so the SET itself is what the connection dies on.
 skipif pg-wire-extended
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -98,7 +98,7 @@ SELECT 1;
 
 onlyif pg-wire-extended
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart ---
@@ -158,7 +158,7 @@ INSERT INTO dsr_oids SELECT 'dsr_db', table_oid FROM sdb_tables() WHERE database
 
 connection after_index
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 connection after_index
@@ -168,13 +168,13 @@ DROP DATABASE dsr_db;
 
 connection after_index
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 skipif pg-wire-extended
 connection after_index
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -186,7 +186,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_index
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart ---
@@ -242,7 +242,7 @@ WHERE database_name = current_database() AND table_name = 'dsr_r';
 
 connection after_database
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 connection after_database
@@ -268,13 +268,13 @@ COMMIT;
 
 connection after_database
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 skipif pg-wire-extended
 connection after_database
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -286,7 +286,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_database
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart ---
@@ -347,7 +347,7 @@ WHERE database_name = current_database() AND table_name = 'dsr_si';
 
 connection after_replace
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 connection after_replace
@@ -357,13 +357,13 @@ DROP TABLE dsr_si;
 
 connection after_replace
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 skipif pg-wire-extended
 connection after_replace
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -375,7 +375,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_replace
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart ---
@@ -429,7 +429,7 @@ WHERE database_name = current_database() AND index_name = 'dsr_ri';
 
 connection after_search_index
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 connection after_search_index
@@ -439,13 +439,13 @@ CREATE OR REPLACE INDEX dsr_ri ON dsr_rv USING inverted (id, body);
 
 connection after_search_index
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 skipif pg-wire-extended
 connection after_search_index
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -457,7 +457,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_search_index
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart ---
@@ -517,7 +517,7 @@ t
 
 connection after_index_replace
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 connection after_index_replace
@@ -527,13 +527,13 @@ DROP INDEX dsr_v_idx;
 
 connection after_index_replace
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 skipif pg-wire-extended
 connection after_index_replace
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -545,7 +545,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_index_replace
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart ---
@@ -598,7 +598,7 @@ WHERE database_name = current_database() AND table_name = 'dsr_t2';
 
 connection after_view_index
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 connection after_view_index
@@ -608,13 +608,13 @@ DROP TABLE dsr_t2;
 
 connection after_view_index
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 skipif pg-wire-extended
 connection after_view_index
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -626,7 +626,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_view_index
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart ---
@@ -709,7 +709,7 @@ UNION ALL SELECT 'dsr_all', index_oid FROM sdb_indexes() WHERE database_name = '
 
 connection after_table_with_index
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 connection after_table_with_index
@@ -719,13 +719,13 @@ DROP DATABASE dsr_all;
 
 connection after_table_with_index
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 skipif pg-wire-extended
 connection after_table_with_index
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -737,7 +737,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_table_with_index
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart ---

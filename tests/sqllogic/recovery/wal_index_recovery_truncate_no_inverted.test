@@ -24,7 +24,7 @@ statement ok
 INSERT INTO kornaukhov_t VALUES (10, 'x'), (20, 'y');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

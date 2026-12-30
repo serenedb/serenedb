@@ -39,7 +39,7 @@ pk
 7
 
 statement ok
-SET sdb_faults = 'connector::ScanBind';
+SET GLOBAL sdb_faults = 'connector::ScanBind';
 
 query
 EXECUTE pru_knn(5, [0, 0]::FLOAT[2], 2);
@@ -55,7 +55,7 @@ pk
 7
 
 statement ok
-SET sdb_faults = '-connector::ScanBind';
+SET GLOBAL sdb_faults = '-connector::ScanBind';
 
 statement ok
 INSERT INTO pru VALUES (200, 3, 'omega', [149, 0]);
@@ -64,7 +64,7 @@ statement ok
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'connector::ScanBind';
+SET GLOBAL sdb_faults = 'connector::ScanBind';
 
 statement error
 EXECUTE pru_knn(3, [150, 0]::FLOAT[2], 2);
@@ -73,7 +73,7 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-SET sdb_faults = '-connector::ScanBind';
+SET GLOBAL sdb_faults = '-connector::ScanBind';
 
 query
 EXECUTE pru_knn(3, [150, 0]::FLOAT[2], 2);
@@ -83,7 +83,7 @@ pk
 93
 
 statement ok
-SET sdb_faults = 'connector::ScanBind';
+SET GLOBAL sdb_faults = 'connector::ScanBind';
 
 query
 EXECUTE pru_knn(3, [150, 0]::FLOAT[2], 2);
@@ -93,7 +93,7 @@ pk
 93
 
 statement ok
-SET sdb_faults = '-connector::ScanBind';
+SET GLOBAL sdb_faults = '-connector::ScanBind';
 
 query
 EXECUTE pru_bm25('omega', 3);
@@ -102,7 +102,7 @@ pk
 200
 
 statement ok
-SET sdb_faults = 'connector::ScanBind';
+SET GLOBAL sdb_faults = 'connector::ScanBind';
 
 query
 EXECUTE pru_bm25('zeta', 3);
@@ -111,4 +111,4 @@ pk
 7
 
 statement ok
-SET sdb_faults = '-connector::ScanBind';
+SET GLOBAL sdb_faults = '-connector::ScanBind';

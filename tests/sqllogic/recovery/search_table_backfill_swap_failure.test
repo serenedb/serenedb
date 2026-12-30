@@ -5,7 +5,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
@@ -21,7 +21,7 @@ VACUUM (FLUSH_TABLE) bfs;
 
 
 statement ok
-SET sdb_faults = 'search_replacement_swap_fails';
+SET GLOBAL sdb_faults = 'search_replacement_swap_fails';
 
 
 statement error
@@ -31,7 +31,7 @@ db error: ERROR: index build: failed to swap in the rebuilt segments of table <s
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

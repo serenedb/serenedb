@@ -7,7 +7,7 @@ CREATE SECRET (
 );
 
 statement ok
-SET sdb_faults = 'local_file_system_disabled';
+SET GLOBAL sdb_faults = 'local_file_system_disabled';
 
 statement ok
 COPY (SELECT 1 AS p, 42 AS v) TO 's3://test-bucket/${__DATABASE__}/output/hive'
@@ -24,7 +24,7 @@ db error: ERROR: File system LocalFileSystem has been disabled by configuration
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT replace(filename, 's3://test-bucket/${__DATABASE__}/output/', '') AS part, v

@@ -48,7 +48,7 @@ statement ok
 INSERT INTO oni_plain_a VALUES (10000, 'tail_value');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

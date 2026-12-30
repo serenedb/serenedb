@@ -45,7 +45,7 @@ SELECT i, list_transform(range(64), lambda x: CASE WHEN x = 0 THEN i::FLOAT ELSE
 FROM range(1201, 1204) t(i);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

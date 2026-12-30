@@ -75,7 +75,7 @@ CHECKPOINT db1
 # re-attach and verify the persisted state deserializes correctly from disk
 # DuckDB restarts and attaches its file again here: a restart, after which our database db1 is there again
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE bfs (id BIGINT PRIMARY KEY, tag TEXT)
@@ -14,7 +14,7 @@ statement ok
 VACUUM (FLUSH_TABLE) bfs;
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_publish';
 
 connection builder
 statement async ok
@@ -22,7 +22,7 @@ CREATE INDEX bfs_idx ON bfs USING inverted (tag);
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_publish:parked';
 
 connection truncater
 statement ok
@@ -38,7 +38,7 @@ COMMIT;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_publish:release';
 
 wait
 
@@ -75,7 +75,7 @@ statement ok
 VACUUM (FLUSH_TABLE) bfu;
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_publish';
 
 connection builder
 statement async ok
@@ -83,7 +83,7 @@ CREATE INDEX bfu_idx ON bfu USING inverted (tag);
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_publish:parked';
 
 connection truncater
 statement ok
@@ -91,7 +91,7 @@ TRUNCATE bfu;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_publish:release';
 
 wait
 

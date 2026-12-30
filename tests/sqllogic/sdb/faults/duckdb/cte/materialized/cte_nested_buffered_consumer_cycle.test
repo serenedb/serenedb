@@ -57,7 +57,7 @@ SET sdb_faults = 'verify_progress_ignore=STALLED:CTE_SCAN';
 # start and drain the exchange while the producer is still running: a schedule edge gating its execute on
 # producer finalization deadlocks against exchange backpressure.
 statement ok
-SET preserve_insertion_order=false;
+SET SESSION preserve_insertion_order=false;
 
 query
 WITH c AS MATERIALIZED (SELECT i FROM range(1000000) r(i))

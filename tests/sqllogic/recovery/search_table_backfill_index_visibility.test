@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE biv (id BIGINT PRIMARY KEY, tag TEXT)
@@ -12,7 +12,7 @@ statement ok
 VACUUM (FLUSH_TABLE) biv;
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 connection builder
 statement async ok
@@ -66,7 +66,7 @@ UPDATE biv SET tag = 'moved' WHERE tag = 't2';
 
 connection default
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 wait
 

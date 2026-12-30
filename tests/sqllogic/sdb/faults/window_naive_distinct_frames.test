@@ -1,6 +1,4 @@
-control substitution on
-
-statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement ok
 SET sdb_faults = 'window_mode_separate';
 
 

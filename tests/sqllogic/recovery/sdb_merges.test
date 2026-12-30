@@ -153,7 +153,7 @@ CREATE TABLE mrg_elsewhere (id INTEGER) WITH (compaction_interval = 0);
 # a VACUUM merge parked in its first part is listed while it runs
 connection default
 statement ok
-SET sdb_faults = 'pause_merge_unit';
+SET GLOBAL sdb_faults = 'pause_merge_unit';
 
 connection vacuum
 statement async ok
@@ -161,7 +161,7 @@ VACUUM (COMPACT_TABLE) mrg_vacuumed;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_merge_unit:parked';
+SET GLOBAL sdb_faults = '-pause_merge_unit:parked';
 
 query
 SELECT origin, state, merge_id IS NOT NULL AS has_id,
@@ -273,12 +273,12 @@ ALTER TABLE mrg_waits SET (compaction_interval = 0);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_merge_unit:release';
+SET GLOBAL sdb_faults = 'pause_merge_unit:release';
 
 wait
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query ok retry 40 backoff 250ms
 SELECT c.relname, h.origin, h.outcome, h.input_docs, h.input_live_docs,
@@ -313,7 +313,7 @@ statement ok
 VACUUM (FLUSH_TABLE) mrg_held;
 
 statement ok
-SET sdb_faults = 'irs::MergeUnit';
+SET GLOBAL sdb_faults = 'irs::MergeUnit';
 
 statement error
 VACUUM (COMPACT_TABLE) mrg_held;
@@ -322,7 +322,7 @@ db error: ERROR: failed to compact "mrg_held": compaction of table <slt:ignore> 
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT origin, outcome, error, output_docs
@@ -334,7 +334,7 @@ vacuum	failed	intentional debug error	0
 
 # a VACUUM merge its statement_timeout stops
 statement ok
-SET sdb_faults = 'pause_merge_unit';
+SET GLOBAL sdb_faults = 'pause_merge_unit';
 
 connection vacuum
 statement ok
@@ -349,7 +349,7 @@ db error: ERROR: canceling statement due to statement timeout
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_merge_unit:parked';
+SET GLOBAL sdb_faults = '-pause_merge_unit:parked';
 
 connection default
 statement ok
@@ -357,13 +357,13 @@ SELECT pg_sleep(1.5);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_merge_unit:release';
+SET GLOBAL sdb_faults = 'pause_merge_unit:release';
 
 wait
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection vacuum
 statement ok

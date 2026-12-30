@@ -5,7 +5,7 @@ CREATE SCHEMA stcf_fs;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -124,7 +124,7 @@ ALTER TABLE stcf_t ALTER COLUMN c TYPE BIGINT;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

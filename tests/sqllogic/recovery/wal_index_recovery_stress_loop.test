@@ -116,7 +116,7 @@ statement ok
 DELETE FROM stress_t WHERE id >= 100820 AND id < 100830;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;
@@ -211,7 +211,7 @@ DELETE FROM stress_t WHERE id >= 200820 AND id < 200830;
 
 connection r2
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r2
 query error connection closed
@@ -307,7 +307,7 @@ DELETE FROM stress_t WHERE id >= 300820 AND id < 300830;
 
 connection r3
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r3
 query error connection closed
@@ -403,7 +403,7 @@ DELETE FROM stress_t WHERE id >= 400820 AND id < 400830;
 
 connection r4
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r4
 query error connection closed
@@ -499,7 +499,7 @@ DELETE FROM stress_t WHERE id >= 500820 AND id < 500830;
 
 connection r5
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r5
 query error connection closed
@@ -595,7 +595,7 @@ DELETE FROM stress_t WHERE id >= 600820 AND id < 600830;
 
 connection r6
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r6
 query error connection closed
@@ -691,7 +691,7 @@ DELETE FROM stress_t WHERE id >= 700820 AND id < 700830;
 
 connection r7
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r7
 query error connection closed
@@ -787,7 +787,7 @@ DELETE FROM stress_t WHERE id >= 800820 AND id < 800830;
 
 connection r8
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r8
 query error connection closed
@@ -883,7 +883,7 @@ DELETE FROM stress_t WHERE id >= 900820 AND id < 900830;
 
 connection r9
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r9
 query error connection closed
@@ -979,7 +979,7 @@ DELETE FROM stress_t WHERE id >= 1000820 AND id < 1000830;
 
 connection r10
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r10
 query error connection closed

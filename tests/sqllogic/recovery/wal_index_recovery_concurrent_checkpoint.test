@@ -158,7 +158,7 @@ wait
 # checkpoint-flushed insert (duplicate) nor skip one (missing).
 connection crasher
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection crasher
 query error connection closed

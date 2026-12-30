@@ -17,7 +17,7 @@ VACUUM (FLUSH_TABLE) crd_docs;
 
 
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 
 connection victim
@@ -44,7 +44,7 @@ db error: ERROR: catalog WAL: could not append the transaction
 
 connection default
 statement ok
-SET sdb_faults = '-catalog_append_fails';
+SET GLOBAL sdb_faults = '-catalog_append_fails';
 
 
 connection victim
@@ -67,7 +67,7 @@ VACUUM (FLUSH_TABLE) crd_docs;
 
 connection victim
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 connection victim

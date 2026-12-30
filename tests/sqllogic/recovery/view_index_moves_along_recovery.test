@@ -50,7 +50,7 @@ ALTER INDEX vimr_b.vimr_quiet_idx RENAME TO vimr_calm_idx;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -97,7 +97,7 @@ FORCE CHECKPOINT;
 
 connection after_replay
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_replay

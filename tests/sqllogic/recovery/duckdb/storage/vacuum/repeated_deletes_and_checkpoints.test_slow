@@ -15,7 +15,7 @@ statement ok
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -32,7 +32,7 @@ SELECT COUNT(*), SUM(pk) FROM test;
 759739	293669140557
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -49,7 +49,7 @@ SELECT COUNT(*), SUM(pk) FROM test;
 519477	196938097654
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -66,7 +66,7 @@ SELECT COUNT(*), SUM(pk) FROM test;
 519578	197059445518
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

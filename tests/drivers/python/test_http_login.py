@@ -236,7 +236,7 @@ def _wait_parked(conn: psycopg.Connection, point: str) -> None:
     deadline = time.monotonic() + 30
     while True:
         try:
-            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            conn.execute(f"SET GLOBAL sdb_faults = '-{point}:parked'")
             return
         except psycopg.Error:
             assert time.monotonic() < deadline, f"nothing parked at {point}"
@@ -248,7 +248,7 @@ def test_a_request_refuses_a_role_recreated_after_its_login(server):
     conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
     with psycopg.connect(server.dsn(), autocommit=True) as admin, \
             concurrent.futures.ThreadPoolExecutor(1) as pool:
-        admin.execute("SET sdb_faults = 'pause_http_connection'")
+        admin.execute("SET GLOBAL sdb_faults = 'pause_http_connection'")
         try:
             request = pool.submit(_get, conn, "/test/session_user",
                                   "drv_login_raced", PASSWORD)
@@ -260,7 +260,7 @@ def test_a_request_refuses_a_role_recreated_after_its_login(server):
             admin.execute(
                 "GRANT CONNECT ON DATABASE postgres TO drv_login_raced")
         finally:
-            admin.execute("RESET sdb_faults")
+            admin.execute("RESET GLOBAL sdb_faults")
         assert request.result(timeout=30)[0] == 500
     conn.close()
 
@@ -328,7 +328,7 @@ def test_a_session_terminated_between_two_statements_does_not_begin_the_second(
         server, run):
     with psycopg.connect(server.dsn(), autocommit=True) as admin, \
             concurrent.futures.ThreadPoolExecutor(1) as pool:
-        admin.execute("SET sdb_faults = 'pause_between_statements'")
+        admin.execute("SET GLOBAL sdb_faults = 'pause_between_statements'")
         try:
             batch = pool.submit(run, server,
                                 "SELECT 1; CREATE TABLE drv_login_ended(a INT)")
@@ -336,7 +336,7 @@ def test_a_session_terminated_between_two_statements_does_not_begin_the_second(
             admin.execute("SELECT pg_terminate_backend(pid) "
                           "FROM pg_stat_activity WHERE pid <> pg_backend_pid()")
         finally:
-            admin.execute("RESET sdb_faults")
+            admin.execute("RESET GLOBAL sdb_faults")
         with pytest.raises((psycopg.OperationalError, ConnectionError)):
             batch.result(timeout=30)
         _wait_alone(admin)

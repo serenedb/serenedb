@@ -17,7 +17,7 @@ GRANT SELECT (a) ON vcpr_clickclack TO vcpr_vedernikoff;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -41,7 +41,7 @@ CHECKPOINT;
 
 connection after_wal
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_wal

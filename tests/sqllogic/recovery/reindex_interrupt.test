@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -44,7 +44,7 @@ COPY (SELECT i AS id, 'doc ' || i AS body FROM range(5, 8) t(i)) TO '${__TEST_DI
 
 
 statement ok
-SET sdb_faults = 'pause_create_index_mid_build';
+SET GLOBAL sdb_faults = 'pause_create_index_mid_build';
 
 
 connection canceled
@@ -72,7 +72,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = '-pause_create_index_mid_build';
+SET GLOBAL sdb_faults = '-pause_create_index_mid_build';
 
 
 connection canceled
@@ -89,7 +89,7 @@ after_cancel
 
 connection default
 statement ok
-SET sdb_faults = 'pause_create_index_mid_build';
+SET GLOBAL sdb_faults = 'pause_create_index_mid_build';
 
 
 connection terminated
@@ -117,7 +117,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = '-pause_create_index_mid_build';
+SET GLOBAL sdb_faults = '-pause_create_index_mid_build';
 
 
 connection terminated
@@ -142,7 +142,7 @@ after_termination
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass';
 
 
 connection timed
@@ -159,7 +159,7 @@ db error: ERROR: canceling statement due to statement timeout
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_reindex_before_pass:parked';
+SET GLOBAL sdb_faults = '-pause_reindex_before_pass:parked';
 
 
 connection default
@@ -169,7 +169,7 @@ SELECT pg_sleep(1.1 * ${SDB_SLOWDOWN});
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass:release';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass:release';
 
 
 connection timed
@@ -186,7 +186,7 @@ after_timeout
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass';
 
 
 connection canceled
@@ -198,7 +198,7 @@ db error: ERROR: canceling statement due to user request
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_reindex_before_pass:parked';
+SET GLOBAL sdb_faults = '-pause_reindex_before_pass:parked';
 
 
 connection default
@@ -211,7 +211,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass:release';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass:release';
 
 
 connection canceled
@@ -228,7 +228,7 @@ after_canceled_job
 
 connection default
 statement ok
-SET sdb_faults = 'pause_create_index_mid_build';
+SET GLOBAL sdb_faults = 'pause_create_index_mid_build';
 
 
 connection canceled
@@ -256,7 +256,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = '-pause_create_index_mid_build';
+SET GLOBAL sdb_faults = '-pause_create_index_mid_build';
 
 
 connection canceled
@@ -273,7 +273,7 @@ after_job_canceled_by_pid
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass';
 
 
 connection canceled
@@ -285,7 +285,7 @@ db error: ERROR: canceling statement due to statement timeout
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_reindex_before_pass:parked';
+SET GLOBAL sdb_faults = '-pause_reindex_before_pass:parked';
 
 
 connection default
@@ -295,7 +295,7 @@ SELECT pg_sleep(1.1 * ${SDB_SLOWDOWN});
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass:release';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass:release';
 
 
 connection canceled
@@ -312,7 +312,7 @@ after_timed_job
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass';
 
 
 connection canceled
@@ -324,7 +324,7 @@ db error: ERROR: canceling statement due to user request
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_reindex_before_pass:parked';
+SET GLOBAL sdb_faults = '-pause_reindex_before_pass:parked';
 
 
 connection default
@@ -334,7 +334,7 @@ DROP JOB rin_job;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass:release';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass:release';
 
 
 connection canceled
@@ -365,7 +365,7 @@ job	NULL	canceling statement due to user request
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass';
 
 
 connection unlimited user=rin_limited password=rin_pw
@@ -380,7 +380,7 @@ REINDEX INDEX rin_idx;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_reindex_before_pass:parked';
+SET GLOBAL sdb_faults = '-pause_reindex_before_pass:parked';
 
 
 connection default
@@ -390,7 +390,7 @@ SELECT pg_sleep(0.2);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass:release';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass:release';
 
 
 connection unlimited user=rin_limited password=rin_pw
@@ -411,7 +411,7 @@ rm $__TEST_DIR__/rin_2.parquet
 
 connection default
 statement ok
-SET sdb_faults = 'reindex_delta_removes_resolved';
+SET GLOBAL sdb_faults = 'reindex_delta_removes_resolved';
 
 
 connection canceled
@@ -423,7 +423,7 @@ db error: ERROR: canceling statement due to user request
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-reindex_delta_removes_resolved:parked';
+SET GLOBAL sdb_faults = '-reindex_delta_removes_resolved:parked';
 
 
 connection default
@@ -436,7 +436,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = 'reindex_delta_removes_resolved:release';
+SET GLOBAL sdb_faults = 'reindex_delta_removes_resolved:release';
 
 
 connection canceled
@@ -522,7 +522,7 @@ NULL	NULL	NULL	NULL	the transaction was rolled back
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection default

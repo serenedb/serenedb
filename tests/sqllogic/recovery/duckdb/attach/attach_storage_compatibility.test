@@ -39,7 +39,7 @@ default_version	serenedb	262144
 regular_file	serenedb	16384
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -73,7 +73,7 @@ CHECKPOINT default_version;
 loop reopen 0 2
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

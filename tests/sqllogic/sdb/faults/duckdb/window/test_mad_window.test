@@ -6,7 +6,7 @@ control substitution on
 # description: Test MAD aggregate as a window function
 
 statement ok
-SET default_null_order='nulls_first';
+SET SESSION default_null_order='nulls_first';
 
 statement ok
 create table mads as select range r from range(20) union all values (NULL), (NULL), (NULL);

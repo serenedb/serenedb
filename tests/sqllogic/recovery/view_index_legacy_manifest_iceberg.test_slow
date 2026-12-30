@@ -24,7 +24,7 @@ statement ok
 CREATE VIEW vilm_v AS SELECT * FROM vilm.${__DATABASE__}.t;
 
 statement ok
-SET sdb_faults = 'manifest_version_only';
+SET GLOBAL sdb_faults = 'manifest_version_only';
 
 statement ok
 CREATE INDEX vilm_idx ON vilm_v USING inverted(id, body vilm_en);
@@ -37,7 +37,7 @@ id
 3
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

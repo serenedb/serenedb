@@ -19,25 +19,25 @@ statement ok
 INSERT INTO crwc_retyped VALUES (1), (2);
 
 statement ok
-SET sdb_faults = 'capture_snapshot_listed';
+SET GLOBAL sdb_faults = 'capture_snapshot_listed';
 
 connection crwc_checkpointer
 statement async ok
 CHECKPOINT;
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-capture_snapshot_listed:parked';
+SET GLOBAL sdb_faults = '-capture_snapshot_listed:parked';
 
 statement ok
 ALTER TABLE crwc_retyped ALTER COLUMN body TYPE VARCHAR;
 
 statement ok
-SET sdb_faults = 'capture_snapshot_listed:release';
+SET GLOBAL sdb_faults = 'capture_snapshot_listed:release';
 
 wait
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

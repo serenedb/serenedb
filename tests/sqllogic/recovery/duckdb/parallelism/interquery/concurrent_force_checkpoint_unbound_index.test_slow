@@ -13,7 +13,7 @@ CHECKPOINT
 
 # after the restart the index is loaded lazily and stays unbound until the checkpoint binds it
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -26,14 +26,14 @@ statement ok
 CREATE TABLE u AS SELECT 42 AS j
 
 statement ok
-SET sdb_faults = 'pause_checkpoint';
+SET GLOBAL sdb_faults = 'pause_checkpoint';
 
 connection checkpointer
 statement async ok
 CHECKPOINT;
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_checkpoint:parked';
+SET GLOBAL sdb_faults = '-pause_checkpoint:parked';
 
 connection forced
 statement ok
@@ -51,7 +51,7 @@ waiting
 1
 
 statement ok
-SET sdb_faults = 'pause_checkpoint:release';
+SET GLOBAL sdb_faults = 'pause_checkpoint:release';
 
 wait
 

@@ -33,7 +33,7 @@ statement count 1
 INSERT INTO ac_t VALUES (2, 'charlie delta', 9);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

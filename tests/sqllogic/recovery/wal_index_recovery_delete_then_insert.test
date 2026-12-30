@@ -39,7 +39,7 @@ statement ok
 INSERT INTO del_then_insert_t VALUES (1, 'fresh token banana');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

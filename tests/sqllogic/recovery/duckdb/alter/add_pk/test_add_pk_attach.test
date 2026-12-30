@@ -22,7 +22,7 @@ USE ${__DATABASE__}
 
 # DuckDB's test detaches its database file and attaches it again: a restart, after which our database is there again
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

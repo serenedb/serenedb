@@ -21,7 +21,7 @@ PY
 
 
 statement ok
-SET sdb_faults = 'verify_progress';
+SET GLOBAL sdb_faults = 'verify_progress';
 
 query
 SELECT count(*) AS shapes, count(geom) AS known, sum(n) AS total FROM ST_ReadSHP('${__TEST_DIR__}/many.shp');
@@ -30,4 +30,4 @@ shapes	known	total
 20000	0	199990000
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

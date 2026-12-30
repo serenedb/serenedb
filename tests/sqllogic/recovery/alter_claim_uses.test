@@ -32,7 +32,7 @@ SET default_transaction_isolation = 'read committed';
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim';
 
 
 connection changing
@@ -43,7 +43,7 @@ db error: ERROR: could not serialize access due to concurrent update of "acu_dic
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_after_layout_claim:parked';
+SET GLOBAL sdb_faults = '-pause_after_layout_claim:parked';
 
 
 statement ok
@@ -51,14 +51,14 @@ DROP TEXT SEARCH DICTIONARY acu_dict;
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim:release';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim:release';
 
 
 wait
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim';
 
 
 connection changing
@@ -69,7 +69,7 @@ db error: ERROR: could not serialize access due to concurrent update of "acu_f"
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_after_layout_claim:parked';
+SET GLOBAL sdb_faults = '-pause_after_layout_claim:parked';
 
 
 statement ok
@@ -77,14 +77,14 @@ DROP FUNCTION acu_f;
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim:release';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim:release';
 
 
 wait
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim';
 
 
 connection changing
@@ -95,7 +95,7 @@ db error: ERROR: could not serialize access due to concurrent update of "acu_p"
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_after_layout_claim:parked';
+SET GLOBAL sdb_faults = '-pause_after_layout_claim:parked';
 
 
 statement ok
@@ -103,14 +103,14 @@ DROP TABLE acu_p;
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim:release';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim:release';
 
 
 wait
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim';
 
 
 connection changing
@@ -121,7 +121,7 @@ db error: ERROR: could not serialize access due to concurrent update of "acu_moo
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_after_layout_claim:parked';
+SET GLOBAL sdb_faults = '-pause_after_layout_claim:parked';
 
 
 statement ok
@@ -129,14 +129,14 @@ DROP TYPE acu_mood;
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim:release';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim:release';
 
 
 wait
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim';
 
 
 connection changing
@@ -147,7 +147,7 @@ db error: ERROR: could not serialize access due to concurrent update of "acu_t"
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_after_layout_claim:parked';
+SET GLOBAL sdb_faults = '-pause_after_layout_claim:parked';
 
 
 statement ok
@@ -155,7 +155,7 @@ CREATE VIEW acu_v AS SELECT b FROM acu_t;
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim:release';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim:release';
 
 
 wait
@@ -190,7 +190,7 @@ BEGIN;
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim';
 
 
 connection changing
@@ -199,7 +199,7 @@ CREATE INDEX acu_i ON acu_t USING inverted (body);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_after_layout_claim:parked';
+SET GLOBAL sdb_faults = '-pause_after_layout_claim:parked';
 
 
 statement ok
@@ -207,7 +207,7 @@ INSERT INTO acu_t VALUES (2, 'Red Fox', 2);
 
 
 statement ok
-SET sdb_faults = 'pause_after_layout_claim:release';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim:release';
 
 
 wait
@@ -275,7 +275,7 @@ n
 
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_publish';
 
 
 connection building
@@ -284,7 +284,7 @@ CREATE INDEX acu_gi ON acu_g USING inverted (body);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_publish:parked';
 
 
 statement ok
@@ -292,7 +292,7 @@ INSERT INTO acu_g VALUES (3, 'fox');
 
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_publish:release';
 
 
 wait

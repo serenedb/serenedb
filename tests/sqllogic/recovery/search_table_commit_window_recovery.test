@@ -8,10 +8,10 @@ CREATE TABLE cw_search (id BIGINT, body TEXT)
 WITH (compaction_interval = 0);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 statement ok
 BEGIN;
@@ -34,7 +34,7 @@ r	s
 
 connection after_before_commit
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_before_commit
 statement ok
@@ -68,7 +68,7 @@ id	body
 
 connection after_after_commit
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_after_commit
 statement error connection closed

@@ -30,7 +30,7 @@ SELECT filename, size, last_modified FROM read_blob('${__TEST_DIR__}/sfc_copy/**
 
 connection crash_before
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 connection crash_before
 statement error
@@ -55,7 +55,7 @@ n
 
 connection crash_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection crash_after
 statement error
@@ -73,7 +73,7 @@ n
 
 connection drop_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection drop_after
 statement error
@@ -123,7 +123,7 @@ flock -x $__TEST_DIR__/sfc_locked/PG_VERSION sh -c 'touch $__TEST_DIR__/sfc_lock
 
 connection restart
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 connection restart
 statement error

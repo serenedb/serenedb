@@ -12,7 +12,7 @@ statement count 5000000
 DELETE FROM integers WHERE i % 2 = 0
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -36,7 +36,7 @@ statement ok
 DROP TABLE integers
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

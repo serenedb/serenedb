@@ -33,7 +33,7 @@ SELECT * FROM db1.public.blubb
 
 # DuckDB attaches its file again as db2: a restart, after which our database is there again as db1, since serened doesn't rename databases
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -73,7 +73,7 @@ segments
 
 
 statement ok
-SET sdb_faults = 'pause_irs_compaction_registered';
+SET GLOBAL sdb_faults = 'pause_irs_compaction_registered';
 
 
 statement ok
@@ -81,7 +81,7 @@ ALTER INDEX ivbc_idx SET (compaction_interval = 10);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_irs_compaction_registered:parked';
+SET GLOBAL sdb_faults = '-pause_irs_compaction_registered:parked';
 
 
 statement ok
@@ -89,7 +89,7 @@ ALTER INDEX ivbc_idx SET (compaction_interval = 0);
 
 
 statement ok
-SET sdb_faults = 'search_compaction_before_selection';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection';
 
 
 connection vacuum
@@ -99,12 +99,12 @@ VACUUM (COMPACT_INDEX) ivbc_idx;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_compaction_before_selection:parked';
+SET GLOBAL sdb_faults = '-search_compaction_before_selection:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'search_compaction_before_selection:release';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection:release';
 
 
 connection default
@@ -119,7 +119,7 @@ segments
 
 connection default
 statement ok
-SET sdb_faults = 'pause_irs_compaction_registered:release';
+SET GLOBAL sdb_faults = 'pause_irs_compaction_registered:release';
 
 
 wait

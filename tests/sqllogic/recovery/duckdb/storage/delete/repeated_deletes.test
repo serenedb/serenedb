@@ -16,7 +16,7 @@ statement count 500
 DELETE FROM test WHERE i%2=0;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -41,7 +41,7 @@ statement count 200
 DELETE FROM test WHERE i%3=0;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -63,7 +63,7 @@ SELECT COUNT(*), SUM(i), MIN(i), MAX(i) FROM test;
 1400	1736133	1	1999
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -85,7 +85,7 @@ statement count 200
 DELETE FROM test WHERE i%7=0;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -102,7 +102,7 @@ statement count 285
 DELETE FROM test WHERE i%3=0;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -125,7 +125,7 @@ statement count 4002
 DELETE FROM test WHERE i=1;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -142,7 +142,7 @@ statement count 4001
 DELETE FROM test WHERE i=2;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -159,7 +159,7 @@ statement count 914
 DELETE FROM test;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

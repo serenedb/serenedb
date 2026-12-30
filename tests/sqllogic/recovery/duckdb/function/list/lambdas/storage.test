@@ -61,7 +61,7 @@ SELECT deprecated_syntax.public.transpose([[1, 2, 3], [4, 5, 6]]);
 
 # restart the system
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

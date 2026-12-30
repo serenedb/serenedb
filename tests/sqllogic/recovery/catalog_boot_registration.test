@@ -51,7 +51,7 @@ statement ok
 GRANT SELECT ON bootreg.t TO bootreg_role;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

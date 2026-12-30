@@ -30,7 +30,7 @@ DROP TABLE ccd_db.public.t;
 
 connection default
 statement ok
-SET sdb_faults = 'catalog_collect_before_free';
+SET GLOBAL sdb_faults = 'catalog_collect_before_free';
 
 
 connection holder
@@ -40,7 +40,7 @@ COMMIT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-catalog_collect_before_free:parked';
+SET GLOBAL sdb_faults = '-catalog_collect_before_free:parked';
 
 
 connection dropper
@@ -58,7 +58,7 @@ n
 
 connection default
 statement ok
-SET sdb_faults = 'catalog_collect_before_free:release';
+SET GLOBAL sdb_faults = 'catalog_collect_before_free:release';
 
 
 connection holder

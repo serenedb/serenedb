@@ -9,7 +9,7 @@ statement ok
 INSERT INTO swo SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
 
 statement ok
-SET sdb_faults = 'pause_search_write_out';
+SET GLOBAL sdb_faults = 'pause_search_write_out';
 
 connection flush
 statement async ok
@@ -17,10 +17,10 @@ VACUUM (FLUSH_TABLE) swo;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_write_out:parked';
+SET GLOBAL sdb_faults = '-pause_search_write_out:parked';
 
 statement ok
-SET sdb_faults = 'pause_settle_gave_up';
+SET GLOBAL sdb_faults = 'pause_settle_gave_up';
 
 connection alter
 statement async ok
@@ -28,10 +28,10 @@ ALTER TABLE swo SET (compaction_interval = 10);
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_settle_gave_up:parked';
+SET GLOBAL sdb_faults = '-pause_settle_gave_up:parked';
 
 statement ok
-SET sdb_faults = 'pause_settle_gave_up:release';
+SET GLOBAL sdb_faults = 'pause_settle_gave_up:release';
 
 query ok retry 40 backoff 250ms
 SELECT value AS active FROM sdb_metrics
@@ -41,12 +41,12 @@ active
 0
 
 statement ok
-SET sdb_faults = 'pause_search_write_out:release';
+SET GLOBAL sdb_faults = 'pause_search_write_out:release';
 
 wait
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT count(DISTINCT rowid >> 32) AS units FROM swo;

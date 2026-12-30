@@ -39,7 +39,7 @@ def _wait_parked(conn: psycopg.Connection, point: str) -> None:
     deadline = time.monotonic() + 30
     while True:
         try:
-            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            conn.execute(f"SET GLOBAL sdb_faults = '-{point}:parked'")
             return
         except psycopg.Error:
             assert time.monotonic() < deadline, f"nothing parked at {point}"
@@ -62,7 +62,7 @@ def test_a_temporary_job_is_dropped_when_its_session_ends(tmp_path: Path) -> Non
         server.start()
         with _connect(server) as admin:
             admin.execute("CREATE TABLE tj_log (step INT)")
-            admin.execute("SET sdb_faults = 'pause_job_after_run'")
+            admin.execute("SET GLOBAL sdb_faults = 'pause_job_after_run'")
             session = _connect(server)
             session.execute(
                 "CREATE TEMPORARY JOB tj_steps EVERY 1 SECOND AS $$"
@@ -73,7 +73,7 @@ def test_a_temporary_job_is_dropped_when_its_session_ends(tmp_path: Path) -> Non
             session.close()
             _wait_parked(admin, "pause_job_after_run")
             assert admin.execute("SELECT step FROM tj_log ORDER BY step").fetchall() == [(1,)]
-            admin.execute("RESET sdb_faults")
+            admin.execute("RESET GLOBAL sdb_faults")
     finally:
         server.stop()
 

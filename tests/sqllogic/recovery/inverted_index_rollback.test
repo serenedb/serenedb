@@ -36,7 +36,7 @@ CREATE TABLE doc_rb (
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -135,7 +135,7 @@ VACUUM (FLUSH_TABLE) doc_pre
 
 # Arm the crash: serened will exit(1) before the commit is durable the next COMMIT.
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 
 statement ok
@@ -212,7 +212,7 @@ DROP TABLE doc_pre;
 
 connection pre_after
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection pre_after
@@ -243,7 +243,7 @@ VACUUM (FLUSH_TABLE) doc_post
 # Arm: crash *after* the commit -- the next COMMIT persists then dies.
 connection pre_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 
 connection pre_after

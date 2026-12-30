@@ -20,7 +20,7 @@ NULL	NULL	1000
 
 # reload the database from disk
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -45,7 +45,7 @@ SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a
 NULL	NULL	1000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -75,7 +75,7 @@ SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a
 NULL	NULL	1000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -103,7 +103,7 @@ SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a
 NULL	NULL	1000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -133,7 +133,7 @@ SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a
 NULL	NULL	1000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -159,7 +159,7 @@ SELECT a, b, COUNT(*) FROM test GROUP BY a, b ORDER BY a
 NULL	NULL	1000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

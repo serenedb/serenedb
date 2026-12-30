@@ -8,7 +8,7 @@ statement ok
 INSERT INTO acac VALUES (1, 1);
 
 statement ok
-SET sdb_faults = 'pause_commit_in_gate';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
 
 connection other
 statement async error
@@ -19,7 +19,7 @@ db error: ERROR: check constraint "acac_b_pos" of relation "acac" is violated by
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_in_gate:parked';
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
 
 connection writer
 statement ok
@@ -27,7 +27,7 @@ INSERT INTO acac VALUES (2, -2);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_in_gate:release';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
 
 wait
 
@@ -45,7 +45,7 @@ a	b
 2	-2
 
 statement ok
-SET sdb_faults = 'pause_commit_in_gate';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
 
 connection other
 statement async error
@@ -56,7 +56,7 @@ db error: ERROR: column "b" of relation "acac" contains null values
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_in_gate:parked';
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
 
 connection writer
 statement ok
@@ -64,7 +64,7 @@ UPDATE acac SET b = NULL WHERE a = 1;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_in_gate:release';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
 
 wait
 

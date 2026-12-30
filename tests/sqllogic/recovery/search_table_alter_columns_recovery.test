@@ -6,7 +6,7 @@ WITH (compaction_interval = 0);
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -67,7 +67,7 @@ ALTER TABLE sacs ALTER COLUMN id TYPE BIGINT;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -160,7 +160,7 @@ SET search_backfill_group_bytes = 1;
 
 connection restarted
 statement ok
-SET sdb_faults = 'crash_after_search_backfill_group';
+SET GLOBAL sdb_faults = 'crash_after_search_backfill_group';
 
 
 connection restarted

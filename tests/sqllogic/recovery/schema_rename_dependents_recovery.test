@@ -77,7 +77,7 @@ VACUUM (FLUSH_TABLE) srd2.st_numbered;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

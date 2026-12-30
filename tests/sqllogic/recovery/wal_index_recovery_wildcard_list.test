@@ -29,7 +29,7 @@ INSERT INTO wal_wild_list_t VALUES (2, ['beta_two', 'omega_two']),
                                    (3, ['gamma_three']);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

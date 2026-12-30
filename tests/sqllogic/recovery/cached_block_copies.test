@@ -96,7 +96,7 @@ system ok
 wc -l < '$__TEST_DIR__/copies.gets' > '$__TEST_DIR__/copies.before'
 
 statement ok
-SET sdb_faults = 'block_unload_before_temporary_write';
+SET GLOBAL sdb_faults = 'block_unload_before_temporary_write';
 
 connection evictor
 statement async error
@@ -106,7 +106,7 @@ SET GLOBAL memory_limit = '1KiB';
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-block_unload_before_temporary_write:parked';
+SET GLOBAL sdb_faults = '-block_unload_before_temporary_write:parked';
 
 connection reader
 statement ok
@@ -123,7 +123,7 @@ system ok retry 40 backoff 250ms
 test $(wc -l < '$__TEST_DIR__/copies.gets') -gt $(cat '$__TEST_DIR__/copies.before')
 
 statement ok
-SET sdb_faults = 'block_unload_before_temporary_write:release';
+SET GLOBAL sdb_faults = 'block_unload_before_temporary_write:release';
 
 connection evictor
 statement ok
@@ -134,7 +134,7 @@ statement ok
 SELECT 1;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET GLOBAL memory_limit;
@@ -181,13 +181,13 @@ sum
 65000000
 
 statement ok
-SET sdb_faults = 'local_file_system_disabled';
+SET GLOBAL sdb_faults = 'local_file_system_disabled';
 
 statement ok
 SET GLOBAL memory_limit = '16MiB';
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET GLOBAL memory_limit;

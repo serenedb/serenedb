@@ -215,7 +215,7 @@ CREATE VIEW old AS SELECT n, body FROM pg.s${__DATABASE__}_ik.old;
 
 
 statement ok
-SET sdb_faults = 'index_without_remote_key';
+SET GLOBAL sdb_faults = 'index_without_remote_key';
 
 
 statement ok
@@ -223,7 +223,7 @@ CREATE INDEX old_idx ON old USING inverted(body words) INCLUDE (n);
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query
@@ -268,7 +268,7 @@ SELECT n, body FROM parts_idx WHERE body @@ ts_phrase('fox');
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

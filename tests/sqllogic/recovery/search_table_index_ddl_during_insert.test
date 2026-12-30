@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY dic_sti AS
@@ -18,7 +18,7 @@ statement ok
 INSERT INTO sti VALUES (1, 'fox before');
 
 statement ok
-SET sdb_faults = 'search_insert_sink_before_config';
+SET GLOBAL sdb_faults = 'search_insert_sink_before_config';
 
 connection writer
 statement async ok
@@ -26,7 +26,7 @@ INSERT INTO sti SELECT 100 + i, 'fox ' || i || repeat(' pad', 250) FROM range(10
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_insert_sink_before_config:parked';
+SET GLOBAL sdb_faults = '-search_insert_sink_before_config:parked';
 
 connection ddl
 statement ok
@@ -34,7 +34,7 @@ CREATE INDEX sti_body ON sti USING inverted (body dic_sti);
 
 connection default
 statement ok
-SET sdb_faults = 'search_insert_sink_before_config:release';
+SET GLOBAL sdb_faults = 'search_insert_sink_before_config:release';
 
 wait
 
@@ -51,7 +51,7 @@ n
 
 connection default
 statement ok
-SET sdb_faults = 'search_insert_sink_before_config';
+SET GLOBAL sdb_faults = 'search_insert_sink_before_config';
 
 connection writer
 statement async ok
@@ -59,7 +59,7 @@ INSERT INTO sti SELECT 200 + i, 'fox ' || i || repeat(' pad', 250) FROM range(10
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_insert_sink_before_config:parked';
+SET GLOBAL sdb_faults = '-search_insert_sink_before_config:parked';
 
 connection ddl
 statement ok
@@ -67,7 +67,7 @@ DROP INDEX sti_body;
 
 connection default
 statement ok
-SET sdb_faults = 'search_insert_sink_before_config:release';
+SET GLOBAL sdb_faults = 'search_insert_sink_before_config:release';
 
 wait
 
@@ -77,7 +77,7 @@ CREATE INDEX sti_body ON sti USING inverted (body dic_sti);
 
 connection default
 statement ok
-SET sdb_faults = 'search_insert_sink_after_config';
+SET GLOBAL sdb_faults = 'search_insert_sink_after_config';
 
 connection writer
 statement async ok
@@ -85,7 +85,7 @@ INSERT INTO sti SELECT 300 + i, 'fox ' || i || repeat(' pad', 250) FROM range(10
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_insert_sink_after_config:parked';
+SET GLOBAL sdb_faults = '-search_insert_sink_after_config:parked';
 
 connection ddl
 statement ok
@@ -93,7 +93,7 @@ DROP INDEX sti_body;
 
 connection default
 statement ok
-SET sdb_faults = 'search_insert_sink_after_config:release';
+SET GLOBAL sdb_faults = 'search_insert_sink_after_config:release';
 
 wait
 

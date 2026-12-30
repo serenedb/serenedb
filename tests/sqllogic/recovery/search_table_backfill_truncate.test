@@ -8,7 +8,7 @@ control substitution on
 # took from it. This pins down that the rows a TRUNCATE removed stay gone.
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE bft (id BIGINT PRIMARY KEY, tag TEXT)
@@ -21,7 +21,7 @@ statement ok
 VACUUM (FLUSH_TABLE) bft;
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 connection builder
 statement async ok
@@ -59,7 +59,7 @@ n
 0
 
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 # The index entry commits with the statement, so its arrival means the build
 # finished its drain-and-swap.

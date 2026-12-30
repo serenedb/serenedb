@@ -16,7 +16,7 @@ ALTER TABLE test ALTER i TYPE VARCHAR USING concat(i, '');
 
 # Replay the ALTER before the main database is registered as attached
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE tai (id BIGINT, body TEXT)
@@ -17,7 +17,7 @@ statement ok
 INSERT INTO tai VALUES (3, 'c');
 
 statement ok
-SET sdb_faults = 'pause_search_commit_before_build_truncate';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_build_truncate';
 
 connection truncator
 statement async error connection closed
@@ -25,15 +25,15 @@ TRUNCATE tai;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_build_truncate:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_build_truncate:parked';
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_after_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_after_irs';
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_build_truncate:release';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_build_truncate:release';
 
 connection default
 statement ok
@@ -63,7 +63,7 @@ VACUUM (COMPACT_TABLE) tai;
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed

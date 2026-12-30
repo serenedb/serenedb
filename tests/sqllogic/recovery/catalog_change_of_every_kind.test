@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection holder
@@ -473,7 +473,7 @@ CREATE TABLE cwk_before AS SELECT * FROM cwk_state;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -510,7 +510,7 @@ CHECKPOINT;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_crash
 statement error connection closed

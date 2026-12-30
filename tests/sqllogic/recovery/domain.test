@@ -22,7 +22,7 @@ statement count 1
 INSERT INTO hosts VALUES ('10.0.0.1');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;
@@ -88,7 +88,7 @@ CHECKPOINT;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_crash
 query error connection closed

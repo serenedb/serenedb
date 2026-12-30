@@ -6,7 +6,7 @@ control substitution on
 # description: Test MEDIAN and QUANTILE aggregates as window functions
 
 statement ok
-SET default_null_order='nulls_first';
+SET SESSION default_null_order='nulls_first';
 
 statement ok
 create table quantiles as select range r from range(10) union all values (NULL), (NULL), (NULL);

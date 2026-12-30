@@ -10,7 +10,7 @@ CREATE INDEX fpm_tag ON fpm USING inverted (tag);
 
 
 statement ok
-SET sdb_faults = 'irs::MetaUnpacked';
+SET GLOBAL sdb_faults = 'irs::MetaUnpacked';
 
 
 statement ok
@@ -22,7 +22,7 @@ VACUUM (FLUSH_TABLE) fpm;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -34,7 +34,7 @@ VACUUM (FLUSH_TABLE) fpm;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -74,7 +74,7 @@ VACUUM (COMPACT_TABLE) fpm;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash

@@ -236,7 +236,7 @@ statement ok
 create view combined_view as select combine_aggr(state) as global_state from states;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

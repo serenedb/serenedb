@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -17,7 +17,7 @@ CREATE VIEW build_fail_v AS SELECT id, msg FROM build_fail;
 
 
 statement ok
-SET sdb_faults = 'Search::FailOnCommit';
+SET GLOBAL sdb_faults = 'Search::FailOnCommit';
 
 
 statement error
@@ -27,7 +27,7 @@ db error: ERROR: debug failure point
 
 
 statement ok
-SET sdb_faults = '-Search::FailOnCommit';
+SET GLOBAL sdb_faults = '-Search::FailOnCommit';
 
 
 statement ok
@@ -48,7 +48,7 @@ total	three	after
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

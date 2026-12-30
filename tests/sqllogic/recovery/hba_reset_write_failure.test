@@ -5,7 +5,7 @@ statement ok
 SET hba = 'host all all 0.0.0.0/0 reject';
 
 statement ok
-SET sdb_faults = 'auth_config_write_fails';
+SET GLOBAL sdb_faults = 'auth_config_write_fails';
 
 statement error
 RESET hba;
@@ -20,7 +20,7 @@ db error: ERROR: invalid ident map: could not write ident config file '<slt:igno
 
 
 statement ok
-SET sdb_faults = '-auth_config_write_fails';
+SET GLOBAL sdb_faults = '-auth_config_write_fails';
 
 query
 SELECT current_setting('hba') = 'host all all 0.0.0.0/0 reject' AS kept,

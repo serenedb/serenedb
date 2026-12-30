@@ -14,7 +14,7 @@ statement ok
 CREATE OR REPLACE SEQUENCE sample_seq;
 
 statement ok
-SET sdb_faults = ${mode};
+SET GLOBAL sdb_faults = ${mode};
 
 query nosort sampled
 SELECT * FROM (SELECT i, nextval('sample_seq') AS v, i AS e FROM range(10000) t(i))
@@ -22,7 +22,7 @@ USING SAMPLE ${sample} ORDER BY v;
 ----
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT currval('sample_seq') AS calls;
@@ -34,7 +34,7 @@ statement ok
 CREATE OR REPLACE SEQUENCE sample_seq;
 
 statement ok
-SET sdb_faults = ${mode};
+SET GLOBAL sdb_faults = ${mode};
 
 query nosort first_row
 SELECT * FROM (SELECT i, nextval('sample_seq') AS v, i AS e FROM range(10000) t(i))
@@ -42,7 +42,7 @@ USING SAMPLE ${sample} LIMIT 1;
 ----
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query nosort first_calls
 SELECT currval('sample_seq') AS calls;
@@ -52,7 +52,7 @@ statement ok
 CREATE OR REPLACE SEQUENCE sample_seq;
 
 statement ok
-SET sdb_faults = ${mode};
+SET GLOBAL sdb_faults = ${mode};
 
 statement error
 SELECT * FROM (SELECT i, nextval('sample_seq') AS v,
@@ -64,7 +64,7 @@ db error: ERROR: sample input reached
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query nosort failed_calls
 SELECT currval('sample_seq') AS calls;
@@ -74,7 +74,7 @@ statement ok
 CREATE OR REPLACE SEQUENCE sample_seq;
 
 statement ok
-SET sdb_faults = ${mode};
+SET GLOBAL sdb_faults = ${mode};
 
 onlyif sample=31(reservoir,42)
 statement error
@@ -95,7 +95,7 @@ USING SAMPLE ${sample} LIMIT 1;
 ----
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query nosort limited_calls
 SELECT currval('sample_seq') AS calls;

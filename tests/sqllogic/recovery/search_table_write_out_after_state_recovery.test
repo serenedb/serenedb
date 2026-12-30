@@ -1,10 +1,10 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
-SET sdb_faults = 'search_log_plain';
+SET GLOBAL sdb_faults = 'search_log_plain';
 
 statement ok
 CREATE TABLE wos (id BIGINT, v TEXT) WITH (compaction_interval = 0);
@@ -16,7 +16,7 @@ statement ok
 INSERT INTO wos VALUES (1, 'before');
 
 statement ok
-SET sdb_faults = 'pause_log_truncate_before_cover';
+SET GLOBAL sdb_faults = 'pause_log_truncate_before_cover';
 
 connection checkpointer
 statement async ok
@@ -24,7 +24,7 @@ CHECKPOINT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_log_truncate_before_cover:parked';
+SET GLOBAL sdb_faults = '-pause_log_truncate_before_cover:parked';
 
 connection default
 statement ok
@@ -60,7 +60,7 @@ RESET threads;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_log_truncate_before_cover:release';
+SET GLOBAL sdb_faults = 'pause_log_truncate_before_cover:release';
 
 wait
 
@@ -89,7 +89,7 @@ INSERT INTO wos_tail VALUES (1);
 
 connection default
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection default
 statement error connection closed

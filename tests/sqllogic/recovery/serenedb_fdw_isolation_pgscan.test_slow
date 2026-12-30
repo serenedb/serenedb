@@ -116,7 +116,7 @@ dbs	live_ticks
 
 connection ctas
 statement ok
-SET sdb_faults = 'pause_ctas_mid_ingest';
+SET GLOBAL sdb_faults = 'pause_ctas_mid_ingest';
 
 connection ctas
 statement async ok
@@ -146,7 +146,7 @@ CHECKPOINT;
 
 connection watcher
 statement ok
-SET sdb_faults = '-pause_ctas_mid_ingest';
+SET GLOBAL sdb_faults = '-pause_ctas_mid_ingest';
 
 wait
 
@@ -165,7 +165,7 @@ live	copy
 
 connection ctas
 statement ok
-SET sdb_faults = 'pause_ctas_mid_ingest';
+SET GLOBAL sdb_faults = 'pause_ctas_mid_ingest';
 
 connection ctas
 statement async ok
@@ -184,7 +184,7 @@ DROP SERVER sfi_copy;
 
 connection watcher
 statement ok
-SET sdb_faults = '-pause_ctas_mid_ingest';
+SET GLOBAL sdb_faults = '-pause_ctas_mid_ingest';
 
 wait
 

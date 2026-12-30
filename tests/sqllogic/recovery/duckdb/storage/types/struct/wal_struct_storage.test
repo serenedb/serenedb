@@ -26,7 +26,7 @@ SELECT COUNT(*) FROM a WHERE b IS NULL;
 1
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -58,7 +58,7 @@ SELECT * FROM a;
 NULL
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -93,7 +93,7 @@ SELECT COUNT(*) FROM a WHERE b IS NULL;
 0
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

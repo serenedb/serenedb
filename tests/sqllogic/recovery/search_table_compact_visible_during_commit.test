@@ -38,7 +38,7 @@ segments
 
 
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs'
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs'
 
 
 connection deleter
@@ -48,7 +48,7 @@ DELETE FROM cvd WHERE id <= 50 OR id > 250
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked'
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked'
 
 
 connection compactor
@@ -75,7 +75,7 @@ n	lo	hi
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs:release'
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs:release'
 
 
 wait
@@ -99,7 +99,7 @@ segments
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet'
+SET GLOBAL sdb_faults = 'crash_on_packet'
 
 
 statement error connection closed

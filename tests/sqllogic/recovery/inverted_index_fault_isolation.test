@@ -48,7 +48,7 @@ b	200
 
 
 statement ok
-SET sdb_faults = 'SearchPkFetchFault'
+SET GLOBAL sdb_faults = 'SearchPkFetchFault'
 
 
 query
@@ -81,11 +81,11 @@ a	100
 
 
 statement ok
-SET sdb_faults = '-SearchPkFetchFault'
+SET GLOBAL sdb_faults = '-SearchPkFetchFault'
 
 
 statement ok
-SET sdb_faults = 'SearchLookupFault'
+SET GLOBAL sdb_faults = 'SearchLookupFault'
 
 
 query
@@ -118,11 +118,11 @@ a	100
 
 
 statement ok
-SET sdb_faults = '-SearchLookupFault'
+SET GLOBAL sdb_faults = '-SearchLookupFault'
 
 
 statement ok
-SET sdb_faults = 'SearchIncludeFetchFault'
+SET GLOBAL sdb_faults = 'SearchIncludeFetchFault'
 
 
 statement error
@@ -149,7 +149,7 @@ count
 
 
 statement ok
-SET sdb_faults = '-SearchIncludeFetchFault'
+SET GLOBAL sdb_faults = '-SearchIncludeFetchFault'
 
 
 query

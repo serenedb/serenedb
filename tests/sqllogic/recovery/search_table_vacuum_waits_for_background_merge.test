@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -66,7 +66,7 @@ segments
 
 
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish';
 
 
 statement ok
@@ -74,7 +74,7 @@ ALTER TABLE vbm SET (compaction_interval = 10);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_compact_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_compact_before_publish:parked';
 
 
 statement ok
@@ -82,7 +82,7 @@ ALTER TABLE vbm SET (compaction_interval = 0);
 
 
 statement ok
-SET sdb_faults = 'search_compaction_before_selection';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection';
 
 
 connection vacuum
@@ -92,12 +92,12 @@ VACUUM (COMPACT_TABLE) vbm;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_compaction_before_selection:parked';
+SET GLOBAL sdb_faults = '-search_compaction_before_selection:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'search_compaction_before_selection:release';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection:release';
 
 
 connection default
@@ -110,7 +110,7 @@ segments
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release';
 
 
 wait

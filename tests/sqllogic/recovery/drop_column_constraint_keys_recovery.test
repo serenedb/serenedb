@@ -16,7 +16,7 @@ statement count 1
 INSERT INTO keys_before_drop VALUES (3, 30);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -92,7 +92,7 @@ INSERT INTO last_columns VALUES ('Bob', 2);
 
 connection recovered
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection recovered
 statement error connection closed

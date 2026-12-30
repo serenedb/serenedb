@@ -184,11 +184,11 @@ def fault(obs, name: str, enabled: bool):
     if not enabled:
         yield
         return
-    obs.execute(f"SET sdb_faults = '{name}'")
+    obs.execute(f"SET GLOBAL sdb_faults = '{name}'")
     try:
         yield
     finally:
-        obs.execute(f"SET sdb_faults = '-{name}'")
+        obs.execute(f"SET GLOBAL sdb_faults = '-{name}'")
 
 
 def relid_of(obs, table: str) -> int:

@@ -56,7 +56,7 @@ true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -90,7 +90,7 @@ statement ok
 CREATE UNIQUE INDEX idx_list_3 ON tbl ((u_list.bool));
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -102,7 +102,7 @@ statement ok
 INSERT INTO tbl VALUES ('helloo', 'worldd', 43, [1, 2, 3, 4]);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -121,7 +121,7 @@ true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -135,7 +135,7 @@ SELECT u_1.string FROM tbl WHERE u_2 = 'helloo';
 worldd
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -152,7 +152,7 @@ db error: ERROR: duplicate key value violates unique constraint "idx_u_2_1"<slt:
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -178,7 +178,7 @@ statement ok
 DROP INDEX idx_list_3;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -199,7 +199,7 @@ statement ok
 CREATE UNIQUE INDEX idx_c_2 ON tbl ((u_list.int), (u_1.string), (u_2.bool));
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -211,7 +211,7 @@ statement ok
 INSERT INTO tbl VALUES ('sunshine', 'love', 85, true);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -236,7 +236,7 @@ SELECT u_list.bool FROM tbl WHERE u_1.string = 'love';
 t
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -261,7 +261,7 @@ SELECT u_list.bool FROM tbl WHERE u_1.string = 'love';
 t
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

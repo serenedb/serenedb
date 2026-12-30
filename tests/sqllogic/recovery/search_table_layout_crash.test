@@ -6,7 +6,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE MACRO lx_stale() AS (
@@ -59,7 +59,7 @@ SET search_backfill_group_bytes = 1;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 connection replacer
 statement async error connection closed
@@ -81,7 +81,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed
@@ -91,7 +91,7 @@ wait
 
 connection after_swap_crash
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection after_swap_crash
 query
@@ -131,7 +131,7 @@ hit
 
 connection after_swap_crash
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 connection after_swap_crash
 statement error connection closed
@@ -164,7 +164,7 @@ stale
 
 connection after_commit_crash
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 connection after_commit_crash
 statement error connection closed
@@ -194,7 +194,7 @@ compaction_interval=1234
 
 connection after_alter_crash
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 connection after_alter_crash
 statement error
@@ -205,7 +205,7 @@ db error: ERROR: catalog WAL: could not append the transaction
 
 connection after_alter_crash
 statement ok
-SET sdb_faults = '-catalog_append_fails';
+SET GLOBAL sdb_faults = '-catalog_append_fails';
 
 connection after_alter_crash
 query
@@ -287,7 +287,7 @@ CREATE INDEX lxr_x ON lxr USING inverted (body);
 
 connection after_alter_crash
 statement ok
-SET sdb_faults = 'pause_create_index_before_commit';
+SET GLOBAL sdb_faults = 'pause_create_index_before_commit';
 
 connection regular_replacer
 statement async error connection closed
@@ -302,7 +302,7 @@ finalizing
 
 connection after_alter_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_alter_crash
 statement error connection closed

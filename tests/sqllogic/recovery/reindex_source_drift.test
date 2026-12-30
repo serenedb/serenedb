@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(5) t(i)) TO '${__TEST_DIR__}/rsd_b.parquet' (FORMAT parquet);
@@ -21,7 +21,7 @@ statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(5, 8) t(i)) TO '${__TEST_DIR__}/rsd_c.parquet' (FORMAT parquet);
 
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass';
 
 connection reindexer
 statement async ok
@@ -29,13 +29,13 @@ REINDEX INDEX rsd_idx;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_reindex_before_pass:parked';
+SET GLOBAL sdb_faults = '-pause_reindex_before_pass:parked';
 
 statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(8, 10) t(i)) TO '${__TEST_DIR__}/rsd_a.parquet' (FORMAT parquet);
 
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass:release';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass:release';
 
 wait
 
@@ -71,7 +71,7 @@ statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(10, 12) t(i)) TO '${__TEST_DIR__}/rsd_d.parquet' (FORMAT parquet);
 
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass';
 
 connection reindexer
 statement async error
@@ -82,13 +82,13 @@ db error: ERROR: could not serialize access due to concurrent update of "rsd_dro
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_reindex_before_pass:parked';
+SET GLOBAL sdb_faults = '-pause_reindex_before_pass:parked';
 
 statement ok
 DROP INDEX rsd_dropped_idx;
 
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass:release';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass:release';
 
 wait
 

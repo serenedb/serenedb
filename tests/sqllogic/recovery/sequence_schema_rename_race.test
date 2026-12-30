@@ -58,7 +58,7 @@ ROLLBACK;
 
 connection user
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection user

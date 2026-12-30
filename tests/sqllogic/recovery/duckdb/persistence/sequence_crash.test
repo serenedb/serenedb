@@ -7,7 +7,7 @@ statement ok
 CREATE TABLE events (id INTEGER DEFAULT nextval('seq'), batch INTEGER);
 
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 statement error
 INSERT INTO events (batch) SELECT 1 FROM range(1000);
@@ -28,7 +28,7 @@ n	ids
 2000	2000
 
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 connection pending
 statement async error
@@ -38,7 +38,7 @@ connection closed
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 connection reader
 query
@@ -52,7 +52,7 @@ statement count 1000
 INSERT INTO events (batch) SELECT 4 FROM range(1000);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error
 SELECT 1;

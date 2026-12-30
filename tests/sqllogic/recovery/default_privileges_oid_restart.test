@@ -21,7 +21,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE dpo_kostya IN SCHEMA dpo_mop GRANT SELECT ON T
 
 
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 statement ok
@@ -29,7 +29,7 @@ CREATE ROLE dpo_compaction;
 
 
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 statement ok
@@ -43,7 +43,7 @@ WHERE defaclrole = 'dpo_kostya'::regrole;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

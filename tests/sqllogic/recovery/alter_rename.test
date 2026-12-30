@@ -19,7 +19,7 @@ CREATE FUNCTION s1.f() RETURNS INTEGER AS 'SELECT 42' LANGUAGE SQL;
 
 # Crash before rename table is persisted
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 ALTER TABLE s1.t RENAME TO t_renamed;
@@ -44,7 +44,7 @@ HINT: Did you mean "s1.t"?
 # Crash before rename column is persisted
 connection after_rename_table
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_rename_table
 statement error connection closed
@@ -63,7 +63,7 @@ world
 # Crash before rename view is persisted
 connection after_rename_col
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_rename_col
 statement error connection closed
@@ -89,7 +89,7 @@ HINT: Did you mean "s1.v"?
 # Crash before rename function is persisted
 connection after_rename_view
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_rename_view
 statement error connection closed
@@ -148,7 +148,7 @@ ALTER TABLE s2.r RENAME COLUMN c TO cc;
 
 connection after_rename_func
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_rename_func
 statement error connection closed
@@ -168,7 +168,7 @@ ALTER TABLE s2.r DROP COLUMN cc;
 
 connection after_replayed_rename
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_replayed_rename
 statement error connection closed

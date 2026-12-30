@@ -45,7 +45,7 @@ segments
 4
 
 statement ok
-SET sdb_faults = 'pause_compaction_run';
+SET GLOBAL sdb_faults = 'pause_compaction_run';
 
 statement ok
 ALTER TABLE cq SET (compaction_interval = 100);
@@ -57,7 +57,7 @@ statement ok
 ALTER TABLE cq SET (compaction_interval = 0);
 
 statement ok
-SET sdb_faults = '-pause_compaction_run';
+SET GLOBAL sdb_faults = '-pause_compaction_run';
 
 statement ok
 SELECT pg_sleep(3);

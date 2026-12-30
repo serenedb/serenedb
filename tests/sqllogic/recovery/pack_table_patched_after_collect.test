@@ -4,11 +4,11 @@ control substitution on
 # version it replaced is freed.
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
-SET sdb_faults = 'Segment::CompactOutOfMemory';
+SET GLOBAL sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
@@ -40,7 +40,7 @@ n	v
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -48,7 +48,7 @@ VACUUM (PACK_TABLE) packed;
 
 
 statement ok
-SET sdb_faults = 'collect_garbage_done';
+SET GLOBAL sdb_faults = 'collect_garbage_done';
 
 
 statement ok
@@ -56,11 +56,11 @@ CREATE TABLE collect_trigger (i INT);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-collect_garbage_done:parked';
+SET GLOBAL sdb_faults = '-collect_garbage_done:parked';
 
 
 statement ok
-SET sdb_faults = 'collect_garbage_done:release';
+SET GLOBAL sdb_faults = 'collect_garbage_done:release';
 
 
 query

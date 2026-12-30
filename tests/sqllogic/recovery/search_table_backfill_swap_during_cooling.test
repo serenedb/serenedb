@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -15,7 +15,7 @@ INSERT INTO bsr VALUES (1, 'old'), (2, 'old');
 
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 
 connection builder
@@ -49,7 +49,7 @@ SELECT 1;
 
 connection default
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 
 connection default

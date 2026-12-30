@@ -10,7 +10,7 @@ CREATE INDEX lc_tag ON lc USING inverted (tag);
 
 
 statement ok
-SET sdb_faults = 'search_log_plain';
+SET GLOBAL sdb_faults = 'search_log_plain';
 
 
 statement ok
@@ -24,7 +24,7 @@ VACUUM (FLUSH_TABLE) lc;
 
 
 statement ok
-SET sdb_faults = '-search_log_plain';
+SET GLOBAL sdb_faults = '-search_log_plain';
 
 
 statement ok
@@ -46,7 +46,7 @@ DELETE FROM lc WHERE id % 100 = 9;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -93,7 +93,7 @@ CHECKPOINT;
 
 connection after_log
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_log
@@ -136,7 +136,7 @@ count
 
 connection after_packed_snapshot
 statement ok
-SET sdb_faults = 'search_log_plain';
+SET GLOBAL sdb_faults = 'search_log_plain';
 
 
 connection after_packed_snapshot
@@ -156,12 +156,12 @@ CHECKPOINT;
 
 connection after_packed_snapshot
 statement ok
-SET sdb_faults = '-search_log_plain';
+SET GLOBAL sdb_faults = '-search_log_plain';
 
 
 connection after_packed_snapshot
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_packed_snapshot

@@ -5,7 +5,7 @@ CREATE SCHEMA fdr_s;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -182,7 +182,7 @@ DROP FUNCTION fdr_gone(INT);
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -424,7 +424,7 @@ INSERT INTO fdr_st (id) VALUES (-1);
 
 connection restarted
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection restarted

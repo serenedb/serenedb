@@ -27,7 +27,7 @@ SELECT SUM(a) FROM test
 500000000000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

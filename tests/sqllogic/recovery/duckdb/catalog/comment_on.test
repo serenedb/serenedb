@@ -71,7 +71,7 @@ statement ok
 ALTER TABLE test_table_2 RENAME TO test_table
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -123,7 +123,7 @@ statement ok
 ALTER VIEW test_view_2 RENAME TO test_view
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -158,7 +158,7 @@ select comment from sdb_columns() where column_name='test_view_column';
 very gezellige viewcolumn
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -192,7 +192,7 @@ select comment from sdb_indexes() where index_name='test_index';
 very gezellige index
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -232,7 +232,7 @@ select comment from sdb_sequences() where sequence_name='test_sequence';
 very gezellige sequence
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -272,7 +272,7 @@ select comment from sdb_types() where type_name='test_type';
 very gezellige type
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -310,7 +310,7 @@ select comment from sdb_columns() where column_name='test_table_column';
 very gezellige column
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -350,7 +350,7 @@ select comment from sdb_functions() where function_name='test_macro';
 very gezellige macro
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -390,7 +390,7 @@ select comment from sdb_functions() where function_name='test_function';
 very gezellige function
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -421,7 +421,7 @@ select comment from sdb_functions() where function_name='test_table_macro';
 very gezellige table macro
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

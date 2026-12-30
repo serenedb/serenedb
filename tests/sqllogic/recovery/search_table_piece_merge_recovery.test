@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -19,7 +19,7 @@ CREATE INDEX pmr_idx ON pmr USING inverted (body pmr_en);
 
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged';
 
 
 statement ok
@@ -55,11 +55,11 @@ INSERT INTO pmr VALUES (8, 'blue owl');
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_pieces_merged:parked';
+SET GLOBAL sdb_faults = '-pause_search_pieces_merged:parked';
 
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged:release';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged:release';
 
 
 statement ok
@@ -100,7 +100,7 @@ id
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

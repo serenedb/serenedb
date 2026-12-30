@@ -9,7 +9,7 @@ for p in $(pgrep -x serened); do if tr '\0' ' ' < /proc/$p/cmdline | grep -q -- 
 
 
 statement ok
-SET sdb_faults = 'pause_login_before_register';
+SET GLOBAL sdb_faults = 'pause_login_before_register';
 
 
 system async ok
@@ -17,7 +17,7 @@ pid=$(cat $__TEST_DIR__/serened_pid); port=$(tr '\0' '\n' < /proc/$pid/cmdline |
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_login_before_register:parked';
+SET GLOBAL sdb_faults = '-pause_login_before_register:parked';
 
 
 connection c_second user=clr_user password=clr_pw
@@ -29,7 +29,7 @@ one
 
 
 statement ok
-SET sdb_faults = 'pause_login_before_register:release';
+SET GLOBAL sdb_faults = 'pause_login_before_register:release';
 
 
 wait

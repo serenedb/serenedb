@@ -15,7 +15,7 @@ SET GLOBAL http_retries = 0;
 
 # The first part fails while the next one is being handed over.
 statement ok
-SET sdb_faults = 'async_write_fails_during_handover';
+SET GLOBAL sdb_faults = 'async_write_fails_during_handover';
 
 statement error HTTP 404
 COPY (SELECT repeat('x', 1000) AS v FROM range(40000)) TO 's3://no-such-bucket/refused.csv' (FORMAT csv);

@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -13,7 +13,7 @@ INSERT INTO melstroi_logs SELECT i, 'w' || (i % 5) FROM range(0, 1000) r(i);
 
 
 statement ok
-SET sdb_faults = 'pause_create_index_before_commit';
+SET GLOBAL sdb_faults = 'pause_create_index_before_commit';
 
 
 connection builder
@@ -41,7 +41,7 @@ INSERT INTO melstroi_logs SELECT i, 'w' || (i % 5) FROM range(1000, 1100) r(i);
 
 connection default
 statement ok
-SET sdb_faults = '-pause_create_index_before_commit';
+SET GLOBAL sdb_faults = '-pause_create_index_before_commit';
 
 
 connection builder
@@ -50,7 +50,7 @@ wait
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE procs (signature text);
@@ -8,7 +8,7 @@ statement ok
 INSERT INTO procs VALUES ('abs(integer)');
 
 statement ok
-SET sdb_faults = 'pause_procedure_in_after_find';
+SET GLOBAL sdb_faults = 'pause_procedure_in_after_find';
 
 connection reader
 query async
@@ -20,7 +20,7 @@ abs(integer)
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_procedure_in_after_find:parked';
+SET GLOBAL sdb_faults = '-pause_procedure_in_after_find:parked';
 
 connection reloader
 statement ok
@@ -35,7 +35,7 @@ abs(bigint)
 
 connection default
 statement ok
-SET sdb_faults = 'pause_procedure_in_after_find:release';
+SET GLOBAL sdb_faults = 'pause_procedure_in_after_find:release';
 
 wait
 

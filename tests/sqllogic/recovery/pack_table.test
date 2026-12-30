@@ -6,11 +6,11 @@ control substitution on
 # while the pack runs is left to the merge.
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
-SET sdb_faults = 'Segment::CompactOutOfMemory';
+SET GLOBAL sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
@@ -50,7 +50,7 @@ id	v	chars	head
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -77,7 +77,7 @@ DROP TABLE packed;
 
 
 statement ok
-SET sdb_faults = 'Segment::CompactOutOfMemory';
+SET GLOBAL sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
@@ -93,7 +93,7 @@ VACUUM (FLUSH_TABLE) unindexed;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -116,7 +116,7 @@ DROP TABLE unindexed;
 
 
 statement ok
-SET sdb_faults = 'Segment::CompactOutOfMemory';
+SET GLOBAL sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
@@ -137,7 +137,7 @@ VACUUM (FLUSH_TABLE) vectors;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query
@@ -170,7 +170,7 @@ TO '${__TEST_DIR__}/pack_view.parquet' (FORMAT parquet);
 
 
 statement ok
-SET sdb_faults = 'Segment::CompactOutOfMemory';
+SET GLOBAL sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
@@ -186,7 +186,7 @@ CREATE INDEX parquet_rows_idx ON parquet_rows USING inverted(id, body view_words
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query
@@ -210,7 +210,7 @@ DROP TEXT SEARCH DICTIONARY view_words;
 
 connection owner
 statement ok
-SET sdb_faults = 'Segment::CompactOutOfMemory';
+SET GLOBAL sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 connection owner
@@ -250,12 +250,12 @@ VACUUM (FLUSH_TABLE) raced;
 
 connection owner
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection owner
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish';
 
 
 connection owner
@@ -265,12 +265,12 @@ ALTER TABLE raced SET (compaction_interval = 10);
 
 connection observer
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_compact_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_compact_before_publish:parked';
 
 
 connection owner
 statement ok
-SET sdb_faults = 'pause_pack_before_reopen';
+SET GLOBAL sdb_faults = 'pause_pack_before_reopen';
 
 
 connection owner
@@ -280,27 +280,27 @@ VACUUM (PACK_TABLE) raced;
 
 connection observer
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_pack_before_reopen:parked';
+SET GLOBAL sdb_faults = '-pause_pack_before_reopen:parked';
 
 
 connection observer
 statement ok
-SET sdb_faults = 'search_compaction_before_selection';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection';
 
 
 connection observer
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release';
 
 
 connection observer
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_compaction_before_selection:parked';
+SET GLOBAL sdb_faults = '-search_compaction_before_selection:parked';
 
 
 connection observer
 statement ok
-SET sdb_faults = 'pause_pack_before_reopen:release';
+SET GLOBAL sdb_faults = 'pause_pack_before_reopen:release';
 
 
 wait
@@ -313,7 +313,7 @@ ALTER TABLE raced SET (compaction_interval = 0);
 
 connection observer
 statement ok
-SET sdb_faults = 'search_compaction_before_selection:release';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection:release';
 
 
 connection owner
@@ -334,7 +334,7 @@ id
 
 connection owner
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection owner

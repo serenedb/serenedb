@@ -10,7 +10,7 @@ statement ok
 INSERT INTO refused VALUES (1)
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=NOT A TYPE'
+SET GLOBAL sdb_faults = 'force_variant_shredding=NOT A TYPE'
 
 statement error
 VACUUM (FLUSH_TABLE) refused
@@ -19,7 +19,7 @@ db error: ERROR: Could not parse type string 'NOT A TYPE'
 
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=MAP(INTEGER, INTEGER)'
+SET GLOBAL sdb_faults = 'force_variant_shredding=MAP(INTEGER, INTEGER)'
 
 statement error
 VACUUM (FLUSH_TABLE) refused
@@ -28,7 +28,7 @@ db error: ERROR: Shredding can consist of the nested types LIST (for ARRAY Varia
 
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=ENUM(''a'', ''b'')'
+SET GLOBAL sdb_faults = 'force_variant_shredding=ENUM(''a'', ''b'')'
 
 statement error
 VACUUM (FLUSH_TABLE) refused
@@ -39,7 +39,7 @@ db error: ERROR: Variants can not be shredded on type: ENUM('a', 'b')
 foreach type BOOLEAN TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT FLOAT DOUBLE DECIMAL(18,3) DATE TIME TIMETZ TIME_NS TIMESTAMP TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS TIMESTAMPTZ TIMESTAMPTZ_NS INTERVAL VARCHAR BYTEA UUID BIGNUM BIT GEOMETRY VARCHAR[]
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=${type}'
+SET GLOBAL sdb_faults = 'force_variant_shredding=${type}'
 
 statement ok
 CREATE TABLE shredded (v VARIANT)
@@ -64,7 +64,7 @@ DROP TABLE shredded
 endloop
 
 statement ok
-SET sdb_faults = '-force_variant_shredding'
+SET GLOBAL sdb_faults = '-force_variant_shredding'
 
 statement ok
 VACUUM (FLUSH_TABLE) refused

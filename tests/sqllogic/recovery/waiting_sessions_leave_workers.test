@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -31,7 +31,7 @@ SET GLOBAL threads = 2;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass';
 
 
 connection running
@@ -41,7 +41,7 @@ REINDEX INDEX wsl_idx;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_reindex_before_pass:parked';
+SET GLOBAL sdb_faults = '-pause_reindex_before_pass:parked';
 
 
 connection first
@@ -64,7 +64,7 @@ waiting
 
 connection default
 statement ok
-SET sdb_faults = 'pause_reindex_before_pass:release';
+SET GLOBAL sdb_faults = 'pause_reindex_before_pass:release';
 
 
 connection running
@@ -129,4 +129,4 @@ RESET GLOBAL threads;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

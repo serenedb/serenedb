@@ -42,7 +42,7 @@ statement ok
 INSERT INTO ni_t VALUES (3, 'fruit cherry', 'private_three');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

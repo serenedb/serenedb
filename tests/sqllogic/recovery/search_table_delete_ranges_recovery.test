@@ -37,7 +37,7 @@ DELETE FROM dr WHERE id % 1000 = 500 AND id >= 50000
   AND NOT (id >= 120000 AND id < 130000) AND NOT (id >= 150000 AND id < 160000);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

@@ -39,7 +39,7 @@ statement ok
 INSERT INTO rpc_t SELECT i, 'tail_' || i FROM range(3000, 3500) AS t(i);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

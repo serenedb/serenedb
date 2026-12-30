@@ -37,7 +37,7 @@ INSERT INTO var_rec_t VALUES
   (4, 'golf hotel', '{"a": 42}'::json::variant);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

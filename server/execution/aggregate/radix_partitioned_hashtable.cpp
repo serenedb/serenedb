@@ -19,8 +19,6 @@
 #include <bit>
 #include <functional>
 #include <limits>
-#include <memory>
-#include <numeric>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/pool.hpp"
@@ -36,7 +34,6 @@
 #include "server/execution/aggregate/group_limits.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
-#include "server/execution/aggregate/hash_runs.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
 #include "server/execution/aggregate/pruned_merge.hpp"
@@ -197,7 +194,6 @@ struct RadixHTConfig {
 
   //! If we have this many or less threads, we grow the HT, otherwise we abandon
   static constexpr idx_t GROW_STRATEGY_THREAD_THRESHOLD = 2;
-  static constexpr idx_t PARTITIONED_CAPACITY = 32768;
   //! If we fill this many blocks per partition, we trigger a repartition
   static constexpr double BLOCK_FILL_FACTOR = 0.5;
   //! By how many bits to repartition if a repartition is triggered
@@ -798,9 +794,7 @@ bool RadixHTConfig::GrowsTables() const {
 
 idx_t RadixHTConfig::SinkCapacity() const {
   const idx_t capacity =
-    sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD
-      ? 262144
-      : PARTITIONED_CAPACITY;
+    sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD ? 262144 : 32768;
   const auto& group_limit = sink.radix_ht.op.group_limit;
   if (!group_limit.TakesFirstGroups()) {
     return capacity;

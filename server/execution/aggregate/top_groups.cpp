@@ -56,6 +56,7 @@ using utils::downCast;
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;
 
+constexpr size_t kLeastLooks = 4;
 constexpr size_t kNever = std::numeric_limits<size_t>::max();
 
 bool RanksByRows(const duckdb::GroupedAggregateData& data) {
@@ -193,14 +194,12 @@ std::string_view TopGroups::Way() const {
 void TopGroups::SetScan(duckdb::ClientContext& context, size_t windows,
                         size_t live_windows, const void* version) {
   static constexpr size_t kTrialsInTable = 10;
-  static constexpr size_t kLeastThreads = 4;
-  static constexpr size_t kRowsOfTrial = 2 * KeyLook::kRows;
   _windows = windows;
   _live_windows = live_windows;
   _version = version;
   _least_rows = static_cast<double>(
-    kTrialsInTable * kRowsOfTrial *
-    std::max(duckdb::TaskScheduler::QueryThreads(context), kLeastThreads));
+    kTrialsInTable * KeyLook::kRows *
+    std::max(duckdb::TaskScheduler::QueryThreads(context), kLeastLooks));
   if (IsTrial() &&
       static_cast<double>(live_windows * STANDARD_VECTOR_SIZE) >= _least_rows) {
     _shared = std::make_unique<Shared>();
@@ -245,7 +244,6 @@ size_t TopGroups::RowsToLookAt(Trial& trial) {
 
 bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
                                  duckdb::DataChunk& chunk) {
-  static constexpr double kLeastLooks = 4;
   if (!_shared) {
     return false;
   }
@@ -269,7 +267,7 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
   const auto met = _shared->looks.Add(*trial.look);
   const auto memory = static_cast<double>(
     duckdb::BufferManager::GetBufferManager(context).GetOperatorMemoryLimit());
-  if (met.looks < kLeastLooks) {
+  if (met.looks < static_cast<double>(kLeastLooks)) {
     return false;
   }
   if (met.rows_of_top > met.keys_of_looks) {

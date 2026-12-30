@@ -954,6 +954,8 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
     char gathered[SSL3_RT_MAX_PLAIN_LENGTH];
     Advance(rest, skip, 0);
     size_t left = asio_ns::buffer_size(rest) - skip;
+    ERR_clear_error();
+    _io_errno = 0;
     while (left != 0 && _output.empty()) {
       size_t size = std::min(left, sizeof(gathered));
       if (size == left && size > _last_record) {
@@ -967,8 +969,6 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
         asio_ns::buffer_copy(target + copied, rest.subspan(1));
         record = target;
       }
-      ERR_clear_error();
-      _io_errno = 0;
       size_t written = 0;
       const int result = SSL_write_ex(_ssl, record.data(), size, &written);
       if (result != 1) {

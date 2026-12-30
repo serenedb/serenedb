@@ -60,6 +60,7 @@
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/column_qualifier.hpp"
 #include "server/planner/definition_recorder.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/window.hpp"
@@ -437,6 +438,10 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     function.get_row_id_columns
       ? function.get_row_id_columns(context, bind_data.get())
       : std::vector<column_t>{};
+  GetStatementProperties().parallel_unsafe |=
+    absl::c_any_of(result.types, [&](const LogicalType& type) {
+      return BoundCastExpression::IsParallelUnsafe(context, this, type);
+    });
   const bool is_value = RowIsValue(function, ref, result);
   auto shown =
     ColumnsOfCall(ref, node, own_names, result.types, {}, virtual_columns);

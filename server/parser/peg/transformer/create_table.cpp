@@ -277,6 +277,22 @@ ColumnWithClauses MakeColumn(Identifier name,
   return result;
 }
 
+std::vector<LikePart> LikePartsOf(std::string_view name) {
+  const auto word = absl::AsciiStrToUpper(name);
+  std::vector<LikePart> parts;
+  for (const auto& [part_name, part] : kLikeParts) {
+    if (word == "ALL" || word == part_name) {
+      parts.push_back(part);
+    }
+  }
+  if (parts.empty() && word != "IDENTITY" && word != "STATISTICS" &&
+      word != "STORAGE") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("unrecognized LIKE option \"", name, "\""));
+  }
+  return parts;
+}
+
 std::unique_ptr<CreateTableInfo> NewTable(
   std::optional<PartitionAndSort> partition_and_sort,
   std::optional<ParsedOptions> options) {
@@ -435,6 +451,10 @@ TableClause PEGTransformerFactory::TransformCreateColumnList(
                    [&](ParsedConstraint& constraint) {
                      info->constraints.push_back(std::move(constraint));
                    },
+                   [&](LikeClause& like) {
+                     like.position = info->columns.size();
+                     info->likes.push_back(std::move(like));
+                   },
                  },
                  element);
     }
@@ -450,6 +470,30 @@ TableElement PEGTransformerFactory::TransformCreateTableColumnDefinition(
 TableElement PEGTransformerFactory::TransformCreateTableConstraint(
   PEGTransformer&, ParsedConstraint constraint) {
   return constraint;
+}
+
+TableElement PEGTransformerFactory::TransformCreateTableLike(
+  PEGTransformer&, const QualifiedName& table,
+  const std::optional<std::vector<LikeOption>>& options) {
+  LikeClause like{.table = table};
+  if (options) {
+    for (const auto& option : *options) {
+      for (const auto part : option.parts) {
+        like.*part = option.included;
+      }
+    }
+  }
+  return like;
+}
+
+LikeOption PEGTransformerFactory::TransformIncludedPart(
+  PEGTransformer&, const std::string& name) {
+  return {.parts = LikePartsOf(name)};
+}
+
+LikeOption PEGTransformerFactory::TransformExcludedPart(
+  PEGTransformer&, const std::string& name) {
+  return {.parts = LikePartsOf(name), .included = false};
 }
 
 ColumnWithClauses PEGTransformerFactory::TransformColumnDefinition(

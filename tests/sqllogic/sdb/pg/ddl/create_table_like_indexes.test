@@ -1,0 +1,44 @@
+# LIKE ... INCLUDING INDEXES builds inverted indexes with their keys, included columns, conditions and options; COMPRESSION is an option too.
+statement ok
+CREATE TABLE lix_source (id INT, body TEXT USING COMPRESSION zstd, tags TEXT[], place INT, up INT GENERATED ALWAYS AS (id + 1)) SORTED BY (id);
+
+
+statement ok
+CREATE INDEX lix_body ON lix_source USING inverted (id, body, (lower(body))) INCLUDE (place) WHERE id > 0;
+
+
+statement ok
+COMMENT ON INDEX lix_body IS 'words';
+
+
+statement ok
+CREATE TABLE lix_all (LIKE lix_source INCLUDING ALL);
+
+
+statement ok
+CREATE TABLE lix_plain (LIKE lix_source);
+
+
+query
+SELECT c.relname AS index, replace(pg_get_indexdef(c.oid), t.relname, 'TABLE') AS definition, obj_description(c.oid, 'pg_class') AS comment
+FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid
+WHERE t.relname LIKE 'lix\_%' ORDER BY t.relname DESC;
+----
+
+
+query
+SELECT pg_get_tabledef('lix_all'::regclass);
+----
+
+
+statement count 3
+INSERT INTO lix_all (id, body, place) VALUES (1, 'Red fox', 7), (2, 'blue Whale', 8), (-1, 'red ant', 9);
+
+
+query
+SELECT id, place, up FROM lix_all_id_body_lower_idx WHERE lower(body) = 'red fox';
+----
+
+
+statement ok
+DROP TABLE lix_source, lix_all, lix_plain;

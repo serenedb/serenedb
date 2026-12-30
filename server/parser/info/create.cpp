@@ -219,6 +219,20 @@ std::string ParsedSortKey::ToString() const {
                         : magic_enum::enum_name(nulls));
 }
 
+std::string LikeClause::ToString() const {
+  auto sql = absl::StrCat("LIKE ", table.ToString());
+  const auto has = [&](const auto& part) { return this->*part.second; };
+  if (absl::c_all_of(kLikeParts, has)) {
+    return absl::StrCat(sql, " INCLUDING ALL");
+  }
+  for (const auto& part : kLikeParts) {
+    if (has(part)) {
+      absl::StrAppend(&sql, " INCLUDING ", part.first);
+    }
+  }
+  return sql;
+}
+
 std::string CreateTableInfo::ToString() const {
   using Type = sdb::catalog::Constraint::Type;
   std::vector<std::string> elements;
@@ -247,6 +261,9 @@ std::string CreateTableInfo::ToString() const {
       absl::StrAppend(&elements[it->second], " ",
                       constraint.ToString(ParsedConstraint::Place::Column));
     }
+  }
+  for (const auto& like : likes | std::views::reverse) {
+    elements.insert(elements.begin() + like.position, like.ToString());
   }
   auto sql = Head("TABLE");
   if (!query || !elements.empty()) {

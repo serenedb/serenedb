@@ -20,9 +20,13 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -86,12 +90,38 @@ struct ParsedSortKey {
   OrderByNullType nulls = OrderByNullType::ORDER_DEFAULT;
 };
 
+struct LikeClause {
+  std::string ToString() const;
+
+  QualifiedName table;
+  size_t position = 0;
+  bool comments = false;
+  bool compression = false;
+  bool constraints = false;
+  bool defaults = false;
+  bool generated = false;
+  bool indexes = false;
+};
+
+using LikePart = bool LikeClause::*;
+
+inline constexpr std::array<std::pair<std::string_view, LikePart>, 6>
+  kLikeParts{{
+    {"COMMENTS", &LikeClause::comments},
+    {"COMPRESSION", &LikeClause::compression},
+    {"CONSTRAINTS", &LikeClause::constraints},
+    {"DEFAULTS", &LikeClause::defaults},
+    {"GENERATED", &LikeClause::generated},
+    {"INDEXES", &LikeClause::indexes},
+  }};
+
 struct CreateTableInfo final
   : CreateInfoOf<CreateTableInfo, sdb::catalog::Kind::Table> {
   std::string ToString() const final;
 
   std::vector<ParsedColumn> columns;
   std::vector<ParsedConstraint> constraints;
+  std::vector<LikeClause> likes;
   std::vector<ParsedSortKey> sort;
   std::vector<std::shared_ptr<const ParsedExpression>> partition;
   ParsedOptions options;

@@ -112,6 +112,25 @@ Or:
 
 It is not possible to create tables using CTAS statements with constraints (primary keys, check constraints, etc.).
 
+`LIKE` takes over the columns of another table or of a view, with their types and `NOT NULL` constraints. It stands among the columns and constraints of the new table, also several times:
+
+<SqlLogicTest id="reference/sql/statements/create-table/like_001" />
+
+`INCLUDING` copies more of the source. After `INCLUDING ALL`, `EXCLUDING` leaves something out:
+
+| Option                              | What is copied                                                                                                  |
+|-------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| `DEFAULTS`                          | Default values. A default that takes numbers from a sequence takes them from the same sequence as the source's. |
+| `GENERATED`                         | The expressions of generated columns. Without it they are ordinary columns.                                     |
+| `CONSTRAINTS`                       | `CHECK` constraints.                                                                                            |
+| `INDEXES`                           | The primary key, unique constraints and indexes, with names that follow the new table's name.                   |
+| `COMMENTS`                          | The comments on what is copied.                                                                                 |
+| `COMPRESSION`                       | The compression method of the columns.                                                                          |
+| `IDENTITY`, `STATISTICS`, `STORAGE` | Nothing: they are accepted for PostgreSQL's statements.                                                         |
+| `ALL`                               | All of these.                                                                                                   |
+
+Rows, foreign keys, privileges, `SORTED BY` and the comment on the table itself are never copied. You need the `SELECT` privilege on the source.
+
 ## Tablespace
 
 `TABLESPACE name` puts the files of a table and of its indexes in a [tablespace](./create-tablespace.md): after `WITH (...)` and `ON COMMIT`, or before `AS` in a CTAS. Without it, a table goes to the tablespace `default_tablespace` names, else to its database's.

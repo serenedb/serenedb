@@ -32,16 +32,8 @@
 namespace duckdb {
 namespace {
 
-constexpr uint32_t TYPE_POINT = 1;
-constexpr uint32_t TYPE_LINESTRING = 2;
-constexpr uint32_t TYPE_POLYGON = 3;
-constexpr uint32_t TYPE_MULTI_POINT = 4;
-constexpr uint32_t TYPE_MULTI_LINESTRING = 5;
-constexpr uint32_t TYPE_MULTI_POLYGON = 6;
-constexpr uint32_t TYPE_GEOMETRY_COLLECTION = 7;
-
 struct Header {
-  uint32_t type;
+  GeometryType type;
   uint32_t vertex_size;
 };
 
@@ -50,7 +42,10 @@ Header ReadHeader(BinaryReader& reader) {
     throw std::runtime_error("Only little-endian WKB is supported");
   }
   const WKBTypeCode type_code(reader.Read<uint32_t>());
-  return Header{type_code.type_id, GetDimensions(type_code.GetVertexType())};
+  return Header{
+    static_cast<GeometryType>(type_code.type_id),
+    GetDimensions(type_code.GetVertexType()),
+  };
 }
 
 BoostPoint ReadVertex(BinaryReader& reader, const uint32_t vertex_size) {
@@ -103,22 +98,22 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
   const auto header = ReadHeader(reader);
 
   switch (header.type) {
-    case TYPE_POINT: {
+    case GeometryType::POINT: {
       out.emplace_back(ReadVertex(reader, header.vertex_size));
     } break;
-    case TYPE_LINESTRING: {
+    case GeometryType::LINESTRING: {
       BoostLinestring line;
       ReadRing(reader, header.vertex_size, line);
       out.emplace_back(std::move(line));
     } break;
-    case TYPE_POLYGON: {
+    case GeometryType::POLYGON: {
       // WKB does not pin ring orientation, but the Boost model does, so every
       // ring is normalised on the way in.
       auto poly = ReadPolygon(reader, header.vertex_size);
       bg::correct(poly);
       out.emplace_back(std::move(poly));
     } break;
-    case TYPE_MULTI_POINT: {
+    case GeometryType::MULTIPOINT: {
       BoostMultiPoint multi;
       const auto part_count = reader.Read<uint32_t>();
       multi.reserve(part_count);
@@ -131,7 +126,7 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       }
       out.emplace_back(std::move(multi));
     } break;
-    case TYPE_MULTI_LINESTRING: {
+    case GeometryType::MULTILINESTRING: {
       BoostMultiLinestring multi;
       const auto part_count = reader.Read<uint32_t>();
       multi.reserve(part_count);
@@ -144,7 +139,7 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       }
       out.emplace_back(std::move(multi));
     } break;
-    case TYPE_MULTI_POLYGON: {
+    case GeometryType::MULTIPOLYGON: {
       BoostMultiPolygon multi;
       const auto part_count = reader.Read<uint32_t>();
       multi.reserve(part_count);
@@ -158,7 +153,7 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       bg::correct(multi);
       out.emplace_back(std::move(multi));
     } break;
-    case TYPE_GEOMETRY_COLLECTION: {
+    case GeometryType::GEOMETRYCOLLECTION: {
       ReadCollectionParts(reader, out);
     } break;
     default:
@@ -169,122 +164,71 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
 //----------------------------------------------------------------------------------------------------------------------
 // Serialize
 //----------------------------------------------------------------------------------------------------------------------
-constexpr size_t HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
-constexpr size_t VERTEX_SIZE = sizeof(double) * 2;
+template<typename WRITER>
+struct GeometryWriter {
+  void Header(const GeometryType type) const {
+    writer.Write(uint8_t{1});
+    writer.Write(static_cast<uint32_t>(type));
+  }
 
-size_t RingSize(const size_t count) {
-  return sizeof(uint32_t) + count * VERTEX_SIZE;
-}
+  template<typename RING>
+  void Ring(const RING& ring) const {
+    static_assert(sizeof(BoostPoint) == 2 * sizeof(double));
+    writer.Write(static_cast<uint32_t>(ring.size()));
+    writer.Copy(reinterpret_cast<const char*>(ring.data()),
+                ring.size() * sizeof(BoostPoint));
+  }
 
-size_t PolygonSize(const BoostPolygon& poly) {
-  if (poly.outer().empty()) {
-    return HEADER_SIZE + sizeof(uint32_t);
-  }
-  size_t size = HEADER_SIZE + sizeof(uint32_t) + RingSize(poly.outer().size());
-  for (const auto& inner : poly.inners()) {
-    size += RingSize(inner.size());
-  }
-  return size;
-}
-
-struct SizeVisitor {
-  size_t operator()(const BoostPoint&) const {
-    return HEADER_SIZE + VERTEX_SIZE;
-  }
-  size_t operator()(const BoostLinestring& line) const {
-    return HEADER_SIZE + RingSize(line.size());
-  }
-  size_t operator()(const BoostPolygon& poly) const {
-    return PolygonSize(poly);
-  }
-  size_t operator()(const BoostMultiPoint& multi) const {
-    return HEADER_SIZE + sizeof(uint32_t) +
-           multi.size() * (HEADER_SIZE + VERTEX_SIZE);
-  }
-  size_t operator()(const BoostMultiLinestring& multi) const {
-    size_t size = HEADER_SIZE + sizeof(uint32_t);
-    for (const auto& line : multi) {
-      size += HEADER_SIZE + RingSize(line.size());
+  template<typename PARTS>
+  void Parts(const GeometryType type, const PARTS& parts) const {
+    Header(type);
+    writer.Write(static_cast<uint32_t>(parts.size()));
+    for (const auto& part : parts) {
+      (*this)(part);
     }
-    return size;
   }
-  size_t operator()(const BoostMultiPolygon& multi) const {
-    size_t size = HEADER_SIZE + sizeof(uint32_t);
-    for (const auto& poly : multi) {
-      size += PolygonSize(poly);
-    }
-    return size;
-  }
-};
-
-void WriteHeader(BinaryWriter& writer, const uint32_t type) {
-  writer.Write<uint8_t>(1);
-  writer.Write<uint32_t>(type);
-}
-
-void WriteVertex(BinaryWriter& writer, const BoostPoint& vertex) {
-  writer.Write<double>(vertex.x());
-  writer.Write<double>(vertex.y());
-}
-
-template<typename RING>
-void WriteRing(BinaryWriter& writer, const RING& ring) {
-  writer.Write<uint32_t>(static_cast<uint32_t>(ring.size()));
-  for (const auto& vertex : ring) {
-    WriteVertex(writer, vertex);
-  }
-}
-
-void WritePolygon(BinaryWriter& writer, const BoostPolygon& poly) {
-  WriteHeader(writer, TYPE_POLYGON);
-  if (poly.outer().empty()) {
-    writer.Write<uint32_t>(0);
-    return;
-  }
-  writer.Write<uint32_t>(static_cast<uint32_t>(poly.inners().size() + 1));
-  WriteRing(writer, poly.outer());
-  for (const auto& inner : poly.inners()) {
-    WriteRing(writer, inner);
-  }
-}
-
-struct WriteVisitor {
-  BinaryWriter& writer;
 
   void operator()(const BoostPoint& point) const {
-    WriteHeader(writer, TYPE_POINT);
-    WriteVertex(writer, point);
+    Header(GeometryType::POINT);
+    writer.Write(point);
   }
   void operator()(const BoostLinestring& line) const {
-    WriteHeader(writer, TYPE_LINESTRING);
-    WriteRing(writer, line);
+    Header(GeometryType::LINESTRING);
+    Ring(line);
   }
   void operator()(const BoostPolygon& poly) const {
-    WritePolygon(writer, poly);
+    Header(GeometryType::POLYGON);
+    if (poly.outer().empty()) {
+      writer.Write(uint32_t{0});
+      return;
+    }
+    writer.Write(static_cast<uint32_t>(poly.inners().size() + 1));
+    Ring(poly.outer());
+    for (const auto& inner : poly.inners()) {
+      Ring(inner);
+    }
   }
   void operator()(const BoostMultiPoint& multi) const {
-    WriteHeader(writer, TYPE_MULTI_POINT);
-    writer.Write<uint32_t>(static_cast<uint32_t>(multi.size()));
-    for (const auto& point : multi) {
-      WriteHeader(writer, TYPE_POINT);
-      WriteVertex(writer, point);
-    }
+    Parts(GeometryType::MULTIPOINT, multi);
   }
   void operator()(const BoostMultiLinestring& multi) const {
-    WriteHeader(writer, TYPE_MULTI_LINESTRING);
-    writer.Write<uint32_t>(static_cast<uint32_t>(multi.size()));
-    for (const auto& line : multi) {
-      WriteHeader(writer, TYPE_LINESTRING);
-      WriteRing(writer, line);
-    }
+    Parts(GeometryType::MULTILINESTRING, multi);
   }
   void operator()(const BoostMultiPolygon& multi) const {
-    WriteHeader(writer, TYPE_MULTI_POLYGON);
-    writer.Write<uint32_t>(static_cast<uint32_t>(multi.size()));
-    for (const auto& poly : multi) {
-      WritePolygon(writer, poly);
+    Parts(GeometryType::MULTIPOLYGON, multi);
+  }
+  void operator()(const BoostSingle& single) const {
+    boost::variant2::visit(*this, single);
+  }
+  void operator()(const BoostGeometry& geom) const {
+    if (geom.IsCollection()) {
+      Parts(GeometryType::GEOMETRYCOLLECTION, geom.Parts());
+    } else {
+      (*this)(geom.Single());
     }
   }
+
+  WRITER& writer;
 };
 
 }  // namespace
@@ -292,7 +236,8 @@ struct WriteVisitor {
 BoostGeometry BoostSerde::Deserialize(const char* buffer,
                                       const size_t buffer_size) {
   BinaryReader peek(buffer, buffer_size);
-  const bool is_collection = ReadHeader(peek).type == TYPE_GEOMETRY_COLLECTION;
+  const bool is_collection =
+    ReadHeader(peek).type == GeometryType::GEOMETRYCOLLECTION;
 
   BinaryReader reader(buffer, buffer_size);
   std::vector<BoostSingle> parts;
@@ -305,30 +250,15 @@ BoostGeometry BoostSerde::Deserialize(const char* buffer,
 }
 
 size_t BoostSerde::GetRequiredSize(const BoostGeometry& geom) {
-  if (!geom.IsCollection()) {
-    return boost::variant2::visit(SizeVisitor{}, geom.Single());
-  }
-  size_t size = HEADER_SIZE + sizeof(uint32_t);
-  for (const auto& part : geom.Parts()) {
-    size += boost::variant2::visit(SizeVisitor{}, part);
-  }
-  return size;
+  BinarySizer sizer;
+  GeometryWriter{sizer}(geom);
+  return sizer.Size();
 }
 
 void BoostSerde::Serialize(const BoostGeometry& geom, char* buffer,
                            const size_t buffer_size) {
   BinaryWriter writer(buffer, buffer_size);
-
-  if (!geom.IsCollection()) {
-    boost::variant2::visit(WriteVisitor{writer}, geom.Single());
-    return;
-  }
-
-  WriteHeader(writer, TYPE_GEOMETRY_COLLECTION);
-  writer.Write<uint32_t>(static_cast<uint32_t>(geom.Parts().size()));
-  for (const auto& part : geom.Parts()) {
-    boost::variant2::visit(WriteVisitor{writer}, part);
-  }
+  GeometryWriter{writer}(geom);
 }
 
 }  // namespace duckdb

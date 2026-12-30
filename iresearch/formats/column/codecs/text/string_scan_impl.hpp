@@ -556,9 +556,15 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
 }
 
 inline duckdb::FileRange CodesRange(const_data_ptr_t base, uint64_t size,
-                                    uint64_t, duckdb::CompressionType codec) {
-  const auto h = Header::Parse(base, size, codec);
-  return {.offset = h.off_codes, .size = h.off_symtab - h.off_codes};
+                                    uint64_t, duckdb::CompressionType) {
+  if (size >= kHeaderSize) {
+    const auto h = duckdb::Load<Header>(base);
+    if (h.version == kSegmentVersion && h.off_codes <= h.off_symtab &&
+        h.off_symtab <= size) {
+      return {.offset = h.off_codes, .size = h.off_symtab - h.off_codes};
+    }
+  }
+  return {.offset = size};
 }
 
 template<typename Scan>

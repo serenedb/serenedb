@@ -538,8 +538,9 @@ class ColumnReader {
                      BlockReads reads) const noexcept;
   BlockBytes GuessBytes(size_t block, const duckdb::InputFile& file,
                         BlockReads reads, ScanState& s) const noexcept;
-  size_t InMemoryUntil(size_t block, const duckdb::InputFile& file,
-                       uint64_t first_bytes, ScanState& s) const noexcept;
+  size_t InMemoryUntil(size_t block, size_t end_block,
+                       const duckdb::InputFile& file, uint64_t first_bytes,
+                       ScanState& s) const noexcept;
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
                  ScanState* s) const noexcept;
   void SeeCodes(size_t block, ReadContext& ctx, const ScanColumn& column,

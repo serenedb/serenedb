@@ -416,16 +416,18 @@ ColumnReader::BlockBytes ColumnReader::GuessBytes(size_t block,
   const auto& m = _segments[block];
   const auto& codes = s.ahead.Codes();
   if (file.IsPaged() && !reads.All() && codes.end != 0) {
-    const auto share = codes.end - codes.begin;
-    const auto begin =
-      codes.begin + std::min(codes.begin, share) * kGuessMargin;
-    const auto end = codes.end - std::min(1 - codes.end, share) * kGuessMargin;
-    const auto bytes = BytesOf(
-      block, static_cast<uint64_t>(begin * m.byte_size),
-      reads.codes ? std::min(m.byte_size, static_cast<uint64_t>(std::ceil(
-                                            m.tuple_count * codes.row_bytes)))
-                  : static_cast<uint64_t>(end * m.byte_size),
-      reads);
+    double begin = 0;
+    auto end = std::ceil(m.tuple_count * codes.row_bytes);
+    if (!reads.codes) {
+      const auto share = codes.end - codes.begin;
+      begin = m.byte_size *
+              (codes.begin + std::min(codes.begin, share) * kGuessMargin);
+      end = m.byte_size *
+            (codes.end - std::min(1 - codes.end, share) * kGuessMargin);
+    }
+    const auto bytes =
+      BytesOf(block, static_cast<uint64_t>(begin),
+              std::min(m.byte_size, static_cast<uint64_t>(end)), reads);
     const auto next = bytes.tail.size != 0 ? bytes.tail.offset
                       : block + 1 < _segments.size()
                         ? _segments[block + 1].file_offset
@@ -437,7 +439,8 @@ ColumnReader::BlockBytes ColumnReader::GuessBytes(size_t block,
   return {.head = {.offset = m.file_offset, .size = m.byte_size}, .tail = {}};
 }
 
-size_t ColumnReader::InMemoryUntil(size_t block, const duckdb::InputFile& file,
+size_t ColumnReader::InMemoryUntil(size_t block, size_t end_block,
+                                   const duckdb::InputFile& file,
                                    uint64_t first_bytes,
                                    ScanState& s) const noexcept {
   if (first_bytes == 0) {
@@ -446,19 +449,21 @@ size_t ColumnReader::InMemoryUntil(size_t block, const duckdb::InputFile& file,
   const auto first = _segments[block].file_offset;
   if (first_bytes <= kTrustedRunBytes &&
       file.Warm(first, first_bytes) == first_bytes) {
+    const bool leaves_out = s.ahead.Codes().end != 0;
     auto end = block + 1;
     auto last = first + first_bytes;
-    for (auto budget = kTrustedRunBytes - first_bytes; end < _segments.size();
-         ++end) {
-      const auto next =
-        GuessBytes(end, file, ReadsOf(end, s.column, &s), s).head;
-      if (next.size > budget ||
-          file.Warm(next.offset, next.size) != next.size) {
+    for (auto budget = kTrustedRunBytes - first_bytes; end < end_block; ++end) {
+      const auto& next = _segments[end];
+      const auto bytes =
+        leaves_out
+          ? GuessBytes(end, file, ReadsOf(end, s.column, &s), s).head.size
+          : next.byte_size;
+      if (bytes > budget || file.Warm(next.file_offset, bytes) != bytes) {
         break;
       }
-      budget -= next.size;
-      if (next.size != 0) {
-        last = next.offset + next.size;
+      budget -= bytes;
+      if (bytes != 0) {
+        last = next.file_offset + bytes;
       }
     }
     if (BytesInMemory(file, first, 1) && BytesInMemory(file, last - 1, 1)) {
@@ -511,7 +516,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   auto& ahead = s->ahead;
   auto parts = GuessBytes(b, *file, reads, *s);
   if (!asks_ahead) {
-    if (const auto end = InMemoryUntil(b, *file, parts.head.size, *s);
+    if (const auto end = InMemoryUntil(b, last, *file, parts.head.size, *s);
         end != b) {
       ahead.again = ahead.end = ahead.unseen = end;
       return;
@@ -591,7 +596,9 @@ void ColumnReader::SeeCodes(size_t block, ReadContext& ctx,
     }
     const auto bytes = BytesOf(b, codes.offset, end, reads);
     file->Hint(bytes.head.offset, bytes.head.size);
-    file->Hint(bytes.tail.offset, bytes.tail.size);
+    if (bytes.tail.size != 0) {
+      file->Hint(bytes.tail.offset, bytes.tail.size);
+    }
     return true;
   };
   if (!see(block) || !s) {

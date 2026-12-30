@@ -3708,11 +3708,19 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
       run = asked[b] ? blocks[b].size : run + blocks[b].size;
       EXPECT_LE(run, kRun);
     }
-    size_t tail = 0;
-    for (size_t b = 1; b != blocks.size() && !asked[b]; ++b) {
+    EXPECT_TRUE(asked[1]);
+    size_t tail = 1;
+    for (size_t b = 2; b != blocks.size() && !asked[b]; ++b) {
       tail = b;
     }
-    ASSERT_GT(tail, 0);
+    ASSERT_GT(tail, 1);
+    for (const size_t group : {groups.size() - 8, size_t{8}, size_t{16}}) {
+      auto state = col.InitScan(r.Ctx());
+      duckdb::Vector result{duckdb::LogicalType::BIGINT, kRgSize};
+      col.Skip(state, group * kRgSize);
+      col.Scan(state, result, kRgSize);
+      EXPECT_EQ(state.ahead.end, group + 1);
+    }
 
     const auto half = blocks.size() / 2 + 1;
     ASSERT_NO_FATAL_FAILURE(

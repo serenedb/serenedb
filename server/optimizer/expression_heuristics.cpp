@@ -11,6 +11,10 @@
 
 #include "server/optimizer/expression_heuristics.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
+
+#include <algorithm>
 #include <ranges>
 
 #include "iresearch/runtime/filter_reorder.hpp"
@@ -71,43 +75,40 @@ std::vector<ExpressionCosts> ReorderSafe(
   return expression_costs;
 }
 
-std::vector<ExpressionCosts> ReorderFast(
-  std::span<std::unique_ptr<Expression>> expressions) {
-  std::vector<idx_t> costs(expressions.size());
-  std::vector<idx_t> non_failing;
-  std::vector<std::pair<idx_t, idx_t>> failing;
+void ReorderFast(std::span<std::unique_ptr<Expression>> expressions) {
+  struct FailingExpression {
+    std::unique_ptr<Expression> expr;
+    idx_t required_cost;
+  };
+
+  absl::InlinedVector<ExpressionCosts, 8> non_failing;
+  absl::InlinedVector<FailingExpression, 4> failing;
   idx_t max_cost = 0;
-  for (idx_t i = 0; i < expressions.size(); i++) {
-    costs[i] = ExpressionHeuristics::Cost(*expressions[i]);
-    if (expressions[i]->CanThrow()) {
-      failing.emplace_back(i, max_cost);
+  for (auto& expr : expressions) {
+    if (expr->CanThrow()) {
+      failing.push_back({std::move(expr), max_cost});
       max_cost = 0;
     } else {
-      non_failing.push_back(i);
-      max_cost = std::max(max_cost, costs[i]);
+      const auto cost = ExpressionHeuristics::Cost(*expr);
+      non_failing.push_back({std::move(expr), cost});
+      max_cost = std::max(max_cost, cost);
     }
   }
-  sort(non_failing.begin(), non_failing.end(),
-       [&](idx_t l, idx_t r) { return costs[l] < costs[r]; });
+  absl::c_sort(non_failing);
 
-  std::vector<ExpressionCosts> expression_costs;
-  expression_costs.reserve(expressions.size());
-  auto emit = [&](idx_t i) {
-    expression_costs.push_back({std::move(expressions[i]), costs[i]});
-  };
-  idx_t next = 0;
-  for (auto& [idx, required_cost] : failing) {
-    while (next < non_failing.size() &&
-           (costs[non_failing[next]] <= required_cost ||
-            costs[non_failing[next]] < costs[idx])) {
-      emit(non_failing[next++]);
+  auto out = expressions.begin();
+  auto next = non_failing.begin();
+  for (auto& [expr, required_cost] : failing) {
+    const auto cost = ExpressionHeuristics::Cost(*expr);
+    while (next != non_failing.end() &&
+           (next->cost <= required_cost || next->cost < cost)) {
+      *out++ = std::move(next++->expr);
     }
-    emit(idx);
+    *out++ = std::move(expr);
   }
-  while (next < non_failing.size()) {
-    emit(non_failing[next++]);
+  while (next != non_failing.end()) {
+    *out++ = std::move(next++->expr);
   }
-  return expression_costs;
 }
 
 }  // namespace
@@ -149,6 +150,9 @@ std::unique_ptr<Expression> ExpressionHeuristics::VisitReplace(
 
 void ExpressionHeuristics::ReorderExpressions(
   std::span<std::unique_ptr<Expression>> expressions) {
+  if (expressions.size() < 2) {
+    return;
+  }
   for (auto& expr : expressions) {
     if (ExpressionBarrier::Contains(*expr)) {
       return;
@@ -162,8 +166,7 @@ void ExpressionHeuristics::ReorderExpressions(
       expression_costs = ReorderSafe(expressions);
       break;
     case FilterReorder::FAST:
-      expression_costs = ReorderFast(expressions);
-      break;
+      return ReorderFast(expressions);
     case FilterReorder::ALWAYS:
       expression_costs = ReorderAlways(expressions);
       break;

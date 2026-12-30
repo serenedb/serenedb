@@ -15,14 +15,45 @@
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/collection/tuple_data_segment.hpp"
 #include "server/execution/collection/tuple_data_states.hpp"
 
+#include <cstdlib>
+#include <string_view>
+
 namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
+
+static idx_t NextBlockSize(const BufferManager& buffer_manager,
+                           const arena_vector<TupleDataBlock>& blocks,
+                           const idx_t needed) {
+  static const bool grows = [] {
+    if (const char* const name = std::getenv("PROBE_SIDE")) {
+      return std::string_view{name}.contains("grow");
+    }
+    const char* const server = std::getenv("PROBE_SERVER");
+    return !server || std::string_view{server}.contains("grow/serened");
+  }();
+  if (!grows) {
+    return std::max(buffer_manager.GetBlockSize(), needed);
+  }
+  static constexpr idx_t HEADER = Storage::DEFAULT_BLOCK_HEADER_SIZE;
+  const auto largest = buffer_manager.GetBlockAllocSize();
+  if (needed + HEADER > largest) {
+    return needed;
+  }
+  const auto smallest =
+    AlignValue<idx_t, TEMPORARY_BUFFER_SIZE_GRANULARITY>(needed + HEADER);
+  idx_t taken = 0;
+  for (auto i = blocks.size(); i != 0 && taken < largest; i--) {
+    taken += blocks[i - 1].capacity + HEADER;
+  }
+  return std::clamp(taken, smallest, largest) - HEADER;
+}
 
 TupleDataBlock::TupleDataBlock(std::shared_ptr<BlockHandle> handle_p,
                                idx_t capacity_p)
@@ -237,7 +268,7 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
     if (heap_blocks.empty() ||
         heap_blocks.back().RemainingCapacity() < heap_size) {
       CreateHeapBlock(segment, pin_state,
-                      std::max(buffer_manager.GetBlockSize(), heap_size));
+                      NextBlockSize(buffer_manager, heap_blocks, heap_size));
     }
     const auto& heap_block = heap_blocks.back();
     const auto block =
@@ -690,7 +721,8 @@ void TupleDataAllocator::ReleaseOrStoreHandlesInternal(
 
 void TupleDataAllocator::CreateRowBlock(TupleDataSegment& segment,
                                         TupleDataPinState& pin_state) {
-  auto block_size = buffer_manager.GetBlockSize();
+  const auto block_size =
+    NextBlockSize(buffer_manager, row_blocks, layout.GetRowWidth());
   auto buffer_handle = buffer_manager.Allocate(context, tag, block_size, false);
   auto block_handle = buffer_handle.GetBlockHandle();
   if (partition_index.IsValid()) {

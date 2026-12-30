@@ -18,6 +18,9 @@
 
 #include <array>
 #include <bit>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 
@@ -48,6 +51,62 @@
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/sort/top_n_rows.hpp"
 #include "server/session/log_types.hpp"
+
+namespace irs {
+
+static std::string_view ProbeSide() {
+  static const std::string side = [] {
+    if (const char* const name = std::getenv("PROBE_SIDE")) {
+      return std::string{name};
+    }
+    const char* const server = std::getenv("PROBE_SERVER");
+    std::string path = server ? server : "";
+    const auto at = path.rfind("/sides/");
+    if (at == std::string::npos) {
+      return std::string{"rulegrow"};
+    }
+    path.erase(0, at + 7);
+    return path.substr(0, path.find('/'));
+  }();
+  return side;
+}
+static bool ProbeOld() {
+  static const bool old = ProbeSide() == "main" || ProbeSide() == "grow";
+  return old;
+}
+static double ProbeNow() {
+  return std::chrono::duration<double, std::milli>(
+           std::chrono::steady_clock::now().time_since_epoch())
+    .count();
+}
+static std::atomic<double> probe_sunk{0};
+
+static FILE* ProbeFile() {
+  static FILE* const file = [] {
+    const char* const folder = std::getenv("PROBE_OUT");
+    const char* const path = std::getenv("PROBE_DIAG");
+    FILE* const f =
+      folder ? std::fopen(absl::StrCat(folder, "/diag.txt").c_str(), "a")
+      : path ? std::fopen(path, "a")
+             : nullptr;
+    if (f) {
+      std::fprintf(f, "server %s\n", ProbeSide().data());
+    }
+    return f;
+  }();
+  return file;
+}
+
+static void ProbeWrite(const size_t partitions, const size_t rows,
+                       const size_t width) {
+  if (FILE* const file = ProbeFile()) {
+    std::fprintf(file, "phase %.3f %.3f %zu %zu %zu\n", double(probe_sunk),
+                 ProbeNow() - probe_sunk, partitions, rows, width);
+    std::fflush(file);
+  }
+}
+
+}  // namespace irs
 
 namespace duckdb {
 
@@ -1730,7 +1789,13 @@ static void KeepWithinLimit(ClientContext& context,
 
 static void ChoosePartitions(RadixHTGlobalSinkState& gstate,
                              RadixHTLocalSinkState& lstate, const bool grows) {
-  static constexpr idx_t LEAST_TABLES_PER_PARTITION = 2;
+  static const bool never = irs::ProbeSide().starts_with("never");
+  static const bool two = irs::ProbeSide().starts_with("two");
+  if (irs::ProbeOld() || never) {
+    return;
+  }
+  const idx_t LEAST_TABLES_PER_PARTITION =
+    !two && gstate.radix_ht.GetLayout().AllConstant() ? 1 : 2;
   const auto& ht = *lstate.ht;
   const auto groups = grows ? lstate.expected_groups : ht.Count();
   const auto new_rows =
@@ -1751,6 +1816,14 @@ static void ChoosePartitions(RadixHTGlobalSinkState& gstate,
       static_cast<double>(LEAST_TABLES_PER_PARTITION * partitions *
                           gstate.config.sink_capacity)) {
     return;
+  }
+  if (partitions <= 16 && !gstate.any_combined) {
+    if (FILE* const file = irs::ProbeFile()) {
+      std::fprintf(file, "raise %.0f %.0f %.3f %zu %d %zu\n",
+                   double(stored_rows), expected_rows, kept_part,
+                   size_t(partitions), int(bool(gstate.Pruning())),
+                   size_t(gstate.config.row_width));
+    }
   }
   const auto rows = std::max<idx_t>(ht.GetMaterializedCount(), 1);
   auto width = RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO;
@@ -1779,6 +1852,19 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
     RadixPartitioning::RadixBitsOfPowerOfTwo(partition_count);
   D_ASSERT(current_radix_bits <= config.GetRadixBits());
 
+  if (const auto rows = ht.GetMaterializedCount();
+      irs::ProbeOld() && rows != 0 &&
+      std::max(rows, lstate.expected_groups) *
+          ht.GetPartitionedData().GetLayout().GetRowWidth() / partition_count >
+        gstate.block_alloc_size / 2) {
+    auto width = RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO;
+    if (const auto pruning = gstate.Pruning();
+        pruning && double(pruning->Floor()) <=
+                     pruning->MeanAmount(ht.GetSinkCount(), rows)) {
+      width = ht.GetPartitionedData().SizeInBytes() / rows;
+    }
+    config.RaiseRadixBits(width);
+  }
   const auto global_radix_bits = config.GetRadixBits();
   if (current_radix_bits == global_radix_bits) {
     return;  // We're already on the right number of radix bits
@@ -2250,6 +2336,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   // Set size to 0 until the scan actually starts
   gstate.temporary_memory_state->SetZero();
   gstate.finalized = true;
+  irs::probe_sunk = irs::ProbeNow();
   DUCKDB_LOG(
     context, PhysicalOperatorLogType, PhysicalHashAggregate::TYPE,
     {{"Groups", absl::StrJoin(op.groups, "\n", ExpressionNameFormatter())}},
@@ -2933,6 +3020,8 @@ void RadixHTLocalSourceState::EndScan(RadixHTGlobalSinkState& sink,
   const absl::MutexLock guard{sink.lock};
   if (++gstate.task_done == sink.partitions.size()) {
     gstate.finished = true;
+    irs::ProbeWrite(sink.partitions.size(), sink.count_before_combining,
+                    sink.radix_ht.GetLayout().GetRowWidth());
   }
 }
 

@@ -177,7 +177,6 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
       }
       auto tz_name = str + pos;
       for (; pos < len && CharacterIsTimeZone(str[pos]); ++pos) {
-        continue;
       }
       auto tz_len = str + pos - tz_name;
       if (tz_len) {

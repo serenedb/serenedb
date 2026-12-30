@@ -31,8 +31,7 @@
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum class NormalizationForm : uint8_t {
   NFC,
@@ -122,5 +121,4 @@ class Normalizer {
                                     std::string_view input, size_t first);
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

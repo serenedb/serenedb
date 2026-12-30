@@ -38,7 +38,7 @@ namespace duckdb {
 
 class AvroSource : public ScanFile {
  public:
-  AvroSource(ClientContext& context, OpenFileInfo file);
+  AvroSource(ClientContext& context, const OpenFileInfo& file);
 
  public:
   AvroHeader header;

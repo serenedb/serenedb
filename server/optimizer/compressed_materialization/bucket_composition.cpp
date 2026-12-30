@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <ranges>
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
@@ -931,7 +932,7 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
       context(context_p),
       shell(group.Copy()),
       path(std::move(path_p)),
-      leaf(std::move(leaf_p)),
+      leaf(leaf_p),
       value_limit(info.ValueLimit()),
       crosses_clocks(info.crosses_clocks) {}
 
@@ -969,9 +970,9 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
     auto group = Unbucket(
       std::make_unique<BoundConstantExpression>(Value::BIGINT(bucket)));
     const auto nodes = Nodes(group);
-    for (auto node = nodes.rbegin(); node != nodes.rend(); ++node) {
+    for (auto node : std::views::reverse(nodes)) {
       Value value;
-      if (!TryFoldConstant(context, *node->get(), value) || value.IsNull()) {
+      if (!TryFoldConstant(context, *node.get(), value) || value.IsNull()) {
         return false;
       }
       if (value.type().id() == LogicalTypeId::TIMESTAMP_TZ) {
@@ -982,7 +983,7 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
         first = std::min(first, instant);
         last = std::max(last, instant);
       }
-      node->get() = std::make_unique<BoundConstantExpression>(std::move(value));
+      node.get() = std::make_unique<BoundConstantExpression>(std::move(value));
     }
     return true;
   }
@@ -1044,7 +1045,7 @@ void FlattenConcat(Expression& expr,
     }
     return;
   }
-  parts.push_back(expr);
+  parts.emplace_back(expr);
 }
 
 bool DateInput(const Expression& expr) {
@@ -1316,7 +1317,7 @@ std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(
       if (WrapperAllowed(folder, group, index, candidate.info)) {
         result.push_back(std::make_unique<CompositeBucketRewrite>(
           context, std::move(candidate.leaf.rewrite), *candidate.leaf.input,
-          group, std::move(candidate.path), std::move(candidate.leaf.info),
+          group, std::move(candidate.path), candidate.leaf.info,
           candidate.info));
       }
     }

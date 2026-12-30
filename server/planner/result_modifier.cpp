@@ -60,7 +60,7 @@ std::string BoundOrderByNode::GetOrderModifier() const {
 }
 
 std::string BoundOrderByNode::ToString() const {
-  const auto order = [&]() -> std::string_view {
+  const auto order = [&] -> std::string_view {
     switch (type) {
       case OrderType::ASCENDING:
         return " ASC";
@@ -70,7 +70,7 @@ std::string BoundOrderByNode::ToString() const {
         return {};
     }
   }();
-  const auto nulls = [&]() -> std::string_view {
+  const auto nulls = [&] -> std::string_view {
     switch (null_order) {
       case OrderByNullType::NULLS_FIRST:
         return " NULLS FIRST";
@@ -142,7 +142,7 @@ bool BoundOrderModifier::Simplify(
     if (!add_to_new_order && grouping_sets) {
       auto group_idx = it->second;
       for (auto& grouping_set : *grouping_sets) {
-        if (grouping_set.find(group_idx) == grouping_set.end()) {
+        if (!grouping_set.contains(group_idx)) {
           add_to_new_order = true;
           break;
         }
@@ -172,7 +172,7 @@ BoundLimitNode::BoundLimitNode(LimitNodeType type, idx_t constant_integer,
     constant_percentage(constant_percentage),
     expression(std::move(expression_p)) {}
 
-BoundLimitNode::BoundLimitNode() : type(LimitNodeType::UNSET) {}
+BoundLimitNode::BoundLimitNode() {}
 
 BoundLimitNode::BoundLimitNode(int64_t constant_value)
   : type(LimitNodeType::CONSTANT_VALUE),

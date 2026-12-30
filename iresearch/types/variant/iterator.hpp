@@ -104,7 +104,7 @@ class VariantNode {
   };
 
  public:
-  VariantNode() : state(nullptr), kind(Kind::NULL_VALUE) {}
+  VariantNode() : state(nullptr) {}
 
  public:
   bool IsNull() const { return kind == Kind::NULL_VALUE; }
@@ -169,7 +169,7 @@ class VariantNode {
   //! The owning iterator this value lives in (null only for a
   //! default-constructed cursor)
   optional_ptr<const VariantIterator> state;
-  Kind kind;
+  Kind kind{Kind::NULL_VALUE};
   //! UNSHREDDED: 0-based index into the 'values' array of the unshredded
   //! component
   uint32_t value_index = 0;

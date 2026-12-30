@@ -469,7 +469,9 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
 
   auto types = TypesOf(columns);
   auto get = std::make_unique<LogicalGet>(
-    index, BoundTableFunction{std::move(scan.function)},
+    index,
+    BoundTableFunction{
+      std::make_shared<const TableFunction>(std::move(scan.function))},
     std::move(scan.bind_data), types, NamesOfNow(columns).bound,
     virtual_columns);
   if (at) {

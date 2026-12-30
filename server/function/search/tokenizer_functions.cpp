@@ -1660,10 +1660,9 @@ void StoreWords(duckdb::Binder& binder, duckdb::FunctionExpression& call) {
                                value_of(pg::tokenizer_options::kStopwordsPath),
                                value_of(pg::tokenizer_options::kHex));
   arguments.clear();
-  const auto add = [&](const pg::OptionInfo& info, duckdb::Value value) {
-    arguments.emplace_back(
-      duckdb::Identifier{info.name},
-      duckdb::ConstantExpression::FromValue(std::move(value)));
+  const auto add = [&](const pg::OptionInfo& info, const duckdb::Value& value) {
+    arguments.emplace_back(duckdb::Identifier{info.name},
+                           duckdb::ConstantExpression::FromValue(value));
   };
   add(pg::tokenizer_options::kStopwords, std::move(words.list));
   add(pg::tokenizer_options::kStopwordsPath,
@@ -1775,7 +1774,7 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
 void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader) {
   loader.AddType(kTokenizerValueTypeName, TokenizerType(),
                  irs::pg::kSdbTokenizer);
-  const auto lambda = duckdb::FunctionSignature::LambdaSourceType();
+  const auto& lambda = duckdb::FunctionSignature::LambdaSourceType();
   for (const auto& type : {TokenizerType(), lambda}) {
     loader.AddCastFunction(duckdb::LogicalType::LIST(type), TokenizerType(),
                            duckdb::BoundCastInfo{CastTokenizerList}, 1);

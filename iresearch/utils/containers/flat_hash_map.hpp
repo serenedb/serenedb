@@ -46,20 +46,19 @@ constexpr bool MapSizeofChecker() noexcept {
 
 }  // namespace detail
 
-template<
-  typename K, typename V,
-  typename Hash =
-    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultHash,
-  typename Eq =
-    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultEq,
-  typename Allocator =
-    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultAlloc
+template<typename K, typename V,
+         typename Hash =
+           absl::container_internal::FlatHashMapPolicy<K, V>::DefaultHash,
+         typename Eq =
+           absl::container_internal::FlatHashMapPolicy<K, V>::DefaultEq,
+         typename Allocator =
+           absl::container_internal::FlatHashMapPolicy<K, V>::DefaultAlloc
 #if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \
   !defined(ABSL_HAVE_MEMORY_SANITIZER)
-  ,
-  typename = std::enable_if_t<detail::MapSizeofChecker<128, K, V>()>
+         ,
+         typename = std::enable_if_t<detail::MapSizeofChecker<128, K, V>()>
 #endif
-  >
+         >
 using FlatHashMap = absl::flat_hash_map<K, V, Hash, Eq, Allocator>;
 
 }  // namespace irs::containers

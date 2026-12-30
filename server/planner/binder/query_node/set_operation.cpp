@@ -185,8 +185,7 @@ void SetOpAliasGatherer::GatherSetOpAliases(
     for (auto& child : bound_children) {
       std::vector<idx_t> new_reorder_idx;
       auto& child_names = child.names;
-      for (idx_t col_idx = 0; col_idx < child_names.size(); col_idx++) {
-        auto& col_name = child_names[col_idx];
+      for (auto& col_name : child_names) {
         auto entry = reorder_map.find(col_name);
         if (entry == reorder_map.end()) {
           throw InternalException(
@@ -362,7 +361,7 @@ static void GatherSetOpBinders(
   std::vector<std::shared_ptr<Binder>>& binders,
   std::vector<std::reference_wrapper<Binder>>& result) {
   for (auto& child_binder : binders) {
-    result.push_back(*child_binder);
+    result.emplace_back(*child_binder);
   }
   for (auto& child_node : children) {
     GatherSetOpBinders(child_node.extra_info.bound_children,
@@ -544,7 +543,7 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
       GatherSetOpBinders(result.bound_children, result.child_binders, binders);
       GatherAliases(result, result.bound_children, bind_state);
     } else {
-      binders.push_back(*result.child_binders[0]);
+      binders.emplace_back(*result.child_binders[0]);
     }
 
     // now we perform the actual resolution of the ORDER BY/DISTINCT expressions

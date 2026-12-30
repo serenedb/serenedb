@@ -900,9 +900,9 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(
   auto& window = downCast<WindowExpression>(*neighbour);
   window.SetQualifiedName(Identifier{function_name == "PREV" ? "lag" : "lead"});
   window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
-  window.GetArgumentsMutable().push_back(std::move(inner));
+  window.GetArgumentsMutable().emplace_back(std::move(inner));
   if (arguments.size() == 2) {
-    window.GetArgumentsMutable().push_back(
+    window.GetArgumentsMutable().emplace_back(
       std::move(arguments[1].GetExpressionMutable()));
   }
   // While a variable's own condition is being settled, the row it denotes is

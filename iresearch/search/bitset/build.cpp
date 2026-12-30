@@ -40,7 +40,7 @@ void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
     }
 
     std::optional<BitsetStorage> scratch;
-    const auto open_scratch = [&]() -> uint64_t* {
+    const auto open_scratch = [&] -> uint64_t* {
       if (!scratch) {
         scratch.emplace(docs_count);
       } else {

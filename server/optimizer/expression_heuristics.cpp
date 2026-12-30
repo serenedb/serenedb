@@ -411,8 +411,8 @@ std::vector<idx_t> ExpressionHeuristics::GetInitialOrder(
   // sort by cost and put back in place
   sort(filter_costs.begin(), filter_costs.end());
   std::vector<idx_t> initial_permutation;
-  for (idx_t i = 0; i < filter_costs.size(); i++) {
-    initial_permutation.push_back(filter_costs[i].index);
+  for (const auto& filter_cost : filter_costs) {
+    initial_permutation.push_back(filter_cost.index);
   }
   return initial_permutation;
 }

@@ -229,7 +229,7 @@ struct OptionGroup {
   std::string_view name;
   std::span<const OptionInfo> options;     // leaf options in this group
   std::span<const OptionGroup> subgroups;  // nested groups
-  std::string_view function = {};
+  std::string_view function;
   TemplateKind kind = TemplateKind::Tokenizer;
   TemplateInput input = TemplateInput::Text;
 

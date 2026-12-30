@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 int64_t GregorianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
                                                    bool) const {
@@ -202,5 +201,4 @@ int32_t ROCCalendar::HandleGetExtendedYear() {
   return year + ERA_START;
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

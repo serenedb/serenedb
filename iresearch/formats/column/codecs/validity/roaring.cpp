@@ -393,7 +393,7 @@ void PackBooleans(ValidityMask& packed,
   packed.EnsureWritable();
   auto* dst = reinterpret_cast<data_ptr_t>(packed.GetData());
   Resolve<BoolAxis>(input.validity.CannotHaveNull(),
-                    [&]<bool AllValid>() IRS_FORCE_INLINE {
+                    [&]<bool AllValid> IRS_FORCE_INLINE {
                       BitPackBooleans<AllValid>(dst, input, count);
                     });
 }
@@ -1503,7 +1503,7 @@ IRS_FORCE_INLINE bool ContainerRowIsValid(RoaringScanState& scan,
 bool RowIsValid(RoaringScanState& scan, idx_t row) {
   const auto container = ContainerAt(scan, row / kContainerSize);
   return Resolve(LookupOf(container.metadata),
-                 [&]<ContainerLookup kLookup>() IRS_FORCE_INLINE {
+                 [&]<ContainerLookup kLookup> IRS_FORCE_INLINE {
                    return ContainerRowIsValid<kLookup>(scan, container,
                                                        row % kContainerSize);
                  });
@@ -1715,7 +1715,7 @@ IRS_NO_INLINE void FetchGrouped(RoaringScanState& scan,
                         rows.size() - i >= least && rows[i + least - 1] < last;
     if (!decode) {
       Resolve(LookupOf(container.metadata),
-              [&]<ContainerLookup kLookup>() IRS_FORCE_INLINE {
+              [&]<ContainerLookup kLookup> IRS_FORCE_INLINE {
                 each_row([&](idx_t offset) IRS_FORCE_INLINE {
                   return ContainerRowIsValid<kLookup>(scan, container, offset);
                 });

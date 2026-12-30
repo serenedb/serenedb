@@ -101,7 +101,7 @@ template<typename RETURN_TYPE, bool FIND_NULLS>
 idx_t ListSearchMapOp(const Vector& list_vec, const Vector& source_vec,
                       const Vector& target_vec, Vector& result_vec,
                       const idx_t target_count, ListSearchState& state) {
-  constexpr bool return_pos = std::is_same<RETURN_TYPE, int32_t>::value;
+  constexpr bool return_pos = std::is_same_v<RETURN_TYPE, int32_t>;
   result_vec.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<RETURN_TYPE>(result_vec, target_count);
   if (ConstantVector::IsNull(list_vec)) {
@@ -158,7 +158,7 @@ idx_t ListSearchSimpleOp(const Vector& input_list, const Vector& list_child,
                          const Vector& target, Vector& result,
                          const idx_t count) {
   // If the return type is not a bool, return the position
-  const auto return_pos = std::is_same<RETURN_TYPE, int32_t>::value;
+  const auto return_pos = std::is_same_v<RETURN_TYPE, int32_t>;
 
   const auto list_entries = input_list.Values<list_entry_t>();
   const auto child_data = list_child.Values<T>();

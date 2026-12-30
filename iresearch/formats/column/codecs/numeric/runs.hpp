@@ -382,7 +382,7 @@ class RunsReader final : public FrameReader<T> {
       SDB_ASSERT(_long_runs);
       CopyRuns<kLongBurst>(pos, count, out);
     } else {
-      Resolve<BoolAxis>(_long_runs, [&]<bool Long>() IRS_FORCE_INLINE {
+      Resolve<BoolAxis>(_long_runs, [&]<bool Long> IRS_FORCE_INLINE {
         CopyRuns<Long ? kLongBurst : kBurst>(pos, count, out);
       });
     }

@@ -24,7 +24,7 @@ GroupingSetTable::GroupingSetTable(GroupingSet& grouping_set_p,
   : grouping_set(grouping_set_p), op(op_p), group_validity(group_validity_p) {
   auto groups_count = op.GroupCount();
   for (auto group_idx : ProjectionIndex::GetIndexes(groups_count)) {
-    if (grouping_set.find(group_idx) == grouping_set.end()) {
+    if (!grouping_set.contains(group_idx)) {
       null_groups.push_back(group_idx);
     }
   }
@@ -57,7 +57,7 @@ void GroupingSetTable::SetGroupingValues() {
     int64_t grouping_value = 0;
     D_ASSERT(grouping.size() < sizeof(int64_t) * 8);
     for (idx_t i = 0; i < grouping.size(); i++) {
-      if (grouping_set.find(grouping[i]) == grouping_set.end()) {
+      if (!grouping_set.contains(grouping[i])) {
         // We don't group on this value!
         grouping_value += 1LL << (grouping.size() - (i + 1));
       }

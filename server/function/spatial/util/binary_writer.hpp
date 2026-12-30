@@ -28,7 +28,7 @@ class BinaryWriter {
 
   template<typename T>
   void Write(const T& value) {
-    static_assert(std::is_trivially_copyable<T>::value,
+    static_assert(std::is_trivially_copyable_v<T>,
                   "Type must be trivially copyable");
     CheckSize(sizeof(T));
     memcpy(ptr, &value, sizeof(T));

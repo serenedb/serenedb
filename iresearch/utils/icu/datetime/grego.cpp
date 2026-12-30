@@ -11,8 +11,7 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 const int16_t Grego::DAYS_BEFORE[24] = {0,   31,  59,  90,  120, 151, 181, 212,
                                         243, 273, 304, 334, 0,   31,  60,  91,
@@ -44,5 +43,4 @@ bool Grego::TimeToFields(int64_t time, int32_t& year, int8_t& month,
   return true;
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

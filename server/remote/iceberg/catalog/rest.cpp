@@ -787,7 +787,7 @@ bool IcebergRest::MaySendName(RemoteCall& call, const RemotePath& object,
   bool listed = false;
   const bool complete =
     Names(call, object.front(), kind,
-          [&](std::string name) { listed |= name == object.back(); });
+          [&](const std::string& name) { listed |= name == object.back(); });
   return listed || !complete;
 }
 

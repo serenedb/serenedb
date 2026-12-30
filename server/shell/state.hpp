@@ -188,8 +188,8 @@ enum class ExecuteSQLSingleValueResult {
   NULL_RESULT,
 };
 
-typedef MetadataResult (*metadata_command_t)(ShellState& state,
-                                             std::span<const std::string> args);
+using metadata_command_t =
+  MetadataResult (*)(ShellState& state, std::span<const std::string> args);
 
 struct CommandLineOption {
   const char* option;
@@ -356,7 +356,7 @@ struct ShellState {
   int interrupt_pipe[2] = {-1, -1};
   std::thread interrupt_watcher;
   //! Name of our program
-  const char* program_name;
+  const char* program_name{"serenedb"};
   //! Subcommand context for help rendering. Drives the Usage line, the
   //! help-section layout, and (for PSQL) the auto-ATTACH wiring after
   //! option parsing.

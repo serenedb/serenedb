@@ -158,7 +158,7 @@ struct LeastGreatestSortKeyState : public FunctionLocalState {
     std::vector<LogicalType> types;
     // initialize sort key chunk
     for (idx_t i = 0; i < column_count; i++) {
-      types.push_back(LogicalType::BLOB);
+      types.emplace_back(LogicalType::BLOB);
     }
     sort_keys.Initialize(Allocator::DefaultAllocator(), types);
     intermediate.Initialize(Allocator::DefaultAllocator(), {LogicalType::BLOB});
@@ -595,7 +595,7 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
   if (collated) {
     return collated;
   }
-  using OP = typename LEAST_GREATER_OP::OP;
+  using OP = LEAST_GREATER_OP::OP;
   auto physical_type = child_type.id() == LogicalTypeId::TIME_TZ
                          ? PhysicalType::INVALID
                          : child_type.InternalType();

@@ -25,7 +25,6 @@
 
 #include <atomic>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -164,7 +163,7 @@ class WireSinkContext {
     rest.reset();
     rows.store(0, std::memory_order_relaxed);
     direct_committed.store(0, std::memory_order_relaxed);
-    std::lock_guard lock{_lock};
+    absl::MutexLock lock{_lock};
     _pending = {};
     _blocked.clear();
     queued_bytes.store(0, std::memory_order_relaxed);
@@ -179,7 +178,7 @@ class WireSinkContext {
   void PushChain(message::Chain&& chain) {
     const auto bytes = chain.bytes;
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       _pending.Append(std::move(chain));
       queued_bytes.fetch_add(bytes, std::memory_order_relaxed);
     }
@@ -192,7 +191,7 @@ class WireSinkContext {
 
   void PushBatch(duckdb::idx_t batch, message::Chain&& chain) {
     if (IsAhead(batch)) {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       if (IsAhead(batch)) {
         _ahead_bytes.fetch_add(chain.bytes, std::memory_order_relaxed);
         _ahead[batch].Append(std::move(chain));
@@ -207,7 +206,7 @@ class WireSinkContext {
       return false;
     }
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       if (!IsAhead(batch) ||
           _ahead_bytes.load(std::memory_order_relaxed) <= ahead_max) {
         return false;
@@ -225,7 +224,7 @@ class WireSinkContext {
     size_t bytes = 0;
     std::vector<duckdb::InterruptState> ready;
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       if (!IsAhead(batch)) {
         return;
       }
@@ -249,7 +248,7 @@ class WireSinkContext {
   // Session side: the whole accumulated chain, or nullopt. Its rows go out in
   // the order they got queued, so the splice takes everything in one move.
   std::optional<message::Chain> PopChain() {
-    std::lock_guard lock{_lock};
+    absl::MutexLock lock{_lock};
     if (_pending.head == nullptr) {
       return std::nullopt;
     }
@@ -263,7 +262,7 @@ class WireSinkContext {
   // drain would sleep forever.
   void BlockSink(const duckdb::InterruptState& state) {
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       _blocked.push_back(state);
     }
     task->RequestRun();
@@ -275,7 +274,7 @@ class WireSinkContext {
   void UnblockSinks(bool under_cap, bool force_all = false) {
     std::vector<duckdb::InterruptState> ready;
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       if (!force_all && !under_cap) {
         return;
       }
@@ -287,7 +286,7 @@ class WireSinkContext {
   void Discard() {
     std::vector<duckdb::InterruptState> ready;
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       _pending = {};
       _ahead.clear();
       queued_bytes.store(0, std::memory_order_relaxed);

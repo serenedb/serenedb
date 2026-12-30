@@ -597,7 +597,7 @@ class Alteration final {
     const auto filled = IcebergColumnDefinition::ParseStructField(
       duckdb::IcebergTypeHelper::CreateIcebergRestType(
         column.name, type, column.required, duckdb::Value{},
-        [&]() -> duckdb::idx_t {
+        [&] -> duckdb::idx_t {
           return std::exchange(root, false) ? column.id : ids();
         },
         static_cast<duckdb::idx_t>(_metadata.iceberg_version)));

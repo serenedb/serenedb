@@ -92,7 +92,7 @@ struct ReduceExecuteInfo {
     // input_types layout: [optional index, element (T), accumulator (S),
     // captured args...]
     if (info.has_index) {
-      input_types.push_back(LogicalType::BIGINT);
+      input_types.emplace_back(LogicalType::BIGINT);
     }
     input_types.push_back(info.child_vector->GetType());
     input_types.push_back(info.lambda_expr->GetReturnType());

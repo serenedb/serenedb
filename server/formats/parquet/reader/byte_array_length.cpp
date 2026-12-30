@@ -22,8 +22,7 @@ namespace duckdb {
 
 ByteArrayLengthColumnReader::ByteArrayLengthColumnReader(
   const ParquetReader& reader, const ParquetColumnSchema& schema)
-  : ColumnReader(reader, schema),
-    fixed_width_string_length(DConstants::INVALID_INDEX) {
+  : ColumnReader(reader, schema) {
   if (schema.parquet_type == Type::FIXED_LEN_BYTE_ARRAY) {
     fixed_width_string_length = schema.type_length;
   }

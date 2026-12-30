@@ -293,7 +293,7 @@ void OverflowCheckFunction(DataChunk& input, ExpressionState& state,
     }
   } else {
     D_ASSERT(input.ColumnCount() == 2);
-    using WRAPPING_OP = typename WrappingOperator<CHECKED_OP>::type;
+    using WRAPPING_OP = WrappingOperator<CHECKED_OP>::type;
     if (!TryOverflowCheckFlat<T, WRAPPING_OP>(input.data[0], input.data[1],
                                               result, input.size(), overflow)) {
       BinaryExecutor::Execute<T, T, T>(

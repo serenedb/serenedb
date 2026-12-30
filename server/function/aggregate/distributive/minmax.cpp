@@ -56,7 +56,7 @@ AggregateFunction GetPlainMinMax(const LogicalType& type) {
 }
 
 template<typename OP>
-static AggregateFunction GetUnaryAggregate(const LogicalType& type) {
+AggregateFunction GetUnaryAggregate(const LogicalType& type) {
   if (type.id() == LogicalTypeId::TIME_TZ) {
     return GetPlainMinMax<dtime_tz_t, OP>(type);
   }
@@ -306,7 +306,7 @@ struct MinMaxSortKeyState : BaseMinMaxStringState {
 };
 
 template<typename OP>
-static AggregateFunction GetMinMaxFunction(const LogicalType& type) {
+AggregateFunction GetMinMaxFunction(const LogicalType& type) {
   using STATE = MinMaxSortKeyState<OP::ORDER_TYPE>;
   auto result = AggregateFunction(
     {type}, LogicalType::BLOB, AggregateFunction::StateSize<STATE>,
@@ -320,7 +320,7 @@ static AggregateFunction GetMinMaxFunction(const LogicalType& type) {
 }
 
 template<typename OP, typename OP_STRING, typename OP_VECTOR>
-static AggregateFunction GetMinMaxOperator(const LogicalType& type) {
+AggregateFunction GetMinMaxOperator(const LogicalType& type) {
   auto internal_type = type.InternalType();
   switch (internal_type) {
     case PhysicalType::VARCHAR:
@@ -400,7 +400,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
 //! BindMinMax replaces a collated min/max with arg_min/arg_max over the
 //! collation key, so the bound call has one more argument than the definition
 //! and must be rendered under the replacement's own name
-static std::unique_ptr<FunctionExpression> MinMaxUnbind(
+std::unique_ptr<FunctionExpression> MinMaxUnbind(
   AggregateFunctionUnbindInput& input) {
   auto& function = input.expression.Function();
   const auto arguments = function.GetLogicalArguments().size();
@@ -470,7 +470,7 @@ struct MinMaxNRows {
   }
 
   ArenaAllocator& allocator;
-  typename STATE::VAL_TYPE::EXTRA_STATE extra_state =
+  STATE::VAL_TYPE::EXTRA_STATE extra_state =
     STATE::VAL_TYPE::CreateExtraState();
   UnifiedVectorFormat values;
   UnifiedVectorFormat counts;

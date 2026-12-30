@@ -52,10 +52,10 @@ class GlobalOperatorState {
 
 class GlobalSinkState : public StateWithBlockableTasks {
  public:
-  GlobalSinkState() : state(SinkFinalizeType::READY) {}
+  GlobalSinkState() {}
   virtual ~GlobalSinkState() = default;
 
-  SinkFinalizeType state;
+  SinkFinalizeType state{SinkFinalizeType::READY};
 
   virtual bool SupportsReuse() const { return false; }
 

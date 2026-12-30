@@ -59,12 +59,12 @@ struct ArrowScanFactory : public TableFunctionInfo {
 struct ArrowScanFunctionData : public TableFunctionData {
  public:
   explicit ArrowScanFunctionData(std::shared_ptr<ArrowScanFactory> factory_p)
-    : lines_read(0), rows_per_thread(0), factory(std::move(factory_p)) {}
+    : lines_read(0), factory(std::move(factory_p)) {}
 
   std::vector<LogicalType> all_types;
   std::atomic<idx_t> lines_read;
   ArrowSchemaWrapper schema_root;
-  idx_t rows_per_thread;
+  idx_t rows_per_thread{0};
   std::shared_ptr<ArrowScanFactory> factory;
   //! Arrow table data
   ArrowTableSchema arrow_table;

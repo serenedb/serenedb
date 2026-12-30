@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The length of every month in a deficient, a normal and a complete year
 static const int8_t HEBREW_MONTH_LENGTH[][3] = {
@@ -358,5 +357,4 @@ void HebrewCalendar::HandleComputeFields(int32_t julian_day) {
   InternalSet(CAL_DAY_OF_YEAR, doy);
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

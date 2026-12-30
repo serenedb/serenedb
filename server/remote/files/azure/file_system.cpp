@@ -351,7 +351,7 @@ bool AzureFileSystem::ListFilesExtended(
   absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
   duckdb::optional_ptr<duckdb::FileOpener> opener,
   const duckdb::ListFilesOptions& options) {
-  if (directory.find('*') != std::string::npos) {
+  if (directory.contains('*')) {
     throw duckdb::InvalidInputException("ListFiles does not support globs");
   }
   const auto path = absl::StrCat(url::WithoutSlashes(directory), "/");

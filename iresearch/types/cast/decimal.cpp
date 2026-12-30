@@ -263,7 +263,7 @@ BoundCastInfo DefaultCasts::DecimalCastSwitch(BindCastInput& input,
                                               const LogicalType& target) {
   return irs::ResolveOr<LogicalNumericAndBoolTypes>(
     target.id(), []<typename T> { return BoundCastInfo(&FromDecimalCast<T>); },
-    [&]() -> BoundCastInfo {
+    [&] -> BoundCastInfo {
       switch (target.id()) {
         case LogicalTypeId::BIGNUM:
           return Bignum::NumericToBignumCastSwitch(source);

@@ -355,7 +355,7 @@ bool ExpressionFilter::HoldsForAllButNull(const BaseStatistics& stats,
 static FilterPropagateResult CheckZonemapAgainstConstants(
   const BaseStatistics& stats, ExpressionType comparison_type,
   std::span<const Value> values) {
-  D_ASSERT(values.size() > 0);
+  D_ASSERT(!values.empty());
   const auto type = values[0].type().InternalType();
   if (FixedWidthTypes::Contains(type)) {
     return NumericStats::CheckZonemap(stats, comparison_type, values);

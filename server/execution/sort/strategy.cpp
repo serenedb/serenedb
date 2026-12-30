@@ -94,7 +94,6 @@ void SortStrategy::Synchronize(ClientContext& client,
 void SortStrategy::SortColumnData(ExecutionContext& context, hash_t hash_bin,
                                   OperatorSinkFinalizeInput& finalize) const {
   // Nothing to sort
-  return;
 }
 
 void SortStrategy::MaterializeColumnData(ExecutionContext&, idx_t,

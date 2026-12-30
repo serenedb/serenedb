@@ -41,8 +41,7 @@ DictionaryDecoder::DictionaryDecoder(ColumnReader& reader)
   : reader(reader),
     offset_buffer(reader.encoding_buffers[0]),
     valid_sel(STANDARD_VECTOR_SIZE),
-    dictionary_selection_vector(STANDARD_VECTOR_SIZE),
-    dictionary_size(0) {}
+    dictionary_selection_vector(STANDARD_VECTOR_SIZE) {}
 
 void DictionaryDecoder::InitializeDictionary(
   idx_t new_dictionary_size, optional_ptr<TableFilterState> filter_state,

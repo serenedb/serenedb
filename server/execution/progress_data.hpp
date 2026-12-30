@@ -127,9 +127,7 @@ struct TaskProgress {
     result.total = static_cast<double>(weight_of_tasks);
     result.done = static_cast<double>(units.load(std::memory_order_relaxed)) /
                   static_cast<double>(UNITS_PER_TASK);
-    if (result.done > result.total) {
-      result.done = result.total;
-    }
+    result.done = std::min(result.done, result.total);
     return result;
   }
   void Reset() { units.store(0, std::memory_order_relaxed); }

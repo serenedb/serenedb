@@ -255,7 +255,7 @@ Value Value::MaximumValue(const LogicalType& type) {
 
 template<bool NEGATIVE>
 static Value InfinityValue(const LogicalType& type) {
-  const auto unsupported = [&]() -> Value {
+  const auto unsupported = [&] -> Value {
     throw InvalidTypeException(
       type, NEGATIVE ? "NegativeInfinity requires numeric type"
                      : "Infinity requires numeric type");
@@ -434,8 +434,7 @@ Value Value::STRUCT(child_list_t<Value> values) {
   child_list_t<LogicalType> child_types;
   std::vector<Value> struct_values;
   for (auto& child : values) {
-    child_types.push_back(
-      std::make_pair(std::move(child.first), child.second.type()));
+    child_types.emplace_back(std::move(child.first), child.second.type());
     struct_values.push_back(std::move(child.second));
   }
   return Value::STRUCT(LogicalType::STRUCT(child_types),
@@ -758,7 +757,7 @@ uintptr_t Value::GetPointer() const {
 }
 
 Value Value::Numeric(const LogicalType& type, int64_t value) {
-  const auto unsupported = [&]() -> Value {
+  const auto unsupported = [&] -> Value {
     throw InvalidTypeException(type, "Numeric requires numeric type");
   };
   return irs::ResolveOr<LogicalFixedWidthTypes>(
@@ -1113,7 +1112,7 @@ hugeint_t IntegralValue::Get(const Value& value) {
         return static_cast<hugeint_t>(integral);
       }
     },
-    [&]() -> hugeint_t {
+    [&] -> hugeint_t {
       throw InternalException(
         "Invalid internal type \"%s\" for IntegralValue::Get",
         value.type().ToString());

@@ -24,8 +24,7 @@
 
 #include "iresearch/utils/icu/unit.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 struct CodePointRange {
   uint32_t first;
@@ -227,5 +226,4 @@ extern const uint32_t text_case_unit;
 extern const char* const text_icu_version;
 extern const char* const text_unicode_version;
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

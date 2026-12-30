@@ -88,8 +88,7 @@ LogicalGet::LogicalGet(TableIndex table_index, BoundTableFunction function,
     bind_data(std::move(bind_data)),
     returned_types(std::move(returned_types)),
     names(std::move(returned_names)),
-    virtual_columns(std::move(virtual_columns_p)),
-    extra_info() {}
+    virtual_columns(std::move(virtual_columns_p)) {}
 
 const sdb::catalog::TableDefinition* LogicalGet::GetTable() const {
   const auto* local =

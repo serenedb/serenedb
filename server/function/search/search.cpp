@@ -307,7 +307,7 @@ bool IsSearchStub(const duckdb::BoundFunctionExpression& call) {
       target && (*target == &SearchStubFn || *target == &ScorerStubFn)) {
     return true;
   }
-  const auto tsquery = MakeTSQueryType();
+  const auto& tsquery = MakeTSQueryType();
   return call.GetReturnType() == tsquery ||
          absl::c_any_of(call.GetChildren(), [&](const auto& child) {
            return child->GetReturnType() == tsquery;

@@ -82,10 +82,9 @@ enum class AggregatePartitionState : uint8_t {
 
 struct AggregatePartition : StateWithBlockableTasks {
   explicit AggregatePartition(std::unique_ptr<TupleDataCollection> data_p)
-    : state(AggregatePartitionState::READY_TO_FINALIZE),
-      data(std::move(data_p)) {}
+    : data(std::move(data_p)) {}
 
-  AggregatePartitionState state;
+  AggregatePartitionState state{AggregatePartitionState::READY_TO_FINALIZE};
   bool combined_in_place = false;
   std::atomic<bool> finalized{false};
 
@@ -418,7 +417,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   //! If any thread has called combine
   std::atomic<bool> any_combined;
   //! Whether we've called Finalize
-  bool finalized;
+  bool finalized{false};
   //! Whether we are doing an external aggregation
   std::atomic<bool> external;
 
@@ -447,7 +446,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   bool has_spare_data = false;
   //! Allocators used during the Sink/Finalize
   std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
-  idx_t stored_allocators_size;
+  idx_t stored_allocators_size{0};
 
   //! Partitions that are finalized during GetData
   std::vector<std::unique_ptr<AggregatePartition>> partitions;
@@ -455,10 +454,10 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> finalize_done;
 
   //! Total count before combining
-  idx_t count_before_combining;
+  idx_t count_before_combining{0};
   std::atomic<idx_t> sink_rows = 0;
   //! Maximum partition size if all unique
-  idx_t max_partition_size;
+  idx_t max_partition_size{0};
 
   std::unique_ptr<irs::CountedGroups> found_groups;
   std::unique_ptr<irs::SharedGroups> first_groups;
@@ -488,7 +487,6 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
     block_alloc_size(
       BufferManager::GetBufferManager(context).GetBlockAllocSize()),
     any_combined(false),
-    finalized(false),
     external(false),
     radix_ht(radix_ht_p),
     input_rows(static_cast<double>(input.rows)),
@@ -498,10 +496,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
       AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout())),
     config(*this),
     keep_generations(!spill_plan),
-    stored_allocators_size(0),
-    finalize_done(0),
-    count_before_combining(0),
-    max_partition_size(0) {
+    finalize_done(0) {
   spill_phase = SpillPhase::NATIVE_ALLOWED;
   stored_allocators.reserve(number_of_threads);
   if (radix_ht.grouping_set.size() == radix_ht.op.GroupCount()) {
@@ -845,7 +840,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   //! This also serves as the maximum HT sink capacity
   static constexpr idx_t ADAPTIVITY_THRESHOLD = 1048576;
   //! Whether we have decided to adapt our strategy
-  bool adapted;
+  bool adapted{false};
   bool may_grow = true;
   bool sampled = false;
   idx_t last_bytes = 0;
@@ -863,7 +858,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   idx_t judged_groups = 0;
   idx_t roomy_groups = 0;
   //! Sink capacity for this thread
-  idx_t local_sink_capacity;
+  idx_t local_sink_capacity{DConstants::INVALID_INDEX};
 
   //! Data that is abandoned ends up here (only if we're doing external
   //! aggregation)
@@ -881,8 +876,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
 };
 
 RadixHTLocalSinkState::RadixHTLocalSinkState(
-  ClientContext&, const RadixPartitionedHashTable& radix_ht)
-  : adapted(false), local_sink_capacity(DConstants::INVALID_INDEX) {
+  ClientContext&, const RadixPartitionedHashTable& radix_ht) {
   // If there are no groups we create a fake group so everything has the same
   // group
   group_chunk.InitializeEmpty(radix_ht.group_types);
@@ -2372,7 +2366,7 @@ struct GroupRankSource {
       top(allocator, rank.keyed_rows, irs::TopNRows::Texts::Copied, threads,
           rank.known) {
     auto types = rank.keyed_rows.OrderTypes();
-    types.push_back(LogicalType::POINTER);
+    types.emplace_back(LogicalType::POINTER);
     chunk.Initialize(allocator, types);
     if (!rank.group_columns.empty()) {
       TupleDataCollection::InitializeChunkState(gather_state, layout.GetTypes(),

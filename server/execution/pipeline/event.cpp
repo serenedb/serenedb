@@ -24,7 +24,6 @@ Event::Event(Executor& executor_p)
     finished_tasks(0),
     total_tasks(0),
     finished_dependencies(0),
-    total_dependencies(0),
     finished(false) {}
 
 void Event::CompleteDependency() {
@@ -61,7 +60,7 @@ void Event::AddDependency(Event& event) {
   total_dependencies++;
   event.parents.push_back(std::weak_ptr<Event>(shared_from_this()));
 #ifdef DEBUG
-  event.parents_raw.push_back(*this);
+  event.parents_raw.emplace_back(*this);
 #endif
 }
 

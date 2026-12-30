@@ -42,10 +42,10 @@ struct LogicalType;
 
 struct ParquetReadGlobalState : public GlobalTableFunctionState {
   explicit ParquetReadGlobalState(optional_ptr<const PhysicalOperator> op_p)
-    : row_group_index(0), op(op_p) {}
+    : op(op_p) {}
   //! Index of row group within file currently up for scanning - into
   //! row_group_order when the file has one
-  idx_t row_group_index;
+  idx_t row_group_index{0};
   //! (Optional) The only row groups of the file that are read, in this order
   std::unique_ptr<std::vector<idx_t>> row_group_order;
   //! (Optional) pointer to physical operator performing the scan

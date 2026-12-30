@@ -48,15 +48,15 @@ struct SelectivityStats {
   const idx_t n_vectors_to_check;
   const float selectivity_threshold;
   //! Whether currently paused
-  FilterStatus status;
+  FilterStatus status{FilterStatus::ACTIVE};
 
   //! For computing selectivity stats
-  idx_t tuples_accepted;
-  idx_t tuples_processed;
-  idx_t vectors_processed;
+  idx_t tuples_accepted{0};
+  idx_t tuples_processed{0};
+  idx_t vectors_processed{0};
 
   //! For increasing pause if filter is not selective enough
-  idx_t pause_multiplier;
+  idx_t pause_multiplier{0};
 };
 
 enum class SelectivityOptionalFilterType : uint8_t {

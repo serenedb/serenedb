@@ -22,8 +22,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
-namespace duckdb {
-namespace collation {
+namespace duckdb::collation {
 
 enum class CollationStrength : uint8_t {
   PRIMARY = 0,
@@ -176,5 +175,4 @@ class Collator {
   uint16_t lead_bytes[256] = {};
 };
 
-}  // namespace collation
-}  // namespace duckdb
+}  // namespace duckdb::collation

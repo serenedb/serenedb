@@ -99,7 +99,7 @@ idx_t VariantColumnWriter::FinalizeSchema(
     top_element.__isset.field_id = true;
     top_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
   }
-  schemas.push_back(std::move(top_element));
+  schemas.push_back(top_element);
 
   idx_t unique_columns = 0;
   for (auto& child_writer : child_writers) {

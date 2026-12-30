@@ -625,11 +625,11 @@ RecursiveCTEKeyedState::RecursiveCTEKeyedState(ClientContext& context,
     new_groups(STANDARD_VECTOR_SIZE),
     intermediate_table(context, op.internal_types),
     preaggregation_hashes(LogicalType::HASH, nullptr, 0) {
-  for (idx_t i = 0; i < op.payload_aggregates.size(); i++) {
-    D_ASSERT(op.payload_aggregates[i]->GetExpressionClass() ==
+  for (const auto& payload_aggregate : op.payload_aggregates) {
+    D_ASSERT(payload_aggregate->GetExpressionClass() ==
              ExpressionClass::BOUND_AGGREGATE);
     auto& bound_aggr_expr =
-      downCast<BoundAggregateExpression>(*op.payload_aggregates[i]);
+      downCast<BoundAggregateExpression>(*payload_aggregate);
     payload_aggregate_objects.emplace_back(bound_aggr_expr);
   }
 

@@ -104,12 +104,12 @@ class BaseStatistics {
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_NULL_VALUES)
   //! in the general case
-  inline void SetHasNullFast() { SetCanHaveNull(true); }
+  void SetHasNullFast() { SetCanHaveNull(true); }
   //! Set that the CURRENT level can have valid values
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_VALID_VALUES)
   //! in the general case
-  inline void SetHasNoNullFast() { SetCanHaveNoNull(true); }
+  void SetHasNoNullFast() { SetCanHaveNoNull(true); }
   void SetHasNull();
   void SetHasNoNull();
 

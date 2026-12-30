@@ -101,8 +101,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
       context.WarnUser(
         absl::StrCat("Skipped ", markdown_path, ", it does not exist"));
       return;
-    } else if (markdown_path.find("://") != std::string::npos &&
-               markdown_path.find("file://") != 0) {
+    } else if (markdown_path.contains("://") &&
+               !markdown_path.starts_with("file://")) {
       throw InvalidInputException(
         "Remote file does not exist or is not accessible: %s", markdown_path);
     } else {
@@ -212,8 +212,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(
   }
 
   // Normalize content if requested
-  if (options.normalize_content &&
-      content.find('\r') != std::string_view::npos) {
+  if (options.normalize_content && content.contains('\r')) {
     auto normalized = std::make_shared<HeldRowBuffer<std::string>>(
       markdown_utils::NormalizeMarkdown(content));
     const std::string_view text = normalized->held;

@@ -37,9 +37,7 @@ PartitionedTupleData::PartitionedTupleData(
     tag(tag_p),
     radix_bits(radix_bits_p),
     hash_col_idx(hash_col_idx_p),
-    skip_bits(skip_bits_p),
-    count(0),
-    data_size(0) {
+    skip_bits(skip_bits_p) {
   D_ASSERT(radix_bits + skip_bits <= RadixPartitioning::MAX_RADIX_BITS);
   D_ASSERT(hash_col_idx < layout.GetTypes().size());
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);

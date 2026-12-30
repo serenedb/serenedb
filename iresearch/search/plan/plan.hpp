@@ -234,9 +234,9 @@ auto PlanApprox(const QueryBuilder& approx, uint64_t interrogations) {
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result PlanConstant(const QueryBuilder& matches, score_t value,
-                                     const Ctx& ctx) {
-  using Result = typename Family::Result;
+Family::Result PlanConstant(const QueryBuilder& matches, score_t value,
+                            const Ctx& ctx) {
+  using Result = Family::Result;
   auto node = PlanApprox<Result>(matches, Family::Interrogations(ctx));
   if (!node) {
     return {};

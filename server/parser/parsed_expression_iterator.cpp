@@ -109,9 +109,9 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
   switch (ref.type) {
     case TableReferenceType::EXPRESSION_LIST: {
       auto& el_ref = downCast<ExpressionListRef>(ref);
-      for (idx_t i = 0; i < el_ref.values.size(); i++) {
-        for (idx_t j = 0; j < el_ref.values[i].size(); j++) {
-          expr_callback(el_ref.values[i][j]);
+      for (auto& row : el_ref.values) {
+        for (auto& value : row) {
+          expr_callback(value);
         }
       }
       break;
@@ -225,11 +225,11 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
     }
     case QueryNodeType::SELECT_NODE: {
       auto& sel_node = downCast<SelectNode>(node);
-      for (idx_t i = 0; i < sel_node.select_list.size(); i++) {
-        expr_callback(sel_node.select_list[i]);
+      for (auto& expression : sel_node.select_list) {
+        expr_callback(expression);
       }
-      for (idx_t i = 0; i < sel_node.groups.group_expressions.size(); i++) {
-        expr_callback(sel_node.groups.group_expressions[i]);
+      for (auto& group_expression : sel_node.groups.group_expressions) {
+        expr_callback(group_expression);
       }
       if (sel_node.where_clause) {
         expr_callback(sel_node.where_clause);

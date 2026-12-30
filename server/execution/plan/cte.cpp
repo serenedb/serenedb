@@ -105,15 +105,15 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(
   auto& cte = Make<PhysicalCTE>(op.ctename, op.table_index, right.types, left,
                                 right, op.estimated_cardinality);
   auto& cast_cte = downCast<PhysicalCTE>(cte);
-  cast_cte.working_table = working_table;
-  cast_cte.exchange = exchange;
+  cast_cte.working_table = std::move(working_table);
+  cast_cte.exchange = std::move(exchange);
   cast_cte.cte_scans = materialized_ctes[op.table_index];
   cast_cte.cte_body_has_side_effects = cte_body_has_side_effects;
   cast_cte.order = source_order;
   cast_cte.use_batch_index = use_batch_index;
   cast_cte.parallel = !preserve_cte_order || use_batch_index;
   if (source_order == OrderPreservationType::INSERTION_ORDER) {
-    insertion_ordered_ctes.push_back(cast_cte);
+    insertion_ordered_ctes.emplace_back(cast_cte);
   }
   return cte;
 }

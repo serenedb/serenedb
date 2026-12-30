@@ -31,7 +31,7 @@ namespace duckdb {
 
 struct LikeString {
   bool exists = true;
-  std::string like_string = "";
+  std::string like_string;
 };
 
 static void AddCharacter(char chr, LikeString& ret, bool contains) {
@@ -90,7 +90,7 @@ static LikeString GetLikeStringEscaped(re2::Regexp* regexp,
     auto rune = regexp->rune();
     AddCodepoint(rune, ret, contains);
   }
-  D_ASSERT(ret.like_string.size() >= 1 || !ret.exists);
+  D_ASSERT(!ret.like_string.empty() || !ret.exists);
   return ret;
 }
 

@@ -223,7 +223,7 @@ void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
     return;
   }
   const auto* const rows = sel.data() + source_offset;
-  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize>() IRS_FORCE_INLINE {
+  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize> IRS_FORCE_INLINE {
     const auto item = kSize ? kSize : size;
     for (idx_t i = 0; i < count; i++) {
       memcpy(target + i * item, source + rows[i] * item, item);

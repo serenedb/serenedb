@@ -65,7 +65,7 @@ class DataChunk {
     }
     return DeriveSize();
   }
-  inline idx_t ColumnCount() const { return data.size(); }
+  idx_t ColumnCount() const { return data.size(); }
   //! The number of rows the vectors of this chunk were initialized to hold
   idx_t GetCapacity() const;
   //! Verify all child vectors have the expected cardinality

@@ -703,7 +703,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     const bool role_given = width == (_kind.of_column ? 4 : 3);
     const duckdb::idx_t object = role_given ? 1 : 0;
     const Arguments arguments{
-      .role = role_given ? &formats[0] : nullptr,
+      .role = role_given ? formats.data() : nullptr,
       .object = formats[object],
       .column = _kind.of_column ? &formats[object + 1] : nullptr,
       .privileges = formats[width - 1],

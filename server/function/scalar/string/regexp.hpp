@@ -162,7 +162,7 @@ struct RegexpExtractBindData : public RegexpBaseBindData {
 };
 
 struct RegexStringPieceArgs {
-  RegexStringPieceArgs() : size(0), capacity(0), group_buffer(nullptr) {}
+  RegexStringPieceArgs() {}
   void Init(idx_t size) {
     this->size = size;
     // Allocate for one extra, for the all-encompassing match group
@@ -199,11 +199,11 @@ struct RegexStringPieceArgs {
   }
 
  public:
-  idx_t size;
+  idx_t size{0};
   //! The currently allocated capacity for the groups
-  idx_t capacity;
+  idx_t capacity{0};
   //! Used by ExtractAll to pre-allocate the storage for the groups
-  re2::StringPiece* group_buffer;
+  re2::StringPiece* group_buffer{nullptr};
 };
 
 class RegexLiteral {

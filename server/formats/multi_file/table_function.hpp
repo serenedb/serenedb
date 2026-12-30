@@ -175,50 +175,50 @@ struct TableFunctionCombineSchemaInput {
 //! batch at a time, rather than being run until it returns an empty chunk. This
 //! lets the scan tell the batches apart, so that batches scanned in parallel
 //! can be put back in order
-typedef bool (*table_function_claim_batch_t)(ClientContext& context,
-                                             TableFunctionInput& input);
+using table_function_claim_batch_t = bool (*)(ClientContext& context,
+                                              TableFunctionInput& input);
 //! Called when a local state will not scan any more batches - lets the function
 //! release the resources of the batch it scanned last. The counterpart of
 //! table_function_claim_batch_t
-typedef void (*table_function_finish_batch_t)(ClientContext& context,
-                                              TableFunctionInput& input);
+using table_function_finish_batch_t = void (*)(ClientContext& context,
+                                               TableFunctionInput& input);
 //! Whether the scan of this function can be driven by read-ahead - batches are
 //! then claimed and have their I/O scheduled ahead of being scanned. Only
 //! meaningful together with table_function_claim_batch_t Bind data can be
 //! absent when the schema is supplied without opening a file, e.g. by a table
 //! format.
-typedef bool (*table_function_supports_read_ahead_t)(
-  optional_ptr<const FunctionData> bind_data);
+using table_function_supports_read_ahead_t =
+  bool (*)(optional_ptr<const FunctionData> bind_data);
 //! Schedules the I/O needed by the batch a local state has claimed, so it can
 //! be loaded before it is scanned
-typedef AsyncResult (*table_function_schedule_io_t)(ClientContext& context,
-                                                    TableFunctionInput& input);
+using table_function_schedule_io_t = AsyncResult (*)(ClientContext& context,
+                                                     TableFunctionInput& input);
 //! Called on the read-ahead pool once the scan of this function has been
 //! initialized, before any batch is claimed. Lets the function pre-open the
 //! resources its scan needs, so that claiming a batch does no I/O
-typedef void (*table_function_prepare_read_ahead_t)(ClientContext& context,
-                                                    TableFunctionInput& input);
-typedef idx_t (*table_function_held_bytes_t)(ClientContext& context,
-                                             TableFunctionInput& input);
-typedef void (*table_function_reopen_t)(ClientContext& context,
-                                        TableFunctionInput& input);
-typedef void (*table_function_prepare_batch_t)(ClientContext& context,
-                                               TableFunctionInput& input);
+using table_function_prepare_read_ahead_t = void (*)(ClientContext& context,
+                                                     TableFunctionInput& input);
+using table_function_held_bytes_t = idx_t (*)(ClientContext& context,
+                                              TableFunctionInput& input);
+using table_function_reopen_t = void (*)(ClientContext& context,
+                                         TableFunctionInput& input);
+using table_function_prepare_batch_t = void (*)(ClientContext& context,
+                                                TableFunctionInput& input);
 //! Combines the schemas of several individually bound files into one. The names
 //! and types are pre-filled with the schemas of the files combined by name -
 //! the function can replace or adjust them. Returns the bind data describing
 //! the combined schema, which is then handed to the bind of every file that is
 //! read - or nullptr when the files must be bound individually and reconciled
 //! with the combined schema
-typedef std::unique_ptr<FunctionData> (*table_function_combine_schema_t)(
+using table_function_combine_schema_t = std::unique_ptr<FunctionData> (*)(
   ClientContext& context, TableFunctionCombineSchemaInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names);
 //! The columns of the file a function reads, with their nested structure and
 //! identifiers. The files of a scan are mapped onto one another with these, so
 //! reporting only names and types is not enough
-typedef std::vector<MultiFileColumnDefinition> (
-  *table_function_get_file_columns_t)(ClientContext& context,
-                                      const FunctionData& bind_data);
+using table_function_get_file_columns_t =
+  std::vector<MultiFileColumnDefinition> (*)(ClientContext& context,
+                                             const FunctionData& bind_data);
 
 //! The options of a wrapped single-file table function - the named parameters
 //! that are forwarded to it as-is

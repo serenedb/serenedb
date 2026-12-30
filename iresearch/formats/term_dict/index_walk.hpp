@@ -100,7 +100,7 @@ Branch NextBranch(const A& a, const typename A::State& state, uint32_t from,
 template<typename A>
 class Targeter {
  public:
-  using State = typename A::State;
+  using State = A::State;
 
   Targeter(const A& a, size_t k)
     : _a{&a}, _states(k + 1, a.Start()), _ranges(k + 1) {}

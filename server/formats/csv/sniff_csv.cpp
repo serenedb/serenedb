@@ -196,7 +196,7 @@ static void CSVSniffFunction(ClientContext& context, TableFunctionInput& data_p,
                                         {"type", {std::move(type_name)}}};
     values.emplace_back(Value::STRUCT(std::move(struct_children)));
   }
-  columns += "}";
+  columns += '}';
   output.data[7].Append(Value::LIST(std::move(values)));
   // 9. Date Format
   const auto& date_option = dialect.date_format.at(LogicalType::DATE);

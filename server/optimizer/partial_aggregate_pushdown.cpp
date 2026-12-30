@@ -1000,8 +1000,7 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(
       aggr.expressions.size() != 1 || aggr.grouping_sets.size() > 1 ||
       !aggr.grouping_functions.empty() ||
       (!aggr.grouping_sets.empty() &&
-       aggr.grouping_sets[0].find(ProjectionIndex(0)) ==
-         aggr.grouping_sets[0].end())) {
+       !aggr.grouping_sets[0].contains(ProjectionIndex(0)))) {
     return false;
   }
   auto& condition = join.conditions[0];
@@ -1182,7 +1181,7 @@ bool PartialAggregatePushdown::FuseInterveningProjections(LogicalOperator& op) {
   std::reference_wrapper<LogicalOperator> cur = *op.children[0];
   while (cur.get().type == LogicalOperatorType::LOGICAL_PROJECTION &&
          cur.get().children.size() == 1) {
-    projections.push_back(downCast<LogicalProjection>(cur.get()));
+    projections.emplace_back(downCast<LogicalProjection>(cur.get()));
     cur = *cur.get().children[0];
   }
   if (cur.get().type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {

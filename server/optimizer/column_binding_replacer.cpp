@@ -421,7 +421,7 @@ class OutputBindingResolver {
         throw InternalException("Cyclic column binding replacements");
       }
       path.push_back(current);
-      steps.push_back(*next);
+      steps.emplace_back(*next);
       current = next->new_binding;
     }
     if (path.empty()) {

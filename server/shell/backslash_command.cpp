@@ -234,7 +234,7 @@ std::string QuoteSetting(std::string_view value) {
       result += c;
     }
   }
-  result += "'";
+  result += '\'';
   return result;
 }
 
@@ -496,7 +496,7 @@ MetadataResult RunBackslashCommand(ShellState& state,
   if (command == "timing") {
     auto enable = !ShellState::TimerEnabled();
     if (line.NextArgument(argument) &&
-        !duckdb::TryCastStringBool(argument.c_str(), enable, false)) {
+        !duckdb::TryCastStringBool(argument, enable, false)) {
       state.Print(PrintOutput::STDERR,
                   absl::StrCat("unrecognized value \"", argument, "\" for \"",
                                context, "\": Boolean expected\n"));

@@ -229,7 +229,7 @@ void KeyColumns::Reorder(size_t begin, std::span<const uint32_t> order) {
   };
   for (Column& column : _columns) {
     for (size_t part = 0; part < column.words_per_row; ++part) {
-      VisitOrderedWord(column.word_bytes, [&]<typename Word>() {
+      VisitOrderedWord(column.word_bytes, [&]<typename Word> {
         reorder(column.Words<Word>(part));
       });
     }
@@ -304,7 +304,7 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
   irs::Resolve<duckdb::FixedWidthTypes>(
     column.type, [&]<typename T> IRS_FORCE_INLINE {
       using Word = OrderedWordOf<T>;
-      const auto add = [&]<size_t Part>() {
+      const auto add = [&]<size_t Part> {
         Word* const words = column.Words<Word>(Part);
         ordering::WordRange& range = column.range.words[Part];
         if (starts) {

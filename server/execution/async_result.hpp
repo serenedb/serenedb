@@ -98,7 +98,7 @@ class AsyncResult {
   AsyncResultType result_type{AsyncResultType::INVALID};
   //! The thread pool that the async_tasks are scheduled onto when BLOCKED
   TaskSchedulerType pool_type{TaskSchedulerType::REGULAR};
-  std::vector<std::unique_ptr<AsyncTask>> async_tasks{};
+  std::vector<std::unique_ptr<AsyncTask>> async_tasks;
 };
 
 }  // namespace duckdb

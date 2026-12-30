@@ -286,8 +286,7 @@ static void CollectExpressionMarkerReferences(
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& colref) {
       if (colref.Depth() == 0 &&
-          marker_indexes.find(colref.Binding().table_index) !=
-            marker_indexes.end()) {
+          marker_indexes.contains(colref.Binding().table_index)) {
         referenced_markers.insert(colref.Binding().table_index);
       }
     });
@@ -427,7 +426,7 @@ static bool PushFilterIntoDependentJoinInput(
   std::vector<std::reference_wrapper<LogicalProjection>> projections;
   while (input.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(input.get());
-    projections.push_back(projection);
+    projections.emplace_back(projection);
     input = *projection.children[0];
   }
   if (input.get().type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
@@ -2034,7 +2033,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
     } else if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
       return false;
     }
-    path.push_back(op);
+    path.emplace_back(op);
     current_op = *op.children[0];
   }
 
@@ -2689,8 +2688,7 @@ bool GeneratedDomainJoinEliminator::TryRewrite(
       auto& join = downCast<LogicalComparisonJoin>(*op);
       const auto preserve_mark_evidence =
         join.join_type == JoinType::MARK &&
-        preserve_marker_indexes.find(join.mark_index) !=
-          preserve_marker_indexes.end();
+        preserve_marker_indexes.contains(join.mark_index);
       if (((join.join_type == JoinType::ANTI && !FiltersByMark(join)) ||
            join.join_type == JoinType::RIGHT_ANTI || preserve_mark_evidence) &&
           IsEvidenceSide(*op, child_idx)) {
@@ -2921,12 +2919,12 @@ class OuterRowsInPlaceOfKeys {
       current.emplace(column, column);
     }
     *keys_slot = std::move(join.children[0]);
-    for (auto op = path.rbegin(); op != path.rend(); ++op) {
-      key_replacer.VisitOperatorBindings(*op);
-      if (op->get().type != LogicalOperatorType::LOGICAL_PROJECTION) {
+    for (auto& op : std::views::reverse(path)) {
+      key_replacer.VisitOperatorBindings(op);
+      if (op.get().type != LogicalOperatorType::LOGICAL_PROJECTION) {
         continue;
       }
-      auto& projection = downCast<LogicalProjection>(op->get());
+      auto& projection = downCast<LogicalProjection>(op.get());
       for (idx_t i = 0; i < outer_columns.size(); i++) {
         const ColumnBinding output(
           projection.table_index,

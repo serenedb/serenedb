@@ -293,7 +293,7 @@ std::optional<std::string> RenderPlainValue(const duckdb::Value& value) {
     }
     out += *rendered;
   }
-  out += "]";
+  out += ']';
   return out;
 }
 

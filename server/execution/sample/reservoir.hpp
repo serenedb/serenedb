@@ -41,7 +41,7 @@ enum class SamplingState : uint8_t {
 class ReservoirRNG : public RandomEngine {
  public:
   // return type must be called result type to be a valid URNG
-  typedef uint32_t result_type;
+  using result_type = uint32_t;
 
   explicit ReservoirRNG(int64_t seed) : RandomEngine(seed) {}
 
@@ -110,12 +110,11 @@ class BlockingSample {
 
   std::unique_ptr<BaseReservoirSampling> base_reservoir_sample;
   //! The sample type
-  SampleType type;
+  SampleType type{SampleType::BLOCKING_SAMPLE};
 
  public:
   explicit BlockingSample(int64_t seed = -1)
-    : base_reservoir_sample(std::make_unique<BaseReservoirSampling>(seed)),
-      type(SampleType::BLOCKING_SAMPLE) {}
+    : base_reservoir_sample(std::make_unique<BaseReservoirSampling>(seed)) {}
   virtual ~BlockingSample() = default;
 
   //! Add a chunk of data to the sample

@@ -158,7 +158,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(
       // check for each of the grouping sets if they contain all groups
       for (auto& binding : bindings) {
         if (binding.table_index == aggr.group_index &&
-            grp.find(binding.column_index) == grp.end()) {
+            !grp.contains(binding.column_index)) {
           can_pushdown_filter = false;
           break;
         }

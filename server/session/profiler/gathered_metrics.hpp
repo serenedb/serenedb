@@ -65,7 +65,7 @@ class GatheredMetrics {
   bool AnyOperatorMetricTracked() const;
 
   template<typename T>
-  void SetMetric(const typename T::METRIC_TYPE& value) {
+  void SetMetric(const T::METRIC_TYPE& value) {
     SetMetric(T::Name, value);
   }
 

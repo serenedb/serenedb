@@ -252,8 +252,7 @@ class TypedTokenizer : public Tokenizer {
   using Tokenizer::Tokenizer;
 
   template<typename Self = Impl>
-  static ptr Make(const typename Self::Options& options,
-                  const MakeContext& ctx) {
+  static ptr Make(const Self::Options& options, const MakeContext& ctx) {
     if constexpr (std::is_constructible_v<Self, const typename Self::Options&,
                                           const MakeContext&>) {
       return std::make_unique<Self>(options, ctx);

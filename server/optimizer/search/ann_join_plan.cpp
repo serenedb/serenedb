@@ -217,13 +217,13 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
   }
 
   std::vector<std::unique_ptr<duckdb::Expression>*> conjuncts;
-  auto* below = &select.children[0];
+  auto* below = select.children.data();
   while ((*below)->type == duckdb::LogicalOperatorType::LOGICAL_FILTER &&
          (*below)->children.size() == 1) {
     for (auto& conjunct : (*below)->expressions) {
       conjuncts.push_back(&conjunct);
     }
-    below = &(*below)->children[0];
+    below = (*below)->children.data();
   }
   if ((*below)->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
     return nullptr;

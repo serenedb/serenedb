@@ -13,8 +13,7 @@
 
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct IPCBuffer {
   idx_t pos = 0;
@@ -43,5 +42,4 @@ class IPCBufferStreamReader final : public IPCStreamReader {
   IPCBuffer cur_buffer;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

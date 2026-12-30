@@ -19,6 +19,7 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 
+#include <algorithm>
 #include <fstream>
 #include <mutex>
 #include <utility>
@@ -79,12 +80,7 @@ QueryProfileResult& QueryProfileResult::AppendObject() {
   return AddChild(*this, QueryProfileResultKind::OBJECT, {});
 }
 
-QueryProfiler::QueryProfiler(ClientContext& context_p)
-  : context(context_p),
-    running(false),
-    query_requires_profiling(false),
-    is_explain_analyze(false),
-    metrics_finalized(false) {}
+QueryProfiler::QueryProfiler(ClientContext& context_p) : context(context_p) {}
 
 bool QueryProfiler::IsEnabled() const {
   return is_explain_analyze ||
@@ -440,13 +436,11 @@ void OperatorMetrics::GatherMetrics(ClientContext& context, double elapsed_time,
   }
   auto& buffer_manager = BufferManager::GetBufferManager(context);
   auto used_memory = buffer_manager.GetBufferPool().GetUsedMemory(false);
-  if (used_memory > system_peak_buffer_manager_memory) {
-    system_peak_buffer_manager_memory = used_memory;
-  }
+  system_peak_buffer_manager_memory =
+    std::max(system_peak_buffer_manager_memory, used_memory);
   auto used_swap = buffer_manager.GetUsedSwap();
-  if (used_swap > system_peak_temp_directory_size) {
-    system_peak_temp_directory_size = used_swap;
-  }
+  system_peak_temp_directory_size =
+    std::max(system_peak_temp_directory_size, used_swap);
 }
 
 void OperatorMetrics::MergeInternal(const OperatorMetrics& other) {
@@ -455,13 +449,10 @@ void OperatorMetrics::MergeInternal(const OperatorMetrics& other) {
   intermediate_size_bytes += other.intermediate_size_bytes;
   rows_scanned += other.rows_scanned;
   row_groups_scanned += other.row_groups_scanned;
-  if (other.system_peak_buffer_manager_memory >
-      system_peak_buffer_manager_memory) {
-    system_peak_buffer_manager_memory = other.system_peak_buffer_manager_memory;
-  }
-  if (other.system_peak_temp_directory_size > system_peak_temp_directory_size) {
-    system_peak_temp_directory_size = other.system_peak_temp_directory_size;
-  }
+  system_peak_buffer_manager_memory = std::max(
+    system_peak_buffer_manager_memory, other.system_peak_buffer_manager_memory);
+  system_peak_temp_directory_size = std::max(
+    system_peak_temp_directory_size, other.system_peak_temp_directory_size);
 }
 
 void OperatorMetrics::Accumulate(const OperatorMetrics& other) {
@@ -574,16 +565,12 @@ void QueryProfiler::Flush(OperatorProfiler& profiler) {
       info.SetExtraInfo(node.second.GetExtraInfo());
     }
 
-    if (node.second.system_peak_buffer_manager_memory >
-        query_metrics.system_peak_buffer_memory) {
-      query_metrics.system_peak_buffer_memory =
-        node.second.system_peak_buffer_manager_memory;
-    }
-    if (node.second.system_peak_temp_directory_size >
-        query_metrics.system_peak_temp_dir_size) {
-      query_metrics.system_peak_temp_dir_size =
-        node.second.system_peak_temp_directory_size;
-    }
+    query_metrics.system_peak_buffer_memory =
+      std::max(query_metrics.system_peak_buffer_memory,
+               node.second.system_peak_buffer_manager_memory);
+    query_metrics.system_peak_temp_dir_size =
+      std::max(query_metrics.system_peak_temp_dir_size,
+               node.second.system_peak_temp_directory_size);
     node.second.ResetMetrics();
   }
 }
@@ -816,7 +803,7 @@ static void QueryProfileResultToJSON(JSONStringWriter& writer,
         sorted_children;
       sorted_children.reserve(node.children.size());
       for (auto& child : node.children) {
-        sorted_children.push_back(*child);
+        sorted_children.emplace_back(*child);
       }
       absl::c_sort(sorted_children, [](const QueryProfileResult& a,
                                        const QueryProfileResult& b) {

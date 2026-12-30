@@ -70,10 +70,9 @@ struct StoreOp {
 // rows at [offset, offset + count). base: accumulated byte offset from the
 // state slot start to this field's parent base. Each child's field_offset is
 // relative to that parent base.
-static void SerializeField(const LogicalType& type,
-                           const AggregateStateField& field, Vector& result,
-                           idx_t count, const data_ptr_t* addresses, idx_t base,
-                           idx_t offset) {
+void SerializeField(const LogicalType& type, const AggregateStateField& field,
+                    Vector& result, idx_t count, const data_ptr_t* addresses,
+                    idx_t base, idx_t offset) {
   switch (field.kind) {
     case AggregateFieldKind::OPTIONAL_VALUE:
       D_ASSERT(field.children.size() == 1);
@@ -174,12 +173,11 @@ static void SerializeField(const LogicalType& type,
 // Recursively deserialize an input vector into a packed state buffer.
 // base: accumulated byte offset within each state slot for this field's parent
 // base.
-static void DeserializeField(const LogicalType& type,
-                             const AggregateStateField& field,
-                             const Vector& input_vec, idx_t count,
-                             data_ptr_t dest_buffer, idx_t stride, idx_t base,
-                             ArenaAllocator& allocator,
-                             StateMemoryOwnership ownership) {
+void DeserializeField(const LogicalType& type, const AggregateStateField& field,
+                      const Vector& input_vec, idx_t count,
+                      data_ptr_t dest_buffer, idx_t stride, idx_t base,
+                      ArenaAllocator& allocator,
+                      StateMemoryOwnership ownership) {
   switch (field.kind) {
     case AggregateFieldKind::OPTIONAL_VALUE: {
       D_ASSERT(field.children.size() == 1);

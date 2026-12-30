@@ -229,7 +229,7 @@ static bool SectionMatchesFilter(std::string_view section_id,
     return true;
   }
   // Check if section_path contains the filter as a component
-  if (section_path.find(absl::StrCat("/", filter, "/")) != std::string::npos ||
+  if (section_path.contains(absl::StrCat("/", filter, "/")) ||
       absl::EndsWith(section_path, absl::StrCat("/", filter))) {
     return true;
   }
@@ -247,7 +247,7 @@ static void AddTrailingColumns(
   // column produces a struct no md_block consumer accepts.
   if (options.include_filepath) {
     names.emplace_back("filename");
-    return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+    return_types.emplace_back(LogicalTypeId::VARCHAR);
   }
   // Optional add-on extractor columns (extract_extensions param)
   if (options.extract_wikilinks) {
@@ -288,21 +288,21 @@ static void MarkdownSchema(MarkdownReadKind kind,
     }
     case MarkdownReadKind::SECTIONS:
       names.emplace_back("section_id");
-      return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+      return_types.emplace_back(LogicalTypeId::VARCHAR);
       names.emplace_back("section_path");
-      return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+      return_types.emplace_back(LogicalTypeId::VARCHAR);
       names.emplace_back("level");
-      return_types.emplace_back(LogicalType(LogicalTypeId::INTEGER));
+      return_types.emplace_back(LogicalTypeId::INTEGER);
       names.emplace_back("title");
-      return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+      return_types.emplace_back(LogicalTypeId::VARCHAR);
       names.emplace_back("content");
       return_types.emplace_back(ContentType(options));
       names.emplace_back("parent_id");
-      return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+      return_types.emplace_back(LogicalTypeId::VARCHAR);
       names.emplace_back("start_line");
-      return_types.emplace_back(LogicalType(LogicalTypeId::BIGINT));
+      return_types.emplace_back(LogicalTypeId::BIGINT);
       names.emplace_back("end_line");
-      return_types.emplace_back(LogicalType(LogicalTypeId::BIGINT));
+      return_types.emplace_back(LogicalTypeId::BIGINT);
       if (options.include_stats) {
         names.emplace_back("stats");
         return_types.emplace_back(markdown_writer::StatsType());
@@ -312,21 +312,21 @@ static void MarkdownSchema(MarkdownReadKind kind,
       // Uses md_block shape: kind, element_type, content, level, encoding,
       // attributes, element_order
       names.emplace_back("kind");
-      return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+      return_types.emplace_back(LogicalTypeId::VARCHAR);
       names.emplace_back("element_type");
-      return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+      return_types.emplace_back(LogicalTypeId::VARCHAR);
       names.emplace_back("content");
-      return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+      return_types.emplace_back(LogicalTypeId::VARCHAR);
       names.emplace_back("level");
-      return_types.emplace_back(LogicalType(LogicalTypeId::INTEGER));
+      return_types.emplace_back(LogicalTypeId::INTEGER);
       names.emplace_back("encoding");
-      return_types.emplace_back(LogicalType(LogicalTypeId::VARCHAR));
+      return_types.emplace_back(LogicalTypeId::VARCHAR);
       names.emplace_back("attributes");
       return_types.emplace_back(
         LogicalType::MAP(LogicalType(LogicalTypeId::VARCHAR),
                          LogicalType(LogicalTypeId::VARCHAR)));
       names.emplace_back("element_order");
-      return_types.emplace_back(LogicalType(LogicalTypeId::INTEGER));
+      return_types.emplace_back(LogicalTypeId::INTEGER);
       break;
   }
   AddTrailingColumns(options, return_types, names);

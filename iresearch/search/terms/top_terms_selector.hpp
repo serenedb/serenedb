@@ -131,7 +131,7 @@ class TopTermsSelector : private util::Noncopyable {
  public:
   using state_type = State;
   static_assert(std::is_nothrow_move_assignable_v<state_type>);
-  using key_type = typename state_type::key_type;
+  using key_type = state_type::key_type;
 
   explicit TopTermsSelector(size_t size) : _best{std::max(size_t{1}, size)} {}
 
@@ -190,7 +190,7 @@ template<typename State>
 class TiedTermsSelector : private util::Noncopyable {
  public:
   using state_type = State;
-  using key_type = typename state_type::key_type;
+  using key_type = state_type::key_type;
 
   explicit TiedTermsSelector(size_t size)
     : _size{std::max(size_t{1}, size)}, _keys{_size}, _compact_at{2 * _size} {}

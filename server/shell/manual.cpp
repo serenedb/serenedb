@@ -18,6 +18,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
+#include <algorithm>
 #include <functional>
 #include <ranges>
 
@@ -345,9 +346,7 @@ std::string BuildSignature(const ManualItem& item, const ManualStyle& style) {
 std::string RenderManualPage(std::span<const ManualItem> items,
                              idx_t content_width, const ManualStyle& style,
                              const ManualHighlighter& highlighter) {
-  if (content_width < 24) {
-    content_width = 24;
-  }
+  content_width = std::max<idx_t>(content_width, 24);
   Canvas canvas(content_width, highlighter);
 
   // reference markers, rules and the counter are colored with the (gray) layout

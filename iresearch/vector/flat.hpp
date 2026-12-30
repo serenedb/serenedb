@@ -107,31 +107,31 @@ struct FlatVector {
     }
 #endif
   }
-  static inline const_data_ptr_t GetData(Vector& vector) {
+  static const_data_ptr_t GetData(Vector& vector) {
     VerifyFlatOrConst(vector);
     return GetDataUnsafe(vector);
   }
-  static inline const_data_ptr_t GetData(const Vector& vector) {
+  static const_data_ptr_t GetData(const Vector& vector) {
     VerifyFlatOrConst(vector);
     return GetDataUnsafe(vector);
   }
-  static inline data_ptr_t GetDataMutable(Vector& vector) {
+  static data_ptr_t GetDataMutable(Vector& vector) {
     VerifyFlatOrConst(vector);
     return GetDataMutableUnsafe(vector);
   }
-  static inline const_data_ptr_t GetDataUnsafe(const Vector& vector) {
+  static const_data_ptr_t GetDataUnsafe(const Vector& vector) {
     return vector.GetBufferRef() ? vector.GetBufferRef()->GetData() : nullptr;
   }
-  static inline data_ptr_t GetDataMutableUnsafe(Vector& vector) {
+  static data_ptr_t GetDataMutableUnsafe(Vector& vector) {
     return vector.GetBufferRef() ? vector.BufferMutable().GetData() : nullptr;
   }
   template<typename T>
-  static inline const T* GetData(const Vector& vector) {
+  static const T* GetData(const Vector& vector) {
     ConstantVector::VerifyVectorType<T>(vector);
     return GetDataUnsafe<T>(vector);
   }
   template<typename T>
-  static inline T* GetDataMutable(Vector& vector) {
+  static T* GetDataMutable(Vector& vector) {
     ConstantVector::VerifyVectorType<T>(vector);
     return GetDataMutableUnsafe<T>(vector);
   }
@@ -160,29 +160,28 @@ struct FlatVector {
     buffer_ref->SetVectorSize(new_size);
   }
   template<typename T>
-  static inline const T* GetDataUnsafe(const Vector& vector) {
+  static const T* GetDataUnsafe(const Vector& vector) {
     return reinterpret_cast<const T*>(GetData(vector));
   }
   template<typename T>
-  static inline T* GetDataMutableUnsafe(Vector& vector) {
+  static T* GetDataMutableUnsafe(Vector& vector) {
     return reinterpret_cast<T*>(GetDataMutableUnsafe(vector));
   }
   static void SetData(Vector& vector, data_ptr_t data, count_t count);
   template<typename T>
-  static inline T GetValue(Vector& vector, idx_t idx) {
+  static T GetValue(Vector& vector, idx_t idx) {
     VerifyFlatVector(vector);
     return FlatVector::GetData<T>(vector)[idx];
   }
-  static inline const ValidityMask& Validity(const Vector& vector) {
+  static const ValidityMask& Validity(const Vector& vector) {
     VerifyFlatVector(vector);
     return vector.Buffer().GetValidityMask();
   }
-  static inline ValidityMask& ValidityMutable(Vector& vector) {
+  static ValidityMask& ValidityMutable(Vector& vector) {
     VerifyFlatVector(vector);
     return vector.BufferMutable().GetValidityMask();
   }
-  static inline void SetValidity(Vector& vector,
-                                 const ValidityMask& new_validity) {
+  static void SetValidity(Vector& vector, const ValidityMask& new_validity) {
     VerifyFlatVector(vector);
     auto& validity = vector.BufferMutable().GetValidityMask();
     validity.Initialize(new_validity);
@@ -192,7 +191,7 @@ struct FlatVector {
   static void SetNulls(Vector& vector, idx_t from, idx_t to);
   static void SetNulls(Vector& vector, const ValidityMask& valid, idx_t count,
                        idx_t offset = 0);
-  static inline bool IsNull(const Vector& vector, idx_t idx) {
+  static bool IsNull(const Vector& vector, idx_t idx) {
     D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
     auto& validity = vector.Buffer().GetValidityMask();
     return !validity.RowIsValid(idx);

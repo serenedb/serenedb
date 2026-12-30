@@ -19,6 +19,7 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
+#include <algorithm>
 #include <cmath>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
@@ -225,7 +226,7 @@ struct BuiltinTypeInfos {
 
 const LogicalTypeInfo* LogicalType::TryGetBuiltinTypeInfo(
   LogicalTypeId id) noexcept {
-  static const auto* builtins = []() noexcept {
+  static const auto* builtins = [] noexcept {
     // zero-initialized and never destroyed - types can still be destroyed
     // during static destruction
     static BuiltinTypeInfos result;
@@ -587,7 +588,7 @@ std::string LogicalType::ToString() const {
       }
       case LogicalTypeId::TEMPLATE: {
         if (!type.HasParameters()) {
-          result += "T";
+          result += 'T';
           break;
         }
         result += TemplateType::GetName(type);
@@ -994,9 +995,7 @@ static LogicalType DecimalSizeCheck(const LogicalType& left,
     auto new_width = NumericCast<uint8_t>(other_width + scale);
     //! Cap the width at max, if an actual value exceeds this, an exception will
     //! be thrown later
-    if (new_width > DecimalType::MaxWidth()) {
-      new_width = DecimalType::MaxWidth();
-    }
+    new_width = std::min(new_width, DecimalType::MaxWidth());
     return LogicalType::DECIMAL(new_width, scale);
   }
   return right;
@@ -1697,8 +1696,8 @@ const LogicalType& ListType::GetChildType(const LogicalType& type) {
   return downCast<ListTypeInfo>(info).child_type;
 }
 
-LogicalType LogicalType::LIST(const LogicalType& child) {
-  auto info = std::make_unique<ListTypeInfo>(child);
+LogicalType LogicalType::LIST(LogicalType child) {
+  auto info = std::make_unique<ListTypeInfo>(std::move(child));
   return LogicalType(LogicalTypeId::LIST, std::move(info));
 }
 
@@ -1856,33 +1855,22 @@ LogicalType LogicalType::TUPLE(std::vector<LogicalType> children) {
 //===--------------------------------------------------------------------===//
 // Map Type
 //===--------------------------------------------------------------------===//
-LogicalType LogicalType::MAP(const LogicalType& child_p) {
-  D_ASSERT(child_p.id() == LogicalTypeId::STRUCT);
-  auto& children = StructType::GetChildTypes(child_p);
+LogicalType LogicalType::MAP(const LogicalType& child) {
+  D_ASSERT(child.id() == LogicalTypeId::STRUCT);
+  auto& children = StructType::GetChildTypes(child);
   D_ASSERT(children.size() == 2);
-
-  // We do this to enforce that for every MAP created, the keys are called "key"
-  // and the values are called "value"
-
-  // This is done because for Vector the keys of the STRUCT are used in equality
-  // checks. Vector::Reference will throw if the types don't match
-  child_list_t<LogicalType> new_children(2);
-  new_children[0] = children[0];
-  new_children[0].first = "key";
-
-  new_children[1] = children[1];
-  new_children[1].first = "value";
-
-  auto child = LogicalType::STRUCT(std::move(new_children));
-  auto info = std::make_unique<ListTypeInfo>(child);
-  return LogicalType(LogicalTypeId::MAP, std::move(info));
+  return MAP(children[0].second, children[1].second);
 }
 
 LogicalType LogicalType::MAP(LogicalType key, LogicalType value) {
+  // The names are the same in every map, since vectors compare them:
+  // Vector::Reference throws if the types don't match
   child_list_t<LogicalType> child_types;
+  child_types.reserve(2);
   child_types.emplace_back("key", std::move(key));
   child_types.emplace_back("value", std::move(value));
-  return LogicalType::MAP(LogicalType::STRUCT(child_types));
+  auto info = std::make_unique<ListTypeInfo>(STRUCT(std::move(child_types)));
+  return LogicalType(LogicalTypeId::MAP, std::move(info));
 }
 
 const LogicalType& MapType::KeyType(const LogicalType& type) {
@@ -2032,11 +2020,11 @@ LogicalType ArrayType::ConvertDimensionsToList(const LogicalType& type) {
                                      : type;
 }
 
-LogicalType LogicalType::ARRAY(const LogicalType& child, optional_idx size) {
+LogicalType LogicalType::ARRAY(LogicalType child, optional_idx size) {
   const auto array_size = size.IsValid() ? size.GetIndex() : 0;
   D_ASSERT(array_size <= ArrayType::MAX_ARRAY_SIZE);
-  return LogicalType(LogicalTypeId::ARRAY,
-                     std::make_unique<ArrayTypeInfo>(child, array_size));
+  return LogicalType(LogicalTypeId::ARRAY, std::make_unique<ArrayTypeInfo>(
+                                             std::move(child), array_size));
 }
 
 //===--------------------------------------------------------------------===//

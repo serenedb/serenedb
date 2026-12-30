@@ -56,7 +56,7 @@
 namespace irs::detail::builder {
 
 template<typename Family>
-using Result = typename Family::Result;
+using Result = Family::Result;
 
 template<typename Family, typename Ctx>
 ScoreRecipe RecipeOf(const SegmentView& segment, const Ctx& ctx) noexcept {

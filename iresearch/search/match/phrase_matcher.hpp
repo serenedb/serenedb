@@ -98,7 +98,7 @@ struct TermPositionTraits<std::pair<Pos*, TermInterval>> {
 template<typename Iterator>
 class SinglePositionStrategy {
  public:
-  using Value = typename std::iterator_traits<Iterator>::value_type;
+  using Value = std::iterator_traits<Iterator>::value_type;
   using Traits = TermPositionTraits<Value>;
   using PositionImpl = Traits::PositionImpl;
 
@@ -141,7 +141,7 @@ class SinglePositionStrategy {
 template<typename Iterator>
 class IntervalPositionStrategy {
  public:
-  using Value = typename std::iterator_traits<Iterator>::value_type;
+  using Value = std::iterator_traits<Iterator>::value_type;
   using Traits = TermPositionTraits<Value>;
   using PositionImpl = Traits::PositionImpl;
 
@@ -557,8 +557,8 @@ class PhraseMatcher {
   static Side Whole() noexcept { return {.matches = 1, .boost = kNoBoost}; }
 
   template<bool Forward, bool Backward, bool BackwardFirst = false>
-  uint32_t NextPositionFrom(typename Positions::iterator lead_it) {
-    using Iterator = typename Positions::iterator;
+  uint32_t NextPositionFrom(Positions::iterator lead_it) {
+    using Iterator = Positions::iterator;
     using ReverseIterator = std::reverse_iterator<Iterator>;
     auto& lead = *lead_it->first;
     const auto end = _pos.end();

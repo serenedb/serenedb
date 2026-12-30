@@ -178,8 +178,8 @@ struct SortKeyIntervalOperator : SortKeyConstantOperator<interval_t> {
 };
 
 template<typename VISIT, typename OTHERWISE>
-static auto VisitSortKeyOperator(const LogicalType& type, VISIT&& visit,
-                                 OTHERWISE&& otherwise) {
+auto VisitSortKeyOperator(const LogicalType& type, VISIT&& visit,
+                          OTHERWISE&& otherwise) {
   return irs::ResolveOr<PrimitiveTypes>(
     type.InternalType(),
     [&]<typename T> IRS_FORCE_INLINE {
@@ -197,7 +197,7 @@ static auto VisitSortKeyOperator(const LogicalType& type, VISIT&& visit,
 }
 
 template<typename VISIT>
-static auto VisitSortKeyOperator(const LogicalType& type, VISIT&& visit) {
+auto VisitSortKeyOperator(const LogicalType& type, VISIT&& visit) {
   return VisitSortKeyOperator(
     type, visit, [&] { ThrowUnsupportedPhysicalType(type.InternalType()); });
 }
@@ -234,7 +234,7 @@ struct SortKeyChunk {
   idx_t result_index;
   bool has_result_index;
 
-  inline idx_t GetResultIndex(idx_t r) const {
+  idx_t GetResultIndex(idx_t r) const {
     return has_result_index ? result_index : r;
   }
 };
@@ -243,11 +243,9 @@ struct SortKeyChunk {
 // Get Sort Key Length
 //===--------------------------------------------------------------------===//
 struct SortKeyLengthInfo {
-  explicit SortKeyLengthInfo(idx_t size) : constant_length(0) {
-    variable_lengths.resize(size, 0);
-  }
+  explicit SortKeyLengthInfo(idx_t size) { variable_lengths.resize(size, 0); }
 
-  idx_t constant_length;
+  idx_t constant_length{0};
   std::vector<idx_t> variable_lengths;
 };
 
@@ -719,7 +717,7 @@ void CreateSortKeyInternal(DataChunk& input,
 }
 
 #ifdef D_ASSERT_IS_ENABLED
-static void AssertSortKeyRoundTrip(
+void AssertSortKeyRoundTrip(
   std::span<std::unique_ptr<SortKeyVectorData>> sort_key_data,
   std::span<const OrderModifiers> modifiers, const Vector& result,
   idx_t row_count) {
@@ -805,7 +803,7 @@ idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType& type,
     return 1;
   }
   result[0] = SortKeyVectorData::ValidByte(modifiers.null_type);
-  return 1 + VisitSortKeyOperator(type, [&]<typename OP>() {
+  return 1 + VisitSortKeyOperator(type, [&]<typename OP> {
            const auto input = Load<typename OP::TYPE>(value);
            return modifiers.order_type == OrderType::DESCENDING
                     ? OP::template Encode<true>(result + 1, input)
@@ -820,7 +818,7 @@ void CreateSortKeyHelpers::AppendSortKey(const LogicalType& type,
   const auto begin = key.size();
   auto end = begin + 1;
   if (value) {
-    end += VisitSortKeyOperator(type, [&]<typename OP>() {
+    end += VisitSortKeyOperator(type, [&]<typename OP> {
       return OP::GetEncodeLength(Load<typename OP::TYPE>(value));
     });
   }
@@ -946,15 +944,13 @@ struct DecodeSortKeyVectorData {
 
 struct DecodeSortKeyData {
   explicit DecodeSortKeyData(const string_t& sort_key)
-    : data(const_data_ptr_cast(sort_key.GetData())),
-      size(sort_key.GetSize()),
-      position(0) {}
+    : data(const_data_ptr_cast(sort_key.GetData())), size(sort_key.GetSize()) {}
 
   const_data_ptr_t data;
   idx_t size;
-  idx_t position;
+  idx_t position{0};
 
-  inline void RequireRemaining(idx_t required, const char* context) const {
+  void RequireRemaining(idx_t required, const char* context) const {
     (void)context;
     D_ASSERT(position <= size);
     D_ASSERT(required <= size - position);
@@ -1049,7 +1045,7 @@ idx_t DecodeSortKeyElements(DecodeSortKeyData& decode_data,
                             const idx_t most, const data_t list_delimiter) {
   const auto& type = result.GetType();
   if (!type.IsNested() && result.GetVectorType() == VectorType::FLAT_VECTOR) {
-    return VisitSortKeyOperator(type, [&]<typename OP>() {
+    return VisitSortKeyOperator(type, [&]<typename OP> {
       return irs::Resolve(vector_data.flip_bytes, [&]<bool FLIP_BYTES> {
         return TemplatedDecodeSortKeyElements<OP, FLIP_BYTES>(
           decode_data, vector_data, result, result_offset, most,
@@ -1200,7 +1196,7 @@ void DecodeSortKeyRecursive(DecodeSortKeyData decode_data[],
                          count);
       break;
     default:
-      VisitSortKeyOperator(result.GetType(), [&]<typename OP>() {
+      VisitSortKeyOperator(result.GetType(), [&]<typename OP> {
         TemplatedDecodeSortKey<OP>(decode_data, vector_data, result,
                                    result_offset, count);
       });

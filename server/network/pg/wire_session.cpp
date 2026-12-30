@@ -1472,7 +1472,7 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       batches.Fail(std::current_exception());
     }
   };
-  const auto publish = [&]() -> yaclib::Task<> {
+  const auto publish = [&] -> yaclib::Task<> {
     if (!feeding()) {
       batches.Release(std::exchange(retained, {}));
       co_return {};

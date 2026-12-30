@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The Hebrew calendar: a lunisolar calendar in which seven years of every
 //! nineteen gain a leap month, and in which the length of two of the months
@@ -71,5 +70,4 @@ class HebrewCalendar : public FieldCalendar {
   const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

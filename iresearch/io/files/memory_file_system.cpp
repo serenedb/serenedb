@@ -197,7 +197,7 @@ class MemoryFileHandle : public FileHandle {
  public:
   MemoryFileHandle(MemoryFileSystem& fs, std::shared_ptr<MemoryFile> file_p,
                    FileOpenFlags flags)
-    : FileHandle(fs, file_p->path, flags), file(std::move(file_p)) {}
+    : FileHandle(fs, file_p->path, std::move(flags)), file(std::move(file_p)) {}
 
   void Close() override {}
 

@@ -76,16 +76,15 @@ static void FlipChildren(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       auto& join = downCast<LogicalComparisonJoin>(op);
       join.join_type = InverseJoinType(join.join_type);
-      for (idx_t i = 0; i < join.conditions.size(); i++) {
-        auto& cond = join.conditions[i];
+      for (auto& cond : join.conditions) {
         if (cond.IsComparison()) {
           auto left_expr = cond.RightReference()->Copy();
           auto right_expr = cond.LeftReference()->Copy();
           auto flipped_comparison =
             FlipComparisonExpression(cond.GetComparisonType());
 
-          join.conditions[i] = JoinCondition(
-            std::move(left_expr), std::move(right_expr), flipped_comparison);
+          cond = JoinCondition(std::move(left_expr), std::move(right_expr),
+                               flipped_comparison);
         }
       }
       std::swap(join.left_projection_map, join.right_projection_map);
@@ -196,7 +195,7 @@ BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator& op,
 double BuildProbeSideOptimizer::GetBuildSize(std::vector<LogicalType> types,
                                              const idx_t cardinality) {
   // Row width in the hash table
-  types.push_back(LogicalType::HASH);
+  types.emplace_back(LogicalType::HASH);
   auto tuple_layout = TupleDataLayout();
   tuple_layout.Initialize(types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
   auto row_width = tuple_layout.GetRowWidth();

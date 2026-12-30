@@ -21,7 +21,7 @@
 namespace duckdb {
 
 ColumnAliasBinder::ColumnAliasBinder(SelectBindState& bind_state)
-  : bind_state(bind_state), visited_select_indexes() {}
+  : bind_state(bind_state) {}
 
 std::unique_ptr<ParsedExpression> ColumnAliasBinder::ResolveAlias(
   Binder& binder, ColumnRefExpression& colref) {

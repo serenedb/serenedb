@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The Chinese calendar: a lunisolar calendar in which a month starts on the
 //! day of a new moon and the year on the second new moon after the winter
@@ -26,7 +25,7 @@ namespace datetime {
 class ChineseCalendar : public FieldCalendar {
  public:
   explicit ChineseCalendar(std::unique_ptr<TimeZone> zone)
-    : FieldCalendar(std::move(zone)), has_leap_month_between_solstices(false) {}
+    : FieldCalendar(std::move(zone)) {}
 
   const char* GetType() const override { return "chinese"; }
   std::unique_ptr<Calendar> Copy() const override {
@@ -106,7 +105,7 @@ class ChineseCalendar : public FieldCalendar {
   void OffsetMonth(int32_t new_moon, int32_t dom, int32_t delta);
 
   //! Whether the year the calendar is set to holds a leap month
-  bool has_leap_month_between_solstices;
+  bool has_leap_month_between_solstices{false};
 };
 
 //! The Korean calendar, which follows the same rules as the Chinese one but
@@ -128,5 +127,4 @@ class DangiCalendar : public ChineseCalendar {
   idx_t GetSettingIndex() const override { return 1; }
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

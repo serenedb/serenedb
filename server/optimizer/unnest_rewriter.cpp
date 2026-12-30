@@ -87,9 +87,9 @@ void UnnestRewriterPlanUpdater::VisitExpression(
 
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
     auto& bound_column_ref = downCast<BoundColumnRefExpression>(*expr);
-    for (idx_t i = 0; i < replace_bindings.size(); i++) {
-      if (bound_column_ref.Binding() == replace_bindings[i].old_binding) {
-        bound_column_ref.BindingMutable() = replace_bindings[i].new_binding;
+    for (auto& replace_binding : replace_bindings) {
+      if (bound_column_ref.Binding() == replace_binding.old_binding) {
+        bound_column_ref.BindingMutable() = replace_binding.new_binding;
         break;
       }
     }
@@ -367,10 +367,10 @@ void UnnestRewriter::RewriteCandidate(
          topmost_ptr->get()->children.size() == 1 &&
          topmost_ptr->get()->children[0]->type !=
            LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    topmost_ptr = &topmost_ptr->get()->children[0];
+    topmost_ptr = topmost_ptr->get()->children.data();
     topmost_depth++;
   }
-  auto& topmost_op = *topmost_ptr->get();
+  auto& topmost_op = **topmost_ptr;
   if (!IsSupportedUnnestTop(topmost_op.type) ||
       topmost_op.children.size() != 1 ||
       topmost_op.children[0]->type !=
@@ -575,8 +575,8 @@ void UnnestRewriter::UpdateRHSBindings(
   auto& top_proj = downCast<LogicalProjection>(*path_to_unnest.front().get());
   std::vector<ColumnBinding> source_lhs_bindings;
   source_lhs_bindings.reserve(lhs_bindings.size());
-  for (idx_t i = 0; i < lhs_bindings.size(); i++) {
-    source_lhs_bindings.push_back(lhs_bindings[i].binding);
+  for (auto& lhs_binding : lhs_bindings) {
+    source_lhs_bindings.push_back(lhs_binding.binding);
   }
   // References above the RHS projection path should point at the LHS columns
   // exposed by the top projection. Expressions inside the path itself still

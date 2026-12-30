@@ -452,17 +452,12 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
 
   HashJoinGlobalSinkState(const PhysicalHashJoin& op_p,
                           ClientContext& context_p)
-    : finalized(false),
-      context(context_p),
+    : context(context_p),
       op(op_p),
       num_threads(TaskScheduler::QueryThreads(context)),
       temporary_memory_state(
         TemporaryMemoryManager::Get(context).Register(context)),
       active_local_states(0),
-      total_size(0),
-      max_partition_size(0),
-      max_partition_count(0),
-      probe_side_requirement(0),
       scanned_data(false) {
     hash_table = op.InitializeHashTable(context, INITIAL_RADIX_BITS);
     // Reserve the initial partition buffers before upstream hash tables are
@@ -556,7 +551,7 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
 
  public:
   //! Whether or not the hash table has been finalized
-  bool finalized;
+  bool finalized{false};
   //! Whether we are doing an external + some sizes
   bool external;
   bool keep_local_hash_tables = false;
@@ -602,10 +597,10 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
                     BufferManager::GetBufferManager(context).GetMaxMemory());
   }
 
-  idx_t total_size;
-  idx_t max_partition_size;
-  idx_t max_partition_count;
-  idx_t probe_side_requirement;
+  idx_t total_size{0};
+  idx_t max_partition_size{0};
+  idx_t max_partition_count{0};
+  idx_t probe_side_requirement{0};
 
   //! Hash tables built by each thread (owned by the corresponding local sink
   //! states)
@@ -912,10 +907,10 @@ SinkCombineResultType PhysicalHashJoin::Combine(
       // nothing to merge -- drop the empty thread-local hash table
       gstate.active_local_states--;
     } else if (lstate.keep_hash_table) {
-      gstate.local_hash_tables.push_back(*lstate.hash_table);
+      gstate.local_hash_tables.emplace_back(*lstate.hash_table);
     } else {
       gstate.owned_local_hash_tables.push_back(std::move(lstate.hash_table));
-      gstate.local_hash_tables.push_back(
+      gstate.local_hash_tables.emplace_back(
         *gstate.owned_local_hash_tables.back());
     }
     if (gstate.local_hash_tables.size() == gstate.active_local_states) {

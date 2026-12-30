@@ -15,6 +15,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <ranges>
 #include <span>
 
@@ -636,7 +637,6 @@ std::string BoxRenderer::TryFormatLargeNumber(std::string_view numeric,
     idx_t base;
     const char* name;
   };
-  static constexpr idx_t BASE_COUNT = 5;
   UnitBase bases[] = {{1000000ULL, "million"},
                       {1000000000ULL, "billion"},
                       {1000000000000ULL, "trillion"},
@@ -644,12 +644,12 @@ std::string BoxRenderer::TryFormatLargeNumber(std::string_view numeric,
                       {1000000000000000000ULL, "quintillion"}};
   idx_t base = 0;
   std::string unit;
-  for (idx_t i = 0; i < BASE_COUNT; i++) {
+  for (const auto& entry : bases) {
     // round the number according to this base
-    idx_t rounded_number = number + ((bases[i].base / 100ULL) / 2);
-    if (rounded_number >= bases[i].base) {
-      base = bases[i].base;
-      unit = bases[i].name;
+    idx_t rounded_number = number + ((entry.base / 100ULL) / 2);
+    if (rounded_number >= entry.base) {
+      base = entry.base;
+      unit = entry.name;
     }
   }
   if (unit.empty()) {
@@ -973,7 +973,7 @@ std::string BoxRendererImplementation::ConvertRenderValue(
     data_t byte_value = const_data_ptr_cast(input.data())[c];
     if (byte_value < 32) {
       // ASCII control character
-      result += "\\";
+      result += '\\';
       switch (input[c]) {
         case 7:
           // bell
@@ -1096,7 +1096,7 @@ struct JSONParser {
 
   struct Separator {
     Separator(char sep)  // NOLINT: allow implicit conversion
-      : sep(sep), inlined(false) {}
+      : sep(sep) {}
 
     char sep;
     bool inlined = false;
@@ -1169,7 +1169,7 @@ bool JSONParser::Process(const std::string& value) {
         case '[':
         case '{': {
           // add a newline and indentation based on the separator count
-          separators.push_back(c);
+          separators.emplace_back(c);
           HandleBracketOpen(c);
           can_parse_value = c == '[';
           break;
@@ -1842,9 +1842,7 @@ void BoxRendererImplementation::ComputeRenderWidths(
       for (idx_t c = 0; c < column_count; c++) {
         auto render_widths = FlatVector::GetData<uint64_t>(chunk.data[c]);
         for (idx_t r = 0; r < chunk.size(); r++) {
-          if (render_widths[r] > column_widths[c]) {
-            column_widths[c] = render_widths[r];
-          }
+          column_widths[c] = std::max(column_widths[c], render_widths[r]);
         }
       }
     }
@@ -1854,10 +1852,10 @@ void BoxRendererImplementation::ComputeRenderWidths(
   // figure out the total length
   // we start off with a pipe (|)
   total_render_length = 1;
-  for (idx_t c = 0; c < column_widths.size(); c++) {
+  for (const auto column_width : column_widths) {
     // each column has a space at the beginning, and a space plus a pipe (|) at
     // the end hence + 3
-    total_render_length += column_widths[c] + 3;
+    total_render_length += column_width + 3;
   }
   if (total_render_length < min_width) {
     // if there are hidden rows we should always display that
@@ -2029,11 +2027,11 @@ void BoxRendererImplementation::ComputeRenderWidths(
   std::vector<idx_t> new_widths;
   for (idx_t c = 0; c < column_count; c++) {
     if (pruned_columns.find(c) == pruned_columns.end()) {
-      column_map.push_back(c);
+      column_map.emplace_back(c);
       new_widths.push_back(column_widths[c]);
     } else if (!added_split_column) {
       // "..."
-      column_map.push_back(optional_idx());
+      column_map.emplace_back();
       new_widths.push_back(config.DOTDOTDOT_LENGTH);
       added_split_column = true;
     }
@@ -2227,8 +2225,7 @@ void BoxRendererImplementation::RenderValues(
   // render the values
   std::vector<column_t> columns_to_scan;
   std::vector<column_t> scan_indexes;
-  for (idx_t c = 0; c < column_map.size(); c++) {
-    auto column_idx = column_map[c];
+  for (const auto column_idx : column_map) {
     if (column_idx.IsValid()) {
       auto scan_column_idx = column_idx.GetIndex();
       columns_to_scan.push_back(scan_column_idx);

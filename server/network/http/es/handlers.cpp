@@ -377,9 +377,7 @@ std::string SearchRelation(std::string_view index, const SearchRequest& spec) {
 // A wildcard index pattern resolves against nothing here (no pattern
 // support yet); like ES with allow_no_indices, that is an empty 200 without
 // executing the query (rally telemetry searches .ml-anomalies-* this way).
-bool IsIndexPattern(std::string_view index) {
-  return index.find('*') != std::string_view::npos;
-}
+bool IsIndexPattern(std::string_view index) { return index.contains('*'); }
 
 // --- scroll: a stateless keyset cursor -------------------------------------
 // The scroll id is base64url of {index, raw query JSON, last "_id", size,

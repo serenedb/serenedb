@@ -33,12 +33,10 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
-namespace irs {
-namespace hits {
+namespace irs::hits {
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx);
 
 Root::ptr MakeEmpty();
 
-}  // namespace hits
-}  // namespace irs
+}  // namespace irs::hits

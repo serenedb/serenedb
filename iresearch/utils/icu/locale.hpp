@@ -24,8 +24,7 @@
 #include <string>
 #include <string_view>
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum class CaseLocale : uint8_t {
   ROOT,
@@ -80,5 +79,4 @@ class Locale {
   uint16_t base_length = 0;
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

@@ -53,7 +53,7 @@ class SimpleBufferedData : public BufferedData {
   void UnblockSinks() override;
   void AssertNoBlockedSinks() override;
   std::unique_ptr<ResultUnit> Scan() override;
-  inline idx_t BufferSize() const { return buffer_size; }
+  idx_t BufferSize() const { return buffer_size; }
 
  protected:
   //! The buffer will not accept more input, and blocking requires a non-empty

@@ -26,7 +26,7 @@ class TupleDataAllocator;
 struct TupleDataScatterFunction;
 struct TupleDataGatherFunction;
 
-typedef void (*tuple_data_scatter_function_t)(
+using tuple_data_scatter_function_t = void (*)(
   const Vector& source, const TupleDataVectorFormat& source_format,
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
@@ -38,7 +38,7 @@ struct TupleDataScatterFunction {
   std::vector<TupleDataScatterFunction> child_functions;
 };
 
-typedef void (*tuple_data_gather_function_t)(
+using tuple_data_gather_function_t = void (*)(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> list_vector,

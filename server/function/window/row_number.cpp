@@ -117,11 +117,8 @@ static void NtileData(ExecutionContext& context, DataChunk& eval_chunk,
         rdata.WriteNull();
         continue;
       }
-      if (n_param > n_total) {
-        // more groups allowed than we have values
-        // map every entry to a unique group
-        n_param = n_total;
-      }
+      // more groups allowed than we have values: every entry gets its own
+      n_param = std::min(n_param, n_total);
       int64_t n_size = (n_total / n_param);
       // find the row idx within the group
       idx_t partition_idx = 0;

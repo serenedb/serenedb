@@ -42,8 +42,8 @@ struct PartitionedColumnDataAppendState {
 
  public:
   template<bool fixed>
-  typename std::conditional<fixed, fixed_size_map_t<list_entry_t>,
-                            perfect_map_t<list_entry_t>>::type&
+  std::conditional_t<fixed, fixed_size_map_t<list_entry_t>,
+                     perfect_map_t<list_entry_t>>&
   GetMap() {
     throw NotImplementedException(
       "PartitionedColumnDataAppendState::GetMap for boolean value");
@@ -145,7 +145,7 @@ class PartitionedColumnData {
   PartitionedColumnData(const PartitionedColumnData& other);
 
   //! If the buffer is half full, we append to the partition
-  inline idx_t HalfBufferSize() const {
+  idx_t HalfBufferSize() const {
     D_ASSERT(std::has_single_bit(BufferSize()));
     return BufferSize() / 2;
   }

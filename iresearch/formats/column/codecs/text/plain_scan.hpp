@@ -219,6 +219,6 @@ inline constexpr DecompressionFunction kPlainOutput = [] consteval {
 
 template<typename Leaf>
 inline constexpr OutputFunctions kStringOutputs<PlainScan<Leaf>> =
-  TablesOf([]<ColumnOutput O>() { return &kPlainOutput<Leaf, O>; });
+  TablesOf([]<ColumnOutput O> { return &kPlainOutput<Leaf, O>; });
 
 }  // namespace irs::codecs::text

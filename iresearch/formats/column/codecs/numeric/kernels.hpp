@@ -89,7 +89,7 @@ void NarrowAs(size_t n, uint8_t* out, F value) noexcept {
 template<size_t kMax, typename F>
 void Narrow(size_t n, uint8_t stored, uint8_t* out, F value) noexcept {
   Resolve<StoredAxis<kMax>>(
-    stored, [&]<typename S>() IRS_FORCE_INLINE { NarrowAs<S>(n, out, value); });
+    stored, [&]<typename S> IRS_FORCE_INLINE { NarrowAs<S>(n, out, value); });
 }
 
 template<typename U, typename S>
@@ -102,7 +102,7 @@ void WidenAs(const uint8_t* in, size_t n, U* out) noexcept {
 template<typename U>
 void Widen(const uint8_t* in, size_t n, uint8_t stored, U* out) noexcept {
   Resolve<StoredAxis<sizeof(U)>>(
-    stored, [&]<typename S>() IRS_FORCE_INLINE { WidenAs<U, S>(in, n, out); });
+    stored, [&]<typename S> IRS_FORCE_INLINE { WidenAs<U, S>(in, n, out); });
 }
 
 inline uint64_t ShuffledItem(const uint8_t* in, size_t n, uint8_t stored,
@@ -185,7 +185,7 @@ size_t ShuffleAs(const uint8_t* in, size_t lane, size_t n,
 inline void Shuffle(const uint8_t* in, size_t lane, size_t n, uint8_t stored,
                     uint8_t* out) noexcept {
   const size_t done =
-    Resolve<StoredAxis<8>>(stored, [&]<typename S>() IRS_FORCE_INLINE {
+    Resolve<StoredAxis<8>>(stored, [&]<typename S> IRS_FORCE_INLINE {
       return ShuffleAs<sizeof(S)>(in, lane, n, out);
     });
   for (size_t i = done; i < n; ++i) {
@@ -230,7 +230,7 @@ size_t UnshuffleAs(const uint8_t* in, size_t lane, size_t n,
 inline void Unshuffle(const uint8_t* in, size_t lane, size_t n, uint8_t stored,
                       uint8_t* out) noexcept {
   const size_t done =
-    Resolve<StoredAxis<8>>(stored, [&]<typename S>() IRS_FORCE_INLINE {
+    Resolve<StoredAxis<8>>(stored, [&]<typename S> IRS_FORCE_INLINE {
       return UnshuffleAs<sizeof(S)>(in, lane, n, out);
     });
   for (uint8_t b = 0; b < stored; ++b) {
@@ -252,7 +252,7 @@ void WidenAddAs(const uint8_t* in, size_t n, U base, U* out) noexcept {
 template<typename U>
 void WidenAdd(const uint8_t* in, size_t n, uint8_t stored, U base,
               U* out) noexcept {
-  Resolve<StoredAxis<sizeof(U)>>(stored, [&]<typename S>() IRS_FORCE_INLINE {
+  Resolve<StoredAxis<sizeof(U)>>(stored, [&]<typename S> IRS_FORCE_INLINE {
     WidenAddAs<U, S>(in, n, base, out);
   });
 }
@@ -279,7 +279,7 @@ void UnshuffleWidenAdd(const uint8_t* in, size_t lane, size_t n, uint8_t stored,
                        U base, U* out) noexcept {
   SDB_ASSERT(stored < sizeof(U));
   const size_t done = Resolve<StoredAxis<sizeof(U) / 2>>(
-    stored, [&]<typename S>() IRS_FORCE_INLINE {
+    stored, [&]<typename S> IRS_FORCE_INLINE {
       return UnshuffleWidenAddAs<U, S>(in, lane, n, base, out);
     });
   for (size_t i = done; i < n; ++i) {
@@ -311,7 +311,7 @@ template<bool kWrite, typename U>
 U WidenPrefixSum(const uint8_t* in, size_t n, uint8_t stored, U acc, U offset,
                  U* out) noexcept {
   return Resolve<StoredAxis<sizeof(U)>>(
-    stored, [&]<typename S>() IRS_FORCE_INLINE {
+    stored, [&]<typename S> IRS_FORCE_INLINE {
       return PrefixSum<U, S, kWrite>(in, n, acc, offset, out);
     });
 }
@@ -375,8 +375,9 @@ RunEnds PrefixRunEndsAs(const uint8_t* in, size_t n, uint32_t* out) noexcept {
 inline RunEnds PrefixRunEnds(const uint8_t* in, size_t n, uint8_t width,
                              uint32_t* out) noexcept {
   return Resolve<StoredAxis<sizeof(uint32_t)>>(
-    width, [&]<typename S>()
-             IRS_FORCE_INLINE { return PrefixRunEndsAs<S>(in, n, out); });
+    width, [&]<typename S> IRS_FORCE_INLINE {
+      return PrefixRunEndsAs<S>(in, n, out);
+    });
 }
 
 template<typename U>

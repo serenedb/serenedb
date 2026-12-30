@@ -473,7 +473,7 @@ static ListOrder TakeOrder(BindScalarFunctionInput& input) {
                              nulls_first ? "NULLS FIRST" : "NULLS LAST"}) {
       arguments.push_back(
         std::make_unique<BoundConstantExpression>(Value(text)));
-      types.push_back(LogicalType::VARCHAR);
+      types.emplace_back(LogicalType::VARCHAR);
     }
   }
   function.SetNamedArguments(arguments.size(), {});

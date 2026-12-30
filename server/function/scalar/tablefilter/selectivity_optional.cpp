@@ -24,12 +24,7 @@ namespace duckdb {
 SelectivityStats::SelectivityStats(const idx_t n_vectors_to_check,
                                    const float selectivity_threshold)
   : n_vectors_to_check(n_vectors_to_check),
-    selectivity_threshold(selectivity_threshold),
-    status(FilterStatus::ACTIVE),
-    tuples_accepted(0),
-    tuples_processed(0),
-    vectors_processed(0),
-    pause_multiplier(0) {}
+    selectivity_threshold(selectivity_threshold) {}
 
 void SelectivityStats::Update(idx_t accepted, idx_t processed) {
   vectors_processed++;

@@ -19,8 +19,7 @@
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 #include "server/formats/rows/input.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 //! A half open byte range inside a record batch body
 struct BodyRange {
@@ -227,5 +226,4 @@ class IPCFileStreamReader final : public IPCStreamReader {
   ArrowIpcBody GetBody() override;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

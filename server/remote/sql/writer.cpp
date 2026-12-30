@@ -185,7 +185,7 @@ bool AppendList(const SqlDialect& dialect, std::string& out,
       return false;
     }
   }
-  out += ")";
+  out += ')';
   return true;
 }
 
@@ -194,7 +194,7 @@ bool AppendIn(const SqlDialect& dialect, std::string& out,
   if (!ComparesText(dialect, values.front()->GetReturnType())) {
     return AppendList(dialect, out, subject, values, false);
   }
-  out += "(";
+  out += '(';
   if (!AppendList(dialect, out, subject, values, false)) {
     return false;
   }
@@ -202,7 +202,7 @@ bool AppendIn(const SqlDialect& dialect, std::string& out,
   if (!AppendList(dialect, out, subject, values, true)) {
     return false;
   }
-  out += ")";
+  out += ')';
   return true;
 }
 
@@ -298,7 +298,7 @@ class ConflictWriter {
       return false;
     }
     AppendName(_dialect, _out, excluded ? "excluded" : _table);
-    _out += ".";
+    _out += '.';
     AppendName(_dialect, _out, names.back());
     return true;
   }

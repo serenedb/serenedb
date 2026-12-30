@@ -50,7 +50,7 @@ class CSVBufferHandle {
   const idx_t requested_size;
   const bool is_last_buffer;
   const idx_t buffer_idx;
-  inline const char* Ptr() const { return data; }
+  const char* Ptr() const { return data; }
 
  private:
   std::shared_ptr<void> keep;
@@ -84,7 +84,8 @@ class CSVBuffer {
 
   //! Allocates the buffer and fills it sequentially from the file handle's
   //! current position
-  void Load(CSVFileHandle& file_handle, std::shared_ptr<CSVBuffer> recycled);
+  void Load(CSVFileHandle& file_handle,
+            const std::shared_ptr<CSVBuffer>& recycled);
   bool Reusable() const {
     return handle.IsValid() && block && block->GetMemory().GetReaders() == 1;
   }

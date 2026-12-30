@@ -33,7 +33,7 @@ class ExtraOperatorInfo {
   static constexpr idx_t FILE_FILTER_TABLE_INDEX =
     DConstants::INVALID_INDEX - 1;
 
-  ExtraOperatorInfo() : file_filters(""), sample_options(nullptr) {}
+  ExtraOperatorInfo() : sample_options(nullptr) {}
   ExtraOperatorInfo(ExtraOperatorInfo&& extra_info) noexcept = default;
   ExtraOperatorInfo& operator=(ExtraOperatorInfo&& extra_info) noexcept =
     default;

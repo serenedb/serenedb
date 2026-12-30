@@ -246,8 +246,7 @@ void HivePartitioning::ApplyFiltersToFileList(
       std::vector<std::unique_ptr<Expression>>();
   }
 
-  for (idx_t i = 0; i < files.size(); i++) {
-    auto& file = files[i];
+  for (auto& file : files) {
     bool should_prune_file = false;
     auto known_values = GetKnownColumnValues(file.path, filter_info);
 

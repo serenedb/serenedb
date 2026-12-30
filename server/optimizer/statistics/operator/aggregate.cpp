@@ -295,7 +295,7 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,
   }
   const auto projection_idx = ProjectionIndex(group_idx);
   for (const auto& grouping_set : aggr.grouping_sets) {
-    if (grouping_set.find(projection_idx) == grouping_set.end()) {
+    if (!grouping_set.contains(projection_idx)) {
       return true;
     }
   }

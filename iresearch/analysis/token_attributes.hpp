@@ -25,7 +25,6 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
-#include "iresearch/utils/meta/attributes.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/string/string.hpp"
 

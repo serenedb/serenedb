@@ -58,18 +58,16 @@ struct JSONTransformOptions {
 
 struct TryParseDate {
   template<typename T>
-  static inline bool Operation(const StrpTimeFormat& format,
-                               const string_t& input, T& result,
-                               std::string& error_message) {
+  static bool Operation(const StrpTimeFormat& format, const string_t& input,
+                        T& result, std::string& error_message) {
     return format.TryParseDate(input, result, error_message);
   }
 };
 
 struct TryParseTimeStamp {
   template<typename T>
-  static inline bool Operation(const StrpTimeFormat& format,
-                               const string_t& input, T& result,
-                               std::string& error_message) {
+  static bool Operation(const StrpTimeFormat& format, const string_t& input,
+                        T& result, std::string& error_message) {
     return format.TryParseTimestamp(input, result, error_message);
   }
 };

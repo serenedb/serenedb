@@ -61,7 +61,7 @@ ExpressionExecutor::ExpressionExecutor(ClientContext& context,
 ExpressionExecutor::ExpressionExecutor(
   ClientContext& context, std::span<const std::unique_ptr<Expression>> exprs)
   : ExpressionExecutor(context) {
-  D_ASSERT(exprs.size() > 0);
+  D_ASSERT(!exprs.empty());
   for (auto& expr : exprs) {
     AddExpression(*expr);
   }

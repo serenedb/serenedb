@@ -41,33 +41,33 @@ struct ConstantVector {
 #endif
   }
 
-  static inline const_data_ptr_t GetData(const Vector& vector) {
+  static const_data_ptr_t GetData(const Vector& vector) {
     VerifyConstantVector(vector);
     return vector.GetBufferRef() ? vector.GetBufferRef()->GetData() : nullptr;
   }
-  static inline data_ptr_t GetData(Vector& vector) {
+  static data_ptr_t GetData(Vector& vector) {
     VerifyConstantVector(vector);
     return vector.GetBufferRef() ? vector.BufferMutable().GetData() : nullptr;
   }
   template<typename T>
-  static inline const T* GetDataUnsafe(const Vector& vector) {
+  static const T* GetDataUnsafe(const Vector& vector) {
     return reinterpret_cast<const T*>(GetData(vector));
   }
   template<typename T>
-  static inline T* GetDataUnsafe(Vector& vector) {
+  static T* GetDataUnsafe(Vector& vector) {
     return reinterpret_cast<T*>(GetData(vector));
   }
   template<typename T>
-  static inline const T* GetData(const Vector& vector) {
+  static const T* GetData(const Vector& vector) {
     VerifyVectorType<T>(vector);
     return GetDataUnsafe<T>(vector);
   }
   template<typename T>
-  static inline T* GetData(Vector& vector) {
+  static T* GetData(Vector& vector) {
     VerifyVectorType<T>(vector);
     return GetDataUnsafe<T>(vector);
   }
-  static inline bool IsNull(const Vector& vector) {
+  static bool IsNull(const Vector& vector) {
     D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
     auto& validity = vector.Buffer().GetValidityMask();
     return !validity.RowIsValid(0);
@@ -75,12 +75,12 @@ struct ConstantVector {
   //! Sets a vector to be a constant NULL vector
   static void SetNull(Vector& vector, count_t count);
   static void SetNull(Vector& vector, bool is_null);
-  static inline ValidityMask& Validity(Vector& vector) {
+  static ValidityMask& Validity(Vector& vector) {
     D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
     auto& validity = vector.BufferMutable().GetValidityMask();
     return validity;
   }
-  static inline const ValidityMask& Validity(const Vector& vector) {
+  static const ValidityMask& Validity(const Vector& vector) {
     D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
     auto& validity = vector.Buffer().GetValidityMask();
     return validity;

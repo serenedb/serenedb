@@ -539,7 +539,7 @@ void Transaction::WriteTo(Oid server) {
 }
 
 void Transaction::EndRemotes(absl::FunctionRef<void(RemoteSession&)> end) {
-  const auto next = [&]() -> RemotePart* {
+  const auto next = [&] -> RemotePart* {
     absl::MutexLock lock{&_remotes_mutex};
     RemotePart* open = nullptr;
     for (auto& remote : _remotes) {

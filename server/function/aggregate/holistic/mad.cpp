@@ -127,9 +127,9 @@ struct MadAccessor<dtime_tz_t, interval_t, dtime_t> {
 // first k + 1 elements of the union. The largest element in that combined
 // partition is the element at rank k.
 template<typename RESULT_TYPE, typename PAIR_OP, typename LEFT_OP>
-static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k,
-                           bool next, PAIR_OP&& pair, LEFT_OP&& left,
-                           RESULT_TYPE* dest, int64_t& hint) {
+void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool next,
+                    PAIR_OP&& pair, LEFT_OP&& left, RESULT_TYPE* dest,
+                    int64_t& hint) {
   D_ASSERT(k + 1 == left_count);
   D_ASSERT(next == (left_count == right_count));
 
@@ -233,7 +233,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    using INPUT_TYPE = typename STATE::InputType;
+    using INPUT_TYPE = STATE::InputType;
     using MAD = MadAccessor<INPUT_TYPE, T, MEDIAN_TYPE>;
     D_ASSERT(finalize_data.input.bind_data);
     auto& bind_data =

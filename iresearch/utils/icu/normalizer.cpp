@@ -37,8 +37,7 @@
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 namespace classify = irs::analysis::classify;
 
@@ -678,5 +677,4 @@ uint8_t Normalizer::CombiningClass(uint32_t c) {
   return GetCombiningClass(GetData(), c);
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

@@ -30,8 +30,7 @@
 #include <unistd.h>
 #endif
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //===--------------------------------------------------------------------===//
 // SimpleTimeZone
@@ -123,9 +122,7 @@ int32_t SimpleTimeZone::CompareToRule(int8_t month, int8_t month_len,
 
   // adjust the rule day for February 29 rules in non-leap years
   auto rule_day = rule.day;
-  if (rule_day > month_len) {
-    rule_day = month_len;
-  }
+  rule_day = std::min(rule_day, month_len);
 
   int32_t rule_dom = 0;
   switch (rule.day_mode) {
@@ -356,7 +353,7 @@ std::unique_ptr<TimeZone> SimpleTimeZone::Copy() const {
 // OlsonTimeZone
 //===--------------------------------------------------------------------===//
 OlsonTimeZone::OlsonTimeZone(std::string id_p, const TZZoneData& data_p)
-  : TimeZone(std::move(id_p)), data(data_p), final_start_millis(0) {
+  : TimeZone(std::move(id_p)), data(data_p) {
   if (data.final_rule < 0) {
     return;
   }
@@ -788,5 +785,4 @@ std::unique_ptr<TimeZone> TimeZone::TryCreateDefault() {
   return nullptr;
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

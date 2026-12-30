@@ -31,22 +31,22 @@ class GeometryTypeSet {
 
   static GeometryTypeSet Unknown() {
     GeometryTypeSet result;
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      result.sets[i] = 0xFF;
+    for (auto& set : result.sets) {
+      set = 0xFF;
     }
     return result;
   }
   static GeometryTypeSet Empty() {
     GeometryTypeSet result;
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      result.sets[i] = 0;
+    for (auto& set : result.sets) {
+      set = 0;
     }
     return result;
   }
 
   bool IsEmpty() const {
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      if (sets[i] != 0) {
+    for (const auto set : sets) {
+      if (set != 0) {
         return false;
       }
     }
@@ -54,8 +54,8 @@ class GeometryTypeSet {
   }
 
   bool IsUnknown() const {
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      if (sets[i] != 0xFF) {
+    for (const auto set : sets) {
+      if (set != 0xFF) {
         return false;
       }
     }
@@ -77,16 +77,16 @@ class GeometryTypeSet {
   }
 
   void Clear() {
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      sets[i] = 0;
+    for (auto& set : sets) {
+      set = 0;
     }
   }
 
   bool Has(GeometryType geom_type) const {
     const auto geom_idx = static_cast<uint8_t>(geom_type);
     D_ASSERT(geom_idx < PART_TYPES);
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      if (sets[i] & (1 << geom_idx)) {
+    for (const auto set : sets) {
+      if (set & (1 << geom_idx)) {
         return true;
       }
     }
@@ -128,9 +128,9 @@ class GeometryTypeSet {
     const auto geom_idx = static_cast<uint8_t>(geom_type);
     D_ASSERT(geom_idx < PART_TYPES);
     bool found = false;
-    for (uint8_t v_idx = 0; v_idx < VERT_TYPES; v_idx++) {
+    for (const auto set : sets) {
       for (uint8_t g_idx = 1; g_idx < PART_TYPES; g_idx++) {
-        if (!(sets[v_idx] & (1 << g_idx))) {
+        if (!(set & (1 << g_idx))) {
           continue;
         }
         if (g_idx != geom_idx) {

@@ -72,7 +72,7 @@ struct IsStateInputType<StateInputType<I>> : std::true_type {};
 //! type.
 template<typename T>
 struct IsStateTypeSource
-  : std::integral_constant<bool, std::is_same<T, StateReturnType>::value ||
+  : std::integral_constant<bool, std::is_same_v<T, StateReturnType> ||
                                    IsStateInputType<T>::value> {};
 
 //! The runtime types of a bound aggregate function - used to resolve the
@@ -92,7 +92,7 @@ LogicalType ResolveStateSourceType(const StateLayoutTypeInfo& info) {
     return info.argument_types[SOURCE::index];
   } else {
     static_assert(
-      std::is_same<SOURCE, StateReturnType>::value,
+      std::is_same_v<SOURCE, StateReturnType>,
       "the type source must be StateReturnType or StateInputType<INDEX>");
     return info.return_type;
   }
@@ -222,7 +222,7 @@ LogicalType FieldToLogicalType(const StateLayoutTypeInfo& info) {
   if constexpr (IsOptionalStateType<T>::value) {
     return FieldToLogicalType<typename T::value_type>(info);
   } else if constexpr (IsStateListType<T>::value) {
-    using SRC = typename T::SOURCE_TYPE;
+    using SRC = T::SOURCE_TYPE;
     if constexpr (IsStateTypeSource<SRC>::value) {
       return ResolveStateSourceType<SRC>(info);
     } else {
@@ -504,15 +504,15 @@ struct StateLayoutValue {
 };
 template<typename T>
 struct StateLayoutValue<T, std::enable_if_t<HasStructStateType<T>::value>> {
-  using type = typename StateLayoutValue<typename T::STATE_TYPE>::type;
+  using type = StateLayoutValue<typename T::STATE_TYPE>::type;
 };
 template<typename T>
 struct StateLayoutValue<OptionalStateType<T>> {
-  using type = typename StateLayoutValue<T>::type;
+  using type = StateLayoutValue<T>::type;
 };
 template<typename T>
 struct StateLayoutValue<StructStateType<T>> {
-  using type = typename StateLayoutValue<T>::type;
+  using type = StateLayoutValue<T>::type;
 };
 template<typename... Ts>
 struct StateLayoutValue<StructStateType<Ts...>,
@@ -554,7 +554,7 @@ template<typename T>
 AggregateStateField BuildStateField() {
   AggregateStateField field;
   if constexpr (IsOptionalStateType<T>::value) {
-    using V = typename T::value_type;
+    using V = T::value_type;
     field.kind = AggregateFieldKind::OPTIONAL_VALUE;
     auto value_child = BuildStateField<V>();
     value_child.field_offset = 0;
@@ -575,7 +575,7 @@ AggregateStateField BuildStateField() {
     field.kind = AggregateFieldKind::LIST;
     field.field_size = sizeof(LinkedList);
     field.field_alignment = alignof(LinkedList);
-    using SRC = typename T::SOURCE_TYPE;
+    using SRC = T::SOURCE_TYPE;
     if constexpr (IsStateTypeSource<SRC>::value) {
       // the elements are stored directly - the (PRIMITIVE) element field
       // resolves its type from the logical child

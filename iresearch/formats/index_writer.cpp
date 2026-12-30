@@ -68,14 +68,13 @@ bool IndexWriter::BuildVectors(const SegmentReader& columns,
       }
       auto info = *options->GetColumnOptions(ann).ann_info;
       if (info.kind == AnnKind::Hnsw) {
-        auto& hnsw = *_hnsw.emplace_back(
-          std::make_unique<HnswWriter>(std::move(info), bases));
+        auto& hnsw =
+          *_hnsw.emplace_back(std::make_unique<HnswWriter>(info, bases));
         hnsw.Compute(*column, *_ctx, donors, workers);
         continue;
       }
       SDB_ASSERT(info.kind == AnnKind::Ivf);
-      auto& ivf =
-        *_ivf.emplace_back(std::make_unique<IvfWriter>(std::move(info)));
+      auto& ivf = *_ivf.emplace_back(std::make_unique<IvfWriter>(info));
       ivf.Compute(*column, *_ctx);
       if (const auto* clusters = ivf.ClusterReader(*_ctx, columns)) {
         _clusters.push_back(clusters);

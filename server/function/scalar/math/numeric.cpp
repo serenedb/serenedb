@@ -298,7 +298,7 @@ struct HugeIntBitCntOperator {
 
 struct BitStringBitCntOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
+  static TR Operation(TA input) {
     TR count = Bit::BitCount(input);
     return UnsafeNumericCast<TR>(count);
   }
@@ -358,7 +358,7 @@ bool SignStatsBounds(const BaseStatistics& input_stats, int8_t& min_sign,
                      int8_t& max_sign) {
   auto min = NumericStats::GetMin<T>(input_stats);
   auto max = NumericStats::GetMax<T>(input_stats);
-  if constexpr (std::is_floating_point<T>::value) {
+  if constexpr (std::is_floating_point_v<T>) {
     if (Value::IsNan(min) || Value::IsNan(max)) {
       return false;
     }
@@ -595,7 +595,7 @@ inline T RoundDivide(T input, T power_of_ten) {
     D_ASSERT(power_of_ten >= 10);
     T quotient;
     T remainder;
-    if constexpr (std::is_same<T, hugeint_t>::value) {
+    if constexpr (std::is_same_v<T, hugeint_t>) {
       // hugeint division and modulo both run a full DivMod and discard half of
       // the result
       quotient = hugeint_t::DivMod(input, power_of_ten, remainder);
@@ -710,7 +710,7 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
       });
     }
   }
-  bound_function.GetArguments()[0] = argument_type;
+  bound_function.GetArguments()[0] = std::move(argument_type);
   bound_function.SetReturnType(
     LogicalType::DECIMAL(result_width, target_scale));
   return std::make_unique<RoundPrecisionFunctionData>(round_value, width,
@@ -720,7 +720,7 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
 template<typename ROUND_POLICY>
 struct RoundOperatorPrecision {
   template<typename TA>
-  static inline double Modifier(int32_t precision) {
+  static double Modifier(int32_t precision) {
     return precision < 0 ? std::pow(10, -TA(precision))
                          : std::pow(10, TA(precision));
   }
@@ -744,7 +744,7 @@ struct RoundOperatorPrecision {
   }
 
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA input, TB precision) {
+  static TR Operation(TA input, TB precision) {
     return Round<TA>(input, precision, Modifier<TA>(precision));
   }
 };
@@ -950,7 +950,7 @@ struct PowOperator {
 
 struct IEEEPowOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA base, TB exponent) {
+  static TR Operation(TA base, TB exponent) {
     return std::pow(base, exponent);
   }
 };
@@ -1189,12 +1189,12 @@ namespace {
 
 struct IsNanOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
+  static TR Operation(TA input) {
     return Value::IsNan(input);
   }
 };
 
-static std::unique_ptr<BaseStatistics> PropagateIsNanStats(
+std::unique_ptr<BaseStatistics> PropagateIsNanStats(
   ClientContext&, FunctionStatisticsInput& input) {
   D_ASSERT(input.child_stats.size() == 1);
   auto& child_stats = input.child_stats[0];
@@ -1463,7 +1463,7 @@ namespace {
 
 struct ATan2 {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return (double)std::atan2(left, right);
   }
 };
@@ -1570,7 +1570,7 @@ TA GreatestCommonDivisor(TA left, TA right) {
 
 struct GreatestCommonDivisorOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return GreatestCommonDivisor(left, right);
   }
 };

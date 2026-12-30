@@ -19,6 +19,6 @@
 
 namespace duckdb {
 
-typedef irs::containers::FlatHashMap<std::string, Value> profiler_metrics_t;
+using profiler_metrics_t = irs::containers::FlatHashMap<std::string, Value>;
 
 }  // namespace duckdb

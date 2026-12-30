@@ -298,7 +298,7 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(
           "argument %s",
           arguments[i]->GetName());
       }
-      bound_arguments.push_back(LogicalType::VARCHAR);
+      bound_arguments.emplace_back(LogicalType::VARCHAR);
     } else {
       // Value, cast to types that we can put in JSON
       bound_arguments.push_back(GetJSONType(casts, type, JSONFor::SQL));
@@ -1874,7 +1874,7 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions& loader) {
       // We skip this one here as it's handled in json_functions.cpp
       continue;
     }
-    const auto source_type = [&]() -> LogicalType {
+    const auto source_type = [&] -> LogicalType {
       switch (type.id()) {
         case LogicalTypeId::STRUCT:
           return LogicalType::STRUCT({{"any", LogicalType::ANY}});

@@ -23,7 +23,7 @@ namespace duckdb {
 ArenaAllocator::ArenaAllocator(Allocator& allocator, idx_t initial_capacity)
   : allocator(allocator), initial_capacity(initial_capacity) {}
 
-ArenaAllocator::ArenaAllocator(ArenaAllocator&& other)
+ArenaAllocator::ArenaAllocator(ArenaAllocator&& other) noexcept
   : ArenaAllocator(other.allocator, other.initial_capacity) {
   other.Move(*this);
 }
@@ -56,9 +56,7 @@ void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
   // capacity of the previous block can be bigger than the max capacity if we
   // allocate len > max capacity for new blocks - try to set it back to the max
   // capacity
-  if (capacity > ARENA_ALLOCATOR_MAX_CAPACITY) {
-    capacity = ARENA_ALLOCATOR_MAX_CAPACITY;
-  }
+  capacity = std::min(capacity, ARENA_ALLOCATOR_MAX_CAPACITY);
   // if we are below the max capacity - double the size of the block
   if (capacity < ARENA_ALLOCATOR_MAX_CAPACITY) {
     capacity *= 2;

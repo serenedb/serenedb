@@ -67,7 +67,7 @@ class Decimal {
 
   template<typename T>
   static void EncodeBigEndian(const T& value, idx_t size, data_ptr_t out) {
-    if constexpr (std::is_same<T, hugeint_t>::value) {
+    if constexpr (std::is_same_v<T, hugeint_t>) {
       const uint64_t bytes[] = {
         absl::big_endian::FromHost64(static_cast<uint64_t>(value.upper)),
         absl::big_endian::FromHost64(value.lower)};

@@ -39,9 +39,4 @@ EmptyPosition gNoPosition;
 
 PosAttr& PosAttr::empty() noexcept { return gNoPosition; }
 
-REGISTER_ATTRIBUTE(FreqAttr);
-REGISTER_ATTRIBUTE(PosAttr);
-REGISTER_ATTRIBUTE(OffsAttr);
-REGISTER_ATTRIBUTE(PayAttr);
-
 }  // namespace irs

@@ -160,8 +160,8 @@ class IntegerSeries {
 template<typename STEP>
 class TimestampSeries {
  public:
-  using T = typename STEP::Type;
-  using Zone = typename STEP::Zone;
+  using T = STEP::Type;
+  using Zone = STEP::Zone;
 
   static LogicalType Type() {
     return std::is_same_v<T, timestamp_t> ? LogicalType::TIMESTAMP
@@ -278,12 +278,12 @@ struct KindBindData final : public SeriesBindData {
     return std::make_unique<KindBindData>(*this);
   }
 
-  typename KIND::Zone zone;
+  KIND::Zone zone;
 };
 
 template<typename KIND>
 struct SeriesLocalState final : public LocalTableFunctionState {
-  explicit SeriesLocalState(const typename KIND::Zone* zone) : kind(zone) {}
+  explicit SeriesLocalState(const KIND::Zone* zone) : kind(zone) {}
 
   KIND kind;
   idx_t input_row = 0;

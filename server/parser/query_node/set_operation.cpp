@@ -34,7 +34,7 @@ SetOperationNode::SetOperationNode(
     children(std::move(children)) {}
 
 std::string SetOperationNode::ToString() const {
-  const auto keyword = [&]() -> std::string_view {
+  const auto keyword = [&] -> std::string_view {
     switch (setop_type) {
       case SetOperationType::UNION:
         return setop_all ? "UNION ALL" : "UNION";

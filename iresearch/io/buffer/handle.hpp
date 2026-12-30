@@ -60,16 +60,16 @@ class BufferHandle {
   //! Returns whether or not the BufferHandle is valid.
   bool IsValid() const { return node != nullptr; }
   //! Returns a pointer to the buffer data. Handle must be valid.
-  inline const_data_ptr_t Ptr() const {
+  const_data_ptr_t Ptr() const {
     D_ASSERT(IsValid());
     return node->GetData();
   }
   //! Returns a pointer to the buffer data. Handle must be valid.
-  inline const_data_ptr_t Ptr() {
+  const_data_ptr_t Ptr() {
     D_ASSERT(IsValid());
     return node->GetData();
   }
-  inline data_ptr_t GetDataMutable() {
+  data_ptr_t GetDataMutable() {
     D_ASSERT(IsValid());
     return node->GetDataMutable();
   }

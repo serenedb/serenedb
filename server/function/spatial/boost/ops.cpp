@@ -160,8 +160,8 @@ struct OverlayOut<2> {
 };
 
 template<int OUT_DIM>
-typename OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
-                                                   const BoostSingle& rhs) {
+OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
+                                          const BoostSingle& rhs) {
   typename OverlayOut<OUT_DIM>::type out;
   boost::variant2::visit(
     [&](const auto& a, const auto& b) {
@@ -177,9 +177,9 @@ typename OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
 }
 
 template<int OUT_DIM>
-typename OverlayOut<OUT_DIM>::type RunSameDim(const BoostOverlay op,
-                                              const BoostSingle& lhs,
-                                              const BoostSingle& rhs) {
+OverlayOut<OUT_DIM>::type RunSameDim(const BoostOverlay op,
+                                     const BoostSingle& lhs,
+                                     const BoostSingle& rhs) {
   typename OverlayOut<OUT_DIM>::type out;
   boost::variant2::visit(
     [&](const auto& a, const auto& b) {
@@ -199,8 +199,8 @@ typename OverlayOut<OUT_DIM>::type RunSameDim(const BoostOverlay op,
 }
 
 template<int OUT_DIM>
-typename OverlayOut<OUT_DIM>::type RunDifference(const BoostSingle& lhs,
-                                                 const BoostSingle& rhs) {
+OverlayOut<OUT_DIM>::type RunDifference(const BoostSingle& lhs,
+                                        const BoostSingle& rhs) {
   typename OverlayOut<OUT_DIM>::type out;
   boost::variant2::visit(
     [&](const auto& a, const auto& b) {
@@ -477,9 +477,7 @@ double ScanLineY(const BoostPolygon& polygon) {
   const auto centre = (lo + hi) / 2;
   const auto narrow = [&](const double y) {
     if (y <= centre) {
-      if (y > lo) {
-        lo = y;
-      }
+      lo = std::max(lo, y);
     } else if (y < hi) {
       hi = y;
     }

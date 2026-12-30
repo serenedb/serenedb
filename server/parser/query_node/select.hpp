@@ -47,7 +47,7 @@ class SelectNode : public QueryNode {
   //! QUALIFY clause
   std::unique_ptr<ParsedExpression> qualify;
   //! Aggregate handling during binding
-  AggregateHandling aggregate_handling;
+  AggregateHandling aggregate_handling{AggregateHandling::STANDARD_HANDLING};
   //! The SAMPLE clause
   std::unique_ptr<SampleOptions> sample;
 

@@ -11,8 +11,7 @@
 
 #include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 IPCBufferStreamReader::IPCBufferStreamReader(
   std::vector<ArrowIPCBuffer> buffers, Allocator& allocator)
@@ -83,5 +82,4 @@ ArrowIpcBody IPCBufferStreamReader::GetBody() {
   return result;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

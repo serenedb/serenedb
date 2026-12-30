@@ -75,7 +75,7 @@ struct BranchResult {
   std::vector<idx_t> aggregate_indices;
 };
 
-static optional_idx FindExpression(
+optional_idx FindExpression(
   const std::vector<std::unique_ptr<Expression>>& expressions,
   const Expression& needle) {
   for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {
@@ -86,8 +86,8 @@ static optional_idx FindExpression(
   return optional_idx();
 }
 
-static void AddOrderExpressions(DistinctAggregateSet& set,
-                                const BoundAggregateExpression& aggregate) {
+void AddOrderExpressions(DistinctAggregateSet& set,
+                         const BoundAggregateExpression& aggregate) {
   if (!aggregate.GetOrderBys()) {
     return;
   }
@@ -101,7 +101,7 @@ static void AddOrderExpressions(DistinctAggregateSet& set,
   }
 }
 
-static std::unique_ptr<BoundAggregateExpression> CreateFinalAggregate(
+std::unique_ptr<BoundAggregateExpression> CreateFinalAggregate(
   const BoundAggregateExpression& source, const DistinctAggregateSet& set,
   TableIndex input_table, idx_t input_column_offset, idx_t order_column_offset,
   optional_idx filter_column_offset = optional_idx()) {
@@ -149,7 +149,7 @@ static std::unique_ptr<BoundAggregateExpression> CreateFinalAggregate(
   return result;
 }
 
-static std::unique_ptr<LogicalOperator> CreateProjection(
+std::unique_ptr<LogicalOperator> CreateProjection(
   Optimizer& optimizer, std::unique_ptr<LogicalOperator> child,
   TableIndex child_group_index, TableIndex child_aggregate_index,
   const std::vector<std::unique_ptr<Expression>>& groups,
@@ -174,7 +174,7 @@ static std::unique_ptr<LogicalOperator> CreateProjection(
     projection_index, std::move(projection_expressions), std::move(child));
 }
 
-static BranchResult CreateDistinctBranch(
+BranchResult CreateDistinctBranch(
   Optimizer& optimizer, LogicalAggregate& aggr, const DistinctAggregateSet& set,
   std::unique_ptr<LogicalOperator> input,
   const column_binding_map_t<ColumnBinding>& input_replacements) {
@@ -252,7 +252,7 @@ static BranchResult CreateDistinctBranch(
   return result;
 }
 
-static void RebindRewriteExpression(
+void RebindRewriteExpression(
   std::unique_ptr<Expression>& expr,
   const column_binding_map_t<ColumnBinding>& replacement_map) {
   if (!expr || replacement_map.empty()) {
@@ -267,7 +267,7 @@ static void RebindRewriteExpression(
     });
 }
 
-static optional_idx FindExpression(
+optional_idx FindExpression(
   const std::vector<std::unique_ptr<Expression>>& expressions,
   const std::vector<std::unique_ptr<Expression>>& additional,
   const Expression& needle) {
@@ -283,8 +283,8 @@ static optional_idx FindExpression(
   return optional_idx();
 }
 
-static bool TryMergeRewrite(AggregateRewriteSet& target, idx_t source_index,
-                            AggregateRewritePlan& candidate) {
+bool TryMergeRewrite(AggregateRewriteSet& target, idx_t source_index,
+                     AggregateRewritePlan& candidate) {
   if (target.plan->stages.size() != candidate.stages.size() ||
       target.plan->result_stage != candidate.result_stage) {
     return false;
@@ -340,7 +340,7 @@ static bool TryMergeRewrite(AggregateRewriteSet& target, idx_t source_index,
   return true;
 }
 
-static BranchResult CreateRewriteBranch(
+BranchResult CreateRewriteBranch(
   Optimizer& optimizer, LogicalAggregate& aggr, AggregateRewriteSet& set,
   std::unique_ptr<LogicalOperator> input,
   const column_binding_map_t<ColumnBinding>& input_replacements) {
@@ -599,7 +599,7 @@ static BranchResult CreateRewriteBranch(
   return result;
 }
 
-static BranchResult CreateRegularBranch(
+BranchResult CreateRegularBranch(
   Optimizer& optimizer, LogicalAggregate& aggr,
   const std::vector<idx_t>& aggregate_indices,
   std::unique_ptr<LogicalOperator> input,
@@ -636,7 +636,7 @@ static BranchResult CreateRegularBranch(
   return result;
 }
 
-static std::unique_ptr<LogicalOperator> JoinBranches(
+std::unique_ptr<LogicalOperator> JoinBranches(
   const std::vector<BranchResult>& branches,
   std::vector<std::unique_ptr<LogicalOperator>> branch_plans,
   const std::vector<std::unique_ptr<Expression>>& groups) {
@@ -738,8 +738,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
       return false;
     }
     for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
-      if (aggr.grouping_sets[0].find(ProjectionIndex(group_idx)) ==
-          aggr.grouping_sets[0].end()) {
+      if (!aggr.grouping_sets[0].contains(ProjectionIndex(group_idx))) {
         return false;
       }
     }

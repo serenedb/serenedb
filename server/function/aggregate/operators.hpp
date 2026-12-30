@@ -92,35 +92,35 @@ inline double Max::Operation(double left, double right) {
 
 struct LogicalAnd {
   template<typename T>
-  static inline T Operation(T left, T right) {
+  static T Operation(T left, T right) {
     return left && right;
   }
 };
 
 struct LogicalOr {
   template<typename T>
-  static inline T Operation(T left, T right) {
+  static T Operation(T left, T right) {
     return left || right;
   }
 };
 
 struct BitAnd {
   template<typename T>
-  static inline T Operation(T left, T right) {
+  static T Operation(T left, T right) {
     return left & right;
   }
 };
 
 struct BitOr {
   template<typename T>
-  static inline T Operation(T left, T right) {
+  static T Operation(T left, T right) {
     return left | right;
   }
 };
 
 struct BitXor {
   template<typename T>
-  static inline T Operation(T left, T right) {
+  static T Operation(T left, T right) {
     return left ^ right;
   }
 };

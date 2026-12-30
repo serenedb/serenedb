@@ -39,8 +39,8 @@ bool TryParseConstantPattern(std::optional<Value> pattern_value,
 
 void ParseRegexOptions(const std::string& options, re2::RE2::Options& result,
                        bool* global_replace, bool* no_match_returns_input) {
-  for (idx_t i = 0; i < options.size(); i++) {
-    switch (options[i]) {
+  for (const char option : options) {
+    switch (option) {
       case 'c':
         // case-sensitive matching
         result.set_case_sensitive(true);
@@ -89,7 +89,7 @@ void ParseRegexOptions(const std::string& options, re2::RE2::Options& result,
         // ignore whitespace
         break;
       default:
-        throw InvalidInputException("Unrecognized Regex option %c", options[i]);
+        throw InvalidInputException("Unrecognized Regex option %c", option);
     }
   }
 }
@@ -187,7 +187,7 @@ void ThrowPatternError(const re2::RE2& pattern) {
 }  // namespace regexp_util
 
 RegexPatternCache::RegexPatternCache(re2::RE2::Options options_p)
-  : options(std::move(options_p)) {
+  : options(options_p) {
   entries.reserve(CAPACITY);
 }
 

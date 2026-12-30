@@ -13,6 +13,7 @@
 
 #include <absl/strings/match.h>
 
+#include <ranges>
 #include <string_view>
 
 #include "iresearch/utils/error/exception.hpp"
@@ -151,12 +152,12 @@ void PostgresHstoreGetFun(DataChunk& args, ExpressionState& state,
     [&](string_t hstore, string_t key) -> std::optional<string_t> {
       auto pairs = ParseHstore(hstore.AsView());
 
-      for (auto it = pairs.rbegin(); it != pairs.rend(); ++it) {
-        if (it->key == key.AsView()) {
-          if (!it->value) {
+      for (const auto& pair : std::views::reverse(pairs)) {
+        if (pair.key == key.AsView()) {
+          if (!pair.value) {
             return std::nullopt;
           }
-          return StringVector::AddString(result, *it->value);
+          return StringVector::AddString(result, *pair.value);
         }
       }
       return std::nullopt;

@@ -16,6 +16,8 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
+#include <algorithm>
+
 #include "iresearch/utils/string/fixed_string.hpp"
 #include "iresearch/utils/string/glob.hpp"
 #include "linenoise/linenoise.h"
@@ -28,9 +30,6 @@
 #include "server/shell/state.hpp"
 
 namespace duckdb_shell {
-
-MetadataResult ShowDocumentation(ShellState& state,
-                                 std::span<const std::string> args);
 
 MetadataResult ToggleAbout(ShellState& state,
                            std::span<const std::string> args) {
@@ -317,7 +316,7 @@ MetadataResult ShowHelp(ShellState& state, std::span<const std::string> args) {
       state.Print(absl::StrCat("Nothing matches '", args[1], "'\n"));
     }
   } else {
-    state.PrintHelp(0);
+    state.PrintHelp(nullptr);
   }
   return MetadataResult::SUCCESS;
 }
@@ -713,7 +712,7 @@ MetadataResult DisplayColors(ShellState& state,
   for (idx_t i = 0; i < static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT);
        i++) {
     auto color = static_cast<PrintColor>(i);
-    color_list.push_back(*ShellHighlight::GetColorInfo(color));
+    color_list.emplace_back(*ShellHighlight::GetColorInfo(color));
   }
   // group and sort the colors
   // groups color by whether or not their name contains certain words
@@ -776,7 +775,7 @@ MetadataResult SetReadLineVersion(ShellState& state,
 MetadataResult SetPager(ShellState& state, std::span<const std::string> args) {
   if (args.size() == 1) {
     // Show current pager status
-    const auto mode_str = [&]() -> std::string_view {
+    const auto mode_str = [&] -> std::string_view {
       switch (state.pager_mode) {
         case PagerMode::PAGER_OFF:
           return "off";
@@ -1048,7 +1047,7 @@ static const MetadataCommand metadata_commands[] = {
   {"width", 0, SetWidths, "NUM1 NUM2 ...",
    "Set minimum column widths for columnar output", 0,
    "Negative values right-justify"},
-  {nullptr, 0, nullptr, 0, nullptr},
+  {nullptr, 0, nullptr, nullptr, nullptr},
 };
 
 bool ShouldPrintCommand(const MetadataCommand& command,
@@ -1169,9 +1168,7 @@ idx_t ShellState::PrintHelp(const char* pattern) {
     }
     idx_t lhs_size = print_info.command_name.size() +
                      print_info.first_part.size() + MIN_SPACING;
-    if (lhs_size > max_lhs_size) {
-      max_lhs_size = lhs_size;
-    }
+    max_lhs_size = std::max(max_lhs_size, lhs_size);
   }
 
   // print
@@ -1222,7 +1219,7 @@ std::vector<std::string> ShellState::GetMetadataCompletions(const char* zLine,
     }
     zBuf[line_pos + 1] = '\0';
     if (found_match && line_pos + 1 >= nLine) {
-      result.push_back(zBuf);
+      result.emplace_back(zBuf);
     }
   }
   return result;

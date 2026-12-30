@@ -183,7 +183,7 @@ void ParquetLoggerPrefetchMetrics::GeneratePrefetchGroup(
   for (auto& chunk : all_chunks) {
     // We gotta figure out if we had any hitchhiker
     idx_t chunk_start = ParquetColumnChunkFileOffset(chunk);
-    if (registered_offsets.count(chunk_start) > 0) {
+    if (registered_offsets.contains(chunk_start)) {
       continue;
     }
     idx_t chunk_end =
@@ -921,10 +921,10 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
             context, ColumnIndex(child_index), schema.children[child_index]);
         }
       } else {
-        for (idx_t i = 0; i < indexes.size(); i++) {
-          auto child_index = indexes[i].GetPrimaryIndex();
-          children[child_index] = CreateReaderRecursive(
-            context, indexes[i], schema.children[child_index]);
+        for (const auto& index : indexes) {
+          auto child_index = index.GetPrimaryIndex();
+          children[child_index] =
+            CreateReaderRecursive(context, index, schema.children[child_index]);
         }
       }
       switch (schema.type.id()) {
@@ -1417,8 +1417,7 @@ void ParquetReader::InitializeSchema(ClientContext& context) {
   }
   root_schema = ParseSchema(context);
   irs::containers::ReserveMore(columns, root_schema->children.size());
-  for (idx_t i = 0; i < root_schema->children.size(); i++) {
-    auto& element = root_schema->children[i];
+  for (auto& element : root_schema->children) {
     columns.push_back(ParseColumnDefinition(*file_meta_data, element));
   }
 }

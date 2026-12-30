@@ -19,6 +19,8 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
+#include <ranges>
+
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -81,9 +83,9 @@ IcebergTableMetadata::GetSnapshotByTimestampMS(timestamp_ms_t timestamp) const {
     // snapshot_log is sorted ascending by timestamp_ms; walk newest-first and
     // return the first entry whose snapshot still exists in the snapshots map
     // (spec allows expired snapshots to leave dangling log entries).
-    for (auto it = snapshot_log.rbegin(); it != snapshot_log.rend(); ++it) {
-      if (it->second <= timestamp) {
-        if (auto snap = FindSnapshotByIdInternal(it->first)) {
+    for (const auto& entry : std::views::reverse(snapshot_log)) {
+      if (entry.second <= timestamp) {
+        if (auto snap = FindSnapshotByIdInternal(entry.first)) {
           return snap;
         }
       }
@@ -207,7 +209,7 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
                                        std::string& table_version,
                                        const IcebergOptions& options) {
   // TODO: Need to URL Encode table_version
-  std::string compression_suffix = "";
+  std::string compression_suffix;
   std::string url;
   if (options.metadata_compression_codec == "gzip") {
     compression_suffix = ".gz";
@@ -252,7 +254,7 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
 
 std::string IcebergTableMetadata::GetTableVersionFromHint(
   const std::string& meta_path, FileSystem& fs,
-  std::string version_file = DEFAULT_VERSION_HINT_FILE) {
+  const std::string& version_file = DEFAULT_VERSION_HINT_FILE) {
   return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs,
                                     CachingMode::NO_CACHING);
 }
@@ -262,7 +264,7 @@ std::string IcebergTableMetadata::GuessTableVersion(
   std::string selected_metadata;
   std::string version_pattern =
     "*";  // TODO: Different "table_version" strings could customize this
-  std::string compression_suffix = "";
+  std::string compression_suffix;
 
   auto& metadata_compression_codec = options.metadata_compression_codec;
   auto& version_format = options.version_name_format;
@@ -281,7 +283,7 @@ std::string IcebergTableMetadata::GuessTableVersion(
       StringUtil::Format(try_format, version_pattern, compression_suffix);
 
     auto found_versions = fs.Glob(fs.JoinPath(meta_path, glob_pattern));
-    if (found_versions.size() > 0) {
+    if (!found_versions.empty()) {
       selected_metadata =
         PickTableVersion(found_versions, version_pattern, glob_pattern);
       if (!selected_metadata.empty()) {  // Found one
@@ -686,9 +688,7 @@ JSONMutableValue IcebergTableMetadata::PartitionsToJSON(
 JSONMutableValue IcebergTableMetadata::TablePropertiesToJSON(
   JSONWriter& writer) const {
   auto properties_obj = writer.CreateObject();
-  for (auto& property : table_properties) {
-    auto& key = property.first;
-    auto& val = property.second;
+  for (const auto& [key, val] : table_properties) {
     properties_obj.AddString(key, val);
   }
   return properties_obj;

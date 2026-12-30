@@ -44,7 +44,7 @@ enum class PEGParseState {
 class PEGExpressionParser {
  public:
   explicit PEGExpressionParser(const std::vector<PEGToken>& tokens_p)
-    : tokens(tokens_p), pos(0) {}
+    : tokens(tokens_p) {}
 
   PEGExpression Parse() {
     auto root = ParseChoice();
@@ -56,7 +56,7 @@ class PEGExpressionParser {
 
  private:
   const std::vector<PEGToken>& tokens;
-  idx_t pos;
+  idx_t pos{0};
 
   bool HasNext() const { return pos < tokens.size(); }
   const PEGToken& Peek() const { return tokens[pos]; }
@@ -167,7 +167,7 @@ class PEGExpressionParser {
   }
 };
 
-static PEGExpression BuildExpression(const std::vector<PEGToken>& tokens) {
+PEGExpression BuildExpression(const std::vector<PEGToken>& tokens) {
   PEGExpressionParser parser(tokens);
   return parser.Parse();
 }

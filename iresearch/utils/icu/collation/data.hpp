@@ -18,12 +18,11 @@
 
 #include "iresearch/utils/icu/unit.hpp"
 
-namespace duckdb {
-namespace collation {
+namespace duckdb::collation {
 
 //! Collation elements are stored as (primary << 32) | (secondary << 16) |
 //! tertiary, where every weight is left-aligned in its field
-typedef uint64_t collation_element_t;
+using collation_element_t = uint64_t;
 
 //! Code points are mapped to a 32-bit trie value: the top two bits are the tag,
 //! the remaining bits are an index into the array selected by the tag
@@ -141,5 +140,4 @@ const CollationRoot& GetCollationRoot();
 //! does the work
 const CollationTailoring& GetCollationTailoring(uint32_t unit);
 
-}  // namespace collation
-}  // namespace duckdb
+}  // namespace duckdb::collation

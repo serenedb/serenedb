@@ -369,7 +369,7 @@ optional_ptr<LogicalGet> Binder::GetPassthroughTableFunctionGet(
 
 void Binder::BeginSubqueryBind(Binder& parent, ExpressionBinder& binder) {
   active_binders = parent.active_binders;
-  active_binders.push_back(binder);
+  active_binders.emplace_back(binder);
   outside_body = cte_barrier ? active_binders.size() : parent.outside_body;
 }
 

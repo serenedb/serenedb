@@ -871,8 +871,8 @@ static void CheckGroupingSetCubes(idx_t current_count, idx_t cube_count) {
 
 static GroupingSet VectorToGroupingSet(std::vector<ProjectionIndex>& indexes) {
   GroupingSet result;
-  for (idx_t i = 0; i < indexes.size(); i++) {
-    result.insert(indexes[i]);
+  for (const auto index : indexes) {
+    result.insert(index);
   }
   return result;
 }
@@ -957,8 +957,8 @@ std::vector<GroupingSet> PEGTransformerFactory::GroupByExpressionUnfolding(
     } else {
       GroupingSet current_set;
       result_sets.push_back(current_set);
-      for (idx_t i = 0; i < unfolding_sets.size(); i++) {
-        current_set.insert(unfolding_sets[i].begin(), unfolding_sets[i].end());
+      for (auto& unfolding_set : unfolding_sets) {
+        current_set.insert(unfolding_set.begin(), unfolding_set.end());
         result_sets.push_back(current_set);
       }
     }
@@ -1791,10 +1791,10 @@ std::vector<OrderByNode> PEGTransformerFactory::TransformOrderByAll(
   std::vector<OrderByNode> result;
   auto star_expr = std::make_unique<StarExpression>();
   star_expr->IsColumnsMutable() = true;
-  result.push_back(
-    OrderByNode(desc_or_asc.value_or(OrderType::ORDER_DEFAULT),
-                nulls_first_or_last.value_or(OrderByNullType::ORDER_DEFAULT),
-                std::move(star_expr)));
+  result.emplace_back(
+    desc_or_asc.value_or(OrderType::ORDER_DEFAULT),
+    nulls_first_or_last.value_or(OrderByNullType::ORDER_DEFAULT),
+    std::move(star_expr));
   return result;
 }
 

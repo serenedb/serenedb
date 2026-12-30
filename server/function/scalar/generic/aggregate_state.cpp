@@ -86,8 +86,8 @@ struct ExportAggregateBindData : public FunctionData {
   }
 };
 
-static AggregateStateLayout GetLayout(const BoundAggregateFunction& aggr,
-                                      optional_ptr<FunctionData> bind_data) {
+AggregateStateLayout GetLayout(const BoundAggregateFunction& aggr,
+                               optional_ptr<FunctionData> bind_data) {
   return aggr.GetStateType(bind_data);
 }
 
@@ -948,7 +948,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
   }
 
   auto state_layout = aggr.GetStateType(bind_data->bind_data.get()).type;
-  bound_function.GetArguments()[0] = state_layout;
+  bound_function.GetArguments()[0] = std::move(state_layout);
   bound_function.SetReturnType(
     CreateAggregateStateType(aggr, bind_data->bind_data.get()));
   return std::move(bind_data);

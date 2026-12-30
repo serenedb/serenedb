@@ -1198,7 +1198,7 @@ void ParquetWriter::GatherWrittenStatistics(
         std::vector<Value> type_strings;
         type_strings.reserve(type_names.size());
         for (const auto& type : type_names) {
-          type_strings.push_back(Value(absl::AsciiStrToLower(type)));
+          type_strings.emplace_back(absl::AsciiStrToLower(type));
         }
         column_stats["geo_types"] = Value::LIST(type_strings);
       }

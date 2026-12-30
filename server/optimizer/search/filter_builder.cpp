@@ -1382,8 +1382,8 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
 std::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryCall(
   std::string_view ts_name, duckdb::LogicalType return_type,
   std::vector<std::unique_ptr<duckdb::Expression>> children) {
-  duckdb::ScalarFunction fn(duckdb::Identifier{ts_name}, {}, return_type,
-                            nullptr);
+  duckdb::ScalarFunction fn(duckdb::Identifier{ts_name}, {},
+                            std::move(return_type), nullptr);
   duckdb::BoundScalarFunction bound_fn(fn);
   bound_fn.SetName(duckdb::Identifier{ts_name});
   return std::make_unique<duckdb::BoundFunctionExpression>(
@@ -2824,7 +2824,7 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
       }
       if (cast_type.id() == duckdb::LogicalTypeId::DOUBLE ||
           cast_type.id() == duckdb::LogicalTypeId::BOOLEAN) {
-        info->logical_type = cast_type;
+        info->logical_type = std::move(cast_type);
       } else if (cast_type.id() != duckdb::LogicalTypeId::BLOB) {
         return nullptr;
       }
@@ -2966,9 +2966,9 @@ void WithNumericValue(const duckdb::LogicalType& type,
                       const duckdb::Value& value, F&& f) {
   SDB_ASSERT(value.type() == type);
   const bool numeric = term_dict::DispatchNumericKind(
-    term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId Kind>() {
+    term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId Kind> {
       f(term_dict::PromoteNumericValue(term_dict::NumericValueOf<Kind>(
-        [&]<typename T>() { return value.GetValueUnsafe<T>(); })));
+        [&]<typename T> { return value.GetValueUnsafe<T>(); })));
     });
   SDB_ASSERT(numeric);
 }

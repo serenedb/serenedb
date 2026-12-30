@@ -485,8 +485,7 @@ class GappedLayout {
     if constexpr (std::is_same_v<Chunk, MixedChunk>) {
       return MixedChunk{_containers[i], _types[i]};
     } else {
-      return Chunk{
-        static_cast<const typename Chunk::Container*>(_containers[i])};
+      return Chunk{static_cast<const Chunk::Container*>(_containers[i])};
     }
   }
   IRS_FORCE_INLINE uint32_t Find(uint32_t key, uint32_t from) const noexcept {
@@ -525,7 +524,7 @@ class SingleLayout {
     return static_cast<doc_id_t>(_key << kChunkShift);
   }
   IRS_FORCE_INLINE Chunk At(uint32_t) const noexcept {
-    return Chunk{static_cast<const typename Chunk::Container*>(_container)};
+    return Chunk{static_cast<const Chunk::Container*>(_container)};
   }
   IRS_FORCE_INLINE uint32_t LowerBound(uint32_t key) const noexcept {
     return static_cast<uint32_t>(key > _key);

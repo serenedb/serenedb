@@ -302,14 +302,18 @@ template<typename NODE>
 auto CollectObjectChildren(const NODE& it) {
   auto object = it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC);
   using EntryT = std::decay_t<decltype(*object.begin())>;
-  return std::vector<EntryT>(std::from_range, object);
+  std::vector<EntryT> children;
+  for (auto& entry : object) {
+    children.push_back(entry);
+  }
+  return children;
 }
 
 //! Traverse a VariantNode-like cursor 'it' (any type exposing the node concept)
 //! into the builder.
 template<typename NODE>
 void EmitIterator(const NODE& root, VariantBuilder& builder) {
-  using EntryT = typename decltype(CollectObjectChildren(root))::value_type;
+  using EntryT = decltype(CollectObjectChildren(root))::value_type;
   using ArrayIterT = decltype(std::declval<NODE>().GetArrayChildren());
 
   struct Frame {

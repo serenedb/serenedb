@@ -520,7 +520,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
   auto left_expr = asof_comp.GetLHS().Copy();
   auto right_expr = std::make_unique<BoundReferenceExpression>(
     asof_type, window_types.size() - 1);
-  const auto comparison = [&]() -> ExpressionType {
+  const auto comparison = [&] -> ExpressionType {
     switch (asof_comp.GetComparisonType()) {
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
         return ExpressionType::COMPARE_LESSTHAN;

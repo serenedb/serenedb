@@ -20,7 +20,7 @@ namespace duckdb {
 class BufferManager;
 
 using batch_map_t = std::map<idx_t, std::unique_ptr<ColumnDataCollection>>;
-using batch_iterator_t = typename batch_map_t::iterator;
+using batch_iterator_t = batch_map_t::iterator;
 
 struct BatchedChunkIteratorRange {
   batch_iterator_t begin;

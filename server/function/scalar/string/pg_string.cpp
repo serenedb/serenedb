@@ -1190,7 +1190,7 @@ bool IsIdentContinuation(unsigned char c) {
 size_t ParseIdent(std::string_view text, bool strict,
                   std::vector<std::string>& parts) {
   size_t count = 0;
-  const auto next_part = [&]() -> std::string& {
+  const auto next_part = [&] -> std::string& {
     if (count == parts.size()) {
       parts.emplace_back();
     }
@@ -1567,7 +1567,7 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
     for (std::vector<duckdb::LogicalType> arguments(
            2, duckdb::LogicalType::VARCHAR);
          arguments.size() <= most;
-         arguments.push_back(duckdb::LogicalType::BIGINT)) {
+         arguments.emplace_back(duckdb::LogicalType::BIGINT)) {
       set.AddFunction(duckdb::ScalarFunction{name, arguments, type, function,
                                              RegexpBind, nullptr,
                                              duckdb::RegexInitLocalState});

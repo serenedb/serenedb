@@ -119,7 +119,7 @@ bool OddCount(std::string_view bytes, char byte) {
 }
 
 bool Contains(std::string_view bytes, char byte) {
-  return byte != '\0' && bytes.find(byte) != std::string_view::npos;
+  return byte != '\0' && bytes.contains(byte);
 }
 
 bool QuoteParity(const RowDialect& dialect) {
@@ -673,7 +673,7 @@ bool RowRanges::ClaimCut(idx_t range, RowClaim& claim) {
   const auto turn = [&] {
     return failed || intake_drained || serving == range;
   };
-  const auto take = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+  const auto take = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     if (failed) {
       return false;
     }

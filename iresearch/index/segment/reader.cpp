@@ -269,7 +269,7 @@ const AnnEntries* SegmentReader::Entries(field_id column) const {
 #endif
 
 PieceTermReader& SegmentReader::AddPiece(FieldMeta meta, uint32_t width) {
-  return _pieces.emplace_back(*this, std::move(meta), width);
+  return _pieces.emplace_back(*this, meta, width);
 }
 
 void SegmentReader::SealPiece(PieceTermReader& reader, uint64_t docs,

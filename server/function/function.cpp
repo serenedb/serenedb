@@ -201,7 +201,7 @@ std::string FunctionSignature::ToString() const {
   if (positional_only != 0 && positional_only == _parameters.size()) {
     result += ", /";
   }
-  result += ")";
+  result += ')';
   if (_return_type.IsValid()) {
     absl::StrAppend(&result, " -> ", _return_type.ToString());
   }

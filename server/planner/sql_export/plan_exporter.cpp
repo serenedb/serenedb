@@ -79,7 +79,7 @@ static std::optional<Value> ConstantSQLInput(const Expression& expression,
         return {};
       }
       for (auto& grouping_set : aggregate.grouping_sets) {
-        if (!grouping_set.count(index)) {
+        if (!grouping_set.contains(index)) {
           return {};
         }
       }
@@ -179,7 +179,7 @@ LogicalPlanSQLExportResult LogicalPlanSQLExportContext::Export(
       }
     }
   }
-  ancestors.push_back(op);
+  ancestors.emplace_back(op);
   auto result = op.ToSQL(*this, path);
   ancestors.pop_back();
   return EnsureSQLProjection(std::move(result));

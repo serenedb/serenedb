@@ -349,7 +349,7 @@ IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
 }
 #endif
 
-inline IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
+IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
   SDB_ASSERT(count <= BitsRequired<uint64_t>());
   return count == BitsRequired<uint64_t>() ? ~uint64_t{0}
                                            : (uint64_t{1} << count) - 1;
@@ -580,22 +580,22 @@ struct EnumBitwiseTraits {
 };
 
 template<typename T>
-inline constexpr T EnumBitwiseOr(T lhs, T rhs) noexcept {
+constexpr T EnumBitwiseOr(T lhs, T rhs) noexcept {
   return EnumBitwiseTraits<T>::Or(lhs, rhs);
 }
 
 template<typename T>
-inline constexpr T EnumBitwiseXor(T lhs, T rhs) noexcept {
+constexpr T EnumBitwiseXor(T lhs, T rhs) noexcept {
   return EnumBitwiseTraits<T>::Xor(lhs, rhs);
 }
 
 template<typename T>
-inline constexpr T EnumBitwiseAnd(T lhs, T rhs) noexcept {
+constexpr T EnumBitwiseAnd(T lhs, T rhs) noexcept {
   return EnumBitwiseTraits<T>::And(lhs, rhs);
 }
 
 template<typename T>
-inline constexpr T EnumBitwiseNot(T v) noexcept {
+constexpr T EnumBitwiseNot(T v) noexcept {
   return EnumBitwiseTraits<T>::Not(v);
 }
 

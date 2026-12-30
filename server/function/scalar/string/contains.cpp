@@ -56,9 +56,9 @@ struct ContainsGeneric {
 };
 
 template<typename UNSIGNED, typename OP>
-static idx_t Contains(const unsigned char* haystack, idx_t haystack_size,
-                      const unsigned char* needle, idx_t needle_size,
-                      idx_t base_offset) {
+idx_t Contains(const unsigned char* haystack, idx_t haystack_size,
+               const unsigned char* needle, idx_t needle_size,
+               idx_t base_offset) {
   if (needle_size > haystack_size) {
     // needle is bigger than haystack: haystack cannot contain needle
     return DConstants::INVALID_INDEX;
@@ -87,7 +87,7 @@ static idx_t Contains(const unsigned char* haystack, idx_t haystack_size,
 
 struct ContainsOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(const TA& left, const TB& right) {
+  static TR Operation(const TA& left, const TB& right) {
     return FindStrInStr(left, right) != DConstants::INVALID_INDEX;
   }
 };

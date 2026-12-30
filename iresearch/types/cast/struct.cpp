@@ -144,8 +144,7 @@ bool StructBoundCastData::StructToStructCast(Vector& source, Vector& result,
   }
 
   if (!cast_data.target_null_indexes.empty()) {
-    for (idx_t i = 0; i < cast_data.target_null_indexes.size(); i++) {
-      auto target_idx = cast_data.target_null_indexes[i];
+    for (const auto target_idx : cast_data.target_null_indexes) {
       auto& target_vector = target_children[target_idx];
 
       ConstantVector::SetNull(target_vector, count_t(count));

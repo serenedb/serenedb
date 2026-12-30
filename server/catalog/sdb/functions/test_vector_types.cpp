@@ -93,8 +93,8 @@ struct TestVectorFlat {
           auto child_values = GenerateValues(info, child_type.second);
 
           for (idx_t i = 0; i < child_values.size(); i++) {
-            struct_children[i].push_back(
-              std::make_pair(child_type.first, std::move(child_values[i])));
+            struct_children[i].emplace_back(child_type.first,
+                                            std::move(child_values[i]));
           }
         }
         for (auto& struct_child : struct_children) {
@@ -107,7 +107,7 @@ struct TestVectorFlat {
           auto& child_type = ListType::GetChildType(type);
           auto child_values = GenerateValues(info, child_type);
           result.push_back(Value::MAP(child_type, {child_values[0]}));
-          result.push_back(Value(type));
+          result.emplace_back(type);
           result.push_back(Value::MAP(child_type, {child_values[1]}));
           break;
         }

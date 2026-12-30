@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The calendar that the Coptic and the Ethiopic calendars share: twelve months
 //! of thirty days followed by a thirteenth month of five days, or six in every
@@ -137,5 +136,4 @@ class EthiopicAmeteAlemCalendar : public EthiopicCalendar {
   const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

@@ -19,8 +19,7 @@
 #include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ArrowIpcMessagePrefix {
   uint32_t continuation_token;
@@ -69,7 +68,7 @@ class IPCStreamReader {
   const ArrowSchema* GetBaseSchema();
 
   ArrowIpcMessageType ReadNextMessage(
-    std::vector<ArrowIpcMessageType> expected_types,
+    std::span<const ArrowIpcMessageType> expected_types,
     bool end_of_stream_ok = true);
   virtual ArrowIpcMessageType ReadNextMessage() {
     throw InternalException("IPCStreamReader::ReadNextMessage not implemented");
@@ -133,5 +132,4 @@ class IPCStreamReader {
   static constexpr uint32_t kContinuationToken = 0xFFFFFFFF;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

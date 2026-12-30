@@ -203,7 +203,7 @@ std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalPositionalScan::GetChildren() const {
   auto result = PhysicalOperator::GetChildren();
   for (auto& entry : child_tables) {
-    result.push_back(entry.get());
+    result.emplace_back(entry.get());
   }
   return result;
 }

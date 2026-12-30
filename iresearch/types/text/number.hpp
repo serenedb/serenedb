@@ -101,7 +101,7 @@ inline uint32_t DigitCount(uint64_t value) {
          static_cast<uint32_t>(value > DIGIT_COUNT.largest[zeros]);
 }
 
-typedef uint8_t Text16 __attribute__((vector_size(16)));
+using Text16 = uint8_t __attribute__((vector_size(16)));
 
 inline uint64_t EightDigitsText(uint64_t value) {
   uint64_t y = value + ((uint64_t(1) << 32) - 10000) *
@@ -190,10 +190,10 @@ DUCKDB_IFMA_TARGET inline char* StoreAboveSixteen(char* out, uint64_t value) {
 
 namespace number_text_simd {
 
-typedef uint64_t u64x2 __attribute__((vector_size(16)));
-typedef uint32_t u32x4 __attribute__((vector_size(16)));
-typedef uint16_t u16x8 __attribute__((vector_size(16)));
-typedef number_text_digits::Text16 u8x16;
+using u64x2 = uint64_t __attribute__((vector_size(16)));
+using u32x4 = uint32_t __attribute__((vector_size(16)));
+using u16x8 = uint16_t __attribute__((vector_size(16)));
+using u8x16 = number_text_digits::Text16;
 
 static constexpr uint64_t MUL_1E8 = 0xabcc77118461cefdull;
 static constexpr uint64_t MUL_1E8_57 = 1441151881ull;
@@ -537,13 +537,13 @@ struct NumberText {
   using DuckDB = TextForm::DuckDB;
   using Json = TextForm::Json;
 
-  static inline uint32_t Digits(uint64_t value) {
+  static uint32_t Digits(uint64_t value) {
     return number_text_digits::DigitCount(value);
   }
 
   template<typename T>
   static inline uint64_t Magnitude(T value) {
-    if constexpr (std::is_signed<T>::value) {
+    if constexpr (std::is_signed_v<T>) {
       return value < 0 ? 0 - static_cast<uint64_t>(value)
                        : static_cast<uint64_t>(value);
     } else {
@@ -553,7 +553,7 @@ struct NumberText {
 
   struct Portable {
     static constexpr bool NON_NEGATIVE = false;
-    static inline char* WriteUnsigned(uint64_t value, char* out) {
+    static char* WriteUnsigned(uint64_t value, char* out) {
       return WriteUnsignedExact(value, Digits(value), out);
     }
     static inline char* WriteUnsignedExact(uint64_t value, uint32_t digits,
@@ -573,14 +573,13 @@ struct NumberText {
       }
       return end;
     }
-    static inline Text16 SixteenDigits(uint64_t high, uint64_t low) {
+    static Text16 SixteenDigits(uint64_t high, uint64_t low) {
       return number_text_digits::SixteenDigitsText(high, low);
     }
-    static inline Text16 SixteenDigits(uint64_t value) {
+    static Text16 SixteenDigits(uint64_t value) {
       return SixteenDigits(value / 100000000, value % 100000000);
     }
-    static inline Text16 SixteenDigits(uint64_t high, uint64_t low,
-                                       int& significant) {
+    static Text16 SixteenDigits(uint64_t high, uint64_t low, int& significant) {
       const Text16 text = SixteenDigits(high, low);
       significant = number_text_digits::SignificantDigits(text);
       return text;
@@ -607,23 +606,22 @@ struct NumberText {
       }
       return Above1e16(value, out);
     }
-    static inline char* WriteSigned(int64_t value, char* out) {
+    static char* WriteSigned(int64_t value, char* out) {
       *out = '-';
       out += value < 0;
       return WriteUnsigned(Magnitude(value), out);
     }
-    static inline char* WriteUnsignedExact(uint64_t value, uint32_t digits,
-                                           char* out) {
+    static char* WriteUnsignedExact(uint64_t value, uint32_t digits,
+                                    char* out) {
       return number_text_simd::WriteExact(value, digits, out);
     }
-    static inline Text16 SixteenDigits(uint64_t high, uint64_t low) {
+    static Text16 SixteenDigits(uint64_t high, uint64_t low) {
       return number_text_simd::SixteenDigits(high, low);
     }
-    static inline Text16 SixteenDigits(uint64_t value) {
+    static Text16 SixteenDigits(uint64_t value) {
       return number_text_simd::SixteenDigits(value);
     }
-    static inline Text16 SixteenDigits(uint64_t high, uint64_t low,
-                                       int& significant) {
+    static Text16 SixteenDigits(uint64_t high, uint64_t low, int& significant) {
       return number_text_simd::SixteenDigits(high, low, significant);
     }
   };
@@ -637,23 +635,22 @@ struct NumberText {
       }
       return Above1e16(value, out);
     }
-    static inline char* WriteSigned(int64_t value, char* out) {
+    static char* WriteSigned(int64_t value, char* out) {
       *out = '-';
       out += value < 0;
       return WriteUnsigned(Magnitude(value), out);
     }
-    static inline char* WriteUnsignedExact(uint64_t value, uint32_t digits,
-                                           char* out) {
+    static char* WriteUnsignedExact(uint64_t value, uint32_t digits,
+                                    char* out) {
       return number_text_simd::WriteExact(value, digits, out);
     }
-    static inline Text16 SixteenDigits(uint64_t high, uint64_t low) {
+    static Text16 SixteenDigits(uint64_t high, uint64_t low) {
       return number_text_simd::SixteenDigits(high, low);
     }
-    static inline Text16 SixteenDigits(uint64_t value) {
+    static Text16 SixteenDigits(uint64_t value) {
       return number_text_simd::SixteenDigits(value);
     }
-    static inline Text16 SixteenDigits(uint64_t high, uint64_t low,
-                                       int& significant) {
+    static Text16 SixteenDigits(uint64_t high, uint64_t low, int& significant) {
       return number_text_simd::SixteenDigits(high, low, significant);
     }
   };
@@ -749,8 +746,7 @@ struct NumberText {
   template<typename ARCH>
   struct NonNegative : ARCH {
     static constexpr bool NON_NEGATIVE = true;
-    [[gnu::always_inline]] static inline char* WriteSigned(int64_t value,
-                                                           char* out) {
+    [[gnu::always_inline]] static char* WriteSigned(int64_t value, char* out) {
       return ARCH::WriteUnsigned(static_cast<uint64_t>(value), out);
     }
   };
@@ -768,7 +764,7 @@ struct NumberText {
   template<typename T, typename VALUE>
   static IntegerChoice ChooseIntegers(idx_t count, VALUE&& value) {
     IntegerChoice choice{false, true};
-    if constexpr (std::is_signed<T>::value) {
+    if constexpr (std::is_signed_v<T>) {
       for (idx_t i = 0; i < count; i++) {
         if (static_cast<T>(value(i)) < 0) {
           choice.non_negative = false;
@@ -790,7 +786,7 @@ struct NumberText {
 
   template<typename T, typename FN>
   static auto WithIntegers(const IntegerChoice& choice, FN&& fn) {
-    if constexpr (std::is_signed<T>::value) {
+    if constexpr (std::is_signed_v<T>) {
       if (choice.non_negative) {
         return WithWriter<true>(choice.mixed, fn);
       }
@@ -881,8 +877,7 @@ struct NumberText {
   }
 
   template<typename ARCH>
-  [[gnu::always_inline]] static inline void StoreSixteen(uint64_t value,
-                                                         char* out) {
+  [[gnu::always_inline]] static void StoreSixteen(uint64_t value, char* out) {
     const Text16 text = ARCH::SixteenDigits(value);
     memcpy(out, &text, 16);
   }
@@ -906,8 +901,8 @@ struct NumberText {
   }
 
   template<typename ARCH>
-  [[gnu::always_inline]] static inline char* WriteSignedWith(hugeint_t value,
-                                                             char* out) {
+  [[gnu::always_inline]] static char* WriteSignedWith(hugeint_t value,
+                                                      char* out) {
     *out = '-';
     out += value.upper < 0;
     return WriteUnsignedWith<ARCH>(Magnitude(value), out);
@@ -963,9 +958,8 @@ struct NumberText {
   }
 
   template<typename ARCH, typename T>
-  [[gnu::always_inline]] static inline char* WriteDecimalWith(T value,
-                                                              uint8_t scale,
-                                                              char* out) {
+  [[gnu::always_inline]] static char* WriteDecimalWith(T value, uint8_t scale,
+                                                       char* out) {
     *out = '-';
     out += value < 0;
     return WriteDecimalMagnitude<ARCH>(Magnitude(value), scale, out);
@@ -976,8 +970,7 @@ struct NumberText {
 
  private:
   template<bool NON_NEGATIVE, typename ARCH>
-  using Policy =
-    typename std::conditional<NON_NEGATIVE, NonNegative<ARCH>, ARCH>::type;
+  using Policy = std::conditional_t<NON_NEGATIVE, NonNegative<ARCH>, ARCH>;
 
 #if defined(__x86_64__)
   template<typename ARCH, typename FN>

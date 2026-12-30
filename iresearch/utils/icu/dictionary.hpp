@@ -26,8 +26,7 @@
 
 #include "iresearch/utils/icu/data.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum class BreakUnits : uint8_t {
   UTF16,
@@ -111,5 +110,4 @@ class DictionaryEngines {
   std::vector<int32_t> cj_boundaries;
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

@@ -65,7 +65,7 @@ class DictionaryDecoder {
   std::unique_ptr<RleBpDecoder> dict_decoder;
   SelectionVector valid_sel;
   SelectionVector dictionary_selection_vector;
-  idx_t dictionary_size;
+  idx_t dictionary_size{0};
   std::shared_ptr<DictionaryEntry> dictionary;
   std::unique_ptr<TableFilterCache> filter_cache;
   bool filter_rejects_null = false;

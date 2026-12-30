@@ -182,7 +182,7 @@ bool HasCompleteGrouping(const LogicalAggregate& aggregate) {
     return false;
   }
   for (idx_t group_idx = 0; group_idx < aggregate.groups.size(); group_idx++) {
-    if (grouping_set.find(ProjectionIndex(group_idx)) == grouping_set.end()) {
+    if (!grouping_set.contains(ProjectionIndex(group_idx))) {
       return false;
     }
   }
@@ -346,8 +346,8 @@ static std::optional<ColumnBinding> PromoteAggregateBinding(
       throw InternalException(
         "Aggregate state is not exposed by the filter child");
     }
-    filter.projection_map.push_back(
-      ProjectionIndex(NumericCast<idx_t>(entry - bindings.begin())));
+    filter.projection_map.emplace_back(
+      NumericCast<idx_t>(entry - bindings.begin()));
     filter.ResolveOperatorTypes();
   }
   return child_binding;
@@ -480,8 +480,8 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
         throw InternalException(
           "Validated aggregate payload is not exposed by its child plan");
       }
-      filter.projection_map.push_back(ProjectionIndex(
-        NumericCast<idx_t>(payload_entry - child_bindings.begin())));
+      filter.projection_map.emplace_back(
+        NumericCast<idx_t>(payload_entry - child_bindings.begin()));
       filter.ResolveOperatorTypes();
     }
     return payload;
@@ -519,8 +519,7 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
     }
     if (!inner_aggregate->grouping_sets.empty() &&
         (inner_aggregate->grouping_sets[0].size() != 1 ||
-         inner_aggregate->grouping_sets[0].find(ProjectionIndex(0)) ==
-           inner_aggregate->grouping_sets[0].end())) {
+         !inner_aggregate->grouping_sets[0].contains(ProjectionIndex(0)))) {
       return std::nullopt;
     }
     auto group_binding =

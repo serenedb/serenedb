@@ -88,7 +88,7 @@ class RowChain {
       START from;
       {
         const absl::MutexLock guard(&lock);
-        const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+        const auto ready = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
           return resolved >= range || computing[resolved] == 0;
         };
         TaskScheduler::Await(lock, ready);

@@ -44,7 +44,7 @@ class ArenaAllocator final : public AllocatorBase {
   explicit ArenaAllocator(
     Allocator& allocator,
     idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY);
-  ArenaAllocator(ArenaAllocator&& other);
+  ArenaAllocator(ArenaAllocator&& other) noexcept;
   ~ArenaAllocator();
   ArenaAllocator(const ArenaAllocator&) = delete;
   ArenaAllocator& operator=(const ArenaAllocator&) = delete;

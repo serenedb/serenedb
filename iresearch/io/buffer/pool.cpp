@@ -497,7 +497,7 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
       })) {
     return 0;
   }
-  const auto fits = [&]() -> SharedBudget::Failure {
+  const auto fits = [&] -> SharedBudget::Failure {
     for (const auto* budget : budgets) {
       const auto wanted = budget->Used() + bytes;
       const auto limit = budget->Limit();
@@ -586,7 +586,7 @@ void BufferPool::SetLimit(idx_t limit, const char* exception_postscript) {
 }
 
 void BufferPool::ChangeLimit(idx_t limit, const char* exception_postscript) {
-  const auto charge = [&]() -> SharedBudget::Failure {
+  const auto charge = [&] -> SharedBudget::Failure {
     const auto missing = root.TrySetLimit(limit);
     return {missing ? &root : nullptr, missing};
   };

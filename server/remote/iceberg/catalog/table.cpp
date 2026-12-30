@@ -232,12 +232,12 @@ catalog::RemoteObject DescribeTable(catalog::RemotePath path,
     object.columns.push_back(DescribeColumn(*column));
   }
   if (lineage) {
-    object.row_id.push_back(duckdb::LogicalType::BIGINT);
+    object.row_id.emplace_back(duckdb::LogicalType::BIGINT);
     object.row_id_columns.push_back(duckdb::COLUMN_IDENTIFIER_ROW_ID);
   }
-  object.row_id.push_back(duckdb::LogicalType::VARCHAR);
+  object.row_id.emplace_back(duckdb::LogicalType::VARCHAR);
   object.row_id_columns.push_back(Files::COLUMN_IDENTIFIER_FILENAME);
-  object.row_id.push_back(duckdb::LogicalType::BIGINT);
+  object.row_id.emplace_back(duckdb::LogicalType::BIGINT);
   object.row_id_columns.push_back(Files::COLUMN_IDENTIFIER_FILE_ROW_NUMBER);
   object.version =
     table->changed

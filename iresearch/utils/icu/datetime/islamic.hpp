@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The tabular Islamic (Hijri) calendar: twelve alternating months of 30 and 29
 //! days, with the last month gaining a day in eleven years of every thirty year
@@ -146,5 +145,4 @@ class IslamicUmalquraCalendar : public IslamicCivilCalendar {
   void HandleComputeFields(int32_t julian_day) override;
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

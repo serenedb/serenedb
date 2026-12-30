@@ -69,7 +69,7 @@ struct ICUZoneCasts {
   }
 
   template<bool TIMEZONED>
-  static inline bool Try(
+  static bool Try(
     const ZoneLUT& lut,
     timestamp_base_t<Interval::NANOS_PER_SEC, TIMEZONED> input,
     timestamp_base_t<Interval::NANOS_PER_SEC, !TIMEZONED>& result) {
@@ -121,8 +121,8 @@ struct ICUZoneCasts {
     return true;
   }
 
-  static inline bool Try(const ZoneLUT& lut, timestamp_tz_ns_t instant,
-                         date_t& result) {
+  static bool Try(const ZoneLUT& lut, timestamp_tz_ns_t instant,
+                  date_t& result) {
     return instant.IsFinite() && Try(lut, DateTrunc::ToMicros(instant), result);
   }
 
@@ -173,14 +173,14 @@ struct ICUZoneCasts {
   static inline DST Shift(int64_t value, int64_t shift) {
     using NAIVE = timestamp_base_t<SRC::PRECISION, false>;
     const NAIVE naive(value + shift);
-    if constexpr (std::is_same<DST, dtime_ns_t>::value &&
-                  std::is_same<NAIVE, timestamp_ns_t>::value) {
+    if constexpr (std::is_same_v<DST, dtime_ns_t> &&
+                  std::is_same_v<NAIVE, timestamp_ns_t>) {
       return DST(DateTrunc::FloorMod(naive.value, Interval::NANOS_PER_DAY));
     } else if constexpr (TemporalCast::IS_TIME_WITHOUT_ZONE<DST>) {
       const auto micros = DateTrunc::FloorMod(
         Shift<SRC, timestamp_t>(value, shift).value, Interval::MICROS_PER_DAY);
       return DST(micros * (DST::PRECISION / dtime_t::PRECISION));
-    } else if constexpr (std::is_same<NAIVE, DST>::value) {
+    } else if constexpr (std::is_same_v<NAIVE, DST>) {
       return naive;
     } else if constexpr (DST::PRECISION > NAIVE::PRECISION) {
       return DST(naive.value * (DST::PRECISION / NAIVE::PRECISION));
@@ -190,7 +190,7 @@ struct ICUZoneCasts {
   }
 
   template<typename SRC>
-  static inline int64_t FixedShift(const ZoneLUT& lut) {
+  static int64_t FixedShift(const ZoneLUT& lut) {
     return lut.FixedOffset() * (SRC::PRECISION / Interval::MICROS_PER_SEC);
   }
 

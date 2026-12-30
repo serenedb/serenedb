@@ -166,16 +166,16 @@ struct TableFunctionInput {
   optional_ptr<const FunctionData> bind_data;
   optional_ptr<LocalTableFunctionState> local_state;
   optional_ptr<GlobalTableFunctionState> global_state;
-  AsyncResult async_result = {};
+  AsyncResult async_result;
   AsyncResultsExecutionMode results_execution_mode =
     AsyncResultsExecutionMode::SYNCHRONOUS;
-  optional_ptr<const InterruptState> interrupt_state = {};
-  optional_ptr<StateWithBlockableTasks> blockable = {};
-  optional_ptr<const std::atomic<bool>> enough_rows = {};
-  optional_ptr<BoundKeeper> bound_keeper = {};
-  optional_ptr<AdaptiveFilter> filter_order = {};
-  std::span<const int64_t> pk_lookups = {};
-  std::span<idx_t> pk_survivors = {};
+  optional_ptr<const InterruptState> interrupt_state;
+  optional_ptr<StateWithBlockableTasks> blockable;
+  optional_ptr<const std::atomic<bool>> enough_rows;
+  optional_ptr<BoundKeeper> bound_keeper;
+  optional_ptr<AdaptiveFilter> filter_order;
+  std::span<const int64_t> pk_lookups;
+  std::span<idx_t> pk_survivors;
 };
 
 struct TableFunctionPartitionInput {
@@ -192,11 +192,11 @@ struct TableFunctionProjectionExpressionInput {
 struct TableFunctionToStringInput {
   const BoundTableFunction& table_function;
   optional_ptr<const FunctionData> bind_data;
-  optional_ptr<const std::vector<ColumnIndex>> projected_column_ids = {};
-  optional_ptr<const std::vector<idx_t>> projection_ids = {};
-  optional_ptr<const std::vector<std::string>> projected_names = {};
-  optional_ptr<const std::vector<LogicalType>> projected_types = {};
-  optional_ptr<const TableFilterSet> filters = {};
+  optional_ptr<const std::vector<ColumnIndex>> projected_column_ids;
+  optional_ptr<const std::vector<idx_t>> projection_ids;
+  optional_ptr<const std::vector<std::string>> projected_names;
+  optional_ptr<const std::vector<LogicalType>> projected_types;
+  optional_ptr<const TableFilterSet> filters;
   bool projected_filter_prune = false;
 };
 

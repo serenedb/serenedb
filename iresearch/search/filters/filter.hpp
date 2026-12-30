@@ -310,7 +310,7 @@ template<typename Options>
 class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
  public:
   using options_type = Options;
-  using FilterType = typename options_type::FilterType;
+  using FilterType = options_type::FilterType;
 
   const options_type& options() const noexcept { return _options; }
   options_type* mutable_options() noexcept { return &_options; }
@@ -328,8 +328,8 @@ class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
 template<typename Options>
 class FilterWithField : public FilterWithOptions<Options> {
  public:
-  using options_type = typename FilterWithOptions<Options>::options_type;
-  using FilterType = typename options_type::FilterType;
+  using options_type = FilterWithOptions<Options>::options_type;
+  using FilterType = options_type::FilterType;
 
   irs::field_id field_id() const noexcept { return _field_id; }
   irs::field_id* mutable_field_id() noexcept { return &_field_id; }

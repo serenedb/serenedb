@@ -61,15 +61,15 @@ void FilterPullup::ProjectSetOperation(LogicalProjection& proj) {
   std::vector<std::unique_ptr<Expression>> copy_proj_expressions;
   // copying the project expressions, it's useful whether we should revert the
   // filter pullup
-  for (idx_t i = 0; i < proj.expressions.size(); ++i) {
-    copy_proj_expressions.push_back(proj.expressions[i]->Copy());
+  for (const auto& expression : proj.expressions) {
+    copy_proj_expressions.push_back(expression->Copy());
   }
 
   // Replace filter expression bindings, when need we add new columns into the
   // copied projection expression
   std::vector<std::unique_ptr<Expression>> changed_filter_expressions;
-  for (idx_t i = 0; i < filters_expr_pullup.size(); ++i) {
-    auto copy_filter_expr = filters_expr_pullup[i]->Copy();
+  for (const auto& filter : filters_expr_pullup) {
+    auto copy_filter_expr = filter->Copy();
     ReplaceExpressionBinding(copy_proj_expressions,
                              (Expression&)*copy_filter_expr, proj.table_index);
     changed_filter_expressions.push_back(std::move(copy_filter_expr));

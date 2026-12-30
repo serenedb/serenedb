@@ -47,8 +47,7 @@ InsertionOrderPreservingMap<std::string> LogicalComparisonJoin::ParamsToString()
 
 bool LogicalComparisonJoin::HasEquality(idx_t& range_count) const {
   bool result = false;
-  for (size_t c = 0; c < conditions.size(); ++c) {
-    auto& cond = conditions[c];
+  for (const auto& cond : conditions) {
     if (cond.IsComparison()) {
       switch (cond.GetComparisonType()) {
         case ExpressionType::COMPARE_EQUAL:
@@ -73,8 +72,7 @@ bool LogicalComparisonJoin::HasEquality(idx_t& range_count) const {
 }
 
 bool LogicalComparisonJoin::HasArbitraryConditions() const {
-  for (size_t c = 0; c < conditions.size(); ++c) {
-    auto& cond = conditions[c];
+  for (const auto& cond : conditions) {
     if (!cond.IsComparison()) {
       return true;
     }

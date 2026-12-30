@@ -638,7 +638,7 @@ bool TrySetScorer(std::optional<irs::ScorerOptions>& scorer,
     return false;
   }
   if (!scorer) {
-    scorer = std::move(*extracted);
+    scorer = *extracted;
     return true;
   }
   if (*scorer == *extracted) {

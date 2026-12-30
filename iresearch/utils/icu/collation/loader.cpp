@@ -16,8 +16,7 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/collation/data.hpp"
 
-namespace duckdb {
-namespace collation {
+namespace duckdb::collation {
 
 static text::TextUnitReader OpenUnit(uint32_t unit, uint32_t array_count) {
   return {
@@ -77,5 +76,4 @@ const CollationTailoring& GetCollationTailoring(uint32_t unit) {
   return tailorings.emplace(unit, result).first->second;
 }
 
-}  // namespace collation
-}  // namespace duckdb
+}  // namespace duckdb::collation

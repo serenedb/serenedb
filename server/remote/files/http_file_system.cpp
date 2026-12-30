@@ -128,7 +128,7 @@ bool HttpFileSystem::CanHandleFile(const std::string& path) {
 
 std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
-  if (path.find('*') != std::string::npos && opener &&
+  if (path.contains('*') && opener &&
       !Setting<duckdb::AllowAsterisksInHttpPathsSetting>(opener)) {
     throw duckdb::InvalidInputException(
       "Globs (`*`) for generic HTTP file is are not supported.\nConsider `SET "

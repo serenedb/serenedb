@@ -54,7 +54,7 @@ struct FlattenedCoalesce {
     std::vector<std::reference_wrapper<Expression>> args{};
     for (auto expr : expressions) {
       EnumerateFlattenedCoalesceArgs(
-        expr, [&](Expression& arg) { args.push_back(arg); });
+        expr, [&](Expression& arg) { args.emplace_back(arg); });
     }
     return {args};
   }

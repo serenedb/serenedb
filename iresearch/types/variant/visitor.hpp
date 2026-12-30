@@ -31,7 +31,7 @@
 
 namespace duckdb {
 
-template<typename Visitor, typename ReturnType = typename Visitor::result_type>
+template<typename Visitor, typename ReturnType = Visitor::result_type>
 class VariantVisitor {
   struct PlainValue {
     const UnifiedVariantVectorData& variant;

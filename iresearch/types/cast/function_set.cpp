@@ -15,6 +15,7 @@
 
 #include <array>
 #include <bitset>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/types/cast/rules.hpp"
@@ -83,9 +84,8 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
 
   // Registered casts can have different semantics, so only their own statistics
   // callbacks are valid.
-  for (auto bind_function = registered_bind_functions.rbegin();
-       bind_function != registered_bind_functions.rend(); bind_function++) {
-    auto result = bind_cast(*bind_function);
+  for (auto& bind_function : std::views::reverse(registered_bind_functions)) {
+    auto result = bind_cast(bind_function);
     if (result.HasFunction()) {
       return result;
     }

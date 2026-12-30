@@ -408,7 +408,7 @@ void RemoveStorage(absl::AnyInvocable<bool()> remove) {
     return;
   }
   irs::AsyncRuntime::Get()
-    .Run([remove = std::move(remove)]() mutable { EndStorageWork(remove()); })
+    .Run([remove = std::move(remove)] mutable { EndStorageWork(remove()); })
     .Detach();
 }
 

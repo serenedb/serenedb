@@ -342,7 +342,7 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
   IRS_FORCE_INLINE bool MatchesOf(bytes_view term, PayloadType& payload) const;
 
  private:
-  using AcceptorState = typename A::State;
+  using AcceptorState = A::State;
 
   struct Key {
     Parts parts;

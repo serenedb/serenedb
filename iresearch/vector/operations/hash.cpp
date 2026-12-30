@@ -410,7 +410,7 @@ void TightLoopCombineHashConstant(
 }
 
 template<bool HAS_RSEL, bool HAS_SEL, typename T, bool INPUT_IS_ALREADY_HASH>
-static inline void TightLoopCombineHash(
+inline void TightLoopCombineHash(
   const T* IRS_RESTRICT ldata, hash_t* IRS_RESTRICT const hash_data,
   const SelectionVector* IRS_RESTRICT const rsel, const idx_t count,
   const SelectionVector* IRS_RESTRICT const sel_vector,

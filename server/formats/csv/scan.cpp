@@ -422,7 +422,7 @@ string_t CsvRemoveEscape(const char* value, idx_t size, char escape, char quote,
 }
 
 void CsvSanitize(std::string& text) {
-  text.resize(irs::utf8_utils::MakeValid(&text[0], text.size()));
+  text.resize(irs::utf8_utils::MakeValid(text.data(), text.size()));
 }
 
 static CsvScanSource FileSource(CSVFileScan& file) {
@@ -1255,7 +1255,7 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
         }
         copy_buffer.resize_and_overwrite(
           size, [](char*, size_t buffer_size) { return buffer_size; });
-        return &copy_buffer[0];
+        return copy_buffer.data();
       },
       value);
   } catch (const Exception& ex) {
@@ -1326,7 +1326,7 @@ bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
                                     global.decimal_separator};
     success = WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         return parse(value, size, FlatVector::GetDataMutable<T>(vector)[row]);
       });
   } else {
@@ -1479,7 +1479,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
           return {1, error.column};
       }
     };
-    auto chosen = &errors[0];
+    auto chosen = errors.data();
     for (auto& error : errors) {
       if (order(error) < order(*chosen)) {
         chosen = &error;
@@ -1860,7 +1860,7 @@ void CsvScan::DecodeLeanColumn(idx_t column_idx, idx_t first, idx_t count,
       global.decimal_separator};
     WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         const auto stripped = [&](const char* value, idx_t size, T& out) {
           if (size > NUMBER_BYTES) {
             return false;
@@ -1895,7 +1895,7 @@ void CsvScan::DecodeLeanColumn(idx_t column_idx, idx_t first, idx_t count,
                                     global.decimal_separator};
     WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         LeanValues<T>(source, count, force, vector, parse, retry);
         return true;
       });

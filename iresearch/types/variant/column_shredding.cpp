@@ -54,8 +54,7 @@ struct UnshreddedValue {
 
 struct DuckDBVariantShredding : public VariantShredding {
  public:
-  explicit DuckDBVariantShredding(idx_t count)
-    : VariantShredding(), unshredded_values(count) {}
+  explicit DuckDBVariantShredding(idx_t count) : unshredded_values(count) {}
   ~DuckDBVariantShredding() override = default;
 
  public:

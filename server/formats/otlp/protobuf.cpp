@@ -170,7 +170,7 @@ AnyValue* DecodeAnyValue(ProtobufReader reader, ValueArena& arena) {
             values.Skip();
           }
         }
-        out->value = std::move(array);
+        out->value = array;
         break;
       }
       case AnyValueTag::KvlistValue:
@@ -652,7 +652,7 @@ void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
         Gauge gauge;
         DecodePoints(reader.ReadMessage(), gauge.data_points, nullptr, nullptr,
                      arena, DecodeNumberDataPoint);
-        out.data = std::move(gauge);
+        out.data = gauge;
         break;
       }
       case MetricTag::Sum: {
@@ -660,7 +660,7 @@ void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
         DecodePoints(reader.ReadMessage(), sum.data_points,
                      &sum.aggregation_temporality, &sum.is_monotonic, arena,
                      DecodeNumberDataPoint);
-        out.data = std::move(sum);
+        out.data = sum;
         break;
       }
       case MetricTag::Histogram: {
@@ -668,7 +668,7 @@ void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
         DecodePoints(reader.ReadMessage(), histogram.data_points,
                      &histogram.aggregation_temporality, nullptr, arena,
                      DecodeHistogramDataPoint);
-        out.data = std::move(histogram);
+        out.data = histogram;
         break;
       }
       case MetricTag::ExponentialHistogram: {
@@ -676,14 +676,14 @@ void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
         DecodePoints(reader.ReadMessage(), exponential.data_points,
                      &exponential.aggregation_temporality, nullptr, arena,
                      DecodeExponentialHistogramDataPoint);
-        out.data = std::move(exponential);
+        out.data = exponential;
         break;
       }
       case MetricTag::Summary: {
         Summary summary;
         DecodePoints(reader.ReadMessage(), summary.data_points, nullptr,
                      nullptr, arena, DecodeSummaryDataPoint);
-        out.data = std::move(summary);
+        out.data = summary;
         break;
       }
       case MetricTag::Metadata:

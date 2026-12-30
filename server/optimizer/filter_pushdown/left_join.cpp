@@ -83,14 +83,13 @@ static bool FilterRemovesNull(
   rewriter.VisitOperator(*filter);
 
   // check if all expressions are foldable
-  for (idx_t i = 0; i < filter->expressions.size(); i++) {
-    if (!filter->expressions[i]->IsFoldable()) {
+  for (const auto& expression : filter->expressions) {
+    if (!expression->IsFoldable()) {
       return false;
     }
     // we flattened the result into a scalar, check if it is FALSE or NULL
     Value val;
-    if (!ExpressionExecutor::TryEvaluateFoldable(
-          context, *filter->expressions[i], val)) {
+    if (!ExpressionExecutor::TryEvaluateFoldable(context, *expression, val)) {
       return false;
     }
     val = val.DefaultCastAs(LogicalType::BOOLEAN);

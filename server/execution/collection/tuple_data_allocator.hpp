@@ -52,9 +52,9 @@ struct TupleDataBlock {
   //! The underlying row block
   std::shared_ptr<BlockHandle> handle;
   //! Capacity (in bytes)
-  idx_t capacity;
+  idx_t capacity{0};
   //! Occupied size (in bytes)
-  idx_t size;
+  idx_t size{0};
 };
 
 class TupleDataAllocator {

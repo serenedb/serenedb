@@ -244,8 +244,8 @@ bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
       const auto& names =
         downCast<ColumnRefExpression>(expression).ColumnNames();
       bool is_column = false;
-      for (size_t i = 0; i < names.size(); ++i) {
-        const auto column = target.Find(names[i]);
+      for (const auto& name : names) {
+        const auto column = target.Find(name);
         if (!column) {
           continue;
         }

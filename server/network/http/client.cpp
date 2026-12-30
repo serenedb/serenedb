@@ -150,7 +150,7 @@ bool ParseUrl(std::string_view url, Url& out) {
 
 std::string ResolveLocation(std::string_view base, const Url& url,
                             std::string_view location) {
-  if (location.find("://") != std::string_view::npos) {
+  if (location.contains("://")) {
     return std::string{location};
   }
   if (location.starts_with("//")) {
@@ -1109,8 +1109,10 @@ bool Exchange::Attempt() {
         Drop(false);
         continue;
       }
-      _result.error = connection.error.empty() ? connection.stream.Error()
-                                               : std::move(connection.error);
+      _result.error = std::move(connection.error);
+      if (_result.error.empty()) {
+        _result.error = connection.stream.Error();
+      }
       _result.unsent = unsent;
       Drop(false);
       return false;
@@ -1224,8 +1226,10 @@ bool Exchange::Done(bool keep) {
 }
 
 void Exchange::Fail() {
-  _result.error = _connection->error.empty() ? _connection->stream.Error()
-                                             : std::move(_connection->error);
+  _result.error = std::move(_connection->error);
+  if (_result.error.empty()) {
+    _result.error = _connection->stream.Error();
+  }
   _result.status = 0;
   Log();
   Drop(false);

@@ -268,9 +268,7 @@ bool VariantColumnReader::TypedValueLayoutToType(const LogicalType& typed_value,
     //! OBJECT (...)
     auto& object_fields = StructType::GetChildTypes(typed_value);
     child_list_t<LogicalType> children;
-    for (auto& object_field : object_fields) {
-      auto& name = object_field.first;
-      auto& field = object_field.second;
+    for (const auto& [name, field] : object_fields) {
       if (name.empty()) {
         //! An empty key can't be a STRUCT member name
         return false;

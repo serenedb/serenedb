@@ -68,8 +68,8 @@ void StatisticsPropagator::ReplaceWithEmptyResult(
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateChildren(
   LogicalOperator& node, std::unique_ptr<LogicalOperator>& node_ptr) {
-  for (idx_t child_idx = 0; child_idx < node.children.size(); child_idx++) {
-    PropagateStatistics(node.children[child_idx]);
+  for (auto& child : node.children) {
+    PropagateStatistics(child);
   }
   return nullptr;
 }
@@ -168,7 +168,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   std::unique_ptr<LogicalOperator>& node_ptr) {
   StackDepth::Check();
-  path.push_back(node_ptr);
+  path.emplace_back(node_ptr);
   auto result = PropagateStatistics(*node_ptr, node_ptr);
   path.pop_back();
   SDB_IF_FAILURE("slow_statistics_propagation") {

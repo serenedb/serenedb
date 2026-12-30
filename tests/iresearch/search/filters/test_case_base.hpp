@@ -38,7 +38,6 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/tfidf.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/meta/singleton.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/iresearch/index/index_test.hpp"
 #include "tests/iresearch/tests_shared.hpp"

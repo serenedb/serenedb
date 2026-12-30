@@ -65,10 +65,8 @@ class ExpressionExecutor {
   //! Execute the set of expressions with the given input chunk and store the
   //! result in the output chunk
   void Execute(DataChunk* input, DataChunk& result);
-  inline void Execute(DataChunk& input, DataChunk& result) {
-    Execute(&input, result);
-  }
-  inline void Execute(DataChunk& result) { Execute(nullptr, result); }
+  void Execute(DataChunk& input, DataChunk& result) { Execute(&input, result); }
+  void Execute(DataChunk& result) { Execute(nullptr, result); }
 
   //! Execute the ExpressionExecutor and put the result in the result vector;
   //! this should only be used for expression executors with a single expression
@@ -120,8 +118,8 @@ class ExpressionExecutor {
   static std::unique_ptr<ExpressionState> InitializeState(
     const Expression& expr, ExpressionExecutorState& state);
 
-  inline void SetChunk(DataChunk* chunk) { this->chunk = chunk; }
-  inline void SetChunk(DataChunk& chunk) { SetChunk(&chunk); }
+  void SetChunk(DataChunk* chunk) { this->chunk = chunk; }
+  void SetChunk(DataChunk& chunk) { SetChunk(&chunk); }
 
   std::vector<std::unique_ptr<ExpressionExecutorState>>& GetStates();
 

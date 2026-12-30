@@ -132,7 +132,7 @@ class GlobalObjectCache final {
   std::shared_ptr<T> GetOrCreate(const Handle& target,
                                  std::string_view key = {}, Args&&... args) {
     return std::static_pointer_cast<T>(GetOrCreatePersistent(
-      target, {irs::Type<T>::id(), key}, [&]() -> std::shared_ptr<void> {
+      target, {irs::Type<T>::id(), key}, [&] -> std::shared_ptr<void> {
         return std::make_shared<T>(std::forward<Args>(args)...);
       }));
   }

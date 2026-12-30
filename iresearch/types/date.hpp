@@ -26,28 +26,28 @@ struct date_t {  // NOLINT
   int32_t days;
 
   date_t() = default;
-  explicit inline date_t(int32_t days_p) : days(days_p) {}
+  explicit date_t(int32_t days_p) : days(days_p) {}
 
   // explicit conversion
-  explicit inline operator int32_t() const { return days; }
+  explicit operator int32_t() const { return days; }
 
   // comparison operators
   auto operator<=>(const date_t& rhs) const = default;
 
   // arithmetic operators
-  inline date_t operator+(const int32_t& days) const {
+  date_t operator+(const int32_t& days) const {
     return date_t(this->days + days);
   }
-  inline date_t operator-(const int32_t& days) const {
+  date_t operator-(const int32_t& days) const {
     return date_t(this->days - days);
   }
 
   // in-place operators
-  inline date_t& operator+=(const int32_t& days) {
+  date_t& operator+=(const int32_t& days) {
     this->days += days;
     return *this;
   }
-  inline date_t& operator-=(const int32_t& days) {
+  date_t& operator-=(const int32_t& days) {
     this->days -= days;
     return *this;
   }
@@ -63,9 +63,7 @@ struct date_t {  // NOLINT
     return date_t(0);
   }  // NOLINT
 
-  inline bool IsFinite() const {
-    return *this > ninfinity() && *this < infinity();
-  }
+  bool IsFinite() const { return *this > ninfinity() && *this < infinity(); }
 };
 
 enum class DateCastResult : uint8_t {
@@ -105,7 +103,7 @@ class Date {
  public:
   //! Convert an infinite temporal object to a string
   template<typename T>
-  static inline std::string ToInfinity(const T& t) {
+  static std::string ToInfinity(const T& t) {
     D_ASSERT(!t.IsFinite());
     return t == T::infinity() ? PINF.str : NINF.str;
   }

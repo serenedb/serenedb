@@ -14,8 +14,7 @@
 #include "server/formats/arrow/scanner/file_scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 struct ReadArrowFileData final : public TableFunctionData {
@@ -176,5 +175,4 @@ TableFunctionMultiFileSettings ReadArrowMultiFileSettings() {
   return settings;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

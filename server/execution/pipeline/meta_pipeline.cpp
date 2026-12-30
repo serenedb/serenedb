@@ -19,12 +19,7 @@ namespace duckdb {
 MetaPipeline::MetaPipeline(Executor& executor_p, PipelineBuildState& state_p,
                            optional_ptr<PhysicalOperator> sink_p,
                            MetaPipelineType type_p)
-  : executor(executor_p),
-    state(state_p),
-    sink(sink_p),
-    type(type_p),
-    recursive_cte(false),
-    next_batch_index(0) {
+  : executor(executor_p), state(state_p), sink(sink_p), type(type_p) {
   CreatePipeline();
 }
 
@@ -124,7 +119,7 @@ MetaPipeline& MetaPipeline::CreateChildMetaPipeline(
   MetaPipelineDependencyMode dependency_mode) {
   children.push_back(
     std::make_shared<MetaPipeline>(executor, state, &op, type));
-  auto& child_meta_pipeline = *children.back().get();
+  auto& child_meta_pipeline = *children.back();
   // store the parent
   child_meta_pipeline.parent = &current;
   if (dependency_mode == MetaPipelineDependencyMode::ADD_DEPENDENCY) {

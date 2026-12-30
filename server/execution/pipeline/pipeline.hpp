@@ -254,7 +254,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
 
  private:
   //! Whether or not the pipeline has been readied
-  bool ready;
+  bool ready{false};
   //! Whether or not the pipeline has been initialized
   std::atomic<bool> initialized;
   //! How this pipeline receives input chunks

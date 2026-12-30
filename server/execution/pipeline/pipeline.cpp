@@ -99,7 +99,6 @@ TaskExecutionResult PipelineTask::ExecuteTask(TaskExecutionMode mode) {
 
 Pipeline::Pipeline(Executor& executor_p)
   : executor(executor_p),
-    ready(false),
     initialized(false),
     scheduled_threads(0),
     source(nullptr),
@@ -118,9 +117,7 @@ void Pipeline::GetDetailedProgress(PipelineProgress& progress) {
   D_ASSERT(source);
   idx_t source_cardinality =
     std::min<idx_t>(source->estimated_cardinality, 1ULL << 48ULL);
-  if (source_cardinality < 1) {
-    source_cardinality = 1;
-  }
+  source_cardinality = std::max<idx_t>(source_cardinality, 1);
   if (!initialized) {
     progress.source.done = 0;
     progress.source.total = double(source_cardinality);
@@ -188,18 +185,14 @@ bool Pipeline::TryGetMaxThreads(idx_t& max_threads) {
   }
 
   auto active_threads = TaskScheduler::QueryThreads(executor.context);
-  if (max_threads > active_threads) {
-    max_threads = active_threads;
-  }
+  max_threads = std::min(max_threads, active_threads);
   if (sink) {
     absl::MutexLock guard(sink->lock);
     if (sink->sink_state) {
       max_threads = sink->sink_state->MaxThreads(max_threads);
     }
   }
-  if (max_threads > active_threads) {
-    max_threads = active_threads;
-  }
+  max_threads = std::min(max_threads, active_threads);
 
   return true;
 }
@@ -1120,7 +1113,7 @@ void PipelineBuildState::SetPipelineSink(Pipeline& pipeline,
 
 void PipelineBuildState::AddPipelineOperator(Pipeline& pipeline,
                                              PhysicalOperator& op) {
-  pipeline.operators.push_back(op);
+  pipeline.operators.emplace_back(op);
 }
 
 optional_ptr<PhysicalOperator> PipelineBuildState::GetPipelineSink(
@@ -1205,7 +1198,7 @@ FindBufferedConsumersBehindProducer(PipelineBuildStateData& data,
       if (stage.type == PipelineScheduleStageType::EXECUTE &&
           RefersToSameObject(*stage.pipeline, record.pipeline.get()) &&
           starts_after_producer(record, stage_idx)) {
-        result.push_back(record);
+        result.emplace_back(record);
         break;
       }
     }
@@ -1228,7 +1221,7 @@ FindExchangeStarvedBufferedConsumer(
   reference_map_t<PhysicalCTE, ExchangeLiveness> exchanges;
   for (auto& record : data.buffered_consumers) {
     if (!record.demoted) {
-      exchanges[record.cte.get()].records.push_back(record);
+      exchanges[record.cte.get()].records.emplace_back(record);
     }
   }
   if (exchanges.empty()) {

@@ -1383,8 +1383,8 @@ static double FillSlopeFunc(WindowCursor& cursor, idx_t row_idx,
   return num / den;
 }
 
-typedef double (*fill_slope_t)(WindowCursor& cursor, idx_t row_idx,
-                               idx_t prev_valid, idx_t next_valid);
+using fill_slope_t = double (*)(WindowCursor& cursor, idx_t row_idx,
+                                idx_t prev_valid, idx_t next_valid);
 
 static fill_slope_t GetFillSlopeFunction(const LogicalType& type) {
   return irs::Resolve<NumericTypes>(
@@ -1451,9 +1451,9 @@ bool TryExtrapolateOperator::Operation(const uhugeint_t& lo, const double d,
          Uhugeint::TryConvert(temp, result);
 }
 
-typedef void (*fill_interpolate_t)(Vector& result, idx_t i,
-                                   WindowCursor& cursor, idx_t lo, idx_t hi,
-                                   double slope);
+using fill_interpolate_t = void (*)(Vector& result, idx_t i,
+                                    WindowCursor& cursor, idx_t lo, idx_t hi,
+                                    double slope);
 
 template<typename T>
 static void FillInterpolateFunc(Vector& result, idx_t i, WindowCursor& cursor,
@@ -1477,7 +1477,7 @@ static fill_interpolate_t GetFillInterpolateFunction(const LogicalType& type) {
     type.InternalType(), [&]<typename T> { return FillInterpolateFunc<T>; });
 }
 
-typedef bool (*fill_value_t)(idx_t i, WindowCursor& cursor);
+using fill_value_t = bool (*)(idx_t i, WindowCursor& cursor);
 
 template<typename T>
 static bool FillValueFunction(idx_t row_idx, WindowCursor& cursor) {

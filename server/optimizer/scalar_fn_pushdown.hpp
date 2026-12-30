@@ -57,7 +57,7 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
 
 class ScalarFnPushdown {
  public:
-  explicit inline ScalarFnPushdown(ClientContext& context) : context(context) {}
+  explicit ScalarFnPushdown(ClientContext& context) : context(context) {}
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op) {
     return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context,

@@ -32,12 +32,11 @@
 #include "iresearch/search/scorers/score_policy.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 
-namespace irs {
-namespace detail {
+namespace irs::detail {
 
 template<typename Context>
 struct RootFamily {
-  using Result = typename Context::Root::ptr;
+  using Result = Context::Root::ptr;
 
   template<typename Slots>
   using TwoPhaseDocs = lead::TwoPhaseDocs<Slots>;
@@ -119,5 +118,4 @@ struct ScoredRootFamily : RootFamily<Context> {
   }
 };
 
-}  // namespace detail
-}  // namespace irs
+}  // namespace irs::detail

@@ -681,7 +681,7 @@ const MacroBodyUse& ExpressionBinder::GetMacroBodyUse(const Object& function) {
   use.names = parameters.GetColumnNames();
 
   const auto inside = binder.Inside(scope);
-  const auto body = [&]() -> optional_ptr<const RoutineBody> {
+  const auto body = [&] -> optional_ptr<const RoutineBody> {
     try {
       return RoutineBody::Of(function);
     } catch (const std::exception&) {
@@ -1034,7 +1034,7 @@ void ExpressionBinder::FindAggregateExprs(
     exprs) {
   if (expr->GetExpressionClass() == ExpressionClass::FUNCTION &&
       IsAggregate(downCast<FunctionExpression>(*expr))) {
-    exprs.push_back(expr);
+    exprs.emplace_back(expr);
     return;
   }
   ParsedExpressionIterator::EnumerateChildren(
@@ -2084,7 +2084,7 @@ BindResult ExpressionBinder::BindMacro(
     children.reserve(values.size() + 1);
     child_types.reserve(values.size() + 1);
     children.push_back(nullptr);
-    child_types.push_back(LogicalType::LAMBDA);
+    child_types.emplace_back(LogicalType::LAMBDA);
     for (auto& value : values) {
       child_types.push_back(value->GetReturnType());
       children.push_back(std::move(value));

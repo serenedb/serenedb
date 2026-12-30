@@ -87,8 +87,8 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
   std::vector<SelectionVector> selections;
   std::vector<ValidityMask> masks;
   for (idx_t i = 0; i < args_size; i++) {
-    selections.push_back(SelectionVector(result_size));
-    masks.push_back(ValidityMask(result_size));
+    selections.emplace_back(result_size);
+    masks.emplace_back(result_size);
   }
 
   // Ensure list children are flat so FlatVector::Validity can be used below

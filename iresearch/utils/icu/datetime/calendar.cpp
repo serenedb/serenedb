@@ -13,6 +13,7 @@
 
 #include <absl/strings/match.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -25,8 +26,7 @@
 #include "iresearch/utils/icu/datetime/japanese.hpp"
 #include "iresearch/utils/icu/datetime/persian.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //===--------------------------------------------------------------------===//
 // Field resolution
@@ -112,22 +112,7 @@ static constexpr int64_t MIN_MILLIS =
 // Construction
 //===--------------------------------------------------------------------===//
 FieldCalendar::FieldCalendar(std::unique_ptr<TimeZone> zone_p)
-  : gregorian_year(0),
-    gregorian_month(0),
-    gregorian_dom(0),
-    gregorian_doy(0),
-    zone(std::move(zone_p)),
-    time(0),
-    fields(),
-    stamp(),
-    next_stamp(STAMP_MINIMUM_USER),
-    time_set(false),
-    fields_set(false),
-    all_fields_set(false),
-    fields_virtually_set(false),
-    failed(false),
-    first_day_of_week(CAL_SUNDAY),
-    minimal_days_in_first_week(1) {
+  : zone(std::move(zone_p)) {
   SetTime(GetNow());
 }
 
@@ -327,9 +312,7 @@ int32_t FieldCalendar::NewestStamp(CalendarField first, CalendarField last,
                                    int32_t best_so_far) const {
   auto best = best_so_far;
   for (auto i = int32_t(first); i <= int32_t(last); i++) {
-    if (stamp[i] > best) {
-      best = stamp[i];
-    }
+    best = std::max(best, stamp[i]);
   }
   return best;
 }
@@ -1484,5 +1467,4 @@ const std::vector<std::string>& Calendar::GetAvailableTypes() {
   return TYPES;
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

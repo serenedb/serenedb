@@ -26,10 +26,7 @@ class WindowExecutorGlobalState;
 
 struct WindowInputExpression {
   WindowInputExpression(DataChunk& chunk, column_t col_idx)
-    : ptype(PhysicalType::INVALID),
-      scalar(true),
-      chunk(chunk),
-      col_idx(col_idx) {
+    : chunk(chunk), col_idx(col_idx) {
     if (col_idx < chunk.data.size()) {
       auto& col = chunk.data[col_idx];
       ptype = col.GetType().InternalType();
@@ -40,7 +37,7 @@ struct WindowInputExpression {
     }
   }
 
-  inline PhysicalType InternalType() const { return ptype; }
+  PhysicalType InternalType() const { return ptype; }
 
   template<typename T>
   inline T GetCell(idx_t i) const {
@@ -71,8 +68,8 @@ struct WindowInputExpression {
   }
 
  private:
-  PhysicalType ptype;
-  bool scalar;
+  PhysicalType ptype{PhysicalType::INVALID};
+  bool scalar{true};
   DataChunk& chunk;
   const column_t col_idx;
 };

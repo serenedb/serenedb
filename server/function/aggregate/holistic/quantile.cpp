@@ -42,9 +42,9 @@ static bool QuantileDescending(const Value& q) {
 
 template<typename INPUT_TYPE>
 struct IndirectLess {
-  inline explicit IndirectLess(const INPUT_TYPE* inputs_p) : inputs(inputs_p) {}
+  explicit IndirectLess(const INPUT_TYPE* inputs_p) : inputs(inputs_p) {}
 
-  inline bool operator()(const idx_t& lhi, const idx_t& rhi) const {
+  bool operator()(const idx_t& lhi, const idx_t& rhi) const {
     return inputs[lhi] < inputs[rhi];
   }
 
@@ -177,7 +177,7 @@ struct QuantileScalarOperation : public QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    using INPUT = typename STATE::InputType;
+    using INPUT = STATE::InputType;
     SelectQuantiles<INPUT, DISCRETE>(
       finalize_data, state.linked_list,
       [&](idx_t, const auto& interp, const INPUT* values) {
@@ -348,7 +348,7 @@ struct QuantileListOperation : QuantileOperation {
                         ridx + bind_data.quantiles.size());
     auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
 
-    using INPUT = typename STATE::InputType;
+    using INPUT = STATE::InputType;
     SelectQuantiles<INPUT, DISCRETE>(
       finalize_data, state.linked_list,
       [&](const idx_t q, const auto& interp, const INPUT* values) {

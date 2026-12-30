@@ -84,17 +84,12 @@ class StringStatisticsState : public ColumnWriterStatistics {
 
  public:
   explicit StringStatisticsState(LogicalTypeId type = LogicalTypeId::VARCHAR)
-    : type(type),
-      has_stats(false),
-      min_truncated(false),
-      max_truncated(false),
-      min(),
-      max() {}
+    : type(type) {}
 
   LogicalTypeId type;
-  bool has_stats;
-  bool min_truncated;
-  bool max_truncated;
+  bool has_stats{false};
+  bool min_truncated{false};
+  bool max_truncated{false};
   bool failed_truncate = false;
   std::string min;
   std::string max;
@@ -246,9 +241,9 @@ class UUIDStatisticsState : public ColumnWriterStatistics {
 
 class GeoStatisticsState final : public ColumnWriterStatistics {
  public:
-  explicit GeoStatisticsState() : has_stats(false) { geo_stats.SetEmpty(); }
+  explicit GeoStatisticsState() { geo_stats.SetEmpty(); }
 
-  bool has_stats;
+  bool has_stats{false};
   GeometryStatsData geo_stats;
 
  public:

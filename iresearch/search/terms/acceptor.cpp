@@ -181,7 +181,7 @@ class FuzzySource final : public TermAcceptorSource {
 
   SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
     const auto& dfa =
-      _dfa.Get([this]() -> std::unique_ptr<const FuzzyConjunction> {
+      _dfa.Get([this] -> std::unique_ptr<const FuzzyConjunction> {
         if (!_acceptor->LowerBound().empty()) {
           return nullptr;
         }

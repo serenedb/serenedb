@@ -28,8 +28,8 @@ struct VariadicLambdaWrapper {
   template<typename FUN, typename RESULT_TYPE, typename... ARGS>
   static inline RESULT_TYPE Operation(FUN& fun, ValidityMask& mask, idx_t idx,
                                       const ARGS&... args) {
-    if constexpr (std::is_same<decltype(fun(args...)),
-                               std::optional<RESULT_TYPE>>::value) {
+    if constexpr (std::is_same_v<decltype(fun(args...)),
+                                 std::optional<RESULT_TYPE>>) {
       auto result = fun(args...);
       if (!result.has_value()) {
         mask.SetInvalid(idx);
@@ -45,8 +45,8 @@ struct VariadicLambdaWrapper {
 template<typename RESULT_TYPE, typename FUN, typename... ARGS>
 struct VariadicLambdaAdapter {
   static constexpr bool ADDS_NULLS =
-    std::is_same<std::invoke_result_t<FUN&, const ARGS&...>,
-                 std::optional<RESULT_TYPE>>::value;
+    std::is_same_v<std::invoke_result_t<FUN&, const ARGS&...>,
+                   std::optional<RESULT_TYPE>>;
 
   explicit VariadicLambdaAdapter(FUN& fun_p) : fun(fun_p) {}
 
@@ -85,7 +85,7 @@ struct VariadicExecutor {
  private:
   template<typename... ARGS>
   static constexpr bool SpecializeFlat() {
-    return sizeof...(ARGS) <= 3 && (... && std::is_arithmetic<ARGS>::value);
+    return sizeof...(ARGS) <= 3 && (... && std::is_arithmetic_v<ARGS>);
   }
 
   template<typename... ARGS>

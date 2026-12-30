@@ -34,7 +34,7 @@ static ScalarFunctionSet IntegerAndBitFunctions(const Identifier& left,
     function.GetSignature().AddParameter(left, type).AddParameter(right, type);
     functions.AddFunction(function);
   }
-  ScalarFunction function({}, LogicalType::BIT, bit_function);
+  ScalarFunction function({}, LogicalType::BIT, std::move(bit_function));
   function.GetSignature()
     .AddParameter(left, LogicalType::BIT)
     .AddParameter(right, bit_right);
@@ -94,7 +94,7 @@ namespace {
 
 struct BitwiseNotOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
+  static TR Operation(TA input) {
     return ~input;
   }
 };
@@ -229,7 +229,7 @@ bool RightShiftInRange(T shift) {
 
 struct BitwiseShiftRightOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA input, TB shift) {
+  static TR Operation(TA input, TB shift) {
     return RightShiftInRange(shift) ? input >> shift : 0;
   }
 };

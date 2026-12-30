@@ -53,7 +53,7 @@ struct FloatingPointEqualityTransform {
 
 template<>
 hash_t Hash(float val) {
-  static_assert(sizeof(float) == sizeof(uint32_t), "");
+  static_assert(sizeof(float) == sizeof(uint32_t));
   FloatingPointEqualityTransform<float>::OP(val);
   uint32_t uval = Load<uint32_t>(const_data_ptr_cast(&val));
   return MurmurHash64(uval);
@@ -61,7 +61,7 @@ hash_t Hash(float val) {
 
 template<>
 hash_t Hash(double val) {
-  static_assert(sizeof(double) == sizeof(uint64_t), "");
+  static_assert(sizeof(double) == sizeof(uint64_t));
   FloatingPointEqualityTransform<double>::OP(val);
   uint64_t uval = Load<uint64_t>(const_data_ptr_cast(&val));
   return MurmurHash64(uval);

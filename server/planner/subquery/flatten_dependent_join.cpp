@@ -83,8 +83,7 @@ FlattenDependentJoins::FlattenDependentJoins(
     correlated_columns(correlated),
     deduplicate(deduplicate),
     parent(parent) {
-  for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    auto& col = correlated_columns[i];
+  for (const auto& col : correlated_columns) {
     ColumnBinding base_binding = col.binding;
     if (parent) {
       auto parent_base = parent->GetCorrelatedBase(col.binding);
@@ -107,9 +106,8 @@ std::vector<ColumnBinding> FlattenDependentJoins::CreateContiguousState(
   std::vector<ColumnBinding> state;
   state.reserve(correlated_columns.size());
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    state.push_back(
-      ColumnBinding(base_binding.table_index,
-                    ProjectionIndex(base_binding.column_index + i)));
+    state.emplace_back(base_binding.table_index,
+                       ProjectionIndex(base_binding.column_index + i));
   }
   return state;
 }
@@ -577,9 +575,8 @@ FlattenDependentJoins::PrepareDependentJoinLeft(
 static bool ProjectionMapContains(
   const std::vector<ProjectionIndex>& projection_map,
   ProjectionIndex projection_index) {
-  for (idx_t i = 0; i < projection_map.size(); i++) {
-    if (projection_map[i].IsValid() &&
-        projection_map[i].GetIndex() == projection_index.GetIndex()) {
+  for (const auto& entry : projection_map) {
+    if (entry.IsValid() && entry.GetIndex() == projection_index.GetIndex()) {
       return true;
     }
   }
@@ -1067,8 +1064,7 @@ FlattenDependentJoins::FinalizeDependentJoin(
 
   std::vector<std::unique_ptr<Expression>> domain_columns;
   std::vector<LogicalType> mark_types;
-  for (idx_t i = 0; i < op.correlated_columns.size(); i++) {
-    auto& col = op.correlated_columns[i];
+  for (const auto& col : op.correlated_columns) {
     domain_columns.push_back(
       std::make_unique<BoundColumnRefExpression>(col.type, col.binding));
   }
@@ -2169,8 +2165,8 @@ FlattenDependentJoins::PushDownExpressionGet(
   for (auto& expr_list : expr_get.expressions) {
     AppendCorrelatedColumns(expr_list, result.bindings, false);
   }
-  for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    expr_get.expr_types.push_back(correlated_columns[i].type);
+  for (const auto& correlated_column : correlated_columns) {
+    expr_get.expr_types.push_back(correlated_column.type);
   }
   auto correlated_offset =
     expr_get.expr_types.size() - correlated_columns.size();

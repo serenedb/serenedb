@@ -111,8 +111,8 @@ struct FrequencyAggregateFinalizeResult {
   std::unique_ptr<Expression> result;
 };
 
-typedef FrequencyAggregateFinalizeResult (*frequency_aggregate_finalize_t)(
-  FrequencyAggregateFinalizeInput& input);
+using frequency_aggregate_finalize_t =
+  FrequencyAggregateFinalizeResult (*)(FrequencyAggregateFinalizeInput& input);
 
 //! Builds the shared relational frequency stage and delegates the terminal
 //! aggregates and projection to the function.

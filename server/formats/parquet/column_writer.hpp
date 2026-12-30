@@ -85,11 +85,11 @@ class ColumnWriter {
   const LogicalType& Type() const { return column_schema.type; }
   const ParquetColumnSchema& Schema() const { return column_schema; }
   ParquetColumnSchema& Schema() { return column_schema; }
-  inline idx_t SchemaIndex() const {
+  idx_t SchemaIndex() const {
     D_ASSERT(column_schema.schema_index.IsValid());
     return column_schema.schema_index.GetIndex();
   }
-  inline idx_t MaxDefine() const { return column_schema.max_define; }
+  idx_t MaxDefine() const { return column_schema.max_define; }
   idx_t MaxRepeat() const { return column_schema.max_repeat; }
   virtual bool HasTransform() {
     for (auto& child_writer : child_writers) {

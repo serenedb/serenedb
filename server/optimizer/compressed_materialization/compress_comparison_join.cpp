@@ -268,9 +268,7 @@ void CompressedMaterialization::CompressComparisonJoin(
 void CompressedMaterialization::UpdateComparisonJoinStats(
   LogicalOperator& join) {
   auto& compressed_join = downCast<LogicalComparisonJoin>(join);
-  for (idx_t condition_idx = 0;
-       condition_idx < compressed_join.conditions.size(); condition_idx++) {
-    auto& condition = compressed_join.conditions[condition_idx];
+  for (auto& condition : compressed_join.conditions) {
     if (!condition.IsComparison() ||
         condition.GetLHS().GetExpressionType() !=
           ExpressionType::BOUND_COLUMN_REF ||

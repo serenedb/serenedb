@@ -220,7 +220,7 @@ class HashedSortGlobalSinkState : public GlobalSinkState {
   std::vector<HashGroupPtr> hash_groups;
 
   // Threading
-  idx_t max_bits;
+  idx_t max_bits{1};
   std::atomic<idx_t> count;
 
  private:
@@ -246,7 +246,6 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(
     hashed_sort(hashed_sort),
     buffer_manager(BufferManager::GetBufferManager(client)),
     allocator(Allocator::Get(client)),
-    max_bits(1),
     count(0) {
   if (hashed_sort.can_bypass_single_key_sort) {
     single_key_tracker = std::make_unique<PartitionKeyTracker>(
@@ -263,7 +262,7 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(
   grouping_types_ptr = std::make_shared<TupleDataLayout>();
   auto& payload_types = hashed_sort.payload_types;
   auto types = payload_types;
-  types.push_back(LogicalType::HASH);
+  types.emplace_back(LogicalType::HASH);
   grouping_types_ptr->Initialize(types,
                                  TupleDataValidityType::CAN_HAVE_NULL_VALUES);
   Rehash(hashed_sort.estimated_cardinality);

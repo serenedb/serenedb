@@ -24,8 +24,7 @@
 #include "server/function/table_function.hpp"
 #include "server/session/connection_context.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ToArrowIpcFunctionData : public TableFunctionData {
   ToArrowIpcFunctionData() = default;
@@ -203,5 +202,4 @@ void ToArrowIPCFunction::RegisterToIPCFunction(BuiltinFunctions& loader) {
   loader.AddFunction(function);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

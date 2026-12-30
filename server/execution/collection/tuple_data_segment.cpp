@@ -25,7 +25,7 @@ void TupleDataChunkPart::SetHeapEmpty() {
   base_heap_ptr = nullptr;
 }
 
-TupleDataChunk::TupleDataChunk(absl::Mutex& lock_p) : count(0), lock(lock_p) {}
+TupleDataChunk::TupleDataChunk(absl::Mutex& lock_p) : lock(lock_p) {}
 
 static inline void SwapTupleDataChunk(TupleDataChunk& a,
                                       TupleDataChunk& b) noexcept {
@@ -77,8 +77,6 @@ TupleDataSegment::TupleDataSegment(
   std::shared_ptr<TupleDataAllocator> allocator_p)
   : allocator(std::move(allocator_p)),
     layout(allocator->GetLayout()),
-    count(0),
-    data_size(0),
     pinned_row_handles(allocator->GetStlAllocator()),
     pinned_heap_handles(allocator->GetStlAllocator()) {}
 

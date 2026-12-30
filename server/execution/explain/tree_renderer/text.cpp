@@ -19,6 +19,7 @@
 #include <absl/strings/str_replace.h>
 #include <fast_float/fast_float.h>
 
+#include <algorithm>
 #include <ranges>
 #include <utility>
 
@@ -102,7 +103,7 @@ struct ExplainBlock {
   optional_idx output_rows;
 };
 
-static idx_t LineWidth(std::span<const ExplainSpan> line) {
+idx_t LineWidth(std::span<const ExplainSpan> line) {
   idx_t width = 0;
   for (auto& span : line) {
     width += span.Width();
@@ -110,14 +111,14 @@ static idx_t LineWidth(std::span<const ExplainSpan> line) {
   return width;
 }
 
-static void OffsetLine(ExplainLine& line, idx_t offset) {
+void OffsetLine(ExplainLine& line, idx_t offset) {
   if (offset == 0) {
     return;
   }
   line.insert(line.begin(), ExplainSpan::Spaces(offset));
 }
 
-static idx_t LeadingSpaces(std::span<const ExplainSpan> line) {
+idx_t LeadingSpaces(std::span<const ExplainSpan> line) {
   idx_t count = 0;
   for (auto& span : line) {
     count += span.LeadingSpaces();
@@ -130,8 +131,8 @@ static idx_t LeadingSpaces(std::span<const ExplainSpan> line) {
 
 //! Append `src` to `dst` so that the first non-space character of `src` lands
 //! at render column `content_col`.
-static idx_t AppendAt(ExplainLine& dst, idx_t dst_width,
-                      std::span<ExplainSpan> src, idx_t content_col) {
+idx_t AppendAt(ExplainLine& dst, idx_t dst_width, std::span<ExplainSpan> src,
+               idx_t content_col) {
   if (dst_width < content_col) {
     dst.push_back(ExplainSpan::Spaces(content_col - dst_width));
     dst_width = content_col;
@@ -158,7 +159,7 @@ static idx_t AppendAt(ExplainLine& dst, idx_t dst_width,
   return dst_width;
 }
 
-static idx_t PlaceAt(ExplainLine& line, idx_t line_width, idx_t content_col) {
+idx_t PlaceAt(ExplainLine& line, idx_t line_width, idx_t content_col) {
   idx_t to_skip = LeadingSpaces(line);
   idx_t dropped = 0;
   idx_t skipped = 0;
@@ -195,7 +196,7 @@ struct SpanColumn {
 };
 
 //! The span at a render column of the line, and the column within it
-static SpanColumn SpanAt(std::span<const ExplainSpan> line, idx_t column) {
+SpanColumn SpanAt(std::span<const ExplainSpan> line, idx_t column) {
   size_t at = 0;
   while (at < line.size() && column >= line[at].Width()) {
     column -= line[at++].Width();
@@ -204,7 +205,7 @@ static SpanColumn SpanAt(std::span<const ExplainSpan> line, idx_t column) {
 }
 
 //! The character at a column of a text of single-width characters
-static std::string_view CharAt(std::string_view text, idx_t column) {
+std::string_view CharAt(std::string_view text, idx_t column) {
   size_t begin = 0;
   for (; column > 0; --column) {
     begin = irs::utf8_utils::CharacterEnd(text, begin);
@@ -212,8 +213,8 @@ static std::string_view CharAt(std::string_view text, idx_t column) {
   return text.substr(begin, irs::utf8_utils::CharacterEnd(text, begin) - begin);
 }
 
-static bool RenderCharEquals(std::span<const ExplainSpan> line, idx_t col,
-                             std::string_view expected) {
+bool RenderCharEquals(std::span<const ExplainSpan> line, idx_t col,
+                      std::string_view expected) {
   const auto [at, column] = SpanAt(line, col);
   if (at == line.size()) {
     return false;
@@ -222,8 +223,8 @@ static bool RenderCharEquals(std::span<const ExplainSpan> line, idx_t col,
          (line[at].IsSpaces() ? " " : CharAt(line[at].RawText(), column));
 }
 
-static void SetLayoutChar(std::span<ExplainSpan> line, idx_t col,
-                          std::string_view replacement) {
+void SetLayoutChar(std::span<ExplainSpan> line, idx_t col,
+                   std::string_view replacement) {
   const auto [at, column] = SpanAt(line, col);
   if (at == line.size()) {
     return;
@@ -240,7 +241,7 @@ static void SetLayoutChar(std::span<ExplainSpan> line, idx_t col,
 //! points up). `right`: the second column of a 2-column wide pipe. (the wide
 //! pipe attaching to a join's bus is drawn separately, since the bus needs
 //! arm-bearing glyphs)
-static const char* TierCap(idx_t tier, bool top, bool right) {
+const char* TierCap(idx_t tier, bool top, bool right) {
   switch (tier) {
     case 0:
       return top ? "┬" : "┴";
@@ -287,7 +288,7 @@ struct ExplainTreeNode {
   idx_t subtree_count = 1;
 };
 
-static void ComputeSubtreeStats(ExplainTreeNode& node) {
+void ComputeSubtreeStats(ExplainTreeNode& node) {
   node.subtree_time = node.timing > 0 ? node.timing : 0;
   node.subtree_count = 1;
   for (auto& child : node.children) {
@@ -300,11 +301,11 @@ static void ComputeSubtreeStats(ExplainTreeNode& node) {
 //! The rows used to scale a connector's thickness: only the actual count
 //! (EXPLAIN ANALYZE) thickens a line. Estimates are deliberately ignored so
 //! plain EXPLAIN plans stay light (the weight reflects real data flow).
-static optional_idx NodeRows(const ExplainTreeNode& node) { return node.rows; }
+optional_idx NodeRows(const ExplainTreeNode& node) { return node.rows; }
 
 //! The largest row count emitted by any operator in the subtree (the plan's
 //! peak row flow).
-static idx_t MaxNodeRows(const ExplainTreeNode& node) {
+idx_t MaxNodeRows(const ExplainTreeNode& node) {
   idx_t result = 0;
   auto rows = NodeRows(node);
   if (rows.IsValid()) {
@@ -318,7 +319,7 @@ static idx_t MaxNodeRows(const ExplainTreeNode& node) {
 
 //! The operator name as shown in a box title - underscores become spaces and
 //! the result is title-cased (e.g. HASH_JOIN -> Hash Join)
-static std::string DisplayName(const std::string& name, bool upper_case) {
+std::string DisplayName(const std::string& name, bool upper_case) {
   if (upper_case ||
       absl::c_any_of(name, [](char c) { return c >= 'a' && c <= 'z'; })) {
     // keep the raw operator name (e.g. HASH_JOIN)
@@ -332,7 +333,7 @@ static std::string DisplayName(const std::string& name, bool upper_case) {
   return result;
 }
 
-static TreeRenderType GetOperatorType(const ExplainTreeNode& node) {
+TreeRenderType GetOperatorType(const ExplainTreeNode& node) {
   auto& name = node.name;
   if (absl::StrContains(name, "SCAN") || absl::StrContains(name, "GET")) {
     return TreeRenderType::NODE_NAME_SCAN;
@@ -359,8 +360,8 @@ static TreeRenderType GetOperatorType(const ExplainTreeNode& node) {
   return TreeRenderType::NODE_NAME;
 }
 
-static ExplainDetail ConvertAttribute(const std::string& key,
-                                      const ExplainValue& value) {
+ExplainDetail ConvertAttribute(const std::string& key,
+                               const ExplainValue& value) {
   ExplainDetail detail;
   detail.key = key;
   detail.values = StringUtil::Split(value.ToString(), "\n");
@@ -369,7 +370,7 @@ static ExplainDetail ConvertAttribute(const std::string& key,
 }
 
 //! Convert a structured extra-info value into a renderable detail subtree
-static std::unique_ptr<ExplainTreeNode> ConvertExplainNode(
+std::unique_ptr<ExplainTreeNode> ConvertExplainNode(
   const ExplainNode& explain_node) {
   auto node = std::make_unique<ExplainTreeNode>();
   node->name = explain_node.label;
@@ -382,8 +383,8 @@ static std::unique_ptr<ExplainTreeNode> ConvertExplainNode(
   return node;
 }
 
-static void ConvertSection(const std::string& title, const ExplainNode& section,
-                           std::vector<ExplainDetail>& details) {
+void ConvertSection(const std::string& title, const ExplainNode& section,
+                    std::vector<ExplainDetail>& details) {
   ExplainDetail header;
   header.key = title;
   header.section = true;
@@ -398,7 +399,7 @@ static void ConvertSection(const std::string& title, const ExplainNode& section,
   }
 }
 
-static optional_idx ParseRows(std::string_view text) {
+optional_idx ParseRows(std::string_view text) {
   idx_t rows = 0;
   if (fast_float::from_chars(text.data(), text.data() + text.size(), rows).ec ==
         std::errc::result_out_of_range ||
@@ -410,8 +411,8 @@ static optional_idx ParseRows(std::string_view text) {
 
 //! Build the renderer's plan tree from a RenderTree (mapping the extra_text
 //! metadata onto name/details/rows/timing)
-static std::unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree& tree,
-                                                         idx_t x, idx_t y) {
+std::unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree& tree, idx_t x,
+                                                  idx_t y) {
   auto node_p = tree.GetNode(x, y);
   if (!node_p) {
     return nullptr;
@@ -419,9 +420,7 @@ static std::unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree& tree,
   auto& render_node = *node_p;
   auto node = std::make_unique<ExplainTreeNode>();
   node->name = render_node.name;
-  for (auto& entry : render_node.extra_text) {
-    auto& key = entry.first;
-    auto& value = entry.second;
+  for (auto& [key, value] : render_node.extra_text) {
     if (value.empty()) {
       continue;
     }
@@ -483,7 +482,7 @@ static std::unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree& tree,
   return node;
 }
 
-static double SumOperatorTimings(const ExplainTreeNode& node) {
+double SumOperatorTimings(const ExplainTreeNode& node) {
   double total = node.timing > 0 ? node.timing : 0;
   for (auto& child : node.children) {
     total += SumOperatorTimings(*child);
@@ -494,10 +493,8 @@ static double SumOperatorTimings(const ExplainTreeNode& node) {
 //! Zero every operator's timing and timing details (used by the "deterministic"
 //! renderer setting so per-op times and the derived total render as 0µs /
 //! 0.0000s, making EXPLAIN ANALYZE output byte-stable in tests).
-static void ZeroOperatorTimings(ExplainTreeNode& node) {
-  if (node.timing > 0) {
-    node.timing = 0;
-  }
+void ZeroOperatorTimings(ExplainTreeNode& node) {
+  node.timing = std::min<double>(node.timing, 0);
   for (auto& detail : node.details) {
     if (detail.timing) {
       detail.values = {StringUtil::FormatTiming(0)};
@@ -514,19 +511,19 @@ static void ZeroOperatorTimings(ExplainTreeNode& node) {
 //===--------------------------------------------------------------------===//
 // Formatting helpers
 //===--------------------------------------------------------------------===//
-static std::string FormatCount(idx_t count, char thousand_separator) {
+std::string FormatCount(idx_t count, char thousand_separator) {
   std::string result = absl::StrCat(count);
   if (!thousand_separator) {
     return result;
   }
   std::string formatted;
   idx_t digits_until_separator = result.size() % 3 == 0 ? 3 : result.size() % 3;
-  for (idx_t i = 0; i < result.size(); i++) {
+  for (const char c : result) {
     if (digits_until_separator == 0) {
       formatted += thousand_separator;
       digits_until_separator = 3;
     }
-    formatted += result[i];
+    formatted += c;
     digits_until_separator--;
   }
   return formatted;
@@ -534,7 +531,7 @@ static std::string FormatCount(idx_t count, char thousand_separator) {
 
 //! Heat-color the timing based on the share of the total query time spent in
 //! this operator
-static ExplainSpan TimingSpan(double seconds, double total_time) {
+ExplainSpan TimingSpan(double seconds, double total_time) {
   double fraction = total_time > 0 ? seconds / total_time : 0;
   auto text = StringUtil::FormatTiming(seconds);
   if (fraction >= 0.25) {
@@ -551,7 +548,7 @@ static ExplainSpan TimingSpan(double seconds, double total_time) {
 
 //! Truncate keeping the tail visible (e.g. a qualified name's final component -
 //! the table - is the most important).
-static std::string TruncateHead(const std::string& text, idx_t max_width) {
+std::string TruncateHead(const std::string& text, idx_t max_width) {
   if (RenderWidth(text) <= max_width) {
     return text;
   }
@@ -583,11 +580,9 @@ static std::string TruncateHead(const std::string& text, idx_t max_width) {
 }
 
 //! Wrap a list of values across up to max_lines lines of the given budget.
-static std::vector<std::string> WrapValues(std::span<const std::string> values,
-                                           idx_t budget, idx_t max_lines) {
-  if (budget < 2) {
-    budget = 2;
-  }
+std::vector<std::string> WrapValues(std::span<const std::string> values,
+                                    idx_t budget, idx_t max_lines) {
+  budget = std::max<idx_t>(budget, 2);
   std::vector<std::string> lines;
   std::string cur;
   idx_t cur_width = 0;
@@ -1157,10 +1152,9 @@ class ExplainBoxRenderer {
     ExplainBlock block;
     block.lines.push_back(Border("╭", "╮", box_width));
 
-    for (idx_t i = 0; i < nodes.size(); i++) {
-      AddGroupedRow(block, GroupedRowName(*nodes[i]),
-                    GetOperatorType(*nodes[i]), GroupedMetrics(*nodes[i]),
-                    content_width);
+    for (const auto node : nodes) {
+      AddGroupedRow(block, GroupedRowName(*node), GetOperatorType(*node),
+                    GroupedMetrics(*node), content_width);
     }
 
     block.lines.push_back(Border("╰", "╯", box_width));
@@ -1403,7 +1397,7 @@ class ExplainBoxRenderer {
 
 //! Several operators are only merged into one node for plans with at least this
 //! many operators.
-static constexpr idx_t MERGE_MIN_NODES = 30;
+constexpr idx_t MERGE_MIN_NODES = 30;
 
 }  // namespace
 

@@ -350,7 +350,7 @@ IRS_NO_INLINE bool TakesLambdaSource(const FunctionExpression& function,
   for (auto& arg : args) {
     types.push_back({.name = arg.GetName(), .type = &unknown});
   }
-  const auto source_type = FunctionSignature::LambdaSourceType();
+  const auto& source_type = FunctionSignature::LambdaSourceType();
   bool source = false;
   for (idx_t i = 0; i < args.size(); i++) {
     if (!IsLambdaArgument(args[i])) {
@@ -834,7 +834,7 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
 
   for (idx_t i = 0; i < function.GetArguments().size(); i++) {
     if (i == lambda_expr_idx) {
-      function_child_types.push_back(LogicalType::LAMBDA);
+      function_child_types.emplace_back(LogicalType::LAMBDA);
       continue;
     }
 
@@ -870,7 +870,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
   const FunctionExpression& function, const Object& func,
   LambdaExpression& lambda_expr, idx_t lambda_expr_idx,
   std::vector<std::unique_ptr<Expression>> bound_children,
-  std::vector<LogicalType> function_child_types, idx_t depth) {
+  const std::vector<LogicalType>& function_child_types, idx_t depth) {
   const auto& overload = *ScalarsOf(func).functions.front();
   auto bind_lambda_function = overload.GetBindLambdaCallback();
   ErrorData error;

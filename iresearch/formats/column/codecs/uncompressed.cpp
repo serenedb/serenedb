@@ -161,7 +161,7 @@ struct FixedSizeAppender {
       segment.stats.AddCounts(0, copy);
     } else {
       SDB_ASSERT(!data.sel->IsSet());
-      WithAvx512([&]() IRS_FORCE_INLINE {
+      WithAvx512([&] IRS_FORCE_INLINE {
         Stats stats{checkpoint_data.has_sum};
         Copy(stats, data.validity, source, target, offset, copy);
         stats.AddRows(source, data.validity, offset, offset + copy);
@@ -708,7 +708,7 @@ constexpr Codec kString{
   .type = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
   .compression = {&kChunks<nullptr, StringAppender>, 1},
   .decompression = kStringDecompression,
-  .outputs = TablesOf([]<ColumnOutput O>() {
+  .outputs = TablesOf([]<ColumnOutput O> {
     if constexpr (O == ColumnOutput::ByteLength ||
                   O == ColumnOutput::NonZeroLength) {
       return &kStringLengths<O>;
@@ -733,7 +733,7 @@ const Codec* UncompressedCodec(duckdb::PhysicalType physical) {
       return &kString;
     default:
       return Resolve<NumericAxis>(
-        physical, [&]<typename T>() -> const Codec* { return &kFixedSize<T>; });
+        physical, [&]<typename T> -> const Codec* { return &kFixedSize<T>; });
   }
 }
 

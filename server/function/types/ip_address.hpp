@@ -26,18 +26,18 @@ static constexpr size_t INET_MAX_LENGTH =
   sizeof("ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255/128") - 1;
 
 // Enum for IP address type
-typedef enum {
+enum INET_IPAddressType {
   INET_IP_ADDRESS_INVALID = 0,
   INET_IP_ADDRESS_V4 = 1,
   INET_IP_ADDRESS_V6 = 2,
-} INET_IPAddressType;
+};
 
 // IPAddress struct
-typedef struct {
+struct INET_IPAddress {
   INET_IPAddressType type;
   duckdb::uhugeint_t address;
   uint16_t mask;
-} INET_IPAddress;
+};
 
 std::optional<INET_IPAddress> ipaddress_from_string(std::string_view text);
 std::optional<INET_IPAddress> cidr_from_string(std::string_view text);

@@ -170,7 +170,7 @@ bool LikeOperatorFunction(const string_t& s, const string_t& pat, char escape) {
     s.GetData(), s.GetSize(), pat.GetData(), pat.GetSize(), escape);
 }
 
-static void CheckEscapeString(const string_t& escape, bool bytes) {
+void CheckEscapeString(const string_t& escape, bool bytes) {
   if (escape.GetSize() <= 1) {
     return;
   }
@@ -492,7 +492,7 @@ bool ILikeOperatorFunction(ILikeLocalState& lstate, const string_t& str,
 
 struct GlobOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(const TA& str, const TB& pattern) {
+  static TR Operation(const TA& str, const TB& pattern) {
     return Glob(str.GetData(), str.GetSize(), pattern.GetData(),
                 pattern.GetSize());
   }
@@ -609,7 +609,7 @@ std::unique_ptr<BaseStatistics> ILikePropagateStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& child_stats = input.child_stats;
   auto& expr = input.expr;
-  D_ASSERT(child_stats.size() >= 1);
+  D_ASSERT(!child_stats.empty());
   // can only propagate stats if the children have stats
   if (!StringStats::CanContainUnicode(child_stats[0])) {
     expr.FunctionMutable().SetFunctionCallback(ILikeFunction<INVERT, true>);

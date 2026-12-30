@@ -20,7 +20,7 @@ namespace duckdb {
 
 //! Struct that holds encoder buffers
 struct CSVEncoderBuffer {
-  CSVEncoderBuffer() : encoded_buffer_size(0) {}
+  CSVEncoderBuffer() {}
   void Initialize(idx_t encoded_buffer_size);
 
   char* Ptr() const;
@@ -45,7 +45,7 @@ struct CSVEncoderBuffer {
   //! sure to pass over unused bytes.
   std::unique_ptr<char[]> encoded_buffer;
   //! The encoded buffer size is defined as buffer_size/GetRatio()
-  idx_t encoded_buffer_size;
+  idx_t encoded_buffer_size{0};
 };
 
 class CSVEncoder {

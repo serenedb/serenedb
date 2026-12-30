@@ -168,7 +168,7 @@ void CTEJoinFilterCollector::PushFilter(
           return;
         }
         for (auto& grouping_set : aggregate.grouping_sets) {
-          if (!grouping_set.count(key.column_index)) {
+          if (!grouping_set.contains(key.column_index)) {
             return;
           }
         }

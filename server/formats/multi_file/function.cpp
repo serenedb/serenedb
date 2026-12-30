@@ -814,7 +814,7 @@ class MultiFileFunction : public TableFunction {
         intermediate_chunk_types.push_back(expression->GetReturnType());
       } else if (local_id.IsRowIdColumn()) {
         //! FIXME: should this generically check for all virtual columns??
-        intermediate_chunk_types.push_back(LogicalType::ROW_TYPE);
+        intermediate_chunk_types.emplace_back(LogicalType::ROW_TYPE);
       } else {
         auto& col = local_columns[primary_index];
         //! FIXME: do we need to check whether the MultiFileInfo implementation
@@ -968,7 +968,7 @@ class MultiFileFunction : public TableFunction {
       if (opened) {
         reader_data.reader->SetPartitionsToScan(
           std::move(reader_data.planned_partitions),
-          std::move(reader_data.planned_sampling));
+          reader_data.planned_sampling);
         reader_data.reader->PrepareReader(context, *gstate.global_state);
         if (gstate.read_ahead) {
           reader_data.reader->PrepareReadAhead(context, *gstate.global_state);
@@ -1892,7 +1892,7 @@ class MultiFileFunction : public TableFunction {
   static MultiFileReaderData& GetLookupReader(
     ClientContext& context, const MultiFileBindData& bind_data,
     MultiFileGlobalState& gstate, idx_t file_index) {
-    auto& reader_data = [&]() -> MultiFileReaderData& {
+    auto& reader_data = [&] -> MultiFileReaderData& {
       absl::MutexLock guard(gstate.lock);
       if (gstate.readers.size() <= file_index) {
         gstate.readers.resize(file_index + 1);

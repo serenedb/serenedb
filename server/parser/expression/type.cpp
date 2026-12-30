@@ -181,7 +181,7 @@ std::string TypeExpression::ToString() const {
             stack.push_back(StackItem{nullptr, ", "});
           }
         }
-        result += "(";
+        result += '(';
         stack.push_back(StackItem{nullptr, std::move(result)});
       }
     }

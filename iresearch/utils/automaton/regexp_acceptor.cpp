@@ -102,8 +102,8 @@ re2::Regexp* NarrowCharClass(re2::Regexp* re, ParseFlags flags) {
     return re->Incref();
   }
   re2::CharClassBuilder low;
-  for (auto* it = cc->begin(); it != cc->end(); ++it) {
-    low.AddRange(it->lo, std::min(it->hi, kBmpMax));
+  for (const auto& range : *cc) {
+    low.AddRange(range.lo, std::min(range.hi, kBmpMax));
   }
   return SplitAtBmp(low, flags);
 }
@@ -481,7 +481,8 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, std::vector<bstring>& out) {
       for (const auto rune : runes) {
         AppendRune(literal, rune, latin1);
       }
-      out.assign(1, std::move(literal));
+      out.clear();
+      out.push_back(std::move(literal));
       return true;
     }
     case re2::kRegexpCharClass: {

@@ -809,7 +809,7 @@ void LimitTsDictEnumerations(duckdb::LogicalOperator& root,
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& plan) {
   std::optional<PlanIndex> index;
-  LimitTsDictEnumerations(plan, [&]() -> const PlanIndex& {
+  LimitTsDictEnumerations(plan, [&] -> const PlanIndex& {
     if (!index) {
       index.emplace(plan);
     }
@@ -1759,7 +1759,7 @@ void PushdownTsDictAggregates(
     }
     if (aggr.groups.empty() && target_scan) {
       if (auto match = ClassifyKeywordDictAgg(agg, index, *target_scan)) {
-        keyword_aggs.push_back({i, *match});
+        keyword_aggs.emplace_back(i, *match);
         continue;
       }
     }

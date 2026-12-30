@@ -25,10 +25,7 @@ BatchedBufferedData::BatchedBufferedData(sdb::ConnectionContext& context,
                                          ResultFormatContext format_context,
                                          std::shared_ptr<ResultFormat> format)
   : BufferedData(BufferedData::Type::BATCHED, context, lifetime,
-                 std::move(format_context), std::move(format)),
-    buffer_byte_count(0),
-    read_queue_byte_count(0),
-    min_batch(0) {}
+                 std::move(format_context), std::move(format)) {}
 
 bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit,
                                         idx_t batch,

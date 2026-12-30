@@ -65,9 +65,8 @@ template<typename SRC, typename DST>
 static BoundCastInfo GetNumericCast() {
   auto result = BoundCastInfo(
     &VectorCastHelpers::TryCastLoop<SRC, DST, duckdb::NumericTryCast>);
-  if constexpr (std::is_integral<SRC>::value && std::is_integral<DST>::value &&
-                !std::is_same<SRC, bool>::value &&
-                !std::is_same<DST, bool>::value) {
+  if constexpr (std::is_integral_v<SRC> && std::is_integral_v<DST> &&
+                !std::is_same_v<SRC, bool> && !std::is_same_v<DST, bool>) {
     result.SetStatisticsCallback(PropagateNumericCastStatistics<SRC, DST>);
   }
   return result;
@@ -95,7 +94,7 @@ template<typename ARCH, typename SRC>
     }
     const SRC value = values[idx];
     bool negative = false;
-    if constexpr (std::is_signed<SRC>::value && !ARCH::NON_NEGATIVE) {
+    if constexpr (std::is_signed_v<SRC> && !ARCH::NON_NEGATIVE) {
       negative = value < 0;
     }
     const uint64_t magnitude = NumberText::Magnitude(value);
@@ -143,8 +142,7 @@ static BoundCastInfo NumericToOther(const LogicalType& source,
     case LogicalTypeId::DECIMAL:
       return BoundCastInfo(&VectorCastHelpers::ToDecimalCast<SRC>);
     case LogicalTypeId::VARCHAR:
-      if constexpr (std::is_integral<SRC>::value &&
-                    !std::is_same<SRC, bool>::value) {
+      if constexpr (std::is_integral_v<SRC> && !std::is_same_v<SRC, bool>) {
         return BoundCastInfo(&IntegerToVarchar<SRC>);
       } else {
         return BoundCastInfo(

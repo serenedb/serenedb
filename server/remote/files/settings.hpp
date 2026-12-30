@@ -39,8 +39,7 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
                           std::span<const char* const> secret_types);
 
 template<typename S>
-typename S::RETURN_TYPE Setting(
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+S::RETURN_TYPE Setting(duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const auto context = duckdb::FileOpener::TryGetClientContext(opener);
   return context ? duckdb::Settings::Get<S>(*context)
                  : duckdb::Settings::Get<S>(Runtime::Get().Config());

@@ -39,24 +39,25 @@
 namespace duckdb {
 namespace {
 
-static std::unique_ptr<Expression> BindScalar(
-  ClientContext& context, std::string_view name,
-  std::unique_ptr<Expression> child) {
+std::unique_ptr<Expression> BindScalar(ClientContext& context,
+                                       std::string_view name,
+                                       std::unique_ptr<Expression> child) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(child));
   return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
-static std::unique_ptr<Expression> BindScalar(
-  ClientContext& context, std::string_view name,
-  std::unique_ptr<Expression> left, std::unique_ptr<Expression> right) {
+std::unique_ptr<Expression> BindScalar(ClientContext& context,
+                                       std::string_view name,
+                                       std::unique_ptr<Expression> left,
+                                       std::unique_ptr<Expression> right) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(left));
   children.push_back(std::move(right));
   return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
-static FrequencyAggregateFinalizeResult FinalizeModeRewrite(
+FrequencyAggregateFinalizeResult FinalizeModeRewrite(
   FrequencyAggregateFinalizeInput& input) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(input.value));
@@ -91,15 +92,15 @@ static FrequencyAggregateFinalizeResult FinalizeModeRewrite(
   return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteMode(
+std::unique_ptr<AggregateRewritePlan> RewriteMode(
   AggregateRewriteInput& input) {
   return FrequencyAggregateRewrite::Create(input, true, true,
                                            FinalizeModeRewrite);
 }
 
 struct ModeAttr {
-  ModeAttr() : count(0), first_row(std::numeric_limits<idx_t>::max()) {}
-  size_t count;
+  ModeAttr() : first_row(std::numeric_limits<idx_t>::max()) {}
+  size_t count{0};
   idx_t first_row;
 };
 
@@ -146,7 +147,7 @@ struct ModeString {
 
 template<typename KEY_TYPE, typename TYPE_OP>
 struct ModeState {
-  using Counts = typename TYPE_OP::Map;
+  using Counts = TYPE_OP::Map;
 
   ModeState() {}
 
@@ -190,12 +191,12 @@ struct ModeState {
     }
   }
 
-  inline sel_t RowOffset(idx_t row_idx) const {
+  sel_t RowOffset(idx_t row_idx) const {
     D_ASSERT(RowIsVisible(row_idx));
     return UnsafeNumericCast<sel_t>(row_idx - scan->current_row_index);
   }
 
-  inline bool RowIsVisible(idx_t row_idx) const {
+  bool RowIsVisible(idx_t row_idx) const {
     return (row_idx < scan->next_row_index &&
             scan->current_row_index <= row_idx);
   }
@@ -210,12 +211,12 @@ struct ModeState {
     return RowOffset(row_idx);
   }
 
-  inline const KEY_TYPE& GetCell(idx_t row_idx) {
+  const KEY_TYPE& GetCell(idx_t row_idx) {
     const auto offset = Seek(row_idx);
     return data[offset];
   }
 
-  inline bool RowIsValid(idx_t row_idx) {
+  bool RowIsValid(idx_t row_idx) {
     const auto offset = Seek(row_idx);
     return validity->RowIsValid(offset);
   }
@@ -302,7 +303,7 @@ struct ModeState {
     }
   }
 
-  typename Counts::const_iterator Scan() const {
+  Counts::const_iterator Scan() const {
     //! Initialize control variables to first variable of the frequency map
     auto highest_frequency = frequency_map->begin();
     for (auto i = highest_frequency; i != frequency_map->end(); ++i) {
@@ -319,10 +320,10 @@ struct ModeState {
 
 template<typename STATE>
 struct ModeIncluded {
-  inline explicit ModeIncluded(const ValidityMask& fmask_p, STATE& state)
+  explicit ModeIncluded(const ValidityMask& fmask_p, STATE& state)
     : fmask(fmask_p), state(state) {}
 
-  inline bool operator()(const idx_t& idx) const {
+  bool operator()(const idx_t& idx) const {
     return fmask.RowIsValid(idx) && state.RowIsValid(idx);
   }
   const ValidityMask& fmask;
@@ -421,11 +422,11 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
     ModeIncluded<STATE>& included;
     AggregateInputData& aggr_input_data;
 
-    inline UpdateWindowState(STATE& state, ModeIncluded<STATE>& included,
-                             AggregateInputData& aggr_input_data)
+    UpdateWindowState(STATE& state, ModeIncluded<STATE>& included,
+                      AggregateInputData& aggr_input_data)
       : state(state), included(included), aggr_input_data(aggr_input_data) {}
 
-    inline void Neither(idx_t begin, idx_t end) {}
+    void Neither(idx_t begin, idx_t end) {}
 
     inline void Left(idx_t begin, idx_t end) {
       for (; begin < end; ++begin) {
@@ -443,7 +444,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
       }
     }
 
-    inline void Both(idx_t begin, idx_t end) {}
+    void Both(idx_t begin, idx_t end) {}
   };
 
   template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
@@ -594,7 +595,7 @@ AggregateFunctionSet ModeFun::GetFunctions() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
+FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
   FrequencyAggregateFinalizeInput& input) {
   auto& context = input.rewrite_input.context;
   std::vector<std::unique_ptr<Expression>> total_children;
@@ -632,7 +633,7 @@ static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
   return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteEntropy(
+std::unique_ptr<AggregateRewritePlan> RewriteEntropy(
   AggregateRewriteInput& input) {
   return FrequencyAggregateRewrite::Create(input, true, false,
                                            FinalizeEntropyRewrite);

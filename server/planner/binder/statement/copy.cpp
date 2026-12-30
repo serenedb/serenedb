@@ -903,7 +903,7 @@ std::vector<Value> BindCopyOption(ClientContext& context,
     if (star.RelationName().empty() && star.ExcludeList().empty() &&
         star.ReplaceList().empty() && star.RenameList().empty() &&
         !star.Expression() && !star.IsColumns()) {
-      result.push_back("*");
+      result.emplace_back("*");
       return result;
     }
   }

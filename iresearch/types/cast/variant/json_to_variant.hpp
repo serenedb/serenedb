@@ -27,8 +27,7 @@
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/selection.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 struct JSONObjectMembers {
  public:
@@ -400,5 +399,4 @@ bool ConvertJSONToVariant(
   return true;
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

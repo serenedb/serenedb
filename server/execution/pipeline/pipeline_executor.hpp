@@ -41,7 +41,7 @@ class ExecutionBudget {
  public:
   explicit ExecutionBudget(
     idx_t maximum, TaskExecutionMode mode_p = TaskExecutionMode::PROCESS_ALL)
-    : processed(0), maximum_to_process(maximum), mode(mode_p) {}
+    : maximum_to_process(maximum), mode(mode_p) {}
 
  public:
   bool Next() {
@@ -58,7 +58,7 @@ class ExecutionBudget {
   bool IsDepleted() const { return processed >= maximum_to_process; }
 
  private:
-  idx_t processed;
+  idx_t processed{0};
   idx_t maximum_to_process;
   TaskExecutionMode mode;
 };

@@ -188,7 +188,7 @@ auto NumericValueOf(Load&& load) {
 template<duckdb::LogicalTypeId Kind>
 auto ExtractNumericValue(const duckdb::UnifiedVectorFormat& fmt,
                          duckdb::idx_t idx) {
-  return NumericValueOf<Kind>([&]<typename T>() {
+  return NumericValueOf<Kind>([&]<typename T> {
     return duckdb::UnifiedVectorFormat::GetData<T>(fmt)[idx];
   });
 }

@@ -734,7 +734,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   GetEnclosingScopes() const {
     return active_binders;
   }
-  void PushScope(ExpressionBinder& binder) { active_binders.push_back(binder); }
+  void PushScope(ExpressionBinder& binder) {
+    active_binders.emplace_back(binder);
+  }
   void PopScope() { active_binders.pop_back(); }
   std::vector<std::reference_wrapper<ExpressionBinder>> SaveScopesAfter(
     idx_t count);
@@ -932,7 +934,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement Bind(ShowRef& ref);
 
   std::unique_ptr<SelectNode> BindPivot(
-    std::shared_ptr<Binder> source, PivotRef& ref,
+    const std::shared_ptr<Binder>& source, PivotRef& ref,
     std::vector<std::unique_ptr<ParsedExpression>> all_columns);
   std::unique_ptr<SelectNode> BindUnpivot(
     Binder& child_binder, PivotRef& expr,

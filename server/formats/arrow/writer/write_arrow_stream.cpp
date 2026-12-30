@@ -31,8 +31,7 @@
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 struct ArrowWriteBindData : public TableFunctionData {
@@ -400,5 +399,4 @@ void RegisterArrowStreamCopyFunction(BuiltinFunctions& loader) {
   loader.AddFunction(function);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

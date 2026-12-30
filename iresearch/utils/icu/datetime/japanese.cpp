@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The Gregorian date that every era starts on, taken from the Unicode calendar
 //! data
@@ -211,5 +210,4 @@ int32_t JapaneseCalendar::GetActualMaximum(CalendarField field) {
   return max_year;
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

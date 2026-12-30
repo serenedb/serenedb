@@ -18,8 +18,7 @@
 #include "iresearch/utils/icu/datetime/astronomy.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The last month of the year, which is the one that gains a day in a leap year
 static constexpr int32_t DHU_AL_HIJJAH = 11;
@@ -325,5 +324,4 @@ void IslamicUmalquraCalendar::HandleComputeFields(int32_t julian_day) {
   SetDay(days, year, month);
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

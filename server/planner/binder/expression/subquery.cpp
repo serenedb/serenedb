@@ -108,8 +108,7 @@ static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(
 }
 
 static void AddOuterColumns(Binder& binder, const Binder& subquery) {
-  for (idx_t i = 0; i < subquery.correlated_columns.size(); i++) {
-    CorrelatedColumnInfo corr = subquery.correlated_columns[i];
+  for (auto corr : subquery.correlated_columns) {
     if (corr.depth > 1) {
       // depth > 1, the column references the query ABOVE the current one
       // add to the set of correlated columns for THIS query

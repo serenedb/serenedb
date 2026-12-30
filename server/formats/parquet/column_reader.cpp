@@ -66,7 +66,6 @@ ColumnReader::ColumnReader(const ParquetReader& reader,
                            const ParquetColumnSchema& schema_p)
   : column_schema(schema_p),
     reader(reader),
-    page_rows_available(0),
     dictionary_decoder(*this),
     delta_binary_packed_decoder(*this),
     rle_decoder(*this),

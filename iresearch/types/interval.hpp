@@ -77,17 +77,13 @@ struct interval_t {  // NOLINT
     return lmicros > rmicros;
   }
 
-  inline bool operator<(const interval_t& right) const { return right > *this; }
+  bool operator<(const interval_t& right) const { return right > *this; }
 
-  inline bool operator<=(const interval_t& right) const {
-    return !(*this > right);
-  }
+  bool operator<=(const interval_t& right) const { return !(*this > right); }
 
-  inline bool operator>=(const interval_t& right) const {
-    return !(*this < right);
-  }
+  bool operator>=(const interval_t& right) const { return !(*this < right); }
 
-  inline bool IsFinite() const { return true; }
+  bool IsFinite() const { return true; }
 
   // Serialization
   void Serialize(Serializer& serializer) const;
@@ -267,11 +263,10 @@ class Interval {
   static dtime_tz_t Add(dtime_tz_t left, interval_t right, date_t& date);
 
   //! Comparison operators
-  inline static bool Equals(const interval_t& left, const interval_t& right) {
+  static bool Equals(const interval_t& left, const interval_t& right) {
     return left == right;
   }
-  inline static bool GreaterThan(const interval_t& left,
-                                 const interval_t& right) {
+  static bool GreaterThan(const interval_t& left, const interval_t& right) {
     return left > right;
   }
 };

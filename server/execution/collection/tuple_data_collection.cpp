@@ -676,8 +676,7 @@ void TupleDataCollection::InitializeScanChunk(const TupleDataScanState& state,
   D_ASSERT(!column_ids.empty());
   std::vector<LogicalType> chunk_types;
   chunk_types.reserve(column_ids.size());
-  for (idx_t i = 0; i < column_ids.size(); i++) {
-    auto column_idx = column_ids[i];
+  for (const auto column_idx : column_ids) {
     D_ASSERT(column_idx < layout.ColumnCount());
     chunk_types.push_back(layout.GetTypes()[column_idx]);
   }

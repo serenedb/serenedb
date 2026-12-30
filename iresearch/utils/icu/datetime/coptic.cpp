@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 int64_t CopticEthiopicCalendar::HandleComputeMonthStart(int32_t eyear,
                                                         int32_t month,
@@ -66,5 +65,4 @@ int32_t EthiopicCalendar::HandleGetExtendedYear() {
   return FieldCalendar::HandleGetExtendedYear();
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

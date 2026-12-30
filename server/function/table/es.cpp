@@ -193,8 +193,7 @@ void ValidateIndexName(std::string_view name) {
 void ValidateFieldName(std::string_view index, std::string_view name) {
   // Leading '_' collides with ES metadata fields (_id, _source); '.' means an
   // object field path, which the flat column model doesn't support yet.
-  if (name.empty() || name.front() == '_' ||
-      name.find('.') != std::string_view::npos) {
+  if (name.empty() || name.front() == '_' || name.contains('.')) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Failed to parse mapping: invalid field name [",
                             name, "] for index [", index, "]"));

@@ -194,7 +194,7 @@ struct EndOfInputParseResult : ParseResult {
     std::string* out, irs::containers::FlatHashSet<const ParseResult*>& visited,
     std::string_view indent, bool is_last) const {
     HeaderToString(out, indent, is_last);
-    *out += "\n";
+    *out += '\n';
   }
 };
 

@@ -19,8 +19,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/formats/arrow/appender.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 void CheckEncodableField(const ArrowSchema& field, const char* column) {
@@ -256,5 +255,4 @@ ArrowIpcBytes ColumnDataCollectionSerializer::GetMessage() {
   return message;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

@@ -27,13 +27,13 @@
 
 #include <algorithm>
 #include <limits>
+#include <ranges>
 
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 struct BytesEncoding {
@@ -121,7 +121,7 @@ struct UCharsEncoding {
 template<typename ENCODING>
 class DictionaryTrie {
  public:
-  using Unit = typename ENCODING::Unit;
+  using Unit = ENCODING::Unit;
 
   explicit DictionaryTrie(const Unit* units) : position(units) {}
 
@@ -209,7 +209,7 @@ class DictionaryTrie {
 template<typename ENCODING, typename NEXT, typename FOUND>
 int32_t MatchWords(const uint8_t* dictionary, NEXT&& next, FOUND&& found) {
   DictionaryTrie<ENCODING> trie(
-    reinterpret_cast<const typename ENCODING::Unit*>(dictionary));
+    reinterpret_cast<const ENCODING::Unit*>(dictionary));
   int32_t code_points = 0;
   int32_t unit;
   while (next(unit)) {
@@ -735,9 +735,8 @@ int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
 
   int32_t previous_position = -1;
   int32_t corrected = 0;
-  for (auto boundary = cj_boundaries.rbegin(); boundary != cj_boundaries.rend();
-       ++boundary) {
-    int32_t position = cj_map[static_cast<size_t>(*boundary)];
+  for (const auto boundary : std::views::reverse(cj_boundaries)) {
+    int32_t position = cj_map[static_cast<size_t>(boundary)];
     if (position > previous_position) {
       if (position != range_start) {
         breaks.push_back(position);
@@ -829,5 +828,4 @@ int32_t DictionaryEngines::FindBreaks(EngineText& text,
   return found;
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

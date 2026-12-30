@@ -558,13 +558,14 @@ static std::shared_ptr<CSVBufferManager> OpenJsonFile(
   ClientContext& context, const OpenFileInfo& file,
   FileCompressionType compression) {
   CSVReaderOptions options;
-  options.compression = compression;
+  options.compression = std::move(compression);
   return CSVBufferManager::Open(context, options, file);
 }
 
-JsonSource::JsonSource(ClientContext& context, OpenFileInfo file_p,
+JsonSource::JsonSource(ClientContext& context, const OpenFileInfo& file_p,
                        FileCompressionType compression)
-  : ScanFile(context, file_p, OpenJsonFile(context, file_p, compression)) {}
+  : ScanFile(context, file_p,
+             OpenJsonFile(context, file_p, std::move(compression))) {}
 
 JsonScanGlobal::JsonScanGlobal(ClientContext& context_p,
                                const JSONScanData& bind_p,
@@ -1497,7 +1498,7 @@ bool JsonScan::WalkRejects(idx_t column,
         if (null) {
           return true;
         }
-        const auto kept = [&]() -> bool {
+        const auto kept = [&] -> bool {
           switch (predicate.leaf) {
             case LogicalTypeId::VARCHAR:
               return CompareLeaf(
@@ -1944,7 +1945,7 @@ JsonRecordResult JsonScan::Rewrite(const char* json, idx_t len, idx_t row,
   return DecodeOwned(std::move(bytes), size, row, pass, vectors);
 }
 
-JsonRecordResult JsonScan::DecodeOwned(std::shared_ptr<RowBytes> bytes,
+JsonRecordResult JsonScan::DecodeOwned(const std::shared_ptr<RowBytes>& bytes,
                                        idx_t len, idx_t row,
                                        JsonDirectPass pass,
                                        std::span<Vector* const> vectors) {

@@ -18,7 +18,7 @@ namespace duckdb {
 struct ClusteredStateCopy {
   template<typename STATE>
   struct ClusteredLocalState {
-    typedef STATE Type;
+    using Type = STATE;
   };
 
   template<typename STATE>

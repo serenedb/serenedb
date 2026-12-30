@@ -151,7 +151,7 @@ class HttpResponseWriter {
   uint8_t* _chunk_header = nullptr;
   size_t _chunk_start = 0;
   uint64_t _remaining = 0;
-  std::string_view _extra = "";
+  std::string_view _extra;
 };
 
 }  // namespace sdb::network::http

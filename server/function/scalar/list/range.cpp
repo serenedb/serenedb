@@ -123,7 +123,7 @@ bool KeepsDirection(const interval_t& step) {
 
 template<typename STEP, bool INCLUSIVE>
 void TimestampRange(DataChunk& args, ExpressionState& state, Vector& result) {
-  using T = typename STEP::Type;
+  using T = STEP::Type;
   D_ASSERT(args.ColumnCount() == 3);
   const VectorIterator<T> starts{args.data[0]};
   const VectorIterator<T> ends{args.data[1]};

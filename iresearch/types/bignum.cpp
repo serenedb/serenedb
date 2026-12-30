@@ -113,7 +113,7 @@ bignum_t Bignum::InitializeBignumZero(Vector& result) {
 std::string Bignum::InitializeBignumZero() {
   uint32_t blob_size = 1 + BIGNUM_HEADER_SIZE;
   std::string result(blob_size, '0');
-  SetHeader(&result[0], 1, false);
+  SetHeader(result.data(), 1, false);
   result[3] = 0;
   return result;
 }
@@ -296,7 +296,7 @@ std::string Bignum::EncodeBignum(const string_t& value, idx_t start_pos,
   const auto magnitude = std::span(result).subspan(BIGNUM_HEADER_SIZE);
   absl::c_reverse(magnitude);
   // Set header after we know the size of the bignum
-  SetHeader(&result[0], result.size() - BIGNUM_HEADER_SIZE, is_negative);
+  SetHeader(result.data(), result.size() - BIGNUM_HEADER_SIZE, is_negative);
   return result;
 }
 
@@ -312,12 +312,11 @@ std::string Bignum::BignumToVarchar(const bignum_t& blob) {
        from = end, end += DIGIT_BYTES) {
     auto hi = static_cast<digit_t>(number.Read(from, end - from));
 
-    for (idx_t j = 0; j < digits.size(); j++) {
-      twodigit_t tmp =
-        UnsafeNumericCast<twodigit_t>(digits[j]) << DIGIT_BITS | hi;
+    for (auto& digit : digits) {
+      twodigit_t tmp = UnsafeNumericCast<twodigit_t>(digit) << DIGIT_BITS | hi;
       hi =
         static_cast<digit_t>(tmp / UnsafeNumericCast<twodigit_t>(DECIMAL_BASE));
-      digits[j] = static_cast<digit_t>(
+      digit = static_cast<digit_t>(
         tmp - UnsafeNumericCast<twodigit_t>(DECIMAL_BASE * hi));
     }
 

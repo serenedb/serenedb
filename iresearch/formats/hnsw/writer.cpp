@@ -623,9 +623,9 @@ struct HnswInsertJob {
   };
 
   struct WorkerSlot {
-    explicit WorkerSlot(typename Factory::Dist d) : dist{std::move(d)} {}
+    explicit WorkerSlot(Factory::Dist d) : dist{std::move(d)} {}
 
-    typename Factory::Dist dist;
+    Factory::Dist dist;
     HnswBuildScratch scratch;
   };
 
@@ -1097,7 +1097,7 @@ void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
 }  // namespace
 
 HnswWriter::HnswWriter(AnnInfo info, HnswBases& bases)
-  : _info{std::move(info)}, _bases{bases} {}
+  : _info{info}, _bases{bases} {}
 
 HnswWriter::~HnswWriter() = default;
 
@@ -1291,7 +1291,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
       LoadVectors(col, ctx, _rows, _d, normalize, valid, batch_buf);
   }
   const float* base = raw_build ? build_vectors.data() : _vectors.data();
-  Resolve<RawMetricAxis>(_info.metric, [&]<VectorMetric M>() {
+  Resolve<RawMetricAxis>(_info.metric, [&]<VectorMetric M> {
     HnswRawDistFactory<M> factory{.base = base, .d = _d};
     BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor, workers,
                   HnswOriginals{}, _d);

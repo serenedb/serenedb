@@ -33,7 +33,7 @@ struct AggregateInputData;
 
 // The bounds of a window frame
 struct FrameBounds {
-  FrameBounds() : start(0), end(0) {}
+  FrameBounds() {}
   FrameBounds(idx_t start, idx_t end) : start(start), end(end) {}
   idx_t start = 0;
   idx_t end = 0;
@@ -335,8 +335,7 @@ class AggregateExecutor {
     std::void_t<typename OP::template ClusteredLocalState<STATE>::Type>>
     : std::true_type {};
   template<typename OP, typename STATE>
-  using clustered_local_state_t =
-    typename OP::template ClusteredLocalState<STATE>::Type;
+  using clustered_local_state_t = OP::template ClusteredLocalState<STATE>::Type;
 
   template<typename OP, typename INPUT, typename LOCAL, typename = void>
   struct HasClusteredLocalRepeatCount : std::false_type {};
@@ -515,8 +514,7 @@ class AggregateExecutor {
     }
   }
 
-  static inline bool IsDenseSingleRun(const ClusteredAggr& clustered,
-                                      idx_t count) {
+  static bool IsDenseSingleRun(const ClusteredAggr& clustered, idx_t count) {
     auto runs = clustered.runs();
     return runs.size() == 1 && runs[0].count == count && runs[0].sel == nullptr;
   }
@@ -612,7 +610,7 @@ class AggregateExecutor {
   template<typename INPUT_TYPE, typename OP>
   struct HasI64HugeintSumFastPath<
     INPUT_TYPE, OP, std::void_t<decltype(OP::ClusteredI64HugeintSum)>>
-    : std::integral_constant<bool, std::is_integral<INPUT_TYPE>::value &&
+    : std::integral_constant<bool, std::is_integral_v<INPUT_TYPE> &&
                                      OP::ClusteredI64HugeintSum> {};
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>

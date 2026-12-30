@@ -202,7 +202,7 @@ void Executor::VerifyScheduledEvents(
   std::vector<std::reference_wrapper<Event>> vertices;
   vertices.reserve(count);
   for (const auto& event : events) {
-    vertices.push_back(*event);
+    vertices.emplace_back(*event);
   }
   std::vector<bool> visited(count, false);
   std::vector<bool> recursion_stack(count, false);
@@ -254,7 +254,7 @@ void Executor::VerifyScheduledEventsInternal(
 }
 
 void Executor::AddRecursiveCTE(PhysicalOperator& rec_cte) {
-  recursive_ctes.push_back(rec_cte);
+  recursive_ctes.emplace_back(rec_cte);
 }
 
 bool Executor::NextExecutor() {
@@ -273,11 +273,10 @@ void Executor::VerifyPipeline(Pipeline& pipeline) {
   auto operators = pipeline.GetOperators();
   for (auto& other_pipeline : pipelines) {
     auto other_operators = other_pipeline->GetOperators();
-    for (idx_t op_idx = 0; op_idx < operators.size(); op_idx++) {
-      for (idx_t other_idx = 0; other_idx < other_operators.size();
-           other_idx++) {
-        auto& left = operators[op_idx].get();
-        auto& right = other_operators[other_idx].get();
+    for (const auto op : operators) {
+      for (const auto other : other_operators) {
+        auto& left = op.get();
+        auto& right = other.get();
         if (left.Equals(right)) {
           D_ASSERT(right.Equals(left));
         } else {

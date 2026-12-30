@@ -184,8 +184,8 @@ void GroupedAggregateData::InitializeGroupbyGroups(
 void GroupedAggregateData::SetGroupingFunctions(
   std::span<std::vector<ProjectionIndex>> functions) {
   grouping_functions.reserve(functions.size());
-  for (idx_t i = 0; i < functions.size(); i++) {
-    grouping_functions.push_back(std::move(functions[i]));
+  for (auto& function : functions) {
+    grouping_functions.push_back(std::move(function));
   }
 }
 

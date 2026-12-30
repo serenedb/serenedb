@@ -56,7 +56,7 @@ void CTEJoinFilterPusher::FindCandidates(LogicalOperator& op) {
     auto& ref = downCast<LogicalCTERef>(op);
     auto entry = cte_info_map.find(ref.cte_index);
     if (entry != cte_info_map.end()) {
-      entry->second->references.push_back(ref);
+      entry->second->references.emplace_back(ref);
     }
     return;
   }
@@ -210,7 +210,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
         std::min(column.distinct_count.distinct_count, stats.cardinality);
     }
     restricted_stats.emplace(target, std::move(stats));
-    cte_info_map[best->source]->references.push_back(*source_ref);
+    cte_info_map[best->source]->references.emplace_back(*source_ref);
     join->children.push_back(std::move(cte.children[0]));
     join->children.push_back(std::move(source_ref));
     cte.children[0] = std::move(join);
@@ -239,7 +239,6 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
     }
 #endif
   }
-  return;
 }
 
 }  // namespace duckdb

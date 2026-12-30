@@ -29,10 +29,10 @@ class Vector;
 
 class BooleanStatisticsState : public ColumnWriterStatistics {
  public:
-  BooleanStatisticsState() : min(true), max(false) {}
+  BooleanStatisticsState() {}
 
-  bool min;
-  bool max;
+  bool min{true};
+  bool max{false};
 
  public:
   bool HasStats() override { return !(min && !max); }

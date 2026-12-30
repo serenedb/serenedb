@@ -29,9 +29,8 @@ static void TemplatedWritePlain(Vector& col, ColumnWriterStatistics* stats,
                                 const idx_t chunk_start, const idx_t chunk_end,
                                 const ValidityMask& mask, WriteStream& ser) {
   static constexpr bool COPY_DIRECTLY_FROM_VECTOR =
-    ALL_VALID && std::is_same<SRC, TGT>::value &&
-    std::is_arithmetic<TGT>::value &&
-    std::is_same<OP, ParquetCastOperator>::value;
+    ALL_VALID && std::is_same_v<SRC, TGT> && std::is_arithmetic_v<TGT> &&
+    std::is_same_v<OP, ParquetCastOperator>;
 
   const auto* const ptr = FlatVector::GetData<SRC>(col);
 
@@ -80,15 +79,14 @@ class StandardColumnWriterState : public PrimitiveColumnWriterState {
                  writer.DictionarySizeLimit().IsValid()
                    ? writer.DictionarySizeLimit().GetIndex()
                    : NumericCast<idx_t>(row_group.num_rows) / 5,
-                 writer.StringDictionaryPageSizeLimit()),
-      encoding(duckdb_parquet::Encoding::PLAIN) {}
+                 writer.StringDictionaryPageSizeLimit()) {}
   ~StandardColumnWriterState() override = default;
 
   uint32_t key_bit_width = 0;
 
   PrimitiveDictionary<SRC, TGT, OP> dictionary;
   std::vector<uint32_t> dictionary_indices;
-  duckdb_parquet::Encoding::type encoding;
+  duckdb_parquet::Encoding::type encoding{duckdb_parquet::Encoding::PLAIN};
 };
 
 template<typename SRC, typename TGT, typename OP>
@@ -100,32 +98,28 @@ class StandardWriterPageState : public ColumnWriterPageState {
     const PrimitiveDictionary<SRC, TGT, OP>& dictionary_p,
     const uint32_t* dictionary_indices_p)
     : encoding(encoding_p),
-      dbp_initialized(false),
       dbp_encoder(total_value_count),
-      dlba_initialized(false),
       dlba_encoder(total_value_count, estimated_page_size),
-      bss_initialized(false),
       bss_encoder(total_value_count, sizeof(TGT)),
       dictionary(dictionary_p),
       dictionary_indices(dictionary_indices_p),
-      dict_written_value(false),
       dict_bit_width(
         RleBpDecoder::ComputeBitWidthFromValueCount(dictionary.GetSize())),
       dict_encoder(dict_bit_width) {}
   duckdb_parquet::Encoding::type encoding;
 
-  bool dbp_initialized;
+  bool dbp_initialized{false};
   DbpEncoder dbp_encoder;
 
-  bool dlba_initialized;
+  bool dlba_initialized{false};
   DlbaEncoder dlba_encoder;
 
-  bool bss_initialized;
+  bool bss_initialized{false};
   BssEncoder bss_encoder;
 
   const PrimitiveDictionary<SRC, TGT, OP>& dictionary;
   const uint32_t* dictionary_indices;
-  bool dict_written_value;
+  bool dict_written_value{false};
   uint32_t dict_bit_width;
   RleBpEncoder dict_encoder;
 };
@@ -144,7 +138,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   //! dictionary value. Floating point statistics include nan_count, which
   //! counts every NaN value written, so they are updated per row.
   static constexpr bool STATS_PER_OCCURRENCE =
-    std::is_same<OP, FloatingPointOperator>::value;
+    std::is_same_v<OP, FloatingPointOperator>;
 
  public:
   std::unique_ptr<ColumnWriterState> InitializeWriteState(

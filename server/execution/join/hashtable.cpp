@@ -18,6 +18,7 @@
 
 #include <bit>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -100,8 +101,7 @@ JoinHashTable::SharedState::SharedState()
     keys_no_match_sel(STANDARD_VECTOR_SIZE) {}
 
 JoinHashTable::ProbeState::ProbeState()
-  : SharedState(),
-    hashes(LogicalType::HASH),
+  : hashes(LogicalType::HASH),
     ht_offsets_and_salts_v(LogicalType::UBIGINT),
     hashes_dense_v(LogicalType::HASH),
     rows_to_probe_sel(STANDARD_VECTOR_SIZE),
@@ -120,8 +120,7 @@ JoinHashTable::ProbeDictionaryState::ProbeDictionaryState()
   : unique_entries(STANDARD_VECTOR_SIZE) {}
 
 JoinHashTable::InsertState::InsertState(const JoinHashTable& ht)
-  : SharedState(),
-    salt_v(LogicalType::UBIGINT),
+  : salt_v(LogicalType::UBIGINT),
     remaining_sel(STANDARD_VECTOR_SIZE),
     key_match_sel(STANDARD_VECTOR_SIZE),
     rhs_row_locations(LogicalType::POINTER) {
@@ -145,11 +144,8 @@ JoinHashTable::JoinHashTable(ClientContext& context_p,
     conditions(conditions_p),
     build_types(std::move(btypes)),
     output_columns(output_columns_p),
-    tuple_size(0),
     vfound(Value::BOOLEAN(false), count_t(STANDARD_VECTOR_SIZE)),
     join_type(type_p),
-    finalized(false),
-    has_null(false),
     residual_predicate(predicate_ptr),
     radix_bits(initial_radix_bits) {
   // store residual predicate information
@@ -220,9 +216,8 @@ void JoinHashTable::FinishInitWithLayout(
   // Initialize the row matcher that are used for filtering during the probing
   // only if there are non-equality preds
   if (!non_equality_predicates.empty()) {
-    row_matcher_probe = std::unique_ptr<RowMatcher>(new RowMatcher());
-    row_matcher_probe_no_match_sel =
-      std::unique_ptr<RowMatcher>(new RowMatcher());
+    row_matcher_probe = std::make_unique<RowMatcher>();
+    row_matcher_probe_no_match_sel = std::make_unique<RowMatcher>();
 
     row_matcher_probe->Initialize(false, *layout_ptr, non_equality_predicates,
                                   non_equality_predicate_columns);
@@ -2375,17 +2370,13 @@ ScanStructure::ScanStructure(JoinHashTable& ht_p,
                              TupleDataChunkState& key_state_p)
   : key_state(key_state_p),
     pointers(LogicalType::POINTER),
-    count(0),
     sel_vector(STANDARD_VECTOR_SIZE),
     chain_match_sel_vector(STANDARD_VECTOR_SIZE),
     chain_no_match_sel_vector(STANDARD_VECTOR_SIZE),
     found_match(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)),
     ht(ht_p),
-    finished(false),
-    is_null(true),
     rhs_pointers(LogicalType::POINTER),
     lhs_sel_vector(STANDARD_VECTOR_SIZE),
-    last_match_count(0),
     last_sel_vector(STANDARD_VECTOR_SIZE),
     dictionary_gather_state(ht.output_columns.size()) {
   if (ht.residual_predicate) {
@@ -3336,7 +3327,7 @@ void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
   }
 
   // extract OUTPUT columns from probe_data
-  D_ASSERT(ht.lhs_output_in_probe.size() > 0);
+  D_ASSERT(!ht.lhs_output_in_probe.empty());
   for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
     idx_t probe_col_idx = ht.lhs_output_in_probe[i];
     result.data[i].Reference(probe_data.data[probe_col_idx]);
@@ -3393,7 +3384,7 @@ void ScanStructure::NextUniqueLeftJoin(DataChunk& keys, DataChunk& probe_data,
     {result_sel.data(), result_sel.Capacity()});
 
   // Reference the columns of the left side from the result (zero-copy).
-  D_ASSERT(ht.lhs_output_in_probe.size() > 0);
+  D_ASSERT(!ht.lhs_output_in_probe.empty());
   for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
     idx_t probe_col_idx = ht.lhs_output_in_probe[i];
     result.data[i].Reference(probe_data.data[probe_col_idx]);

@@ -77,15 +77,13 @@ struct JoinHTScanState {
     idx_t output_column_count,
     TupleDataPinProperties properties = TupleDataPinProperties::ALREADY_PINNED)
     : iterator(collection, properties, chunk_idx_from, chunk_idx_to, false),
-      dictionary_gather_state(output_column_count),
-      offset_in_chunk(0),
-      chunks_done(0) {}
+      dictionary_gather_state(output_column_count) {}
 
   TupleDataChunkIterator iterator;
   DictionaryOwnershipCache dictionary_gather_state;
-  idx_t offset_in_chunk;
+  idx_t offset_in_chunk{0};
   //! The number of chunks that have been scanned entirely
-  idx_t chunks_done;
+  idx_t chunks_done{0};
 
  private:
   //! Implicit copying is not allowed
@@ -259,7 +257,7 @@ class JoinHashTable {
     TupleDataChunkState& key_state;
     //! Directly point to the entry in the hash table
     Vector pointers;
-    idx_t count;
+    idx_t count{0};
     SelectionVector sel_vector;
     SelectionVector chain_match_sel_vector;
     SelectionVector chain_no_match_sel_vector;
@@ -270,8 +268,8 @@ class JoinHashTable {
     // whether or not the given tuple has found a match
     std::unique_ptr<bool[]> found_match;
     JoinHashTable& ht;
-    bool finished;
-    bool is_null;
+    bool finished{false};
+    bool is_null{true};
     bool has_null_value_filter = false;
 
     // it records the RHS pointers for the result chunk
@@ -279,7 +277,7 @@ class JoinHashTable {
     // it records the LHS sel vector for the result chunk
     SelectionVector lhs_sel_vector;
     // these two variable records the last match results
-    idx_t last_match_count;
+    idx_t last_match_count{0};
     SelectionVector last_sel_vector;
 
     // Thread-local probe match count, flushed when the current chunk's pointer
@@ -447,7 +445,7 @@ class JoinHashTable {
     std::shared_ptr<TupleDataLayout> published_layout,
     std::shared_ptr<const DictSurvivingInfo> dict_info_p = nullptr);
   //! True iff FinishInitWithLayout has populated layout-dependent state
-  bool IsLayoutFinalized() const { return layout_ptr.get() != nullptr; }
+  bool IsLayoutFinalized() const { return layout_ptr != nullptr; }
 
   //! Per-column index-width decision for the dict-surviving optimisation,
   //! consulted by the layout publisher on the first build chunk. Returns the
@@ -601,7 +599,7 @@ class JoinHashTable {
   //! initialize.
   idx_t capacity = DConstants::INVALID_INDEX;
   //! The total tuple size
-  idx_t tuple_size;
+  idx_t tuple_size{0};
   //! Next pointer offset in tuple, also used for the position of the hash,
   //! which then gets overwritten by the pointer
   idx_t pointer_offset;
@@ -610,9 +608,9 @@ class JoinHashTable {
   //! The join type of the HT
   JoinType join_type;
   //! Whether or not the HT has been finalized
-  bool finalized;
+  bool finalized{false};
   //! Whether or not any of the key elements contain NULL
-  bool has_null;
+  bool has_null{false};
   //! Whether or not to perform deduplication based on join_keys when building
   //! ht
   bool insert_duplicate_keys = true;

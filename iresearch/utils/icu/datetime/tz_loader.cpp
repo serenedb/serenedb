@@ -17,8 +17,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/tz_data.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The counts the block starts with, which say how long each of the sections
 //! after it is
@@ -202,5 +201,4 @@ const TZData& GetTZData() {
   return block->data;
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

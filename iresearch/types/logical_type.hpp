@@ -364,22 +364,20 @@ struct LogicalType {
   LogicalType(LogicalTypeId
                 id);  // NOLINT: Allow implicit conversion from `LogicalTypeId`
   LogicalType(LogicalTypeId id, std::unique_ptr<LogicalTypeInfo> type_info);
-  inline LogicalType(const LogicalType& other) : type_info_(other.type_info_) {
+  LogicalType(const LogicalType& other) : type_info_(other.type_info_) {
     type_info_.get().AddRef();
   }
   LogicalType(LogicalType&& other) noexcept;
 
-  inline ~LogicalType() { type_info_.get().Release(); }
+  ~LogicalType() { type_info_.get().Release(); }
 
   inline LogicalTypeId id() const {  // NOLINT: mimic std casing
     return type_info_.get().id;
   }
-  inline PhysicalType InternalType() const {
-    return type_info_.get().physical_type;
-  }
+  PhysicalType InternalType() const { return type_info_.get().physical_type; }
   //! The type info - always present, of type INVALID_TYPE_INFO for types
   //! without parameters
-  inline const LogicalTypeInfo& GetTypeInfo() const { return type_info_.get(); }
+  const LogicalTypeInfo& GetTypeInfo() const { return type_info_.get(); }
   inline bool IsNested() const {
     auto internal = InternalType();
     if (internal == PhysicalType::STRUCT) {
@@ -393,8 +391,8 @@ struct LogicalType {
     }
     return false;
   }
-  inline bool IsUnknown() const { return id() == LogicalTypeId::UNKNOWN; }
-  inline bool IsUnbound() const { return id() == LogicalTypeId::UNBOUND; }
+  bool IsUnknown() const { return id() == LogicalTypeId::UNKNOWN; }
+  bool IsUnbound() const { return id() == LogicalTypeId::UNBOUND; }
   //! Whether this type carries the type info its id is parameterized by (e.g.
   //! the child type of a LIST). Does not look at child types - false for a bare
   //! LogicalTypeId::LIST, true for LIST(ANY).
@@ -414,7 +412,7 @@ struct LogicalType {
     return *this;
   }
   // move assignment
-  inline LogicalType& operator=(LogicalType&& other) noexcept {
+  LogicalType& operator=(LogicalType&& other) noexcept {
     std::swap(type_info_, other.type_info_);
     return *this;
   }
@@ -608,17 +606,16 @@ struct LogicalType {
   static LogicalType VARCHAR_COLLATION(std::string collation);  // NOLINT
   static LogicalType VARCHAR_COLLATION(const LogicalType& base,
                                        std::string_view collation);  // NOLINT
-  static LogicalType LIST(const LogicalType& child);                 // NOLINT
+  static LogicalType LIST(LogicalType child);                        // NOLINT
   static LogicalType STRUCT(child_list_t<LogicalType> children);     // NOLINT
   //! Unnamed struct - shares the physical representation of STRUCT but is a
   //! distinct logical type
-  static LogicalType TUPLE(child_list_t<LogicalType> children);  // NOLINT
-  static LogicalType TUPLE(std::vector<LogicalType> children);   // NOLINT
-  static LogicalType MAP(const LogicalType& child);              // NOLINT
-  static LogicalType MAP(LogicalType key, LogicalType value);    // NOLINT
-  static LogicalType UNION(child_list_t<LogicalType> members);   // NOLINT
-  static LogicalType ARRAY(const LogicalType& child,
-                           optional_idx index);                     // NOLINT
+  static LogicalType TUPLE(child_list_t<LogicalType> children);     // NOLINT
+  static LogicalType TUPLE(std::vector<LogicalType> children);      // NOLINT
+  static LogicalType MAP(const LogicalType& child);                 // NOLINT
+  static LogicalType MAP(LogicalType key, LogicalType value);       // NOLINT
+  static LogicalType UNION(child_list_t<LogicalType> members);      // NOLINT
+  static LogicalType ARRAY(LogicalType child, optional_idx index);  // NOLINT
   static LogicalType ENUM(const Vector& ordered_data, idx_t size);  // NOLINT
   static LogicalType GEOMETRY();                                    // NOLINT
   static LogicalType GEOMETRY(std::string_view crs);

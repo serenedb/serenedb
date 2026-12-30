@@ -1299,7 +1299,7 @@ static void GatherDictionaryIndices(const_data_ptr_t indices_p,
     }
     const auto index = indices[rows.get_index(i)];
     bool negative = false;
-    if constexpr (std::is_signed<T>::value) {
+    if constexpr (std::is_signed_v<T>) {
       negative = index < 0;
     }
     if (negative || static_cast<uint64_t>(index) >= dictionary_length) {

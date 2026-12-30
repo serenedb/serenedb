@@ -148,8 +148,8 @@ struct ICUBucket : public ICUDateFunc {
     return micros + offset;
   }
 
-  [[gnu::always_inline]] static inline int64_t LocalDay(const ZoneLUT& lut,
-                                                        int64_t micros) {
+  [[gnu::always_inline]] static int64_t LocalDay(const ZoneLUT& lut,
+                                                 int64_t micros) {
     return DateTrunc::FloorDiv(LocalMicros(lut, micros),
                                Interval::MICROS_PER_DAY);
   }
@@ -364,7 +364,7 @@ struct ICUBucket : public ICUDateFunc {
   static ScalarFunctionSet BucketFunctions(const char* name,
                                            const LogicalType& input,
                                            const LogicalType& output,
-                                           scalar_function_t function) {
+                                           const scalar_function_t& function) {
     ScalarFunctionSet set(name);
     set.AddFunction(ScalarFunction(
       Identifier(name), {LogicalType::VARCHAR, input}, output, function, Bind));

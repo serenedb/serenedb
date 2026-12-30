@@ -108,13 +108,13 @@ struct VectorWriter<string_t> {
     return data[current_idx - 1];
   }
 
-  inline void WriteStringRef(string_t val) {
+  void WriteStringRef(string_t val) {
     D_ASSERT(current_idx < count);
     data[current_idx] = val;
     current_idx++;
   }
 
-  inline void WriteNull() {
+  void WriteNull() {
     D_ASSERT(current_idx < count);
     validity.SetInvalid(current_idx);
     current_idx++;
@@ -372,11 +372,7 @@ class DynamicListWriter {
  public:
   DynamicListWriter(VectorWriter<VectorListType<T>>& parent, idx_t row_idx,
                     idx_t base_offset)
-    : parent(parent),
-      row_idx(row_idx),
-      base_offset(base_offset),
-      capacity(INITIAL_CAPACITY),
-      current_idx(0) {
+    : parent(parent), row_idx(row_idx), base_offset(base_offset) {
     VectorWriterReserveList(parent.list_vec, base_offset + capacity);
     VectorWriterSetListSize(parent.list_vec, base_offset + capacity);
     new (&child_writer)
@@ -421,8 +417,8 @@ class DynamicListWriter {
   VectorWriter<VectorListType<T>>& parent;
   idx_t row_idx;
   idx_t base_offset;
-  idx_t capacity;
-  idx_t current_idx;
+  idx_t capacity{INITIAL_CAPACITY};
+  idx_t current_idx{0};
   // stored via union so the writer's lifetime is managed manually -- it must
   // be destroyed and reconstructed when the underlying buffer is reallocated.
   union {
@@ -523,10 +519,7 @@ class DynamicListAppender {
  public:
   DynamicListAppender(VectorWriter<list_entry_t>& parent, idx_t row_idx,
                       idx_t base_offset)
-    : parent(parent),
-      row_idx(row_idx),
-      base_offset(base_offset),
-      current_length(0) {}
+    : parent(parent), row_idx(row_idx), base_offset(base_offset) {}
   DynamicListAppender(const DynamicListAppender&) = delete;
   DynamicListAppender(DynamicListAppender&&) = delete;
   ~DynamicListAppender() {  // NOLINT(bugprone-exception-escape): writer
@@ -567,7 +560,7 @@ class DynamicListAppender {
   VectorWriter<list_entry_t>& parent;
   idx_t row_idx;
   idx_t base_offset;
-  idx_t current_length;
+  idx_t current_length{0};
 };
 
 inline DynamicListAppender VectorWriter<list_entry_t>::WriteDynamicList() {
@@ -614,9 +607,9 @@ struct VectorScatterWriter<string_t> {
     string_t& operator=(string_t val) {
       return data[idx] = val.IsInlined() ? val : writer.GetHeap().CopyBlob(val);
     }
-    inline char* GetDataWriteable() { return data[idx].GetDataWriteable(); }
-    inline void Finalize() { data[idx].Finalize(); }
-    inline std::string GetString() { return data[idx].GetString(); }
+    char* GetDataWriteable() { return data[idx].GetDataWriteable(); }
+    void Finalize() { data[idx].Finalize(); }
+    std::string GetString() { return data[idx].GetString(); }
 
     operator string_t() const {  // NOLINT: allow implicit conversion
       return data[idx];
@@ -630,9 +623,9 @@ struct VectorScatterWriter<string_t> {
 
   explicit VectorScatterWriter(Vector& vector);
 
-  inline void SetInvalid(idx_t idx) { validity.SetInvalid(idx); }
+  void SetInvalid(idx_t idx) { validity.SetInvalid(idx); }
 
-  inline StringElement operator[](idx_t idx) {
+  StringElement operator[](idx_t idx) {
     return StringElement(*this, data, idx);
   }
 

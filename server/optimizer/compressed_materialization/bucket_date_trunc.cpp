@@ -200,7 +200,7 @@ void CollectColumnSlots(std::unique_ptr<Expression>& expr,
                         std::vector<ExpressionSlot>& slots) {
   ExpressionIterator::VisitExpressionClassMutable(
     expr, ExpressionClass::BOUND_COLUMN_REF,
-    [&](std::unique_ptr<Expression>& child) { slots.push_back(&child); });
+    [&](std::unique_ptr<Expression>& child) { slots.emplace_back(&child); });
 }
 
 std::unique_ptr<Expression> CanonicalShape(const Expression& expr) {

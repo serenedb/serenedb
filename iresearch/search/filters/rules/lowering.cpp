@@ -147,8 +147,7 @@ bool PhraseSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
       !ScoreIsIgnored(phrase, ctx)) {
     return false;
   }
-  auto lowered =
-    PartFilter(phrase.field_id(), phrase.dict(), std::move(part), constant);
+  auto lowered = PartFilter(phrase.field_id(), phrase.dict(), part, constant);
   lowered->SetBoost(phrase.GetBoost());
   lowered->SetScorer(phrase.GetScorer());
   slot = std::move(lowered);

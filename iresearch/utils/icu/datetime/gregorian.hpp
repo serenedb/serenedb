@@ -14,8 +14,7 @@
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The proleptic Gregorian calendar: the Gregorian rules are applied to all
 //! dates, including the ones that historically predate the calendar. This is
@@ -40,9 +39,7 @@ class GregorianCalendar : public FieldCalendar {
       cutover_julian_day(proleptic ? std::numeric_limits<int32_t>::min()
                                    : PAPAL_CUTOVER_JULIAN_DAY),
       cutover_year(proleptic ? std::numeric_limits<int32_t>::min()
-                             : PAPAL_CUTOVER_YEAR),
-      is_gregorian(true),
-      invert_gregorian(false) {}
+                             : PAPAL_CUTOVER_YEAR) {}
 
   const char* GetType() const override { return "gregorian"; }
   std::unique_ptr<Calendar> Copy() const override {
@@ -85,9 +82,9 @@ class GregorianCalendar : public FieldCalendar {
   int32_t cutover_julian_day;
   int32_t cutover_year;
   //! Whether the year that is currently being computed uses the Gregorian rules
-  mutable bool is_gregorian;
+  mutable bool is_gregorian{true};
   //! Whether that decision is deliberately inverted to reach across the cutover
-  mutable bool invert_gregorian;
+  mutable bool invert_gregorian{false};
 };
 
 //! The Buddhist calendar: the Gregorian calendar with the years counted from
@@ -161,5 +158,4 @@ class ISO8601Calendar : public GregorianCalendar {
   ISO8601Calendar(const ISO8601Calendar& other) = default;
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

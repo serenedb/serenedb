@@ -428,7 +428,7 @@ void FilterTargetFinder::PushdownAggregateColumns(
     const auto group_index = filter.probe_column_index.column_index;
     bool present_in_all = true;
     for (auto& grouping_set : aggr.grouping_sets) {
-      present_in_all &= grouping_set.count(group_index) != 0;
+      present_in_all &= grouping_set.contains(group_index);
     }
     if (!present_in_all) {
       continue;

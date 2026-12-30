@@ -96,8 +96,7 @@ struct AverageSetOperation {
 };
 
 template<typename T>
-static T GetAverageDivident(uint64_t count,
-                            optional_ptr<FunctionData> bind_data) {
+T GetAverageDivident(uint64_t count, optional_ptr<FunctionData> bind_data) {
   T divident = T(count);
   if (bind_data) {
     auto& avg_bind_data = downCast<AverageDecimalBindData>(*bind_data);

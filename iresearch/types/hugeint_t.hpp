@@ -23,10 +23,7 @@
 
 namespace duckdb {
 
-// Forward declaration to allow conversion between hugeint and uhugeint
-struct uhugeint_t;  // NOLINT: use numeric casing
-
-struct hugeint_t : Int128Operators {  // NOLINT: use numeric casing
+struct hugeint_t {  // NOLINT: use numeric casing
  public:
   uint64_t lower;
   int64_t upper;
@@ -134,6 +131,13 @@ struct hugeint_t : Int128Operators {  // NOLINT: use numeric casing
     return hugeint_t(static_cast<int64_t>(top & keep),
                      shift & 64 ? 0 : low & keep);
   }
+  //! Doesn't check for overflow
+  template<typename T>
+    requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+  explicit operator T() const {
+    return static_cast<T>(lower);
+  }
+  explicit operator bool() const { return (upper | lower) != 0; }
   explicit operator uhugeint_t() const;
 
   //! All bits of `sign` are set, or none

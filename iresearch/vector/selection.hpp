@@ -136,7 +136,7 @@ struct SelectionVector {
   }
   //! Writes loc at position count and advances count only if keep is set,
   //! without a branch
-  inline void AppendIf(idx_t& count, idx_t loc, bool keep) {
+  void AppendIf(idx_t& count, idx_t loc, bool keep) {
     set_index(count, loc);
     count += keep;
   }
@@ -173,15 +173,15 @@ struct SelectionVector {
   idx_t SelectMask(const uint64_t* mask, idx_t count,
                    const SelectionVector* sel = nullptr);
 
-  inline const sel_t& operator[](idx_t index) const {
+  const sel_t& operator[](idx_t index) const {
     D_ASSERT(index < capacity);
     return sel_vector[index];
   }
-  inline sel_t& operator[](idx_t index) {
+  sel_t& operator[](idx_t index) {
     D_ASSERT(index < capacity);
     return sel_vector[index];
   }
-  inline bool IsSet() const { return sel_vector; }
+  bool IsSet() const { return sel_vector; }
   void Verify(idx_t count, idx_t vector_size) const;
   void Sort(idx_t count);
   idx_t GetAllocationSize() const;

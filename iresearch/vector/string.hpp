@@ -119,8 +119,8 @@ struct StringVector {
   //! This can be turned into a proper string by using FinalizeBuffer afterwards
   //! Note that alloc_len only has to be an upper bound, the final string may be
   //! smaller
-  static inline data_ptr_t AllocateShrinkableBuffer(ArenaAllocator& allocator,
-                                                    idx_t alloc_len) {
+  static data_ptr_t AllocateShrinkableBuffer(ArenaAllocator& allocator,
+                                             idx_t alloc_len) {
     return allocator.Allocate(alloc_len);
   }
   //! Finalize a buffer allocated with AllocateShrinkableBuffer into a string of
@@ -138,8 +138,8 @@ struct StringVector {
                     UnsafeNumericCast<uint32_t>(str_len));
   }
   template<typename WRITE>
-  static inline string_t WriteToHeap(ArenaAllocator& allocator, idx_t max_len,
-                                     WRITE&& write) {
+  static string_t WriteToHeap(ArenaAllocator& allocator, idx_t max_len,
+                              WRITE&& write) {
     const auto buffer = AllocateShrinkableBuffer(allocator, max_len);
     const idx_t len = write(char_ptr_cast(buffer));
     return FinalizeShrinkableBuffer(allocator, buffer, max_len, len);

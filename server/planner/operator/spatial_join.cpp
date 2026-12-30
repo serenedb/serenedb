@@ -51,7 +51,7 @@ void LogicalSpatialJoin::ResolveColumnBindings(
   auto& cond = downCast<BoundFunctionExpression>(*spatial_predicate);
 
   res.VisitOperator(*children[0]);
-  res.VisitExpression(&cond.GetChildrenMutable()[0]);
+  res.VisitExpression(cond.GetChildrenMutable().data());
 
   res.VisitOperator(*children[1]);
   res.VisitExpression(&cond.GetChildrenMutable()[1]);
@@ -75,7 +75,7 @@ void LogicalSpatialJoin::ResolveTypes() {
   // for any other join we project both sides
   auto right_types = MapTypes(children[1]->types, right_projection_map);
   if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
-    types = right_types;
+    types = std::move(right_types);
     return;
   }
   types.append_range(right_types);

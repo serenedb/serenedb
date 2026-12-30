@@ -25,14 +25,11 @@ BoundWindowExpression::BoundWindowExpression(
   LogicalType return_type, std::unique_ptr<BoundAggregateFunction> aggregate,
   std::unique_ptr<BoundWindowFunction> window,
   std::unique_ptr<FunctionData> bind_info)
-  : Expression(
-      window.get() ? window->window_enum : ExpressionType::WINDOW_AGGREGATE,
-      ExpressionClass::BOUND_WINDOW, std::move(return_type)),
+  : Expression(window ? window->window_enum : ExpressionType::WINDOW_AGGREGATE,
+               ExpressionClass::BOUND_WINDOW, std::move(return_type)),
     aggregate(std::move(aggregate)),
     window(std::move(window)),
-    bind_info(std::move(bind_info)),
-    ignore_nulls(false),
-    distinct(false) {}
+    bind_info(std::move(bind_info)) {}
 
 static bool IsPeerBoundary(const WindowBoundary boundary) {
   return boundary == WindowBoundary::CURRENT_ROW_RANGE ||

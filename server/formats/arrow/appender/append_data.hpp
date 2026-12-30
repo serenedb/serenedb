@@ -28,16 +28,16 @@ struct ArrowAppendData;
 //===--------------------------------------------------------------------===//
 // Arrow append data
 //===--------------------------------------------------------------------===//
-typedef void (*initialize_t)(ArrowAppendData& result, const LogicalType& type,
-                             idx_t capacity);
+using initialize_t = void (*)(ArrowAppendData& result, const LogicalType& type,
+                              idx_t capacity);
 // append_data: The arrow array we're appending into
 // input: The data we're appending
 // from: The offset into the input we're scanning
 // to: The last index of the input we're scanning
-typedef void (*append_vector_t)(ArrowAppendData& append_data,
-                                const Vector& input, idx_t from, idx_t to);
-typedef void (*finalize_t)(ArrowAppendData& append_data,
-                           const LogicalType& type, ArrowArray* result);
+using append_vector_t = void (*)(ArrowAppendData& append_data,
+                                 const Vector& input, idx_t from, idx_t to);
+using finalize_t = void (*)(ArrowAppendData& append_data,
+                            const LogicalType& type, ArrowArray* result);
 
 // This struct is used to save state for appending a column
 // afterwards the ownership is passed to the arrow array, as 'private_data'

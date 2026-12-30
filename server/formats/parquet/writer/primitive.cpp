@@ -689,7 +689,7 @@ idx_t PrimitiveColumnWriter::FinalizeSchema(
   writer.SetSchemaProperties(
     type, schema_element, allow_geometry, writer.GetContext(),
     writer.WriteTimestampAsInt96(), writer.TimestampIsAdjustedToUTC());
-  schemas.push_back(std::move(schema_element));
+  schemas.push_back(schema_element);
 
   D_ASSERT(child_writers.empty());
   return 1;

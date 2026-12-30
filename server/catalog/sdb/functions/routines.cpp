@@ -316,10 +316,10 @@ std::vector<std::optional<std::string>> ParameterTypesOf(
   }
   for (const auto& type : ListedParameters(row.function->GetSignature(),
                                            &FunctionParameter::GetType)) {
-    types.push_back(type.ToString());
+    types.emplace_back(type.ToString());
   }
   for (const auto& option : OptionsOf(row)) {
-    types.push_back(option.type.ToString());
+    types.emplace_back(option.type.ToString());
   }
   return types;
 }

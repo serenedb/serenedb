@@ -58,7 +58,7 @@ CSVBuffer::CSVBuffer(ClientContext& context, idx_t requested_size_p,
     buffer_idx(buffer_idx_p) {}
 
 void CSVBuffer::Load(CSVFileHandle& file_handle,
-                     std::shared_ptr<CSVBuffer> recycled) {
+                     const std::shared_ptr<CSVBuffer>& recycled) {
   if (recycled && recycled->requested_size >= requested_size &&
       recycled->Reusable()) {
     handle = std::move(recycled->handle);

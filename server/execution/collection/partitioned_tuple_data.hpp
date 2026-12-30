@@ -165,8 +165,8 @@ class PartitionedTupleData {
   const idx_t hash_col_idx;
   const idx_t skip_bits;
 
-  idx_t count;
-  idx_t data_size;
+  idx_t count{0};
+  idx_t data_size{0};
 
   absl::Mutex lock;
   std::vector<std::unique_ptr<TupleDataCollection>> partitions;

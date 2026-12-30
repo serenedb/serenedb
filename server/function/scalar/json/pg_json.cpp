@@ -836,15 +836,15 @@ std::unique_ptr<duckdb::FunctionData> JsonSetBind(
     return_types.push_back(duckdb::LogicalType::JSON());
   } else if constexpr (Function == JsonSetFunction::ArrayElementsText) {
     names.emplace_back("value");
-    return_types.push_back(duckdb::LogicalType::VARCHAR);
+    return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   } else if constexpr (Function == JsonSetFunction::EachText) {
     names.emplace_back("key");
-    return_types.push_back(duckdb::LogicalType::VARCHAR);
+    return_types.emplace_back(duckdb::LogicalType::VARCHAR);
     names.emplace_back("value");
-    return_types.push_back(duckdb::LogicalType::VARCHAR);
+    return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   } else {
     names.emplace_back("json_object_keys");
-    return_types.push_back(duckdb::LogicalType::VARCHAR);
+    return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   }
   return std::make_unique<JsonSetData>(ValidatedInput(input));
 }

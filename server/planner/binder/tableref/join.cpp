@@ -383,7 +383,7 @@ BoundStatement Binder::Bind(JoinRef& ref) {
     }
     auto set = Merge(join.type, std::move(column));
     bind_context.AddUsingBinding(*set);
-    merged_columns.push_back(*set);
+    merged_columns.emplace_back(*set);
     AddUsingBindingSet(std::move(set));
   }
 

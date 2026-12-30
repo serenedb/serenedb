@@ -944,10 +944,10 @@ static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
       // recurse
       const auto& child_types = StructType::GetChildTypes(type);
       functions.child_functions.reserve(child_types.size());
-      for (idx_t i = 0; i < child_types.size(); i++) {
+      for (const auto& child_type : child_types) {
         functions.child_functions.emplace_back();
         auto& child_functions = functions.child_functions.back();
-        GetSegmentDataFunctions(child_functions, child_types[i].second);
+        GetSegmentDataFunctions(child_functions, child_type.second);
         functions.value_bytes += child_functions.value_bytes;
         if (child_functions.nested_bytes) {
           functions.nested_bytes = NestedBytesOfStruct;

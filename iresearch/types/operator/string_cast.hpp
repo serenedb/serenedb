@@ -82,8 +82,6 @@ template<>
 duckdb::string_t StringCast::Operation(timestamp_ns_t input, StringHeap& heap);
 
 template<>
-duckdb::string_t StringCast::Operation(date_t input, StringHeap& heap);
-template<>
 duckdb::string_t StringCast::Operation(dtime_tz_t input, StringHeap& heap);
 template<>
 duckdb::string_t StringCast::Operation(timestamp_tz_t input, StringHeap& heap);

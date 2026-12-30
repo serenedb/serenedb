@@ -48,17 +48,17 @@ struct ht_entry_t {  // NOLINT
   ht_entry_t(const hash_t& salt, const data_ptr_t& pointer)
     : value(cast_pointer_to_uint64(pointer) | (salt & SALT_MASK)) {}
 
-  inline bool IsOccupied() const { return value != 0; }
+  bool IsOccupied() const { return value != 0; }
 
   //! Returns a pointer based on the stored value (asserts if the cell is
   //! occupied)
-  inline data_ptr_t GetPointer() const {
+  data_ptr_t GetPointer() const {
     D_ASSERT(IsOccupied());
     return GetPointerOrNull();
   }
 
   //! Returns a pointer based on the stored value
-  inline data_ptr_t GetPointerOrNull() const {
+  data_ptr_t GetPointerOrNull() const {
     return cast_uint64_to_pointer(value & POINTER_MASK);
   }
 
@@ -72,11 +72,9 @@ struct ht_entry_t {  // NOLINT
   }
 
   // Returns the salt, leaves upper salt bits intact, sets lower bits to all 1's
-  static inline hash_t ExtractSalt(const hash_t& hash) {
-    return hash | POINTER_MASK;
-  }
+  static hash_t ExtractSalt(const hash_t& hash) { return hash | POINTER_MASK; }
 
-  inline hash_t GetSalt() const { return ExtractSalt(value); }
+  hash_t GetSalt() const { return ExtractSalt(value); }
 
   inline void SetSalt(const hash_t& salt) {
     // Shouldn't be occupied when we set this

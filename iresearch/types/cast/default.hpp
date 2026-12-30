@@ -103,10 +103,10 @@ struct CastLocalStateParameters {
   const CastScope* scope = nullptr;
 };
 
-typedef bool (*cast_function_t)(Vector& source, Vector& result, idx_t count,
-                                CastParameters& parameters);
-typedef std::unique_ptr<FunctionLocalState> (*init_cast_local_state_t)(
-  CastLocalStateParameters& parameters);
+using cast_function_t = bool (*)(Vector& source, Vector& result, idx_t count,
+                                 CastParameters& parameters);
+using init_cast_local_state_t =
+  std::unique_ptr<FunctionLocalState> (*)(CastLocalStateParameters& parameters);
 
 struct CastStatisticsInput {
   CastStatisticsInput(BoundCastInfo& bound_cast_p,
@@ -129,8 +129,8 @@ struct CastStatisticsInput {
   BoundCastInfo& bound_cast;
 };
 
-typedef std::unique_ptr<BaseStatistics> (*cast_statistics_t)(
-  CastStatisticsInput& input);
+using cast_statistics_t =
+  std::unique_ptr<BaseStatistics> (*)(CastStatisticsInput& input);
 
 struct BoundCastInfo {
   friend struct CastStatisticsInput;

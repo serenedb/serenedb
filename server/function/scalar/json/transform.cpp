@@ -610,7 +610,7 @@ void JSONFunctions::RegisterJSONTransformCastFunctions(
       // We skip this one here as it's handled in json_functions.cpp
       continue;
     }
-    const auto target_type = [&]() -> LogicalType {
+    const auto target_type = [&] -> LogicalType {
       switch (type.id()) {
         case LogicalTypeId::STRUCT:
           return LogicalType::STRUCT({{"any", LogicalType::ANY}});

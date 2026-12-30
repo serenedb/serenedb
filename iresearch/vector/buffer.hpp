@@ -161,7 +161,7 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
     const LogicalType& logical_type,
     capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
 
-  inline VectorType GetVectorType() const { return vector_type; }
+  VectorType GetVectorType() const { return vector_type; }
   virtual void SetVectorType(VectorType vector_type);
   //! Set only this buffer's vector type without propagating to children (for
   //! struct/array buffers)
@@ -169,7 +169,7 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
     vector_type = new_vector_type;
   }
 
-  inline VectorBufferType GetBufferType() const { return buffer_type; }
+  VectorBufferType GetBufferType() const { return buffer_type; }
 
  public:
   //! Returns the actual size to reserve (a power-of-two)

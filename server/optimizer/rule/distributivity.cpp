@@ -134,7 +134,7 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
   // it is contained in all branches of the OR
   std::vector<std::unique_ptr<Expression>> common;
   for (auto& expr : candidate_set) {
-    D_ASSERT(initial_or.GetChildrenMutable().size() > 0);
+    D_ASSERT(!initial_or.GetChildrenMutable().empty());
 
     // extract the expression from the first child of the OR
     auto result = ExtractExpression(initial_or, 0, expr.expr.get());
@@ -152,8 +152,8 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
   // is the same as "X" since (1) only tuples that do not qualify "X" will not
   // pass this predicate
   //   and (2) all tuples that qualify "X" will pass this predicate
-  for (idx_t i = 0; i < initial_or.GetChildrenMutable().size(); i++) {
-    if (!initial_or.GetChildrenMutable()[i]) {
+  for (const auto& child : initial_or.GetChildrenMutable()) {
+    if (!child) {
       return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
                                                 std::move(common));
     }

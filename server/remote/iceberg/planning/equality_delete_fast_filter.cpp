@@ -43,10 +43,10 @@ struct EqualityDeleteField {
   idx_t target_index;
 };
 
-static bool AddDeleteFile(GroupedAggregateHashTable& hash_table,
-                          std::span<const LogicalType> types,
-                          const IcebergEqualityDeleteFile& delete_file,
-                          std::span<const idx_t> source_indices) {
+bool AddDeleteFile(GroupedAggregateHashTable& hash_table,
+                   std::span<const LogicalType> types,
+                   const IcebergEqualityDeleteFile& delete_file,
+                   std::span<const idx_t> source_indices) {
   auto count = delete_file.equality_values.size();
   std::vector<Vector> cast_columns;
   cast_columns.reserve(types.size());
@@ -123,7 +123,7 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       auto entry = field_indexes.find(field_id);
       if (entry == field_indexes.end() ||
           entry->second >= target_types.size() ||
-          !local_field_ids.count(field_id) ||
+          !local_field_ids.contains(field_id) ||
           !IntegralTypes::With<bool, string_t>::Contains(
             target_types[entry->second].InternalType())) {
         supported = false;

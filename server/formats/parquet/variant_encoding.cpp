@@ -318,7 +318,7 @@ static idx_t AnalyzeValueData(
       total_size += irs::ResolveOr<ParquetVariantTypes>(
         type_id,
         []<typename STORAGE> { return sizeof(typename STORAGE::Type); },
-        [&]() -> size_t { ThrowNotInParquet(type_id); });
+        [&] -> size_t { ThrowNotInParquet(type_id); });
   }
 
   return total_size;
@@ -392,7 +392,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
       irs::ResolveOr<ParquetVariantTypes>(
         type_id,
         [&]<typename STORAGE, VariantLogicalType ID> IRS_FORCE_INLINE {
-          using Stored = typename STORAGE::Type;
+          using Stored = STORAGE::Type;
           WritePrimitiveTypeHeader<STORAGE::kPrimitive>(value_data);
           const auto value =
             VariantUtils::GetValueData(variant, row, values_index);

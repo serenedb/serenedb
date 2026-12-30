@@ -15,6 +15,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/io/files/file_system.hpp"
@@ -24,8 +26,7 @@
 #include "server/formats/arrow/ipc/file_format.hpp"
 #include "server/formats/rows/input.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 //! Ranges nearer than this are read together, sized for one seek on a local
@@ -486,9 +487,7 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
   const auto gap = CoalesceGap();
   for (const auto& range : ranges) {
     if (!merged.empty() && range.begin <= merged.back().end + gap) {
-      if (range.end > merged.back().end) {
-        merged.back().end = range.end;
-      }
+      merged.back().end = std::max(merged.back().end, range.end);
     } else {
       merged.push_back(range);
     }
@@ -1150,5 +1149,4 @@ void IPCFileStreamReader::EnsureInputStreamAligned() {
   D_ASSERT((SequentialOffset() % 8) == 0);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

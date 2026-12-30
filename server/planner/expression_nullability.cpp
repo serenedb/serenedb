@@ -198,7 +198,7 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(
     return nullptr;
   }
   std::vector<std::reference_wrapper<LogicalOperator>> operators;
-  operators.push_back(*plan_root);
+  operators.emplace_back(*plan_root);
   while (!operators.empty()) {
     auto& op = operators.back().get();
     operators.pop_back();
@@ -207,7 +207,7 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(
       return downCast<LogicalCTE>(op);
     }
     for (auto& child : op.children) {
-      operators.push_back(*child);
+      operators.emplace_back(*child);
     }
   }
   return nullptr;

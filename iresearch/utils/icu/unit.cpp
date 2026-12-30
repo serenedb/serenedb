@@ -28,8 +28,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "zstd.h"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 class UnitCache {
@@ -75,8 +74,7 @@ LoadedUnit LoadUnit(const TextUnit& unit, std::span<const uint8_t> dictionary) {
 TextUnitReader::TextUnitReader(LoadedUnit unit, uint32_t array_count)
   : counts(reinterpret_cast<const uint32_t*>(unit.data)),
     position(unit.data),
-    end(unit.data + unit.size),
-    array(0) {
+    end(unit.data + unit.size) {
   auto header = array_count * sizeof(uint32_t);
   header += (8 - header % 8) % 8;
   position += header;
@@ -89,5 +87,4 @@ void TextUnitReader::Check() const {
   }
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

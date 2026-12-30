@@ -17,8 +17,7 @@
 #include "iresearch/utils/icu/datetime/astronomy.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The Gregorian year that the extended years are counted from, and the one the
 //! sixty year cycles are counted from
@@ -493,5 +492,4 @@ void ChineseCalendar::AddChecked(CalendarField field, int32_t amount) {
   OffsetMonth(day - dom + 1, dom, amount);
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

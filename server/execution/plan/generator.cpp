@@ -72,7 +72,7 @@ namespace duckdb {
 
 void PhysicalPlan::AddSample(SampleOptions& sample) {
   if (sample.DrawsSeed()) {
-    samples.push_back(sample);
+    samples.emplace_back(sample);
   }
 }
 

@@ -275,7 +275,7 @@ static void CollectResolvableColumns(
       if (col_ref.IsQualified() && col_ref.IsMacroArgument()) {
         return;
       }
-      result.push_back(col_ref);
+      result.emplace_back(col_ref);
       return;
     }
     case ExpressionClass::LAMBDA: {

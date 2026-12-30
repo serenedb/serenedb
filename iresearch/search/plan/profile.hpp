@@ -148,7 +148,7 @@ class QueryProfile {
   template<typename Base>
   class Profiled : public Base {
    public:
-    using Ptr = typename Base::ptr;
+    using Ptr = Base::ptr;
 
     Profiled(Ptr inner, Executed& slot, OwnedChecks checks = {})
       : _checks{std::move(checks)}, _inner{std::move(inner)}, _counter{slot} {}

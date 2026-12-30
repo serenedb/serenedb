@@ -206,13 +206,13 @@ PhysicalMergeInto::PhysicalMergeInto(
   match_actions = {MergeActionCondition::WHEN_MATCHED,
                    MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET,
                    MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE};
-  for (idx_t i = 0; i < match_actions.size(); i++) {
-    auto entry = ranges.find(match_actions[i]);
+  for (auto& match_action : match_actions) {
+    auto entry = ranges.find(match_action);
     MergeActionRange range;
     if (entry != ranges.end()) {
       range = entry->second;
     }
-    range.condition = match_actions[i];
+    range.condition = match_action;
     action_ranges.push_back(range);
   }
 }
@@ -277,13 +277,13 @@ struct MergeActionLocalState {
 
 struct MatchResult {
   MatchResult(ClientContext& context, std::span<const LogicalType> types)
-    : sel(STANDARD_VECTOR_SIZE), count(0) {
+    : sel(STANDARD_VECTOR_SIZE) {
     chunk = std::make_unique<DataChunk>();
     chunk->Initialize(context, types);
   }
 
   SelectionVector sel;
-  idx_t count;
+  idx_t count{0};
   std::unique_ptr<DataChunk> chunk;
 };
 
@@ -762,14 +762,14 @@ void PhysicalMergeInto::BuildPipelines(Pipeline& current,
   if (IsSource()) {
     state.SetPipelineSource(current, *this);
   } else {
-    result_pipelines.push_back(current);
+    result_pipelines.emplace_back(current);
     for (idx_t i = 1; i < action_pipeline_count; i++) {
       // the actions emit their rows in order - the union pipelines run after
       // the current pipeline
       auto& union_pipeline =
         meta_pipeline.CreateUnionPipeline(result_pipelines.back(), true);
       meta_pipeline.AssignNextBatchIndex(union_pipeline);
-      result_pipelines.push_back(union_pipeline);
+      result_pipelines.emplace_back(union_pipeline);
     }
   }
 
@@ -822,7 +822,7 @@ PhysicalMergeInto::GetSources() const {
     if (!action->op) {
       continue;
     }
-    result.push_back(*action->op);
+    result.emplace_back(*action->op);
   }
   return result;
 }

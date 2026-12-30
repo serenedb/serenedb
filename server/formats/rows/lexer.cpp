@@ -1944,8 +1944,7 @@ RowDialect RowLineBreakSearch::CarriageTerms(RowDialect dialect) {
 
 RowLineBreakSearch::RowLineBreakSearch(RowDialect dialect,
                                        bool merge_carriage_p)
-  : lexer(CarriageTerms(std::move(dialect)), 1,
-          std::numeric_limits<idx_t>::max(), false),
+  : lexer(CarriageTerms(dialect), 1, std::numeric_limits<idx_t>::max(), false),
     merge_carriage(merge_carriage_p) {
   lexer.Start(cursor, 0, true, false);
   cursor.file_start = true;

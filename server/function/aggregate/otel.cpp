@@ -1489,7 +1489,7 @@ duckdb::AggregateFunction MakeAggregate(
 template<Counter Kind, int64_t TicksPerSecond>
 duckdb::AggregateFunction CounterFunction(const duckdb::LogicalType& ts) {
   using Op = CounterOperation<Kind, TicksPerSecond>;
-  using Result = typename Op::Result;
+  using Result = Op::Result;
   return MakeAggregate<SeriesState, Op>(
     {duckdb::LogicalType::DOUBLE, ts},
     CountsEvents(Kind) ? duckdb::LogicalType::BIGINT

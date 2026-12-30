@@ -721,8 +721,8 @@ BaseStatistics BaseStatistics::FromConstantType(const Value& input) {
       std::vector<BaseStatistics> child_stats;
       child_stats.reserve(child_types.size());
       if (input.IsNull()) {
-        for (idx_t i = 0; i < child_types.size(); i++) {
-          child_stats.push_back(FromConstant(Value(child_types[i].second)));
+        for (const auto& child_type : child_types) {
+          child_stats.push_back(FromConstant(Value(child_type.second)));
         }
       } else {
         auto& struct_children = StructValue::GetChildren(input);

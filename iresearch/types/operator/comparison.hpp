@@ -26,7 +26,7 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 struct Equals {
   template<typename T>
-  static inline bool Operation(const T& left, const T& right) {
+  static bool Operation(const T& left, const T& right) {
     return left == right;
   }
 };
@@ -39,7 +39,7 @@ struct NotEquals {
 
 struct GreaterThan {
   template<typename T>
-  static inline bool Operation(const T& left, const T& right) {
+  static bool Operation(const T& left, const T& right) {
     return left > right;
   }
 };

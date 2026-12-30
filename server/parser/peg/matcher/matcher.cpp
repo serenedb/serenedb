@@ -82,7 +82,7 @@ idx_t ParseResultAllocator::CopyUnquoted(std::string_view body, char quote,
 
 std::string_view ParseResultAllocator::Unquote(std::string_view body,
                                                char quote) {
-  if (body.find(quote) == std::string_view::npos) {
+  if (!body.contains(quote)) {
     return body;
   }
   auto data = AllocateText(body.size());
@@ -145,7 +145,7 @@ static idx_t CopyUnicodeEscape(std::string_view text, idx_t& pos,
     return ReadHexDigits(text, pos, text[pos] == 'u' ? 4 : 8,
                          ESCAPE_STRING_FORMS);
   };
-  const auto next = [&]() -> std::optional<uint32_t> {
+  const auto next = [&] -> std::optional<uint32_t> {
     if (pos + 2 >= text.size() || text[pos + 1] != '\\' ||
         (text[pos + 2] != 'u' && text[pos + 2] != 'U')) {
       return std::nullopt;
@@ -197,7 +197,7 @@ idx_t ParseResultAllocator::CopyUnicode(std::string_view token, char* target) {
       pos += six;
       return ReadHexDigits(text, pos, six ? 6 : 4, UNICODE_STRING_FORMS);
     };
-    const auto next = [&]() -> std::optional<uint32_t> {
+    const auto next = [&] -> std::optional<uint32_t> {
       if (pos + 2 >= text.size() || text[pos + 1] != escape ||
           text[pos + 2] == escape) {
         return std::nullopt;
@@ -298,7 +298,7 @@ idx_t ParseResultAllocator::CopyUnescaped(std::string_view body, char* target) {
 }
 
 void ParseResultAllocator::VerifyUnescaped(std::string_view text) {
-  if (text.find('\0') != std::string_view::npos) {
+  if (text.contains('\0')) {
     throw ParserException(
       "Null character not permitted in escape string literal");
   }

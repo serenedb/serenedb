@@ -225,9 +225,7 @@ struct JSONPathStep {
   idx_t index;
 
  private:
-  static bool Escaped(std::string_view key) {
-    return key.find('\\') != std::string_view::npos;
-  }
+  static bool Escaped(std::string_view key) { return key.contains('\\'); }
 };
 
 inline uint64_t JSONKeyPrefix(std::string_view key) {
@@ -352,7 +350,7 @@ template<typename T>
 struct JSONPathMatches {
   [[gnu::always_inline]] void Reset(idx_t paths) {
     found.assign(paths, 0);
-    if constexpr (std::is_same<T, JSONPathLeaf>::value) {
+    if constexpr (std::is_same_v<T, JSONPathLeaf>) {
       values.assign(paths, T());
     } else if (values.size() < paths) {
       values.resize(paths);
@@ -508,7 +506,7 @@ class JSONStringWriter {
     if (used + n > Capacity()) {
       Grow(n);
     }
-    return (target ? target : &buffer[0]) + used;
+    return (target ? target : buffer.data()) + used;
   }
 
   std::string_view View() const { return std::string_view(Data(), used); }

@@ -82,7 +82,7 @@ class Refreshing {
           if (valid && !force) {
             return _current;
           }
-          auto idle = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+          auto idle = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
             return !_fetching || interrupted.Raised();
           };
           duckdb::TaskScheduler::Await(_mutex, idle);

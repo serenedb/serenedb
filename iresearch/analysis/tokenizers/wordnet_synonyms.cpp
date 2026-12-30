@@ -42,7 +42,7 @@ bool RegexWordnet(const std::string_view input, std::string_view* result) {
     return false;
   }
   const auto params = input.substr(2, input.size() - 4);
-  if (params.find(')') != std::string_view::npos) {
+  if (params.contains(')')) {
     return false;
   }
   *result = params;

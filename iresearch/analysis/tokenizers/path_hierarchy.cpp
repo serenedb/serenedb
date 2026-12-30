@@ -204,7 +204,7 @@ void EmitReplacedSuffixes(TokenSink& sink, std::string_view value,
   }
   const bool trailing =
     ndelims != 0 && last_delim + delimiter_size == window_end;
-  const auto converted_len = [&]() IRS_FORCE_INLINE {
+  const auto converted_len = [&] IRS_FORCE_INLINE {
     return (window_end - suffix_start) - ndelims * delimiter_size +
            ndelims * replacement_size;
   };

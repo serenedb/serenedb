@@ -77,7 +77,7 @@ ErrorData::ErrorData(std::string_view message)
   final_message = ConstructFinalMessage();
 }
 
-std::string ErrorData::SanitizeErrorMessage(std::string error) {
+std::string ErrorData::SanitizeErrorMessage(std::string_view error) {
   return absl::StrReplaceAll(error, {{std::string_view("\0", 1), "\\0"}});
 }
 

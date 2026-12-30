@@ -345,7 +345,7 @@ IRS_FORCE_INLINE void Compress(typename Kernel::State& state,
 
 template<typename Kernel>
 struct Lanes {
-  using Vec = typename Kernel::Vec;
+  using Vec = Kernel::Vec;
   using Result = Digest<Kernel::kDigestSize>;
   static constexpr size_t kLanes = Kernel::kLanes * Kernel::kGroups;
 

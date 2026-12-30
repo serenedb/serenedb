@@ -60,10 +60,10 @@ static void CollectCTEConsumers(
     if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
       auto& ref = downCast<LogicalCTERef>(op);
       if (ref.cte_index == cte_index) {
-        references.push_back(ref);
+        references.emplace_back(ref);
       }
     } else if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-      joins.push_back(downCast<LogicalComparisonJoin>(op));
+      joins.emplace_back(downCast<LogicalComparisonJoin>(op));
     }
   });
 }

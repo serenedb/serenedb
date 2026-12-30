@@ -58,7 +58,7 @@ ExternalLookupIndexSource::ExternalLookupIndexSource(
                  });
   std::vector<duckdb::LogicalType> types;
   types.reserve(_columns.size() + 1);
-  types.push_back(duckdb::LogicalType::BIGINT);
+  types.emplace_back(duckdb::LogicalType::BIGINT);
   types.append_range(_scratch_types);
   _fetched.Initialize(context, types);
   _key.reserve(_fast_path.key_columns.size());

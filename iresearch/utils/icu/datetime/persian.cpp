@@ -15,8 +15,7 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //===--------------------------------------------------------------------===//
 // Persian
@@ -220,5 +219,4 @@ void IndianCalendar::HandleComputeFields(int32_t julian_day) {
   SetDate(0, year, year, month, dom, doy + 1);
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

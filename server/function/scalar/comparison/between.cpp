@@ -262,8 +262,9 @@ std::unique_ptr<Expression> BoundBetweenExpression::Create(
     std::make_unique<BetweenFunctionData>(lower_inclusive, upper_inclusive);
 
   auto result = std::make_unique<BoundFunctionExpression>(
-    BoundScalarFunction(std::move(function)), std::move(children),
-    std::move(function_data), false);
+    BoundScalarFunction(
+      std::make_shared<const ScalarFunction>(std::move(function))),
+    std::move(children), std::move(function_data), false);
   return std::move(result);
 }
 

@@ -212,7 +212,7 @@ void ParseUriParameters(std::string_view params, Values& values) {
     }
     const auto raw_keyword = parameter.substr(0, separator);
     const auto raw_value = parameter.substr(separator + 1);
-    if (raw_value.find('=') != std::string_view::npos) {
+    if (raw_value.contains('=')) {
       InvalidConnInfo(absl::StrCat(
         "extra key/value separator \"=\" in URI query parameter: \"",
         raw_keyword, "\""));

@@ -26,8 +26,7 @@ void OuterJoinLocalScanState::Reset() {
   local_scan = ColumnDataLocalScanState();
 }
 
-OuterJoinMarker::OuterJoinMarker(bool enabled_p)
-  : enabled(enabled_p), count(0) {}
+OuterJoinMarker::OuterJoinMarker(bool enabled_p) : enabled(enabled_p) {}
 
 void OuterJoinMarker::Initialize(idx_t count_p) {
   if (!enabled) {

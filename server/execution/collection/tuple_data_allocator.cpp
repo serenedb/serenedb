@@ -26,10 +26,9 @@ using ValidityBytes = TupleDataLayout::ValidityBytes;
 
 TupleDataBlock::TupleDataBlock(std::shared_ptr<BlockHandle> handle_p,
                                idx_t capacity_p)
-  : handle(std::move(handle_p)), capacity(capacity_p), size(0) {}
+  : handle(std::move(handle_p)), capacity(capacity_p) {}
 
-TupleDataBlock::TupleDataBlock(TupleDataBlock&& other) noexcept
-  : capacity(0), size(0) {
+TupleDataBlock::TupleDataBlock(TupleDataBlock&& other) noexcept : size(0) {
   std::swap(handle, other.handle);
   std::swap(capacity, other.capacity);
   std::swap(size, other.size);

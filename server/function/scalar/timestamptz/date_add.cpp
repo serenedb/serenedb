@@ -259,11 +259,10 @@ struct ICUDateAdd : public ICUDateFunc {
     auto& info = downCast<BindData>(*func_expr.BindInfo());
     TZCalendar calendar(*info.calendar, info.cal_setting);
 
-    const auto operation = std::is_same<OP, ICUCalendarAdd>::value
-                             ? ICUScalarFast::Operation::ADD
-                           : std::is_same<OP, ICUCalendarSub>::value
-                             ? ICUScalarFast::Operation::SUBTRACT
-                             : ICUScalarFast::Operation::AGE;
+    const auto operation =
+      std::is_same_v<OP, ICUCalendarAdd>   ? ICUScalarFast::Operation::ADD
+      : std::is_same_v<OP, ICUCalendarSub> ? ICUScalarFast::Operation::SUBTRACT
+                                           : ICUScalarFast::Operation::AGE;
     auto row = [&](TA left, TB right) {
       return OP::template Operation<TA, TB, TR>(left, right, calendar);
     };

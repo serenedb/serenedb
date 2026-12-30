@@ -23,8 +23,7 @@
 #include "server/formats/arrow/scan.hpp"
 #include "server/session/result/query_result.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 //! Claims below this many body bytes would spend more on setup than on decoding
@@ -773,5 +772,4 @@ idx_t ArrowFile::EstimatedRowCount() const {
   return file_size / row_width;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

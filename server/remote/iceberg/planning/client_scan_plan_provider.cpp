@@ -16,7 +16,7 @@ namespace duckdb {
 
 ClientSideScanPlanProvider::ClientSideScanPlanProvider(
   IcebergScanPlanState& shared_state, IcebergScanPlanContext context)
-  : store(shared_state.GetManifestStore(std::move(context))) {}
+  : store(shared_state.GetManifestStore(context)) {}
 
 void ClientSideScanPlanProvider::LoadManifestList() {
   store.LoadManifestList();

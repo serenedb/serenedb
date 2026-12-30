@@ -11,6 +11,7 @@
 
 #include "server/optimizer/topn.hpp"
 
+#include <algorithm>
 #include <limits>
 
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -459,9 +460,7 @@ static bool LiftProjectionThroughTopN(
   if (!outputs.empty()) {
     idx_t keep = 0;
     for (auto& pi : outputs) {
-      if (pi.GetIndex() + 1 > keep) {
-        keep = pi.GetIndex() + 1;
-      }
+      keep = std::max(keep, pi.GetIndex() + 1);
     }
     while (proj.expressions.size() > keep) {
       proj.expressions.pop_back();

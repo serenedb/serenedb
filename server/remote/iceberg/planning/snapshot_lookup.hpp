@@ -66,8 +66,7 @@ struct IcebergSnapshotLookup {
   }
 
  private:
-  explicit IcebergSnapshotLookup(variant_t source)
-    : snapshot_source(std::move(source)) {}
+  explicit IcebergSnapshotLookup(variant_t source) : snapshot_source(source) {}
 
  private:
   variant_t snapshot_source;

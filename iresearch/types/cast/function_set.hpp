@@ -21,11 +21,11 @@ namespace duckdb {
 struct MapCastInfo;
 struct MapCastNode;
 
-typedef BoundCastInfo (*bind_cast_function_t)(BindCastInput& input,
-                                              const LogicalType& source,
-                                              const LogicalType& target);
-typedef int64_t (*implicit_cast_cost_t)(const LogicalType& from,
-                                        const LogicalType& to);
+using bind_cast_function_t = BoundCastInfo (*)(BindCastInput& input,
+                                               const LogicalType& source,
+                                               const LogicalType& target);
+using implicit_cast_cost_t = int64_t (*)(const LogicalType& from,
+                                         const LogicalType& to);
 
 struct GetCastFunctionInput {
   explicit GetCastFunctionInput(optional_ptr<ClientContext> context = nullptr)

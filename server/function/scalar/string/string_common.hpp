@@ -177,7 +177,7 @@ inline bool StartsWith(const string_t& str, const string_t& pattern) {
 
 struct StartsWithOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(const TA& left, const TB& right) {
+  static TR Operation(const TA& left, const TB& right) {
     return StartsWith(left, right);
   }
 };

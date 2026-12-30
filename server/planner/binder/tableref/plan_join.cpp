@@ -164,8 +164,7 @@ static bool CreateJoinCondition(
       std::swap(left, right);
       comp_type = FlipComparisonExpression(comp_type);
     }
-    conditions.push_back(
-      JoinCondition(std::move(left), std::move(right), comp_type));
+    conditions.emplace_back(std::move(left), std::move(right), comp_type);
     return true;
   }
   return false;

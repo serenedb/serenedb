@@ -38,6 +38,8 @@
 // includes
 #include <stdint.h>
 #include <string.h>
+
+#include <bit>
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <intrin.h>
 #pragma intrinsic(_umul128)
@@ -53,7 +55,7 @@
 #endif
 
 // 128bit multiply function
-inline uint64_t _wyrot(uint64_t x) { return (x >> 32) | (x << 32); }
+inline uint64_t _wyrot(uint64_t x) { return std::rotl(x, 32); }
 inline void _wymum(uint64_t* A, uint64_t* B) {
 #if (WYHASH_32BIT_MUM)
   uint64_t hh = (*A >> 32) * (*B >> 32), hl = (*A >> 32) * (uint32_t)*B,

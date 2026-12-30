@@ -184,12 +184,10 @@ class Vector {
     }
     return buffer_ref->GetVectorType();
   }
-  inline const LogicalType& GetType() const { return type; }
-  inline VectorBuffer& BufferMutable() { return *buffer; }
-  inline const VectorBuffer& Buffer() const { return *buffer; }
-  inline const std::shared_ptr<VectorBuffer>& GetBufferRef() const {
-    return buffer;
-  }
+  const LogicalType& GetType() const { return type; }
+  VectorBuffer& BufferMutable() { return *buffer; }
+  const VectorBuffer& Buffer() const { return *buffer; }
+  const std::shared_ptr<VectorBuffer>& GetBufferRef() const { return buffer; }
   void SetBuffer(std::shared_ptr<VectorBuffer> buffer_p) {
     buffer = std::move(buffer_p);
   }

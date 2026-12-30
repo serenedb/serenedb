@@ -60,14 +60,14 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
   auto& children = node.Bucket(Occur::Must).filters;
 
   std::vector<PrefixEntry> prefixes;
-  for (size_t i = 0; i < children.size(); ++i) {
-    if (children[i]->type() == Type<ByPrefix>::id()) {
-      auto& prefix = irs::utils::downCast<ByPrefix>(*children[i]);
+  for (const auto& child : children) {
+    if (child->type() == Type<ByPrefix>::id()) {
+      auto& prefix = irs::utils::downCast<ByPrefix>(*child);
       if (ctx.HasAnalyzer(prefix.field_id())) {
         continue;
       }
-      prefixes.emplace_back(children[i].get(), prefix.field_id(),
-                            prefix.options().term, children[i]->GetScorer(),
+      prefixes.emplace_back(child.get(), prefix.field_id(),
+                            prefix.options().term, child->GetScorer(),
                             prefix.GetBoost());
     }
   }

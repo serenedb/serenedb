@@ -1285,7 +1285,7 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
         return visit.template operator()<RangeBinCore, kDynamicOid>();
       }
       if (const auto geometric = GeometricOf(type)) {
-        return irs::Resolve(*geometric, [&]<Geometric Kind>() {
+        return irs::Resolve(*geometric, [&]<Geometric Kind> {
           return visit
             .template operator()<GeometricBinCore<Kind>, kDynamicOid>();
         });
@@ -1317,7 +1317,7 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
 SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
                                             ArrayKind kind) {
   return VisitBinCore(
-    type, [&]<typename Core, uint64_t Oid>() -> SerializationFunction {
+    type, [&]<typename Core, uint64_t Oid> -> SerializationFunction {
       if constexpr (std::is_same_v<Core, NoCore>) {
         ThrowUnsupportedType(type);
       } else {
@@ -1327,7 +1327,7 @@ SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
 }
 
 bool IsBinaryString(const duckdb::LogicalType& type) {
-  return VisitBinCore(type, []<typename Core, uint64_t>() {
+  return VisitBinCore(type, []<typename Core, uint64_t> {
     return std::is_same_v<Core, VarcharBinCore>;
   });
 }
@@ -1336,7 +1336,7 @@ ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
                                         SerializationContext& context) {
   if (!IsArrayDimension(type)) {
     const auto sized =
-      VisitBinCore(type, [&]<typename Core, uint64_t>() -> ColumnSerializer {
+      VisitBinCore(type, [&]<typename Core, uint64_t> -> ColumnSerializer {
         if constexpr (SizedCore<Core>) {
           return SizedColumn<Core>();
         } else {
@@ -2418,7 +2418,7 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
                                                   : ArrayKind::SingleDimension);
   }
   return VisitBinCore(type,
-                      [&]<typename Core, uint64_t>() -> SerializationFunction {
+                      [&]<typename Core, uint64_t> -> SerializationFunction {
                         if constexpr (std::is_same_v<Core, NoCore>) {
                           ThrowUnsupportedType(type);
                         } else {

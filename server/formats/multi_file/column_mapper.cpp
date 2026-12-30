@@ -433,7 +433,7 @@ static ColumnMapResult MapNestedColumn(
     if (!is_root) {
       // if this is nested we need to refer to the current column at this level
       std::vector<Value> child_list;
-      child_list.push_back(Value(local_column.name));
+      child_list.emplace_back(local_column.name);
       child_list.push_back(std::move(result.column_map));
       result.column_map = Value::TUPLE(std::move(child_list));
     }
@@ -1235,7 +1235,7 @@ static idx_t StartIndexAtZero(std::unique_ptr<Expression>& root_expr) {
   ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
     root_expr, [&reference_map](BoundReferenceExpression& ref,
                                 std::unique_ptr<Expression>& expr) {
-      reference_map[ref.Index()].push_back(ref);
+      reference_map[ref.Index()].emplace_back(ref);
     });
   idx_t new_index = 0;
   //! Then assign all the references a new index, starting at 0

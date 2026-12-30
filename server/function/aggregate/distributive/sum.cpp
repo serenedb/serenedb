@@ -79,8 +79,8 @@ struct ClusteredAddOp {
 
   template<typename STATE, typename INPUT_TYPE>
   static void ExecuteRun(STATE& local, const INPUT_TYPE* input, idx_t count) {
-    if constexpr (std::is_same<ADD_OP, RegularAdd>::value &&
-                  std::is_integral<INPUT_TYPE>::value &&
+    if constexpr (std::is_same_v<ADD_OP, RegularAdd> &&
+                  std::is_integral_v<INPUT_TYPE> &&
                   sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
       constexpr idx_t BLOCK = 32768;
       for (idx_t start = 0; start < count; start += BLOCK) {
@@ -91,8 +91,8 @@ struct ClusteredAddOp {
         }
         ADD_OP::template AddNumber<STATE, int32_t>(local, partial);
       }
-    } else if constexpr (std::is_same<ADD_OP, AddToHugeint>::value &&
-                         std::is_integral<INPUT_TYPE>::value) {
+    } else if constexpr (std::is_same_v<ADD_OP, AddToHugeint> &&
+                         std::is_integral_v<INPUT_TYPE>) {
       HugeintHalves halves;
       for (idx_t i = 0; i < count; i++) {
         halves.Add(static_cast<int64_t>(input[i]));
@@ -111,7 +111,7 @@ struct ClusteredAddOp {
 template<typename BASE, typename LOCAL_OP>
 struct ClusteredSumOperation : public ClusteredSumStateCopy<BASE> {
   static constexpr bool ClusteredI64HugeintSum =
-    std::is_same<LOCAL_OP, ClusteredAddOp<AddToHugeint>>::value;
+    std::is_same_v<LOCAL_OP, ClusteredAddOp<AddToHugeint>>;
 
   template<typename INPUT_TYPE, typename STATE>
   static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
@@ -362,9 +362,7 @@ auto BindLogicalSum(ClientContext& context,
 
 void SumNoOverflowSerialize(Serializer& serializer,
                             const optional_ptr<FunctionData> bind_data,
-                            const BoundAggregateFunction& function) {
-  return;
-}
+                            const BoundAggregateFunction& function) {}
 
 std::unique_ptr<FunctionData> SumNoOverflowDeserialize(
   Deserializer& deserializer, BoundAggregateFunction& function) {

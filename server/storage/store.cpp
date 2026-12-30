@@ -346,7 +346,7 @@ void Store::Start() {
   if (_read_only || IsDropped() || IsBroken()) {
     return;
   }
-  _released->OnRelease([weak = weak_from_this()]() noexcept {
+  _released->OnRelease([weak = weak_from_this()] noexcept {
     if (const auto store = weak.lock()) {
       store->RequestCleanup();
     }
@@ -1047,9 +1047,9 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
     End(std::move(merge));
     return;
   }
-  self._running->OnFinished([merge = std::move(merge)]() mutable noexcept {
+  self._running->OnFinished([merge = std::move(merge)] mutable noexcept {
     irs::AsyncRuntime::Get()
-      .Run([merge = std::move(merge)]() mutable { End(std::move(merge)); })
+      .Run([merge = std::move(merge)] mutable { End(std::move(merge)); })
       .Detach();
   });
 }

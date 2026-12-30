@@ -77,7 +77,7 @@ struct QueryMetrics {
 
 struct MetricsTimer {
  public:
-  MetricsTimer() : metric_name(""), is_active(false) {}
+  MetricsTimer() : is_active(false) {}
   MetricsTimer(QueryMetrics& query_metrics, std::string key,
                const bool is_active = true)
     : query_metrics(query_metrics),

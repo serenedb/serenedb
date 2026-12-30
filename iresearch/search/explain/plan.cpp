@@ -370,7 +370,7 @@ class Builder {
       }
     }
     return LeafPart{[clause, segment = &_segment, scoring = Scoring(),
-                     scored]() -> probe::Node::ptr {
+                     scored] -> probe::Node::ptr {
                       if (scored) {
                         return probe::Family::MakePosting(
                           clause, *segment,

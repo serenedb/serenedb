@@ -86,7 +86,7 @@ idx_t FilterCombiner::GetEquivalenceSet(Expression& expr) {
   if (entry == equivalence_set_map.end()) {
     idx_t index = set_index++;
     equivalence_set_map[expr] = index;
-    equivalence_map[index].push_back(expr);
+    equivalence_map[index].emplace_back(expr);
     constant_values.insert(
       std::make_pair(index, std::vector<ExpressionValueInformation>()));
     return index;
@@ -234,7 +234,7 @@ void FilterCombiner::GenerateEquivalentFilters(
           return;
         }
       }
-      candidate_columns.push_back(col);
+      candidate_columns.emplace_back(col);
     });
   // for each such column, generate an equivalent filter with the columns
   // swapped
@@ -921,8 +921,7 @@ FilterPushdownResult FilterCombiner::TryPushdownOrClause(
   }
   ProjectionIndex proj_id;
   LogicalType col_type = LogicalType::INVALID;
-  for (idx_t i = 0; i < conj.GetChildren().size(); i++) {
-    auto& child = conj.GetChildren()[i];
+  for (const auto& child : conj.GetChildren()) {
     if (!BoundComparisonExpression::IsComparison(*child)) {
       return FilterPushdownResult::NO_PUSHDOWN;
     }

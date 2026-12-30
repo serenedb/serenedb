@@ -311,13 +311,13 @@ class RowBins {
   uint64_t Threshold() const;
   Loads MergedLoads(uint32_t maximum) const;
   template<typename BINS, bool POSITIONAL, typename AMOUNT>
-  void AddRows(typename BINS::Word words[], uint32_t bins_of_rows[],
+  void AddRows(BINS::Word words[], uint32_t bins_of_rows[],
                const data_ptr_t rows[], idx_t count, AMOUNT&& amount_of);
   template<typename BINS>
-  void AddRows(typename BINS::Word words[], optional_idx position,
+  void AddRows(BINS::Word words[], optional_idx position,
                const data_ptr_t rows[], idx_t count);
   template<typename BINS>
-  idx_t KeepRows(const typename BINS::Word words[], optional_idx position,
+  idx_t KeepRows(const BINS::Word words[], optional_idx position,
                  const data_ptr_t rows[], idx_t count, validity_t kept[],
                  validity_t dropped[]) const;
 

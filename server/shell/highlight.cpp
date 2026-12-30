@@ -19,6 +19,8 @@
 
 #if defined(_WIN32) || defined(WIN32)
 #include <windows.h>
+
+#include <algorithm>
 #endif
 
 namespace duckdb_shell {
@@ -90,9 +92,7 @@ const HighlightElement& ShellHighlight::GetHighlightElement(
   ShellState::Get().DetectDarkLightMode();
   auto index = static_cast<uint32_t>(type);
   auto max_index = static_cast<uint32_t>(HighlightElementType::NONE);
-  if (index > max_index) {
-    index = max_index;
-  }
+  index = std::min(index, max_index);
   return highlight_elements[index];
 }
 
@@ -685,7 +685,7 @@ bool ShellHighlight::TryGetPrintColor(const char* name, PrintColor& result,
   // not found
   std::vector<std::string> color_names;
   for (idx_t i = 0; highlight_color_info[i].color_name; i++) {
-    color_names.push_back(highlight_color_info[i].color_name);
+    color_names.emplace_back(highlight_color_info[i].color_name);
   }
   error_msg = absl::StrCat(
     "Unknown highlighting color '", name, "'\n",
@@ -696,7 +696,7 @@ bool ShellHighlight::TryGetPrintColor(const char* name, PrintColor& result,
 
 std::string ShellHighlight::TerminalCode(PrintColor color,
                                          PrintIntensity intensity) {
-  const auto intensity_code = [&]() -> std::string_view {
+  const auto intensity_code = [&] -> std::string_view {
     switch (intensity) {
       case PrintIntensity::BOLD:
         return "\033[1m";

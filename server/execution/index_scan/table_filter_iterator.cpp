@@ -976,7 +976,7 @@ void ColFilterChain::CompactByOffsets(const duckdb::SelectionVector& sel,
                                       const irs::score_t* scores_in,
                                       irs::doc_id_t* docs_out,
                                       irs::score_t* scores_out) {
-  Resolve(scores_out != nullptr, [&]<bool kScores>() IRS_FORCE_INLINE {
+  Resolve(scores_out != nullptr, [&]<bool kScores> IRS_FORCE_INLINE {
     if (survivors == count) {
       if (docs_out != docs_in) {
         std::memmove(docs_out, docs_in, count * sizeof(irs::doc_id_t));

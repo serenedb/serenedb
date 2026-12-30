@@ -218,7 +218,7 @@ void VisitVectors(std::span<duckdb::data_ptr_t> rows, const auto& visit) {
 KeyedRows PointersByKeys(std::span<const duckdb::LogicalType> key_types,
                          std::span<const duckdb::OrderModifiers> modifiers) {
   std::vector<duckdb::LogicalType> types{key_types.begin(), key_types.end()};
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   const std::array<duckdb::idx_t, 1> pointers{key_types.size()};
   return {OrdersByColumn(key_types, modifiers), types, pointers,
           KeyedRows::Texts::Whole};
@@ -741,7 +741,7 @@ bool ComeInOrder(duckdb::Allocator& allocator, const GroupBound& bound,
     return false;
   }
   auto types = bound.keys.OrderTypes();
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   duckdb::DataChunk gathered;
   gathered.Initialize(allocator, types);
   duckdb::DataChunk keyed;
@@ -1290,7 +1290,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
       std::max({4 * bound.limit / threads, _batch_rows, kLeastCountedRows})},
     _batch_keys{bound.keys, bound.limit} {
   auto types = bound.keys.OrderTypes();
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   _gathered.Initialize(allocator, types);
   bound.keys.Initialize(allocator, _keyed);
   constexpr size_t kFewThreads = 2;

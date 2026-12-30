@@ -128,9 +128,7 @@ class BooleanWindow : public Root,
   IRS_NO_INLINE uint32_t Slow(doc_id_t begin, doc_id_t end,
                               doc_id_t* IRS_RESTRICT out) {
     _emit.SkipTo(begin);
-    if (_min < begin) {
-      _min = begin;
-    }
+    _min = std::max(_min, begin);
     uint32_t n = 0;
     for (;;) {
       _emit.Drain(out, n, end);

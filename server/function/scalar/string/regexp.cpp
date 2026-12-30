@@ -156,13 +156,13 @@ std::unique_ptr<FunctionData> RegexpMatchesBind(
 }
 
 struct RegexPartialMatch {
-  static inline bool Operation(const re2::StringPiece& input, re2::RE2& re) {
+  static bool Operation(const re2::StringPiece& input, re2::RE2& re) {
     return re2::RE2::PartialMatch(input, re);
   }
 };
 
 struct RegexFullMatch {
-  static inline bool Operation(const re2::StringPiece& input, re2::RE2& re) {
+  static bool Operation(const re2::StringPiece& input, re2::RE2& re) {
     return re2::RE2::FullMatch(input, re);
   }
 };
@@ -623,8 +623,7 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
     result.SetVectorType(VectorType::FLAT_VECTOR);
 
     // Start with valid children
-    for (size_t col = 0; col < child_entries.size(); ++col) {
-      auto& child_entry = child_entries[col];
+    for (auto& child_entry : child_entries) {
       child_entry.SetVectorType(VectorType::FLAT_VECTOR);
     }
 

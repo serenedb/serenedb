@@ -20,8 +20,7 @@
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ArrowFileLocalState;
 
@@ -152,5 +151,4 @@ struct ArrowFileLocalState : public LocalTableFunctionState {
 TableFunction ReadArrowSingleFileFunction();
 TableFunctionMultiFileSettings ReadArrowMultiFileSettings();
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

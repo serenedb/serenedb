@@ -42,7 +42,7 @@ namespace {
 template<typename Traits>
 bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
                       duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   std::vector<duckdb::list_entry_t> entries(count);
   std::vector<std::string_view> texts;
   std::vector<std::string_view> row_texts;
@@ -226,7 +226,7 @@ bool RangeToMultirange(duckdb::Vector& source, duckdb::Vector& result,
 template<typename Traits>
 void ConstructMultirange(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   std::vector<RangeArg<T>> inputs;
   inputs.reserve(args.ColumnCount());
   for (auto& column : args.data) {
@@ -260,7 +260,7 @@ struct RangeAggState {
 
 template<typename Traits, typename Input>
 struct RangeAgg {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   using State = RangeAggState<T>;
 
   static void Initialize(State& state) {
@@ -338,7 +338,7 @@ struct RangeIntersectState {
 
 template<typename Traits>
 struct RangeIntersectAgg {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   using State = RangeIntersectState<T>;
 
   static void Initialize(State& state) { state.is_set = false; }
@@ -387,7 +387,7 @@ struct MultirangeIntersectState {
 
 template<typename Traits>
 struct MultirangeIntersectAgg {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   using State = MultirangeIntersectState<T>;
 
   static void Initialize(State& state) { state.ranges = nullptr; }
@@ -441,7 +441,7 @@ struct MultirangeIntersectAgg {
 template<typename Op>
 duckdb::AggregateFunction Aggregate(const duckdb::LogicalType& input,
                                     const duckdb::LogicalType& result) {
-  using State = typename Op::State;
+  using State = Op::State;
   duckdb::aggregate_destructor_t destructor = nullptr;
   if constexpr (requires(State& state, duckdb::AggregateInputData& data) {
                   Op::template Destroy<State>(state, data);
@@ -466,7 +466,7 @@ duckdb::AggregateFunction Aggregate(const duckdb::LogicalType& input,
 template<typename Traits>
 void RegisterMultirangeType(duckdb::CastFunctionSet& casts,
                             Functions& functions) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   using R = RangeArg<T>;
   using M = MultirangeArg<T>;
   using E = ScalarArg<T>;
@@ -728,7 +728,7 @@ void FinishMultirange(duckdb::Vector& multirange, duckdb::idx_t row) {
   ranges::VisitRangeKind(
     ranges::ElementType(range),
     [&]<typename Traits>(std::type_identity<Traits>) {
-      using T = typename Traits::Element;
+      using T = Traits::Element;
       auto& entry = duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
         multirange)[row];
       auto& child = duckdb::ListVector::GetChildMutable(multirange);

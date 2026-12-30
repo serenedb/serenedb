@@ -43,7 +43,7 @@ class LimitPercentGlobalState : public GlobalSinkState {
  public:
   explicit LimitPercentGlobalState(ClientContext& context,
                                    const PhysicalLimitPercent& op)
-    : current_offset(0), data(context, op.GetTypes()) {
+    : data(context, op.GetTypes()) {
     switch (op.limit_val.Type()) {
       case LimitNodeType::CONSTANT_PERCENTAGE:
         this->limit_percent = op.limit_val.GetConstantPercentage();
@@ -72,7 +72,7 @@ class LimitPercentGlobalState : public GlobalSinkState {
   }
 
   bool is_limit_set = false;
-  idx_t current_offset;
+  idx_t current_offset{0};
   double limit_percent;
   optional_idx offset;
   ColumnDataCollection data;
@@ -129,7 +129,7 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext& context,
 class LimitPercentOperatorState : public GlobalSourceState {
  public:
   explicit LimitPercentOperatorState(const PhysicalLimitPercent& op)
-    : limit_validated(false), current_offset(0) {
+    : limit_validated(false) {
     D_ASSERT(op.sink_state);
     auto& gstate = downCast<LimitPercentGlobalState>(*op.sink_state);
     gstate.data.InitializeScan(scan_state);
@@ -139,7 +139,7 @@ class LimitPercentOperatorState : public GlobalSourceState {
   std::atomic<bool> limit_validated;
   ColumnDataScanState scan_state;
   optional_idx limit;
-  idx_t current_offset;
+  idx_t current_offset{0};
   //! The number of rows that will be emitted, the rows scanned so far and
   //! whether the source finished
   std::atomic<idx_t> total_rows{0};

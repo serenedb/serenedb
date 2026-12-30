@@ -61,7 +61,7 @@ class QuantizerWriter;
 
 class IvfBuilder {
  public:
-  explicit IvfBuilder(AnnInfo info) : _info{std::move(info)} {}
+  explicit IvfBuilder(AnnInfo info) : _info{info} {}
 
   BuiltIvf Compute(const ColumnReader& vector_column, ReadContext& ctx,
                    QuantizerWriter* qw) const;

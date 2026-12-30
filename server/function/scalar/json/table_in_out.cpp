@@ -174,13 +174,12 @@ struct JSONTableInOutRecursionNode {
   JSONTableInOutRecursionNode(std::string path_p, const JSONNode* parent_val_p)
     : path(std::move(path_p)),
       parent_val(parent_val_p),
-      child(parent_val_p->First()),
-      child_index(0) {}
+      child(parent_val_p->First()) {}
 
   std::string path;
   const JSONNode* parent_val;
   const JSONNode* child;
-  idx_t child_index;
+  idx_t child_index{0};
 };
 
 struct JSONTableInOutLocalState : LocalTableFunctionState {
@@ -188,11 +187,7 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
                            Allocator& allocator)
     : gstate(gstate),
       parser(JSONCommon::READ_FLAG, allocator),
-      writer(JSONCommon::WRITE_FLAG),
-      len(DConstants::INVALID_INDEX),
-      doc_root(nullptr),
-      initialized(false),
-      total_count(0) {}
+      writer(JSONCommon::WRITE_FLAG) {}
 
   std::string GetPath() const {
     auto size = path.size();
@@ -228,12 +223,12 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
   idx_t produced_rows = 0;
 
   std::string path;
-  idx_t len;
-  const JSONNode* doc_root;
-  bool initialized;
+  idx_t len{DConstants::INVALID_INDEX};
+  const JSONNode* doc_root{nullptr};
+  bool initialized{false};
   idx_t input_row = 0;
 
-  idx_t total_count;
+  idx_t total_count{0};
   std::vector<JSONTableInOutRecursionNode> recursion_nodes;
 };
 
@@ -274,8 +269,7 @@ struct JSONTableInOutResultVector {
 struct JSONTableInOutResult {
   explicit JSONTableInOutResult(const JSONTableInOutGlobalState& gstate,
                                 DataChunk& output)
-    : count(0),
-      key(output, gstate.key_column_index),
+    : key(output, gstate.key_column_index),
       value(output, gstate.value_column_index),
       type(output, gstate.type_column_index),
       atom(output, gstate.atom_column_index),
@@ -352,7 +346,7 @@ struct JSONTableInOutResult {
     count++;
   }
 
-  idx_t count;
+  idx_t count{0};
   JSONTableInOutResultVector<string_t> key;
   JSONTableInOutResultVector<string_t> value;
   JSONTableInOutResultVector<string_t> type;

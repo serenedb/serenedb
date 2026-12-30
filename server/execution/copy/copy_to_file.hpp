@@ -143,7 +143,7 @@ class PhysicalCopyToFile : public PhysicalOperator {
   optional_idx file_size_bytes;
 
   //! Whether we can write in parallel
-  bool parallel;
+  bool parallel{false};
   //! Whether each threads creates their own output file
   bool per_thread_output;
   //! Whether to write to a temp file before writing to the file at "file_path"

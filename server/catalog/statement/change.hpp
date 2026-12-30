@@ -82,7 +82,9 @@ class Change final {
                     std::shared_ptr<const Definition> definition);
   void Drop(Oid oid);
   void ReplaceRows(Oid table) { _emptied.push_back(table); }
-  void Send(RemoteChange change) { _operations.push_back(std::move(change)); }
+  void Send(RemoteChange change) {
+    _operations.emplace_back(std::move(change));
+  }
 
   void Notice(std::string_view message, std::string_view detail = {},
               std::string_view hint = {});

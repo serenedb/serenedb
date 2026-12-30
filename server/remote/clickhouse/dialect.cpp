@@ -98,7 +98,7 @@ void AppendField(std::string& out, std::string_view parent,
                  std::string_view name) {
   absl::StrAppend(&out, "tupleElement(", parent, ", ");
   AppendText(kClickHouseDialect, out, name);
-  out += ")";
+  out += ')';
 }
 
 bool AppendOrder(std::string& out, const SqlOrder& order) {

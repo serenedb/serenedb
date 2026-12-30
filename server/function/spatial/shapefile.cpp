@@ -196,7 +196,7 @@ struct ST_ReadSHP {
     irs::containers::ReserveMore(return_types, fields.size() + 1);
     irs::containers::ReserveMore(result->attribute_types, fields.size());
     for (const auto& field : fields) {
-      const auto type = [&]() -> LogicalType {
+      const auto type = [&] -> LogicalType {
         switch (field.kind) {
           case shp::FieldKind::String:
             return result->attribute_encoding == AttributeEncoding::BLOB
@@ -222,7 +222,7 @@ struct ST_ReadSHP {
 
     // Always return geometry last
     return_types.push_back(LogicalType::GEOMETRY());
-    names.push_back("geom");
+    names.emplace_back("geom");
 
     // Deduplicate field names if necessary
     for (size_t i = 0; i < names.size(); i++) {
@@ -723,14 +723,14 @@ struct Shapefile_Meta {
       });
       return GeoTypes::ENUM(irs::pg::kSdbShapeKind, "SHAPE_TYPE", names);
     }();
-    return_types.push_back(LogicalType::VARCHAR);
+    return_types.emplace_back(LogicalType::VARCHAR);
     return_types.push_back(shape_type);
     return_types.push_back(GeoTypes::BOX_2D());
-    return_types.push_back(LogicalType::INTEGER);
-    names.push_back("name");
-    names.push_back("shape_type");
-    names.push_back("bounds");
-    names.push_back("count");
+    return_types.emplace_back(LogicalType::INTEGER);
+    names.emplace_back("name");
+    names.emplace_back("shape_type");
+    names.emplace_back("bounds");
+    names.emplace_back("count");
     return std::move(result);
   }
 

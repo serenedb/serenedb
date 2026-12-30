@@ -191,7 +191,7 @@ void NormColumnReader::Decode(doc_id_t first, size_t n,
     std::fill_n(values, n, r.value);
     return;
   }
-  Resolve<NormBytesAxis>(r.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+  Resolve<NormBytesAxis>(r.bits, [&]<uint32_t Bytes> IRS_FORCE_INLINE {
     const auto* const base = r.base + static_cast<size_t>(first) * Bytes;
     for (size_t i = 0; i != n; ++i) {
       values[i] = LoadNormSlot<Bytes>(base + i * Bytes, 0);

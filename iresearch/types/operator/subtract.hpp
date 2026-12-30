@@ -59,7 +59,7 @@ inline bool TrySubtractOperator::Operation(timestamp_t left, timestamp_t right,
 
 struct SubtractOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return left - right;
   }
 

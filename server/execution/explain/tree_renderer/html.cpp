@@ -17,6 +17,7 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
+#include <algorithm>
 #include <limits>
 
 #include "iresearch/utils/json/document.hpp"
@@ -231,9 +232,7 @@ static std::string HighlightSQL(const std::string& sql) {
       break;
     }
     idx_t end = i + 1 == tokens.size() ? sql.size() : tokens[i + 1].start;
-    if (end > sql.size()) {
-      end = sql.size();
-    }
+    end = std::min(end, sql.size());
     // emit any text before this token (e.g. leading whitespace) unhighlighted
     if (start > pos) {
       out += HTML_ESCAPER.Escaped(text.substr(pos, start - pos));

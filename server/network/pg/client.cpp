@@ -280,7 +280,7 @@ void Connection::ResetError() noexcept {
   _text.clear();
 }
 
-void Connection::ClientError(int errcode, std::string message) {
+void Connection::ClientError(int errcode, std::string_view message) {
   if (_error.errmsg.empty()) {
     _error.errcode = errcode;
     _error.errmsg = message;
@@ -295,8 +295,8 @@ void Connection::ServerError(std::string_view body, std::string_view query) {
   _text += FormatDiagnostic(body, query);
 }
 
-void Connection::ConnectFailed(std::string_view identity, std::string message,
-                               int errcode) {
+void Connection::ConnectFailed(std::string_view identity,
+                               std::string_view message, int errcode) {
   _error = {};
   _error.errcode = errcode;
   _error.errmsg = absl::StrCat(identity, ": ", message);
@@ -308,7 +308,7 @@ bool Connection::Lost(bool sending) {
   _transaction = 0;
   const auto& ec = _stream.ErrorCode();
   if (!ec || IsClosedError(ec)) {
-    ClientError(ERRCODE_CONNECTION_FAILURE, std::string{kServerClosed});
+    ClientError(ERRCODE_CONNECTION_FAILURE, kServerClosed);
   } else {
     ClientError(ERRCODE_CONNECTION_FAILURE,
                 absl::StrCat(sending ? "could not send data to server: "

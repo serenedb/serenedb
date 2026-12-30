@@ -86,7 +86,7 @@ inline bool TryAddOperator::Operation(date_t left, int32_t right,
 
 struct AddOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return left + right;
   }
 };

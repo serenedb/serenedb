@@ -716,7 +716,7 @@ void PipelineBroadcastExchange::SetProducerPipelines(
   absl::MutexLock guard(lock);
   producer_pipelines.clear();
   for (auto& pipeline : pipelines) {
-    producer_pipelines.push_back(*pipeline);
+    producer_pipelines.emplace_back(*pipeline);
   }
 }
 
@@ -768,7 +768,7 @@ void PipelineBroadcastExchange::SelectDirectConsumer(Pipeline& pipeline,
   D_ASSERT(consumer.mode == PipelineBroadcastExchangeConsumerMode::UNRESOLVED);
   consumer.mode = PipelineBroadcastExchangeConsumerMode::DIRECT;
   DeactivateConsumerLocked(consumer, buffer->BasePosition());
-  direct_pipelines.push_back(pipeline);
+  direct_pipelines.emplace_back(pipeline);
 }
 
 std::vector<std::reference_wrapper<Pipeline>>
@@ -2214,7 +2214,7 @@ void PipelineBroadcastExchange::LogTransitions(
     return;
   }
   for (auto& entry : log_entries) {
-    const auto event = [&]() -> std::string_view {
+    const auto event = [&] -> std::string_view {
       switch (entry.event) {
         case ExchangeLogEvent::SPOOL_CREATED:
           return "SpoolCreated";

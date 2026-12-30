@@ -230,7 +230,7 @@ class ParseResultAllocator {
   static void VerifyUnescaped(std::string_view text);
 
   idx_t ChildCount() const { return children.size(); }
-  void PushChild(ParseResult& child) { children.push_back(child); }
+  void PushChild(ParseResult& child) { children.emplace_back(child); }
 
  private:
   static constexpr idx_t FIRST_CHUNK_SIZE = 32768;

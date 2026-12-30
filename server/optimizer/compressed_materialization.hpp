@@ -62,7 +62,8 @@ struct CMBindingInfo {
 
   //! Type before compressing
   LogicalType type;
-  CompressedMaterializationType materialization_type;
+  CompressedMaterializationType materialization_type{
+    CompressedMaterializationType::INVALID};
   std::unique_ptr<BaseStatistics> stats;
 };
 
@@ -93,7 +94,7 @@ struct CompressExpression {
   CompressedMaterializationType materialization_type;
 };
 
-typedef column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map_t;
+using statistics_map_t = column_binding_map_t<std::unique_ptr<BaseStatistics>>;
 
 //! The CompressedMaterialization optimizer compressed columns using
 //! projections, based on available statistics, but only if the data enters a

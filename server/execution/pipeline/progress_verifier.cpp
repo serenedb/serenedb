@@ -394,7 +394,7 @@ std::string ProgressVerifier::Finalize(
   {
     absl::MutexLock guard(lock);
     for (auto& entry : traces) {
-      all_traces.push_back(entry.second);
+      all_traces.emplace_back(entry.second);
     }
   }
   for (auto& trace : all_traces) {

@@ -286,7 +286,7 @@ void ShellState::Dump(std::span<const std::string> names) {
   PrintSQL("BEGIN TRANSACTION;\n");
   PrintSQL(dumped.before_rows);
   const absl::Cleanup restore = [this, header = showHeader, before = mode,
-                                 table = std::move(zDestTable)]() mutable {
+                                 table = std::move(zDestTable)] mutable {
     showHeader = header;
     mode = before;
     zDestTable = std::move(table);

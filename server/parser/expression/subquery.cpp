@@ -19,9 +19,7 @@
 namespace duckdb {
 
 SubqueryExpression::SubqueryExpression()
-  : ParsedExpression(ExpressionType::SUBQUERY, ExpressionClass::SUBQUERY),
-    subquery_type(SubqueryType::INVALID),
-    comparison_type(ExpressionType::INVALID) {}
+  : ParsedExpression(ExpressionType::SUBQUERY, ExpressionClass::SUBQUERY) {}
 
 std::unique_ptr<SubqueryExpression> SubqueryExpression::Scalar(
   std::unique_ptr<QueryNode> node) {

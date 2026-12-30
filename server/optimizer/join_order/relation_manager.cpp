@@ -71,8 +71,8 @@ static bool CanReuseAlignedStats(LogicalOperatorType op_type) {
 
 const std::vector<RelationStats> RelationManager::GetRelationStats() {
   std::vector<RelationStats> ret;
-  for (idx_t i = 0; i < relations.size(); i++) {
-    ret.push_back(relations[i]->stats);
+  for (const auto& relation : relations) {
+    ret.push_back(relation->stats);
   }
   return ret;
 }
@@ -359,7 +359,7 @@ static std::optional<RelationStats> CombineNonReorderableStats(
           op.children[child_idx]->GetColumnBindings())) {
       return {};
     }
-    child_references.push_back(child_stats[child_idx]);
+    child_references.emplace_back(child_stats[child_idx]);
   }
   auto derived = RelationStatisticsHelper::ExtractOperatorStats(
     op, context, child_references);
@@ -498,9 +498,9 @@ bool RelationManager::ExtractRelations(
     selections.Add({*op, 0});
     if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
       if (HasNonReorderableChild(*op, in_recursive_cte)) {
-        datasource_filters.push_back(*op);
+        datasource_filters.emplace_back(*op);
       }
-      filter_operators.push_back(*op);
+      filter_operators.emplace_back(*op);
     }
     op = op->children[0].get();
   }
@@ -513,7 +513,7 @@ bool RelationManager::ExtractRelations(
   if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     if (JoinIsReorderable(*op, in_recursive_cte)) {
       // extract join conditions from inner join
-      filter_operators.push_back(*op);
+      filter_operators.emplace_back(*op);
     } else {
       non_reorderable_operation = true;
     }
@@ -1103,10 +1103,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(
                                         semantic_right_bindings);
           auto conditions = normalize_conditions(join, semantic_left_bindings,
                                                  semantic_right_bindings);
-          auto semantic_sets = get_semantic_sets(
+          auto [left_set, right_set] = get_semantic_sets(
             conditions, semantic_left_bindings, semantic_right_bindings);
-          auto left_set = semantic_sets.first;
-          auto right_set = semantic_sets.second;
+
           D_ASSERT(left_set && left_set->count > 0);
           D_ASSERT(right_set && right_set->count == 1);
           auto conjunction_expression =
@@ -1171,10 +1170,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(
                                         semantic_right_bindings);
           auto conditions = normalize_conditions(join, semantic_left_bindings,
                                                  semantic_right_bindings);
-          auto semantic_sets = get_semantic_sets(
+          auto [full_left_set, full_right_set] = get_semantic_sets(
             conditions, semantic_left_bindings, semantic_right_bindings);
-          auto full_left_set = semantic_sets.first;
-          auto full_right_set = semantic_sets.second;
+
           D_ASSERT(full_left_set && full_left_set->count > 0);
           D_ASSERT(full_right_set && full_right_set->count == 1);
           auto& full_set = set_manager.Union(*full_left_set, *full_right_set);
@@ -1364,7 +1362,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
 
     auto subtree_operators = std::move(left.operators);
     subtree_operators.append_range(right.operators);
-    subtree_operators.push_back(current_operator);
+    subtree_operators.emplace_back(current_operator);
     return {set_manager.Union(left.relations, right.relations),
             std::move(subtree_operators)};
   };

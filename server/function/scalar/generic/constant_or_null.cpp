@@ -35,8 +35,8 @@ struct ConstantOrNullBindData : public FunctionData {
   }
 };
 
-static void ConstantOrNullFunction(DataChunk& args, ExpressionState& state,
-                                   Vector& result) {
+void ConstantOrNullFunction(DataChunk& args, ExpressionState& state,
+                            Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<ConstantOrNullBindData>(*func_expr.BindInfo());
   result.Reference(info.value, count_t(args.size()));

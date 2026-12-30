@@ -188,8 +188,8 @@ BoundExpressionSQLExportState::ExportWindowFunction(
     source_children.emplace_back(frame.order ? frame.order
                                              : order.expression.get());
   }
-  for (idx_t i = 0; i < expression.GetChildren().size(); i++) {
-    source_children.emplace_back(expression.GetChildren()[i].get());
+  for (const auto& child : expression.GetChildren()) {
+    source_children.emplace_back(child.get());
   }
   if (expression.Filter()) {
     source_children.emplace_back(expression.Filter().get(),

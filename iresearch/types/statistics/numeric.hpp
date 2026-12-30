@@ -204,7 +204,7 @@ struct NumericStats {
     }
   }
   template<typename T>
-  static inline void Update(NumericStatsData& nstats, T new_value) {
+  static void Update(NumericStatsData& nstats, T new_value) {
     UpdateValue<T>(new_value, nstats.min.GetReferenceUnsafe<T>(),
                    nstats.max.GetReferenceUnsafe<T>());
   }

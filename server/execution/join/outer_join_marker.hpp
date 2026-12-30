@@ -78,7 +78,7 @@ class OuterJoinMarker {
  private:
   bool enabled;
   std::unique_ptr<bool[]> found_match;
-  idx_t count;
+  idx_t count{0};
 };
 
 }  // namespace duckdb

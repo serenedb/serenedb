@@ -93,7 +93,7 @@ struct PayloadsOf {
 };
 template<typename FORMAT>
 struct PayloadsOf<FORMAT, std::void_t<typename FORMAT::C>> {
-  using type = typename FORMAT::C;
+  using type = FORMAT::C;
 };
 
 }  // namespace result_format_detail
@@ -104,8 +104,7 @@ struct PayloadsOf<FORMAT, std::void_t<typename FORMAT::C>> {
 //! typedefs, because FORMAT is still incomplete while its base classes are
 //! being instantiated
 template<typename FORMAT>
-using RetainedPayloadsOf =
-  typename result_format_detail::PayloadsOf<FORMAT>::type;
+using RetainedPayloadsOf = result_format_detail::PayloadsOf<FORMAT>::type;
 
 //! The retained store of a format without its own. Units are unpacked as they
 //! are stored
@@ -227,7 +226,7 @@ struct CollectionOf {
 };
 template<typename FORMAT>
 struct CollectionOf<FORMAT, std::void_t<typename FORMAT::Collection>> {
-  using type = typename FORMAT::Collection;
+  using type = FORMAT::Collection;
 };
 
 }  // namespace result_format_detail
@@ -235,8 +234,7 @@ struct CollectionOf<FORMAT, std::void_t<typename FORMAT::Collection>> {
 //! The concrete RetainedResultCollection a format's retained data is stored in,
 //! reached from the handle by downCast<RetainedCollectionOf<FORMAT>>()
 template<typename FORMAT>
-using RetainedCollectionOf =
-  typename result_format_detail::CollectionOf<FORMAT>::type;
+using RetainedCollectionOf = result_format_detail::CollectionOf<FORMAT>::type;
 
 //! Supplies CreateCollection for a format with no custom retained store: derive
 //! from ResultFormatBase<F> instead of ResultFormat directly to get a

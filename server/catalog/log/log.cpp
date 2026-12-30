@@ -785,7 +785,7 @@ Log::Range Log::Reserve(size_t payload_size) {
       break;
     }
     if (_preparing) {
-      duckdb::TaskScheduler::Await(_mutex, [this]() ABSL_SHARED_LOCKS_REQUIRED(
+      duckdb::TaskScheduler::Await(_mutex, [this] ABSL_SHARED_LOCKS_REQUIRED(
                                              _mutex) { return !_preparing; });
       continue;
     }

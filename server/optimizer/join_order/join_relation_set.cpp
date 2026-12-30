@@ -79,7 +79,7 @@ JoinRelationSet& JoinRelationSetManager::GetEmptyJoinRelationSet() {
     const irs::containers::FlatHashSet<RelationIndex> empty_bindings = {};
     empty_relation_set = GetJoinRelation(empty_bindings);
   }
-  return *empty_relation_set.get();
+  return *empty_relation_set;
 }
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(

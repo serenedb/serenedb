@@ -192,7 +192,7 @@ class QueryResult : public BaseQueryResult {
   }
   //! Throws when FORMAT is not the result's format
   template<typename FORMAT>
-  const typename FORMAT::GlobalState& FormatState() const {
+  const FORMAT::GlobalState& FormatState() const {
     return downCast<typename FORMAT::GlobalState>(
       CheckedFormatState(FORMAT::NAME));
   }
@@ -209,7 +209,7 @@ class QueryResult : public BaseQueryResult {
   //! result first if needed
   template<typename FORMAT = ChunkFormat>
   std::unique_ptr<typename FORMAT::T> Fetch() {
-    if constexpr (std::is_same<FORMAT, ChunkFormat>::value) {
+    if constexpr (std::is_same_v<FORMAT, ChunkFormat>) {
       auto chunk = FetchRaw();
       if (!chunk) {
         return nullptr;
@@ -275,7 +275,7 @@ class QueryResult : public BaseQueryResult {
     friend class QueryResultIterator;
 
    public:
-    explicit QueryResultRow() : row(0) {}
+    explicit QueryResultRow() {}
 
     bool IsNull(idx_t col_idx) const {
       return chunk->GetValue(col_idx, row).IsNull();
@@ -291,13 +291,13 @@ class QueryResult : public BaseQueryResult {
 
    private:
     std::shared_ptr<DataChunk> chunk;
-    idx_t row;
+    idx_t row{0};
   };
   //! The row-based query result iterator. Invoking the
   class QueryResultIterator {
    public:
     explicit QueryResultIterator(optional_ptr<QueryResult> result_p = nullptr)
-      : result(result_p), base_row(0) {
+      : result(result_p) {
       if (result) {
         current_row.chunk =
           std::shared_ptr<DataChunk>(result->Fetch().release());
@@ -309,7 +309,7 @@ class QueryResult : public BaseQueryResult {
 
     QueryResultRow current_row;
     optional_ptr<QueryResult> result;
-    idx_t base_row;
+    idx_t base_row{0};
 
    public:
     void Next() {

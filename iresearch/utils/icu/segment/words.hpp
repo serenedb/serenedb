@@ -71,7 +71,7 @@ struct WbTransition {
   WbState state;
 };
 
-inline constexpr bool IsDeferredState(WbState s) noexcept {
+constexpr bool IsDeferredState(WbState s) noexcept {
   return s >= WbState::ALetterMid;
 }
 

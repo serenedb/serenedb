@@ -166,7 +166,7 @@ class Stream final {
         std::forward<Handler>(handler)};
       if (TlsBuffered()) {
         asio_ns::post(_socket.get_executor(),
-                      [op = std::move(op)]() mutable { op({}, 0); });
+                      [op = std::move(op)] mutable { op({}, 0); });
       } else {
         WaitReadable(std::move(op));
       }

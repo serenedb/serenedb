@@ -17,8 +17,7 @@
 #include "iresearch/types/cast/variant/union_to_variant.hpp"
 #include "iresearch/types/cast/variant/variant_to_variant.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 //! * @param source The Vector of arbitrary type to process
 //! * @param result The result Vector to write the variant data to
@@ -71,5 +70,4 @@ bool ConvertToVariant(ToVariantSourceData& source,
   }
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

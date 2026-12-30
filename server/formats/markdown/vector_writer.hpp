@@ -38,8 +38,7 @@
 #include "server/formats/markdown/document.hpp"
 #include "server/function/scalar/markdown/block_vocabulary.hpp"
 
-namespace duckdb {
-namespace markdown_writer {
+namespace duckdb::markdown_writer {
 
 inline void WriteNull(Vector& vector, idx_t row) {
   FlatVector::ValidityMutable(vector).SetInvalid(row);
@@ -234,5 +233,4 @@ inline void ExecuteListExtraction(DataChunk& args, Vector& result,
   }
 }
 
-}  // namespace markdown_writer
-}  // namespace duckdb
+}  // namespace duckdb::markdown_writer

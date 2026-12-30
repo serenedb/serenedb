@@ -217,7 +217,7 @@ class WordTermsVisitor final : public FilterVisitor {
 
   bool Visit(score_t boost) final {
     SDB_ASSERT(_terms);
-    if (_terms->value().find(_separator) != bytes_view::npos) {
+    if (_terms->value().contains(_separator)) {
       return true;
     }
     return _words.Visit(boost);

@@ -32,7 +32,7 @@ namespace {
 
 //! Maps the renderer-agnostic TreeRenderType categories onto the shell's
 //! highlight elements.
-static HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
+HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
   switch (type) {
     case duckdb::TreeRenderType::NODE_NAME:
       return HighlightElementType::EXPLAIN_OPERATOR;

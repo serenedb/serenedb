@@ -567,7 +567,7 @@ void RemoveUnusedColumns::VisitSecureView(LogicalSecureView& view) {
   D_ASSERT(view.children.size() == 1);
   D_ASSERT(view.output_bindings.size() == view.output_expressions.size());
 
-  root.active_secure_views.push_back(view);
+  root.active_secure_views.emplace_back(view);
   VisitPrunableChildren(view);
   root.active_secure_views.pop_back();
   view.ResolveOperatorTypes();
@@ -931,10 +931,8 @@ void RemoveUnusedColumns::PruneOperator(
           RecordSecureViewReplacement(binding, binding);
         }
         ApplySecureViewReplacements();
-        for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
+        for (auto& child : op.children) {
           RemoveUnusedColumns remove(*this, true);
-          auto& child = op.children[child_idx];
-
           if (entries.size() < setop.column_count) {
             // columns were cleared
             // push a projection under this child that references the required
@@ -950,11 +948,11 @@ void RemoveUnusedColumns::PruneOperator(
             auto new_projection = std::make_unique<LogicalProjection>(
               binder.GenerateTableIndex(), std::move(expressions));
             new_projection->PutOnTopOf(std::move(child));
-            op.children[child_idx] = std::move(new_projection);
+            child = std::move(new_projection);
           }
 
           // now visit the child
-          remove.VisitOperator(op.children[child_idx]);
+          remove.VisitOperator(child);
         }
         setop.column_count = entries.size();
         return;
@@ -1332,9 +1330,8 @@ void RemoveUnusedColumns::WritePushdownExtractColumns(
     //! BoundColumnRefExpression
     auto& full_path = struct_extract.extract_path;
 
-    auto res = FindShortestMatchingPath(col.unique_paths, full_path);
-    auto entry = res.first;
-    auto depth = res.second;
+    auto [entry, depth] = FindShortestMatchingPath(col.unique_paths, full_path);
+
     if (entry == col.unique_paths.end()) {
       throw InternalException(
         "This path wasn't found in the registered paths for this expression at "
@@ -1845,7 +1842,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     for (auto col : filtered_original_ids) {
       for (; col_idx < original_ids.size(); col_idx++) {
         if (original_ids[col_idx] == col) {
-          get.projection_ids.push_back(ProjectionIndex(col_idx));
+          get.projection_ids.emplace_back(col_idx);
         } else if (original_ids[col_idx] > col) {
           break;
         }
@@ -1925,8 +1922,7 @@ void CTERefPruner::VisitOperator(LogicalOperator& op) {
           ColumnBinding source_binding(cte_ref.table_index, ProjectionIndex(i));
           ColumnBinding target_binding(cte_ref.table_index,
                                        ProjectionIndex(i - skipped));
-          binding_replacements.push_back(
-            ReplacementBinding(source_binding, target_binding));
+          binding_replacements.emplace_back(source_binding, target_binding);
           projection_map_replacements[source_binding] = {target_binding};
         }
       } else {
@@ -2083,7 +2079,7 @@ void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
   if (entry == column_references.end()) {
     // column not referenced yet - add a binding to it entirely
     ReferencedColumn column;
-    column.bindings.push_back(col);
+    column.bindings.emplace_back(col);
     column.child_columns.push_back(std::move(child_column));
     entry = column_references
               .emplace(std::make_pair(col.Binding(), std::move(column)))
@@ -2091,7 +2087,7 @@ void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
   } else {
     // column reference already exists - check add the binding
     auto& column = entry->second;
-    column.bindings.push_back(col);
+    column.bindings.emplace_back(col);
 
     MergeChildColumns(column.child_columns, child_column);
   }
@@ -2159,12 +2155,12 @@ void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col) {
   auto entry = column_references.find(col.Binding());
   if (entry == column_references.end()) {
     // column not referenced yet - add a binding to it entirely
-    column_references[col.Binding()].bindings.push_back(col);
+    column_references[col.Binding()].bindings.emplace_back(col);
   } else {
     // column reference already exists - add the binding and clear any
     // sub-references
     auto& column = entry->second;
-    column.bindings.push_back(col);
+    column.bindings.emplace_back(col);
     column.child_columns.clear();
   }
 }

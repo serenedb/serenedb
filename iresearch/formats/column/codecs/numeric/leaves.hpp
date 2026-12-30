@@ -49,7 +49,7 @@ struct Leaf final : State {
 
   explicit Leaf(ColumnDataCheckpointData& data) : compressor{LeafLevel(data)} {}
 
-  typename Codec::Compressor compressor;
+  Codec::Compressor compressor;
   ScratchVector<char> out;
 };
 
@@ -79,7 +79,7 @@ struct LeafAxis : Axis<ByteCodec::Lz4, ByteCodec::Zstd> {
 inline std::span<const char> CompressLeaf(ByteCodec leaf,
                                           ColumnDataCheckpointData& data,
                                           std::span<const uint8_t> raw) {
-  return Resolve<LeafAxis>(leaf, [&]<typename Codec>() IRS_FORCE_INLINE {
+  return Resolve<LeafAxis>(leaf, [&]<typename Codec> IRS_FORCE_INLINE {
     return CompressLeaf<Codec>(data, raw);
   });
 }

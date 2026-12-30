@@ -18,8 +18,7 @@
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/struct.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 //! A TUPLE is an unnamed struct - it is serialized as a variant ARRAY (no
 //! keys), matching the JSON-array representation produced for tuples.
@@ -165,5 +164,4 @@ bool ConvertElementsToVariant(
   return sel.Convert<WRITE_DATA>(elements, result);
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

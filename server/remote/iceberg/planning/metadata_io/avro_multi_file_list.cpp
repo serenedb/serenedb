@@ -96,7 +96,7 @@ absl::Mutex& IcebergManifestFileScanInfo::GetManifestLock(
 
 IcebergAvroMultiFileList::IcebergAvroMultiFileList(
   std::shared_ptr<IcebergAvroScanInfo> info, std::vector<OpenFileInfo> paths)
-  : SimpleMultiFileList(std::move(paths)), info(info) {}
+  : SimpleMultiFileList(std::move(paths)), info(std::move(info)) {}
 IcebergAvroMultiFileList::~IcebergAvroMultiFileList() = default;
 
 }  // namespace duckdb

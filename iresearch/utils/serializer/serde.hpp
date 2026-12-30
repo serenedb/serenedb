@@ -816,7 +816,7 @@ void WriteTupleChange(Sink& sink, const T& value, const T& base) {
       WriteTuple(sink, value);
     }
   } else if constexpr (detail::IsList<T>) {
-    using Element = typename T::value_type;
+    using Element = T::value_type;
     const auto origins = detail::OriginsOf(value, base);
     detail::ListChange<std::reference_wrapper<const Element>> change;
     uint32_t next = 0;
@@ -885,7 +885,7 @@ void ReadTupleChange(Source& source, T& value) {
       ReadTupleChange(source, value[place]);
     }
   } else if constexpr (detail::IsOrderedMap<T>) {
-    using Key = typename T::key_type;
+    using Key = T::key_type;
     detail::MapChange<Key, std::pair<Key, typename T::mapped_type>> change;
     ReadTuple(source, change);
     for (const auto& key : change.gone) {
@@ -964,7 +964,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       }
       src.OnScopeEnd();
     } else if constexpr (detail::IsMap<T>) {
-      using Key = typename T::key_type;
+      using Key = T::key_type;
       value.clear();
       src.ForEachObjectField([&](std::string_view name) {
         Key key{};

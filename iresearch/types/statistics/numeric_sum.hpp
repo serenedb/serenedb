@@ -73,7 +73,7 @@ std::optional<hugeint_t> SumOfValues(const T* values,
                                      const ValidityMask& validity, idx_t from,
                                      idx_t to) {
   using Sum = std::optional<hugeint_t>;
-  return irs::WithAvx512([&]() IRS_FORCE_INLINE -> Sum {
+  return irs::WithAvx512([&] IRS_FORCE_INLINE -> Sum {
     ValueSum<T> sum;
     if (validity.CannotHaveNull()) {
       for (idx_t row = from; row < to; ++row) {

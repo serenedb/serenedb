@@ -167,7 +167,7 @@ void AddRuntimeFilterDependencies(PipelineSchedule& schedule) {
     if (producer) {
       auto& stages = publications[*producer];
       if (stages.empty()) {
-        producers.push_back(*producer);
+        producers.emplace_back(*producer);
       }
       stages.push_back(stage_idx);
     }

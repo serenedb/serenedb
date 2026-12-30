@@ -266,8 +266,8 @@ void VectorListBuffer::SetValue(const LogicalType& type, idx_t index,
     entry.offset = offset;
   } else {
     auto& val_children = ListValue::GetChildren(val);
-    for (idx_t i = 0; i < val_children.size(); i++) {
-      PushBack(val_children[i]);
+    for (const auto& child : val_children) {
+      PushBack(child);
     }
     auto& entry = reinterpret_cast<list_entry_t*>(data_ptr)[index];
     entry.length = val_children.size();

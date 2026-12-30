@@ -1023,7 +1023,7 @@ RecursiveDependentJoinPlanner::NormalizeJoinConditionOperands(
       }
       auto& operand = side == 0 ? cond.LeftReference() : cond.RightReference();
       if (ExpressionIterator::IsCorrelated(*operand)) {
-        operands.push_back(&operand);
+        operands.emplace_back(&operand);
       }
     }
     if (operands.empty()) {

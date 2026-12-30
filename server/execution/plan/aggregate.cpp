@@ -182,7 +182,7 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
     // many bits we have we add two here, one for the NULL value, and one to
     // make the computation one-indexed (e.g. if min and max are the same, we
     // still need one entry in total)
-    const auto range_h = [&]() -> hugeint_t {
+    const auto range_h = [&] -> hugeint_t {
       return irs::Resolve<IntegerTypes>(
         group_type.InternalType(),
         [&]<typename T> { return GetRangeHugeint<T>(nstats); });

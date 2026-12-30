@@ -72,7 +72,7 @@ class ReplStream {
     absl::MutexLock lock{&_wake_mutex};
     duckdb::TaskScheduler::Await(
       _wake_mutex,
-      [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex) { return Woken(); });
+      [this] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex) { return Woken(); });
     _woken = false;
   }
 

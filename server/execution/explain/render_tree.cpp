@@ -45,7 +45,7 @@ using duckdb::RenderTreeNode;
 //! profiling tree the subtree has already been folded into the boundary node by
 //! the query profiler, so there is nothing left to hide there.
 template<typename T>
-static bool HidesChildren(const T& op) {
+bool HidesChildren(const T& op) {
   return false;
 }
 

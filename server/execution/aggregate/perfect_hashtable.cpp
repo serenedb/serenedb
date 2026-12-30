@@ -45,7 +45,6 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
     addresses(LogicalType::POINTER),
     new_state_addresses(LogicalType::POINTER),
     required_bits(std::move(required_bits_p)),
-    total_required_bits(0),
     group_minima(std::move(group_minima_p)),
     new_groups(STANDARD_VECTOR_SIZE),
     aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {

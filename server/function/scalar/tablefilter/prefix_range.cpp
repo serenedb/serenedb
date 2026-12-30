@@ -84,7 +84,7 @@ struct PrefixRangeBitmapBuildState : public PrefixRangeFilter::BuildState {
 //! The unsigned number that a key is compared by
 template<typename T>
 struct ComparableKey {
-  using Type = typename MakeUnsigned<T>::type;
+  using Type = MakeUnsigned<T>::type;
 
   static inline Type Of(T value) {
     // Overflow is explicitly allowed for unsigned to signed cast
@@ -96,7 +96,7 @@ template<>
 struct ComparableKey<string_t> {
   using Type = uint32_t;
 
-  static inline uint32_t Of(const string_t& value) {
+  static uint32_t Of(const string_t& value) {
     return value.GetPrefixIntegerComparable();
   }
 };
@@ -104,7 +104,7 @@ struct ComparableKey<string_t> {
 template<typename T>
 class PrefixRangeBitmap {
  public:
-  using U = typename ComparableKey<T>::Type;
+  using U = ComparableKey<T>::Type;
 
   void Initialize(ClientContext& context, U min_p, U span_p, idx_t max_bits) {
     min = min_p;

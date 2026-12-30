@@ -225,7 +225,7 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   RequestContext& ctx, size_t target, const typename Signal::Request& request) {
   static_assert(Signal::kSlots.size() == Signal::kTargets.size());
   static_assert(Signal::kSources.size() == Signal::kTargets.size());
-  using Request = const typename Signal::Request;
+  using Request = const Signal::Request;
   const auto schema = ctx.Schema();
   const auto table = Signal::kTargets[target];
   const auto sql = InsertSql(schema, table, Signal::kSources[target]);

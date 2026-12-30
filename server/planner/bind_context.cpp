@@ -516,7 +516,7 @@ std::vector<std::reference_wrapper<Binding>> BindContext::GetMatchingBindings(
   std::vector<std::reference_wrapper<Binding>> result;
   for (const auto& binding : bindings_list) {
     if (binding->HasMatchingBinding(column_name)) {
-      result.push_back(*binding);
+      result.emplace_back(*binding);
     }
   }
   return result;
@@ -1259,7 +1259,7 @@ void BindContext::RemoveContext(const std::vector<QualifiedName>& aliases) {
     std::vector<std::reference_wrapper<UsingColumnSet>> sets;
     for (const auto& item : output) {
       if (item.merged) {
-        sets.push_back(*item.merged);
+        sets.emplace_back(*item.merged);
       }
     }
     for (UsingColumnSet& set : sets) {

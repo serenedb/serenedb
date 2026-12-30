@@ -699,7 +699,7 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks& blocks) {
   std::vector<std::reference_wrapper<BlockMemory>> dropped;
   blocks.ForEach([&](idx_t, ExternalFileCacheSlot& slot) {
     if (auto memory = slot.exchange(nullptr, std::memory_order_seq_cst)) {
-      dropped.push_back(*memory);
+      dropped.emplace_back(*memory);
     }
   });
   std::vector<std::shared_ptr<BlockHandle>> copies;
@@ -707,7 +707,7 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks& blocks) {
     absl::MutexLock guard(blocks.lock);
     copies.reserve(blocks.copies.size());
     for (auto& copy : blocks.copies) {
-      dropped.push_back(copy.second.handle->GetMemory());
+      dropped.emplace_back(copy.second.handle->GetMemory());
       copies.push_back(std::move(copy.second.handle));
     }
     blocks.copies.clear();
@@ -1933,12 +1933,12 @@ void ExternalFileCache::ReadSource(InputFile& file, FileHandle& source,
   const auto bytes = FileReadTarget::TotalSize(targets);
   {
     absl::MutexLock guard(read_lock);
-    const auto has_room = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    const auto has_room = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
       return reading == 0 || reading + bytes <= MAX_BURST;
     };
     if (background) {
       const auto turn = read_turns++;
-      const auto admitted = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+      const auto admitted = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
         return turn == read_turn && awaited_reads == 0 && has_room();
       };
       TaskScheduler::Await(read_lock, admitted);

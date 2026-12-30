@@ -11,6 +11,8 @@
 
 #include "server/planner/operator/limit.hpp"
 
+#include <algorithm>
+
 #include "iresearch/types/operator/add.hpp"
 
 namespace duckdb {
@@ -42,9 +44,8 @@ idx_t LogicalLimit::EstimateCardinality(ClientContext& context) {
   auto child_cardinality = children[0]->EstimateCardinality(context);
   switch (limit_val.Type()) {
     case LimitNodeType::CONSTANT_VALUE:
-      if (limit_val.GetConstantValue() < child_cardinality) {
-        child_cardinality = limit_val.GetConstantValue();
-      }
+      child_cardinality =
+        std::min(child_cardinality, limit_val.GetConstantValue());
       break;
     case LimitNodeType::CONSTANT_PERCENTAGE:
       child_cardinality =

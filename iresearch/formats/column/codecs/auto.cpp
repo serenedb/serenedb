@@ -48,7 +48,7 @@ struct Variant {
 struct Candidate {
   duckdb::CompressionType codec = COMPRESSION_UNCOMPRESSED;
   double price = 1.0;
-  std::span<const Variant> variants = {};
+  std::span<const Variant> variants;
 };
 
 constexpr double kLeastShift = 1.1;

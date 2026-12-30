@@ -62,7 +62,7 @@ void AddJSONIndex(ScalarFunctionSet& set, const LogicalType& input,
 
 template<JSONPathOutput OUTPUT>
 ScalarFunctionSet JSONPathFunctions(const char* name, const LogicalType& value,
-                                    scalar_function_t root = nullptr) {
+                                    const scalar_function_t& root = nullptr) {
   ScalarFunctionSet set(name);
   for (const auto& input :
        {LogicalType(LogicalType::VARCHAR), LogicalType::JSON()}) {

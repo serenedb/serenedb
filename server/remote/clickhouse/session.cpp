@@ -240,7 +240,7 @@ class RelationReader final {
       };
       _own->virtual_columns = {&_own->row_id_column, 1};
       _object->row_identity = catalog::RowIdentity::Stable;
-      _object->row_id.push_back(duckdb::LogicalType::BIGINT);
+      _object->row_id.emplace_back(duckdb::LogicalType::BIGINT);
       _object->row_id_columns.push_back(duckdb::COLUMN_IDENTIFIER_ROW_ID);
       _object->virtual_columns.try_emplace(duckdb::COLUMN_IDENTIFIER_ROW_ID,
                                            duckdb::Identifier{"rowid"},

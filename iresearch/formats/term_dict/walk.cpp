@@ -81,7 +81,7 @@ bool MayAcceptState(const A& a, const typename A::State& state) {
 template<typename A>
 class ColdPlan final : public ColdBlocks {
  public:
-  using State = typename A::State;
+  using State = A::State;
 
   ColdPlan(const TermReaderImpl& field, BlockMasks<A>& masks, const A& a,
            const PrefixTrie* trie) noexcept
@@ -276,7 +276,7 @@ void Readahead(Cursor& cursor, ColdPlan<A>& plan, const A& a) {
 template<typename A>
 class AcceptorIterator : public SeekTermIterator {
  public:
-  using State = typename A::State;
+  using State = A::State;
 
   AcceptorIterator(const TermReaderImpl& field, const A& a)
     : _a{&a},
@@ -1240,7 +1240,7 @@ class AcceptorIterator : public SeekTermIterator {
   bool _by_literal;
   Position _position = Position::Before;
   TermAttr _term;
-  typename A::PayloadType _payload{};
+  A::PayloadType _payload{};
   mutable Cursor _cursor;
   BlockMasks<A> _masks;
   ColdPlan<A> _plan;

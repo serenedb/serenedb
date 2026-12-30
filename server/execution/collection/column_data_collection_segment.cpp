@@ -29,10 +29,7 @@ ColumnDataCollectionSegment::ColumnDataCollectionSegment(
   std::shared_ptr<ColumnDataAllocator> allocator_p,
   std::vector<LogicalType> types_p)
   : allocator(std::move(allocator_p)),
-    total_allocated(0),
-    last_chunk_total_allocated(0),
     types(std::move(types_p)),
-    count(0),
     heap(std::make_shared<StringHeap>(allocator->GetAllocator())) {}
 
 void ColumnDataCollectionSegment::Reset() {
@@ -178,8 +175,8 @@ void ColumnDataCollectionSegment::AllocateNewChunk(
   ChunkMetaData meta_data;
   meta_data.count = 0;
   meta_data.vector_data.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    auto vector_idx = AllocateVector(types[i], meta_data, &chunk_state);
+  for (const auto& type : types) {
+    auto vector_idx = AllocateVector(type, meta_data, &chunk_state);
     meta_data.vector_data.push_back(vector_idx);
   }
   chunk_data.push_back(std::move(meta_data));
@@ -461,8 +458,8 @@ void ColumnDataCollectionSegment::Verify() {
 #ifdef D_ASSERT_IS_ENABLED
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
-  for (idx_t i = 0; i < chunk_data.size(); i++) {
-    total_count += chunk_data[i].count;
+  for (const auto& chunk : chunk_data) {
+    total_count += chunk.count;
   }
   D_ASSERT(total_count == this->count);
 #endif

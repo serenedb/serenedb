@@ -22,7 +22,7 @@
 namespace duckdb {
 
 struct ArrowBuffer {
-  ArrowBuffer() : dataptr(nullptr), count(0), capacity(0) {}
+  ArrowBuffer() {}
   ~ArrowBuffer() {
     if (!dataptr) {
       return;
@@ -36,7 +36,7 @@ struct ArrowBuffer {
   ArrowBuffer(const ArrowBuffer& other) = delete;
   ArrowBuffer& operator=(const ArrowBuffer&) = delete;
   //! enable move constructors
-  ArrowBuffer(ArrowBuffer&& other) noexcept : count(0), capacity(0) {
+  ArrowBuffer(ArrowBuffer&& other) noexcept {
     std::swap(dataptr, other.dataptr);
     std::swap(count, other.count);
     std::swap(capacity, other.capacity);

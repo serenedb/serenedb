@@ -74,8 +74,8 @@ static std::unique_ptr<FunctionData> StructPackBind(
     bound_function.SetReturnType(LogicalType::STRUCT(std::move(fields)));
   } else {
     std::vector<LogicalType> fields;
-    for (idx_t i = 0; i < args.size(); i++) {
-      fields.push_back(args[i]->GetReturnType());
+    for (const auto& arg : args) {
+      fields.push_back(arg->GetReturnType());
     }
     bound_function.SetReturnType(LogicalType::TUPLE(std::move(fields)));
   }

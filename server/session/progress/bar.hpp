@@ -19,8 +19,8 @@
 
 namespace duckdb {
 
-typedef std::function<std::unique_ptr<ProgressBarDisplay>()>
-  progress_bar_display_create_func_t;
+using progress_bar_display_create_func_t =
+  std::function<std::unique_ptr<ProgressBarDisplay>()>;
 
 struct QueryProgress {
   friend class ProgressBar;

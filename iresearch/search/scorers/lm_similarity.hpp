@@ -132,7 +132,7 @@ struct FreqScore : public ScoreOperatorOf<FreqScore<HasScale, Formula>> {
 template<typename Formula>
 ScoreFunction MakeFreqScore(Formula formula, const FreqBlockAttr* freq,
                             const uint32_t* norm, const score_t* scale) {
-  return Resolve(scale != nullptr, [&]<bool HasScale>() {
+  return Resolve(scale != nullptr, [&]<bool HasScale> {
     return ScoreFunction::Make<FreqScore<HasScale, Formula>>(std::move(formula),
                                                              freq, norm, scale);
   });

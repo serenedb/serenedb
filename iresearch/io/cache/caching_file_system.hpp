@@ -122,7 +122,7 @@ struct CachingFileHandle {
   std::shared_ptr<InputFile> cached_file ABSL_GUARDED_BY(file_handle_mutex);
 
   //! Current position (if non-seeking reads)
-  idx_t position;
+  idx_t position{0};
   irs::BlockingOnce mapped;
   std::shared_ptr<MemoryMappedFile> mapping;
 
@@ -138,7 +138,6 @@ class CachingFileSystem {
  public:
   // Notice, the provided [file_system] should be a raw, non-caching filesystem.
   explicit CachingFileSystem(FileSystem& file_system);
-  ~CachingFileSystem();
 
  public:
   static CachingFileSystem Get(ClientContext& context);

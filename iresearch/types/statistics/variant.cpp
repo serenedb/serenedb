@@ -462,9 +462,9 @@ static Value GetShreddedStatsStruct(const BaseStatistics& stats,
         fields[lhs].first.GetIdentifierName(),
         fields[rhs].first.GetIdentifierName());
     });
-    for (idx_t i = 0; i < indices.size(); i++) {
-      auto& child_stats = StructStats::GetChildStats(typed_value, indices[i]);
-      auto& field = fields[indices[i]];
+    for (const auto index : indices) {
+      auto& child_stats = StructStats::GetChildStats(typed_value, index);
+      auto& field = fields[index];
       auto child_stats_entry =
         GetShreddedStatsStruct(child_stats, fully_shredded);
       if (child_stats_entry.IsNull()) {

@@ -56,7 +56,7 @@ void BatchedDataCollection::Append(DataChunk& input, idx_t batch_index) {
 
 void BatchedDataCollection::Merge(BatchedDataCollection& other) {
   for (auto& entry : other.data) {
-    if (data.find(entry.first) != data.end()) {
+    if (data.contains(entry.first)) {
       throw InternalException(
         "BatchedDataCollection::Merge error - batch index %d is present in "
         "both collections. This occurs when "

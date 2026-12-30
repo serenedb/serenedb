@@ -46,8 +46,8 @@ namespace duckdb {
 
 struct Settings {
   template<typename Setting, typename Source>
-  static typename Setting::RETURN_TYPE Get(const Source& source) {
-    using Type = typename Setting::RETURN_TYPE;
+  static Setting::RETURN_TYPE Get(const Source& source) {
+    using Type = Setting::RETURN_TYPE;
     const auto& stored = Find(source, Setting::SettingIndex);
     if constexpr (std::is_same_v<Type, std::string>) {
       return stored.value.IsNull() ? std::string{Setting::DefaultValue}

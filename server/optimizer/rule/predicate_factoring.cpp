@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
 #include "server/parser/expression_map.hpp"
@@ -37,7 +39,7 @@ static void ExtractDisjunctedPredicates(
       ExtractDisjunctedPredicates(*child, disjuncted_children);
     }
   } else {
-    disjuncted_children.push_back(expression);
+    disjuncted_children.emplace_back(expression);
   }
 }
 
@@ -100,7 +102,7 @@ static void ExtractDisjunctedPredicates(
     ColumnBinding single_binding;
     if (!expression.CanThrow() &&
         GetSingleColumnBinding(expression, single_binding)) {
-      binding_map[single_binding].push_back(expression);
+      binding_map[single_binding].emplace_back(expression);
     }
   }
 }
@@ -198,9 +200,8 @@ std::unique_ptr<Expression> PredicateFactoringRule::Apply(
                });
 
   std::vector<std::unique_ptr<Expression>> derived;
-  for (auto binding_it = sorted_bindings.rbegin();
-       binding_it != sorted_bindings.rend(); ++binding_it) {
-    auto& predicates = binding_map.find(*binding_it)->second;
+  for (const auto& sorted_binding : std::views::reverse(sorted_bindings)) {
+    auto& predicates = binding_map.find(sorted_binding)->second;
     D_ASSERT(!predicates.empty());
     if (absl::c_any_of(predicates,
                        [](const std::reference_wrapper<Expression>& predicate) {

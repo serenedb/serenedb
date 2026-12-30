@@ -66,7 +66,7 @@ struct TupleDataChunkPart {
 
 class ContinuousIdSet {
  public:
-  ContinuousIdSet() : min_id(INVALID_INDEX), max_id(INVALID_INDEX) {}
+  ContinuousIdSet() {}
 
  public:
   void Insert(const uint32_t& block_id) {
@@ -105,8 +105,8 @@ class ContinuousIdSet {
 
  private:
   static constexpr uint32_t INVALID_INDEX = static_cast<uint32_t>(-1);
-  uint32_t min_id;
-  uint32_t max_id;
+  uint32_t min_id{INVALID_INDEX};
+  uint32_t max_id{INVALID_INDEX};
 };
 
 struct TupleDataChunk {
@@ -136,7 +136,7 @@ struct TupleDataChunk {
   //! The heap block ids referenced by the chunk
   ContinuousIdSet heap_block_ids;
   //! Tuple count for this chunk
-  idx_t count;
+  idx_t count{0};
   //! Lock for recomputing heap pointers
   std::reference_wrapper<absl::Mutex> lock;
 };
@@ -175,9 +175,9 @@ struct TupleDataSegment {
   //! The chunk parts of this segment
   std::vector<arena_ptr<TupleDataChunkPart>> chunk_parts;
   //! The tuple count of this segment
-  idx_t count;
+  idx_t count{0};
   //! The data size of this segment
-  idx_t data_size;
+  idx_t data_size{0};
 
   //! Lock for modifying pinned_handles
   absl::Mutex pinned_handles_lock;

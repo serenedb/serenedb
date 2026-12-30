@@ -126,7 +126,7 @@ class MergeJoinGlobalState : public GlobalSinkState {
     ResetState(client);
   }
 
-  inline idx_t Count() const { return table->count; }
+  idx_t Count() const { return table->count; }
 
   void Sink(ExecutionContext& context, DataChunk& input,
             MergeJoinLocalState& lstate);

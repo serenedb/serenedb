@@ -101,7 +101,7 @@ std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalJoin::GetSources() const {
   auto result = children[0].get().GetSources();
   if (IsSource()) {
-    result.push_back(*this);
+    result.emplace_back(*this);
   }
   return result;
 }

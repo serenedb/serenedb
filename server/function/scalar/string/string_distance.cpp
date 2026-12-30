@@ -91,7 +91,7 @@ using Limits = std::array<uint64_t, STANDARD_VECTOR_SIZE>;
 using Distances = std::array<int64_t, STANDARD_VECTOR_SIZE>;
 
 [[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
-  throw InvalidInputException(std::string{message});
+  throw InvalidInputException(message);
 }
 
 template<typename OnNull, typename F>
@@ -944,7 +944,7 @@ std::unique_ptr<Expression> TryCheck(ExpressionType comparison,
   }
   std::vector<std::unique_ptr<Expression>> children;
   std::vector<LogicalType> types;
-  for (auto* child : {&strings[0], &strings[1], &bound}) {
+  for (auto* child : {strings.data(), &strings[1], &bound}) {
     types.push_back((*child)->GetReturnType());
     children.push_back(std::move(*child));
   }

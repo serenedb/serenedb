@@ -18,8 +18,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! Milliseconds per unit of time
 static constexpr int64_t MILLIS_PER_SECOND = 1000;
@@ -134,5 +133,4 @@ struct Grego {
   static const int8_t MONTH_LENGTH[24];
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

@@ -123,13 +123,13 @@ struct GlobalFileState {
  public:
   explicit GlobalFileState(std::unique_ptr<GlobalFunctionData> data_p,
                            const std::string& path_p)
-    : data(std::move(data_p)), path(path_p), num_batches(0) {}
+    : data(std::move(data_p)), path(path_p) {}
 
  public:
   absl::Mutex lock;
   std::unique_ptr<GlobalFunctionData> data;
   const std::string path;
-  idx_t num_batches ABSL_GUARDED_BY(lock);
+  idx_t num_batches ABSL_GUARDED_BY(lock) = 0;
 };
 
 //===--------------------------------------------------------------------===//
@@ -449,7 +449,7 @@ void CopyFileLifecycleExecutor::Schedule(
   FUNC&& task) {
   WaitForTaskSlot(mode);
   auto job_ref = job;
-  using TaskType = CopyFileLifecycleTask<typename std::decay<FUNC>::type>;
+  using TaskType = CopyFileLifecycleTask<std::decay_t<FUNC>>;
   auto lifecycle_task = std::make_unique<TaskType>(
     executor, *this, std::move(job), std::forward<FUNC>(task));
   // past this point the task settles pending_tasks itself, on the execute path
@@ -1421,17 +1421,17 @@ class PartitionedCopyState {
   //! Per-hash-bin processing groups (populated by InitHashGroups)
   std::vector<std::unique_ptr<PartitionedCopyHashGroup>> hash_groups;
   //! The total number of blocks to process;
-  idx_t total_blocks;
+  idx_t total_blocks{0};
   //! The sorted list of (blocks, group_idx) pairs
   std::vector<PartitionBlock> partition_blocks;
   //! The ordered set of active groups
   std::vector<idx_t> active_groups ABSL_GUARDED_BY(lock);
   //! The number of started tasks
-  idx_t next_group ABSL_GUARDED_BY(lock);
+  idx_t next_group ABSL_GUARDED_BY(lock) = 0;
   //! The number of local states
-  idx_t locals ABSL_GUARDED_BY(lock);
+  idx_t locals ABSL_GUARDED_BY(lock) = 0;
   //! The number of combined local states
-  idx_t combined ABSL_GUARDED_BY(lock);
+  idx_t combined ABSL_GUARDED_BY(lock) = 0;
 };
 
 enum class PartitionedCopyCombineType : uint8_t {
@@ -2724,11 +2724,7 @@ PartitionedCopyState::PartitionedCopyState(
   : partitioned_copy(partitioned_copy_p),
     next_flush_check(Settings::Get<PartitionedWriteFlushThresholdSetting>(
       partitioned_copy.context)),
-    global_sink_state(std::move(global_sink_state_p)),
-    total_blocks(0),
-    next_group(0),
-    locals(0),
-    combined(0) {}
+    global_sink_state(std::move(global_sink_state_p)) {}
 
 bool PartitionedCopyState::ShouldInitiateFlush(
   const idx_t& local_append_count) {
@@ -2796,7 +2792,7 @@ void PartitionedCopyState::CreateTaskList() {
     }
     partition_blocks.emplace_back(hash_group->blocks, group_idx);
   }
-  absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
+  absl::c_sort(partition_blocks, std::greater{});
 
   const auto& max_block = partition_blocks.front();
 
@@ -3074,7 +3070,7 @@ bool PartitionedCopy::TryPrepareSink(ExecutionContext& execution_context,
       return true;
     }
 
-    auto can_continue = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+    auto can_continue = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
       return !sinking_state || sinking_state->CanSink() ||
              (lstate.current_state && flushing_state &&
               RefersToSameObject(*lstate.current_state, *flushing_state));
@@ -3166,7 +3162,7 @@ bool PartitionedCopy::TryFinishFlush(ExecutionContext& execution_context,
       }
       observed_progress = flush_progress;
     }
-    auto can_finish = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+    auto can_finish = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
       return !flushing;
     };
     if (TryBlockOnFlush(execution_context, interrupt_state, observed_progress,
@@ -4035,7 +4031,7 @@ void CopyToFileGlobalState::ScheduleFileStateOpen(
       open_job, CopyFileLifecycleWaitMode::INTERRUPTIBLE,
       [this, open_job,
        pending_file_state =
-         std::move(pending_file_state_open.pending_file_state)]() mutable {
+         std::move(pending_file_state_open.pending_file_state)] mutable {
         EnsureOutputDirectoryReady();
         open_job->Complete(InitializeFileState(std::move(pending_file_state)));
       });
@@ -4054,7 +4050,7 @@ void CopyToFileGlobalState::SchedulePartitionFileStateOpen(
   try {
     lifecycle_executor.Schedule(
       open_job, CopyFileLifecycleWaitMode::INTERRUPTIBLE,
-      [this, request = std::move(request)]() mutable { request.Run(*this); });
+      [this, request = std::move(request)] mutable { request.Run(*this); });
   } catch (...) {
     if (!open_job->IsFinished()) {
       open_job->CompleteException(std::current_exception());
@@ -4140,7 +4136,7 @@ FileStateHandle CopyToFileGlobalState::FinalizeFileStateLocked(
   FileStateHandle file_state) {
   auto prepare_state = prepare_global_state.load(std::memory_order_acquire);
   if (prepare_state &&
-      RefersToSameObject(*prepare_state.get(), file_state.GetFileState())) {
+      RefersToSameObject(*prepare_state, file_state.GetFileState())) {
     prepare_global_state_owned = std::move(file_state);
     return FileStateHandle();
   }
@@ -4168,7 +4164,7 @@ void CopyToFileGlobalState::FinalizeFileState(FileStateHandle file_state) {
     try {
       lifecycle_executor.Schedule(
         finalize_job, CopyFileLifecycleWaitMode::DRAIN,
-        [&function, &context_ref, &bind_data, state_holder]() mutable {
+        [&function, &context_ref, &bind_data, state_holder] mutable {
           FinalizeLifecycleFileState(context_ref, function, bind_data,
                                      std::move(*state_holder));
         });
@@ -4191,8 +4187,7 @@ void CopyToFileGlobalState::AbandonFileState(
     absl::MutexLock guard(lock);
     auto state = file_state.GetFileStatePtr();
     auto prepare_state = prepare_global_state.load(std::memory_order_acquire);
-    if (state && prepare_state &&
-        RefersToSameObject(*prepare_state.get(), *state.get())) {
+    if (state && prepare_state && RefersToSameObject(*prepare_state, *state)) {
       // concurrent prepares still use this state - keep it alive until the
       // global state is destroyed
       prepare_global_state_owned = std::move(file_state);
@@ -4262,8 +4257,7 @@ PhysicalCopyToFile::PhysicalCopyToFile(PhysicalPlan& physical_plan,
   : PhysicalOperator(physical_plan, PhysicalOperatorType::COPY_TO_FILE,
                      std::move(types), estimated_cardinality),
     function(std::move(function_p)),
-    bind_data(std::move(bind_data)),
-    parallel(false) {}
+    bind_data(std::move(bind_data)) {}
 
 PhysicalCopyToFile::~PhysicalCopyToFile() { sink_state.reset(); }
 

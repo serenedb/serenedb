@@ -62,11 +62,11 @@ template<typename Visit>
 duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
                                   Visit visit) const {
   const auto end = offset + count;
-  const auto readable = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
+  const auto readable = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
     return _pulled >= end || _finished || _nudged ||
            (_pulled > offset && !_batches.Pending());
   };
-  const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
+  const auto ready = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
     return !_pulling || readable();
   };
   for (;;) {

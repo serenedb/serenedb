@@ -392,7 +392,7 @@ const BasicTermReader* IvfWriter::ClusterReader(
   return _reader.get();
 }
 
-IvfWriter::IvfWriter(AnnInfo info) : _info{std::move(info)} {}
+IvfWriter::IvfWriter(AnnInfo info) : _info{info} {}
 
 IvfWriter::~IvfWriter() = default;
 

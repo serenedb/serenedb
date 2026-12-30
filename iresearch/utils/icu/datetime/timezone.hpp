@@ -20,8 +20,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/tz_data.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! How a local time that either does not exist or occurs twice is resolved.
 //! FORMER picks the offset that was in effect before the transition, LATTER the
@@ -178,8 +177,7 @@ class OlsonTimeZone : public TimeZone {
   //! The rule that applies after the transition data runs out, if any
   std::unique_ptr<SimpleTimeZone> final_zone;
   //! The first instant that final_zone applies to
-  int64_t final_start_millis;
+  int64_t final_start_millis{0};
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

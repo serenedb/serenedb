@@ -15,8 +15,7 @@
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 template<bool WRITE_DATA, bool IGNORE_NULLS>
 bool ConvertUnionToVariant(
@@ -68,5 +67,4 @@ bool ConvertUnionToVariant(
   }
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

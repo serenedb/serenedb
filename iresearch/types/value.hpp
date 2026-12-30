@@ -94,7 +94,7 @@ class Value {
   inline const LogicalType& type() const {  // NOLINT
     return type_;
   }
-  inline bool IsNull() const { return is_null; }
+  bool IsNull() const { return is_null; }
 
   //! Create the lowest possible value of a given type (numeric only)
   static Value MinimumValue(const LogicalType& type);

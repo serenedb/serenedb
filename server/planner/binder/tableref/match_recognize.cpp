@@ -320,9 +320,9 @@ static void HoistMeasureNavigation(
       window.SetQualifiedName(
         Identifier{function_name == "PREV" ? "lag" : "lead"});
       window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
-      window.GetArgumentsMutable().push_back(std::move(inner));
+      window.GetArgumentsMutable().emplace_back(std::move(inner));
       if (arguments.size() == 2) {
-        window.GetArgumentsMutable().push_back(
+        window.GetArgumentsMutable().emplace_back(
           std::move(arguments[1].GetExpressionMutable()));
       }
       auto column = names.Reserve("__mr_win");
@@ -850,7 +850,7 @@ static std::unique_ptr<SelectNode> PlanPatternWindow(
   bound_window_result.types.push_back(
     WindowMatchRecognizeExecutor::ResultType());
   bound_window_result.names = bound_define.names;
-  bound_window_result.names.push_back(Identifier(spans_column));
+  bound_window_result.names.emplace_back(spans_column);
   bound_window_result.plan = std::move(logical_window);
 
   auto spans_binder = Binder::CreateBinder(context, &binder);

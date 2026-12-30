@@ -27,8 +27,8 @@
 namespace duckdb {
 namespace {
 
-static void PropagateLambdaProperties(BoundScalarFunction& function,
-                                      const Expression& lambda_expr) {
+void PropagateLambdaProperties(BoundScalarFunction& function,
+                               const Expression& lambda_expr) {
   if (lambda_expr.IsVolatile()) {
     function.SetVolatile();
   }

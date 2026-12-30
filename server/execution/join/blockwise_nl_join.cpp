@@ -11,6 +11,8 @@
 
 #include "server/execution/join/blockwise_nl_join.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -134,9 +136,7 @@ class BlockwiseNLJoinState : public CachingOperatorState {
     if (op.join_type != JoinType::SEMI && op.join_type != JoinType::ANTI) {
       return;
     }
-    for (idx_t i = 0; i < STANDARD_VECTOR_SIZE; i++) {
-      found_match[i] = false;
-    }
+    absl::c_fill(found_match, false);
   }
 
   bool SupportsReuse() const override { return true; }

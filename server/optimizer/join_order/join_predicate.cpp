@@ -212,15 +212,15 @@ JoinPredicate& JoinPredicateModel::RegisterPredicate(
     right_equality_binding);
   auto& result = *predicate;
   predicates.push_back(std::move(predicate));
-  all_predicates.push_back(result);
+  all_predicates.emplace_back(result);
   if (predicate_class == JoinPredicateClass::LEFT_JOIN) {
     has_left_join_predicates = true;
   }
   if (result.HasDisjointJoinEndpoints()) {
-    graph_predicates.push_back(result);
+    graph_predicates.emplace_back(result);
   }
   if (result.CanBuildSelectivityDomain()) {
-    selectivity_predicates.push_back(result);
+    selectivity_predicates.emplace_back(result);
   }
   return result;
 }

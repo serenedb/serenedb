@@ -613,7 +613,8 @@ class MatchProgramBuilder {
           break;
         default:
           entry.first_node = static_cast<uint32_t>(program.atomics.size());
-          program.atomics.push_back(static_cast<const AtomicMatcher&>(matcher));
+          program.atomics.emplace_back(
+            static_cast<const AtomicMatcher&>(matcher));
           break;
       }
       if (matcher.IsPackratMemoized()) {

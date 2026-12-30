@@ -214,7 +214,7 @@ class StandardBufferManager : public BufferManager {
     //! Handle for the temporary directory
     std::unique_ptr<TemporaryDirectoryHandle> handle;
     //! The maximum swap space that can be used
-    optional_idx maximum_swap_space = optional_idx();
+    optional_idx maximum_swap_space;
   };
 
  protected:

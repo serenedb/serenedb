@@ -162,13 +162,13 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   //! The type of this MetaPipeline (regular, join build)
   MetaPipelineType type;
   //! Whether this MetaPipeline is a the recursive pipeline of a recursive CTE
-  bool recursive_cte;
+  bool recursive_cte{false};
   //! All pipelines with a different source, but the same sink
   std::vector<std::shared_ptr<Pipeline>> pipelines;
   //! Other MetaPipelines that this MetaPipeline depends on
   std::vector<std::shared_ptr<MetaPipeline>> children;
   //! Next batch index
-  idx_t next_batch_index;
+  idx_t next_batch_index{0};
   //! Pipelines (other than the base pipeline) that need their own
   //! PipelineFinishEvent (e.g., for IEJoin)
   reference_set_t<Pipeline> finish_pipelines;

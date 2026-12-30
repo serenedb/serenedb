@@ -740,7 +740,7 @@ void NotInside(char a, std::string_view b, const std::string& a_name,
   if (a == '\0' || b.empty()) {
     return;
   }
-  if (b.find(a) != std::string_view::npos) {
+  if (b.contains(a)) {
     throw BinderException(
       "%s must not appear in the %s specification and vice versa", a_name,
       b_name);
@@ -752,7 +752,7 @@ void NotInside(std::string_view a, std::string_view b,
   if (a.empty() || b.empty()) {
     return;
   }
-  if (b.find(a) != std::string_view::npos) {
+  if (b.contains(a)) {
     throw BinderException(
       "%s must not appear in the %s specification and vice versa", a_name,
       b_name);
@@ -836,8 +836,7 @@ void CheckPostgres(const CopyDialect& dialect,
     ThrowInvalid(
       "COPY default representation cannot use newline or carriage return");
   }
-  if (!csv && TEXT_RESERVED_DELIMITERS.find(options.delimiter) !=
-                std::string_view::npos) {
+  if (!csv && TEXT_RESERVED_DELIMITERS.contains(options.delimiter)) {
     ThrowInvalid(absl::StrCat("COPY delimiter cannot be \"",
                               std::string_view(&options.delimiter, 1), "\""));
   }
@@ -858,12 +857,12 @@ void CheckPostgres(const CopyDialect& dialect,
   check_columns(options.force_quote, "FORCE_QUOTE", false);
   check_columns(options.force_not_null, "FORCE_NOT_NULL", true);
   check_columns(options.force_null, "FORCE_NULL", true);
-  if (options.null_str.find(options.delimiter) != std::string::npos) {
+  if (options.null_str.contains(options.delimiter)) {
     ThrowInvalid(
       "COPY delimiter character must not appear in the NULL specification");
   }
   if (csv && options.quote != '\0' &&
-      options.null_str.find(options.quote) != std::string::npos) {
+      options.null_str.contains(options.quote)) {
     ThrowInvalid(
       "CSV quote character must not appear in the NULL specification");
   }
@@ -871,12 +870,12 @@ void CheckPostgres(const CopyDialect& dialect,
     if (!from) {
       ThrowInvalid("COPY DEFAULT cannot be used with COPY TO");
     }
-    if (options.default_str.find(options.delimiter) != std::string::npos) {
+    if (options.default_str.contains(options.delimiter)) {
       ThrowInvalid(
         "COPY delimiter character must not appear in the DEFAULT "
         "specification");
     }
-    if (csv && options.default_str.find(options.quote) != std::string::npos) {
+    if (csv && options.default_str.contains(options.quote)) {
       ThrowInvalid(
         "CSV quote character must not appear in the DEFAULT specification");
     }
@@ -1006,7 +1005,7 @@ std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
       throw BinderException("Metadata value for key \"%s\" is not valid UTF-8",
                             key);
     }
-    if (text && bytes.find('\0') != std::string::npos) {
+    if (text && bytes.contains('\0')) {
       throw BinderException(
         "Metadata value for key \"%s\" must not contain NUL bytes", key);
     }
@@ -1040,7 +1039,7 @@ CopyCompression ParseCompressionOptions(
   }
   const auto name =
     compression ? CopyOptionString(*compression, "compression") : std::string();
-  if (block_codecs.size() == 0) {
+  if (block_codecs.empty()) {
     if (compression) {
       result.file = FileCompressionType(name);
     }
@@ -1064,7 +1063,7 @@ static optional_ptr<const Value> SingleCompressionOption(
     throw BinderException("%s requires exactly one argument",
                           absl::AsciiStrToUpper(key));
   }
-  return &it->second[0];
+  return it->second.data();
 }
 
 CopyCompression ParseCompressionOptions(
@@ -1072,9 +1071,8 @@ CopyCompression ParseCompressionOptions(
   std::initializer_list<BlockCodec> block_codecs,
   std::optional<BlockCodec> default_block, std::string_view format) {
   const auto compression = SingleCompressionOption(options, "compression");
-  const auto codec = block_codecs.size() == 0
-                       ? nullptr
-                       : SingleCompressionOption(options, "codec");
+  const auto codec =
+    block_codecs.empty() ? nullptr : SingleCompressionOption(options, "codec");
   const auto level = SingleCompressionOption(options, "compression_level");
   auto result =
     ParseCompressionOptions(compression ? compression : codec, level,

@@ -129,9 +129,9 @@ uint32_t ComputeDecimalWidth(T value) {
 
 template<typename T, typename SRC>
 T CastDecimalValue(SRC value) {
-  if constexpr (std::is_same<T, hugeint_t>::value) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
     return hugeint_t(value);
-  } else if constexpr (std::is_same<SRC, hugeint_t>::value) {
+  } else if constexpr (std::is_same_v<SRC, hugeint_t>) {
     //! Only reachable for DECIMAL16, which always re-encodes to hugeint (the
     //! branch above)
     return Hugeint::Cast<T>(value);
@@ -144,7 +144,7 @@ T CastDecimalValue(SRC value) {
 //! hugeint_t.
 template<typename T>
 T ReadBinaryUUID(const_data_ptr_t payload) {
-  if constexpr (std::is_same<T, hugeint_t>::value) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
     return BaseUUID::FromBlob(payload);
   } else {
     throw InternalException("Variant UUID must be read as hugeint_t");

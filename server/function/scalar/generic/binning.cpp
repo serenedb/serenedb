@@ -166,7 +166,7 @@ struct EquiWidthBinsInteger {
           continue;
         }
       }
-      result.push_back(real_boundary);
+      result.emplace_back(real_boundary);
     }
     return result;
   }
@@ -210,7 +210,7 @@ struct EquiWidthBinsDouble {
         (nice_rounding && !Value::IsFinite(round_multiplication))) {
       // the span is too small to compute a step size - return only the max
       // boundary
-      result.push_back(max);
+      result.emplace_back(max);
       return result;
     }
     for (double bin_boundary = max; bin_boundary > min; bin_boundary -= step) {
@@ -229,7 +229,7 @@ struct EquiWidthBinsDouble {
         // we can never generate below input_min
         break;
       }
-      result.push_back(real_boundary);
+      result.emplace_back(real_boundary);
     }
     return result;
   }
@@ -330,7 +330,7 @@ struct EquiWidthBinsTimestamp {
 
       std::vector<PrimitiveType<timestamp_t>> result;
       for (auto& val : interpolated_values) {
-        result.push_back(timestamp_t(val.val));
+        result.emplace_back(timestamp_t(val.val));
       }
       return result;
     }
@@ -383,7 +383,7 @@ struct EquiWidthBinsTimestamp {
     std::vector<PrimitiveType<timestamp_t>> result;
     while (timestamp_val.value >= input_min.value &&
            result.size() < bin_count) {
-      result.push_back(timestamp_val);
+      result.emplace_back(timestamp_val);
       timestamp_val =
         SubtractOperator::Operation<timestamp_t, interval_t, timestamp_t>(
           timestamp_val, step);
@@ -473,9 +473,7 @@ void UnsupportedEquiWidth(DataChunk& args, ExpressionState& state, Vector&) {
 }
 
 void EquiWidthBinSerialize(Serializer&, const optional_ptr<FunctionData>,
-                           const BoundScalarFunction&) {
-  return;
-}
+                           const BoundScalarFunction&) {}
 
 std::unique_ptr<FunctionData> EquiWidthBinDeserialize(
   Deserializer& deserializer, BoundScalarFunction& function) {

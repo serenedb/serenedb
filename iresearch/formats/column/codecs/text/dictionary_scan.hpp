@@ -76,7 +76,7 @@ class RowCodes {
     const auto frames =
       ParseFrames(codes, h.off_symtab - h.off_codes, h.row_count, h.codes);
     _shape = ShapeOf(h.codes);
-    Resolve<CodesAxis>(_shape, [&]<Shape S>() {
+    Resolve<CodesAxis>(_shape, [&]<Shape S> {
       if constexpr (S == Shape::Plain) {
         _plain.emplace(codes, frames, h.codes);
       } else {
@@ -87,14 +87,14 @@ class RowCodes {
 
   template<typename F>
   IRS_FORCE_INLINE decltype(auto) Visit(F&& f) {
-    return Resolve<CodesAxis>(
-      _shape, [&]<Shape S>() IRS_FORCE_INLINE -> decltype(auto) {
-        if constexpr (S == Shape::Plain) {
-          return f(*_plain);
-        } else {
-          return f(*_runs);
-        }
-      });
+    return Resolve<CodesAxis>(_shape,
+                              [&]<Shape S> IRS_FORCE_INLINE -> decltype(auto) {
+                                if constexpr (S == Shape::Plain) {
+                                  return f(*_plain);
+                                } else {
+                                  return f(*_runs);
+                                }
+                              });
   }
 
  private:
@@ -359,7 +359,7 @@ class FilterVerdicts {
     if (!_lazy && _verdicts.size() <= kBitEntries) {
       return Resolve(
         _verdicts.size() <= 8 * sizeof(uint32_t),
-        [&]<bool kNarrow>() IRS_FORCE_INLINE {
+        [&]<bool kNarrow> IRS_FORCE_INLINE {
           using Word = std::conditional_t<kNarrow, uint32_t, uint64_t>;
           return KeepIf(
             codes, rows, count, span,
@@ -1160,7 +1160,7 @@ struct Outputs {
 
 template<typename Dictionary>
 struct DictionaryScan final : SegmentScanState {
-  using Leaf = typename Dictionary::Leaf;
+  using Leaf = Dictionary::Leaf;
   using Fetch = DictionaryFetch<Leaf>;
   using Entries = Outputs<Leaf, ColumnOutput::Values>;
   static constexpr Shape kShape = Shape::Dictionary;
@@ -1390,6 +1390,6 @@ inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
 template<typename Leaf>
 inline constexpr OutputFunctions
   kStringOutputs<DictionaryScan<Outputs<Leaf, ColumnOutput::Values>>> =
-    TablesOf([]<ColumnOutput O>() { return &kDictionaryOutput<Leaf, O>; });
+    TablesOf([]<ColumnOutput O> { return &kDictionaryOutput<Leaf, O>; });
 
 }  // namespace irs::codecs::text

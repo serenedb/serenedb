@@ -41,8 +41,8 @@ DataChunk::~DataChunk() = default;
 
 void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
   D_ASSERT(data.empty());
-  for (idx_t i = 0; i < types.size(); i++) {
-    data.emplace_back(types[i], nullptr);
+  for (const auto& type : types) {
+    data.emplace_back(type, nullptr);
   }
 }
 

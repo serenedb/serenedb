@@ -23,8 +23,8 @@
 namespace duckdb {
 namespace {
 
-static bool ScanOrderCompare(const Value& v1, const Value& v2,
-                             OrderByStatistics stat_type) {
+bool ScanOrderCompare(const Value& v1, const Value& v2,
+                      OrderByStatistics stat_type) {
   return (stat_type == OrderByStatistics::MAX && v1 < v2) ||
          (stat_type == OrderByStatistics::MIN && v1 > v2);
 }

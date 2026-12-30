@@ -34,8 +34,7 @@
 
 #include "fmt/format-inl.h"
 
-namespace duckdb {
-namespace number_text_float {
+namespace duckdb::number_text_float {
 
 struct Tables {
   alignas(16) uint8_t point_shuffle[17][16];
@@ -274,7 +273,7 @@ template<typename FORM, typename ARCH, typename T>
   using LAYOUT = Layout<FORM, T>;
   const auto bits = std::bit_cast<typename TRAITS::Bits>(value);
   const bool negative = (bits >> (sizeof(bits) * 8 - 1)) != 0;
-  const auto magnitude = static_cast<typename TRAITS::Bits>(bits << 1);
+  const auto magnitude = static_cast<TRAITS::Bits>(bits << 1);
   const auto raw_exponent = static_cast<int>(FMT_TRAITS::get_exp(bits));
   if (raw_exponent == TRAITS::EXP_MASK || magnitude == 0) [[unlikely]] {
     const bool nan = raw_exponent == TRAITS::EXP_MASK &&
@@ -285,7 +284,7 @@ template<typename FORM, typename ARCH, typename T>
   const auto fraction_bits =
     static_cast<unsigned>(TRAITS::SIG_BITS - (raw_exponent - ONE_EXPONENT));
   auto significand_mask =
-    static_cast<typename TRAITS::Bits>((uint64_t(1) << TRAITS::SIG_BITS) - 1);
+    static_cast<TRAITS::Bits>((uint64_t(1) << TRAITS::SIG_BITS) - 1);
   if constexpr (std::is_same_v<T, double>) {
     __asm__("" : "+r"(significand_mask));
   }
@@ -312,5 +311,4 @@ template<typename FORM, typename ARCH, typename T>
   return WriteShortest<FORM, ARCH>(value, negative, out);
 }
 
-}  // namespace number_text_float
-}  // namespace duckdb
+}  // namespace duckdb::number_text_float

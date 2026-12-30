@@ -248,8 +248,8 @@ static SerializeResult WriteBytes(const LogicalType& type, const Value& input) {
 }
 
 SerializeResult IcebergValue::SerializeValue(
-  Value input_value, const LogicalType& column_type, SerializeBound bound_type,
-  const IcebergMetricsConfig& metrics_config) {
+  const Value& input_value, const LogicalType& column_type,
+  SerializeBound bound_type, const IcebergMetricsConfig& metrics_config) {
   switch (column_type.id()) {
     case LogicalTypeId::INTEGER:
       return WriteBytes<int32_t>(column_type, input_value);

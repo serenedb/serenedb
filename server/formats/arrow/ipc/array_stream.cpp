@@ -13,8 +13,7 @@
 
 #include "server/formats/arrow/schema_util.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 IpcArrayStream::IpcArrayStream(std::unique_ptr<IPCStreamReader> reader)
   : owned_reader(std::move(reader)), reader(owned_reader.get()) {}
@@ -52,5 +51,4 @@ void IpcArrayStream::ToArrayStream(ArrowArrayStream* stream) {
   };
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

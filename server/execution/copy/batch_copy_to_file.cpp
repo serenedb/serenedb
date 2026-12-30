@@ -555,14 +555,13 @@ void PhysicalBatchCopyToFile::RepartitionBatches(ClientContext& context,
     // merge past the batch threshold
     idx_t candidate_rows = 0;
     idx_t candidate_size_bytes = 0;
-    for (auto entry = gstate.raw_batches.begin();
-         entry != gstate.raw_batches.end(); entry++) {
-      if (entry->first >= min_index) {
+    for (auto& batch : gstate.raw_batches) {
+      if (batch.first >= min_index) {
         // we have exceeded the minimum batch
         break;
       }
-      candidate_rows += entry->second->collection->Count();
-      candidate_size_bytes += entry->second->collection->SizeInBytes();
+      candidate_rows += batch.second->collection->Count();
+      candidate_size_bytes += batch.second->collection->SizeInBytes();
     }
     const CopyFunctionBatchAnalyzer batch_analyzer(
       candidate_rows, candidate_size_bytes, batch_size, batch_size_bytes);

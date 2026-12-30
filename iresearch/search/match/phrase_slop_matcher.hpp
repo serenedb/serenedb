@@ -88,7 +88,7 @@ MatchResult SweepOf(Cursors& cur, std::span<const int64_t> offsets,
   SDB_ASSERT(n == offsets.size());
 
   [[maybe_unused]] std::array<int64_t, kStatic ? N : 1> inplace;
-  auto& shift = [&]() -> auto& {
+  auto& shift = [&] -> auto& {
     if constexpr (kStatic) {
       return inplace;
     } else {

@@ -184,7 +184,7 @@ template<typename FORM, typename FN>
 bool WithValueParser(const LogicalType& type, const ValueParseContext& context,
                      FN&& fn) {
   return VisitValueParser<FORM>(
-    type, context, std::forward<FN>(fn), [&]() -> bool {
+    type, context, std::forward<FN>(fn), [&] -> bool {
       throw InternalException("No value parser for %s", type.ToString());
     });
 }

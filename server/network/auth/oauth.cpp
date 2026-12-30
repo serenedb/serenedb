@@ -1126,10 +1126,10 @@ void StopKeySetRefreshes() {
     account->interrupts.Interrupt();
   }
   absl::MutexLock lock{&providers.mutex};
-  duckdb::TaskScheduler::Await(
-    providers.mutex, [&]() ABSL_SHARED_LOCKS_REQUIRED(providers.mutex) {
-      return providers.refreshes == 0;
-    });
+  duckdb::TaskScheduler::Await(providers.mutex,
+                               [&] ABSL_SHARED_LOCKS_REQUIRED(providers.mutex) {
+                                 return providers.refreshes == 0;
+                               });
   providers.account.reset();
 }
 

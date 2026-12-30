@@ -58,9 +58,7 @@ CMChildInfo::CMChildInfo(LogicalOperator& op,
 }
 
 CMBindingInfo::CMBindingInfo(ColumnBinding binding_p, const LogicalType& type_p)
-  : binding(binding_p),
-    type(type_p),
-    materialization_type(CompressedMaterializationType::INVALID) {}
+  : binding(binding_p), type(type_p) {}
 
 CompressedMaterializationInfo::CompressedMaterializationInfo(
   LogicalOperator& op, std::vector<idx_t>&& child_idxs_p,
@@ -1205,7 +1203,7 @@ bool CompressedMaterialization::GetVariantCompressInfo(
     // VARIANT column, so this is lossless)
     typed_stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
   }
-  shredded_type = structured_type;
+  shredded_type = std::move(structured_type);
   return true;
 }
 

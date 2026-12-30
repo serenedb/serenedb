@@ -1312,7 +1312,7 @@ static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(
       auto& call = downCast<FunctionExpression>(*result);
       auto& arguments = call.GetArgumentsMutable();
       if (!call.IsOperator()) {
-        arguments.push_back(std::move(expr));
+        arguments.emplace_back(std::move(expr));
         break;
       }
       std::string symbol = call.FunctionName().GetIdentifierName();

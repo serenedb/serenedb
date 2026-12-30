@@ -38,7 +38,7 @@ namespace duckdb {
 
 struct ColumnDataMetaData;
 
-typedef void (*column_data_copy_function_t)(
+using column_data_copy_function_t = void (*)(
   ColumnDataMetaData& meta_data, const UnifiedVectorFormat& source_data,
   Vector& source, idx_t offset, idx_t copy_count);
 
@@ -234,9 +234,7 @@ ColumnDataChunkIterationHelper::ColumnDataChunkIterationHelper(
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::
   ColumnDataChunkIterator(optional_ptr<const ColumnDataCollection> collection_p,
                           std::vector<column_t> column_ids_p)
-  : collection(collection_p),
-    scan_chunk(std::make_unique<DataChunk>()),
-    row_index(0) {
+  : collection(collection_p), scan_chunk(std::make_unique<DataChunk>()) {
   if (!collection) {
     return;
   }
@@ -1141,8 +1139,7 @@ void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState& state,
                                                DataChunk& chunk) const {
   std::vector<LogicalType> chunk_types;
   chunk_types.reserve(state.column_ids.size());
-  for (idx_t i = 0; i < state.column_ids.size(); i++) {
-    auto column_idx = state.column_ids[i];
+  for (const auto column_idx : state.column_ids) {
     D_ASSERT(column_idx < types.size());
     chunk_types.push_back(types[column_idx]);
   }

@@ -172,7 +172,7 @@ void SearchEngine::Stop() {
   {
     absl::MutexLock lock{&_merging_mutex};
     _merging_closed = true;
-    const auto idle = [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
+    const auto idle = [this] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
       return _merging == 0;
     };
     _merging_mutex.Await(absl::Condition(&idle));

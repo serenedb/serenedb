@@ -45,7 +45,7 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
     // get the input types for the input chunk
     std::vector<LogicalType> input_types;
     if (has_index) {
-      input_types.push_back(LogicalType::BIGINT);
+      input_types.emplace_back(LogicalType::BIGINT);
     }
     auto& children = expr.GetChildren();
     input_types.push_back(ListType::GetChildType(children[0]->GetReturnType()));

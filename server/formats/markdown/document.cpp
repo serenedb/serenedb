@@ -1095,9 +1095,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
     } else {
       // No next heading found -- extend to end of document
       idx_t doc_end = cmark_node_get_end_line(doc);
-      if (doc_end > section.end_line) {
-        section.end_line = doc_end;
-      }
+      section.end_line = std::max(section.end_line, doc_end);
     }
 
     if (include_content) {
@@ -1270,9 +1268,9 @@ std::string GetInlineText(cmark_node* node, InlineText form, int depth = 0) {
                     : literal;
       }
     } else if (type == CMARK_NODE_SOFTBREAK) {
-      result += " ";
+      result += ' ';
     } else if (IsLineBreak(child)) {
-      result += "\n";
+      result += '\n';
     } else if (form != InlineText::Plain &&
                (type == CMARK_NODE_LINK || type == CMARK_NODE_IMAGE)) {
       const char* url_c = cmark_node_get_url(child);
@@ -1354,7 +1352,7 @@ MarkdownTable ReadGfmTable(
     // short row is padded here as well so the invariant holds for any
     // input.
     while (cells.size() < table.num_columns) {
-      cells.push_back("");
+      cells.emplace_back("");
     }
 
     if (is_header && table.headers.empty()) {

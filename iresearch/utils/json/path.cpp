@@ -46,19 +46,17 @@ std::string ThrowPathError(const char* ptr, const char* end,
 
 struct JSONKeyReadResult {
  public:
-  static inline JSONKeyReadResult Empty() { return {idx_t(0), false, false}; }
+  static JSONKeyReadResult Empty() { return {idx_t(0), false, false}; }
 
-  static inline JSONKeyReadResult WildCard() { return {1, false, true}; }
+  static JSONKeyReadResult WildCard() { return {1, false, true}; }
 
-  static inline JSONKeyReadResult RecWildCard() { return {2, true, true}; }
+  static JSONKeyReadResult RecWildCard() { return {2, true, true}; }
 
-  static inline JSONKeyReadResult RecWildCardShortcut() {
-    return {1, true, true};
-  }
+  static JSONKeyReadResult RecWildCardShortcut() { return {1, true, true}; }
 
-  inline bool IsValid() { return (chars_read != 0); }
+  bool IsValid() { return (chars_read != 0); }
 
-  inline bool IsWildCard() { return wildcard; }
+  bool IsWildCard() { return wildcard; }
 
  public:
   idx_t chars_read;

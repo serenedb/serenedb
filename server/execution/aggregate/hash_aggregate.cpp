@@ -206,8 +206,7 @@ PhysicalHashAggregate::PhysicalHashAggregate(
     }  // LCOV_EXCL_STOP
   }
 
-  for (idx_t i = 0; i < aggregates.size(); i++) {
-    auto& aggregate = aggregates[i];
+  for (auto& aggregate : aggregates) {
     auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     if (aggr.GetFilter()) {
       auto& filter_ref = *aggr.GetFilter();
@@ -225,8 +224,8 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   distinct_collection_info =
     DistinctAggregateCollectionInfo::Create(grouped_aggregate_data.aggregates);
 
-  for (idx_t i = 0; i < grouping_sets.size(); i++) {
-    groupings.emplace_back(grouping_sets[i], grouped_aggregate_data,
+  for (auto& grouping_set : grouping_sets) {
+    groupings.emplace_back(grouping_set, grouped_aggregate_data,
                            distinct_collection_info, group_validity,
                            distinct_validity);
   }
@@ -561,17 +560,13 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
       DataChunk filtered_input;
       filtered_input.InitializeEmpty(chunk.GetTypes());
 
-      for (idx_t group_idx = 0;
-           group_idx < grouped_aggregate_data.groups.size(); group_idx++) {
-        auto& group = grouped_aggregate_data.groups[group_idx];
+      for (const auto& group : grouped_aggregate_data.groups) {
         auto& bound_ref = downCast<BoundReferenceExpression>(*group);
         auto& col = filtered_input.data[bound_ref.Index()];
         col.Reference(chunk.data[bound_ref.Index()]);
         col.Slice(sel_vec, count);
       }
-      for (idx_t child_idx = 0; child_idx < aggregate.GetChildren().size();
-           child_idx++) {
-        auto& child = aggregate.GetChildren()[child_idx];
+      for (const auto& child : aggregate.GetChildren()) {
         auto& bound_ref = downCast<BoundReferenceExpression>(*child);
         auto& col = filtered_input.data[bound_ref.Index()];
         col.Reference(chunk.data[bound_ref.Index()]);

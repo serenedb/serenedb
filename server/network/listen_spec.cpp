@@ -167,7 +167,7 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
     SDB_FATAL(GENERAL, "invalid network endpoint '", url,
               "' (expected scheme://...)");
   }
-  if (parsed->is_special() && url.find('\\') != std::string_view::npos) {
+  if (parsed->is_special() && url.contains('\\')) {
     SDB_FATAL(GENERAL, "invalid network endpoint '", url,
               "': '\\' is not allowed");
   }

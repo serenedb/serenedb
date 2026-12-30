@@ -64,10 +64,10 @@ class EnumColumnWriterState : public PrimitiveColumnWriterState {
 class EnumWriterPageState : public ColumnWriterPageState {
  public:
   EnumWriterPageState(uint32_t bit_width, std::span<uint8_t> seen)
-    : encoder(bit_width), written_value(false), seen(seen) {}
+    : encoder(bit_width), seen(seen) {}
 
   RleBpEncoder encoder;
-  bool written_value;
+  bool written_value{false};
   std::span<uint8_t> seen;
 };
 

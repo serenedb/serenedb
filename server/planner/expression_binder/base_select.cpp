@@ -144,7 +144,7 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
   if (op.GetChildren().empty()) {
     // No arguments provided - use all group columns
     for (idx_t i = 0; i < node.groups.group_expressions.size(); i++) {
-      group_indexes.push_back(ProjectionIndex(i));
+      group_indexes.emplace_back(i);
     }
   } else {
     for (auto& child : op.GetChildrenMutable()) {

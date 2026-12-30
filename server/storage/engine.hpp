@@ -37,8 +37,7 @@
 #include "server/app/async_runtime.hpp"
 #include "server/storage/merge_registry.hpp"
 
-namespace sdb {
-namespace search {
+namespace sdb::search {
 
 class Store;
 
@@ -134,5 +133,4 @@ class SearchEngine final {
 
 inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
 
-}  // namespace search
-}  // namespace sdb
+}  // namespace sdb::search

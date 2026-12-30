@@ -161,10 +161,10 @@ class BoundWindowExpression : public Expression {
   //! Expression representing a filter, only used for aggregates
   std::unique_ptr<Expression> filter_expr;
   //! True to ignore NULL values
-  bool ignore_nulls;
+  bool ignore_nulls{false};
   //! Whether or not the aggregate function is distinct, only used for
   //! aggregates
-  bool distinct;
+  bool distinct{false};
   //! The window boundaries
   WindowBoundary start = WindowBoundary::INVALID;
   WindowBoundary end = WindowBoundary::INVALID;

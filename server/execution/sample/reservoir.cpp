@@ -368,7 +368,7 @@ void ReservoirSample::AddToReservoir(DataChunk& chunk) {
   UpdateSampleAppend(*reservoir_chunk, chunk, chunk_sel.sel, size);
 
   base_reservoir_sample->num_entries_seen_total += chunk.size();
-  D_ASSERT(base_reservoir_sample->reservoir_weights.size() == 0 ||
+  D_ASSERT(base_reservoir_sample->reservoir_weights.empty() ||
            base_reservoir_sample->reservoir_weights.size() == sample_count);
 
   Verify();
@@ -436,8 +436,7 @@ ReservoirSamplePercentage::ReservoirSamplePercentage(Allocator& allocator,
   : BlockingSample(seed),
     is_finalized(false),
     allocator(allocator),
-    sample_percentage(percentage / 100.0),
-    current_count(0) {
+    sample_percentage(percentage / 100.0) {
   reservoir_sample_size = std::min(
     static_cast<idx_t>(sample_percentage * RESERVOIR_THRESHOLD) + SPARE_ROWS,
     RESERVOIR_THRESHOLD);

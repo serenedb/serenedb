@@ -32,10 +32,10 @@ class LogicalTypeResolver {
   optional_ptr<ClientContext> context;
 };
 
-typedef bool (*combine_types_rule_function_t)(LogicalTypeResolver& resolver,
-                                              const LogicalType& left,
-                                              const LogicalType& right,
-                                              LogicalType& result);
+using combine_types_rule_function_t = bool (*)(LogicalTypeResolver& resolver,
+                                               const LogicalType& left,
+                                               const LogicalType& right,
+                                               LogicalType& result);
 
 struct CombineTypesRule {
   bool (*matches)(

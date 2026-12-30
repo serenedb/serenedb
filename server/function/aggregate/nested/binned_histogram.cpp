@@ -269,8 +269,7 @@ Value OtherBucketValue(const LogicalType& type) {
       auto& child_types = StructType::GetChildTypes(type);
       child_list_t<Value> child_list;
       for (auto& child_type : child_types) {
-        child_list.push_back(
-          std::make_pair(child_type.first, Value(child_type.second)));
+        child_list.emplace_back(child_type.first, Value(child_type.second));
       }
       return Value::STRUCT(std::move(child_list));
     }

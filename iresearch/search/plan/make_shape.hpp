@@ -29,8 +29,8 @@ namespace irs {
 
 template<template<typename...> typename Shape, typename... Parts,
          typename Context, typename... Args>
-typename Context::Root::ptr MakeShape(const Context& ctx, Args&&... args) {
-  using Result = typename Context::Root::ptr;
+Context::Root::ptr MakeShape(const Context& ctx, Args&&... args) {
+  using Result = Context::Root::ptr;
   if constexpr (requires { ctx.table; }) {
     return detail::WithTable(ctx.table, [&](auto table) -> Result {
       return std::make_unique<Shape<Parts..., decltype(table)>>(

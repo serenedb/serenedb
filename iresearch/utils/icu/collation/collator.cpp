@@ -29,8 +29,7 @@
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/util.hpp"
 
-namespace duckdb {
-namespace collation {
+namespace duckdb::collation {
 
 //===--------------------------------------------------------------------===//
 // Weight constants
@@ -417,8 +416,7 @@ struct LevelSettings {
       upper_first(settings.case_first == CaseFirst::UPPER_FIRST),
       primary_strength(settings.strength == CollationStrength::PRIMARY),
       alternate_shifted(settings.alternate_shifted),
-      backward_secondary(settings.backward_secondary),
-      weight_mask(~0U) {}
+      backward_secondary(settings.backward_secondary) {}
 
   uint32_t levels;
   //! the case bits are only kept in the tertiary weight when caseFirst is set
@@ -428,7 +426,7 @@ struct LevelSettings {
   bool primary_strength;
   bool alternate_shifted;
   bool backward_secondary;
-  uint32_t weight_mask;
+  uint32_t weight_mask{~0U};
 };
 
 //! The settings almost every collation uses: tertiary strength, no case level
@@ -559,7 +557,7 @@ class SortKeyWriter {
       AppendCase(primary, lower);
     }
     if (Writes(TERTIARY_LEVEL_FLAG)) {
-      ResolveTertiaryCase([&]<CaseFirst CASE_FIRST>() IRS_FORCE_INLINE {
+      ResolveTertiaryCase([&]<CaseFirst CASE_FIRST> IRS_FORCE_INLINE {
         AppendTertiary<CASE_FIRST>(lower);
       });
     }
@@ -584,7 +582,7 @@ class SortKeyWriter {
       AppendCaseLevel();
     }
     if (Writes(TERTIARY_LEVEL_FLAG)) {
-      ResolveTertiaryCase([&]<CaseFirst CASE_FIRST>() IRS_FORCE_INLINE {
+      ResolveTertiaryCase([&]<CaseFirst CASE_FIRST> IRS_FORCE_INLINE {
         AppendLevel<TERTIARY_COMMON<CASE_FIRST>>(buffer.levels[2], tertiaries);
       });
     }
@@ -1051,5 +1049,4 @@ std::span<const uint8_t> Collator::GetSortKey(std::string_view text,
   return WriteSortKey(SimpleLevelSettings<CaseFirst::DEFAULT>{}, text, buffer);
 }
 
-}  // namespace collation
-}  // namespace duckdb
+}  // namespace duckdb::collation

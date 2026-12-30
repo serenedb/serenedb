@@ -216,13 +216,12 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
   }
 
   std::vector<std::unique_ptr<Filter>> leftover_filters;
-  for (idx_t i = 0; i < filters.size(); i++) {
+  for (auto& filter : filters) {
     // If a filter is on a partition in every window expression it can be pushed
     // down.
-    if (CanPushdownFilter(window_exprs_partition_bindings,
-                          *filters.at(i)->filter) &&
-        !filters.at(i)->filter->IsVolatile()) {
-      pushdown.filters.push_back(std::move(filters.at(i)));
+    if (CanPushdownFilter(window_exprs_partition_bindings, *filter->filter) &&
+        !filter->filter->IsVolatile()) {
+      pushdown.filters.push_back(std::move(filter));
       continue;
     }
 
@@ -235,12 +234,12 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
         continue;
       }
       auto aux_filter =
-        CreateAuxiliaryFilter(optimizer.context, p.first, *filters.at(i));
+        CreateAuxiliaryFilter(optimizer.context, p.first, *filter);
       if (aux_filter) {
         pushdown.filters.push_back(std::move(aux_filter));
       }
     }
-    leftover_filters.push_back(std::move(filters.at(i)));
+    leftover_filters.push_back(std::move(filter));
   }
 
   op->children[0] = pushdown.Rewrite(std::move(op->children[0]));

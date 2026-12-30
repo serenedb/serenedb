@@ -254,7 +254,7 @@ DynamicTableFilterSet::GetDisjunctionFilters() const {
   std::vector<std::reference_wrapper<DynamicTableFilterSet>> result;
   for (auto& disjunction : disjunctions) {
     for (auto& alternative : disjunction.alternatives) {
-      result.push_back(*alternative);
+      result.emplace_back(*alternative);
     }
   }
   return result;

@@ -36,7 +36,7 @@ ChildShreddingTypes ChildShreddingTypes::Copy() const {
   return result;
 }
 
-ShreddingType::ShreddingType() : set(false) {}
+ShreddingType::ShreddingType() {}
 
 ShreddingType::ShreddingType(const LogicalType& type) : set(true), type(type) {}
 

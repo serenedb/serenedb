@@ -580,7 +580,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   layout_types.append_range(build_side_payload_types);
   if (PropagatesBuildSide(join_type)) {
     // Add it to the ned
-    layout_types.push_back(LogicalType::BOOLEAN);
+    layout_types.emplace_back(LogicalType::BOOLEAN);
   }
 
   // Initialize the layout

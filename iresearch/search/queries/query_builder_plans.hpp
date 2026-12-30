@@ -34,10 +34,10 @@ namespace irs {
 namespace detail {
 
 template<typename Family, typename Query>
-typename Family::Result PlanNode(const Query& query, bool scores,
-                                 const ScoredCtx& scored,
-                                 const typename Family::DocsContext& docs_ctx,
-                                 const typename Family::ScoredContext& ctx) {
+Family::Result PlanNode(const Query& query, bool scores,
+                        const ScoredCtx& scored,
+                        const typename Family::DocsContext& docs_ctx,
+                        const typename Family::ScoredContext& ctx) {
   if (!scored.fetcher) {
     return Plan<Family>(query, docs_ctx);
   }

@@ -65,7 +65,7 @@ class ListColumnReader : public ColumnReader {
   VectorCache read_cache;
   Vector read_vector;
 
-  idx_t overflow_child_count;
+  idx_t overflow_child_count{0};
 };
 
 }  // namespace duckdb

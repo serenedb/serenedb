@@ -286,7 +286,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("'", what, "' scorer args must be constants: '", input, "'"));
   }
-  return std::move(*extracted);
+  return *extracted;
 }
 
 }  // namespace sdb::search

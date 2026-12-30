@@ -35,8 +35,8 @@ struct JsonSerializer final : Serializer {
   std::vector<bool> property_can_be_omitted;
 
   // Get the current json value
-  inline JSONBuildValue* Current() { return stack.back().val; }
-  inline bool CurrentPropertyCanBeOmitted() {
+  JSONBuildValue* Current() { return stack.back().val; }
+  bool CurrentPropertyCanBeOmitted() {
     return !property_can_be_omitted.empty() && property_can_be_omitted.back();
   }
 

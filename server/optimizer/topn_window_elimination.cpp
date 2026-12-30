@@ -145,15 +145,15 @@ LHSColumnInfo GetLHSColumnInfo(const std::unique_ptr<LogicalOperator>& op,
   std::reference_wrapper<LogicalOperator> current_op = *op;
   auto get_binding = result.binding;
 
-  if (op.get()->type != LogicalOperatorType::LOGICAL_GET) {
+  if (op->type != LogicalOperatorType::LOGICAL_GET) {
     D_ASSERT(op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION);
     D_ASSERT(op.get()->expressions.size() > column_id &&
              op.get()->expressions[column_id]->GetExpressionType() ==
                ExpressionType::BOUND_COLUMN_REF);
     const auto& colref =
-      downCast<BoundColumnRefExpression>(*op.get()->expressions[column_id]);
+      downCast<BoundColumnRefExpression>(*op->expressions[column_id]);
     get_binding = colref.Binding();
-    current_op = *op.get()->children[0];
+    current_op = *op->children[0];
   }
 
   const auto& logical_get = downCast<LogicalGet>(current_op.get());
@@ -484,8 +484,8 @@ void TopNWindowElimination::AddStructExtractExprs(
     context, "struct_extract", {struct_type, LogicalType::VARCHAR});
 
   const auto& child_types = StructType::GetChildTypes(struct_type);
-  for (idx_t i = 0; i < child_types.size(); i++) {
-    const auto& alias = child_types[i].first;
+  for (const auto& child_type : child_types) {
+    const auto& alias = child_type.first;
 
     std::vector<std::unique_ptr<Expression>> fun_args(2);
     fun_args[0] = aggregate_column_ref->Copy();
@@ -792,8 +792,7 @@ bool TopNWindowElimination::TraverseProjectionBindings(
   while (op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(op.get());
 
-    for (idx_t i = 0; i < new_bindings.size(); i++) {
-      auto& new_binding = new_bindings[i];
+    for (auto& new_binding : new_bindings) {
       D_ASSERT(new_binding.table_index == projection.table_index);
       VisitExpression(&projection.expressions[new_binding.column_index]);
       if (column_references.size() != 1) {
@@ -894,7 +893,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
   // Project the args/value
   for (idx_t i = 0; i < new_bindings.size(); i++) {
     auto& binding = new_bindings[i];
-    if (group_idxs.find(i) != group_idxs.end()) {
+    if (group_idxs.contains(i)) {
       continue;
     }
     if (binding.table_index == window_idx) {
@@ -969,7 +968,7 @@ TopNWindowElimination::ExtractOptimizerParameters(
   VisitExpression(&window_expr.OrderByMutable()[0].expression);
   if (params.payload_type == TopNPayloadType::SINGLE_COLUMN &&
       !aggregate_payload.empty()) {
-    VisitExpression(&aggregate_payload[0]);
+    VisitExpression(aggregate_payload.data());
   }
   NotNullExpressionAnalyzer analyzer(context);
   for (const auto& column_ref : column_references) {
@@ -1045,11 +1044,11 @@ bool TopNWindowElimination::CanUseLateMaterialization(
     switch (op.get().type) {
       case LogicalOperatorType::LOGICAL_PROJECTION: {
         auto& projection = downCast<LogicalProjection>(op.get());
-        for (idx_t i = 0; i < projections.size(); i++) {
-          if (projection.table_index != projections[i].table_index) {
+        for (auto& other : projections) {
+          if (projection.table_index != other.table_index) {
             return false;
           }
-          const idx_t projection_idx = projections[i].column_index;
+          const idx_t projection_idx = other.column_index;
           if (projection_idx >= projection.expressions.size()) {
             return false;
           }
@@ -1061,7 +1060,7 @@ bool TopNWindowElimination::CanUseLateMaterialization(
             return false;
           }
           if (!ExtractSingleBinding(&projection.expressions[projection_idx],
-                                    projections[i])) {
+                                    other)) {
             return false;
           }
         }
@@ -1127,8 +1126,7 @@ bool TopNWindowElimination::CanUseLateMaterialization(
 
         bool all_left_replaceable = true;
         bool all_right_replaceable = true;
-        for (idx_t i = 0; i < projections.size(); i++) {
-          const auto& projection = projections[i];
+        for (const auto& projection : projections) {
           if (projection.table_index != left_idx &&
               projection.table_index != right_idx) {
             return false;
@@ -1162,8 +1160,8 @@ bool TopNWindowElimination::CanUseLateMaterialization(
 
         TableIndex replace_table_idx =
           all_right_replaceable ? right_idx : left_idx;
-        for (idx_t i = 0; i < projections.size(); i++) {
-          const auto projection_idx = projections[i];
+        for (auto& projection : projections) {
+          const auto projection_idx = projection;
           if (projection_idx.table_index != left_idx &&
               projection_idx.table_index != right_idx) {
             return false;
@@ -1181,7 +1179,7 @@ bool TopNWindowElimination::CanUseLateMaterialization(
               ? left_column_bindings[projection_idx.column_index]
               : right_column_bindings[projection_idx.column_index];
           if (column_binding.table_index == replace_table_idx) {
-            projections[i] = replaceable_bindings[column_binding];
+            projection = replaceable_bindings[column_binding];
           }
         }
 
@@ -1384,19 +1382,18 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructJoin(
     auto rhs_expr = std::make_unique<BoundColumnRefExpression>(
       Identifier(lhs_column.name), rhs->types[rhs_rowid_idx],
       rhs_bindings[rhs_rowid_idx]);
-    join->conditions.push_back(JoinCondition(
-      std::move(lhs_expr), std::move(rhs_expr), ExpressionType::COMPARE_EQUAL));
+    join->conditions.emplace_back(std::move(lhs_expr), std::move(rhs_expr),
+                                  ExpressionType::COMPARE_EQUAL);
   }
 
   if (params.include_row_number) {
     // Add row_number to join result
-    join->right_projection_map.push_back(
-      ProjectionIndex(rhs->types.size() - 1));
+    join->right_projection_map.emplace_back(rhs->types.size() - 1);
   } else if (use_inner_reconstruction) {
     // An empty projection map exposes every RHS column for an inner join.
     // Project a narrow join key instead; UpdateTopmostBindings adds a
     // projection that removes it from the final result.
-    join->right_projection_map.push_back(ProjectionIndex(aggregate_offset));
+    join->right_projection_map.emplace_back(aggregate_offset);
   }
 
   // Project the semantic LHS columns, excluding the row IDs used for

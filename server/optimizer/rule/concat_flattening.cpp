@@ -46,7 +46,7 @@ void CollectConcatOperands(std::unique_ptr<Expression>& expr,
                            const LogicalType& type,
                            std::vector<std::unique_ptr<Expression>>& operands) {
   std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> stack;
-  stack.push_back(expr);
+  stack.emplace_back(expr);
   while (!stack.empty()) {
     auto& current = stack.back().get();
     stack.pop_back();
@@ -57,7 +57,7 @@ void CollectConcatOperands(std::unique_ptr<Expression>& expr,
     auto& children =
       downCast<BoundFunctionExpression>(*current).GetChildrenMutable();
     for (idx_t i = children.size(); i > 0; i--) {
-      stack.push_back(children[i - 1]);
+      stack.emplace_back(children[i - 1]);
     }
   }
 }

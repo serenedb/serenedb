@@ -84,7 +84,7 @@ static void ICUTimeZoneFunction(ClientContext& context,
     // without a slash.
     auto short_id = long_id;
     for (const auto& eid : TimeZone::GetEquivalentIds(long_id)) {
-      if (eid.find('/') != std::string::npos) {
+      if (eid.contains('/')) {
         continue;
       }
       if (eid.size() < short_id.size() ||

@@ -72,21 +72,21 @@ Matcher& MatcherFactory::CreateMatcher(
                                 expression.text.AsView());
       }
       std::vector<std::reference_wrapper<Matcher>> function_parameters;
-      function_parameters.push_back(
+      function_parameters.emplace_back(
         CreateMatcher(expression.children[0], parameter_map, parameters));
       return CreateMatcher(expression.text, function_parameters);
     }
     case PEGExpression::Type::SEQUENCE: {
       std::vector<std::reference_wrapper<Matcher>> children;
       for (auto& child : expression.children) {
-        children.push_back(CreateMatcher(child, parameter_map, parameters));
+        children.emplace_back(CreateMatcher(child, parameter_map, parameters));
       }
       return List(std::move(children));
     }
     case PEGExpression::Type::CHOICE: {
       std::vector<std::reference_wrapper<Matcher>> children;
       for (auto& child : expression.children) {
-        children.push_back(CreateMatcher(child, parameter_map, parameters));
+        children.emplace_back(CreateMatcher(child, parameter_map, parameters));
       }
       return Choice(std::move(children));
     }
@@ -168,7 +168,7 @@ Matcher& MatcherFactory::CreateMatcher(
     matcher.matchers =
       std::move(downCast<ListMatcher>(expression_matcher).matchers);
   } else {
-    matcher.matchers.push_back(expression_matcher);
+    matcher.matchers.emplace_back(expression_matcher);
   }
 
   auto rule_p = GetRule(rule_name.AsView());

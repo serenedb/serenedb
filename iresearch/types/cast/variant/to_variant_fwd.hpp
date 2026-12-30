@@ -25,8 +25,7 @@
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 void InitializeOffsets(DataChunk& offsets, idx_t count);
 
@@ -265,5 +264,4 @@ void HandleVariantNull(ToVariantGlobalResultData& result, idx_t result_index,
                                    VariantLogicalType::VARIANT_NULL);
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

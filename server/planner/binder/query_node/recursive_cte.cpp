@@ -141,10 +141,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   std::vector<LogicalType> return_types = result.types;
 
   // Bind specified keys to the referenced column
-  for (idx_t expr_idx = 0; expr_idx < statement.key_targets.size();
-       expr_idx++) {
-    auto& expr = statement.key_targets[expr_idx];
-
+  for (auto& expr : statement.key_targets) {
     if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
       if (expr->HasAlias()) {
         throw BinderException(expr->GetQueryLocation(),

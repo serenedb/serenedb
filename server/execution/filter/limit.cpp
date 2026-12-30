@@ -87,12 +87,11 @@ class LimitGlobalState : public GlobalSinkState {
 class LimitLocalState : public LocalSinkState {
  public:
   explicit LimitLocalState(ClientContext& context, const PhysicalLimit& op)
-    : current_offset(0),
-      data(op.types, &BufferManager::GetBufferManager(context)) {
+    : data(op.types, &BufferManager::GetBufferManager(context)) {
     PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
   }
 
-  idx_t current_offset;
+  idx_t current_offset{0};
   optional_idx limit;
   optional_idx offset;
   BatchedDataCollection data;

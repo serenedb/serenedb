@@ -29,20 +29,19 @@ struct timestamp_base_t {  // NOLINT
   int64_t value;
 
   timestamp_base_t() = default;
-  explicit inline constexpr timestamp_base_t(int64_t value) : value(value) {}
+  explicit constexpr timestamp_base_t(int64_t value) : value(value) {}
 
   // Allow explicit conversion of same precision types
   using not_zone = timestamp_base_t<P, !Z>;
-  explicit inline constexpr timestamp_base_t(const not_zone& nz)
-    : value(nz.value) {}
+  explicit constexpr timestamp_base_t(const not_zone& nz) : value(nz.value) {}
 
-  inline timestamp_base_t& operator=(int64_t input) {
+  timestamp_base_t& operator=(int64_t input) {
     value = input;
     return *this;
   }
 
   // explicit conversion
-  explicit inline operator int64_t() const { return value; }
+  explicit operator int64_t() const { return value; }
 
   // comparison operators
   auto operator<=>(const timestamp_base_t& rhs) const = default;

@@ -21,7 +21,9 @@ namespace duckdb {
 template<typename T>
 class optionally_owned_ptr {  // NOLINT: mimic std casing
  public:
-  optionally_owned_ptr() {}
+  using element_type = T;
+
+  optionally_owned_ptr() = default;
   optionally_owned_ptr(T* ptr_p)
     : ptr(ptr_p) {  // NOLINT: allow implicit creation from pointer
   }

@@ -139,7 +139,7 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
 
 ann::Root::ptr RangeVectorQuery::PlanAnn(const ann::Context& ctx) const {
   const auto [prefilter, routed] = ann::IvfRouteOf(*this, Segment(), ctx);
-  return Resolve(Inclusive(), [&]<bool Inclusive>() {
+  return Resolve(Inclusive(), [&]<bool Inclusive> {
     return detail::MakeVectorScored<ann::Family, detail::RadiusGate<Inclusive>>(
       *this, routed, Threshold(), prefilter);
   });

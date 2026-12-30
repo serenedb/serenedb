@@ -33,7 +33,7 @@ namespace irs::detail {
 template<typename Root, template<typename> typename Impl,
          template<typename> typename ConstantScoredImpl>
 struct NodeFamily {
-  using Result = typename Root::ptr;
+  using Result = Root::ptr;
 
   template<typename Node, typename Context, typename... Args>
   static Result Docs(const Context&, Args&&... args) {

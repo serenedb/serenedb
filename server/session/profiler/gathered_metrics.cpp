@@ -74,8 +74,7 @@ bool GatheredMetrics::MetricIsTracked(std::string_view key) const {
     while (it != tracked_prefixes.begin()) {
       --it;
       const auto& prefix = *it;
-      if (prefix.size() <= key.size() &&
-          key.compare(0, prefix.size(), prefix) == 0) {
+      if (prefix.size() <= key.size() && key.starts_with(prefix)) {
         return true;
       }
     }

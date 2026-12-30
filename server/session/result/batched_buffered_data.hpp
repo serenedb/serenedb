@@ -108,17 +108,17 @@ class BatchedBufferedData : public BufferedData {
  protected:
   //! The buffer where units are written before they are ready to be read.
   std::map<idx_t, InProgressBatch> buffer ABSL_GUARDED_BY(glock);
-  idx_t buffer_byte_count ABSL_GUARDED_BY(glock);
+  idx_t buffer_byte_count ABSL_GUARDED_BY(glock) = 0;
 
   //! The readable units, in consumption order
   std::queue<std::unique_ptr<ResultUnit>> read_queue ABSL_GUARDED_BY(glock);
-  idx_t read_queue_byte_count ABSL_GUARDED_BY(glock);
+  idx_t read_queue_byte_count ABSL_GUARDED_BY(glock) = 0;
 
   std::map<idx_t, BlockedSink> blocked_sinks ABSL_GUARDED_BY(glock);
   //! Counted by the streaming peak, never against the cap
   idx_t parked_bytes ABSL_GUARDED_BY(glock) = 0;
 
-  idx_t min_batch ABSL_GUARDED_BY(glock);
+  idx_t min_batch ABSL_GUARDED_BY(glock) = 0;
   //! Debug variable to verify that order is preserved correctly.
   idx_t lowest_moved_batch ABSL_GUARDED_BY(glock) = 0;
   //! The highest number of bytes ever buffered

@@ -1434,11 +1434,11 @@ class LockedWrites {
   }
 
   ~LockedWrites() ABSL_NO_THREAD_SAFETY_ANALYSIS {
-    for (auto it = _locked.rbegin(); it != _locked.rend(); ++it) {
-      if (it->writes == _own) {
-        it->writes->mutex.Unlock();
+    for (const auto& locked : std::views::reverse(_locked)) {
+      if (locked.writes == _own) {
+        locked.writes->mutex.Unlock();
       } else {
-        it->writes->mutex.ReaderUnlock();
+        locked.writes->mutex.ReaderUnlock();
       }
     }
   }
@@ -2538,7 +2538,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
   }
   const auto& role = WriterAccess(context, w.writer);
   std::optional<LiveSegments> live;
-  const auto now = [&]() -> const LiveSegments& {
+  const auto now = [&] -> const LiveSegments& {
     if (!live) {
       live.emplace(w.store->State(), w.changes.removals);
     }

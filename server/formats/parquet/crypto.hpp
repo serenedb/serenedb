@@ -60,7 +60,7 @@ struct CryptoMetaData {
   bool IsEmpty() const;
 
  public:
-  std::string unique_file_identifier = "";
+  std::string unique_file_identifier;
   int8_t module;
   int16_t row_group_ordinal;
   int16_t column_ordinal;

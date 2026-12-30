@@ -772,7 +772,7 @@ void TextArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
   const ArrayToStringInput input{args};
   ForEachRun(args, result, [&](const Run& run) {
-    irs::Resolve(input.nullable, [&]<bool kNullable>() IRS_FORCE_INLINE {
+    irs::Resolve(input.nullable, [&]<bool kNullable> IRS_FORCE_INLINE {
       JoinTexts<kNullable>(input, run, result);
     });
   });
@@ -871,7 +871,7 @@ void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
         if constexpr (Writer::NON_NEGATIVE) {
           JoinIntegers<T, Writer, false>(input, run, result);
         } else {
-          irs::Resolve(input.nullable, [&]<bool kNullable>() IRS_FORCE_INLINE {
+          irs::Resolve(input.nullable, [&]<bool kNullable> IRS_FORCE_INLINE {
             JoinIntegers<T, Writer, kNullable>(input, run, result);
           });
         }

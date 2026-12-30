@@ -135,7 +135,7 @@ static ColumnIndex CreateColumnIndex(std::span<const idx_t> column_path) {
 
 IcebergMultiFileReader::IcebergMultiFileReader(
   std::shared_ptr<TableFunctionInfo> function_info)
-  : function_info(function_info) {
+  : function_info(std::move(function_info)) {
   row_id_column =
     std::make_unique<MultiFileColumnDefinition>("_row_id", LogicalType::BIGINT);
   row_id_column->identifier = Value::INTEGER(MultiFileReader::ROW_ID_FIELD_ID);
@@ -682,7 +682,7 @@ IcebergMultiFileReader::GetVirtualColumnExpression(
         if (entry == options.end()) {
           //! There is no parent 'first_row_id' to inherit, simply reference the
           //! existing column
-          return MultiFileReaderVirtualColumnBinding(*row_id_column.get());
+          return MultiFileReaderVirtualColumnBinding(*row_id_column);
         }
 
         auto computed_row_id = ConstructVirtualRowIdExpression(
@@ -734,12 +734,12 @@ IcebergMultiFileReader::GetVirtualColumnExpression(
           //! There is no parent 'sequence_number' to inherit, simply reference
           //! the existing column
           return MultiFileReaderVirtualColumnBinding(
-            *last_updated_sequence_number_column.get());
+            *last_updated_sequence_number_column);
         }
         auto& reader = *reader_data.reader;
         // add a projection for the _row_id column we found in the local schema
         reader.column_ids.push_back(MultiFileLocalColumnId(i));
-        reader.column_indexes.push_back(ColumnIndex(i));
+        reader.column_indexes.emplace_back(i);
 
         auto computed_sequence_number =
           std::make_unique<BoundConstantExpression>(entry->second);

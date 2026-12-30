@@ -366,9 +366,8 @@ BoundAggregateSQLExportResult BoundExpressionSQLExportState::BuildAggregateCall(
         "retained")});
   }
   std::vector<ChildExpression> source_children;
-  for (idx_t child_index = 0; child_index < expression.GetChildren().size();
-       child_index++) {
-    source_children.emplace_back(expression.GetChildren()[child_index].get());
+  for (const auto& child : expression.GetChildren()) {
+    source_children.emplace_back(child.get());
   }
   if (expression.GetFilter()) {
     source_children.emplace_back(expression.GetFilter().get(),

@@ -389,7 +389,7 @@ idx_t FileRowSource::View(idx_t offset, idx_t want,
     [&](const absl::Condition& condition) ABSL_NO_THREAD_SAFETY_ANALYSIS {
       if (executor) {
         ahead_lock.unlock();
-        absl::Cleanup relock = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+        absl::Cleanup relock = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
           ahead_lock.lock();
         };
         std::shared_ptr<Task> task;
@@ -399,17 +399,17 @@ idx_t FileRowSource::View(idx_t offset, idx_t want,
       }
       ahead_lock.Await(condition);
     };
-  const auto idle = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS { return !producing; };
+  const auto idle = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS { return !producing; };
   const idx_t kept_from = chunks.empty() ? produced_to : chunks.front().offset;
   if (!started || offset < kept_from ||
       (chunks.empty() && offset > produced_to)) {
     await(absl::Condition(&idle));
     Restart(offset);
   }
-  const auto ready = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+  const auto ready = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
     return produced_to > offset || ended;
   };
-  const auto settled = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+  const auto settled = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
     return !producing || produced_to > offset || ended;
   };
   while (true) {

@@ -242,8 +242,8 @@ class JsonScan {
                            JsonDirectPass pass,
                            std::span<Vector* const> vectors,
                            JSONParseError& error, bool& parsed);
-  JsonRecordResult DecodeOwned(std::shared_ptr<RowBytes> bytes, idx_t content,
-                               idx_t row, JsonDirectPass pass,
+  JsonRecordResult DecodeOwned(const std::shared_ptr<RowBytes>& bytes,
+                               idx_t content, idx_t row, JsonDirectPass pass,
                                std::span<Vector* const> vectors);
   [[gnu::always_inline]] JsonRecordResult DecodeRecord(
     idx_t record, idx_t row, JsonDirectPass pass,

@@ -278,7 +278,7 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
       if (!scheduler.GetTaskFromProducerLocked(*token, task)) {
         const auto epoch = token->epoch;
         const auto progressed =
-          [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
+          [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
             return UnfinishedTasks() == 0 || token->epoch != epoch ||
                    interrupted.Raised();
           };

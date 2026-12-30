@@ -147,7 +147,7 @@ class StreamingWindowState : public OperatorState {
   };
 
   explicit StreamingWindowState(ClientContext& client)
-    : initialized(false), allocator(Allocator::Get(client)) {}
+    : allocator(Allocator::Get(client)) {}
 
   ~StreamingWindowState() override = default;
 
@@ -183,11 +183,11 @@ class StreamingWindowState : public OperatorState {
     initialized = true;
   }
 
-  static inline void ResetChunk(DataChunk& chunk) { chunk.Reset(); }
+  static void ResetChunk(DataChunk& chunk) { chunk.Reset(); }
 
  public:
   //! We can't initialise until we have an input chunk
-  bool initialized;
+  bool initialized{false};
   //! Set when `delayed` has been flushed into the output by reference - we must
   //! defer resetting (resizing) it until the next call, by which point the
   //! referencing output chunk has been consumed.

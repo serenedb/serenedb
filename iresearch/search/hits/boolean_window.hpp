@@ -94,9 +94,7 @@ class BooleanWindow
         }
       }
     }
-    if (_next < begin) {
-      _next = begin;
-    }
+    _next = std::max(_next, begin);
     uint32_t n = 0;
     for (;;) {
       const score_t* IRS_RESTRICT const window = _window;

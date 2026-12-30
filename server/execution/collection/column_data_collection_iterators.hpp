@@ -40,7 +40,7 @@ class ColumnDataChunkIterationHelper {
     optional_ptr<const ColumnDataCollection> collection;
     ColumnDataScanState scan_state;
     std::unique_ptr<DataChunk> scan_chunk;
-    idx_t row_index;
+    idx_t row_index{0};
 
    public:
     void Next();

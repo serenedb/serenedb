@@ -120,36 +120,36 @@ struct DictionaryVector {
     }
 #endif
   }
-  static inline const SelectionVector& SelVector(const Vector& vector) {
+  static const SelectionVector& SelVector(const Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.Buffer()).GetSelVector();
   }
-  static inline SelectionVector& SelVector(Vector& vector) {
+  static SelectionVector& SelVector(Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.BufferMutable()).GetSelVector();
   }
-  static inline const Vector& Child(const Vector& vector) {
+  static const Vector& Child(const Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().data;
   }
-  static inline Vector& Child(Vector& vector) {
+  static Vector& Child(Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.BufferMutable()).GetEntry().data;
   }
-  static inline optional_idx DictionarySize(const Vector& vector) {
+  static optional_idx DictionarySize(const Vector& vector) {
     VerifyDictionary(vector);
     const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionarySize();
   }
-  static inline const std::string& DictionaryId(const Vector& vector) {
+  static const std::string& DictionaryId(const Vector& vector) {
     VerifyDictionary(vector);
     const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionaryId();
   }
-  static inline bool CanCacheHashes(const LogicalType& type) {
+  static bool CanCacheHashes(const LogicalType& type) {
     return type.InternalType() == PhysicalType::VARCHAR;
   }
-  static inline bool CanCacheHashes(const Vector& vector) {
+  static bool CanCacheHashes(const Vector& vector) {
     return DictionarySize(vector).IsValid() && !DictionaryId(vector).empty() &&
            CanCacheHashes(vector.GetType());
   }

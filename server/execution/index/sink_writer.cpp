@@ -565,10 +565,9 @@ void SearchSinkInsertBaseImpl::WriteListBatch(const Field& field,
 bool SearchSinkInsertBaseImpl::DispatchListBatch(
   duckdb::LogicalTypeId child_kind, const Field& field, duckdb::idx_t count,
   duckdb::idx_t array_size) {
-  return term_dict::DispatchValueKind(
-    child_kind, [&]<duckdb::LogicalTypeId K>() {
-      WriteListBatch<K>(field, count, array_size);
-    });
+  return term_dict::DispatchValueKind(child_kind, [&]<duckdb::LogicalTypeId K> {
+    WriteListBatch<K>(field, count, array_size);
+  });
 }
 
 bool SearchSinkInsertBaseImpl::InvertJsonLeaf(
@@ -882,9 +881,8 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       _field.PrepareForNumericValue(irs::NumericLayout::kNumbers);
       append_stored();
       [[maybe_unused]] const bool matched = term_dict::DispatchNumericKind(
-        term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId K>() {
-          WriteNumericColumn<K>(_field, count);
-        });
+        term_dict::IndexedKind(type),
+        [&]<duckdb::LogicalTypeId K> { WriteNumericColumn<K>(_field, count); });
       SDB_ASSERT(matched);
       return;
     }

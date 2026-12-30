@@ -150,16 +150,14 @@ const TermReader& FieldOf(PhraseKind<M>, const Query& query) {
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const FixedPhraseQuery& query,
-                                  const Ctx& ctx) {
+Family::Result MakeQuery(const FixedPhraseQuery& query, const Ctx& ctx) {
   return Resolve<PhraseMatchAxis>(query, [&]<PhraseMatch M> {
     return MakeKind<Family, PhraseKind<M>>(query, ctx);
   });
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const VariadicPhraseQuery& query,
-                                  const Ctx& ctx) {
+Family::Result MakeQuery(const VariadicPhraseQuery& query, const Ctx& ctx) {
   return Resolve<PhraseMatchAxis>(query, [&]<PhraseMatch M> {
     return MakeKind<Family, PhraseKind<M>>(query, ctx);
   });

@@ -206,8 +206,8 @@ struct GenericExecutor {
   static constexpr bool IS_OPTIONAL<std::optional<T>> = true;
 
   template<typename TYPE>
-  IRS_FORCE_INLINE static bool ReadArgument(typename TYPE::STRUCT_STATE& state,
-                                            idx_t i, TYPE& arg) {
+  IRS_FORCE_INLINE static bool ReadArgument(TYPE::STRUCT_STATE& state, idx_t i,
+                                            TYPE& arg) {
     return state.main_data.validity.RowIsValid(
              state.main_data.sel->get_index(i)) &&
            TYPE::ConstructType(state, i, arg);

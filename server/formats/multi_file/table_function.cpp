@@ -601,7 +601,7 @@ void TableFunctionFileReader::SetPartitionsToScan(
   std::vector<idx_t> partitions_p, std::optional<ScanSamplingInfo> sampling_p) {
   D_ASSERT(settings.scans_partitions && !global_state);
   partitions = std::make_unique<std::vector<idx_t>>(std::move(partitions_p));
-  sampling = std::move(sampling_p);
+  sampling = sampling_p;
 }
 
 //===--------------------------------------------------------------------===//

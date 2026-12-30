@@ -32,8 +32,7 @@ class BatchMemoryManager : public StateWithBlockableTasks {
     : context(context),
       unflushed_memory_usage(0),
       min_batch_index(0),
-      available_memory(0),
-      can_increase_memory(true) {
+      available_memory(0) {
     memory_state = TemporaryMemoryManager::Get(context).Register(context);
     SetMemorySize(initial_memory_request);
   }
@@ -49,7 +48,7 @@ class BatchMemoryManager : public StateWithBlockableTasks {
   //! The available memory for unflushed rows
   std::atomic<idx_t> available_memory;
   //! Whether or not we can request additional memory
-  bool can_increase_memory;
+  bool can_increase_memory{true};
 
  public:
   void SetMemorySize(idx_t size) {

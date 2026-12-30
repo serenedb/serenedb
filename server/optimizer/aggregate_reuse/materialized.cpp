@@ -147,7 +147,7 @@ static bool CollectInnerGraph(LogicalOperator& op,
   if (!table || !get.children.empty() || FindSource(graph, table)) {
     return false;
   }
-  graph.sources.push_back(get);
+  graph.sources.emplace_back(get);
   return true;
 }
 
@@ -316,7 +316,7 @@ static bool IsDomainCorrelationFilter(
   }
   std::vector<std::reference_wrapper<const Expression>> children;
   ExpressionIterator::EnumerateChildren(
-    expression, [&](const Expression& child) { children.push_back(child); });
+    expression, [&](const Expression& child) { children.emplace_back(child); });
   if (children.size() == 2 &&
       Expression::Equals(children[0].get(), children[1].get())) {
     return true;

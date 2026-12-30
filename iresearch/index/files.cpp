@@ -191,7 +191,7 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   if (!durable) {
     return;
   }
-  absl::Cleanup drop_temp = [&]() noexcept {
+  absl::Cleanup drop_temp = [&] noexcept {
     try {
       fs.TryRemoveFile(target);
     } catch (const std::exception& e) {

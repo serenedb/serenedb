@@ -165,7 +165,7 @@ static std::string CastExceptionText(SRC input) {
 template<typename SRC>
 static std::string CastExceptionText(SRC input,
                                      const LogicalType& target_type) {
-  if constexpr (std::is_same<SRC, string_t>::value) {
+  if constexpr (std::is_same_v<SRC, string_t>) {
     return CastStringExceptionText(ConvertToString::Operation<SRC>(input),
                                    target_type.ToString());
   } else {

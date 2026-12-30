@@ -388,11 +388,7 @@ class JSONNodeWriter {
  public:
   JSONNodeWriter(JSONBuildContext& context_p, std::vector<idx_t>& open_p,
                  idx_t reserve)
-    : context(context_p),
-      open(open_p),
-      first(nullptr),
-      out(nullptr),
-      end(nullptr) {
+    : context(context_p), open(open_p) {
     open.clear();
     Grow(context.nodes.size(), reserve);
   }
@@ -467,9 +463,9 @@ class JSONNodeWriter {
 
   JSONBuildContext& context;
   std::vector<idx_t>& open;
-  JSONNode* first;
-  JSONNode* out;
-  JSONNode* end;
+  JSONNode* first{nullptr};
+  JSONNode* out{nullptr};
+  JSONNode* end{nullptr};
 };
 
 template<bool RAW_NUMBERS>
@@ -973,7 +969,7 @@ static simdjson::error_code DiagnoseJSONRoot(const char* data, idx_t len,
   const auto literal = [&](std::string_view keyword,
                            simdjson::error_code atom_error) {
     const bool complete = rest.size() >= keyword.size() &&
-                          rest.substr(0, keyword.size()) == keyword &&
+                          rest.starts_with(keyword) &&
                           (rest.size() == keyword.size() ||
                            !absl::ascii_isalpha(rest[keyword.size()]));
     if (complete) {
@@ -1314,7 +1310,7 @@ static optional_idx ParseInto(JSONTreeParserState& st, JSONReadFlags flags,
     JSONParseError retry;
     root = ParseCleanJSON(st, flags, st.uncommaed.data(), len, padded, append,
                           borrowed, retry, consumed, original);
-    error = retry;
+    error = std::move(retry);
     st.lenient = root.IsValid();
   }
   return root;
@@ -1772,7 +1768,7 @@ static constexpr bool RawJSONOutput(JSONPathOutput output) {
 
 template<JSONPathOutput OUTPUT>
 struct JSONPathCapture {
-  using T = typename JSONPathValue<OUTPUT>::T;
+  using T = JSONPathValue<OUTPUT>::T;
 
   simdjson::error_code Text(std::string_view text, string_t& result) {
     if constexpr (RawJSONOutput(OUTPUT)) {
@@ -1792,7 +1788,7 @@ struct JSONPathCapture {
   simdjson::error_code Container(CONTAINER& container, bool object, T& result,
                                  bool& valid) {
     valid = true;
-    if constexpr (std::is_same<T, string_t>::value) {
+    if constexpr (std::is_same_v<T, string_t>) {
       if constexpr (OUTPUT == JSONPathOutput::SCALAR) {
         valid = false;
         return simdjson::SUCCESS;
@@ -2183,7 +2179,7 @@ static simdjson::error_code JSONMemberName(ondemand::field& field, bool replace,
 template<JSONPathOutput OUTPUT>
 class JSONPathWalker {
  public:
-  using T = typename JSONPathValue<OUTPUT>::T;
+  using T = JSONPathValue<OUTPUT>::T;
   static constexpr bool EXHAUSTIVE = OUTPUT == JSONPathOutput::LEAF;
 
   JSONPathWalker(const JSONPathTree& tree_p, JSONPathCapture<OUTPUT>& capture_p,

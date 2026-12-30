@@ -66,7 +66,7 @@ class LazyPointer {
  public:
   bool Done() const noexcept { return _once.Done(); }
 
-  typename P::element_type* TryGet() const noexcept {
+  P::element_type* TryGet() const noexcept {
     return Done() ? _value.get() : nullptr;
   }
 

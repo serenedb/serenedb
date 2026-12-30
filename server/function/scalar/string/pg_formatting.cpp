@@ -2865,9 +2865,7 @@ class NumProcessor {
             std::min(static_cast<int32_t>(std::strlen(_number)) - 1,
                      _num.zero_end - _out_pre_spaces);
           const char* last_zero = _number + last_zero_position;
-          if (_last_relevant < last_zero) {
-            _last_relevant = last_zero;
-          }
+          _last_relevant = std::max(_last_relevant, last_zero);
         }
       }
       if (!_sign_wrote && _out_pre_spaces == 0) {
@@ -3195,7 +3193,7 @@ class NumProcessor {
   void EatNonDataChars(int32_t count) {
     const std::string_view data_chars{"0123456789.,+-"};
     for (; count > 0 && !AtEnd(); --count) {
-      if (data_chars.find(*_inout_p) != std::string_view::npos) {
+      if (data_chars.contains(*_inout_p)) {
         break;
       }
       _inout_p += CharLength(std::string_view{

@@ -1790,12 +1790,12 @@ std::string_view ResolveArrayLeaf(std::string_view raw, std::string& scratch,
   is_null = false;
   if (!raw.empty() && raw.front() == '"') {
     const std::string_view inner = raw.substr(1, raw.size() - 2);
-    if (inner.find('\\') == std::string_view::npos) {
+    if (!inner.contains('\\')) {
       return inner;
     }
     return Unbackslash(inner, scratch);
   }
-  if (raw.find('\\') == std::string_view::npos) {
+  if (!raw.contains('\\')) {
     is_null = IsNullElement(raw);
     return raw;
   }
@@ -1859,8 +1859,7 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
 std::string_view ResolveRecordField(std::string_view raw, std::string& scratch,
                                     bool& is_null) {
   is_null = false;
-  if (raw.find('"') == std::string_view::npos &&
-      raw.find('\\') == std::string_view::npos) {
+  if (!raw.contains('"') && !raw.contains('\\')) {
     is_null = raw.empty();
     return raw;
   }
@@ -2681,7 +2680,7 @@ DeserializationFunction<Sink> GetDeserialization(
                              Nested<DeserializeTextRange>, Sink>(binary);
       }
       if (const auto geometric = GeometricOf(type)) {
-        return irs::Resolve(*geometric, [&]<Geometric Kind>() {
+        return irs::Resolve(*geometric, [&]<Geometric Kind> {
           return SelectDecoder<Nested<DeserializeBinaryGeometric<Kind>>,
                                Nested<DeserializeTextGeometric<Kind>>, Sink>(
             binary);

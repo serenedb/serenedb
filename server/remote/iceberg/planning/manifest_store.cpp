@@ -93,7 +93,7 @@ class ManifestReadTask : public BaseExecutorTask {
 
 IcebergManifestStore::IcebergManifestStore(absl::Mutex& lock_p,
                                            IcebergScanPlanContext context_p)
-  : lock(lock_p), context(std::move(context_p)) {}
+  : lock(lock_p), context(context_p) {}
 
 void IcebergManifestStore::LoadManifestList() {
   if (manifest_list_loaded) {

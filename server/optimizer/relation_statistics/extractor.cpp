@@ -66,7 +66,7 @@ std::optional<RelationStats> RelationStatsExtractor::ExtractInternal(
     if (!stats) {
       return {};
     }
-    child_stats.push_back(*stats);
+    child_stats.emplace_back(*stats);
   }
   return RelationStatisticsHelper::ExtractOperatorStats(op, context,
                                                         child_stats);

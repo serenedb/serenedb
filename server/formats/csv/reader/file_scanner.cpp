@@ -119,10 +119,10 @@ void CSVFileScan::InitializeFileNamesTypes() {
   // We sort the types on the order of the parsed chunk
   absl::c_sort(projection_ids);
   std::vector<LogicalType> sorted_types;
-  for (idx_t i = 0; i < projection_ids.size(); ++i) {
-    sorted_types.push_back(file_types[projection_ids[i].second]);
+  for (const auto& projection_id : projection_ids) {
+    sorted_types.push_back(file_types[projection_id.second]);
   }
-  file_types = sorted_types;
+  file_types = std::move(sorted_types);
 }
 
 const std::vector<std::string>& CSVFileScan::GetNames() { return names; }

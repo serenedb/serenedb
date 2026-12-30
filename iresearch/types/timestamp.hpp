@@ -129,7 +129,7 @@ class Timestamp {
   }
 
   //! Is the character a valid part of a time zone name?
-  static inline bool CharacterIsTimeZone(char c) {
+  static bool CharacterIsTimeZone(char c) {
     return absl::ascii_isalpha(c) || absl::ascii_isdigit(c) || c == '_' ||
            c == '/' || c == '+' || c == '-' || c == ':';
   }

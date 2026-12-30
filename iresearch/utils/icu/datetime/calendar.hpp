@@ -20,8 +20,7 @@
 #include "iresearch/utils/icu/datetime/grego.hpp"
 #include "iresearch/utils/icu/datetime/timezone.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The fields of a calendar. The order matters: several computations resolve a
 //! range of fields.
@@ -411,29 +410,28 @@ class FieldCalendar : public Calendar {
  protected:
   //! The proleptic Gregorian fields of the current Julian day, which every
   //! calendar system is computed from
-  int32_t gregorian_year;
-  int8_t gregorian_month;
-  int8_t gregorian_dom;
-  int16_t gregorian_doy;
+  int32_t gregorian_year{0};
+  int8_t gregorian_month{0};
+  int8_t gregorian_dom{0};
+  int16_t gregorian_doy{0};
 
  private:
   std::unique_ptr<TimeZone> zone;
   //! The instant the calendar is set to, valid if time_set
-  int64_t time;
-  int32_t fields[CAL_FIELD_COUNT];
+  int64_t time{0};
+  int32_t fields[CAL_FIELD_COUNT]{};
   //! For every field, when it was set relative to the other fields
-  int32_t stamp[CAL_FIELD_COUNT];
-  int32_t next_stamp;
-  bool time_set;
-  bool fields_set;
-  bool all_fields_set;
+  int32_t stamp[CAL_FIELD_COUNT]{};
+  int32_t next_stamp{STAMP_MINIMUM_USER};
+  bool time_set{false};
+  bool fields_set{false};
+  bool all_fields_set{false};
   //! Whether the fields still have to be computed from the time
-  bool fields_virtually_set;
+  bool fields_virtually_set{false};
   //! Whether the last operation ran into a value that cannot be represented
-  mutable bool failed;
-  int32_t first_day_of_week;
-  int32_t minimal_days_in_first_week;
+  mutable bool failed{false};
+  int32_t first_day_of_week{CAL_SUNDAY};
+  int32_t minimal_days_in_first_week{1};
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

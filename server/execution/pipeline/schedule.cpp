@@ -245,7 +245,7 @@ static void AddMetaPipeline(PipelineSchedule& result,
       // Certain functions must be eagerly initialized during scheduling. Record
       // them here so the schedule consumer initializes the function before it
       // starts scheduling events.
-      result.initialize_on_schedule_pipelines.push_back(*pipeline);
+      result.initialize_on_schedule_pipelines.emplace_back(*pipeline);
     }
   }
 }

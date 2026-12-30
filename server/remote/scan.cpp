@@ -319,7 +319,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitFetch(
     all ? input.column_ids.size() : input.projection_ids.size();
   state->columns.reserve(count);
   state->types.reserve(count + 1);
-  state->types.push_back(duckdb::LogicalType::BIGINT);
+  state->types.emplace_back(duckdb::LogicalType::BIGINT);
   for (duckdb::idx_t i = 0; i != count; ++i) {
     const auto column = input.column_ids[all ? i : input.projection_ids[i]];
     state->columns.push_back(static_cast<uint32_t>(column));
@@ -577,7 +577,7 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
   }
   if (object->columns.empty()) {
     query.plain = true;
-    types.push_back(duckdb::LogicalType::BIGINT);
+    types.emplace_back(duckdb::LogicalType::BIGINT);
     names.emplace_back("rowcount");
   } else {
     ColumnsOf(*object, types, names);

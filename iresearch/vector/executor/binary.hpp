@@ -113,7 +113,7 @@ struct BinarySelectAdapter {
   inline bool OperationNoNull(const LEFT_TYPE& left, const RIGHT_TYPE& right) {
     if constexpr (ComparisonSelectComplement<OP>::FOLD) {
       using FOLDED = ComparisonSelectComplement<OP>;
-      using COMPLEMENT = typename FOLDED::COMPLEMENT;
+      using COMPLEMENT = FOLDED::COMPLEMENT;
       if constexpr (FOLDED::SWAP_OPERANDS) {
         return !COMPLEMENT::Operation(right, left);
       } else {
@@ -193,8 +193,8 @@ struct BinaryExecutor {
   static void Execute(const Vector& left, const Vector& right, Vector& result,
                       idx_t count, FUNC fun) {
     constexpr bool adds_nulls =
-      std::is_same<std::invoke_result_t<FUNC&, LEFT_TYPE, RIGHT_TYPE>,
-                   std::optional<RESULT_TYPE>>::value;
+      std::is_same_v<std::invoke_result_t<FUNC&, LEFT_TYPE, RIGHT_TYPE>,
+                     std::optional<RESULT_TYPE>>;
     ExecuteSwitch<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE,
                   BinaryLambdaWrapper<adds_nulls>, bool>(left, right, result,
                                                          count, fun);

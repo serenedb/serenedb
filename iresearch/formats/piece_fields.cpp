@@ -240,7 +240,7 @@ SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
 
 PieceTermReader::PieceTermReader(const SegmentReader& owner, FieldMeta meta,
                                  uint32_t width) noexcept
-  : _owner{&owner}, _meta{std::move(meta)} {
+  : _owner{&owner}, _meta{meta} {
   key_width = width;
 }
 
@@ -409,7 +409,7 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
   FieldMeta meta{reader.id(), props.index_features};
   meta.norm = props.norm;
   meta.dict = dict;
-  auto& field = _fields->AddPiece(std::move(meta), reader.key_width);
+  auto& field = _fields->AddPiece(meta, reader.key_width);
   const bool freq =
     IndexFeatures::None != (props.index_features & IndexFeatures::Freq);
   uint64_t total_freq = 0;
@@ -465,7 +465,7 @@ PieceTermReader& PieceFieldWriter::BeginSlot(field_id id, DictRef dict) {
   _pw.BeginField({});
   FieldMeta meta{id, IndexFeatures::None};
   meta.dict = dict;
-  return _fields->AddPiece(std::move(meta), 0);
+  return _fields->AddPiece(meta, 0);
 }
 
 void PieceFieldWriter::EndSlot(PieceTermReader& field,

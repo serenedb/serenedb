@@ -32,7 +32,7 @@ namespace duckdb {
 class Vector;
 
 DeltaLengthByteArrayDecoder::DeltaLengthByteArrayDecoder(ColumnReader& reader)
-  : reader(reader), length_buffer(reader.encoding_buffers[0]), length_idx(0) {}
+  : reader(reader), length_buffer(reader.encoding_buffers[0]) {}
 
 void DeltaLengthByteArrayDecoder::InitializePage() {
   reads_lengths = reader.ReadsByteLengths();

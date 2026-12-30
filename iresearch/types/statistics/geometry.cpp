@@ -26,7 +26,7 @@ std::vector<std::string> GeometryTypeSet::ToString(bool snake_case) const {
   for (auto d = 0; d < VERT_TYPES; d++) {
     for (auto i = 0; i < PART_TYPES; i++) {
       if (sets[d] & (1 << i)) {
-        const auto part_name = [&]() -> std::string_view {
+        const auto part_name = [&] -> std::string_view {
           switch (i) {
             case 1:
               return snake_case ? "point" : "Point";
@@ -46,7 +46,7 @@ std::vector<std::string> GeometryTypeSet::ToString(bool snake_case) const {
               return snake_case ? "unknown" : "Unknown";
           }
         }();
-        const auto vertex_suffix = [&]() -> std::string_view {
+        const auto vertex_suffix = [&] -> std::string_view {
           switch (d) {
             case 1:
               return snake_case ? "_z" : " Z";

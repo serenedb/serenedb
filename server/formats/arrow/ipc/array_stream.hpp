@@ -16,8 +16,7 @@
 #include "iresearch/utils/error/data.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 //! Exposes an IPC reader as an Arrow C stream
 class IpcArrayStream {
@@ -48,5 +47,4 @@ class IpcArrayStream {
   std::string last_msg;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

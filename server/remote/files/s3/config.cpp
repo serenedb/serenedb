@@ -605,7 +605,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
     throw duckdb::InvalidInputException(
       "S3 endpoint authority cannot be empty");
   }
-  if (authority.find('@') != std::string_view::npos) {
+  if (authority.contains('@')) {
     throw duckdb::InvalidInputException(
       "S3 endpoints cannot contain user information");
   }
@@ -853,8 +853,7 @@ std::string Display(std::string_view url, const Config& config) {
 }
 
 std::string LegacyUrlHint(const Config& config, std::string_view url) {
-  if (config.url_parameters || config.compatibility ||
-      url.find('?') == std::string_view::npos) {
+  if (config.url_parameters || config.compatibility || !url.contains('?')) {
     return {};
   }
   return absl::StrCat(

@@ -27,7 +27,7 @@ static void TemplatedStructSearch(const Vector& input_vector,
                                   const Vector& target, const idx_t count,
                                   Vector& result) {
   // If the return type is not a bool, return the position
-  const auto return_pos = std::is_same<RETURN_TYPE, int32_t>::value;
+  const auto return_pos = std::is_same_v<RETURN_TYPE, int32_t>;
 
   const auto& target_type = target.GetType();
 
@@ -51,7 +51,7 @@ static void TemplatedStructSearch(const Vector& input_vector,
       total_matches++;
     } else {
       member_data_ptrs.push_back(nullptr);
-      member_vectors.push_back(UnifiedVectorFormat());
+      member_vectors.emplace_back();
     }
   }
 
@@ -241,8 +241,8 @@ static std::unique_ptr<FunctionData> StructContainsBind(
   child_list_t<LogicalType> cast_children;
   for (idx_t i = 0; i < struct_children.size(); i++) {
     auto& child = struct_children[i];
-    cast_children.push_back(std::make_pair(
-      child.first, compatible_children[i] ? max_child_type : child.second));
+    cast_children.emplace_back(
+      child.first, compatible_children[i] ? max_child_type : child.second);
     if (compatible_children[i]) {
       bound_function.GetArguments()[1] = max_child_type;
     }

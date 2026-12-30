@@ -405,7 +405,6 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
     default:
       throw InternalException("AvroScanInfoType not implemented");
   }
-  return;
 }
 
 std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(

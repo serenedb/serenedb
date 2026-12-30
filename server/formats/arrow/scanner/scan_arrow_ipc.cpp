@@ -21,8 +21,7 @@
 #include "server/function/function.hpp"
 #include "server/function/table_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ScanArrowIPCFunction : ArrowTableFunction {
   static std::unique_ptr<FunctionData> ScanArrowIPCBind(
@@ -80,5 +79,4 @@ void ScanArrowIPC::RegisterReadArrowStream(BuiltinFunctions& loader) {
   loader.AddFunction(function);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

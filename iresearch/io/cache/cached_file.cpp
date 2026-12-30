@@ -100,7 +100,8 @@ class CachedFiles final : public FileSystem {
 }  // namespace
 
 CachedFile::CachedFile(FileSystem& source, const OpenFileInfo& path,
-                       FileOpenFlags flags, optional_ptr<FileOpener> opener)
+                       const FileOpenFlags& flags,
+                       optional_ptr<FileOpener> opener)
   : FileHandle(CachedFiles::Get(), path.path, flags), _source(source) {
   CachingFileSystem files(source);
   _handle = files.OpenFile(path, flags, opener);

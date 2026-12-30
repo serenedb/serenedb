@@ -165,7 +165,7 @@ struct FirstFunctionBase {
 };
 
 template<bool LAST, typename FUNC>
-static inline void ScanClusterRange(idx_t pos, idx_t end, FUNC&& func) {
+inline void ScanClusterRange(idx_t pos, idx_t end, FUNC&& func) {
   if constexpr (LAST) {
     for (idx_t k = end; k > pos; k--) {
       if (func(k - 1)) {

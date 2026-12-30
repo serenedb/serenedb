@@ -48,8 +48,8 @@ struct UnaryLambdaWrapper {
   static inline RESULT_TYPE Operation(const INPUT_TYPE& input,
                                       ValidityMask& mask, idx_t idx,
                                       DATA_TYPE& data) {
-    if constexpr (std::is_same<decltype(data(input)),
-                               std::optional<RESULT_TYPE>>::value) {
+    if constexpr (std::is_same_v<decltype(data(input)),
+                                 std::optional<RESULT_TYPE>>) {
       auto result = data(input);
       if (!result.has_value()) {
         mask.SetInvalid(idx);
@@ -201,8 +201,8 @@ struct UnaryExecutor {
     const Vector& input, Vector& result, idx_t count, FUNC fun,
     FunctionErrors errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
     constexpr bool adds_nulls =
-      std::is_same<std::invoke_result_t<FUNC&, INPUT_TYPE>,
-                   std::optional<RESULT_TYPE>>::value;
+      std::is_same_v<std::invoke_result_t<FUNC&, INPUT_TYPE>,
+                     std::optional<RESULT_TYPE>>;
     ExecuteInternal<adds_nulls, INPUT_TYPE, RESULT_TYPE, UnaryLambdaWrapper,
                     FUNC>(input, result, count, fun, errors);
   }

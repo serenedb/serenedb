@@ -252,7 +252,6 @@ class ThriftFileTransport {
                         ReadHeadComparator::DEFAULT_ACCEPTED_COLUMN_GAP)
     : context(context_p),
       file_handle(file_handle_p),
-      location(0),
       size(file_handle.GetFileSize()),
       ra_buffer(ReadAheadBuffer(file_handle, accepted_column_gap)),
       prefetch_mode(prefetch_mode_p) {}
@@ -383,7 +382,7 @@ class ThriftFileTransport {
   QueryContext context;
 
   CachingFileHandle& file_handle;
-  idx_t location;
+  idx_t location{0};
   idx_t size;
 
   // Multi-buffer prefetch

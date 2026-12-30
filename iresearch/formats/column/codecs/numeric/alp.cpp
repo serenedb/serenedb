@@ -1166,7 +1166,7 @@ constexpr Codec kCodec{
 }  // namespace
 
 const Codec* AlpCodec(duckdb::PhysicalType physical) {
-  return Resolve<NumericAxis>(physical, [&]<typename T>() -> const Codec* {
+  return Resolve<NumericAxis>(physical, [&]<typename T> -> const Codec* {
     if constexpr (std::is_floating_point_v<T>) {
       return &kCodec<T>;
     } else {

@@ -21,7 +21,6 @@
 #ifdef DUCKDB_WINDOWS
 #include <io.h>
 #else
-#include <stdio.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #endif

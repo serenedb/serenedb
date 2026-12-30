@@ -11,6 +11,8 @@
 
 #include "server/session/progress/bar.hpp"
 
+#include <algorithm>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "server/session/progress/terminal_bar_display.hpp"
 
@@ -108,9 +110,8 @@ void ProgressBar::Update(bool final) {
     return;
   }
 
-  if (new_percentage > query_progress.percentage) {
-    query_progress.percentage = new_percentage;
-  }
+  query_progress.percentage =
+    std::max(query_progress.percentage, new_percentage);
   if (ShouldPrint(final)) {
     if (final) {
       FinishProgressBarPrint();

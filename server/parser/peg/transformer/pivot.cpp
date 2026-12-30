@@ -162,8 +162,8 @@ PEGTransformerFactory::TransformUnpivotStatement(
     column = std::move(names->column);
     unpivot->unpivot_names = std::move(names->unpivot_names);
   } else {
-    column.unpivot_names.push_back("name");
-    unpivot->unpivot_names.push_back("value");
+    column.unpivot_names.emplace_back("name");
+    unpivot->unpivot_names.emplace_back("value");
   }
   for (auto& target : targets) {
     PivotColumnEntry entry;

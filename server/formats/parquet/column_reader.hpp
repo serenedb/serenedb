@@ -124,10 +124,10 @@ class ColumnReader {
   const ParquetColumnSchema& Schema() const { return column_schema; }
   virtual bool ReadsByteLengths() const { return false; }
 
-  inline idx_t ColumnIndex() const { return column_schema.column_index; }
-  inline idx_t MaxDefine() const { return column_schema.max_define; }
+  idx_t ColumnIndex() const { return column_schema.column_index; }
+  idx_t MaxDefine() const { return column_schema.max_define; }
   idx_t MaxRepeat() const { return column_schema.max_repeat; }
-  inline bool IsSkipped() const { return !chunk; }
+  bool IsSkipped() const { return !chunk; }
   //! Set the parent reader (the composite reader this reader is a child of).
   //! Top-level readers have no parent.
   void SetParent(ColumnReader& parent_p) { parent = parent_p; }
@@ -389,9 +389,9 @@ class ColumnReader {
   // applies any skips that were registered using Skip()
   virtual void ApplyPendingSkips(data_ptr_t define_out, data_ptr_t repeat_out);
 
-  inline bool HasDefines() const { return MaxDefine() > 0; }
+  bool HasDefines() const { return MaxDefine() > 0; }
 
-  inline bool HasRepeats() const { return MaxRepeat() > 0; }
+  bool HasRepeats() const { return MaxRepeat() > 0; }
 
  protected:
   const ParquetColumnSchema& column_schema;
@@ -423,7 +423,7 @@ class ColumnReader {
   optional_ptr<ColumnReader> parent;
 
   ThriftFileTransport* transport;
-  idx_t page_rows_available;
+  idx_t page_rows_available{0};
   idx_t group_rows_available;
   idx_t chunk_read_offset;
   uint16_t page_ordinal = 0;

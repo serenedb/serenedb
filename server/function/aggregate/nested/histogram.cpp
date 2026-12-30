@@ -206,7 +206,7 @@ AggregateFunction GetHistogramFunction(const LogicalType& type) {
     [&] { return GetStringMapType<HistogramGenericFunctor>(type); });
 }
 
-static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
+FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
   FrequencyAggregateFinalizeInput& input) {
   auto& context = input.rewrite_input.context;
   auto frequency = BoundCastExpression::AddCastToType(
@@ -241,7 +241,7 @@ static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
   return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteHistogram(
+std::unique_ptr<AggregateRewritePlan> RewriteHistogram(
   AggregateRewriteInput& input) {
   return FrequencyAggregateRewrite::Create(input, true, false,
                                            FinalizeHistogramRewrite);

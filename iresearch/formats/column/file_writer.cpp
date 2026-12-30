@@ -221,9 +221,8 @@ uint64_t ColFileWriter::Write(bool align,
   {
     absl::MutexLock lock{&_mutex};
     try {
-      duckdb::TaskScheduler::Await(
-        _mutex,
-        [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) { return HasRoom(); });
+      duckdb::TaskScheduler::Await(_mutex, [this] ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                                             _mutex) { return HasRoom(); });
       ThrowIfFailed();
       start = _end;
       offset =

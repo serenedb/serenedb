@@ -332,13 +332,13 @@ static void SetJSONCopyFromFunction(CopyFunction& function, Identifier name) {
 
 namespace {
 
-static constexpr const char* JSON_ARRAY_PREFIX = "[\n\t";
-static constexpr const char* JSON_ARRAY_SUFFIX = "\n]\n";
-static constexpr const char* GEOJSON_ARRAY_PREFIX =
+constexpr const char* JSON_ARRAY_PREFIX = "[\n\t";
+constexpr const char* JSON_ARRAY_SUFFIX = "\n]\n";
+constexpr const char* GEOJSON_ARRAY_PREFIX =
   "{\"type\":\"FeatureCollection\",\"features\":[\n\t";
-static constexpr const char* GEOJSON_ARRAY_SUFFIX = "\n]}\n";
-static constexpr const char* JSON_ARRAY_SEPARATOR = ",\n\t";
-static constexpr const char* JSON_LINE_SEPARATOR = "\n";
+constexpr const char* GEOJSON_ARRAY_SUFFIX = "\n]}\n";
+constexpr const char* JSON_ARRAY_SEPARATOR = ",\n\t";
+constexpr const char* JSON_LINE_SEPARATOR = "\n";
 
 using JSONCopyRowsWriter = void (*)(ClientContext& context,
                                     const FunctionData& formats,

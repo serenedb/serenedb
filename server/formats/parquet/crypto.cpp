@@ -189,8 +189,7 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
 
 std::shared_ptr<ParquetEncryptionConfig> ParquetEncryptionConfig::Create(
   ClientContext& context, const Value& arg) {
-  return std::shared_ptr<ParquetEncryptionConfig>(
-    new ParquetEncryptionConfig(context, arg));
+  return std::make_shared<ParquetEncryptionConfig>(context, arg);
 }
 
 const std::string& ParquetEncryptionConfig::GetFooterKey() const {

@@ -27,8 +27,7 @@
 
 #include "iresearch/utils/icu/locale.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum class CaseFolding : uint8_t {
   DEFAULT,
@@ -66,5 +65,4 @@ class CaseMap {
                           CaseFolding folding, uint32_t c);
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

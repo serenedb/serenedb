@@ -15,6 +15,7 @@
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -387,8 +388,7 @@ std::unique_ptr<duckdb::DataChunk> ShellRenderer::ConvertChunk(
   std::vector<duckdb::LogicalType> all_varchar;
   all_varchar.reserve(chunk.ColumnCount());
   for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-    all_varchar.emplace_back(
-      duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
+    all_varchar.emplace_back(duckdb::LogicalTypeId::VARCHAR);
   }
   varchar_chunk->Initialize(duckdb::Allocator::DefaultAllocator(), all_varchar);
 
@@ -470,9 +470,7 @@ void ColumnRenderer::Analyze(RenderingQueryResult& result) {
     idx_t render_width = static_cast<idx_t>(w);
     idx_t column_name_width =
       state.RenderLength(result.metadata.column_names[c]);
-    if (column_name_width > render_width) {
-      render_width = column_name_width;
-    }
+    render_width = std::max(render_width, column_name_width);
     column_width.push_back(render_width);
   }
   for (idx_t column_idx = 0; column_idx < result.ColumnCount(); column_idx++) {
@@ -486,9 +484,7 @@ void ColumnRenderer::Analyze(RenderingQueryResult& result) {
         } else {
           width = state.RenderLength(string_data[r]);
         }
-        if (width > column_width[column_idx]) {
-          column_width[column_idx] = width;
-        }
+        column_width[column_idx] = std::max(column_width[column_idx], width);
       }
     }
   }
@@ -1062,9 +1058,7 @@ struct WidthMeasuringStream : public PrintStream {
     if (c == '\n') {
       // newline - compute the render width of the current line and reset
       auto render_width = state.RenderLength(output);
-      if (render_width > max_width) {
-        max_width = render_width;
-      }
+      max_width = std::max(max_width, render_width);
       output.clear();
       return;
     }
@@ -1135,11 +1129,9 @@ class ModeLineRenderer : public RowRenderer {
     auto& col_names = result.column_names;
     // determine the render width by going over the column names
     header_width = 5;
-    for (idx_t i = 0; i < col_names.size(); i++) {
-      auto len = col_names[i].size();
-      if (len > header_width) {
-        header_width = len;
-      }
+    for (const auto& col_name : col_names) {
+      auto len = col_name.size();
+      header_width = std::max(header_width, len);
     }
   }
 
@@ -1290,9 +1282,9 @@ class ModeHtmlRenderer : public RowRenderer {
     }
     auto& col_names = result.column_names;
     out.Print("<tr>");
-    for (idx_t i = 0; i < col_names.size(); i++) {
+    for (const auto& col_name : col_names) {
       out.Print("<th>");
-      out.Print(HTML_ESCAPER.Escaped(col_names[i]));
+      out.Print(HTML_ESCAPER.Escaped(col_name));
       out.Print("</th>\n");
     }
     out.Print("</tr>\n");
@@ -1302,9 +1294,9 @@ class ModeHtmlRenderer : public RowRenderer {
                  RowData& row) override {
     auto& data = row.data;
     out.Print("<tr>");
-    for (idx_t i = 0; i < data.size(); i++) {
+    for (const auto value : data) {
       out.Print("<td>");
-      out.Print(HTML_ESCAPER.Escaped(data[i].AsView()));
+      out.Print(HTML_ESCAPER.Escaped(value.AsView()));
       out.Print("</td>\n");
     }
     out.Print("</tr>\n");
@@ -1351,10 +1343,9 @@ class ModeCsvRenderer : public SeparatedRenderer {
   void PrintText(PrintStream& out, std::string_view field) override {
     const auto& separator = state.colSeparator;
     const bool needs_quote =
-      separator.empty()
-        ? !field.empty()
-        : quote_bytes.In(field) ||
-            (separator.size() > 1 && field.find(separator) != field.npos);
+      separator.empty() ? !field.empty()
+                        : quote_bytes.In(field) ||
+                            (separator.size() > 1 && field.contains(separator));
     if (!needs_quote) {
       out.Print(field);
       return;
@@ -1504,8 +1495,7 @@ class ModeJsonRenderer : public RowRenderer {
     std::vector<duckdb::LogicalType> all_json;
     for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
       if (!RequiresJSONCast(chunk.data[c].GetType())) {
-        all_json.emplace_back(
-          duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
+        all_json.emplace_back(duckdb::LogicalTypeId::VARCHAR);
       } else {
         all_json.emplace_back(duckdb::LogicalType::JSON());
       }
@@ -1622,10 +1612,7 @@ class ModeInsertRenderer : public RowRenderer {
 class DuckBoxRenderer : public duckdb::BaseResultRenderer {
  public:
   DuckBoxRenderer(PrintStream& out, ShellState& state, bool highlight)
-    : out(out),
-      shell_highlight(state),
-      output(PrintOutput::STDOUT),
-      highlight(highlight) {}
+    : out(out), shell_highlight(state), highlight(highlight) {}
 
   void RenderLayout(std::string_view text) override {
     PrintText(text, HighlightElementType::LAYOUT);
@@ -1675,7 +1662,7 @@ class DuckBoxRenderer : public duckdb::BaseResultRenderer {
  private:
   PrintStream& out;
   ShellHighlight shell_highlight;
-  PrintOutput output;
+  PrintOutput output{PrintOutput::STDOUT};
   bool highlight = true;
 };
 
@@ -1953,9 +1940,8 @@ constexpr duckdb::idx_t ELAPSED_WIDTH = 8;
 //! unit over and we never render an impossible "60.00" / "1'60.00" at a unit
 //! boundary.
 std::string FormatElapsed(int64_t micros) {
-  if (micros < 0) {
-    micros = 0;  // clock skew guard: never render a negative elapsed
-  }
+  // clock skew guard: never render a negative elapsed
+  micros = std::max<int64_t>(micros, 0);
   static constexpr int64_t MICROS_PER_SEC = 1000000;
   static constexpr int64_t MICROS_PER_MIN = 60 * MICROS_PER_SEC;
   static constexpr int64_t MICROS_PER_HOUR = 60 * MICROS_PER_MIN;

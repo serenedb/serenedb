@@ -205,7 +205,7 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
 
 class TypePushdown {
  public:
-  explicit inline TypePushdown(ClientContext& context) : context(context) {}
+  explicit TypePushdown(ClientContext& context) : context(context) {}
   inline std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op) {
     return PushdownOptimize<CastCollect, CastReplace>(context, std::move(op));

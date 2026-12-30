@@ -145,7 +145,7 @@ struct IcebergManifestEntryMetrics {
   idx_t& rows_count;
 };
 
-static IcebergManifestEntryMetrics GetManifestEntryMetrics(
+IcebergManifestEntryMetrics GetManifestEntryMetrics(
   IcebergManifestMetrics& metrics, IcebergManifestFile& manifest_file,
   IcebergManifestEntryStatusType direction) {
   D_ASSERT(direction != IcebergManifestEntryStatusType::EXISTING);

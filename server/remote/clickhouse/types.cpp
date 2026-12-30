@@ -612,7 +612,7 @@ void ClickHouseConvert(duckdb::ClientContext& context,
       auto& from = duckdb::ListVector::GetChildMutable(source);
       auto& to = duckdb::ListVector::GetChildMutable(target);
       if (target.GetType().id() == LogicalTypeId::LIST) {
-        ClickHouseConvert(context, &type->children[0], from, to, size);
+        ClickHouseConvert(context, type->children.data(), from, to, size);
       } else {
         from.Flatten();
         duckdb::FlatVector::SetValidity(to, duckdb::FlatVector::Validity(from));

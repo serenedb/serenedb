@@ -152,23 +152,23 @@ class BitpackingPrimitives {
   }
 
   template<typename T>
-  inline static void UnPackBufferWithFrame(data_ptr_t dst, const_data_ptr_t src,
-                                           idx_t count,
-                                           bitpacking_width_t width, T frame) {
+  static void UnPackBufferWithFrame(data_ptr_t dst, const_data_ptr_t src,
+                                    idx_t count, bitpacking_width_t width,
+                                    T frame) {
     bitpacking::Unpack<T>(src, reinterpret_cast<T*>(dst), width,
                           RoundUpToAlgorithmGroupSize(count), frame);
   }
 
   template<typename T>
-  inline static void UnPackBuffer(data_ptr_t dst, const_data_ptr_t src,
-                                  idx_t count, bitpacking_width_t width) {
+  static void UnPackBuffer(data_ptr_t dst, const_data_ptr_t src, idx_t count,
+                           bitpacking_width_t width) {
     UnPackBufferWithFrame<T>(dst, src, count, width, T(0));
   }
 
   // Unpacks a block of BITPACKING_ALGORITHM_GROUP_SIZE values
   template<typename T>
-  inline static void UnPackBlock(data_ptr_t dst, const_data_ptr_t src,
-                                 bitpacking_width_t width) {
+  static void UnPackBlock(data_ptr_t dst, const_data_ptr_t src,
+                          bitpacking_width_t width) {
     bitpacking::UnpackOneGroup<T>(src, reinterpret_cast<T*>(dst), width);
   }
 
@@ -191,7 +191,7 @@ class BitpackingPrimitives {
     return MinimumBitWidth(bits);
   }
 
-  inline static idx_t GetRequiredSize(idx_t count, bitpacking_width_t width) {
+  static idx_t GetRequiredSize(idx_t count, bitpacking_width_t width) {
     count = RoundUpToAlgorithmGroupSize(count);
     return ((count * width) / 8);
   }

@@ -292,8 +292,7 @@ struct WKBTypeCode {
            1000 * static_cast<uint32_t>(vertex_type);
   }
 
-  explicit constexpr WKBTypeCode(uint32_t code)
-    : type_id(code), vertex_type_id(0), has_srid(false) {
+  explicit constexpr WKBTypeCode(uint32_t code) : type_id(code) {
     if (code >= 1000) {
       type_id = (code & 0xFFFF) % 1000;
       vertex_type_id = (code & 0xFFFF) / 1000 | (code & EXTENDED_Z ? 1 : 0) |
@@ -312,8 +311,8 @@ struct WKBTypeCode {
   }
 
   uint32_t type_id;
-  uint32_t vertex_type_id;
-  bool has_srid;
+  uint32_t vertex_type_id{0};
+  bool has_srid{false};
 };
 
 class WKBWriter {

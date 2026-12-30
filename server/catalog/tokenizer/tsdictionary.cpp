@@ -242,7 +242,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
       if constexpr (std::is_same_v<Field, std::string>) {
         f = std::move(s);
       } else {
-        f.assign(reinterpret_cast<const typename Field::value_type*>(s.data()),
+        f.assign(reinterpret_cast<const Field::value_type*>(s.data()),
                  s.size());
       }
     };
@@ -726,7 +726,7 @@ class FeatureOptions : public OptionsParser {
 
   search::Features Take(std::string_view type) && {
     _features.Validate(type);
-    return std::move(_features);
+    return _features;
   }
 
  private:

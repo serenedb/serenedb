@@ -117,7 +117,7 @@ template<>
 struct StatsWriter<void> : public BaseStatsWriter {
   explicit StatsWriter() { Clear(); }
 
-  inline void Clear() { ClearBase(); }
+  void Clear() { ClearBase(); }
 
   void Merge(BaseStatistics& target) const { MergeBase(target); }
 };

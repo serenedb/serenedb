@@ -167,7 +167,7 @@ class CSVSniffer {
   std::shared_ptr<CSVErrorHandler> error_handler;
   std::shared_ptr<CSVErrorHandler> detection_error_handler;
   //! Number of lines sniffed in this sniffer
-  idx_t lines_sniffed;
+  idx_t lines_sniffed{0};
   //! Sets the result options
   void SetResultOptions() const;
 

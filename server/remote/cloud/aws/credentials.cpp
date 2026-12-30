@@ -58,7 +58,7 @@ constexpr auto kProbeTimeout = std::chrono::seconds{1};
 constexpr uint32_t kMaxRoleDepth = 10;
 
 [[noreturn]] void Fail(std::string_view message) {
-  throw duckdb::IOException(std::string{message});
+  throw duckdb::IOException(message);
 }
 
 std::string Trim(std::string_view text) {

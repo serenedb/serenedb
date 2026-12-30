@@ -30,11 +30,11 @@ void WriteJSONError(JSONStringWriter& writer, const std::exception& exception) {
   writer.String(
     absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
   writer.Key("error_message");
-  writer.String(error.RawMessage().c_str());
+  writer.String(error.RawMessage());
   // add extra info
   for (auto& entry : error.ExtraInfo()) {
-    writer.Key(entry.first.c_str());
-    writer.String(entry.second.c_str());
+    writer.Key(entry.first);
+    writer.String(entry.second);
   }
   writer.EndObject();
 }

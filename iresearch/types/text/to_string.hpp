@@ -40,7 +40,7 @@ class NumericHelper {
  public:
   template<typename T>
   static int UnsignedLength(T value) {
-    static_assert(std::is_integral<T>::value && sizeof(T) <= sizeof(uint64_t),
+    static_assert(std::is_integral_v<T> && sizeof(T) <= sizeof(uint64_t),
                   "UnsignedLength takes 64 bits");
     return static_cast<int>(NumberText::Digits(static_cast<uint64_t>(value)));
   }
@@ -55,7 +55,7 @@ class NumericHelper {
   // Formats value in reverse and returns a pointer to the beginning.
   template<typename T>
   static char* FormatUnsigned(T value, char* ptr) {
-    static_assert(std::is_integral<T>::value && sizeof(T) <= sizeof(uint64_t),
+    static_assert(std::is_integral_v<T> && sizeof(T) <= sizeof(uint64_t),
                   "FormatUnsigned takes 64 bits");
     const auto magnitude = static_cast<uint64_t>(value);
     const auto digits = NumberText::Digits(magnitude);
@@ -69,11 +69,11 @@ class NumericHelper {
     return StringVector::WriteToHeap(
       heap.GetAllocator(), NumberText::SLACK, [&](char* buffer) {
         char* end;
-        if constexpr (std::is_same<T, hugeint_t>::value) {
+        if constexpr (std::is_same_v<T, hugeint_t>) {
           end = NumberText::WriteSigned(value, buffer);
-        } else if constexpr (std::is_same<T, uhugeint_t>::value) {
+        } else if constexpr (std::is_same_v<T, uhugeint_t>) {
           end = NumberText::WriteUnsigned(value, buffer);
-        } else if constexpr (std::is_signed<T>::value) {
+        } else if constexpr (std::is_signed_v<T>) {
           end = NumberText::WriteSigned(static_cast<int64_t>(value), buffer);
         } else {
           end = NumberText::WriteUnsigned(static_cast<uint64_t>(value), buffer);

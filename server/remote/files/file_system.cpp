@@ -204,7 +204,7 @@ Ranges FileState::Probe() {
   }
   absl::MutexLock lock{&_mutex};
   duckdb::TaskScheduler::Await(
-    _mutex, [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) { return !_probing; });
+    _mutex, [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) { return !_probing; });
   const auto support = _support.load(std::memory_order_relaxed);
   _probing = support == Ranges::Unknown;
   return support;
@@ -336,7 +336,7 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
                            const duckdb::OpenFileInfo& file,
                            duckdb::FileOpenFlags flags,
                            std::shared_ptr<Store> store, std::string key)
-  : duckdb::FileHandle{fs, file.path, flags},
+  : duckdb::FileHandle{fs, file.path, std::move(flags)},
     store{std::move(store)},
     extended{file.extended_info},
     indexed{file.Indexed()},
@@ -863,7 +863,7 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
     std::shared_ptr<const Download::Data> ready;
     {
       absl::MutexLock lock{&download.mutex};
-      auto idle = [&]() ABSL_SHARED_LOCKS_REQUIRED(download.mutex) {
+      auto idle = [&] ABSL_SHARED_LOCKS_REQUIRED(download.mutex) {
         return !download.running;
       };
       duckdb::TaskScheduler::Await(download.mutex, idle);

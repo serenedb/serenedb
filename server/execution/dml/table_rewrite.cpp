@@ -218,7 +218,7 @@ void AddComputed(const Rewrite& rewrite, RowSource& source,
   auto& allocator = duckdb::Allocator::Get(rewrite.context);
   const auto visible = types.size();
   auto input_types = types;
-  input_types.push_back(duckdb::LogicalType::BOOLEAN);
+  input_types.emplace_back(duckdb::LogicalType::BOOLEAN);
   source.input.InitializeEmpty(input_types);
   source.executor.emplace(rewrite.context);
   std::vector<duckdb::LogicalType> added_types;

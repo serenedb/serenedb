@@ -84,7 +84,7 @@ Root::ptr Family::MakeNegation(const BooleanQuery& query,
     return detail::builder::MakeWindowNegation<Family>(
       exclude_terms, exclude_filters, segment, ctx);
   }
-  const auto plan_excluded = [=, &segment]() -> Root::ptr {
+  const auto plan_excluded = [=, &segment] -> Root::ptr {
     if (exclude_terms.size() + exclude_filters.size() == 1) {
       return exclude_terms.empty() ? exclude_filters.front()->PlanCount(ctx)
                                    : MakePosting(exclude_terms.front(), segment,

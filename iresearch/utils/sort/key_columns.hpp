@@ -61,7 +61,7 @@ class KeyArrays {
 
   template<typename Use>
   void With(const Source& source, Use&& use) const {
-    VisitOrderedWord(source.word_bytes, [&]<typename Word>() {
+    VisitOrderedWord(source.word_bytes, [&]<typename Word> {
       use([words = static_cast<const Word*>(source.words)](uint64_t row) {
         return uint64_t{words[row]};
       });

@@ -30,7 +30,7 @@ class PhysicalAsOfJoin : public PhysicalComparisonJoin {
 
   std::vector<LogicalType> join_key_types;
   std::vector<column_t> null_sensitive;
-  ExpressionType comparison_type;
+  ExpressionType comparison_type{ExpressionType::INVALID};
 
   // Equalities
   std::vector<std::unique_ptr<Expression>> lhs_partitions;

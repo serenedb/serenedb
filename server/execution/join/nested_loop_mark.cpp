@@ -95,7 +95,7 @@ static void MarkJoinNested(const Vector& left, const Vector& right,
     ConstantVector::Reference(left_reference, count_t(rcount), left, i, lcount);
     ValidityMask null_mask(rcount);
     null_mask.SetAllValid(rcount);
-    const auto count = [&]() -> idx_t {
+    const auto count = [&] -> idx_t {
       switch (comparison_type) {
         case ExpressionType::COMPARE_EQUAL:
           return VectorOperations::Equals(left_reference, right, nullptr,

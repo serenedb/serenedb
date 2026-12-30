@@ -179,7 +179,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
     if (!binder.GetEnclosingScopes().empty()) {
       std::vector<std::reference_wrapper<ParsedExpression>> children;
       for (auto& child : op.GetChildrenMutable()) {
-        children.push_back(*child);
+        children.emplace_back(*child);
       }
       auto owner = ResolveOuterGroup(children, 0);
       if (owner.IsValid() && owner.GetIndex() != 0) {

@@ -94,12 +94,11 @@ static void PrepareDependentJoins(Binder& binder,
       PrepareDependentJoins(binder, child);
     }
   }
-  for (idx_t i = 0; i < op.children.size(); i++) {
-    if (!op.children[i] ||
-        op.children[i]->type != LogicalOperatorType::LOGICAL_TRIGGER) {
+  for (auto& child : op.children) {
+    if (!child || child->type != LogicalOperatorType::LOGICAL_TRIGGER) {
       continue;
     }
-    auto& trig = downCast<LogicalTrigger>(*op.children[i]);
+    auto& trig = downCast<LogicalTrigger>(*child);
     auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
     dep_join->correlated_columns = std::move(trig.correlated_columns);
     // Trigger bodies have side effects and must fire once per row. Dedup on a
@@ -112,7 +111,7 @@ static void PrepareDependentJoins(Binder& binder,
     dep_join->deduplicate = false;
     dep_join->children.push_back(std::move(trig.children[0]));
     dep_join->children.push_back(std::move(trig.children[1]));
-    op.children[i] = std::move(dep_join);
+    child = std::move(dep_join);
   }
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     PlanSearchJoin(binder.context, plan);

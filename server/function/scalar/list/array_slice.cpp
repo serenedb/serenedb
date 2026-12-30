@@ -150,7 +150,7 @@ list_entry_t SliceWithSteps(const list_entry_t& input, int64_t begin,
 template<typename OP>
 void ExecuteSlice(DataChunk& args, const ListSliceBindData& info,
                   Vector& result) {
-  using T = typename OP::Type;
+  using T = OP::Type;
   const auto count = args.size();
   const auto indexes = [&](idx_t column, bool is_empty) {
     return column < args.ColumnCount() && !is_empty

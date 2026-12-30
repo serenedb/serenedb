@@ -140,8 +140,7 @@ struct ArgMinMaxBase {
 
   template<typename STATE>
   IRS_FORCE_INLINE static bool Wins(const STATE& state,
-                                    const typename STATE::BY_TYPE& by,
-                                    bool by_valid,
+                                    const STATE::BY_TYPE& by, bool by_valid,
                                     const AggregateInputData& input) {
     return by_valid
              ? !state.value_is_valid || COMPARATOR::Operation(by, state.value)
@@ -150,8 +149,7 @@ struct ArgMinMaxBase {
   }
 
   template<typename STATE>
-  IRS_FORCE_INLINE static bool Record(STATE& state,
-                                      const typename STATE::BY_TYPE& by,
+  IRS_FORCE_INLINE static bool Record(STATE& state, const STATE::BY_TYPE& by,
                                       bool by_valid, bool arg_valid,
                                       AggregateInputData& input) {
     if (!arg_valid &&
@@ -181,7 +179,7 @@ struct ArgMinMaxBase {
   template<typename STATE>
   static void Update(Vector inputs[], AggregateInputData& input, idx_t,
                      Vector& state_vector, idx_t count) {
-    using ARG_TYPE = typename STATE::ARG_TYPE;
+    using ARG_TYPE = STATE::ARG_TYPE;
     constexpr bool KEEPS_BYTES = std::is_same_v<ARG_TYPE, string_t>;
     std::optional<Vector> by_keys;
     if constexpr (STATE::BY_IS_SORT_KEY) {
@@ -456,9 +454,9 @@ struct ArgMinMaxNRows {
 
   ArenaAllocator& allocator;
   bool skips_nulls;
-  typename STATE::VAL_TYPE::EXTRA_STATE val_extra_state =
+  STATE::VAL_TYPE::EXTRA_STATE val_extra_state =
     STATE::VAL_TYPE::CreateExtraState();
-  typename STATE::ARG_TYPE::EXTRA_STATE arg_extra_state =
+  STATE::ARG_TYPE::EXTRA_STATE arg_extra_state =
     STATE::ARG_TYPE::CreateExtraState();
   UnifiedVectorFormat vals;
   UnifiedVectorFormat args;

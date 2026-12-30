@@ -49,14 +49,14 @@
 //   adjacent
 //     batches are resident at once
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 
 #include "iresearch/utils/helper.hpp"
 #include "server/formats/arrow/ipc/metadata.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 #define ARROW_BATCH_STATS_MIN_ESTIMATE 64
 #define ARROW_BATCH_STATS_ALLOCATION_ALIGNMENT 64
@@ -140,9 +140,8 @@ static inline void ArrowBatchStatsAdd(struct ArrowBatchStats* stats,
                                                                  : body_length);
   }
   peak += batch->dropped_validity;
-  if (peak + stats->previous_batch_peak > stats->max_batch_pair_peak) {
-    stats->max_batch_pair_peak = peak + stats->previous_batch_peak;
-  }
+  stats->max_batch_pair_peak =
+    std::max(stats->max_batch_pair_peak, peak + stats->previous_batch_peak);
   stats->previous_batch_peak = peak;
 }
 
@@ -156,5 +155,4 @@ static inline int64_t ArrowBatchStatsPeakReadMemoryBytes(
                   stats->allocations_per_batch;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

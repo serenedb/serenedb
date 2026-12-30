@@ -29,7 +29,7 @@ using json_function_t = std::optional<T> (*)(const JSONNode*,
 
 template<JSONPathOutput OUTPUT>
 struct JSONPathResult {
-  using T = typename JSONPathValue<OUTPUT>::T;
+  using T = JSONPathValue<OUTPUT>::T;
   static T Convert(const T& value) { return value; }
 };
 
@@ -46,7 +46,7 @@ struct JSONExecutors {
   template<JSONPathOutput OUTPUT>
   static void ExecutePath(DataChunk& args, ExpressionState& state,
                           Vector& result) {
-    using T = typename JSONPathResult<OUTPUT>::T;
+    using T = JSONPathResult<OUTPUT>::T;
     const auto& info = downCast<JSONReadFunctionData>(
       *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
@@ -83,7 +83,7 @@ struct JSONExecutors {
   template<JSONPathOutput OUTPUT>
   static void ExecuteRoot(DataChunk& args, ExpressionState& state,
                           Vector& result) {
-    using T = typename JSONPathResult<OUTPUT>::T;
+    using T = JSONPathResult<OUTPUT>::T;
     static_assert(OUTPUT == JSONPathOutput::KEYS,
                   "every document has keys, so no root row is NULL");
     auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
@@ -101,7 +101,7 @@ struct JSONExecutors {
   template<JSONPathOutput OUTPUT>
   static void ExecutePaths(DataChunk& args, ExpressionState& state,
                            Vector& result) {
-    using T = typename JSONPathResult<OUTPUT>::T;
+    using T = JSONPathResult<OUTPUT>::T;
     const auto& info = downCast<JSONReadManyFunctionData>(
       *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
@@ -167,8 +167,8 @@ struct JSONExecutors {
       matches.key_rows = 0;
       matches.key_expected = count;
       lstate.Results(ListVector::GetChildMutable(target));
-    } else if constexpr (std::is_same<typename JSONPathValue<OUTPUT>::T,
-                                      string_t>::value) {
+    } else if constexpr (std::is_same_v<typename JSONPathValue<OUTPUT>::T,
+                                        string_t>) {
       lstate.Results(target);
     }
   }
@@ -210,7 +210,7 @@ struct JSONExecutors {
   template<JSONPathOutput OUTPUT>
   static void ExecuteWildcard(DataChunk& args, JSONFunctionLocalState& lstate,
                               const JSONPathTree& tree, Vector& result) {
-    using T = typename JSONPathResult<OUTPUT>::T;
+    using T = JSONPathResult<OUTPUT>::T;
     auto& matches = lstate.Matches<OUTPUT>();
     Bind<OUTPUT>(lstate, matches, ListVector::GetChildMutable(result),
                  args.size());

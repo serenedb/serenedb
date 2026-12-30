@@ -135,7 +135,7 @@ template<RuleLike Rule>
 void RegisterRule() {
   if constexpr (Rule::kEnable) {
     auto r = RuleDesc{Rule::kName, Rule::kTargets, &Rule::Apply};
-    RegisterRule(std::move(r));
+    RegisterRule(r);
   }
 }
 

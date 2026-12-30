@@ -27,6 +27,7 @@
 
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -288,9 +289,9 @@ std::optional<uint64_t> RoundedMagnitude(const SizeNumber& number,
   };
   uint64_t carry = 0;
   for (const auto digits : {number.fraction, number.integer}) {
-    for (auto it = digits.rbegin(); it != digits.rend(); ++it) {
+    for (const char digit : std::views::reverse(digits)) {
       const auto product =
-        static_cast<uint64_t>(*it - '0') * multiplier + carry;
+        static_cast<uint64_t>(digit - '0') * multiplier + carry;
       emit(product % 10);
       carry = product / 10;
     }

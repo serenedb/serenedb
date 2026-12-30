@@ -207,7 +207,7 @@ struct ICUDateFunc : ICUHelpers {
                            timestamp_tz_t& result, std::string& error);
 
   //! Truncates the calendar time to the given part precision
-  typedef void (*part_trunc_t)(Calendar* calendar, uint64_t& micros);
+  using part_trunc_t = void (*)(Calendar* calendar, uint64_t& micros);
   static part_trunc_t TruncationFactory(DatePartSpecifier part);
   static bool IsCalendarUnit(const TimestampTzZone* zone,
                              DatePartSpecifier part);

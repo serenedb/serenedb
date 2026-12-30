@@ -26,6 +26,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -616,8 +617,7 @@ void CompressionState<Rows>::Cleave(uint32_t first_entry) {
   _size.resize(m);
   _saved.resize(m);
   _whole.assign(m, 0);
-  for (auto it = _order.rbegin(); it != _order.rend(); ++it) {
-    const auto i = *it;
+  for (const auto i : std::views::reverse(_order)) {
     const auto [left, right] = _tree[i];
     const uint64_t below = (left == kNoNode ? 0 : _saved[left]) +
                            (right == kNoNode ? 0 : _saved[right]);

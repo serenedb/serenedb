@@ -62,12 +62,11 @@ idx_t StringUtil::ToUnsigned(std::string_view str) {
 }
 
 void StringUtil::RTrim(std::string& str, std::string_view chars_to_trim) {
-  str.erase(find_if(str.rbegin(), str.rend(),
-                    [&chars_to_trim](char ch) {
-                      return chars_to_trim.find(ch) == std::string::npos;
-                    })
-              .base(),
-            str.end());
+  str.erase(
+    find_if(str.rbegin(), str.rend(),
+            [&chars_to_trim](char ch) { return !chars_to_trim.contains(ch); })
+      .base(),
+    str.end());
 }
 
 bool StringUtil::FindNextPrefix(std::string& prefix) {
@@ -412,16 +411,14 @@ std::vector<std::string> StringUtil::TopNStrings(
   // obtain the max score to normalize
   idx_t max_score = threshold;
   for (auto& score : scores) {
-    if (score.second > max_score) {
-      max_score = score.second;
-    }
+    max_score = std::max(max_score, score.second);
   }
 
   // normalize
   std::vector<std::pair<std::string, double>> normalized_scores;
   for (auto& score : scores) {
-    normalized_scores.push_back(
-      std::make_pair(score.first, NormalizeScore(score.second, max_score)));
+    normalized_scores.emplace_back(score.first,
+                                   NormalizeScore(score.second, max_score));
   }
   return TopNStrings(std::move(normalized_scores), n,
                      NormalizeScore(threshold, max_score));

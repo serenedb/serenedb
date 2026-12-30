@@ -332,10 +332,10 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateState : public GlobalSourceState {
  public:
-  PerfectHashAggregateState() : ht_scan_position(0) {}
+  PerfectHashAggregateState() {}
 
   //! The current position to scan the HT for output tuples
-  idx_t ht_scan_position;
+  idx_t ht_scan_position{0};
   std::atomic<idx_t> scanned_slots{0};
 };
 

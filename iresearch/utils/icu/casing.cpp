@@ -34,8 +34,7 @@
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 constexpr uint32_t CASE_ARRAY_COUNT = 4;
@@ -720,5 +719,4 @@ bool CaseMap::IsInvariant(CaseMapping mapping, CaseLocale locale,
   return false;
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

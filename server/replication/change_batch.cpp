@@ -127,7 +127,7 @@ std::unique_ptr<duckdb::TableRef> MakeReplSrc(
   ref->alias = "src";
   irs::containers::ReserveMore(ref->column_name_alias, aliases.size());
   for (const auto& a : aliases) {
-    ref->column_name_alias.push_back(duckdb::Identifier{a});
+    ref->column_name_alias.emplace_back(a);
   }
   return ref;
 }
@@ -149,7 +149,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildInsert(
   node->qualified_name = NameOf(table);
   irs::containers::ReserveMore(node->columns, cols.size());
   for (const auto& c : cols) {
-    node->columns.push_back(duckdb::Identifier{c});
+    node->columns.emplace_back(c);
   }
   node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
 
@@ -261,7 +261,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
   irs::containers::ReserveMore(set_info->columns, sets.size());
   irs::containers::ReserveMore(set_info->expressions, sets.size());
   for (size_t j = 0; j < sets.size(); ++j) {
-    set_info->columns.push_back(duckdb::Identifier{sets[j]});
+    set_info->columns.emplace_back(sets[j]);
     set_info->expressions.push_back(Column("v" + std::to_string(j), "src"));
   }
   set_info->condition =

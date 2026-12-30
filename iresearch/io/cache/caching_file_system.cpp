@@ -41,8 +41,6 @@ FileBufferHandleGroup OnePin(FilePin pin) {
 CachingFileSystem::CachingFileSystem(FileSystem& file_system_p)
   : file_system(file_system_p) {}
 
-CachingFileSystem::~CachingFileSystem() = default;
-
 CachingFileSystem CachingFileSystem::Get(ClientContext& context) {
   return CachingFileSystem(FileSystem::GetFileSystem(context));
 }
@@ -85,8 +83,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
     opener(opener_p),
     validate(ExternalFileCacheUtil::GetCacheValidationMode(
       path_p, context.Valid() ? context.GetClientContext()
-                              : FileOpener::TryGetClientContext(opener_p))),
-    position(0) {
+                              : FileOpener::TryGetClientContext(opener_p))) {
   // If caching is disabled, or if we must validate cache entries, we always
   // have to open the file
   bool known = CacheAllowed() && !Validate() &&
@@ -138,7 +135,7 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
   if (!new_extended_info->file_size.IsValid()) {
     new_extended_info->file_size = GetFileSize();
   }
-  path.extended_info = new_extended_info;
+  path.extended_info = std::move(new_extended_info);
   return force_full_download;
 }
 

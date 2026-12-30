@@ -119,7 +119,7 @@ void QueryGraphManager::BuildPredicateModel() {
       equality_class_predicates.emplace_back();
     }
     predicate.SetEqualityClassIndex(optional_idx(entry->second));
-    equality_class_predicates[entry->second].push_back(predicate);
+    equality_class_predicates[entry->second].emplace_back(predicate);
   }
 
   for (idx_t equality_class_index = 0;

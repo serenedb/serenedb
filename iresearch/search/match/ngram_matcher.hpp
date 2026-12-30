@@ -212,7 +212,7 @@ class NGramMatcher final : public Base {
       StateRef state;
       [[no_unique_address]] utils::Need<CollectAll, bool> used;
     };
-    using iterator = typename std::vector<Entry>::iterator;
+    using iterator = std::vector<Entry>::iterator;
 
     void clear() noexcept { _entries.clear(); }
     bool empty() const noexcept { return _entries.empty(); }

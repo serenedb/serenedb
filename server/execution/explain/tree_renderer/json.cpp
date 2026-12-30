@@ -70,9 +70,7 @@ static void RenderRecursive(JSONStringWriter& writer, RenderTree& tree, idx_t x,
   writer.EndArray();
   writer.Key("extra_info");
   writer.StartObject();
-  for (auto& it : node.extra_text) {
-    auto& key = it.first;
-    auto& value = it.second;
+  for (auto& [key, value] : node.extra_text) {
     writer.Key(key);
     if (value.IsStructured()) {
       RenderExplainNode(writer, value.Structured());

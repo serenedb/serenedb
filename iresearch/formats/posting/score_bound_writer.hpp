@@ -42,7 +42,7 @@ namespace irs {
 
 template<typename Producer>
 class ScoreBoundWriterImpl final : public ScoreBoundWriter {
-  using EntryType = typename Producer::Entry;
+  using EntryType = Producer::Entry;
 
  public:
   template<typename... Args>

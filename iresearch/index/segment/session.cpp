@@ -95,7 +95,7 @@ void SegmentSession::FlushWriter() {
     return;
   }
   _kept = false;
-  absl::Cleanup clear = [&]() noexcept { _writer->Clear(); };
+  absl::Cleanup clear = [&] noexcept { _writer->Clear(); };
   if (_writer->Docs() == 0) {
     return;
   }

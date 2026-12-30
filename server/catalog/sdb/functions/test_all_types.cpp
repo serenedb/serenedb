@@ -26,10 +26,10 @@
 namespace duckdb {
 
 struct TestAllTypesData : public GlobalTableFunctionState {
-  TestAllTypesData() : offset(0) {}
+  TestAllTypesData() {}
 
   std::vector<std::vector<Value>> entries;
-  idx_t offset;
+  idx_t offset{0};
 };
 
 std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
@@ -56,13 +56,13 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     data.resize(total_data_size);
 
     // Let's set the max header.
-    Bignum::SetHeader(&data[0], Bignum::MAX_DATA_SIZE, false);
+    Bignum::SetHeader(data.data(), Bignum::MAX_DATA_SIZE, false);
     // Set all other max bits.
     memset(&data[Bignum::BIGNUM_HEADER_SIZE], 0xFF, Bignum::MAX_DATA_SIZE);
     auto max = Value::BIGNUM(data);
 
     // Let's set the min header.
-    Bignum::SetHeader(&data[0], Bignum::MAX_DATA_SIZE, true);
+    Bignum::SetHeader(data.data(), Bignum::MAX_DATA_SIZE, true);
     // Set all other min bits.
     memset(&data[Bignum::BIGNUM_HEADER_SIZE], 0x00, Bignum::MAX_DATA_SIZE);
     auto min = Value::BIGNUM(data);

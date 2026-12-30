@@ -265,7 +265,7 @@ struct DecoderOf<ElementsSink> {
 };
 
 template<typename Sink>
-using DeserializationFunction = typename DecoderOf<Sink>::Type;
+using DeserializationFunction = DecoderOf<Sink>::Type;
 
 template<typename Sink>
 DeserializationFunction<Sink> GetDeserialization(

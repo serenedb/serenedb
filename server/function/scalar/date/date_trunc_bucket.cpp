@@ -22,6 +22,7 @@
 #include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 
+#include <algorithm>
 #include <numeric>
 #include <optional>
 
@@ -208,8 +209,8 @@ std::unique_ptr<BaseStatistics> RangeStatistics(
   }
   auto result = NumericStats::CreateEmpty(input.expr.GetReturnType());
   result.CopyBase(child);
-  NumericStats::SetMin(result, std::move(min_bucket));
-  NumericStats::SetMax(result, std::move(max_bucket));
+  NumericStats::SetMin(result, min_bucket);
+  NumericStats::SetMax(result, max_bucket);
   return result.ToUnique();
 }
 
@@ -554,11 +555,7 @@ void LabelText::AddFreeNumber() {
   _follows_free_number = true;
 }
 
-void DateCoordinates::Raise(Level level) {
-  if (level > finest) {
-    finest = level;
-  }
-}
+void DateCoordinates::Raise(Level level) { finest = std::max(finest, level); }
 
 bool DateCoordinates::AddFormat(const std::string& format_string,
                                 LabelText& label) {

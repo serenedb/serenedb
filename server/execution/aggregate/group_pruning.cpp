@@ -556,7 +556,7 @@ idx_t RowBins::KeptRows(const idx_t row_count) const {
 }
 
 template<typename BINS, bool POSITIONAL, typename AMOUNT>
-void RowBins::AddRows(typename BINS::Word words[], uint32_t bins_of_rows[],
+void RowBins::AddRows(BINS::Word words[], uint32_t bins_of_rows[],
                       const data_ptr_t rows[], const idx_t count,
                       AMOUNT&& amount_of) {
   const auto mask = (hash_t(1) << bits) - 1;
@@ -587,7 +587,7 @@ void RowBins::AddRows(typename BINS::Word words[], uint32_t bins_of_rows[],
 }
 
 template<typename BINS>
-void RowBins::AddRows(typename BINS::Word words[], const optional_idx position,
+void RowBins::AddRows(BINS::Word words[], const optional_idx position,
                       const data_ptr_t rows[], const idx_t count) {
   const auto at_position = positional && position.IsValid();
   D_ASSERT(!at_position || position.GetIndex() + count <= row_bins_capacity);
@@ -704,10 +704,9 @@ static idx_t MarkRows(const LOADS& loads, const uint32_t words[],
 }
 
 template<typename BINS>
-idx_t RowBins::KeepRows(const typename BINS::Word words[],
-                        const optional_idx position, const data_ptr_t rows[],
-                        const idx_t count, validity_t kept[],
-                        validity_t dropped[]) const {
+idx_t RowBins::KeepRows(const BINS::Word words[], const optional_idx position,
+                        const data_ptr_t rows[], const idx_t count,
+                        validity_t kept[], validity_t dropped[]) const {
   const auto loads = MergedLoads(BINS::MAXIMUM);
   if (positional && position.IsValid()) {
     D_ASSERT(position.GetIndex() + count <= row_bins_capacity);

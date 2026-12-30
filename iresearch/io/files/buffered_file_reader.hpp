@@ -43,7 +43,7 @@ class BufferedFileReader : public ReadStream {
  private:
   idx_t file_size;
   //! The bytes of the file before the ones in the buffer
-  idx_t total_read;
+  idx_t total_read{0};
 };
 
 }  // namespace duckdb

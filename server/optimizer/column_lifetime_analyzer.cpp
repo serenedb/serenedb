@@ -35,9 +35,9 @@ namespace duckdb {
 void ColumnLifetimeAnalyzer::ExtractUnusedColumnBindings(
   const std::vector<ColumnBinding>& bindings,
   column_binding_set_t& unused_bindings) {
-  for (idx_t i = 0; i < bindings.size(); i++) {
-    if (column_references.find(bindings[i]) == column_references.end()) {
-      unused_bindings.insert(bindings[i]);
+  for (const auto& binding : bindings) {
+    if (column_references.find(binding) == column_references.end()) {
+      unused_bindings.insert(binding);
     }
   }
 }

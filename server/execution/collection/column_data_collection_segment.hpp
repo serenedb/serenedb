@@ -98,13 +98,13 @@ class ColumnDataCollectionSegment {
  public:
   //! The allocator and allocation statistics
   std::shared_ptr<ColumnDataAllocator> allocator;
-  idx_t total_allocated;
-  idx_t last_chunk_total_allocated;
+  idx_t total_allocated{0};
+  idx_t last_chunk_total_allocated{0};
 
   //! The types of the chunks
   std::vector<LogicalType> types;
   //! The number of entries in the internal column data
-  idx_t count;
+  idx_t count{0};
   //! Set of chunk meta data
   std::vector<ChunkMetaData> chunk_data;
   //! Set of vector meta data

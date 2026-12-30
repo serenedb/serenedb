@@ -37,7 +37,7 @@ class ByteArrayLengthColumnReader : public ColumnReader {
   ByteArrayLengthColumnReader(const ParquetReader& reader,
                               const ParquetColumnSchema& schema);
 
-  idx_t fixed_width_string_length;
+  idx_t fixed_width_string_length{DConstants::INVALID_INDEX};
 
   bool ReadsByteLengths() const final { return true; }
   std::unique_ptr<BaseStatistics> Stats(

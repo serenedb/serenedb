@@ -22,12 +22,12 @@
 namespace duckdb {
 
 struct BuildSize {
-  double left_side;
-  double right_side;
+  double left_side{1};
+  double right_side{1};
 
   // Initialize with 1 so the build side is just the cardinality if types aren't
   // known.
-  BuildSize() : left_side(1), right_side(1) {}
+  BuildSize() {}
 };
 
 enum class RecursiveProbeSidePreference : uint8_t {

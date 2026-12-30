@@ -283,7 +283,7 @@ static duckdb::TimePoint tBegin; /* Monotonic time at start */
 /*
 ** Begin timing an operation
 */
-static void beginTimer(void) {
+static void beginTimer() {
   if (enableTimer) {
     getrusage(RUSAGE_SELF, &sBegin);
     tBegin = duckdb::TimePoint::Tick();
@@ -299,7 +299,7 @@ static double timeDiff(struct timeval* pStart, struct timeval* pEnd) {
 /*
 ** Print the timing results.
 */
-static void endTimer(void) {
+static void endTimer() {
   if (enableTimer) {
     if (PrintPsqlTiming(tBegin.ElapsedSeconds() * 1000.0)) {
       return;
@@ -478,7 +478,7 @@ void ShellState::Print(duckdb::string_t str) {
 
 void ShellState::Print(const char* str) { Print(PrintOutput::STDOUT, str); }
 
-ShellState::ShellState() : seenInterrupt(0), program_name("serenedb") {
+ShellState::ShellState() : seenInterrupt(0) {
   nullValue = "NULL";
   strcpy(continuePrompt, "  ");
   strcpy(continuePromptSelected, "  ");
@@ -816,7 +816,7 @@ std::string ShellState::EscapeCString(std::string_view str) {
       result += c;
     }
   }
-  result += "\"";
+  result += '\"';
   return result;
 }
 
@@ -1439,12 +1439,12 @@ FILE* ShellState::OpenOutputFile(const char* zFile, int bTextMode) {
   } else if (strcmp(zFile, "stderr") == 0) {
     f = stderr;
   } else if (strcmp(zFile, "off") == 0) {
-    f = 0;
+    f = nullptr;
   } else {
     const std::string expanded_path =
       duckdb::FileSystem::ExpandPath(zFile, /*opener=*/nullptr);
     f = fopen(expanded_path.c_str(), bTextMode ? "w" : "wb");
-    if (f == 0) {
+    if (f == nullptr) {
       Print(PrintOutput::STDERR,
             absl::StrCat("Error: cannot open \"", zFile, "\"\n"));
     }
@@ -1976,7 +1976,7 @@ bool ShellState::ImportData(std::span<const std::string> args) {
     absl::StrAppend(&import_query, ", ", SQLIdentifier::ToString(entry.first),
                     "=", SQLString::ToString(entry.second));
   }
-  import_query += ")";
+  import_query += ')';
   auto result = con.Query(import_query);
   if (result->HasError()) {
     PrintDatabaseError(
@@ -2483,14 +2483,10 @@ MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
     idx_t maxlen = 0;
     for (auto& r : result) {
       idx_t len = r.size();
-      if (len > maxlen) {
-        maxlen = len;
-      }
+      maxlen = std::max(maxlen, len);
     }
     idx_t nPrintCol = 80 / (maxlen + 2);
-    if (nPrintCol < 1) {
-      nPrintCol = 1;
-    }
+    nPrintCol = std::max<idx_t>(nPrintCol, 1);
     idx_t nPrintRow = (result.size() + nPrintCol - 1) / nPrintCol;
     for (idx_t i = 0; i < nPrintRow; i++) {
       for (idx_t j = i; j < result.size(); j += nPrintRow) {
@@ -3408,17 +3404,17 @@ void ShellState::Initialize() {
     "schema}"
     "{color:reset} S ");
   std::vector<std::string> default_components;
-  default_components.push_back(
+  default_components.emplace_back(
     "{setting:progress_bar_percentage} {setting:progress_bar}{setting:eta}");
-  default_components.push_back(
+  default_components.emplace_back(
     "{align:right}{min_size:18}{hide_if_contains:0 bytes}Written: "
     "{setting:bytes_written}");
-  default_components.push_back(
+  default_components.emplace_back(
     "{align:right}{min_size:15}{hide_if_contains:0 bytes}Read: "
     "{setting:bytes_read}");
-  default_components.push_back(
+  default_components.emplace_back(
     "{align:right}{min_size:17}Memory: {setting:memory_usage}");
-  default_components.push_back(
+  default_components.emplace_back(
     "{align:right}{min_size:15}{hide_if_contains:0 bytes}Swap: "
     "{setting:swap_usage}");
   progress_bar = std::make_unique<ShellProgressBar>();
@@ -3791,7 +3787,7 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
   data.out = stdout;
 
   setBinaryMode(stdin, 0);
-  setvbuf(stderr, 0, _IONBF, 0); /* Make sure stderr is unbuffered */
+  setvbuf(stderr, nullptr, _IONBF, 0); /* Make sure stderr is unbuffered */
   data.stdin_is_interactive = IsStdStreamAConsole(0);
   data.stdout_is_console = IsStdStreamAConsole(1);
   data.stdout_is_terminal = data.stdout_is_console;
@@ -3932,7 +3928,7 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
     auto& option = *command_line_option;
     // parse arguments
     std::vector<std::string> arguments;
-    arguments.push_back(option.option);
+    arguments.emplace_back(option.option);
     if (has_inline_value) {
       if (option.argument_count != 1) {
         data.PrintDatabaseError(
@@ -4150,7 +4146,7 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
         linenoiseSetCompletionCallback(linenoise_completion);
         linenoiseSetFormatCallback(linenoise_format);
       }
-      data.in = 0;
+      data.in = nullptr;
       // the line editor needs the colors up front
       data.DetectDarkLightMode();
       rc = data.ProcessInput(InputMode::STANDARD);

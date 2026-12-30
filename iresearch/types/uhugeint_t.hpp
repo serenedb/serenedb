@@ -23,68 +23,87 @@
 
 namespace duckdb {
 
-// Forward declaration to allow conversion between hugeint and uhugeint
-struct hugeint_t;  // NOLINT
+// The two types convert to each other
+struct hugeint_t;   // NOLINT
+struct uhugeint_t;  // NOLINT
 
-//! The operators that don't depend on the sign of a 128-bit integer
-struct Int128Operators {
-  template<typename T>
-  T operator+(this const T& lhs, const std::type_identity_t<T>& rhs) {
-    unsigned long long carry;
-    const auto low = __builtin_addcll(lhs.lower, rhs.lower, 0, &carry);
-    const auto high =
-      __builtin_addcll(static_cast<uint64_t>(lhs.upper),
-                       static_cast<uint64_t>(rhs.upper), carry, &carry);
-    return T(static_cast<decltype(T::upper)>(high), low);
-  }
-  template<typename T>
-  T operator*(this const T& lhs, const std::type_identity_t<T>& rhs) {
-    return T::FromUint128(lhs.ToUint128() * rhs.ToUint128());
-  }
-  template<typename T>
-  T operator&(this const T& lhs, const std::type_identity_t<T>& rhs) {
-    return T(lhs.upper & rhs.upper, lhs.lower & rhs.lower);
-  }
-  template<typename T>
-  T operator|(this const T& lhs, const std::type_identity_t<T>& rhs) {
-    return T(lhs.upper | rhs.upper, lhs.lower | rhs.lower);
-  }
-  template<typename T>
-  T operator^(this const T& lhs, const std::type_identity_t<T>& rhs) {
-    return T(lhs.upper ^ rhs.upper, lhs.lower ^ rhs.lower);
-  }
-  template<typename T>
-  T operator~(this const T& value) {
-    return T(~value.upper, ~value.lower);
-  }
+template<typename T>
+concept Int128 = std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>;
 
-  auto& operator+=(this auto& lhs, const auto& rhs) { return lhs = lhs + rhs; }
-  auto& operator-=(this auto& lhs, const auto& rhs) { return lhs = lhs - rhs; }
-  auto& operator*=(this auto& lhs, const auto& rhs) { return lhs = lhs * rhs; }
-  auto& operator/=(this auto& lhs, const auto& rhs) { return lhs = lhs / rhs; }
-  auto& operator%=(this auto& lhs, const auto& rhs) { return lhs = lhs % rhs; }
-  auto& operator>>=(this auto& lhs, const auto& rhs) {
-    return lhs = lhs >> rhs;
-  }
-  auto& operator<<=(this auto& lhs, const auto& rhs) {
-    return lhs = lhs << rhs;
-  }
-  auto& operator&=(this auto& lhs, const auto& rhs) { return lhs = lhs & rhs; }
-  auto& operator|=(this auto& lhs, const auto& rhs) { return lhs = lhs | rhs; }
-  auto& operator^=(this auto& lhs, const auto& rhs) { return lhs = lhs ^ rhs; }
+//! The operators that don't depend on the sign. They are no members of a base
+//! class: loops over a struct with a base class aren't vectorized
+template<Int128 T>
+T operator+(const T& lhs, const std::type_identity_t<T>& rhs) {
+  unsigned long long carry;
+  const auto low = __builtin_addcll(lhs.lower, rhs.lower, 0, &carry);
+  const auto high =
+    __builtin_addcll(static_cast<uint64_t>(lhs.upper),
+                     static_cast<uint64_t>(rhs.upper), carry, &carry);
+  return T(static_cast<decltype(T::upper)>(high), low);
+}
+template<Int128 T>
+T operator*(const T& lhs, const std::type_identity_t<T>& rhs) {
+  return T::FromUint128(lhs.ToUint128() * rhs.ToUint128());
+}
+template<Int128 T>
+T operator&(const T& lhs, const std::type_identity_t<T>& rhs) {
+  return T(lhs.upper & rhs.upper, lhs.lower & rhs.lower);
+}
+template<Int128 T>
+T operator|(const T& lhs, const std::type_identity_t<T>& rhs) {
+  return T(lhs.upper | rhs.upper, lhs.lower | rhs.lower);
+}
+template<Int128 T>
+T operator^(const T& lhs, const std::type_identity_t<T>& rhs) {
+  return T(lhs.upper ^ rhs.upper, lhs.lower ^ rhs.lower);
+}
+template<Int128 T>
+T operator~(const T& value) {
+  return T(~value.upper, ~value.lower);
+}
 
-  //! Doesn't check for overflow
-  template<typename T>
-    requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
-  explicit operator T(this const auto& value) {
-    return static_cast<T>(value.lower);
-  }
-  explicit operator bool(this const auto& value) {
-    return (value.upper | value.lower) != 0;
-  }
-};
+template<Int128 T>
+T& operator+=(T& lhs, const auto& rhs) {
+  return lhs = lhs + rhs;
+}
+template<Int128 T>
+T& operator-=(T& lhs, const auto& rhs) {
+  return lhs = lhs - rhs;
+}
+template<Int128 T>
+T& operator*=(T& lhs, const auto& rhs) {
+  return lhs = lhs * rhs;
+}
+template<Int128 T>
+T& operator/=(T& lhs, const auto& rhs) {
+  return lhs = lhs / rhs;
+}
+template<Int128 T>
+T& operator%=(T& lhs, const auto& rhs) {
+  return lhs = lhs % rhs;
+}
+template<Int128 T>
+T& operator>>=(T& lhs, const auto& rhs) {
+  return lhs = lhs >> rhs;
+}
+template<Int128 T>
+T& operator<<=(T& lhs, const auto& rhs) {
+  return lhs = lhs << rhs;
+}
+template<Int128 T>
+T& operator&=(T& lhs, const auto& rhs) {
+  return lhs = lhs & rhs;
+}
+template<Int128 T>
+T& operator|=(T& lhs, const auto& rhs) {
+  return lhs = lhs | rhs;
+}
+template<Int128 T>
+T& operator^=(T& lhs, const auto& rhs) {
+  return lhs = lhs ^ rhs;
+}
 
-struct uhugeint_t : Int128Operators {  // NOLINT
+struct uhugeint_t {  // NOLINT
  public:
   uint64_t lower;
   uint64_t upper;
@@ -220,6 +239,13 @@ struct uhugeint_t : Int128Operators {  // NOLINT
     const auto high = (upper << (shift & 63)) | (lower >> 1 >> (~shift & 63));
     return shift & 64 ? uhugeint_t(low, 0) : uhugeint_t(high, low);
   }
+  //! Doesn't check for overflow
+  template<typename T>
+    requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+  explicit operator T() const {
+    return static_cast<T>(lower);
+  }
+  explicit operator bool() const { return (upper | lower) != 0; }
   operator hugeint_t()
     const;  // NOLINT: Allow implicit conversion from `uhugeint_t`
 

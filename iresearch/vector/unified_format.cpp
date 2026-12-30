@@ -15,8 +15,7 @@
 
 namespace duckdb {
 
-UnifiedVectorFormat::UnifiedVectorFormat()
-  : sel(nullptr), data(nullptr), physical_type(PhysicalType::INVALID) {}
+UnifiedVectorFormat::UnifiedVectorFormat() {}
 
 UnifiedVectorFormat::UnifiedVectorFormat(UnifiedVectorFormat&& other) noexcept
   : sel(nullptr), data(nullptr), physical_type(PhysicalType::INVALID) {

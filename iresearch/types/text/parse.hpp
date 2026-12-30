@@ -141,7 +141,7 @@ template<typename T>
   }
   idx_t pos = 0;
   bool negative = false;
-  if (std::is_signed<T>::value && value[0] == '-') {
+  if (std::is_signed_v<T> && value[0] == '-') {
     negative = true;
     pos = 1;
   }
@@ -459,12 +459,12 @@ template<typename T>
 struct TextParse {
   template<typename FORM>
   static constexpr bool STRICT_FORM =
-    std::is_same<FORM, TextForm::DuckDBStrict>::value;
+    std::is_same_v<FORM, TextForm::DuckDBStrict>;
   template<typename FORM>
   static constexpr bool POSTGRES_FORM =
-    std::is_same<FORM, TextForm::Postgres>::value;
+    std::is_same_v<FORM, TextForm::Postgres>;
   template<typename FORM>
-  static constexpr bool JSON_FORM = std::is_same<FORM, TextForm::Json>::value;
+  static constexpr bool JSON_FORM = std::is_same_v<FORM, TextForm::Json>;
   template<typename FORM>
   static constexpr bool TIMESTAMP_STRICT =
     STRICT_FORM<FORM> || POSTGRES_FORM<FORM>;
@@ -485,14 +485,13 @@ struct TextParse {
 
   template<typename T>
   static constexpr bool WIDE_INTEGER =
-    std::is_same<T, hugeint_t>::value || std::is_same<T, uhugeint_t>::value;
+    std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>;
   template<typename T>
   static constexpr bool INTEGER =
-    (std::is_integral<T>::value && !std::is_same<T, bool>::value) ||
-    WIDE_INTEGER<T>;
+    (std::is_integral_v<T> && !std::is_same_v<T, bool>) || WIDE_INTEGER<T>;
   template<typename T>
   static constexpr bool SIGNED_INTEGER =
-    std::is_same<T, hugeint_t>::value || std::is_signed<T>::value;
+    std::is_same_v<T, hugeint_t> || std::is_signed_v<T>;
 
   template<typename FORM, typename T>
   [[gnu::always_inline]] static TextParsed Integer(const char* value,
@@ -501,8 +500,7 @@ struct TextParse {
     static_assert(INTEGER<T>, "Integer parses integers");
     if (!(STRICT_FORM<FORM> && LeadingZero(value, size))) {
       if constexpr (WIDE_INTEGER<T>) {
-        typename std::conditional<SIGNED_INTEGER<T>, int64_t, uint64_t>::type
-          narrow;
+        std::conditional_t<SIGNED_INTEGER<T>, int64_t, uint64_t> narrow;
         if (FastInteger(value, size, limit, narrow)) {
           out = T(narrow);
           return Parsed(size);
@@ -542,7 +540,7 @@ struct TextParse {
   [[gnu::always_inline]] static TextParsed Float(const char* value, idx_t size,
                                                  const char* limit,
                                                  char separator, T& out) {
-    if constexpr (std::is_same<T, double>::value && !JSON_FORM<FORM>) {
+    if constexpr (std::is_same_v<T, double> && !JSON_FORM<FORM>) {
       if (!(STRICT_FORM<FORM> && LeadingZero(value, size)) &&
           FastDouble(value, size, limit, out, separator)) {
         return Parsed(size);
@@ -1011,16 +1009,15 @@ struct TextParse {
 
   template<typename T>
   using IntegerMagnitude =
-    typename std::conditional<WIDE_INTEGER<T>, unsigned __int128,
-                              uint64_t>::type;
+    std::conditional_t<WIDE_INTEGER<T>, unsigned __int128, uint64_t>;
 
   template<typename T>
   static IntegerMagnitude<T> IntegerBound(bool negative) {
     using M = IntegerMagnitude<T>;
     M maximum;
-    if constexpr (std::is_same<T, hugeint_t>::value) {
+    if constexpr (std::is_same_v<T, hugeint_t>) {
       maximum = (M(1) << 127) - 1;
-    } else if constexpr (std::is_same<T, uhugeint_t>::value) {
+    } else if constexpr (std::is_same_v<T, uhugeint_t>) {
       maximum = ~M(0);
     } else {
       maximum = static_cast<M>(NumericLimits<T>::Maximum());
@@ -1036,10 +1033,10 @@ struct TextParse {
                            T& out) {
     const auto value =
       negative ? IntegerMagnitude<T>(0) - magnitude : magnitude;
-    if constexpr (std::is_same<T, hugeint_t>::value) {
+    if constexpr (std::is_same_v<T, hugeint_t>) {
       out = hugeint_t(static_cast<int64_t>(static_cast<uint64_t>(value >> 64)),
                       static_cast<uint64_t>(value));
-    } else if constexpr (std::is_same<T, uhugeint_t>::value) {
+    } else if constexpr (std::is_same_v<T, uhugeint_t>) {
       out = uhugeint_t(static_cast<uint64_t>(value >> 64),
                        static_cast<uint64_t>(value));
     } else {
@@ -1172,8 +1169,9 @@ struct TextParse {
   template<typename T>
   struct IntegerFractionState {
     using Result = T;
-    using Store = typename std::conditional<
-      WIDE_INTEGER<T> || std::is_same<T, uint64_t>::value, T, int64_t>::type;
+    using Store =
+      std::conditional_t<WIDE_INTEGER<T> || std::is_same_v<T, uint64_t>, T,
+                         int64_t>;
     using M = IntegerMagnitude<T>;
     static constexpr idx_t DIGITS = WIDE_INTEGER<T>
                                       ? NumericLimits<uhugeint_t>::Digits()
@@ -1252,7 +1250,7 @@ struct TextParse {
 
     template<typename S, bool NEGATIVE>
     static bool Resolve(S& state, int32_t exponent) {
-      using M = typename S::M;
+      using M = S::M;
       const M store_bound = IntegerBound<typename S::Store>(NEGATIVE);
       M total = state.integer;
       M fraction = 0;

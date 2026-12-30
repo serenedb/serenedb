@@ -19,11 +19,11 @@ namespace duckdb {
 
 class TableInOutLocalState : public OperatorState {
  public:
-  TableInOutLocalState() : row_index(0), new_row(true) {}
+  TableInOutLocalState() {}
 
   std::unique_ptr<LocalTableFunctionState> local_state;
-  idx_t row_index;
-  bool new_row;
+  idx_t row_index{0};
+  bool new_row{true};
   DataChunk input_chunk;
   idx_t current_ordinality_idx = 1;
 };
@@ -76,8 +76,8 @@ std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(
     for (idx_t k = 0; k < input_length; k++) {
       input_types.push_back(child_types[k]);
     }
-    for (idx_t k = 0; k < projected_input.size(); k++) {
-      D_ASSERT(projected_input[k] >= input_length);
+    for (const auto column : projected_input) {
+      D_ASSERT(column >= input_length);
     }
     result->input_chunk.Initialize(context.client, input_types);
   }

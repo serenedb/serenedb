@@ -86,7 +86,7 @@ class BoundAggregateExpression : public Expression {
   //! The aggregate type (distinct or non-distinct)
   AggregateType aggr_type;
   //! Whether or not we are exporting state in this aggregate
-  AggregateStateExportMode state_export_mode;
+  AggregateStateExportMode state_export_mode{AggregateStateExportMode::NONE};
 
   //! Filter for this aggregate
   std::unique_ptr<Expression> filter;

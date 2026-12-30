@@ -443,7 +443,7 @@ class ExpressionBinder {
     const FunctionExpression& function, const sdb::catalog::Object& func,
     LambdaExpression& lambda_expr, idx_t lambda_expr_idx,
     std::vector<std::unique_ptr<Expression>> bound_children,
-    std::vector<LogicalType> function_child_types, idx_t depth);
+    const std::vector<LogicalType>& function_child_types, idx_t depth);
   bool IsArgumentReference(const ColumnRefExpression& col_ref);
   virtual BindResult BindAggregate(FunctionExpression& expr,
                                    const sdb::catalog::Object& function,

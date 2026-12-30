@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -70,8 +72,8 @@ std::vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
   }
   D_ASSERT(!chain.empty());
   auto bindings = source.get().GetColumnBindings();
-  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-    it->get().DeriveColumnBindings(bindings);
+  for (const auto op : std::views::reverse(chain)) {
+    op.get().DeriveColumnBindings(bindings);
   }
   return bindings;
 }

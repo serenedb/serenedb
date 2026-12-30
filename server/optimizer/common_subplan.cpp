@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
 #include <span>
 #include <string_view>
 
@@ -348,7 +349,7 @@ class PlanSignatureTableIndexMap {
           mut_column_ids = irs::Indexes<ColumnIndex>(get.names.size());
           const auto virtual_start = mut_column_ids.size();
           for (const auto& vc : get.virtual_columns) {
-            mut_column_ids.push_back(ColumnIndex(vc.first));
+            mut_column_ids.emplace_back(vc.first);
           }
           absl::c_sort(std::span{mut_column_ids}.subspan(virtual_start),
                        [](const ColumnIndex& lhs, const ColumnIndex& rhs) {
@@ -861,10 +862,7 @@ class CommonSubplanFinder {
   struct StackNode {
     StackNode(std::unique_ptr<LogicalOperator>& op_p, idx_t visit_order_p,
               bool secure_p)
-      : op(op_p),
-        visit_order(visit_order_p),
-        child_index(0),
-        secure(secure_p) {}
+      : op(op_p), visit_order(visit_order_p), secure(secure_p) {}
 
     bool HasMoreChildren() const { return child_index < op->children.size(); }
 
@@ -875,7 +873,7 @@ class CommonSubplanFinder {
 
     std::unique_ptr<LogicalOperator>& op;
     idx_t visit_order;
-    idx_t child_index;
+    idx_t child_index{0};
     bool secure;
   };
 
@@ -977,12 +975,12 @@ class CommonSubplanFinder {
       auto& signature = entry.first.get();
       auto& subplan_info = entry.second;
       if (signature.OperatorCount() == 1) {
-        to_remove.push_back(signature);  // Just one operator in this subplan
+        to_remove.emplace_back(signature);  // Just one operator in this subplan
         continue;
       }
 
       if (subplan_info.subplans.size() == 1) {
-        to_remove.push_back(signature);  // No other identical subplan
+        to_remove.emplace_back(signature);  // No other identical subplan
         continue;
       }
 
@@ -1001,7 +999,7 @@ class CommonSubplanFinder {
           const auto parent_count =
             parent_subplan_count * parent_signature->OperatorCount();
           if (parent_subplan_count != 1 && parent_count >= subplan_count) {
-            to_remove.push_back(
+            to_remove.emplace_back(
               signature);  // Parent is better, this one is redundant
             continue;
           }
@@ -1010,7 +1008,7 @@ class CommonSubplanFinder {
 
       IdentifyOccurrences(subplan_info);
       if (!SelectPrimarySubplan(subplan_info)) {
-        to_remove.push_back(signature);
+        to_remove.emplace_back(signature);
         continue;
       }
     }
@@ -1316,14 +1314,13 @@ class CommonSubplanFinder {
     arena_vector<TableIndex> table_indices(state.allocator);
     arena_vector<std::reference_wrapper<LogicalOperator>> stack(
       state.allocator);
-    stack.push_back(root);
+    stack.emplace_back(root);
     while (!stack.empty()) {
       auto& op = stack.back().get();
       stack.pop_back();
       table_indices.append_range(op.GetTableIndex());
-      for (auto child = op.children.rbegin(); child != op.children.rend();
-           ++child) {
-        stack.push_back(**child);
+      for (auto& child : std::views::reverse(op.children)) {
+        stack.emplace_back(*child);
       }
     }
     return table_indices;

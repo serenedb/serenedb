@@ -213,7 +213,7 @@ void CSVSniffer::GenerateDateFormats(DateTimestampSniffing& format_candidate,
   for (const auto& t : entry->second) {
     auto format_string = GenerateDateFormat(separator, t);
     // don't parse ISO 8601
-    if (format_string.find("%Y-%m-%d") == std::string::npos) {
+    if (!format_string.contains("%Y-%m-%d")) {
       format_candidate.generated_formats.push_back(
         &ParsedDateFormat(format_string));
       format_candidate.generated.push_back(std::move(format_string));
@@ -559,7 +559,7 @@ void CSVSniffer::DetectTypes() {
             auto value = HeaderValue(vector_data[0]);
             best_header_row.push_back(value);
           } else {
-            best_header_row.push_back({});
+            best_header_row.emplace_back();
           }
         }
       }

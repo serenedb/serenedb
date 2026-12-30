@@ -115,9 +115,9 @@ static inline double KahanFinalize(double summed, double err) {
 
 template<typename T>
 static inline void CombineSumStateValue(T& target, const T& source) {
-  if constexpr (std::is_same<T, hugeint_t>::value) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
     target = Hugeint::Add(target, source);
-  } else if constexpr (std::is_same<T, interval_t>::value) {
+  } else if constexpr (std::is_same_v<T, interval_t>) {
     target = AddOperator::Operation<interval_t, interval_t, interval_t>(target,
                                                                         source);
   } else {

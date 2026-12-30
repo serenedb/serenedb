@@ -83,18 +83,11 @@ struct MultiFileColumnDefinition {
       identifier(other.identifier),
       length_of(other.length_of) {}
 
+  MultiFileColumnDefinition(MultiFileColumnDefinition&&) = default;
   MultiFileColumnDefinition& operator=(const MultiFileColumnDefinition& other) {
-    if (this != &other) {
-      name = other.name;
-      type = other.type;
-      children = other.children;
-      default_expression =
-        other.default_expression ? other.default_expression->Copy() : nullptr;
-      identifier = other.identifier;
-      length_of = other.length_of;
-    }
-    return *this;
+    return *this = MultiFileColumnDefinition(other);
   }
+  MultiFileColumnDefinition& operator=(MultiFileColumnDefinition&&) = default;
 
   bool operator==(const MultiFileColumnDefinition& other) const {
     return name == other.name && type == other.type &&
@@ -285,8 +278,7 @@ struct MultiFileConstantMapIndex {
 
 struct MultiFileFilterEntry {
  public:
-  MultiFileFilterEntry()
-    : is_set(false), is_constant(false), index(DConstants::INVALID_INDEX) {}
+  MultiFileFilterEntry() {}
 
  public:
   void Set(MultiFileConstantMapIndex constant_index) {
@@ -307,10 +299,10 @@ struct MultiFileFilterEntry {
   }
 
  private:
-  bool is_set;
-  bool is_constant;
+  bool is_set{false};
+  bool is_constant{false};
   //! ConstantMapIndex if 'is_constant' else this is a LocalIndex
-  idx_t index;
+  idx_t index{DConstants::INVALID_INDEX};
 };
 
 template<typename T>

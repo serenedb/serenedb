@@ -385,7 +385,7 @@ LogicalPlanSQLExportResult LogicalExpressionGet::ExportSQLInput(
   rows->alias = row_alias;
   rows->expected_names.push_back(
     LogicalPlanSQLExportHelpers::FieldIdentifier(0));
-  rows->expected_types.push_back(LogicalType::BIGINT);
+  rows->expected_types.emplace_back(LogicalType::BIGINT);
   for (idx_t row = 0; row < get.expressions.size(); row++) {
     // Keep all expressions of a VALUES row in one evaluation group.
     std::vector<FunctionArgument> arguments;

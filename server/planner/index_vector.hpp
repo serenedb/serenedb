@@ -63,12 +63,10 @@ class IndexVector {
   typename std::vector<T>::const_iterator cend() {  // NOLINT: match stl API
     return internal_vector.cend();
   }
-  typename std::vector<T>::const_iterator begin()
-    const {  // NOLINT: match stl API
+  std::vector<T>::const_iterator begin() const {  // NOLINT: match stl API
     return internal_vector.begin();
   }
-  typename std::vector<T>::const_iterator end()
-    const {  // NOLINT: match stl API
+  std::vector<T>::const_iterator end() const {  // NOLINT: match stl API
     return internal_vector.end();
   }
 

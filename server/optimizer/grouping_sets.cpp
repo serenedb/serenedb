@@ -101,7 +101,7 @@ static int64_t GetGroupingValue(
   const std::vector<ProjectionIndex>& grouping_function) {
   int64_t grouping_value = 0;
   for (idx_t i = 0; i < grouping_function.size(); i++) {
-    if (grouping_set.find(grouping_function[i]) == grouping_set.end()) {
+    if (!grouping_set.contains(grouping_function[i])) {
       // we do not group on this column in this grouping set
       grouping_value += 1LL << (grouping_function.size() - (i + 1));
     }
@@ -383,13 +383,12 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
     for (auto& group_idx : grouping_set) {
       level.group_positions[group_idx] = level.output_types.size();
       level.output_types.push_back(aggr.groups[group_idx]->GetReturnType());
-      level.output_names.push_back(
-        Identifier(absl::StrCat("group_", group_idx.GetIndex())));
+      level.output_names.emplace_back(
+        absl::StrCat("group_", group_idx.GetIndex()));
     }
     for (idx_t aggr_idx = 0; aggr_idx < aggregate_count; aggr_idx++) {
       level.output_types.push_back(state_types[aggr_idx]);
-      level.output_names.push_back(
-        Identifier(absl::StrCat("state_", aggr_idx)));
+      level.output_names.emplace_back(absl::StrCat("state_", aggr_idx));
     }
 
     level.aggregate = std::make_unique<LogicalAggregate>(
@@ -466,7 +465,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
     for (auto& grouping_function : aggr.grouping_functions) {
       int64_t grouping_value = 0;
       for (idx_t i = 0; i < grouping_function.size(); i++) {
-        if (grouping_set.find(grouping_function[i]) == grouping_set.end()) {
+        if (!grouping_set.contains(grouping_function[i])) {
           // we do not group on this column in this grouping set
           grouping_value += 1LL << (grouping_function.size() - (i + 1));
         }

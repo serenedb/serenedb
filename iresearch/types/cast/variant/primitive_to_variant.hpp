@@ -16,8 +16,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/variant/type_axis.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 struct PlainPayload {};
 
@@ -168,5 +167,4 @@ bool ConvertPrimitiveToVariant(
     other);
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

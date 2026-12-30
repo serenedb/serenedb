@@ -22,7 +22,7 @@
 namespace duckdb {
 namespace {
 
-static bool SuffixFunction(const string_t& str, const string_t& suffix) {
+bool SuffixFunction(const string_t& str, const string_t& suffix) {
   auto suffix_size = suffix.GetSize();
   auto str_size = str.GetSize();
   if (suffix_size > str_size) {
@@ -35,7 +35,7 @@ static bool SuffixFunction(const string_t& str, const string_t& suffix) {
 
 struct SuffixOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(const TA& left, const TB& right) {
+  static TR Operation(const TA& left, const TB& right) {
     return SuffixFunction(left, right);
   }
 };

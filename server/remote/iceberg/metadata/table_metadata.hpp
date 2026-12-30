@@ -116,7 +116,7 @@ struct IcebergTableMetadata {
   //! Version extraction and identification
   static std::string GetTableVersionFromHint(const std::string& path,
                                              FileSystem& fs,
-                                             std::string version_format);
+                                             const std::string& version_format);
   static std::string GuessTableVersion(const std::string& meta_path,
                                        FileSystem& fs,
                                        const IcebergOptions& options);

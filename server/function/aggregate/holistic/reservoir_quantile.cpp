@@ -478,9 +478,8 @@ std::unique_ptr<FunctionData> BindReservoirQuantile(
 static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
   Deserializer& deserializer, BoundAggregateFunction& function);
 
-static void SetDecimalImplementation(BoundAggregateFunction& function,
-                                     const LogicalType& decimal_type,
-                                     bool is_list) {
+void SetDecimalImplementation(BoundAggregateFunction& function,
+                              const LogicalType& decimal_type, bool is_list) {
   auto declared_arguments = function.GetArguments();
   if (is_list) {
     function.ReplaceImplementation(
@@ -503,7 +502,7 @@ static void SetDecimalImplementation(BoundAggregateFunction& function,
   function.SetDeserializeCallback(DeserializeReservoirQuantileDecimal);
 }
 
-static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
+std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
   Deserializer& deserializer, BoundAggregateFunction& function) {
   auto result = ReservoirQuantileBindData::Deserialize(deserializer, function);
   auto& bind_data = downCast<ReservoirQuantileBindData>(*result);

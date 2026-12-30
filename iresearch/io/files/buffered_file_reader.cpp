@@ -22,8 +22,7 @@ BufferedFileReader::BufferedFileReader(FileSystem& fs,
                                        std::unique_ptr<FileHandle> handle_p)
   : fs(fs),
     data(std::make_unique_for_overwrite<data_t[]>(BUFFER_SIZE)),
-    handle(std::move(handle_p)),
-    total_read(0) {
+    handle(std::move(handle_p)) {
   SetReadWindow(data.get(), 0);
   file_size = NumericCast<idx_t>(fs.GetFileSize(*handle));
 }

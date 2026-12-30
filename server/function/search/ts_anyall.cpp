@@ -74,7 +74,7 @@ void FromTokenizeListInAnyAllOf(
     min_match = value_min_match;
   }
 
-  SDB_ASSERT(tokenize_call.GetChildren().size() >= 1 &&
+  SDB_ASSERT(!tokenize_call.GetChildren().empty() &&
              tokenize_call.GetChildren().size() <= 2);
   const auto* list_const = TryGetConstant(*tokenize_call.GetChildren()[0]);
   if (!list_const) {
@@ -183,7 +183,7 @@ void ExtractAnyAllOfArgs(
   uint32_t& min_match) {
   static constexpr std::string_view kSyntaxHint =
     "Example: ts_any(['a', 'b'], 1) (OR), ts_all(['a', 'b']) (AND).";
-  SDB_ASSERT(func.GetChildren().size() >= 1 && func.GetChildren().size() <= 2);
+  SDB_ASSERT(!func.GetChildren().empty() && func.GetChildren().size() <= 2);
   SDB_ASSERT(is_any || func.GetChildren().size() == 1);
 
   const auto& list_expr = *func.GetChildren()[0];

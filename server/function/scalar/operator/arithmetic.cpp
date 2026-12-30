@@ -11,6 +11,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -146,7 +147,7 @@ struct MonotonePropagateStatistics {
 };
 
 struct DecimalArithmeticBindData : public FunctionData {
-  DecimalArithmeticBindData() : check_overflow(false) {}
+  DecimalArithmeticBindData() {}
 
   std::unique_ptr<FunctionData> Copy() const override {
     auto res = std::make_unique<DecimalArithmeticBindData>();
@@ -159,7 +160,7 @@ struct DecimalArithmeticBindData : public FunctionData {
     return other.check_overflow == check_overflow;
   }
 
-  bool check_overflow;
+  bool check_overflow{false};
 };
 
 template<typename OP, typename PROPAGATE, typename BASEOP>
@@ -258,20 +259,18 @@ std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(
 
   // get the max width and scale of the input arguments
   uint8_t max_width = 0, max_scale = 0, max_width_over_scale = 0;
-  for (idx_t i = 0; i < arguments.size(); i++) {
-    if (arguments[i]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+  for (const auto& argument : arguments) {
+    if (argument->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
       continue;
     }
     uint8_t width, scale;
     auto can_convert =
-      arguments[i]->GetReturnType().GetDecimalProperties(width, scale);
+      argument->GetReturnType().GetDecimalProperties(width, scale);
     if (!can_convert) {
       throw InternalException("Could not convert type %s to a decimal.",
-                              arguments[i]->GetReturnType().ToString());
+                              argument->GetReturnType().ToString());
     }
-    if (width > max_width) {
-      max_width = width;
-    }
+    max_width = std::max(max_width, width);
     max_scale = std::max<uint8_t>(scale, max_scale);
     max_width_over_scale =
       std::max<uint8_t>(width - scale, max_width_over_scale);
@@ -370,7 +369,7 @@ std::unique_ptr<FunctionData> DeserializeDecimalArithmetic(
   bound_function.SetStatisticsCallback(
     nullptr);  // TODO we likely dont want to do stats prop again
   bound_function.SetReturnType(return_type);
-  bound_function.GetArguments() = arguments;
+  bound_function.GetArguments() = std::move(arguments);
 
   auto bind_data = std::make_unique<DecimalArithmeticBindData>();
   bind_data->check_overflow = check_overflow;
@@ -447,7 +446,8 @@ ScalarFunction DecimalBinary(const LogicalType& type,
 }
 
 template<typename TA, typename TB, typename TR, typename OP>
-ScalarFunction TemporalBinary(std::vector<ArgProperties> properties = {}) {
+ScalarFunction TemporalBinary(
+  const std::vector<ArgProperties>& properties = {}) {
   ScalarFunction function(
     {PrimitiveToLogicalType<TA>(), PrimitiveToLogicalType<TB>()},
     PrimitiveToLogicalType<TR>(),
@@ -901,16 +901,16 @@ std::unique_ptr<FunctionData> BindDecimalMultiply(
 
   uint8_t result_width = 0, result_scale = 0;
   uint8_t max_width = 0;
-  for (idx_t i = 0; i < arguments.size(); i++) {
-    if (arguments[i]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+  for (const auto& argument : arguments) {
+    if (argument->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
       continue;
     }
     uint8_t width, scale;
     auto can_convert =
-      arguments[i]->GetReturnType().GetDecimalProperties(width, scale);
+      argument->GetReturnType().GetDecimalProperties(width, scale);
     if (!can_convert) {
       throw InternalException("Could not convert type %s to a decimal?",
-                              arguments[i]->GetReturnType().ToString());
+                              argument->GetReturnType().ToString());
     }
     max_width = std::max<uint8_t>(width, max_width);
     result_width += width;

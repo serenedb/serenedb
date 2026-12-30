@@ -149,7 +149,7 @@ inline bool TryDivideInterval(interval_t left, double right,
 
 struct MultiplyOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return left * right;
   }
 

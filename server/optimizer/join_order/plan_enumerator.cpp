@@ -62,7 +62,7 @@ PlanEnumerator::GetAllNeighborRelationSets(
   const auto count = (idx_t{1} << neighbors.size()) - 1;
   subsets.reserve(count);
   for (const auto neighbor : neighbors) {
-    subsets.push_back(set_manager.GetJoinRelation(neighbor));
+    subsets.emplace_back(set_manager.GetJoinRelation(neighbor));
   }
   for (idx_t i = 0; i < subsets.size(); i++) {
     auto& subset = subsets[i].get();
@@ -70,7 +70,7 @@ PlanEnumerator::GetAllNeighborRelationSets(
       absl::c_upper_bound(neighbors, subset.relations[subset.count - 1]);
     for (auto next = static_cast<idx_t>(greater - neighbors.begin());
          next < neighbors.size(); next++) {
-      subsets.push_back(set_manager.Union(subset, subsets[next]));
+      subsets.emplace_back(set_manager.Union(subset, subsets[next]));
     }
   }
   SDB_ASSERT(subsets.size() == count);
@@ -98,7 +98,7 @@ std::unique_ptr<DPJoinNode> PlanEnumerator::CreateJoinTree(
                                                     right.set)) {
       continue;
     }
-    applicable_connections.push_back(connection);
+    applicable_connections.emplace_back(connection);
     optional_ptr<JoinCandidate> candidate;
     for (auto& entry : candidates) {
       if (entry.join_operator == connection.join_operator &&
@@ -285,7 +285,7 @@ bool PlanEnumerator::EnumerateGrown(JoinRelationSet& set,
     if (plans.contains(grown) && !emit(grown)) {
       return false;
     }
-    grown_sets.push_back(grown);
+    grown_sets.emplace_back(grown);
   }
 
   for (const auto neighbor : neighbors) {
@@ -356,7 +356,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
     join_relations;  // T in the paper
   for (idx_t i = 0; i < query_graph_manager.relation_manager.NumRelations();
        i++) {
-    join_relations.push_back(
+    join_relations.emplace_back(
       query_graph_manager.set_manager.GetJoinRelation(RelationIndex(i)));
   }
   struct PairCost {
@@ -473,7 +473,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
     D_ASSERT(best_right > best_left);
     join_relations.erase(join_relations.begin() + (int64_t)best_right);
     join_relations.erase(join_relations.begin() + (int64_t)best_left);
-    join_relations.push_back(new_set);
+    join_relations.emplace_back(new_set);
   }
   return true;
 }

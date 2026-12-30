@@ -437,8 +437,8 @@ class PhraseSlots {
   }
 
   struct Repeat {
-    typename Leaf::Position pos;
-    const typename Leaf::Position* lead = nullptr;
+    Leaf::Position pos;
+    const Leaf::Position* lead = nullptr;
     uint32_t rank = 0;
   };
 

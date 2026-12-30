@@ -532,7 +532,7 @@ bool JSONStructureNode::EliminateCandidateFormats(
       continue;
     }
 
-    const auto success = [&]() -> bool {
+    const auto success = [&] -> bool {
       switch (type) {
         case LogicalTypeId::DATE:
           return TryParse<TryParseDate, date_t>(string_vector, format,

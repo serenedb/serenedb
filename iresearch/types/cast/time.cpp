@@ -99,7 +99,7 @@ BoundCastInfo DefaultCasts::TemporalCastSwitch(BindCastInput&,
   return irs::Resolve<LogicalTemporalTypes>(source.id(), [&]<typename SRC> {
     return irs::Resolve<LogicalTemporalTypes>(
       target.id(), []<typename DST> -> BoundCastInfo {
-        using To = typename WithoutZone<DST>::Type;
+        using To = WithoutZone<DST>::Type;
         if constexpr (TemporalCast::Exists<SRC, To>()) {
           return TemporalCastInfo<typename WithoutZone<SRC>::Type, To>();
         } else {

@@ -41,7 +41,7 @@ enum class Occur : uint8_t {
 
 inline constexpr size_t kNumOccur = 3;
 
-inline constexpr size_t OccurIndex(Occur occur) noexcept {
+constexpr size_t OccurIndex(Occur occur) noexcept {
   return static_cast<size_t>(occur);
 }
 

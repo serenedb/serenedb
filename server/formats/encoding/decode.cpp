@@ -106,8 +106,8 @@ auto VisitDecoder(TextEncoding encoding, OP&& op) {
 }
 
 template<typename DECODER>
-const typename DECODER::UNIT* CopyUnits(const char* input, idx_t count,
-                                        typename DECODER::UNIT* units) {
+const DECODER::UNIT* CopyUnits(const char* input, idx_t count,
+                               typename DECODER::UNIT* units) {
   memcpy(units, input, count * sizeof(typename DECODER::UNIT));
   if constexpr (DECODER::SWAP) {
     for (idx_t i = 0; i < count; i++) {
@@ -120,7 +120,7 @@ const typename DECODER::UNIT* CopyUnits(const char* input, idx_t count,
 template<typename DECODER>
 Utf8DecodeResult DecodeUnits(const char* input, idx_t size, char* output,
                              idx_t capacity) {
-  using UNIT = typename DECODER::UNIT;
+  using UNIT = DECODER::UNIT;
   const idx_t units = size / sizeof(UNIT);
   const bool direct =
     !DECODER::SWAP && reinterpret_cast<uintptr_t>(input) % alignof(UNIT) == 0;
@@ -244,7 +244,7 @@ void DecodeEncodedBuffer(CSVEncoderBuffer& encoded_buffer, char* target_buffer,
 
 Utf8DecodeResult DecodeToUtf8(TextEncoding encoding, const char* input,
                               idx_t size, char* output, idx_t capacity) {
-  return VisitDecoder(encoding, [&]<typename DECODER>() {
+  return VisitDecoder(encoding, [&]<typename DECODER> {
     return DecodeUnits<DECODER>(input, size, output, capacity);
   });
 }

@@ -541,10 +541,10 @@ std::string SQLFormatter::FormatMultiline(
       result += ' ';
     }
   };
-  auto clause_indent = [&]() -> int32_t {
+  auto clause_indent = [&] -> int32_t {
     return paren_stack.empty() ? 0 : paren_stack.back().inner_clause_indent;
   };
-  auto content_indent = [&]() -> int32_t {
+  auto content_indent = [&] -> int32_t {
     return clause_indent() + indent_size;
   };
 
@@ -1313,7 +1313,7 @@ void SQLFormatter::ExpandTableDefinition(Lines& lines) const {
       out.push_back(absl::StrCat(prefix_part, "(", col_list, ")", suffix));
     } else {
       const std::string col_indent(indent + config.indent_size, ' ');
-      prefix_part += "(";
+      prefix_part += '(';
       out.push_back(std::move(prefix_part));
       for (idx_t c = 0; c < cols.size(); c++) {
         out.push_back(

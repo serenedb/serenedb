@@ -21,8 +21,7 @@ RelationColumnStats::RelationColumnStats(ColumnBinding binding,
                                          Identifier name)
   : binding(binding), distinct_count(distinct_count), name(std::move(name)) {}
 
-RelationStats::RelationStats()
-  : cardinality(1), filter_strength(1), stats_initialized(false) {}
+RelationStats::RelationStats() {}
 
 optional_idx RelationStats::FindColumn(ColumnBinding binding) const {
   for (idx_t column_idx = 0; column_idx < columns.size(); column_idx++) {

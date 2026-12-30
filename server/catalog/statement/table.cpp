@@ -311,7 +311,7 @@ void NameConstraints(const Change& change, const Header& header,
 }
 
 void RenameColumn(Change& change, const Object& table, const Column& column,
-                  std::string new_name) {
+                  const std::string& new_name) {
   CheckColumnIsNew(table, new_name);
   auto definition =
     std::make_shared<TableDefinition>(table.As<TableDefinition>());

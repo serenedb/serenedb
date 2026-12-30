@@ -15,8 +15,7 @@
 #include "iresearch/types/variant/blob_writer.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 struct AnalyzeState {
  public:
@@ -38,9 +37,7 @@ struct WriteState {
       blob_size(blob_size) {}
 
  public:
-  inline data_ptr_t GetDestination() {
-    return blob_data + blob_offset + blob_size;
-  }
+  data_ptr_t GetDestination() { return blob_data + blob_offset + blob_size; }
 
  public:
   uint32_t& keys_offset;
@@ -239,5 +236,4 @@ bool ConvertVariantToVariant(
   return true;
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

@@ -66,7 +66,7 @@ class PhysicalPlan {
  public:
   template<typename T, typename... ARGS>
   PhysicalOperator& Make(ARGS&&... args) {
-    static_assert(std::is_base_of<PhysicalOperator, T>::value,
+    static_assert(std::is_base_of_v<PhysicalOperator, T>,
                   "T must be a physical operator");
     auto ptr = arena.Make<T>(*this, std::forward<ARGS>(args)...);
     ops.push_back(*ptr);

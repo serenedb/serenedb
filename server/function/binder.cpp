@@ -617,8 +617,10 @@ std::vector<LogicalType> LogicalTypes(
   types.reserve(arguments.size());
   for (idx_t i = 0; i < arguments.size(); ++i) {
     auto type = WithoutAny(declared[i]);
-    types.push_back(type.IsComplete() ? std::move(type)
-                                      : arguments[i]->GetReturnType());
+    if (!type.IsComplete()) {
+      type = arguments[i]->GetReturnType();
+    }
+    types.push_back(std::move(type));
   }
   return types;
 }
@@ -1157,7 +1159,10 @@ FunctionBinder::FunctionBinder(Binder& binder) noexcept
 
 Value FunctionBinder::CastToParameterType(ClientContext& context, Value value,
                                           const LogicalType& type) {
-  return NeedsCast(value.type(), type) ? value.CastAs(context, type) : value;
+  if (NeedsCast(value.type(), type)) {
+    return value.CastAs(context, type);
+  }
+  return value;
 }
 
 std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>

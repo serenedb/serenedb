@@ -227,8 +227,7 @@ LogicalPlanSQLExportHelpers::CollectExpressions(const LogicalOperator& op) {
   LogicalOperatorVisitor::EnumerateExpressions(
     op, [&](const std::unique_ptr<Expression>* expression) {
       D_ASSERT(expression && *expression);
-      expressions.push_back(
-        std::reference_wrapper<const Expression>(**expression));
+      expressions.emplace_back(**expression);
     });
   return expressions;
 }

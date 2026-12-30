@@ -117,8 +117,7 @@ static std::unique_ptr<BaseStatistics> RepeatStringStats(
         input_size, NumericCast<uint64_t>(*count), result_size)) {
     return nullptr;
   }
-  if (result_size > string_t::MAX_STRING_SIZE ||
-      result_size > std::numeric_limits<uint32_t>::max()) {
+  if (result_size > string_t::MAX_STRING_SIZE) {
     return nullptr;
   }
   auto result = StringStats::CreateUnknown(input.expr.GetReturnType());

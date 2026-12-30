@@ -90,7 +90,7 @@ void AddWordsMergeAttribute(ExplainNode& node, ScoreMergeType merge) {
 
 // Prints a binary term byte-by-byte, escaping non-printable chars.
 template<typename Term>
-std::string TermToString(Term term) {
+std::string TermToString(const Term& term) {
   std::string s;
   for (auto c : term) {
     if (absl::ascii_isprint(c)) {
@@ -109,7 +109,7 @@ std::string NumericTermValue(bytes_view term, const LogicalType& type) {
   const bool decimal = type.id() == LogicalTypeId::DECIMAL;
   const auto scale = decimal ? duckdb::DecimalType::GetScale(type) : uint8_t{0};
   std::string out;
-  td::DispatchNumericKind(td::IndexedKind(type), [&]<LogicalTypeId K>() {
+  td::DispatchNumericKind(td::IndexedKind(type), [&]<LogicalTypeId K> {
     using T = td::PromotedNumeric<K>;
     if (term.size() != nu::kNumericTermSize<T>) {
       return;

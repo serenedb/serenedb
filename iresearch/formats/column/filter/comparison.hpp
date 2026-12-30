@@ -40,7 +40,7 @@ class ComparisonFilterExecutor final : public FilterExecutor {
       constant(std::move(constant_p)),
       compare_value(
         DispatchComparison(constant.type().InternalType(), comparison_type,
-                           []<typename T, typename OP>() -> compare_value_t {
+                           []<typename T, typename OP> -> compare_value_t {
                              return CompareValue<T, OP>;
                            })) {}
 
@@ -76,7 +76,7 @@ class ComparisonFilterExecutor final : public FilterExecutor {
       uint64_t mask[MASK_WORDS];
       std::fill_n(mask, (approved_tuple_count + 63) / 64, ~uint64_t(0));
       DispatchComparison(constant.type().InternalType(), comparison_type,
-                         [&]<typename T, typename OP>() {
+                         [&]<typename T, typename OP> {
                            MaskFlat<T, OP>(vector, approved_tuple_count, mask);
                          });
       approved_tuple_count =
@@ -88,7 +88,7 @@ class ComparisonFilterExecutor final : public FilterExecutor {
         sel.IsSet() ? sel : *FlatVector::IncrementalSelectionVector();
       approved_tuple_count = DispatchComparison(
         constant.type().InternalType(), comparison_type,
-        [&]<typename T, typename OP>() {
+        [&]<typename T, typename OP> {
           const auto predicate = constant.GetValueUnsafe<T>();
           if (vdata.validity.CannotHaveNull()) {
             return TemplatedSelect<T, OP, false>(vdata, predicate, current_sel,
@@ -114,7 +114,7 @@ class ComparisonFilterExecutor final : public FilterExecutor {
              FiltersMasks());
     DispatchComparison<false>(
       constant.type().InternalType(), comparison_type,
-      [&]<typename T, typename OP>() { MaskFlat<T, OP>(vector, count, mask); });
+      [&]<typename T, typename OP> { MaskFlat<T, OP>(vector, count, mask); });
   }
 
  private:

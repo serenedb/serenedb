@@ -197,7 +197,6 @@ void ExecuteMakeTimestampNs(DataChunk& input, ExpressionState& state,
 
   auto func = MakeTimestampOperator::Operation<T, timestamp_ns_t>;
   UnaryExecutor::Execute<T, timestamp_ns_t>(input.data[0], result, func);
-  return;
 }
 
 }  // namespace

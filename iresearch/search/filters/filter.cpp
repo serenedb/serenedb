@@ -24,7 +24,6 @@
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/queries/query_builder_plans.hpp"
-#include "iresearch/utils/meta/singleton.hpp"
 
 namespace irs {
 

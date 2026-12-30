@@ -65,7 +65,7 @@ struct ICUTimeBucketFast {
     return Kind::NONE;
   }
 
-  static inline bool InRange(int64_t micros) {
+  static bool InRange(int64_t micros) {
     return micros >= ZoneLUT::FIRST_ANNO_DOMINI &&
            micros <= LAST_ARITHMETIC_MICROS;
   }

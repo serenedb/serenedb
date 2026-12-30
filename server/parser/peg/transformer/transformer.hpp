@@ -339,7 +339,7 @@ class PEGTransformerFactory {
   static LogicalType WithCollation(const LogicalType& type,
                                    std::string_view collation);
   static std::vector<ParsedSortKey> SortKeysOf(std::vector<OrderByNode> orders);
-  static FunctionClause Merge(std::vector<FunctionClause> clauses);
+  static FunctionClause Merge(const std::vector<FunctionClause>& clauses);
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
 
   static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression,

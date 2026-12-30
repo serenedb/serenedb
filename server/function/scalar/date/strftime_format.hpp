@@ -101,7 +101,7 @@ struct StrTimeFormat {
   static std::string ParseFormatSpecifier(const std::string& format_string,
                                           StrTimeFormat& format);
 
-  inline bool HasFormatSpecifier(StrTimeSpecifier s) const {
+  bool HasFormatSpecifier(StrTimeSpecifier s) const {
     return absl::c_linear_search(specifiers, s);
   }
   //! If the string format is empty

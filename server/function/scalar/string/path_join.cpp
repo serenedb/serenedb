@@ -19,9 +19,8 @@ namespace duckdb {
 namespace {
 
 // Process one output row; returns false if any input is NULL.
-static bool ProcessRow(idx_t row_idx,
-                       std::span<const VectorIterator<string_t>> inputs,
-                       idx_t col_count, std::string& out_result) {
+bool ProcessRow(idx_t row_idx, std::span<const VectorIterator<string_t>> inputs,
+                idx_t col_count, std::string& out_result) {
   Path out_path;
   for (idx_t col_idx = 0; col_idx < col_count; col_idx++) {
     auto& vdata = inputs[col_idx];

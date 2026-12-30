@@ -63,9 +63,7 @@ PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(
   ExecutionContext& context, GlobalSortedTable& global_table, const idx_t child)
   : global_table(global_table),
     local_sink(global_table.sort->GetLocalSinkState(context)),
-    join_keys(context.client, global_table.op, child),
-    has_null(0),
-    count(0) {
+    join_keys(context.client, global_table.op, child) {
   // Only sort the primary key
   std::vector<LogicalType> types{join_keys.keys.data[0].GetType()};
   const auto& payload_types = global_table.payload_types;
@@ -379,7 +377,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(
         inverse[cond_idx[i]] = i;
       }
       for (auto& idx : filter_pushdown->join_condition) {
-        if (inverse.find(idx) != inverse.end()) {
+        if (inverse.contains(idx)) {
           idx = inverse[idx];
         }
       }

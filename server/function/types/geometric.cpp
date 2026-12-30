@@ -224,7 +224,7 @@ class PointsView {
  public:
   PointsView(const duckdb::RecursiveUnifiedVectorFormat& list,
              duckdb::idx_t index)
-    : _points{&list.children[0]}, _entry{ListEntry(list, index)} {}
+    : _points{list.children.data()}, _entry{ListEntry(list, index)} {}
 
   duckdb::idx_t Size() const { return _entry.length; }
 
@@ -1477,7 +1477,7 @@ Circle MakeCircle(const Point& center, double radius) {
 }
 
 Box CircleBox(const Circle& circle) {
-  const auto delta = Div(circle.radius, std::sqrt(2.0));
+  const auto delta = Div(circle.radius, std::numbers::sqrt2);
   const auto high_x = Add(circle.center.x, delta);
   const auto low_x = Sub(circle.center.x, delta);
   const auto high_y = Add(circle.center.y, delta);
@@ -2756,20 +2756,20 @@ std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
                                                     std::string_view text,
                                                     duckdb::Vector& result,
                                                     duckdb::idx_t row) {
-  return irs::Resolve(
-    kind, [&]<Geometric K>() -> std::optional<irs::pg::SqlErrorData> {
-      typename geo::Kind<K>::Value value{};
-      if (auto error = geo::Parse(text, value)) {
-        return error;
-      }
-      geo::StoreValue(result, row, value);
-      return std::nullopt;
-    });
+  return irs::Resolve(kind,
+                      [&]<Geometric K> -> std::optional<irs::pg::SqlErrorData> {
+                        typename geo::Kind<K>::Value value{};
+                        if (auto error = geo::Parse(text, value)) {
+                          return error;
+                        }
+                        geo::StoreValue(result, row, value);
+                        return std::nullopt;
+                      });
 }
 
 bool RecvGeometric(Geometric kind, std::string_view data,
                    duckdb::Vector& result, duckdb::idx_t row) {
-  return irs::Resolve(kind, [&]<Geometric K>() {
+  return irs::Resolve(kind, [&]<Geometric K> {
     typename geo::Kind<K>::Value value{};
     if (!geo::Recv(data, value) || geo::Check(value)) {
       return false;
@@ -2793,9 +2793,9 @@ void WriteText(const duckdb::RecursiveUnifiedVectorFormat& value,
 
 GeometricText GeometricTextOf(Geometric kind, int8_t extra_float_digits) {
   const auto digits = duckdb::PostgresFloatDigits<double>(extra_float_digits);
-  return irs::Resolve(kind, [&]<Geometric K>() {
+  return irs::Resolve(kind, [&]<Geometric K> {
     return irs::Resolve(
-      duckdb::PostgresFloatShortest(extra_float_digits), [&]<bool kShortest>() {
+      duckdb::PostgresFloatShortest(extra_float_digits), [&]<bool kShortest> {
         return GeometricText{geo::WriteText<K, kShortest>, digits};
       });
   });
@@ -2805,7 +2805,7 @@ void SendGeometric(Geometric kind,
                    const duckdb::RecursiveUnifiedVectorFormat& value,
                    duckdb::idx_t index,
                    absl::FunctionRef<uint8_t*(size_t)> alloc) {
-  irs::Resolve(kind, [&]<Geometric K>() {
+  irs::Resolve(kind, [&]<Geometric K> {
     geo::Send(geo::Read<typename geo::Kind<K>::View>(value, index), alloc);
   });
 }

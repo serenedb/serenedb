@@ -855,7 +855,7 @@ static std::shared_ptr<CSVBufferManager> OpenAvroFile(
     CSVFileHandle::OpenFile(context, file, options, caching));
 }
 
-AvroSource::AvroSource(ClientContext& context, OpenFileInfo file_p)
+AvroSource::AvroSource(ClientContext& context, const OpenFileInfo& file_p)
   : ScanFile(context, file_p, OpenAvroFile(context, file_p)) {
   auto& allocator = BufferAllocator::Get(context);
   idx_t want = HEADER_READ_BYTES;

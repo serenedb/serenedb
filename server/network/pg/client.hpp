@@ -221,10 +221,10 @@ class Connection final : public duckdb::InterruptListener {
   bool Collect(std::string_view query, Result* result,
                std::vector<Result>* results, char* copy);
   bool Lost(bool sending);
-  void ConnectFailed(std::string_view identity, std::string message,
+  void ConnectFailed(std::string_view identity, std::string_view message,
                      int errcode);
   void ServerError(std::string_view body, std::string_view query);
-  void ClientError(int errcode, std::string message);
+  void ClientError(int errcode, std::string_view message);
   void ResetError() noexcept;
 
   network::Stream _stream;

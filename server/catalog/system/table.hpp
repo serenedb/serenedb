@@ -129,7 +129,7 @@ struct SystemKinds {
 struct SystemIndex {
   uint32_t column;
   SystemLookup lookup;
-  std::span<const SystemKinds> kinds = {};
+  std::span<const SystemKinds> kinds;
 };
 
 struct SystemSql {
@@ -340,7 +340,7 @@ enum class SystemScope : uint8_t {
 struct CatalogSource {
   SystemScope scope;
   std::span<const catalog::Kind> kinds;
-  std::span<const SystemIndex> indexes = {};
+  std::span<const SystemIndex> indexes;
   bool builtin = false;
   bool of_all_sessions = false;
 };
@@ -664,12 +664,12 @@ class SystemScan {
   }
 
   template<const auto& Shape>
-  bool Emit(typename SystemShapeOf<Shape>::Context& ctx) {
+  bool Emit(SystemShapeOf<Shape>::Context& ctx) {
     return Emit<Shape>(ctx, nullptr);
   }
 
   template<const auto& Shape, typename Visible>
-  bool Emit(typename SystemShapeOf<Shape>::Context& ctx, Visible&& visible) {
+  bool Emit(SystemShapeOf<Shape>::Context& ctx, Visible&& visible) {
     using T = SystemShapeOf<Shape>;
     SDB_ASSERT(_table.DefaultsHold(T::kProvided));
 #ifdef SDB_DEV
@@ -744,8 +744,8 @@ class SystemScan {
   }
 
   template<const auto& Shape, size_t I, bool Checked>
-  IRS_FORCE_INLINE static bool Write(
-    SystemScan& scan, typename SystemShapeOf<Shape>::Context& ctx) {
+  IRS_FORCE_INLINE static bool Write(SystemScan& scan,
+                                     SystemShapeOf<Shape>::Context& ctx) {
     using T = SystemShapeOf<Shape>;
     constexpr auto kColumn = T::kColumns[I];
     constexpr auto& kMeta = T::kSql.columns[kColumn];

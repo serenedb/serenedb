@@ -212,7 +212,7 @@ static Value ConvertParquetGeoStatsTypes(
   std::vector<Value> types;
   types.reserve(stats.geospatial_types.size());
   for (auto& type_name : type_set.ToString(true)) {
-    types.push_back(Value(type_name));
+    types.emplace_back(type_name);
   }
   return Value::LIST(LogicalType::VARCHAR, types);
 }
@@ -642,7 +642,7 @@ class ParquetFileMetadataProcessor {
          for (auto& column_order : row.meta.column_orders) {
            std::ostringstream ss;
            ss << column_order;
-           column_orders.push_back(Value(std::move(ss).str()));
+           column_orders.emplace_back(std::move(ss).str());
          }
          return Value::LIST(LogicalType::VARCHAR, column_orders);
        }},

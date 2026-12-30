@@ -44,9 +44,7 @@ struct QuantileValue {
   hugeint_t integral;
   hugeint_t scaling;
 
-  inline bool operator==(const QuantileValue& other) const {
-    return val == other.val;
-  }
+  bool operator==(const QuantileValue& other) const { return val == other.val; }
 };
 
 struct QuantileBindData : public FunctionData {

@@ -241,7 +241,7 @@ LogicalPlanSQLExportContext::ExportNamedProducer(
     if (fields.IsSuccess() && child_fields.IsSuccess() &&
         LogicalPlanSQLExportHelpers::IsIdentityProjection(
           downCast<LogicalProjection>(op), child_fields.GetValue())) {
-      ancestors.push_back(op);
+      ancestors.emplace_back(op);
       auto exported = ExportNamedProducer(*op.children[0], child_path, name);
       ancestors.pop_back();
       if (exported.IsSuccess()) {
@@ -253,7 +253,7 @@ LogicalPlanSQLExportContext::ExportNamedProducer(
   if (op.type != LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
     return ExportChild(op, path);
   }
-  ancestors.push_back(op);
+  ancestors.emplace_back(op);
   auto exported =
     downCast<LogicalRecursiveCTE>(op).ExportSQLDefinition(*this, path, name);
   ancestors.pop_back();

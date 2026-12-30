@@ -60,7 +60,6 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
-#include <climits>
 #if defined(__linux__)
 #include <linux/mman.h>
 #include <sys/syscall.h>
@@ -92,7 +91,6 @@ extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR,
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE /* See feature_test_macros(7) */
 #endif
-#include <fcntl.h>
 #elif defined(_WIN32)
 // for giving a better error message on lock conflicts
 #include <restartmanager.h>
@@ -2618,7 +2616,7 @@ std::string LocalFileSystem::CanonicalizePath(const std::string& input,
       // we should have already normalized to C:\\ earlier on in this function
       // so turn this base drive letter into C:\\ for the final lookup
       is_drive = true;
-      current += "\\";
+      current += '\\';
     }
   }
   // failed to canonicalize path - fallback to generic canonicalization

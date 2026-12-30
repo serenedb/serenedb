@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The Persian (Solar Hijri) calendar: six months of 31 days, five of 30, and a
 //! last month of 29 days that gains a day in a leap year. Leap years follow a
@@ -89,5 +88,4 @@ class IndianCalendar : public FieldCalendar {
   const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

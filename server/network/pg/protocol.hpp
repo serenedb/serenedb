@@ -14,7 +14,7 @@
 
 #include <stdint.h>
 
-typedef uint32_t ProtocolVersion;
+using ProtocolVersion = uint32_t;
 
 /* These are the request codes sent by the frontend. */
 

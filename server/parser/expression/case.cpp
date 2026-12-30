@@ -11,6 +11,8 @@
 
 #include "server/parser/expression/case.hpp"
 
+#include <memory>
+
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -36,7 +38,7 @@ void CaseExpression::Serialize(Serializer& serializer) const {
 
 std::unique_ptr<ParsedExpression> CaseExpression::Deserialize(
   Deserializer& deserializer) {
-  auto result = std::unique_ptr<CaseExpression>(new CaseExpression());
+  auto result = std::make_unique<CaseExpression>();
   deserializer.ReadPropertyWithDefault<std::vector<CaseCheck>>(
     200, "case_checks", result->case_checks);
   deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(

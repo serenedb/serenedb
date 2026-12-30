@@ -45,7 +45,7 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] IRS_NO_INLINE void ThrowInputError(std::string_view message) {
-  throw InvalidInputException(std::string(message));
+  throw InvalidInputException(message);
 }
 
 IRS_FORCE_INLINE std::optional<sgl::vertex_xy> ReadPoint(
@@ -3677,7 +3677,7 @@ std::unique_ptr<FunctionData> BindDefaultOffset(
   if (arguments.size() < COUNT) {
     arguments.push_back(
       std::make_unique<BoundConstantExpression>(Value::DOUBLE(0.0)));
-    input.GetBoundFunction().GetArguments().push_back(LogicalType::DOUBLE);
+    input.GetBoundFunction().GetArguments().emplace_back(LogicalType::DOUBLE);
   }
   return nullptr;
 }

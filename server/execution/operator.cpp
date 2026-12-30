@@ -70,7 +70,7 @@ std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalOperator::GetChildren() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   for (auto& child : children) {
-    result.push_back(child.get());
+    result.emplace_back(child.get());
   }
   return result;
 }
@@ -356,7 +356,7 @@ PhysicalOperator::GetSources() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   if (!IsSink() && children.empty()) {
     // Operator is a source.
-    result.push_back(*this);
+    result.emplace_back(*this);
     return result;
   }
 
@@ -365,7 +365,7 @@ PhysicalOperator::GetSources() const {
   }
 
   if (IsSink()) {
-    result.push_back(*this);
+    result.emplace_back(*this);
     return result;
   }
 

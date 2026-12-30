@@ -191,16 +191,16 @@ class QueryProfiler {
   ClientContext& context;
 
   //! Whether or not the query profiler is running
-  bool running;
+  bool running{false};
 
   //! Whether or not the query requires profiling
-  bool query_requires_profiling;
+  bool query_requires_profiling{false};
   //! Whether or not we are running as part of a explain_analyze query
-  bool is_explain_analyze;
+  bool is_explain_analyze{false};
   bool query_running = false;
   bool profiles_query = false;
   //! Whether root metrics have been finalized for output
-  bool metrics_finalized;
+  bool metrics_finalized{false};
   //! The lock used for accessing the global query profiler or flushing
   //! information to it from a thread
   mutable absl::Mutex lock;

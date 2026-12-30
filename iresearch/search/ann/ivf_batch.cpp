@@ -71,7 +71,7 @@ void IvfQueryScan::Collect(Collector& collector, std::span<const doc_id_t> docs,
   const auto n = static_cast<uint32_t>(docs.size());
   uint32_t kept = 0;
   if (!admitted) {
-    kept = Resolve(errors != nullptr, [&]<bool Errors>() IRS_FORCE_INLINE {
+    kept = Resolve(errors != nullptr, [&]<bool Errors> IRS_FORCE_INLINE {
       return irs::detail::FilterSpread<Errors>(docs.data(), scores, errors,
                                                _width, floor, n, _docs.data(),
                                                _kept.data(), _spreads.data());
@@ -142,7 +142,7 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
     std::make_unique_for_overwrite<score_t[]>(scans.size() * kRun);
   const auto errors =
     std::make_unique_for_overwrite<score_t[]>(scans.size() * kRun);
-  Resolve(doc_in, [&]<typename InputType>() {
+  Resolve(doc_in, [&]<typename InputType> {
     for (const auto& cluster : clusters) {
       const auto group = probes.subspan(cluster.first, cluster.count);
       const auto& [meta, pos] = cluster.record;

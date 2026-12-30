@@ -278,11 +278,10 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   }
   std::vector<BaseStatistics> stats;
   stats.reserve(func.GetChildrenMutable().size());
-  for (idx_t i = 0; i < func.GetChildrenMutable().size(); i++) {
-    auto stat = PropagateExpression(func.GetChildrenMutable()[i]);
+  for (auto& child : func.GetChildrenMutable()) {
+    auto stat = PropagateExpression(child);
     if (!stat) {
-      stats.push_back(BaseStatistics::CreateUnknown(
-        func.GetChildrenMutable()[i]->GetReturnType()));
+      stats.push_back(BaseStatistics::CreateUnknown(child->GetReturnType()));
     } else {
       stats.push_back(stat->Copy());
     }

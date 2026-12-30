@@ -25,10 +25,10 @@ namespace duckdb {
 //! The CSENode contains information about a common subexpression; how many
 //! times it occurs, and the column index in the underlying projection
 struct CSENode {
-  idx_t count;
+  idx_t count{1};
   ProjectionIndex column_index;
 
-  CSENode() : count(1), column_index() {}
+  CSENode() {}
 };
 
 struct CSEExpressionInfo {
@@ -218,7 +218,7 @@ void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(
     op, [&](std::unique_ptr<Expression>* child) {
       PerformCSEReplacement(*child, state);
     });
-  D_ASSERT(state.expressions.size() > 0);
+  D_ASSERT(!state.expressions.empty());
   // create a projection node as the child of this node
   auto projection = std::make_unique<LogicalProjection>(
     state.projection_index, std::move(state.expressions));

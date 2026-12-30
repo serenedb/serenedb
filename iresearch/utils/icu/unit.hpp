@@ -23,8 +23,7 @@
 #include <cstdint>
 #include <span>
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 struct TextUnit {
   const uint8_t* data;
@@ -64,7 +63,7 @@ class TextUnitReader {
   const uint32_t* counts;
   const uint8_t* position;
   const uint8_t* end;
-  uint32_t array;
+  uint32_t array{0};
 };
 
 struct CodePointTable {
@@ -74,5 +73,4 @@ struct CodePointTable {
   uint16_t Get(uint32_t c) const { return stage2[stage1[c >> 6] + (c & 0x3F)]; }
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

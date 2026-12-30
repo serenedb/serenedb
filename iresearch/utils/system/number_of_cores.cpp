@@ -94,15 +94,15 @@ CpuCoreMap() {
     }
     const std::string_view key = sv.substr(0, colon);
     const std::string_view val = sv.substr(colon + 1);
-    if (key.find("processor") != std::string_view::npos) {
+    if (key.contains("processor")) {
       if (const auto v = NumberOf(val)) {
         cpu = *v;
       }
-    } else if (key.find("physical id") != std::string_view::npos) {
+    } else if (key.contains("physical id")) {
       if (const auto v = NumberOf(val)) {
         physical_id = *v;
       }
-    } else if (key.find("core id") != std::string_view::npos && cpu >= 0) {
+    } else if (key.contains("core id") && cpu >= 0) {
       if (const auto v = NumberOf(val)) {
         map[cpu] = {physical_id, *v};
       }

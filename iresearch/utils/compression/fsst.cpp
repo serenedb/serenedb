@@ -179,12 +179,12 @@ struct Table {
       s1.word = Symbol::Pack(new_code[i], length);
       symbols[new_code[i]] = s1;
     }
-    for (uint32_t i = 0; i < 256; ++i) {
-      if ((byte_codes[i] & kCodeMask) >= kCodeBase) {
-        byte_codes[i] = static_cast<uint16_t>(
-          new_code[static_cast<uint8_t>(byte_codes[i])] + (1 << kLenBits));
+    for (auto& byte_code : byte_codes) {
+      if ((byte_code & kCodeMask) >= kCodeBase) {
+        byte_code = static_cast<uint16_t>(
+          new_code[static_cast<uint8_t>(byte_code)] + (1 << kLenBits));
       } else {
-        byte_codes[i] = static_cast<uint16_t>(511 + (1 << kLenBits));
+        byte_code = static_cast<uint16_t>(511 + (1 << kLenBits));
       }
     }
     FillShortCodes();

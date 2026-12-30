@@ -461,7 +461,7 @@ OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(
   idx_t new_row_offset = row_offset;
   idx_t leading_null_group_offset = 0;
   bool encountered_maybe_null_group = false;
-  const auto stop = [&]() -> OffsetPruningResult {
+  const auto stop = [&] -> OffsetPruningResult {
     if (leading_null_group_offset > 0 && !single_order_key) {
       return {row_offset, 0, 0};
     }

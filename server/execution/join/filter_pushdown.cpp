@@ -877,7 +877,7 @@ void JoinFilterPushdownInfo::FilterFinalizer::FinalizeCandidate(
       ht->conditions[key_idx].GetLHS().GetReturnType()) &&
     can_compute_span;
 
-  const auto prf_bits = [&]() -> optional_idx {
+  const auto prf_bits = [&] -> optional_idx {
     if (!can_emit_prf) {
       return {};
     }

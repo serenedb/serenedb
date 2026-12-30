@@ -1450,7 +1450,7 @@ void GatherCTEScans(
   const PhysicalOperator& op,
   std::vector<std::reference_wrapper<const PhysicalOperator>>& cte_scans) {
   if (op.type == PhysicalOperatorType::CTE_SCAN) {
-    cte_scans.push_back(op);
+    cte_scans.emplace_back(op);
   }
   for (auto child : op.GetChildren()) {
     GatherCTEScans(child.get(), cte_scans);
@@ -1467,7 +1467,7 @@ static void GatherRecursiveScansInternal(
   if (op.type == PhysicalOperatorType::RECURSIVE_CTE_SCAN) {
     auto& scan = downCast<PhysicalColumnDataScan>(op);
     if (scan.cte_index == cte_index) {
-      recursive_scans.push_back(scan);
+      recursive_scans.emplace_back(scan);
     }
   }
   for (auto& child : op.children) {

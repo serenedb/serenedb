@@ -15,8 +15,7 @@
 
 #include "server/formats/arrow/schema_util.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 const ArrowSchema* IPCStreamReader::GetBaseSchema() {
   if (base_schema->release) {
@@ -134,7 +133,7 @@ ArrowIpcMessageType IPCStreamReader::DecodeMessage() {
 }
 
 ArrowIpcMessageType IPCStreamReader::ReadNextMessage(
-  std::vector<ArrowIpcMessageType> expected_types, bool end_of_stream_ok) {
+  std::span<const ArrowIpcMessageType> expected_types, bool end_of_stream_ok) {
   const auto actual_type = ReadNextMessage();
   if (end_of_stream_ok && actual_type == ArrowIpcMessageType::NONE) {
     return actual_type;
@@ -173,5 +172,4 @@ const char* IPCStreamReader::MessageTypeString(
   }
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

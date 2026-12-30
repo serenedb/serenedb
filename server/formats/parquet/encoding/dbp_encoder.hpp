@@ -26,7 +26,7 @@ class DbpEncoder {
 
  public:
   explicit DbpEncoder(const idx_t total_value_count_p)
-    : total_value_count(total_value_count_p), count(0) {}
+    : total_value_count(total_value_count_p) {}
 
  public:
   template<typename T>
@@ -201,7 +201,7 @@ class DbpEncoder {
  private:
   //! Overall fields
   const idx_t total_value_count;
-  idx_t count;
+  idx_t count{0};
   int64_t previous_value;
 
   //! Block-specific fields

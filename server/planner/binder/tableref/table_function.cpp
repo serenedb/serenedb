@@ -452,7 +452,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     ordinality = OrdinalityName(shown.names.bound, aliases);
     if (counts_itself || projects_ordinality) {
       ordinality_column = result.types.size();
-      result.types.push_back(LogicalType::BIGINT);
+      result.types.emplace_back(LogicalType::BIGINT);
       shown.Append(ordinality, LogicalType::BIGINT);
     }
   }
@@ -510,7 +510,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   const auto& name = count < aliases.size() ? aliases[count] : ordinality;
   row_number->SetAlias(name);
   window->expressions.push_back(std::move(row_number));
-  window->types.push_back(LogicalType::BIGINT);
+  window->types.emplace_back(LogicalType::BIGINT);
   window->children.push_back(std::move(get));
   if (projects_ordinality) {
     std::vector<std::unique_ptr<Expression>> columns;
@@ -525,7 +525,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   bind_context.AddGenericBinding(window_index, alias, {name},
                                  {LogicalType::BIGINT});
   result.names.push_back(name);
-  result.types.push_back(LogicalType::BIGINT);
+  result.types.emplace_back(LogicalType::BIGINT);
   result.plan = std::move(window);
   return result;
 }

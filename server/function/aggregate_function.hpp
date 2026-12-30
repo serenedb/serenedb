@@ -827,7 +827,7 @@ class BoundAggregateFunction : public BaseAggregateFunction,
 template<typename State>
 void AggregateFunction::WireStructStateType(AggregateFunction& result) {
   if constexpr (HasStructStateType<State>::value) {
-    using Source = typename State::STATE_TYPE;
+    using Source = State::STATE_TYPE;
     result.SetStructStateExport([](AggregateLayoutInput& input) {
       const auto& bound = input.function;
       AggregateStateLayout layout;
@@ -853,14 +853,14 @@ LogicalType AggregateFunction::BuildStateLogical(
   StateLayoutTypeInfo info{bound_function.GetReturnType(),
                            bound_function.GetArguments()};
   if constexpr (IsStateListType<Source>::value) {
-    using Element = typename Source::SOURCE_TYPE;
+    using Element = Source::SOURCE_TYPE;
     if constexpr (IsStateTypeSource<Element>::value) {
       return ResolveStateSourceType<Element>(info);
     } else {
       return LogicalType::LIST(FieldToLogicalType<Element>(info));
     }
   } else if constexpr (IsOptionalStateType<Source>::value) {
-    using Inner = typename Source::value_type;
+    using Inner = Source::value_type;
     if constexpr (IsStructStateType<Inner>::value) {
       return Inner::GetLogicalType(State::STATE_NAMES, info);
     } else {

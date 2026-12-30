@@ -124,7 +124,7 @@ struct EnumTypeInfo : public LogicalTypeInfo {
   Vector values_insert_order;
 
  private:
-  EnumDictType dict_type;
+  EnumDictType dict_type{EnumDictType::VECTOR_DICT};
   idx_t dict_size;
 };
 

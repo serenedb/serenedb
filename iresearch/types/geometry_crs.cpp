@@ -135,11 +135,11 @@ class WKTParser {
   const char* beg;
   const char* end;
   const char* pos;
-  uint32_t depth;
+  uint32_t depth{0};
 
  private:
   WKTParser(const char* text, size_t size)
-    : beg(text), end(text + size), pos(text), depth(0) {}
+    : beg(text), end(text + size), pos(text) {}
 
   bool TryMatch(char c) {
     if (pos < end && *pos == c) {
@@ -301,7 +301,7 @@ class WKTParser {
   }
 };
 
-static std::string TryExtractIDFromWKTNode(const WKTKeyword& keyword) {
+std::string TryExtractIDFromWKTNode(const WKTKeyword& keyword) {
   auto& children = keyword.GetChildren();
   for (const auto& child : children) {
     if (!child->IsKeyword()) {

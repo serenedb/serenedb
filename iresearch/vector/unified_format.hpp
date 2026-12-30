@@ -35,11 +35,11 @@ struct UnifiedVectorFormat {
   UnifiedVectorFormat(UnifiedVectorFormat&& other) noexcept;
   UnifiedVectorFormat& operator=(UnifiedVectorFormat&&) noexcept;
 
-  const SelectionVector* sel;
-  const_data_ptr_t data;
+  const SelectionVector* sel{nullptr};
+  const_data_ptr_t data{nullptr};
   ValidityMask validity;
   SelectionVector owned_sel;
-  PhysicalType physical_type;
+  PhysicalType physical_type{PhysicalType::INVALID};
 
   template<typename T>
   void VerifyVectorType() const {
@@ -55,15 +55,15 @@ struct UnifiedVectorFormat {
   }
 
   template<typename T>
-  static inline const T* GetDataUnsafe(const UnifiedVectorFormat& format) {
+  static const T* GetDataUnsafe(const UnifiedVectorFormat& format) {
     return reinterpret_cast<const T*>(format.data);
   }
   template<typename T>
-  static inline const T* GetData(const UnifiedVectorFormat& format) {
+  static const T* GetData(const UnifiedVectorFormat& format) {
     return format.GetData<T>();
   }
   template<typename T>
-  inline const T* GetData() const {
+  const T* GetData() const {
     VerifyVectorType<T>();
     return GetDataUnsafe<T>(*this);
   }
@@ -106,12 +106,9 @@ struct UnifiedVariantVector {
 };
 
 struct ConsecutiveChildListInfo {
-  ConsecutiveChildListInfo()
-    : is_constant(true),
-      needs_slicing(false),
-      child_list_info(list_entry_t(0, 0)) {}
-  bool is_constant;
-  bool needs_slicing;
+  ConsecutiveChildListInfo() : child_list_info(list_entry_t(0, 0)) {}
+  bool is_constant{true};
+  bool needs_slicing{false};
   list_entry_t child_list_info;
 };
 

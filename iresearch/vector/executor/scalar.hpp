@@ -721,7 +721,7 @@ struct ScalarExecutor {
       return Result(count);
     }
 
-    inline idx_t Result(idx_t count) const {
+    idx_t Result(idx_t count) const {
       return true_selection ? true_count : count - false_count;
     }
 

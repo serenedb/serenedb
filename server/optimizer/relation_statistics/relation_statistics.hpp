@@ -59,7 +59,7 @@ struct RelationStats {
 
  public:
   std::vector<RelationColumnStats> columns;
-  idx_t cardinality;
+  idx_t cardinality{1};
   double filter_strength = 1;
   bool stats_initialized = false;
   Identifier table_name;

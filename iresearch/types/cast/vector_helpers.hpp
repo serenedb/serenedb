@@ -184,9 +184,8 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
 
 struct IntegerToDecimalOperator {
   template<typename RESULT_TYPE>
-  using Native =
-    typename std::conditional<std::is_same_v<RESULT_TYPE, hugeint_t>,
-                              absl::int128, int64_t>::type;
+  using Native = std::conditional_t<std::is_same_v<RESULT_TYPE, hugeint_t>,
+                                    absl::int128, int64_t>;
 
   template<typename INPUT_TYPE, typename NATIVE>
   static bool Fits(INPUT_TYPE input, NATIVE limit) {

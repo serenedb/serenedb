@@ -255,7 +255,6 @@ EnumTypeInfo::EnumTypeInfo(const Vector& values_insert_order_p,
                            idx_t dict_size_p)
   : LogicalTypeInfo(LogicalTypeInfoType::ENUM_TYPE_INFO),
     values_insert_order(Vector::Ref(values_insert_order_p)),
-    dict_type(EnumDictType::VECTOR_DICT),
     dict_size(dict_size_p) {}
 
 const EnumDictType& EnumTypeInfo::GetEnumDictType() const { return dict_type; }

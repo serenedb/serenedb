@@ -82,7 +82,7 @@ void ArrowType::SetRunEndEncoded() {
 
   auto actual_type = struct_info.GetChild(1).GetDuckType();
   // Override the duckdb type to the actual type
-  type = actual_type;
+  type = std::move(actual_type);
   run_end_encoded = true;
 }
 

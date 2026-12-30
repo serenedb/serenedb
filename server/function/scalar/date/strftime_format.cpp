@@ -985,10 +985,8 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           return false;
         }
         for (++pos; pos < size && absl::ascii_isspace(data[pos]); ++pos) {
-          continue;
         }
         for (++l; l < literal.size() && absl::ascii_isspace(literal[l]); ++l) {
-          continue;
         }
         continue;
       }

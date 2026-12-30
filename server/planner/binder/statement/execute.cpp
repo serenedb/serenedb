@@ -31,8 +31,10 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/statement/describe.hpp"
@@ -284,11 +286,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     auto planned =
       planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
     if (!planned->properties.bound_all_parameters) {
-      if (!given) {
-        return false;
-      }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Not all parameters were bound"));
+      return false;
     }
     prepared = std::move(planned);
     plan = std::move(planner.plan);
@@ -320,7 +318,9 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       if (lacks_cast != refused.end() && plan_again(nullptr, false)) {
         failing_casts = CountFailingCasts(*plan);
       }
-      plan_again(&arguments, false);
+      if (!plan_again(&arguments, false)) {
+        throw ParameterNotResolvedException();
+      }
     } catch (const std::exception&) {
       if (!refused.empty()) {
         refused.front().error.Throw();
@@ -344,6 +344,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     if (changes_result()) {
       plan_again(nullptr, false);
     }
+    SDB_ASSERT(prepared->properties.bound_all_parameters);
   }
   if (changes_result()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

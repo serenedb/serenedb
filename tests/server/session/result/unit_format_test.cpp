@@ -180,8 +180,8 @@ TEST(UnitFormatTest, ErrorResultsHaveTheDefaultFormat) {
   Connection con;
   auto result = con.Query("SELECT * FROM");
   ASSERT_TRUE(result->HasError());
-  EXPECT_NO_THROW(result->FormatState<ChunkFormat>());
-  EXPECT_THROW(result->FormatState<NumberFormat>(), InvalidInputException);
+  EXPECT_TRUE(result->Format().Is<ChunkFormat>());
+  EXPECT_FALSE(result->Format().Is<NumberFormat>());
 }
 
 TEST(UnitFormatTest,
@@ -313,7 +313,7 @@ TEST(UnitFormatTest, FetchCopiesAndTakeTransfersEvenTheFetchedUnits) {
     EXPECT_EQ(&result->Format(), format.get());
     EXPECT_THROW(result->FetchRaw(), InvalidInputException);
     EXPECT_THROW(result->Collection(), InvalidInputException);
-    EXPECT_THROW(result->FormatState<ChunkFormat>(), InvalidInputException);
+    EXPECT_THROW(result->TakeCollection<ChunkFormat>(), InvalidInputException);
     first = result->Fetch<NumberFormat>();
     const auto& units = result->Collection<NumberFormat>();
     ASSERT_TRUE(first);

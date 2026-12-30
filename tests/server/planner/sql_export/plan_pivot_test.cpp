@@ -381,12 +381,12 @@ TEST(SqlExportPlanPivotTest, ValidatesNoncanonicalPIVOTDefaultsAndListSources) {
            "SELECT 'g' g,[10::HUGEINT] v,[0] k UNION ALL SELECT "
            "'g',[20::HUGEINT],[1]",
            "SELECT 'g' g,[]::HUGEINT[] v,[]::INTEGER[] k",
-           "SELECT 'g' g,[10::HUGEINT,NULL] v,[0,0] k",
+           "SELECT 'g' g,[10::HUGEINT,NULL] v,[0,1] k",
            "SELECT 'g1' g,[10::HUGEINT] v,[0] k UNION ALL SELECT "
            "'g2',[20::HUGEINT],[1]",
-           "SELECT 'g' g,[10::HUGEINT,20::HUGEINT] v,[0,0] k",
+           "SELECT 'g' g,[10::HUGEINT,20::HUGEINT] v,[1,0] k",
            "SELECT i::VARCHAR g,[i::HUGEINT,NULL,i::HUGEINT+10] "
-           "v,[0,NULL,0] k FROM range(3) t(i)",
+           "v,[0,NULL,1] k FROM range(3) t(i)",
          }) {
       for (bool use_copy : {false, true}) {
         SCOPED_TRACE(child_sql);

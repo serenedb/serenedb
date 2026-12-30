@@ -192,15 +192,6 @@ class QueryResult : public BaseQueryResult {
     collection.reset();
     return taken;
   }
-  //! Throws when FORMAT is not the result's format
-  template<typename FORMAT>
-  const typename FORMAT::GlobalState& FormatState() const {
-    if (!Format().Is<FORMAT>()) {
-      ThrowFormatMismatch(FORMAT::NAME);
-    }
-    D_ASSERT(format_state);
-    return downCast<typename FORMAT::GlobalState>(*format_state);
-  }
   //! Get the rowcount of the result. Will materialize the full result if it
   //! hadn't yet.
   idx_t RowCount();
@@ -252,6 +243,14 @@ class QueryResult : public BaseQueryResult {
     D_ASSERT(buffer);
     return *buffer;
   }
+#ifdef SDB_GTEST
+  template<typename FORMAT>
+  const typename FORMAT::GlobalState& FormatState() const {
+    D_ASSERT(format_state);
+    D_ASSERT(Format().Is<FORMAT>());
+    return downCast<typename FORMAT::GlobalState>(*format_state);
+  }
+#endif
 
  private:
   sdb::ConnectionLock LockContext();

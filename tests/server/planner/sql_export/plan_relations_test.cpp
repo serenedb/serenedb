@@ -133,7 +133,6 @@ TEST(SqlExportPlanRelationsTest, PreservesIdentitiesThroughPlanCopies) {
 
 TEST(SqlExportPlanRelationsTest,
      LogicalPlanFieldTypesFollowExpressionSQLTypeAdmission) {
-  Connection connection;
   auto types = LogicalType::AllTypes();
   types.push_back(LogicalType::SQLNULL);
   types.push_back(LogicalType::POINTER);
@@ -151,20 +150,22 @@ TEST(SqlExportPlanRelationsTest,
       };
       auto expression_result =
         BoundExpressionSQLExporter::Export(expression, context);
-      SQLExportExtensionOperator op("sql_type_admission", {binding},
-                                    {candidate}, {TableIndex(74)});
-      op.export_sql = [](SQLExportExtensionOperator& input,
-                         LogicalPlanSQLExportContext&,
-                         const LogicalPlanVerificationPath& path) {
-        auto query = std::make_unique<SelectNode>();
-        for (idx_t i = 0; i < input.types.size(); i++) {
-          query->select_list.push_back(ConstantExpression::Null());
-        }
-        return input.ExportQuery(std::move(query), path);
-      };
-      auto result = LogicalPlanSQLExporter::Export(*connection.context, op);
-      ASSERT_TRUE(result.IsValid());
-      ASSERT_TRUE(result.IsSuccess() == expression_result.IsSuccess());
+      auto source = std::make_unique<LogicalEmptyResult>(
+        std::vector<LogicalType>{candidate},
+        std::vector<ColumnBinding>{binding});
+      std::vector<std::unique_ptr<Expression>> expressions;
+      expressions.push_back(expression.Copy());
+      auto plan = PlanProjection(TableIndex(75), std::move(source),
+                                 std::move(expressions));
+      auto verification = LogicalPlanVerifier::VerifyAlways(*plan);
+      ASSERT_EQ(verification.IsSuccess(), candidate.IsComplete());
+      if (verification.HasError()) {
+        ASSERT_FALSE(expression_result.IsSuccess());
+        continue;
+      }
+      auto fields = LogicalPlanSQLExportHelpers::CreateFields(*plan, {});
+      ASSERT_TRUE(fields.IsValid());
+      ASSERT_EQ(fields.IsSuccess(), expression_result.IsSuccess());
     }
   }
 }

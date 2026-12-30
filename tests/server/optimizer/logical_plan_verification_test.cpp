@@ -20,12 +20,10 @@
 #include <vector>
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/string/util.hpp"
 #include "server/execution/plan/column_binding_resolver.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
-#include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/cross_product.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
 #include "server/planner/operator/expression_get.hpp"
@@ -41,34 +39,15 @@ using irs::utils::downCast;
 
 namespace {
 
-class VerificationExtensionOperator : public LogicalExtensionOperator {
+class VerificationExtensionOperator final : public LogicalExtensionOperator {
  public:
-  VerificationExtensionOperator(
-    std::string name_p, bool verify_types_p,
-    std::vector<ColumnBinding> bindings_p,
-    std::vector<LogicalType> resolved_types_p,
-    std::vector<TableIndex> table_indexes_p = {},
-    std::vector<std::unique_ptr<Expression>> expressions_p = {})
-    : LogicalExtensionOperator(std::move(expressions_p)),
-      name(std::move(name_p)),
-      verify_types(verify_types_p),
-      bindings(std::move(bindings_p)),
-      resolved_types(std::move(resolved_types_p)),
-      table_indexes(std::move(table_indexes_p)) {}
+  VerificationExtensionOperator(ColumnBinding binding,
+                                std::vector<TableIndex> table_indexes)
+    : _binding{binding}, _table_indexes{std::move(table_indexes)} {}
 
-  std::vector<ColumnBinding> GetColumnBindings() final { return bindings; }
+  std::vector<ColumnBinding> GetColumnBindings() final { return {_binding}; }
 
-  std::vector<TableIndex> GetTableIndex() const final { return table_indexes; }
-
-  optional_ptr<const std::string> GetTypeBindingVerificationIdentifier()
-    const noexcept final {
-    if (!verify_types) {
-      return nullptr;
-    }
-    return name;
-  }
-
-  std::string GetExtensionName() const final { return name; }
+  std::vector<TableIndex> GetTableIndex() const final { return _table_indexes; }
 
   PhysicalOperator& CreatePlan(ClientContext&, PhysicalPlanGenerator&) final {
     throw NotImplementedException(
@@ -76,44 +55,11 @@ class VerificationExtensionOperator : public LogicalExtensionOperator {
   }
 
  protected:
-  void ResolveTypes() final { types = resolved_types; }
+  void ResolveTypes() final { types = {LogicalType::INTEGER}; }
 
  private:
-  std::string name;
-  bool verify_types;
-  std::vector<ColumnBinding> bindings;
-  std::vector<LogicalType> resolved_types;
-  std::vector<TableIndex> table_indexes;
-};
-
-class UnnamedVerificationExtensionOperator : public LogicalExtensionOperator {
- public:
-  UnnamedVerificationExtensionOperator(
-    std::string identifier_p, std::vector<ColumnBinding> bindings_p,
-    std::vector<LogicalType> resolved_types_p)
-    : identifier(std::move(identifier_p)),
-      bindings(std::move(bindings_p)),
-      resolved_types(std::move(resolved_types_p)) {}
-
-  std::vector<ColumnBinding> GetColumnBindings() final { return bindings; }
-
-  optional_ptr<const std::string> GetTypeBindingVerificationIdentifier()
-    const noexcept final {
-    return identifier;
-  }
-
-  PhysicalOperator& CreatePlan(ClientContext&, PhysicalPlanGenerator&) final {
-    throw NotImplementedException(
-      "Synthetic verification operator cannot create a physical plan");
-  }
-
- protected:
-  void ResolveTypes() final { types = resolved_types; }
-
- private:
-  std::string identifier;
-  std::vector<ColumnBinding> bindings;
-  std::vector<LogicalType> resolved_types;
+  ColumnBinding _binding;
+  std::vector<TableIndex> _table_indexes;
 };
 
 class IncompleteTypeLeaf : public LogicalOperator {
@@ -137,15 +83,6 @@ class IncompleteTypeLeaf : public LogicalOperator {
   LogicalType type;
 };
 
-static std::unique_ptr<VerificationExtensionOperator> TypedLeaf(
-  TableIndex table_index, LogicalType type, bool verify_types = true) {
-  auto binding = ColumnBinding(table_index, ProjectionIndex(0));
-  return std::make_unique<VerificationExtensionOperator>(
-    "typed_verification_leaf", verify_types,
-    std::vector<ColumnBinding>{binding}, std::vector<LogicalType>{type},
-    std::vector<TableIndex>{table_index});
-}
-
 static std::unique_ptr<LogicalProjection> ReferenceProjection(
   TableIndex table_index, ColumnBinding binding, LogicalType type,
   std::unique_ptr<LogicalOperator> child,
@@ -164,47 +101,20 @@ static std::unique_ptr<LogicalProjection> ReferenceProjection(
   return result;
 }
 
-static std::unique_ptr<VerificationExtensionOperator> ExpressionLeaf(
-  TableIndex table_index, ColumnBinding binding, const std::string& alias) {
-  std::vector<std::unique_ptr<Expression>> expressions;
-  expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-    Identifier(alias), LogicalType::INTEGER, binding));
-  auto output_binding = ColumnBinding(table_index, ProjectionIndex(0));
-  return std::make_unique<VerificationExtensionOperator>(
-    "typed_verification_expression_leaf", true,
-    std::vector<ColumnBinding>{output_binding},
-    std::vector<LogicalType>{LogicalType::INTEGER},
-    std::vector<TableIndex>{table_index}, std::move(expressions));
+static std::unique_ptr<LogicalProjection> ProjectFromScan(
+  TableIndex child_index, ColumnBinding binding, LogicalType type,
+  const std::string& alias) {
+  return ReferenceProjection(
+    TableIndex(child_index.index + 1), binding, std::move(type),
+    std::make_unique<LogicalDummyScan>(child_index), alias);
 }
 
-static std::unique_ptr<VerificationExtensionOperator> ExpressionPassThrough(
-  TableIndex child_index, ColumnBinding expression_binding,
-  LogicalType expression_type, const std::string& alias) {
-  auto child_binding = ColumnBinding(child_index, ProjectionIndex(0));
-  std::vector<std::unique_ptr<Expression>> expressions;
-  expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-    Identifier(alias), std::move(expression_type), expression_binding));
-  auto result = std::make_unique<VerificationExtensionOperator>(
-    "typed_verification_expression_passthrough", true,
-    std::vector<ColumnBinding>{child_binding},
-    std::vector<LogicalType>{LogicalType::INTEGER}, std::vector<TableIndex>{},
-    std::move(expressions));
-  result->children.push_back(TypedLeaf(child_index, LogicalType::INTEGER));
-  return result;
+static std::unique_ptr<LogicalProjection> InvalidProjection(
+  TableIndex child_index, TableIndex invalid_index, const std::string& alias) {
+  return ProjectFromScan(child_index,
+                         ColumnBinding(invalid_index, ProjectionIndex(0)),
+                         LogicalType::INTEGER, alias);
 }
-
-static std::unique_ptr<VerificationExtensionOperator> MalformedLeaf(
-  TableIndex table_index) {
-  return std::make_unique<VerificationExtensionOperator>(
-    "typed_verification_malformed_leaf", true,
-    std::vector<ColumnBinding>{ColumnBinding(table_index, ProjectionIndex(0)),
-                               ColumnBinding(table_index, ProjectionIndex(1))},
-    std::vector<LogicalType>{LogicalType::INTEGER},
-    std::vector<TableIndex>{table_index});
-}
-
-static std::unique_ptr<VerificationExtensionOperator> InvalidPassThrough(
-  TableIndex child_index, TableIndex invalid_index, const std::string& alias);
 
 static const Value& GetFact(const LogicalPlanVerificationIssue& issue,
                             const std::string& name) {
@@ -292,72 +202,27 @@ TEST(LogicalPlanVerificationTest, RetainsValidValuesAndFilterProjection) {
   ASSERT_TRUE(filter->types == std::vector<LogicalType>{LogicalType::INTEGER});
 }
 
-TEST(LogicalPlanVerificationTest, AcceptsTypedExtensionOperators) {
-  {
-    SCOPED_TRACE("typed leaf");
-    auto child_index = TableIndex(10);
-    auto plan = ReferenceProjection(
-      TableIndex(11), ColumnBinding(child_index, ProjectionIndex(0)),
-      LogicalType::INTEGER, TypedLeaf(child_index, LogicalType::INTEGER));
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.IsSuccess());
-  }
-
-  {
-    SCOPED_TRACE("typed pass-through");
-    auto child_index = TableIndex(20);
-    auto binding = ColumnBinding(child_index, ProjectionIndex(0));
-    std::vector<std::unique_ptr<Expression>> expressions;
-    expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-      LogicalType::INTEGER, binding));
-    auto pass_through = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_passthrough", true,
-      std::vector<ColumnBinding>{binding},
-      std::vector<LogicalType>{LogicalType::INTEGER}, std::vector<TableIndex>{},
-      std::move(expressions));
-    pass_through->children.push_back(
-      TypedLeaf(child_index, LogicalType::INTEGER));
-    auto plan = ReferenceProjection(
-      TableIndex(21), binding, LogicalType::INTEGER, std::move(pass_through));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.IsSuccess());
-  }
-
-  {
-    SCOPED_TRACE("built-in plan");
-    auto child_index = TableIndex(30);
-    auto child = std::make_unique<LogicalDummyScan>(child_index);
-    auto plan = ReferenceProjection(
-      TableIndex(31), ColumnBinding(child_index, ProjectionIndex(0)),
-      LogicalType::INTEGER, std::move(child));
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.IsSuccess());
-  }
+TEST(LogicalPlanVerificationTest, AcceptsProjectionOverScan) {
+  auto child_index = TableIndex(30);
+  auto child = std::make_unique<LogicalDummyScan>(child_index);
+  auto plan = ReferenceProjection(
+    TableIndex(31), ColumnBinding(child_index, ProjectionIndex(0)),
+    LogicalType::INTEGER, std::move(child));
+  auto result = LogicalPlanVerifier::VerifyAlways(*plan);
+  ASSERT_TRUE(result.IsValid());
+  ASSERT_TRUE(result.IsSuccess());
 }
 
 TEST(LogicalPlanVerificationTest, ReportsExactBindingAndTypePaths) {
   {
-    SCOPED_TRACE("invalid extension expression binding");
+    SCOPED_TRACE("invalid projection binding");
     auto child_index = TableIndex(40);
-    auto child_binding = ColumnBinding(child_index, ProjectionIndex(0));
     auto invalid_binding = ColumnBinding(TableIndex(400), ProjectionIndex(3));
-    std::vector<std::unique_ptr<Expression>> expressions;
-    expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-      LogicalType::INTEGER, invalid_binding));
-    auto pass_through = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_invalid_binding", true,
-      std::vector<ColumnBinding>{child_binding},
-      std::vector<LogicalType>{LogicalType::INTEGER}, std::vector<TableIndex>{},
-      std::move(expressions));
-    pass_through->children.push_back(
-      TypedLeaf(child_index, LogicalType::INTEGER));
-    auto plan =
-      ReferenceProjection(TableIndex(41), child_binding, LogicalType::INTEGER,
-                          std::move(pass_through));
+    auto child = ProjectFromScan(child_index, invalid_binding,
+                                 LogicalType::INTEGER, "invalid_binding");
+    auto plan = ReferenceProjection(
+      TableIndex(42), ColumnBinding(TableIndex(41), ProjectionIndex(0)),
+      LogicalType::INTEGER, std::move(child));
 
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
     ASSERT_TRUE(result.IsValid());
@@ -380,7 +245,7 @@ TEST(LogicalPlanVerificationTest, ReportsExactBindingAndTypePaths) {
     auto child_index = TableIndex(50);
     auto plan = ReferenceProjection(
       TableIndex(51), ColumnBinding(child_index, ProjectionIndex(0)),
-      LogicalType::VARCHAR, TypedLeaf(child_index, LogicalType::INTEGER));
+      LogicalType::VARCHAR, std::make_unique<LogicalDummyScan>(child_index));
 
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
     ASSERT_TRUE(result.IsValid());
@@ -403,7 +268,6 @@ TEST(LogicalPlanVerificationTest, ReportsExactBindingAndTypePaths) {
   {
     SCOPED_TRACE("nested expression binding");
     auto child_index = TableIndex(55);
-    auto child_binding = ColumnBinding(child_index, ProjectionIndex(0));
     auto invalid_binding = ColumnBinding(TableIndex(550), ProjectionIndex(0));
     std::vector<std::unique_ptr<Expression>> expressions;
     expressions.push_back(std::make_unique<BoundConjunctionExpression>(
@@ -411,16 +275,12 @@ TEST(LogicalPlanVerificationTest, ReportsExactBindingAndTypePaths) {
       std::make_unique<BoundColumnRefExpression>(LogicalType::BOOLEAN,
                                                  invalid_binding),
       std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true))));
-    auto pass_through = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_nested_binding", true,
-      std::vector<ColumnBinding>{child_binding},
-      std::vector<LogicalType>{LogicalType::INTEGER}, std::vector<TableIndex>{},
-      std::move(expressions));
-    pass_through->children.push_back(
-      TypedLeaf(child_index, LogicalType::INTEGER));
-    auto plan =
-      ReferenceProjection(TableIndex(56), child_binding, LogicalType::INTEGER,
-                          std::move(pass_through));
+    auto child = std::make_unique<LogicalProjection>(TableIndex(56),
+                                                     std::move(expressions));
+    child->children.push_back(std::make_unique<LogicalDummyScan>(child_index));
+    auto plan = ReferenceProjection(
+      TableIndex(57), ColumnBinding(TableIndex(56), ProjectionIndex(0)),
+      LogicalType::BOOLEAN, std::move(child));
 
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
     ASSERT_TRUE(result.IsValid());
@@ -461,8 +321,8 @@ TEST(LogicalPlanVerificationTest, StructuresMalformedExpressionBindings) {
   {
     SCOPED_TRACE("root invalid table component");
     auto binding = ColumnBinding(TableIndex(), ProjectionIndex(0));
-    auto plan = ExpressionPassThrough(
-      TableIndex(401), binding, LogicalType::INTEGER, "root_invalid_table");
+    auto plan = ProjectFromScan(TableIndex(401), binding, LogicalType::INTEGER,
+                                "root_invalid_table");
     VerifyInvalidBinding(
       std::move(plan),
       LogicalPlanVerificationPath{
@@ -474,8 +334,8 @@ TEST(LogicalPlanVerificationTest, StructuresMalformedExpressionBindings) {
   {
     SCOPED_TRACE("root invalid column component");
     auto binding = ColumnBinding(TableIndex(402), ProjectionIndex());
-    auto plan = ExpressionPassThrough(
-      TableIndex(402), binding, LogicalType::INTEGER, "root_invalid_column");
+    auto plan = ProjectFromScan(TableIndex(402), binding, LogicalType::INTEGER,
+                                "root_invalid_column");
     VerifyInvalidBinding(
       std::move(plan),
       LogicalPlanVerificationPath{
@@ -487,8 +347,8 @@ TEST(LogicalPlanVerificationTest, StructuresMalformedExpressionBindings) {
   {
     SCOPED_TRACE("root invalid table and column components");
     auto binding = ColumnBinding(TableIndex(), ProjectionIndex());
-    auto plan = ExpressionPassThrough(
-      TableIndex(403), binding, LogicalType::INTEGER, "root_invalid_both");
+    auto plan = ProjectFromScan(TableIndex(403), binding, LogicalType::INTEGER,
+                                "root_invalid_both");
     VerifyInvalidBinding(
       std::move(plan),
       LogicalPlanVerificationPath{
@@ -501,10 +361,10 @@ TEST(LogicalPlanVerificationTest, StructuresMalformedExpressionBindings) {
     SCOPED_TRACE("nested invalid table component");
     auto child_index = TableIndex(404);
     auto binding = ColumnBinding(TableIndex(), ProjectionIndex(0));
-    auto pass_through = ExpressionPassThrough(
+    auto pass_through = ProjectFromScan(
       child_index, binding, LogicalType::INTEGER, "nested_invalid_table");
     auto plan = ReferenceProjection(
-      TableIndex(405), ColumnBinding(child_index, ProjectionIndex(0)),
+      TableIndex(406), ColumnBinding(TableIndex(405), ProjectionIndex(0)),
       LogicalType::INTEGER, std::move(pass_through));
     VerifyInvalidBinding(
       std::move(plan),
@@ -519,10 +379,10 @@ TEST(LogicalPlanVerificationTest, StructuresMalformedExpressionBindings) {
     SCOPED_TRACE("nested invalid column component");
     auto child_index = TableIndex(406);
     auto binding = ColumnBinding(child_index, ProjectionIndex());
-    auto pass_through = ExpressionPassThrough(
+    auto pass_through = ProjectFromScan(
       child_index, binding, LogicalType::INTEGER, "nested_invalid_column");
     auto plan = ReferenceProjection(
-      TableIndex(407), ColumnBinding(child_index, ProjectionIndex(0)),
+      TableIndex(408), ColumnBinding(TableIndex(407), ProjectionIndex(0)),
       LogicalType::INTEGER, std::move(pass_through));
     VerifyInvalidBinding(
       std::move(plan),
@@ -537,10 +397,10 @@ TEST(LogicalPlanVerificationTest, StructuresMalformedExpressionBindings) {
     SCOPED_TRACE("nested invalid table and column components");
     auto child_index = TableIndex(408);
     auto binding = ColumnBinding(TableIndex(), ProjectionIndex());
-    auto pass_through = ExpressionPassThrough(
+    auto pass_through = ProjectFromScan(
       child_index, binding, LogicalType::INTEGER, "nested_invalid_both");
     auto plan = ReferenceProjection(
-      TableIndex(409), ColumnBinding(child_index, ProjectionIndex(0)),
+      TableIndex(410), ColumnBinding(TableIndex(409), ProjectionIndex(0)),
       LogicalType::INTEGER, std::move(pass_through));
     VerifyInvalidBinding(
       std::move(plan),
@@ -552,7 +412,7 @@ TEST(LogicalPlanVerificationTest, StructuresMalformedExpressionBindings) {
   }
 }
 
-TEST(LogicalPlanVerificationTest, IsolatesExtensionLeafInputScope) {
+TEST(LogicalPlanVerificationTest, RejectsReferencesToSiblingInput) {
   auto left_index = TableIndex(57);
   auto right_index = TableIndex(58);
   auto sibling_binding = ColumnBinding(left_index, ProjectionIndex(0));
@@ -560,8 +420,9 @@ TEST(LogicalPlanVerificationTest, IsolatesExtensionLeafInputScope) {
   {
     SCOPED_TRACE("root binary operator");
     auto plan = std::make_unique<LogicalCrossProduct>(
-      TypedLeaf(left_index, LogicalType::INTEGER),
-      ExpressionLeaf(right_index, sibling_binding, "sibling_reference"));
+      std::make_unique<LogicalDummyScan>(left_index),
+      ProjectFromScan(right_index, sibling_binding, LogicalType::INTEGER,
+                      "sibling_reference"));
 
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
     ASSERT_TRUE(result.IsValid());
@@ -579,10 +440,11 @@ TEST(LogicalPlanVerificationTest, IsolatesExtensionLeafInputScope) {
   {
     SCOPED_TRACE("nested binary operator");
     auto cross_product = std::make_unique<LogicalCrossProduct>(
-      TypedLeaf(left_index, LogicalType::INTEGER),
-      ExpressionLeaf(right_index, sibling_binding, "nested_sibling_reference"));
+      std::make_unique<LogicalDummyScan>(left_index),
+      ProjectFromScan(right_index, sibling_binding, LogicalType::INTEGER,
+                      "nested_sibling_reference"));
     auto plan = ReferenceProjection(
-      TableIndex(59), ColumnBinding(right_index, ProjectionIndex(0)),
+      TableIndex(60), ColumnBinding(TableIndex(59), ProjectionIndex(0)),
       LogicalType::INTEGER, std::move(cross_product));
 
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
@@ -600,44 +462,13 @@ TEST(LogicalPlanVerificationTest, IsolatesExtensionLeafInputScope) {
   }
 }
 
-TEST(LogicalPlanVerificationTest,
-     RejectsMalformedExtensionOutputAndDuplicateIndexes) {
-  {
-    SCOPED_TRACE("output arity");
-    auto child_index = TableIndex(60);
-    auto malformed = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_malformed", true,
-      std::vector<ColumnBinding>{
-        ColumnBinding(child_index, ProjectionIndex(0)),
-        ColumnBinding(child_index, ProjectionIndex(1))},
-      std::vector<LogicalType>{LogicalType::INTEGER},
-      std::vector<TableIndex>{child_index});
-    auto plan = ReferenceProjection(
-      TableIndex(61), ColumnBinding(child_index, ProjectionIndex(0)),
-      LogicalType::INTEGER, std::move(malformed));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    auto& issue = result.GetIssues()[0];
-    ASSERT_TRUE(issue.code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(
-      (issue.path ==
-       LogicalPlanVerificationPath{
-         LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-         {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 0}}}));
-    ASSERT_TRUE(issue.construct->identifier == "typed_verification_malformed");
-    ASSERT_TRUE(GetFact(issue, "binding_count") == Value::UBIGINT(2));
-    ASSERT_TRUE(GetFact(issue, "type_count") == Value::UBIGINT(1));
-  }
-
+TEST(LogicalPlanVerificationTest, RejectsDuplicateAndInvalidTableIndexes) {
   {
     SCOPED_TRACE("duplicate table index");
     auto duplicate_index = TableIndex(70);
     auto plan = std::make_unique<LogicalCrossProduct>(
-      TypedLeaf(duplicate_index, LogicalType::INTEGER),
-      TypedLeaf(duplicate_index, LogicalType::INTEGER));
+      std::make_unique<LogicalDummyScan>(duplicate_index),
+      std::make_unique<LogicalDummyScan>(duplicate_index));
 
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
     ASSERT_TRUE(result.IsValid());
@@ -658,12 +489,9 @@ TEST(LogicalPlanVerificationTest,
     SCOPED_TRACE("parent duplicate table index");
     auto duplicate_index = TableIndex(71);
     auto binding = ColumnBinding(duplicate_index, ProjectionIndex(0));
-    auto plan = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_parent_index", true,
-      std::vector<ColumnBinding>{binding},
-      std::vector<LogicalType>{LogicalType::INTEGER},
-      std::vector<TableIndex>{duplicate_index});
-    plan->children.push_back(TypedLeaf(duplicate_index, LogicalType::INTEGER));
+    auto plan =
+      ReferenceProjection(duplicate_index, binding, LogicalType::INTEGER,
+                          std::make_unique<LogicalDummyScan>(duplicate_index));
 
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
     ASSERT_TRUE(result.IsValid());
@@ -677,10 +505,7 @@ TEST(LogicalPlanVerificationTest,
     SCOPED_TRACE("duplicate issues are suppressed");
     auto duplicate_index = TableIndex(75);
     auto plan = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_repeated_index", true,
-      std::vector<ColumnBinding>{
-        ColumnBinding(duplicate_index, ProjectionIndex(0))},
-      std::vector<LogicalType>{LogicalType::INTEGER},
+      ColumnBinding(duplicate_index, ProjectionIndex(0)),
       std::vector<TableIndex>{duplicate_index, duplicate_index,
                               duplicate_index});
 
@@ -691,239 +516,10 @@ TEST(LogicalPlanVerificationTest,
   }
 
   {
-    SCOPED_TRACE("invalid root output type");
-    auto plan = TypedLeaf(TableIndex(76), LogicalType::INVALID);
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(result.GetIssues()[0].path == LogicalPlanVerificationPath{});
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "invalid_type_index") ==
-                Value::UBIGINT(0));
-  }
-
-  {
-    SCOPED_TRACE("arity and invalid output type");
-    auto table_index = TableIndex(761);
-    auto plan = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_malformed_type", true,
-      std::vector<ColumnBinding>{
-        ColumnBinding(table_index, ProjectionIndex(0)),
-        ColumnBinding(table_index, ProjectionIndex(1))},
-      std::vector<LogicalType>{LogicalType::INVALID},
-      std::vector<TableIndex>{table_index});
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 2);
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "binding_count") ==
-                Value::UBIGINT(2));
-    ASSERT_TRUE(GetFact(result.GetIssues()[1], "invalid_type_index") ==
-                Value::UBIGINT(0));
-  }
-
-  {
-    SCOPED_TRACE("invalid child output type");
-    auto child_index = TableIndex(77);
-    auto plan = ReferenceProjection(
-      TableIndex(78), ColumnBinding(child_index, ProjectionIndex(0)),
-      LogicalType::INTEGER, TypedLeaf(child_index, LogicalType::INVALID));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(
-      (result.GetIssues()[0].path ==
-       LogicalPlanVerificationPath{
-         LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-         {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 0}}}));
-  }
-
-  {
-    SCOPED_TRACE("invalid root output table index");
-    auto binding = ColumnBinding(TableIndex(), ProjectionIndex(0));
-    auto plan = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_invalid_table_index", true,
-      std::vector<ColumnBinding>{binding},
-      std::vector<LogicalType>{LogicalType::INTEGER});
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(result.GetIssues()[0].path == LogicalPlanVerificationPath{});
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "invalid_binding_index") ==
-                Value::UBIGINT(0));
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "table_index_valid") ==
-                Value::BOOLEAN(false));
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "column_index_valid") ==
-                Value::BOOLEAN(true));
-  }
-
-  {
-    SCOPED_TRACE("invalid parent-consumed output table index");
-    auto binding = ColumnBinding(TableIndex(), ProjectionIndex(0));
-    auto child = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_invalid_table_index", true,
-      std::vector<ColumnBinding>{binding},
-      std::vector<LogicalType>{LogicalType::INTEGER});
-    auto plan = ReferenceProjection(TableIndex(781), binding,
-                                    LogicalType::INTEGER, std::move(child));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(
-      (result.GetIssues()[0].path ==
-       LogicalPlanVerificationPath{
-         LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-         {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 0}}}));
-  }
-
-  {
-    SCOPED_TRACE("invalid root output column index");
-    auto binding = ColumnBinding(TableIndex(782), ProjectionIndex());
-    auto plan = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_invalid_column_index", true,
-      std::vector<ColumnBinding>{binding},
-      std::vector<LogicalType>{LogicalType::INTEGER});
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(result.GetIssues()[0].path == LogicalPlanVerificationPath{});
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "invalid_binding_index") ==
-                Value::UBIGINT(0));
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "table_index_valid") ==
-                Value::BOOLEAN(true));
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "column_index_valid") ==
-                Value::BOOLEAN(false));
-  }
-
-  {
-    SCOPED_TRACE("invalid parent-consumed output column index");
-    auto binding = ColumnBinding(TableIndex(783), ProjectionIndex());
-    auto child = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_invalid_column_index", true,
-      std::vector<ColumnBinding>{binding},
-      std::vector<LogicalType>{LogicalType::INTEGER});
-    auto plan = ReferenceProjection(TableIndex(784), binding,
-                                    LogicalType::INTEGER, std::move(child));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(
-      (result.GetIssues()[0].path ==
-       LogicalPlanVerificationPath{
-         LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-         {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 0}}}));
-  }
-
-  {
-    SCOPED_TRACE("duplicate output binding with the same type");
-    auto binding = ColumnBinding(TableIndex(785), ProjectionIndex(0));
-    auto plan = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_duplicate_binding_same_type", true,
-      std::vector<ColumnBinding>{binding, binding},
-      std::vector<LogicalType>{LogicalType::INTEGER, LogicalType::INTEGER});
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(result.GetIssues()[0].path == LogicalPlanVerificationPath{});
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "first_binding_index") ==
-                Value::UBIGINT(0));
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "duplicate_binding_index") ==
-                Value::UBIGINT(1));
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "types_equal") ==
-                Value::BOOLEAN(true));
-  }
-
-  {
-    SCOPED_TRACE("duplicate output binding with conflicting types");
-    auto binding = ColumnBinding(TableIndex(786), ProjectionIndex(0));
-    auto plan = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_duplicate_binding_conflicting_type", true,
-      std::vector<ColumnBinding>{binding, binding},
-      std::vector<LogicalType>{LogicalType::INTEGER, LogicalType::VARCHAR});
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(GetFact(result.GetIssues()[0], "types_equal") ==
-                Value::BOOLEAN(false));
-  }
-
-  {
-    SCOPED_TRACE(
-      "parent cannot consume duplicate output binding with the same type");
-    auto binding = ColumnBinding(TableIndex(787), ProjectionIndex(0));
-    auto child = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_duplicate_binding_same_type", true,
-      std::vector<ColumnBinding>{binding, binding},
-      std::vector<LogicalType>{LogicalType::INTEGER, LogicalType::INTEGER});
-    auto plan = ReferenceProjection(TableIndex(788), binding,
-                                    LogicalType::INTEGER, std::move(child));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(
-      (result.GetIssues()[0].path ==
-       LogicalPlanVerificationPath{
-         LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-         {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 0}}}));
-  }
-
-  {
-    SCOPED_TRACE(
-      "parent cannot consume duplicate output binding with conflicting types");
-    auto binding = ColumnBinding(TableIndex(789), ProjectionIndex(0));
-    auto child = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_duplicate_binding_conflicting_type", true,
-      std::vector<ColumnBinding>{binding, binding},
-      std::vector<LogicalType>{LogicalType::INTEGER, LogicalType::VARCHAR});
-    auto plan = ReferenceProjection(TableIndex(790), binding,
-                                    LogicalType::INTEGER, std::move(child));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(
-      (result.GetIssues()[0].path ==
-       LogicalPlanVerificationPath{
-         LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-         {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 0}}}));
-  }
-
-  {
     SCOPED_TRACE("invalid root table-index ownership");
     auto binding = ColumnBinding(TableIndex(793), ProjectionIndex(0));
     auto plan = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_invalid_table_ownership", true,
-      std::vector<ColumnBinding>{binding},
-      std::vector<LogicalType>{LogicalType::INTEGER},
-      std::vector<TableIndex>{TableIndex()});
+      binding, std::vector<TableIndex>{TableIndex()});
 
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
     ASSERT_TRUE(result.IsValid());
@@ -943,10 +539,7 @@ TEST(LogicalPlanVerificationTest,
     SCOPED_TRACE("invalid nested table-index ownership");
     auto binding = ColumnBinding(TableIndex(794), ProjectionIndex(0));
     auto child = std::make_unique<VerificationExtensionOperator>(
-      "typed_verification_invalid_table_ownership", true,
-      std::vector<ColumnBinding>{binding},
-      std::vector<LogicalType>{LogicalType::INTEGER},
-      std::vector<TableIndex>{TableIndex()});
+      binding, std::vector<TableIndex>{TableIndex()});
     auto plan = ReferenceProjection(TableIndex(795), binding,
                                     LogicalType::INTEGER, std::move(child));
 
@@ -961,116 +554,9 @@ TEST(LogicalPlanVerificationTest,
          LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
          {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 0}}}));
   }
-
-  {
-    SCOPED_TRACE("unnamed malformed extension");
-    auto table_index = TableIndex(79);
-    auto plan = std::make_unique<UnnamedVerificationExtensionOperator>(
-      "non_serializable_verification_extension",
-      std::vector<ColumnBinding>{
-        ColumnBinding(table_index, ProjectionIndex(0)),
-        ColumnBinding(table_index, ProjectionIndex(1))},
-      std::vector<LogicalType>{LogicalType::INTEGER});
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(result.GetIssues()[0].construct->identifier ==
-                "non_serializable_verification_extension");
-  }
-
-  {
-    SCOPED_TRACE("malformed extensions retain distinct identities");
-    auto first = std::make_unique<VerificationExtensionOperator>(
-      "first_malformed_extension", true,
-      std::vector<ColumnBinding>{
-        ColumnBinding(TableIndex(791), ProjectionIndex(0))},
-      std::vector<LogicalType>{});
-    auto second = std::make_unique<VerificationExtensionOperator>(
-      "second_malformed_extension", true,
-      std::vector<ColumnBinding>{
-        ColumnBinding(TableIndex(792), ProjectionIndex(0))},
-      std::vector<LogicalType>{});
-
-    auto first_result = LogicalPlanVerifier::VerifyAlways(*first);
-    auto second_result = LogicalPlanVerifier::VerifyAlways(*second);
-    ASSERT_TRUE(first_result.IsValid());
-    ASSERT_TRUE(second_result.IsValid());
-    ASSERT_TRUE(first_result.GetIssues().size() == 1);
-    ASSERT_TRUE(second_result.GetIssues().size() == 1);
-    ASSERT_TRUE(first_result.GetIssues()[0].construct->identifier ==
-                "first_malformed_extension");
-    ASSERT_TRUE(second_result.GetIssues()[0].construct->identifier ==
-                "second_malformed_extension");
-    ASSERT_FALSE(first_result.GetIssues()[0] == second_result.GetIssues()[0]);
-  }
-
-  {
-    SCOPED_TRACE("malformed extension result owns its identity");
-    auto plan = std::make_unique<VerificationExtensionOperator>(
-      "owned_verification_identifier", true,
-      std::vector<ColumnBinding>{
-        ColumnBinding(TableIndex(796), ProjectionIndex(0))},
-      std::vector<LogicalType>{});
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    plan.reset();
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 1);
-    ASSERT_TRUE(result.GetIssues()[0].construct->identifier ==
-                "owned_verification_identifier");
-  }
-
-  {
-    SCOPED_TRACE("independent malformed children");
-    auto plan = std::make_unique<LogicalCrossProduct>(
-      MalformedLeaf(TableIndex(180)), MalformedLeaf(TableIndex(181)));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 2);
-    ASSERT_TRUE(
-      (result.GetIssues()[0].path ==
-       LogicalPlanVerificationPath{
-         LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-         {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 0}}}));
-    ASSERT_TRUE(
-      (result.GetIssues()[1].path ==
-       LogicalPlanVerificationPath{
-         LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-         {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 1}}}));
-  }
-
-  {
-    SCOPED_TRACE("malformed binding and duplicate defects");
-    auto duplicate_index = TableIndex(182);
-    auto plan = std::make_unique<LogicalCrossProduct>(
-      MalformedLeaf(duplicate_index),
-      ExpressionLeaf(duplicate_index,
-                     ColumnBinding(TableIndex(999), ProjectionIndex(0)),
-                     "invalid_binding"));
-
-    auto result = LogicalPlanVerifier::VerifyAlways(*plan);
-    ASSERT_TRUE(result.IsValid());
-    ASSERT_TRUE(result.GetIssues().size() == 3);
-    ASSERT_TRUE(result.GetIssues()[0].code ==
-                LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT);
-    ASSERT_TRUE(result.GetIssues()[1].code ==
-                LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT);
-    ASSERT_TRUE(result.GetIssues()[2].code ==
-                LogicalPlanVerificationIssueCode::INVALID_BINDING);
-    ASSERT_TRUE((
-      result.GetIssues()[2].path ==
-      LogicalPlanVerificationPath{
-        LogicalPlanVerificationPathRoot::LOGICAL_PLAN,
-        {{LogicalPlanVerificationPathComponentType::OPERATOR_CHILD, 1},
-         {LogicalPlanVerificationPathComponentType::OPERATOR_EXPRESSION, 0}}}));
-  }
 }
 
-TEST(LogicalPlanVerificationTest, PreservesSettingAndLegacyExtensionBehavior) {
+TEST(LogicalPlanVerificationTest, PreservesSettingAndExtensionBindings) {
 #ifdef SDB_FAULT_INJECTION
   Connection connection;
   auto reset = absl::MakeCleanup(
@@ -1080,7 +566,7 @@ TEST(LogicalPlanVerificationTest, PreservesSettingAndLegacyExtensionBehavior) {
   auto invalid_binding = ColumnBinding(TableIndex(800), ProjectionIndex(0));
   auto invalid_plan =
     ReferenceProjection(TableIndex(81), invalid_binding, LogicalType::INTEGER,
-                        TypedLeaf(child_index, LogicalType::INTEGER));
+                        std::make_unique<LogicalDummyScan>(child_index));
 
 #ifdef SDB_FAULT_INJECTION
   connection.Query("RESET sdb_faults")->ThrowIfError();
@@ -1098,7 +584,7 @@ TEST(LogicalPlanVerificationTest, PreservesSettingAndLegacyExtensionBehavior) {
 
   auto valid_plan = ReferenceProjection(
     TableIndex(82), ColumnBinding(child_index, ProjectionIndex(0)),
-    LogicalType::INTEGER, TypedLeaf(child_index, LogicalType::INTEGER));
+    LogicalType::INTEGER, std::make_unique<LogicalDummyScan>(child_index));
   ASSERT_NO_THROW(LogicalPlanVerifier::Verify(*valid_plan));
 
   std::vector<std::unique_ptr<Expression>> malformed_expressions;
@@ -1119,42 +605,19 @@ TEST(LogicalPlanVerificationTest, PreservesSettingAndLegacyExtensionBehavior) {
   auto legacy_index = TableIndex(90);
   auto legacy_plan = ReferenceProjection(
     TableIndex(91), ColumnBinding(legacy_index, ProjectionIndex(0)),
-    LogicalType::VARCHAR, TypedLeaf(legacy_index, LogicalType::INTEGER, false));
+    LogicalType::VARCHAR,
+    std::make_unique<VerificationExtensionOperator>(
+      ColumnBinding(legacy_index, ProjectionIndex(0)),
+      std::vector<TableIndex>{legacy_index}));
   auto legacy_result = LogicalPlanVerifier::VerifyAlways(*legacy_plan);
   ASSERT_TRUE(legacy_result.IsValid());
   ASSERT_TRUE(legacy_result.IsSuccess());
 
-  auto identifier_index = TableIndex(901);
-  auto unidentified_opt_in = std::make_unique<VerificationExtensionOperator>(
-    "", true,
-    std::vector<ColumnBinding>{
-      ColumnBinding(identifier_index, ProjectionIndex(0))},
-    std::vector<LogicalType>{LogicalType::INTEGER});
-  auto unidentified_opt_in_result =
-    LogicalPlanVerifier::VerifyAlways(*unidentified_opt_in);
-  ASSERT_TRUE(unidentified_opt_in_result.IsValid());
-  ASSERT_TRUE(unidentified_opt_in_result.GetIssues().size() == 1);
-  ASSERT_TRUE(unidentified_opt_in_result.GetIssues()[0].code ==
-              LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT);
-  ASSERT_TRUE(unidentified_opt_in_result.GetIssues()[0].path ==
-              LogicalPlanVerificationPath{});
-  ASSERT_TRUE(GetFact(unidentified_opt_in_result.GetIssues()[0], "invariant") ==
-              Value("missing_type_binding_verification_identifier"));
-  auto unidentified_legacy = std::make_unique<VerificationExtensionOperator>(
-    "", false,
-    std::vector<ColumnBinding>{
-      ColumnBinding(identifier_index, ProjectionIndex(0))},
-    std::vector<LogicalType>{LogicalType::INTEGER});
-  auto unidentified_legacy_result =
-    LogicalPlanVerifier::VerifyAlways(*unidentified_legacy);
-  ASSERT_TRUE(unidentified_legacy_result.IsValid());
-  ASSERT_TRUE(unidentified_legacy_result.IsSuccess());
-
 #ifdef SDB_FAULT_INJECTION
   auto child_failure =
-    InvalidPassThrough(TableIndex(92), TableIndex(920), "legacy_child_first");
+    InvalidProjection(TableIndex(92), TableIndex(920), "legacy_child_first");
   auto mixed_failure = ReferenceProjection(
-    TableIndex(93), ColumnBinding(TableIndex(930), ProjectionIndex(0)),
+    TableIndex(94), ColumnBinding(TableIndex(930), ProjectionIndex(0)),
     LogicalType::INTEGER, std::move(child_failure), "canonical_parent_first");
   try {
     LogicalPlanVerifier::Verify(*mixed_failure);
@@ -1166,19 +629,12 @@ TEST(LogicalPlanVerificationTest, PreservesSettingAndLegacyExtensionBehavior) {
 #endif
 }
 
-static std::unique_ptr<VerificationExtensionOperator> InvalidPassThrough(
-  TableIndex child_index, TableIndex invalid_index, const std::string& alias) {
-  return ExpressionPassThrough(child_index,
-                               ColumnBinding(invalid_index, ProjectionIndex(0)),
-                               LogicalType::INTEGER, alias);
-}
-
 TEST(LogicalPlanVerificationTest, DoesNotRewriteExpressions) {
   auto child_index = TableIndex(938);
   auto binding = ColumnBinding(child_index, ProjectionIndex(0));
   auto plan =
     ReferenceProjection(TableIndex(939), binding, LogicalType::INTEGER,
-                        TypedLeaf(child_index, LogicalType::INTEGER));
+                        std::make_unique<LogicalDummyScan>(child_index));
   ASSERT_TRUE(plan->expressions[0]->GetExpressionClass() ==
               ExpressionClass::BOUND_COLUMN_REF);
 
@@ -1192,12 +648,14 @@ TEST(LogicalPlanVerificationTest, DoesNotRewriteExpressions) {
     binding);
 }
 
-TEST(LogicalPlanVerificationTest,
-     OptedInExtensionsUseStandardColumnBindingResolution) {
+TEST(LogicalPlanVerificationTest, ResolvesExtensionColumnReferences) {
   auto child_index = TableIndex(937);
   auto binding = ColumnBinding(child_index, ProjectionIndex(0));
-  auto plan = ExpressionPassThrough(child_index, binding, LogicalType::INTEGER,
-                                    "standard_resolution");
+  auto plan = std::make_unique<VerificationExtensionOperator>(
+    binding, std::vector<TableIndex>{});
+  plan->children.push_back(std::make_unique<LogicalDummyScan>(child_index));
+  plan->expressions.push_back(
+    std::make_unique<BoundColumnRefExpression>(LogicalType::INTEGER, binding));
   plan->ResolveOperatorTypes();
   ASSERT_TRUE(plan->expressions[0]->GetExpressionClass() ==
               ExpressionClass::BOUND_COLUMN_REF);
@@ -1246,9 +704,9 @@ TEST(LogicalPlanVerificationTest, StructuresIncompleteExpressionTypes) {
   auto VerifyIncompleteType = [](LogicalType expression_type,
                                  const std::string& alias) {
     auto child_index = TableIndex(940);
-    auto plan = ExpressionPassThrough(
-      child_index, ColumnBinding(child_index, ProjectionIndex(0)),
-      std::move(expression_type), alias);
+    auto plan = ProjectFromScan(child_index,
+                                ColumnBinding(child_index, ProjectionIndex(0)),
+                                std::move(expression_type), alias);
     auto result = LogicalPlanVerifier::VerifyAlways(*plan);
     ASSERT_TRUE(result.IsValid());
     ASSERT_TRUE(result.GetIssues().size() == 1);
@@ -1311,8 +769,8 @@ TEST(LogicalPlanVerificationTest, StructuresIncompleteExpressionTypes) {
 static std::unique_ptr<LogicalOperator> MultipleIssuePlan(
   const std::string& left_alias, const std::string& right_alias) {
   return std::make_unique<LogicalCrossProduct>(
-    InvalidPassThrough(TableIndex(100), TableIndex(1000), left_alias),
-    InvalidPassThrough(TableIndex(101), TableIndex(1001), right_alias));
+    InvalidProjection(TableIndex(100), TableIndex(1000), left_alias),
+    InvalidProjection(TableIndex(102), TableIndex(1001), right_alias));
 }
 
 TEST(LogicalPlanVerificationTest, ResultsHaveDeterministicStructuralIdentity) {
@@ -1360,13 +818,6 @@ TEST(LogicalPlanVerificationTest, ResultRecordsEnforceTheirStructuralContract) {
     {{LogicalPlanVerificationPathComponentType::OPERATOR_EXPRESSION, 0},
      {LogicalPlanVerificationPathComponentType::OPERATOR_CHILD,
       0}}}.IsValid()));
-
-  LogicalPlanVerificationIssue malformed_extension;
-  malformed_extension.code =
-    LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT;
-  malformed_extension.construct =
-    LogicalPlanVerificationConstructIdentity::Extension("synthetic_extension");
-  ASSERT_TRUE(malformed_extension.IsValid());
 
   LogicalPlanVerificationIssue unsupported_extension;
   unsupported_extension.code =

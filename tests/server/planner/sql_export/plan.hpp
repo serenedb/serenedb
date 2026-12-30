@@ -107,11 +107,6 @@ class SQLExportExtensionOperator : public LogicalExtensionOperator {
   std::vector<TableIndex> GetTableIndex() const final { return table_indexes; }
 
   std::string GetExtensionName() const final { return name; }
-  optional_ptr<const std::string> GetTypeBindingVerificationIdentifier()
-    const noexcept final {
-    return name;
-  }
-
   PhysicalOperator& CreatePlan(ClientContext&,
                                PhysicalPlanGenerator&) override {
     throw NotImplementedException(

@@ -44,13 +44,6 @@ struct LogicalExtensionOperator : public LogicalOperator {
   virtual void ResolveColumnBindings(ColumnBindingResolver& res,
                                      std::vector<ColumnBinding>& bindings);
   virtual std::string GetExtensionName() const;
-
-  //! Return a non-empty stable identity to opt into standard traversal and
-  //! exact output binding/type verification
-  virtual optional_ptr<const std::string> GetTypeBindingVerificationIdentifier()
-    const noexcept {
-    return nullptr;
-  }
 };
 
 }  // namespace duckdb

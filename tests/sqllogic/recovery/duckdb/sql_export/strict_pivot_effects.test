@@ -25,6 +25,17 @@ first_key	second_key	missing
 1	NULL	NULL
 
 query
+FROM (VALUES ('g1','a',10), ('g1','a',NULL), ('g1','a',20), ('g1','other',7),
+             ('g2','b',NULL), ('g3',NULL,42)) t(g,k,v)
+PIVOT (sum(v) AS s, count(*) AS n FOR k IN ('a', 'b'))
+ORDER BY g;
+----
+g	a_s	a_n	b_s	b_n
+g1	30	3	NULL	0
+g2	NULL	0	NULL	1
+g3	NULL	0	NULL	0
+
+query
 SELECT count(*) AS groups_, count(a_s) AS present, sum(a_s) AS total
 FROM (SELECT i AS g, CASE WHEN i % 2 = 0 THEN 'a' ELSE 'b' END AS k, i AS v,
              nextval('pivot_stream') AS e FROM range(5000) t(i)) t

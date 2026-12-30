@@ -30,6 +30,7 @@
 #include <type_traits>
 
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
@@ -41,18 +42,6 @@
 
 namespace duckdb {
 
-template<uint32_t DigitBits>
-IRS_FORCE_INLINE uint64_t EightDigits(uint64_t bits) {
-  constexpr auto kDigits = [](uint32_t count, uint64_t copies) {
-    return ((uint64_t{1} << count * DigitBits) - 1) * copies;
-  };
-  bits &= kDigits(8, 1);
-  bits = (bits | bits << (32 - 4 * DigitBits)) & kDigits(4, 0x0000000100000001);
-  bits = (bits | bits << (16 - 2 * DigitBits)) & kDigits(2, 0x0001000100010001);
-  bits = (bits | bits << (8 - DigitBits)) & kDigits(1, 0x0101010101010101);
-  return absl::big_endian::FromHost64(bits | 0x3030303030303030);
-}
-
 template<uint32_t DigitBits, bool IsUpper>
 IRS_FORCE_INLINE void WriteWord(uint64_t word, char* out) {
   if constexpr (DigitBits == 4) {
@@ -62,8 +51,7 @@ IRS_FORCE_INLINE void WriteWord(uint64_t word, char* out) {
   } else {
     static_assert(DigitBits == 1);
     for (uint32_t i = 0; i != 64; i += 8) {
-      absl::little_endian::Store64(out + i,
-                                   EightDigits<DigitBits>(word << i >> 56));
+      absl::big_endian::Store64(out + i, irs::EightDigits<1>(word << i >> 56));
     }
   }
 }
@@ -98,7 +86,8 @@ IRS_FORCE_INLINE inline string_t WriteOctal(ArenaAllocator& arena,
   const auto digits =
     (static_cast<uint32_t>(std::bit_width(magnitude | 1)) + 2) / 3;
   const auto eight_before = [&](uint32_t last) IRS_FORCE_INLINE {
-    return EightDigits<3>(magnitude >> 3 * last);
+    return absl::big_endian::FromHost64(
+      irs::EightDigits<3>(magnitude >> 3 * last));
   };
   if (digits <= string_t::INLINE_LENGTH) {
     const auto text = absl::MakeUint128(eight_before(0), eight_before(8)) >>

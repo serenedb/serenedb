@@ -32,7 +32,6 @@ target_sources(
         scalar/json/array_length.cpp
         scalar/json/contains.cpp
         scalar/json/create.cpp
-        scalar/json/deep_merge.cpp
         scalar/json/exists.cpp
         scalar/json/extract.cpp
         scalar/json/functions.cpp
@@ -72,7 +71,6 @@ target_sources(
         scalar/timestamptz/date_part.cpp
         scalar/timestamptz/date_sub.cpp
         scalar/timestamptz/date_trunc.cpp
-        scalar/timestamptz/list_range.cpp
         scalar/timestamptz/make_date.cpp
         scalar/timestamptz/register.cpp
         scalar/timestamptz/strptime.cpp
@@ -124,7 +122,6 @@ target_sources(
         table/autocomplete.cpp
         table/es.cpp
         table/otel.cpp
-        table/timestamptz_range.cpp
         types/aclitem.cpp
         types/bytea.cpp
         types/cast.cpp
@@ -225,7 +222,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     function_scalar
-    scalar/array/array_functions.cpp
     scalar/array/array_value.cpp
     scalar/array/vector_distance.cpp
     scalar/bit/bitstring.cpp
@@ -448,7 +444,6 @@ sdb_unity_sources(
     table/range.cpp
     table/read_file.cpp
     table/repeat.cpp
-    table/repeat_row.cpp
     table/summary.cpp
     table/unnest.cpp
 )
@@ -474,6 +469,7 @@ sdb_unity_sources(
     window/match_recognize.cpp
     window/match_recognize_matcher.cpp
     window/rank.cpp
+    window/ranking.cpp
     window/row_number.cpp
     window/scalar.cpp
     window/shared_expressions.cpp

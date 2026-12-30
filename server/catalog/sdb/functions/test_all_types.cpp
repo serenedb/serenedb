@@ -18,6 +18,7 @@
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -26,10 +27,10 @@
 namespace duckdb {
 
 struct TestAllTypesData : public GlobalTableFunctionState {
-  TestAllTypesData() : offset(0) {}
+  TestAllTypesData() {}
 
   std::vector<std::vector<Value>> entries;
-  idx_t offset;
+  idx_t offset{0};
 };
 
 std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
@@ -185,7 +186,7 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     Value::LIST(LogicalType::DATE,
                 {Value::DATE(date_t()), Value::DATE(date_t::infinity()),
                  Value::DATE(date_t::ninfinity()), Value(LogicalType::DATE),
-                 Value::DATE(Date::FromString("2022-05-12"))});
+                 Value::DATE(Date::FromDate(2022, 5, 12))});
   result.emplace_back(date_list_type, "date_array", empty_date_list, date_list);
 
   auto timestamp_list_type = LogicalType::LIST(LogicalType::TIMESTAMP);
@@ -195,21 +196,24 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     LogicalType::TIMESTAMP,
     {Value::TIMESTAMP(timestamp_t()), Value::TIMESTAMP(timestamp_t::infinity()),
      Value::TIMESTAMP(timestamp_t::ninfinity()), Value(LogicalType::TIMESTAMP),
-     Value::TIMESTAMP(Timestamp::FromString("2022-05-12 16:23:45", false))});
+     Value::TIMESTAMP(Timestamp::FromDatetime(Date::FromDate(2022, 5, 12),
+                                              Time::FromTime(16, 23, 45)))});
   result.emplace_back(timestamp_list_type, "timestamp_array",
                       empty_timestamp_list, timestamp_list);
 
   auto timestamptz_list_type = LogicalType::LIST(LogicalType::TIMESTAMP_TZ);
   auto empty_timestamptz_list =
     Value::LIST(LogicalType::TIMESTAMP_TZ, std::vector<Value>());
-  auto timestamptz_list = Value::LIST(
-    LogicalType::TIMESTAMP_TZ,
-    {Value::TIMESTAMPTZ(timestamp_tz_t()),
-     Value::TIMESTAMPTZ(timestamp_tz_t::infinity()),
-     Value::TIMESTAMPTZ(timestamp_tz_t::ninfinity()),
-     Value(LogicalType::TIMESTAMP_TZ),
-     Value::TIMESTAMPTZ(
-       timestamp_tz_t(Timestamp::FromString("2022-05-12 16:23:45-07", true)))});
+  auto timestamptz_list =
+    Value::LIST(LogicalType::TIMESTAMP_TZ,
+                {
+                  Value::TIMESTAMPTZ(timestamp_tz_t()),
+                  Value::TIMESTAMPTZ(timestamp_tz_t::infinity()),
+                  Value::TIMESTAMPTZ(timestamp_tz_t::ninfinity()),
+                  Value(LogicalType::TIMESTAMP_TZ),
+                  Value::TIMESTAMPTZ(timestamp_tz_t(Timestamp::FromDatetime(
+                    Date::FromDate(2022, 5, 12), Time::FromTime(23, 23, 45)))),
+                });
   result.emplace_back(timestamptz_list_type, "timestamptz_array",
                       empty_timestamptz_list, timestamptz_list);
 
@@ -233,20 +237,18 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
 
   // structs
   child_list_t<LogicalType> struct_type_list;
-  struct_type_list.emplace_back(std::make_pair("a", LogicalType::INTEGER));
-  struct_type_list.emplace_back(std::make_pair("b", LogicalType::VARCHAR));
+  struct_type_list.emplace_back("a", LogicalType::INTEGER);
+  struct_type_list.emplace_back("b", LogicalType::VARCHAR);
   auto struct_type = LogicalType::STRUCT(struct_type_list);
 
   child_list_t<Value> min_struct_list;
-  min_struct_list.emplace_back(
-    std::make_pair("a", Value(LogicalType::INTEGER)));
-  min_struct_list.emplace_back(
-    std::make_pair("b", Value(LogicalType::VARCHAR)));
+  min_struct_list.emplace_back("a", Value(LogicalType::INTEGER));
+  min_struct_list.emplace_back("b", Value(LogicalType::VARCHAR));
   auto min_struct_val = Value::STRUCT(std::move(min_struct_list));
 
   child_list_t<Value> max_struct_list;
-  max_struct_list.emplace_back(std::make_pair("a", Value::INTEGER(42)));
-  max_struct_list.emplace_back(std::make_pair("b", Value("🦆🦆🦆🦆🦆🦆")));
+  max_struct_list.emplace_back("a", Value::INTEGER(42));
+  max_struct_list.emplace_back("b", Value("🦆🦆🦆🦆🦆🦆"));
   auto max_struct_val = Value::STRUCT(std::move(max_struct_list));
 
   result.emplace_back(struct_type, "struct", min_struct_val, max_struct_val);
@@ -261,19 +263,18 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
 
   // structs with lists
   child_list_t<LogicalType> struct_list_type_list;
-  struct_list_type_list.emplace_back(std::make_pair("a", int_list_type));
-  struct_list_type_list.emplace_back(std::make_pair("b", varchar_list_type));
+  struct_list_type_list.emplace_back("a", int_list_type);
+  struct_list_type_list.emplace_back("b", varchar_list_type);
   auto struct_list_type = LogicalType::STRUCT(struct_list_type_list);
 
   child_list_t<Value> min_struct_vl_list;
-  min_struct_vl_list.emplace_back(std::make_pair("a", Value(int_list_type)));
-  min_struct_vl_list.emplace_back(
-    std::make_pair("b", Value(varchar_list_type)));
+  min_struct_vl_list.emplace_back("a", Value(int_list_type));
+  min_struct_vl_list.emplace_back("b", Value(varchar_list_type));
   auto min_struct_val_list = Value::STRUCT(std::move(min_struct_vl_list));
 
   child_list_t<Value> max_struct_vl_list;
-  max_struct_vl_list.emplace_back(std::make_pair("a", int_list));
-  max_struct_vl_list.emplace_back(std::make_pair("b", varchar_list));
+  max_struct_vl_list.emplace_back("a", int_list);
+  max_struct_vl_list.emplace_back("b", varchar_list);
   auto max_struct_val_list = Value::STRUCT(std::move(max_struct_vl_list));
 
   result.emplace_back(struct_list_type, "struct_of_arrays",
@@ -295,11 +296,11 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     Value::MAP(ListType::GetChildType(map_type), std::vector<Value>());
 
   child_list_t<Value> map_struct1;
-  map_struct1.emplace_back(std::make_pair("key", Value("key1")));
-  map_struct1.emplace_back(std::make_pair("value", Value("🦆🦆🦆🦆🦆🦆")));
+  map_struct1.emplace_back("key", Value("key1"));
+  map_struct1.emplace_back("value", Value("🦆🦆🦆🦆🦆🦆"));
   child_list_t<Value> map_struct2;
-  map_struct2.emplace_back(std::make_pair("key", Value("key2")));
-  map_struct2.emplace_back(std::make_pair("value", Value("goose")));
+  map_struct2.emplace_back("key", Value("key2"));
+  map_struct2.emplace_back("value", Value("goose"));
 
   std::vector<Value> map_values;
   map_values.push_back(Value::STRUCT(map_struct1));

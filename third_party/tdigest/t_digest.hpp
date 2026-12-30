@@ -28,13 +28,13 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/utils/memory/arena_allocator.hpp"
-#include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/sort/radix_sort.hpp"
-#include "iresearch/utils/sort/keys.hpp"
-#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace duckdb_tdigest {
 

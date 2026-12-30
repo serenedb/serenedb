@@ -22,7 +22,6 @@
 
 #include <cstdint>
 
-#include "iresearch/types/name/identifier.hpp"
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
@@ -36,6 +35,6 @@ enum class BignumOperator : uint8_t {
   Modulo,
 };
 
-ScalarFunction BignumArithmetic(BignumOperator op, Identifier name = {});
+ScalarFunction BignumArithmetic(BignumOperator op);
 
 }  // namespace duckdb

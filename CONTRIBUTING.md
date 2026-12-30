@@ -96,6 +96,8 @@ The build makes one binary, `serenedb`, and everything else is one of its comman
 
 - A file still includes everything it uses. A coverage build, such as CI's `dev`, has no precompiled headers, because coverage misses their functions that nobody calls, and a missing include fails there. `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` turns them off in any other build.
 - Changing a header on a list, or one it includes, recompiles that whole part. So a list holds what at least a third of the part's compile time includes anyway: a longer one saves nothing more, a shorter one less.
+- The nightly compares the lists with what the files of its `dev` build include. Its report and its Telegram message name the headers to add or remove when another list would cover clearly more, or when hardly any file includes a listed header. `scripts/precompiled_headers.py <build folder>` does the same for any build without precompiled headers.
+- A PR that changes a list needs the full CI run, since `dev` compiles without them.
 - clangd can't use a precompiled header and would parse the whole list for every file it opens, so `.clangd` takes it out of the commands clangd reads.
 
 ### The search-benchmark-game build

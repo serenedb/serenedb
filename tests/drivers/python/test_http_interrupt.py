@@ -310,8 +310,8 @@ def test_a_cancel_ends_the_stalled_read_of_a_session_the_statement_runs(
                 conn.execute(statement)
             returned = time.monotonic()
             canceller.join()
-            assert fake.read_held.is_set()
             assert returned - held_at[0] < SLOWDOWN + 5
+            assert fake.read_held.is_set()
         finally:
             fake.read_resumed.set()
             conn.execute("RESET statement_timeout")

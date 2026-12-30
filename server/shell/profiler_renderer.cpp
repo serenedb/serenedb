@@ -17,6 +17,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/execution/explain/tree_renderer/html.hpp"
 #include "server/execution/explain/tree_renderer/text.hpp"
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
@@ -31,7 +32,7 @@ namespace {
 
 //! Maps the renderer-agnostic TreeRenderType categories onto the shell's
 //! highlight elements.
-static HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
+HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
   switch (type) {
     case duckdb::TreeRenderType::NODE_NAME:
       return HighlightElementType::EXPLAIN_OPERATOR;
@@ -237,14 +238,11 @@ static std::string WriteProfileAndOpen(ShellState& state,
   // stop tracking it: the rendered profile should persist for the browser to
   // load (and for the user to revisit)
   state.zTempFile.clear();
-  auto out = fopen(path.c_str(), "wb");
-  if (!out) {
+  if (!irs::WriteFile(path, html, 0644)) {
     state.Print(PrintOutput::STDERR,
                 absl::StrCat("Could not write profile to ", path, "\n"));
     return {};
   }
-  fwrite(html.c_str(), 1, html.size(), out);
-  fclose(out);
 
   const char* opener =
 #if defined(_WIN32)
@@ -371,7 +369,7 @@ bool OpenProfileInBrowser(ShellState& state) {
 
 std::unique_ptr<duckdb::TreeRenderer> duckdb::CreateShellRenderer(
   duckdb::ClientContext& context, std::string_view name) {
-  if (!duckdb_shell::ShellState::GetReference()) {
+  if (!duckdb_shell::ShellState::IsShell(context)) {
     return nullptr;
   }
   if (absl::EqualsIgnoreCase(name, "web")) {

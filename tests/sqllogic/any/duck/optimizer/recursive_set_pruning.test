@@ -1,0 +1,63 @@
+query
+WITH RECURSIVE paths(depth, node, token, trail) AS (
+  SELECT 0, 1, 0, [1]
+  UNION ALL
+  (WITH frontier AS NOT MATERIALIZED (SELECT * FROM paths WHERE depth < 3)
+   SELECT depth, node, token, [node] FROM (
+     (SELECT depth + 1 AS depth, node + 1 AS node, token FROM frontier
+      UNION ALL
+      SELECT depth + 1, node + 1, token + 1 FROM frontier)
+     EXCEPT ALL
+     VALUES (1, 2, 0), (3, 4, 2)
+   ) remaining)
+)
+SELECT depth, count(*) AS paths_seen, sum(node) AS total
+FROM paths GROUP BY depth ORDER BY depth;
+----
+depth	paths_seen	total
+0	1	1
+1	1	2
+2	2	6
+3	3	12
+
+query
+WITH RECURSIVE paths(depth, node, token, trail) AS (
+  SELECT 0, 10, NULL::INT, [10]
+  UNION ALL
+  (WITH frontier AS MATERIALIZED (SELECT * FROM paths WHERE depth < 3)
+   SELECT depth, node, token, [node] FROM (
+     (SELECT depth + 1 AS depth, node + 1 AS node, token FROM frontier
+      UNION ALL BY NAME
+      SELECT coalesce(token, 0) + 1 AS token, node + 1 AS node, depth + 1 AS depth FROM frontier)
+     INTERSECT ALL
+     VALUES (1, 11, NULL), (1, 11, 1), (2, 12, NULL), (2, 12, 1), (2, 12, 1),
+            (3, 13, 1), (3, 13, 1), (3, 13, 1), (3, 13, 2)
+   ) allowed)
+)
+SELECT depth, count(*) AS paths_seen, sum(node) AS total
+FROM paths GROUP BY depth ORDER BY depth;
+----
+depth	paths_seen	total
+0	1	10
+1	2	22
+2	3	36
+3	4	52
+
+query
+WITH RECURSIVE series(step, weight, balance, trail) AS (
+  SELECT 0, 1, 2, [0]
+  UNION ALL
+  (WITH frontier AS MATERIALIZED (
+     SELECT trail, weight, step, balance FROM series WHERE step < 4
+   )
+   SELECT a.step + 1, b.weight + b.balance, a.weight, list_append(a.trail, a.step + 1)
+   FROM frontier a JOIN frontier b ON a.step = b.step)
+)
+SELECT step, balance FROM series ORDER BY step;
+----
+step	balance
+0	2
+1	1
+2	3
+3	4
+4	7

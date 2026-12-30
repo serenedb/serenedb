@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "server/catalog/static_strings.hpp"
 
 namespace irs::pg {
@@ -51,23 +52,15 @@ inline constexpr std::array kSystemNamespaces{
 template<typename T, size_t N>
 constexpr const T* FindSystemObject(const std::array<T, N>& objects,
                                     duckdb::idx_t oid) {
-  for (const auto& object : objects) {
-    if (object.oid == oid) {
-      return &object;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(objects,
+                     [&](const auto& object) { return object.oid == oid; });
 }
 
 template<typename T, size_t N>
 constexpr const T* FindSystemObject(const std::array<T, N>& objects,
                                     std::string_view name) {
-  for (const auto& object : objects) {
-    if (object.name == name) {
-      return &object;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(objects,
+                     [&](const auto& object) { return object.name == name; });
 }
 
 }  // namespace irs::pg

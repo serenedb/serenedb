@@ -67,8 +67,6 @@ class Provider final : public cloud::Refreshing<Credentials> {
 
 std::shared_ptr<Provider> SharedProvider(const ChainOptions& options);
 
-Provider& DefaultProvider();
-
 std::string ProfileName(std::string_view requested);
 
 std::string ResolveRegion(std::string_view profile);

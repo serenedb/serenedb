@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -165,12 +166,9 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
   bind_data.aggr.GetStateFinalizeCallback()(local_state.addresses,
                                             aggr_input_data, result, count, 0);
 
-  auto validity = input.data[0].Validity();
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.IsValid(i)) {
-      FlatVector::SetNull(result, i, true);
-    }
-  }
+  ValidityMask valid(count);
+  valid.Combine(input.data[0], count);
+  FlatVector::SetNulls(result, valid, count);
 }
 
 bool HasZero(const idx_t* values, idx_t count) {
@@ -1090,7 +1088,13 @@ class StateSource {
 
   bool IsSameAggregate(const StateSource& other) const {
     return _aggregate == other._aggregate && _orders == other._orders &&
-           Separator() == other.Separator();
+           Separator() == other.Separator() &&
+           (_orders.empty() ||
+            absl::c_equal(Columns(), other.Columns(),
+                          [](const auto& left, const auto& right) {
+                            return absl::EqualsIgnoreCase(left.first,
+                                                          right.first);
+                          }));
   }
 
   StateCast CastTo(const StateSource& target) const {

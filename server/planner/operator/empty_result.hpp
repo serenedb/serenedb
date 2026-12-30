@@ -19,7 +19,8 @@ namespace duckdb {
 //! if it can reason that certain parts of the tree will always return an empty
 //! result.
 class LogicalEmptyResult : public LogicalOperator {
-  LogicalEmptyResult();
+  LogicalEmptyResult()
+    : LogicalOperator(LogicalOperatorType::LOGICAL_EMPTY_RESULT) {}
 
  public:
   LogicalPlanSQLExportResult ToSQL(
@@ -31,8 +32,11 @@ class LogicalEmptyResult : public LogicalOperator {
 
  public:
   explicit LogicalEmptyResult(std::unique_ptr<LogicalOperator> op);
-  LogicalEmptyResult(std::vector<LogicalType> return_types,
-                     std::vector<ColumnBinding> bindings);
+  LogicalEmptyResult(std::vector<LogicalType> return_types_p,
+                     std::vector<ColumnBinding> bindings_p)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_EMPTY_RESULT),
+      return_types(std::move(return_types_p)),
+      bindings(std::move(bindings_p)) {}
 
   //! The set of return types of the empty result
   std::vector<LogicalType> return_types;

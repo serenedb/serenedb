@@ -158,9 +158,11 @@ struct CSVReaderOptions {
   //! Returns a list of user-defined parameters in string format
   std::string GetUserDefinedParameters() const;
 
-  void SetHeader(bool has_header);
+  void SetHeader(bool input) { this->dialect_options.header.Set(input); }
 
-  idx_t GetSkipRows() const;
+  idx_t GetSkipRows() const {
+    return NumericCast<idx_t>(this->dialect_options.skip_rows.GetValue());
+  }
 
   void SetDelimiter(const std::string& delimiter);
 
@@ -171,7 +173,9 @@ struct CSVReaderOptions {
   //! How many skipped rows we tolerate before failing the scan (0 = no limit)
   idx_t RejectTolerance() const;
 
-  void SetRFC4180(bool rfc4180);
+  void SetRFC4180(bool input) {
+    this->dialect_options.state_machine_options.strict_mode.Set(input);
+  }
 
   //! loption - lowercase string
   //! set - argument(s) to the option

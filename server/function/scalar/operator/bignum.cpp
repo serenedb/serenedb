@@ -737,10 +737,9 @@ std::unique_ptr<Expression> MergeFormula(BoundFunctionExpression& call) {
 
 }  // namespace
 
-ScalarFunction BignumArithmetic(BignumOperator op, Identifier name) {
+ScalarFunction BignumArithmetic(BignumOperator op) {
   const bool is_negation = op == BignumOperator::Negate;
   ScalarFunction function{
-    std::move(name),
     std::vector<LogicalType>(is_negation ? 1 : 2, LogicalType::BIGNUM),
     LogicalType::BIGNUM,
     is_negation ? NegateBignum : EvaluateBignum,

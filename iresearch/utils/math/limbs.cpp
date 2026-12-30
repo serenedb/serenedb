@@ -338,7 +338,7 @@ IRS_FORCE_INLINE uint64_t DivideLimb(uint64_t& rest, uint64_t limb,
   rest = limb - quotient * divisor;
   const bool is_over = rest > absl::Uint128Low64(product);
   quotient -= is_over;
-  rest += IRS_UNPREDICTABLE(is_over) ? divisor : 0;
+  rest += __builtin_unpredictable(is_over) ? divisor : 0;
   if (rest >= divisor) [[unlikely]] {
     ++quotient;
     rest -= divisor;
@@ -358,7 +358,7 @@ IRS_FORCE_INLINE uint64_t DivideLimb(absl::uint128& rest, uint64_t limb,
          absl::uint128{low} * quotient - divisor;
   const bool is_over = absl::Uint128High64(rest) >= absl::Uint128Low64(product);
   quotient += !is_over;
-  rest += IRS_UNPREDICTABLE(is_over) ? divisor : 0;
+  rest += __builtin_unpredictable(is_over) ? divisor : 0;
   if (rest >= divisor) [[unlikely]] {
     ++quotient;
     rest -= divisor;

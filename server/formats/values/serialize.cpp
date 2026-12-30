@@ -41,10 +41,13 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -158,25 +161,11 @@ struct EnumBinCore {
   }
 };
 
-template<typename Visit>
-auto VisitEnumIndex(const duckdb::LogicalType& type, Visit&& visit) {
-  switch (duckdb::EnumType::GetPhysicalType(type)) {
-    case duckdb::PhysicalType::UINT8:
-      return visit.template operator()<uint8_t>();
-    case duckdb::PhysicalType::UINT16:
-      return visit.template operator()<uint16_t>();
-    case duckdb::PhysicalType::UINT32:
-      return visit.template operator()<uint32_t>();
-    default:
-      SDB_UNREACHABLE();
-  }
-}
-
 using duckdb::NumberText;
 
 constexpr uint32_t kNumericHeader = 8;
 constexpr uint64_t kNumericBase = 10'000;
-constexpr uint64_t kFourNumericDigits = NumberText::POW10[16];
+constexpr uint64_t kFourNumericDigits = duckdb::kPowersOfTen<uint64_t>[16];
 
 template<typename T>
 inline constexpr uint32_t kNumericBinaryMaxBytes =
@@ -203,11 +192,11 @@ IRS_FORCE_INLINE size_t RenderNumericBinary(uint8_t* data, uint64_t magnitude,
   auto* out = PutNumericHeader(data, decimal_digits, negative, scale);
   const auto size = static_cast<size_t>(out - data);
   if (extra_digits != 0 && magnitude != 0) {
-    const auto base = NumberText::POW10[4 - extra_digits];
+    const auto base = duckdb::kPowersOfTen<uint64_t>[4 - extra_digits];
     out -= 2;
     absl::big_endian::Store16(
       out, static_cast<uint16_t>(magnitude % base *
-                                 NumberText::POW10[extra_digits]));
+                                 duckdb::kPowersOfTen<uint64_t>[extra_digits]));
     magnitude /= base;
   }
   for (; magnitude != 0; magnitude /= kNumericBase) {
@@ -232,7 +221,7 @@ IRS_FORCE_INLINE size_t RenderNumericBinary(uint8_t* data,
   const auto pieces = NumberText::SplitDecimal(magnitude);
   uint64_t carry = 0;
   for (auto piece : {pieces.low, pieces.middle, pieces.top}) {
-    piece = piece * NumberText::POW10[extra_digits] + carry;
+    piece = piece * duckdb::kPowersOfTen<uint64_t>[extra_digits] + carry;
     carry = piece / kFourNumericDigits;
     piece %= kFourNumericDigits;
     for (int i = 0; i < 4 && out != data + kNumericHeader; ++i) {
@@ -564,19 +553,12 @@ struct BitBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
     // PG bit binary: int32 nBits + ceil(nBits/8) bytes, bits MSB-first from bit
-    // 0 with trailing ZERO padding. DuckDB instead pads at the front of byte 0
-    // with one-bits, so re-pack bit by bit rather than copying the raw bytes.
-    const auto n_bits = static_cast<int32_t>(duckdb::Bit::BitLength(raw));
-    const auto n_bytes = (n_bits + 7) / 8;
-    auto* data = ctx.writer->Alloc(4 + n_bytes);
-    absl::big_endian::Store32(data, n_bits);
-    auto* bits = reinterpret_cast<uint8_t*>(data) + 4;
-    std::memset(bits, 0, static_cast<size_t>(n_bytes));
-    for (int32_t i = 0; i < n_bits; ++i) {
-      if (duckdb::Bit::GetBit(raw, static_cast<duckdb::idx_t>(i)) != 0) {
-        bits[i / 8] |= static_cast<uint8_t>(0x80U >> (i % 8));
-      }
-    }
+    // 0 with trailing ZERO padding, where DuckDB pads at the front of byte 0
+    // with one-bits.
+    auto* const data = ctx.writer->Alloc(4 + duckdb::Bit::OctetLength(raw));
+    absl::big_endian::Store32(
+      data, static_cast<uint32_t>(duckdb::Bit::BitLength(raw)));
+    duckdb::Bit::ToLeftAligned(raw, reinterpret_cast<uint8_t*>(data) + 4);
   }
 };
 
@@ -646,13 +628,12 @@ const RecordSerializers& GetSerializersCache(
 
 IRS_FORCE_INLINE const RemoteType* RemoteChild(const RemoteType* remote,
                                                size_t i) noexcept {
-  return remote != nullptr && i < remote->children.size() ? &remote->children[i]
-                                                          : nullptr;
+  return remote && i < remote->children.size() ? &remote->children[i] : nullptr;
 }
 
 IRS_FORCE_INLINE uint32_t RemoteOid(const RemoteType* remote,
                                     uint32_t fallback) noexcept {
-  return remote != nullptr && remote->oid != 0 ? remote->oid : fallback;
+  return remote && remote->oid != 0 ? remote->oid : fallback;
 }
 
 struct RecordBinCore {
@@ -1324,16 +1305,17 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
         return visit.template operator()<RangeBinCore, kDynamicOid>();
       }
       if (const auto geometric = GeometricOf(type)) {
-        return irs::Resolve(*geometric, [&]<Geometric Kind>() {
+        return irs::Resolve(*geometric, [&]<Geometric Kind> {
           return visit
             .template operator()<GeometricBinCore<Kind>, kDynamicOid>();
         });
       }
       return visit.template operator()<RecordBinCore, kDynamicOid>();
     case ENUM:
-      return VisitEnumIndex(type, [&]<typename Index>() {
-        return visit.template operator()<EnumBinCore<Index>, kDynamicOid>();
-      });
+      return irs::Resolve<duckdb::EnumTypes>(
+        duckdb::EnumType::GetPhysicalType(type), [&]<typename Index> {
+          return visit.template operator()<EnumBinCore<Index>, kDynamicOid>();
+        });
     case LIST:
       if (IsInt2vector(type)) {
         return visit.template
@@ -1355,7 +1337,7 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
 SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
                                             ArrayKind kind) {
   return VisitBinCore(
-    type, [&]<typename Core, uint64_t Oid>() -> SerializationFunction {
+    type, [&]<typename Core, uint64_t Oid> -> SerializationFunction {
       if constexpr (std::is_same_v<Core, NoCore>) {
         ThrowUnsupportedType(type);
       } else {
@@ -1365,7 +1347,7 @@ SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
 }
 
 bool IsBinaryString(const duckdb::LogicalType& type) {
-  return VisitBinCore(type, []<typename Core, uint64_t>() {
+  return VisitBinCore(type, []<typename Core, uint64_t> {
     return std::is_same_v<Core, VarcharBinCore>;
   });
 }
@@ -1374,7 +1356,7 @@ ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
                                         SerializationContext& context) {
   if (!IsArrayDimension(type)) {
     const auto sized =
-      VisitBinCore(type, [&]<typename Core, uint64_t>() -> ColumnSerializer {
+      VisitBinCore(type, [&]<typename Core, uint64_t> -> ColumnSerializer {
         if constexpr (SizedCore<Core>) {
           return SizedColumn<Core>();
         } else {
@@ -1825,12 +1807,12 @@ struct MacRender {
 
 template<bool Cidr>
 struct InetRender {
-  static constexpr size_t kMaxBytes = 64;
+  static constexpr size_t kMaxBytes = INET_MAX_LENGTH + 1;
   static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
     INET_IPAddress inet;
     ReadInet(data, idx, inet);
-    return out + (Cidr ? cidr_to_string(&inet, out, kMaxBytes)
-                       : ipaddress_to_string(&inet, out, kMaxBytes));
+    return out +
+           (Cidr ? cidr_to_string(inet, out) : ipaddress_to_string(inet, out));
   }
 };
 
@@ -2226,9 +2208,10 @@ class TextBuilder {
       case GEOMETRY:
         return Exact<GeometryRender>(std::move(null_text));
       case ENUM:
-        return VisitEnumIndex(type, [&]<typename Index>() {
-          return Exact<EnumRender<Index>>(std::move(null_text));
-        });
+        return irs::Resolve<duckdb::EnumTypes>(
+          duckdb::EnumType::GetPhysicalType(type), [&]<typename Index> {
+            return Exact<EnumRender<Index>>(std::move(null_text));
+          });
       case BIT:
         return Exact<BitRender>(std::move(null_text));
       case BIGNUM:
@@ -2478,7 +2461,7 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
                                                   : ArrayKind::SingleDimension);
   }
   return VisitBinCore(type,
-                      [&]<typename Core, uint64_t>() -> SerializationFunction {
+                      [&]<typename Core, uint64_t> -> SerializationFunction {
                         if constexpr (std::is_same_v<Core, NoCore>) {
                           ThrowUnsupportedType(type);
                         } else {
@@ -2532,12 +2515,6 @@ void ChunkSerializer::ExactSize(const duckdb::TextColumn& column,
   auto& context = *binding.context;
   binding.self->_columns[binding.column].size(
     context, context.decoded[binding.column], begin, begin + count, sizes);
-}
-
-void ChunkSerializer::ExactWrite(const duckdb::TextColumn& column,
-                                 duckdb::idx_t begin, duckdb::idx_t count,
-                                 char** cursors) {
-  BoundedRender(column.state, begin, count, cursors);
 }
 
 void ChunkSerializer::BoundedRender(const void* state, duckdb::idx_t begin,

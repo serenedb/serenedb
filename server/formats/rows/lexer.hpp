@@ -232,7 +232,9 @@ class RowLexer {
   void RestartShapes(RowCursor& cursor, idx_t stop, bool quotes,
                      bool ever_quoted, idx_t empty_lines, idx_t line_start,
                      idx_t lines) const;
-  bool ScansQuotes() const;
+  bool ScansQuotes() const {
+    return lean && dialect.quoting == RowQuoting::FIELD_START;
+  }
   bool ScanQuotes(RowQuoteScan& scan, const char* data, idx_t base, idx_t end,
                   bool& end_quoted) const;
   bool Feed(RowCursor& cursor, const char* data, idx_t base, idx_t end,

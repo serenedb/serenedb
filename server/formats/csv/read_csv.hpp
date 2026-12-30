@@ -41,7 +41,7 @@ struct BaseCSVData : public TableFunctionData {
 };
 
 struct ReadCSVData : public BaseCSVData {
-  ReadCSVData();
+  ReadCSVData() {}
   //! If the sql types from the file were manually set
   std::vector<bool> manually_set;
   //! The buffer manager (if any): this is used when automatic detection is used

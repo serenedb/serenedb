@@ -26,16 +26,6 @@
 
 namespace duckdb {
 
-struct TryCastFloatingOperator {
-  template<typename OP, typename T>
-  static bool Operation(string_t input) {
-    T result;
-    std::string error_message;
-    CastParameters parameters(false, &error_message);
-    return OP::Operation(input, result, parameters);
-  }
-};
-
 static bool StartsWithNumericDate(std::string& separator,
                                   const string_t& value) {
   auto begin = value.GetData();
@@ -121,8 +111,6 @@ void CSVSniffer::SetDateFormat(CSVStateMachine& candidate,
   date_format.Set(ParsedDateFormat(format_specifier), false);
 }
 
-idx_t CSVSniffer::LinesSniffed() const { return lines_sniffed; }
-
 bool CSVSniffer::EmptyOrOnlyHeader() const {
   return (single_row_file &&
           best_candidate->state_machine->dialect_options.header.GetValue()) ||
@@ -202,7 +190,7 @@ bool CSVSniffer::CanYouCastIt(ClientContext& context, const string_t value,
       std::string error_message;
       Value str_value(value);
       auto new_value = str_value.TryCastAs(context, type, &error_message, true);
-      return new_value.has_value() && error_message.empty();
+      return new_value && error_message.empty();
     }
   }
 }
@@ -222,7 +210,7 @@ void CSVSniffer::GenerateDateFormats(DateTimestampSniffing& format_candidate,
   for (const auto& t : entry->second) {
     auto format_string = GenerateDateFormat(separator, t);
     // don't parse ISO 8601
-    if (format_string.find("%Y-%m-%d") == std::string::npos) {
+    if (!format_string.contains("%Y-%m-%d")) {
       format_candidate.generated_formats.push_back(
         &ParsedDateFormat(format_string));
       format_candidate.generated.push_back(std::move(format_string));
@@ -244,9 +232,7 @@ void CSVSniffer::InitializeDateAndTimeStampDetection(
       user_format->second.GetValue().format_specifier);
   } else {
     GenerateDateFormats(format_candidate, separator, sql_type.id());
-    format_candidate.format.insert(format_candidate.format.end(),
-                                   format_candidate.generated.begin(),
-                                   format_candidate.generated.end());
+    format_candidate.format.append_range(format_candidate.generated);
   }
 }
 
@@ -570,7 +556,7 @@ void CSVSniffer::DetectTypes() {
             auto value = HeaderValue(vector_data[0]);
             best_header_row.push_back(value);
           } else {
-            best_header_row.push_back({});
+            best_header_row.emplace_back();
           }
         }
       }

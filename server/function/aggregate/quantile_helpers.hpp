@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -25,7 +26,9 @@ struct QuantileBindData : public FunctionData {
   explicit QuantileBindData(ClientContext& context) : context(context) {}
   QuantileBindData(ClientContext& context, std::span<const double> parameters);
 
-  std::unique_ptr<FunctionData> Copy() const final;
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<QuantileBindData>(*this);
+  }
   bool Equals(const FunctionData& other_p) const final;
 
   static void Serialize(Serializer& serializer,

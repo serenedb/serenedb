@@ -27,6 +27,7 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -142,10 +143,6 @@ template<typename Src>
 constexpr cast_function_t kFromInteger =
   &VectorCastHelpers::StringCast<Src, IntegerToBignum, bignum_t>;
 
-template<typename Dst>
-constexpr cast_function_t kToNumber =
-  &VectorCastHelpers::TryCastLoop<bignum_t, Dst, BignumToNumber>;
-
 template<typename Rounded>
 bool DecimalToBignum(Vector& source, Vector& result, idx_t count,
                      CastParameters& parameters) {
@@ -173,77 +170,47 @@ bool BignumToText(Vector& source, Vector& result, idx_t count,
 }  // namespace
 
 BoundCastInfo DefaultCasts::ToBignumCastSwitch(const LogicalType& source) {
-  switch (source.id()) {
-    case LogicalTypeId::TINYINT:
-      return kFromInteger<int8_t>;
-    case LogicalTypeId::SMALLINT:
-      return kFromInteger<int16_t>;
-    case LogicalTypeId::INTEGER:
-      return kFromInteger<int32_t>;
-    case LogicalTypeId::BIGINT:
-      return kFromInteger<int64_t>;
-    case LogicalTypeId::HUGEINT:
-      return kFromInteger<hugeint_t>;
-    case LogicalTypeId::UTINYINT:
-      return kFromInteger<uint8_t>;
-    case LogicalTypeId::USMALLINT:
-      return kFromInteger<uint16_t>;
-    case LogicalTypeId::UINTEGER:
-      return kFromInteger<uint32_t>;
-    case LogicalTypeId::UBIGINT:
-      return kFromInteger<uint64_t>;
-    case LogicalTypeId::UHUGEINT:
-      return kFromInteger<uhugeint_t>;
-    case LogicalTypeId::FLOAT:
-      return ToBignum<float, FloatingToBignum>;
-    case LogicalTypeId::DOUBLE:
-      return ToBignum<double, FloatingToBignum>;
-    case LogicalTypeId::DECIMAL:
-      return source.InternalType() == PhysicalType::INT128
-               ? DecimalToBignum<hugeint_t>
-               : DecimalToBignum<int64_t>;
-    case LogicalTypeId::VARCHAR:
-      return ToBignum<string_t, TextToBignum>;
-    default:
-      return TryVectorNullCast;
-  }
+  return irs::ResolveOr<LogicalNumericTypes>(
+    source.id(),
+    []<typename T> -> BoundCastInfo {
+      if constexpr (std::is_floating_point_v<T>) {
+        return ToBignum<T, FloatingToBignum>;
+      } else {
+        return kFromInteger<T>;
+      }
+    },
+    [&] -> BoundCastInfo {
+      switch (source.id()) {
+        case LogicalTypeId::DECIMAL:
+          return source.InternalType() == PhysicalType::INT128
+                   ? DecimalToBignum<hugeint_t>
+                   : DecimalToBignum<int64_t>;
+        case LogicalTypeId::VARCHAR:
+          return ToBignum<string_t, TextToBignum>;
+        default:
+          return TryVectorNullCast;
+      }
+    });
 }
 
 BoundCastInfo DefaultCasts::BignumCastSwitch(BindCastInput& input,
                                              const LogicalType& source,
                                              const LogicalType& target) {
-  switch (target.id()) {
-    case LogicalTypeId::TINYINT:
-      return kToNumber<int8_t>;
-    case LogicalTypeId::SMALLINT:
-      return kToNumber<int16_t>;
-    case LogicalTypeId::INTEGER:
-      return kToNumber<int32_t>;
-    case LogicalTypeId::BIGINT:
-      return kToNumber<int64_t>;
-    case LogicalTypeId::HUGEINT:
-      return kToNumber<hugeint_t>;
-    case LogicalTypeId::UTINYINT:
-      return kToNumber<uint8_t>;
-    case LogicalTypeId::USMALLINT:
-      return kToNumber<uint16_t>;
-    case LogicalTypeId::UINTEGER:
-      return kToNumber<uint32_t>;
-    case LogicalTypeId::UBIGINT:
-      return kToNumber<uint64_t>;
-    case LogicalTypeId::UHUGEINT:
-      return kToNumber<uhugeint_t>;
-    case LogicalTypeId::FLOAT:
-      return kToNumber<float>;
-    case LogicalTypeId::DOUBLE:
-      return kToNumber<double>;
-    case LogicalTypeId::DECIMAL:
-      return VectorCastHelpers::ToDecimalCast<bignum_t, BignumToDecimal>;
-    case LogicalTypeId::VARCHAR:
-      return BignumToText;
-    default:
-      return TryVectorNullCast;
-  }
+  return irs::ResolveOr<LogicalNumericTypes>(
+    target.id(),
+    []<typename T> -> BoundCastInfo {
+      return VectorCastHelpers::TryCastLoop<bignum_t, T, BignumToNumber>;
+    },
+    [&] -> BoundCastInfo {
+      switch (target.id()) {
+        case LogicalTypeId::DECIMAL:
+          return VectorCastHelpers::ToDecimalCast<bignum_t, BignumToDecimal>;
+        case LogicalTypeId::VARCHAR:
+          return BignumToText;
+        default:
+          return TryVectorNullCast;
+      }
+    });
 }
 
 }  // namespace duckdb

@@ -40,8 +40,8 @@ IcebergColumnStats IcebergColumnStats::ParseColumnStats(
   const LogicalType& type, std::span<const Value> col_stats,
   ClientContext& context) {
   IcebergColumnStats column_stats(type);
-  for (idx_t stats_idx = 0; stats_idx < col_stats.size(); stats_idx++) {
-    auto& stats_children = StructValue::GetChildren(col_stats[stats_idx]);
+  for (const auto& col_stat : col_stats) {
+    auto& stats_children = StructValue::GetChildren(col_stat);
     auto& stats_name = StringValue::Get(stats_children[0]);
     if (stats_name == "min") {
       D_ASSERT(!column_stats.min);

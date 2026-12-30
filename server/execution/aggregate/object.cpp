@@ -41,9 +41,6 @@ AggregateObject::AggregateObject(BoundAggregateExpression& aggr)
       aggr.GetAggregateType(), aggr.GetReturnType().InternalType(),
       aggr.GetFilter().get()) {}
 
-AggregateObject::AggregateObject(BoundAggregateExpression* aggr)
-  : AggregateObject(*aggr) {}
-
 AggregateObject::AggregateObject(const BoundWindowExpression& window)
   : AggregateObject(
       *window.AggregateFunction(), window.BindInfo().get(),
@@ -90,8 +87,6 @@ idx_t AggregateFilterData::ApplyFilter(DataChunk& payload) {
   filtered_payload.Slice(payload, true_sel, count);
   return count;
 }
-
-AggregateFilterDataSet::AggregateFilterDataSet() {}
 
 void AggregateFilterDataSet::Initialize(
   ClientContext& context, std::span<const AggregateObject> aggregates,

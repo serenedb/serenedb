@@ -25,9 +25,6 @@ CollateExpression::CollateExpression(std::string collation_p,
   this->child = std::move(child);
 }
 
-CollateExpression::CollateExpression()
-  : ParsedExpression(ExpressionType::COLLATE, ExpressionClass::COLLATE) {}
-
 std::string CollateExpression::ToString() const {
   return absl::StrCat(child->ToString(), " COLLATE ",
                       SQLIdentifier::ToString(collation));

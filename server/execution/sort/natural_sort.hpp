@@ -17,7 +17,7 @@ namespace duckdb {
 
 class NaturalSort : public SortStrategy {
  public:
-  explicit NaturalSort(const Types& payload_types);
+  explicit NaturalSort(const Types& input_types) : SortStrategy(input_types) {}
 
  public:
   //===--------------------------------------------------------------------===//

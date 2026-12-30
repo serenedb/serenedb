@@ -1008,7 +1008,7 @@ std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
       throw BinderException("Metadata value for key \"%s\" is not valid UTF-8",
                             key);
     }
-    if (text && bytes.find('\0') != std::string::npos) {
+    if (text && bytes.contains('\0')) {
       throw BinderException(
         "Metadata value for key \"%s\" must not contain NUL bytes", key);
     }
@@ -1042,7 +1042,7 @@ CopyCompression ParseCompressionOptions(
   }
   const auto name =
     compression ? CopyOptionString(*compression, "compression") : std::string();
-  if (block_codecs.size() == 0) {
+  if (block_codecs.empty()) {
     if (compression) {
       result.file = FileCompressionType(name);
     }
@@ -1066,7 +1066,7 @@ static optional_ptr<const Value> SingleCompressionOption(
     throw BinderException("%s requires exactly one argument",
                           absl::AsciiStrToUpper(key));
   }
-  return &it->second[0];
+  return it->second.data();
 }
 
 CopyCompression ParseCompressionOptions(
@@ -1074,9 +1074,8 @@ CopyCompression ParseCompressionOptions(
   std::initializer_list<BlockCodec> block_codecs,
   std::optional<BlockCodec> default_block, std::string_view format) {
   const auto compression = SingleCompressionOption(options, "compression");
-  const auto codec = block_codecs.size() == 0
-                       ? nullptr
-                       : SingleCompressionOption(options, "codec");
+  const auto codec =
+    block_codecs.empty() ? nullptr : SingleCompressionOption(options, "codec");
   const auto level = SingleCompressionOption(options, "compression_level");
   auto result =
     ParseCompressionOptions(compression ? compression : codec, level,
@@ -1312,27 +1311,13 @@ std::string CopyEncodingTitle(const std::string& name) {
   return title;
 }
 
-bool IsCopyTimestampType(LogicalTypeId id) {
-  switch (id) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return true;
-    default:
-      return false;
-  }
-}
-
 std::unique_ptr<Expression> BindCopyTimeFormat(
   ClientContext& context, std::unique_ptr<Expression>& expr,
   std::string_view date_format, std::string_view timestamp_format) {
   const auto id = expr->GetReturnType().id();
-  const auto format = id == LogicalTypeId::DATE ? date_format
-                      : IsCopyTimestampType(id) ? timestamp_format
-                                                : std::string_view();
+  const auto format = id == LogicalTypeId::DATE      ? date_format
+                      : LogicalType::IsTimestamp(id) ? timestamp_format
+                                                     : std::string_view();
   if (format.empty()) {
     return nullptr;
   }

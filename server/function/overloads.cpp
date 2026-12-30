@@ -258,11 +258,9 @@ ArgumentType ArgumentTypeOf(std::string_view name, const LogicalType& type,
 
 ArgumentType ArgumentTypeOf(std::string_view name, const Expression& argument) {
   const auto& type = argument.GetReturnType();
-  return argument.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-           ? ArgumentTypeOf(
-               name, type,
-               downCast<BoundConstantExpression>(argument).GetValue())
-           : ArgumentType{.name = name, .type = &type};
+  const auto* value = BoundConstantExpression::TryGet(argument);
+  return value ? ArgumentTypeOf(name, type, *value)
+               : ArgumentType{.name = name, .type = &type};
 }
 
 ArgumentTypes ArgumentTypesOf(std::span<const LogicalType> types) {

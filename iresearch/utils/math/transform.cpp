@@ -488,7 +488,7 @@ void FromResidues(const double* residues, size_t points,
       for (size_t j = 0; j != Primes; ++j) {
         const auto low = j + kWords < Primes ? carry[j + kWords] : 0;
         const auto high = j + kWords + 1 < Primes ? carry[j + kWords + 1] : 0;
-        carry[j] = kBits == 0 ? low : low >> kBits | high << (64 - kBits);
+        carry[j] = absl::Uint128Low64(absl::MakeUint128(high, low) >> kBits);
       }
     }
     std::memcpy(to, bytes.data(), done);

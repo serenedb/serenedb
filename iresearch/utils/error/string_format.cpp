@@ -175,7 +175,7 @@ PrintfInteger ConvertPrintfInteger(const FormatArgument& arg,
     type == 'd' || type == 'i' || (IsFloatPresentation(type) && arg_is_signed);
   auto target_is_bool =
     length == PrintfLength::NONE && arg.type == FormatArgumentType::BOOLEAN;
-  const auto target_size = [&]() -> idx_t {
+  const auto target_size = [&] -> idx_t {
     switch (length) {
       case PrintfLength::NONE:
         return IntegerArgumentSize(arg);
@@ -267,7 +267,7 @@ void AppendPrintfInteger(std::string& out, PrintfInteger value,
                                                                   : "";
   char buffer[128];
   const auto [base_prefix,
-              digits] = [&]() -> std::pair<std::string_view, std::string_view> {
+              digits] = [&] -> std::pair<std::string_view, std::string_view> {
     if (specs.thousands != '\0') {
       return {"", PrintfGroupedDecimal(buffer, abs_value, specs.thousands)};
     }

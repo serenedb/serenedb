@@ -14,6 +14,8 @@
 #include <cmath>
 #include <complex>
 
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 
@@ -97,22 +99,12 @@ struct STDDevBaseOperation {
                           AggregateUnaryInput&, const sel_t* sel,
                           const SelectionVector& isel,
                           const ValidityMask& validity, idx_t pos, idx_t end) {
-    const bool direct = !sel && !isel.IsSet();
-    if (validity.CanHaveNull()) {
-      if (direct) {
-        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, false, true>(
+    irs::ResolveFlags(
+      {validity.CannotHaveNull(), !sel && !isel.IsSet()},
+      [&]<bool ALL_VALID, bool DIRECT> IRS_FORCE_INLINE {
+        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, ALL_VALID, DIRECT>(
           state, vals, sel, isel, validity, pos, end);
-      } else {
-        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, false, false>(
-          state, vals, sel, isel, validity, pos, end);
-      }
-    } else if (direct) {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, true, true>(
-        state, vals, sel, isel, validity, pos, end);
-    } else {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, true, false>(
-        state, vals, sel, isel, validity, pos, end);
-    }
+      });
   }
 
   template<typename STATE>

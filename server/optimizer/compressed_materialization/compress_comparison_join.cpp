@@ -60,31 +60,12 @@ bool CompressedMaterialization::TryGetVariantJoinKeyInfo(
     return false;
   }
 
-  auto& variant_stats = *stats_it->second;
-  if (variant_stats.GetType().id() != LogicalTypeId::VARIANT ||
-      !VariantStats::IsShredded(variant_stats)) {
+  if (!GetVariantCompressInfo(*stats_it->second, result.shredded_type,
+                              result.typed_stats) ||
+      !result.shredded_type.IsIntegral()) {
     return false;
   }
-  auto& shredded_stats = VariantStats::GetShreddedStats(variant_stats);
-  if (!VariantShreddedStats::IsFullyShredded(shredded_stats)) {
-    return false;
-  }
-
-  auto shredded_type = VariantStats::GetShreddedStructuredType(variant_stats);
-  if (!shredded_type.IsIntegral()) {
-    return false;
-  }
-  auto& typed_stats = VariantStats::GetTypedStats(shredded_stats);
-  if (typed_stats.GetType() != shredded_type) {  // LCOV_EXCL_START
-    return false;
-  }  // LCOV_EXCL_STOP
-
   result.child = child.get();
-  result.shredded_type = std::move(shredded_type);
-  result.typed_stats = typed_stats.ToUnique();
-  if (variant_stats.CanHaveNull()) {
-    result.typed_stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-  }
   return true;
 }
 
@@ -287,9 +268,7 @@ void CompressedMaterialization::CompressComparisonJoin(
 void CompressedMaterialization::UpdateComparisonJoinStats(
   LogicalOperator& join) {
   auto& compressed_join = downCast<LogicalComparisonJoin>(join);
-  for (idx_t condition_idx = 0;
-       condition_idx < compressed_join.conditions.size(); condition_idx++) {
-    auto& condition = compressed_join.conditions[condition_idx];
+  for (auto& condition : compressed_join.conditions) {
     if (!condition.IsComparison() ||
         condition.GetLHS().GetExpressionType() !=
           ExpressionType::BOUND_COLUMN_REF ||

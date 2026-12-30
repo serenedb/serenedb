@@ -38,7 +38,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/bignum_t.hpp"
-#include "iresearch/types/cast_rows.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/string_type.hpp"
@@ -103,8 +102,8 @@ IRS_FORCE_INLINE Small<T> ToSmall(const bignum_t& value) {
     const auto top = load(data + kHeaderBytes) >> shift;
     const auto low = load(data + size - sizeof(uint64_t));
     const bool is_word = Fits<uint64_t>(value);
-    return {{IRS_UNPREDICTABLE(is_word) ? 0 : top,
-             IRS_UNPREDICTABLE(is_word) ? top : low},
+    return {{__builtin_unpredictable(is_word) ? 0 : top,
+             __builtin_unpredictable(is_word) ? top : low},
             sign};
   }
 }
@@ -242,8 +241,8 @@ template<typename T>
 IRS_FORCE_INLINE T ToFloating(const bignum_t& value) {
   const auto magnitude = [&]() IRS_FORCE_INLINE {
     if (Fits<uhugeint_t>(value)) [[likely]] {
-      const auto small = ToSmall<uhugeint_t>(value).magnitude;
-      return irs::casts::WideToFloating<T>(small.upper, small.lower);
+      return uhugeint_t::ToFloat<T>(
+        ToSmall<uhugeint_t>(value).magnitude.ToUint128());
     }
     if constexpr (std::is_same_v<T, float>) {
       return std::numeric_limits<float>::infinity();

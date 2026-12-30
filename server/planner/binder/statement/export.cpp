@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/index/files.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -319,13 +320,7 @@ std::string ReadScript(ClientContext& context, FileSystem& files,
   const auto path = files.JoinPath(directory, name);
   sdb::ConnectionContext::Get(context).CheckFileAccess(
     path, RoleCapability::ReadServerFiles);
-  const auto file = files.OpenFile(path, FileFlags::FILE_FLAGS_READ);
-  std::string text;
-  text.resize_and_overwrite(file->GetFileSize(), [&](char* data, size_t size) {
-    file->Read(data, size, 0);
-    return size;
-  });
-  return text;
+  return irs::ReadWhole<std::string>(context, files, path);
 }
 
 void Import(ClientContext& context, std::string_view directory) {

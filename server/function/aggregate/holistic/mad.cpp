@@ -27,6 +27,7 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/abs.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/value.hpp"
@@ -124,9 +125,9 @@ ExtractDeviation(const QuantileInterpolator<false, T>& interp,
 // first k + 1 elements of the union. The largest element in that combined
 // partition is the element at rank k.
 template<typename RESULT_TYPE, typename PAIR_OP, typename LEFT_OP>
-static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k,
-                           bool next, PAIR_OP&& pair, LEFT_OP&& left,
-                           RESULT_TYPE* dest, int64_t& hint) {
+void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool next,
+                    PAIR_OP&& pair, LEFT_OP&& left, RESULT_TYPE* dest,
+                    int64_t& hint) {
   D_ASSERT(k + 1 == left_count);
   D_ASSERT(next == (left_count == right_count));
 
@@ -230,9 +231,9 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    using INPUT_TYPE = typename STATE::InputType;
+    using INPUT_TYPE = STATE::InputType;
     using MAD = MadAccessor<INPUT_TYPE, MEDIAN_TYPE>;
-    using Deviation = typename MAD::RESULT_TYPE;
+    using Deviation = MAD::RESULT_TYPE;
     D_ASSERT(finalize_data.input.bind_data);
     auto& bind_data =
       downCast<QuantileBindData>(*finalize_data.input.bind_data);
@@ -267,7 +268,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
                      const SubFrames* subframes_per_row, idx_t count,
                      Vector& result, idx_t row_idx) {
     using MAD = MadAccessor<INPUT_TYPE, MEDIAN_TYPE>;
-    using Deviation = typename MAD::RESULT_TYPE;
+    using Deviation = MAD::RESULT_TYPE;
 
     const auto& quantile =
       downCast<QuantileBindData>(*aggr_input_data.bind_data).quantiles[0];
@@ -380,23 +381,16 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
                                                               double>(type,
                                                                       type);
     case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int16_t, int16_t, int16_t>(type, type);
-        case PhysicalType::INT32:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int32_t, int32_t, int32_t>(type, type);
-        case PhysicalType::INT64:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int64_t, int64_t, int64_t>(type, type);
-        case PhysicalType::INT128:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            hugeint_t, hugeint_t, hugeint_t>(type, type);
-        default:
+      return irs::ResolveOr<DecimalTypes>(
+        type.InternalType(),
+        [&]<typename T> {
+          return GetTypedMedianAbsoluteDeviationAggregateFunction<T, T, T>(
+            type, type);
+        },
+        [&] {
           throw NotImplementedException(
             "Unimplemented Median Absolute Deviation DECIMAL aggregate");
-      }
+        });
 
     case LogicalTypeId::DATE:
       return GetTypedMedianAbsoluteDeviationAggregateFunction<

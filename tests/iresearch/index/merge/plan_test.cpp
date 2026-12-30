@@ -92,8 +92,8 @@ std::vector<size_t> UnitsOf(std::span<const irs::MergeUnit> units,
 class MergePlanTest : public ::testing::Test {
  protected:
   void SetUp() final {
-    _writer =
-      OpenWriter(_dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+    _writer = OpenWriter(
+      _dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns));
     Generator gen{91};
     size_t next_id = 0;
     for (const double delete_ratio : {0.0, 0.25, 0.0}) {
@@ -148,7 +148,7 @@ class MergePlanTest : public ::testing::Test {
   std::vector<const irs::SegmentView*> _inputs;
   irs::FunctionFieldOptions _field_options{PlainColumns,
                                            tests::MakeNormColumnIdProvider(),
-                                           DEFAULT_ROW_GROUP_SIZE,
+                                           duckdb::DEFAULT_ROW_GROUP_SIZE,
                                            {}};
   irs::FunctionFieldOptions _small_row_groups{
     PlainColumns, tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
@@ -536,7 +536,7 @@ std::vector<std::string> DictionariesByBlock(const irs::SegmentView& segment,
 
 class ColumnSplitTest : public ::testing::Test {
  protected:
-  void SetUp() final { FlushRowGroups(DEFAULT_ROW_GROUP_SIZE); }
+  void SetUp() final { FlushRowGroups(duckdb::DEFAULT_ROW_GROUP_SIZE); }
 
   void FlushRowGroups(uint32_t row_group_size) {
     _writer = OpenWriter(_dir, WriterOptions(row_group_size, PlainColumns));

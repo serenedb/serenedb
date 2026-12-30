@@ -148,9 +148,9 @@ struct MergeSortTree {
 
   explicit MergeSortTree(const CMP& cmp = CMP()) : cmp(cmp) {}
 
-  inline Elements& LowestLevel() { return tree[0].first; }
+  Elements& LowestLevel() { return tree[0].first; }
 
-  inline const Elements& LowestLevel() const { return tree[0].first; }
+  const Elements& LowestLevel() const { return tree[0].first; }
 
   Elements& Allocate(idx_t count, idx_t threads);
 
@@ -246,16 +246,14 @@ struct MergeSortTree {
       for (auto& e : level.first) {
         if (e) {
           idx_t digits = ceil(log10(fabs(e))) + (e < 0);
-          if (digits > number_width) {
-            number_width = digits;
-          }
+          number_width = std::max(number_width, digits);
         }
       }
     }
     for (auto& level : tree) {
       // Print the elements themself
       {
-        out += "d";
+        out += 'd';
         for (size_t i = 0; i < level.first.size(); ++i) {
           const auto digits = absl::StrCat(level.first[i]);
           absl::StrAppend(
@@ -265,7 +263,7 @@ struct MergeSortTree {
               ' '),
             digits);
         }
-        out += "\n";
+        out += '\n';
       }
       // Print the pointers
       if (!level.second.empty()) {
@@ -273,7 +271,7 @@ struct MergeSortTree {
         idx_t cascading_idcs_cnt =
           run_cnt * (2 + level_width / CASCADING) * FANOUT;
         for (idx_t child_nr = 0; child_nr < FANOUT; ++child_nr) {
-          out += " ";
+          out += ' ';
           for (idx_t idx = 0; idx < cascading_idcs_cnt; idx += FANOUT) {
             const auto digits = absl::StrCat(level.second[idx + child_nr]);
             absl::StrAppend(
@@ -286,7 +284,7 @@ struct MergeSortTree {
                 ' '),
               digits);
           }
-          out += "\n";
+          out += '\n';
         }
       }
       level_width *= FANOUT;

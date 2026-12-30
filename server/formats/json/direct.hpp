@@ -25,7 +25,6 @@
 #include <cmath>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/key_image.hpp"
 #include "iresearch/utils/json/parser_buffers.hpp"

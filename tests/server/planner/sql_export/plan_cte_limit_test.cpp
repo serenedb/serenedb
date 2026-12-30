@@ -17,7 +17,7 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/planner/sql_export/helpers.hpp"
@@ -72,7 +72,8 @@ TEST(SqlExportPlanCteLimitTest, PreservesPartialCTEStreamsAndErrors) {
     auto check = [&](std::unique_ptr<QueryResult> result) {
       if (result->HasError()) {
         EXPECT_TRUE(producer);
-        EXPECT_TRUE(result->GetErrorType() == ExceptionType::CONVERSION);
+        EXPECT_EQ(result->GetErrorObject().errcode,
+                  ERRCODE_INVALID_TEXT_REPRESENTATION);
         return idx_t(0);
       }
       EXPECT_TRUE(result->HasBufferedData());
@@ -92,8 +93,8 @@ TEST(SqlExportPlanCteLimitTest, PreservesPartialCTEStreamsAndErrors) {
       }
       EXPECT_EQ(stream.HasError(), !close);
       if (stream.HasError()) {
-        EXPECT_TRUE(stream.GetErrorObject().Type() ==
-                    ExceptionType::CONVERSION);
+        EXPECT_EQ(stream.GetErrorObject().errcode,
+                  ERRCODE_INVALID_TEXT_REPRESENTATION);
       }
       EXPECT_LE(count, 4096);
       if (sorted) {

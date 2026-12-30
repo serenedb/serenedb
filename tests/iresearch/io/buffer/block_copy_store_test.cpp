@@ -31,6 +31,7 @@
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -96,7 +97,7 @@ TEST_F(BlockCopyStoreTest, CopiesGoOnlyWhereThatMakesEnoughRoom) {
 
   EXPECT_EQ(copies.files.Room(), 3 * kBytes);
   EXPECT_THROW(copies.files.IncreaseSizeOnDisk(4 * kBytes),
-               duckdb::OutOfMemoryException);
+               irs::ConfigurationLimitExceeded);
   EXPECT_EQ(copies.store.Bytes(), kept);
 
   copies.files.IncreaseSizeOnDisk(3 * kBytes);

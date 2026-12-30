@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/function.hpp"
@@ -62,7 +64,8 @@ BindResult ExpressionBinder::BindExpression(
   optional_ptr<bind_lambda_function_t> bind_lambda_function,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   if (!bind_lambda_function) {
-    return BindResult("invalid lambda expression");
+    return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("invalid lambda expression"), CURSOR_POS(expr));
   }
 
   // extract and verify lambda parameters to create dummy columns
@@ -104,7 +107,7 @@ BindResult ExpressionBinder::BindExpression(
   std::move(pop_lambda_binding).Invoke();
 
   if (result.HasError()) {
-    result.error.Throw();
+    irs::ThrowSqlError(std::move(*result.error));
   }
 
   auto bound_lambda = std::make_unique<BoundLambdaExpression>(
@@ -150,7 +153,8 @@ void ExpressionBinder::TransformCapturedLambdaColumn(
       }
 
       // error resolving the lambda index
-      throw InternalException("Failed to bind lambda parameter internally");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to bind lambda parameter internally"));
     }
     // refers to a lambda parameter inside the current lambda function
     auto logical_type = (*bind_lambda_function)(
@@ -182,7 +186,10 @@ std::unique_ptr<Expression> ExpressionBinder::CaptureLambdaColumns(
   const optional_ptr<BindLambdaContext> bind_lambda_context,
   const std::vector<LogicalType>& function_child_types) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    throw BinderException("subqueries in lambda expressions are not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("subqueries in lambda expressions are not supported"),
+      CURSOR_POS(expr));
   }
 
   // lambdas are bound depth-first, so an inner lambda has already had its own

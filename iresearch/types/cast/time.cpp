@@ -14,6 +14,7 @@
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 
 namespace duckdb {
 namespace {
@@ -31,9 +32,7 @@ struct WithoutZone<timestamp_base_t<P, true>> {
 template<typename SRC, typename DST>
 [[gnu::noinline]] bool TimestampFailure(CastParameters& parameters) {
   HandleCastError::AssignError(TemporalCast::ErrorText<SRC, DST>(), parameters,
-                               TemporalCast::COARSENS_TIMESTAMP<SRC, DST>
-                                 ? HandleCastError::DATETIME_VALUE_OUT_OF_RANGE
-                                 : std::string_view{});
+                               ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
   return false;
 }
 

@@ -45,6 +45,10 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/copy/async_file_writer.hpp"
 #include "server/formats/copy/file_writer.hpp"
@@ -56,17 +60,18 @@ namespace duckdb {
 class ManagedAsyncWriteQueueTest {
  public:
   static bool TryAdopt(ManagedAsyncWriteQueue& queue,
-                       AsyncWriteRequest& request, ErrorData& error) {
+                       AsyncWriteRequest& request,
+                       irs::pg::SqlErrorData& error) {
     return queue.TryAdoptAccountedWrite(request, error) ==
            ManagedAsyncWriteQueue::AccountedWriteAdoption::ACCEPTED;
   }
 
   static void Submit(ManagedAsyncWriteQueue& queue, AsyncWriteRequest request) {
     AddExternalPendingBytes(queue, request.Size());
-    ErrorData error;
+    irs::pg::SqlErrorData error;
     if (!TryAdopt(queue, request, error)) {
       DiscardExternalPendingBytes(queue, request.Size());
-      error.Throw();
+      irs::ThrowSqlError(std::move(error));
     }
     queue.SchedulePendingWrites(ManagedAsyncWriteQueue::SchedulePolicy::FORCE);
   }
@@ -121,7 +126,9 @@ namespace {
 class FailingInitializeStreamWrapper : public StreamWrapper {
  public:
   void Initialize(QueryContext, CompressedFile&, bool) override {
-    throw IOException("Injected compressed stream initialization failure");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Injected compressed stream initialization failure"));
   }
 
   bool Read(StreamData&) override { return true; }
@@ -162,7 +169,8 @@ class TrackingWriteFileSystem : public LocalFileSystem {
 
   int64_t Write(FileHandle& handle, void* buffer, int64_t nr_bytes) override {
     if (fail_writes) {
-      throw IOException("Injected async write failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected async write failure"));
     }
     RecordWrite(nr_bytes, std::numeric_limits<idx_t>::max());
     return LocalFileSystem::Write(handle, buffer, nr_bytes);
@@ -175,7 +183,8 @@ class TrackingWriteFileSystem : public LocalFileSystem {
       return;
     }
     if (fail_writes) {
-      throw IOException("Injected async write failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected async write failure"));
     }
     RecordWrite(nr_bytes, location);
     LocalFileSystem::Write(handle, buffer, nr_bytes, location);
@@ -183,7 +192,8 @@ class TrackingWriteFileSystem : public LocalFileSystem {
 
   FileWriteMode GetWriteMode(FileHandle& handle) override {
     if (fail_get_write_mode) {
-      throw IOException("Injected write mode failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected write mode failure"));
     }
     return LocalFileSystem::GetWriteMode(handle);
   }
@@ -192,7 +202,8 @@ class TrackingWriteFileSystem : public LocalFileSystem {
     abort_count++;
     LocalFileSystem::AbortFileWrite(handle);
     if (fail_abort) {
-      throw IOException("Injected abort failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected abort failure"));
     }
   }
 
@@ -250,7 +261,8 @@ class PublishingFileHandle : public FileHandle {
     finished = true;
     publish_count++;
     if (fail_close_after_publish) {
-      throw IOException("Injected ambiguous publish failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected ambiguous publish failure"));
     }
   }
 
@@ -281,7 +293,8 @@ class PublishingWriteFileSystem : public LocalFileSystem {
 
   int64_t Write(FileHandle&, void*, int64_t nr_bytes) override {
     if (fail_writes) {
-      throw IOException("Injected publishing write failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected publishing write failure"));
     }
     written_bytes += UnsafeNumericCast<idx_t>(nr_bytes);
     return nr_bytes;
@@ -289,7 +302,8 @@ class PublishingWriteFileSystem : public LocalFileSystem {
 
   void Write(FileHandle&, void*, int64_t nr_bytes, idx_t) override {
     if (fail_writes) {
-      throw IOException("Injected publishing write failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected publishing write failure"));
     }
     written_bytes += UnsafeNumericCast<idx_t>(nr_bytes);
   }
@@ -333,8 +347,8 @@ class BlockingWriteFileSystem : public TrackingWriteFileSystem {
   void Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
              idx_t location) override {
     if (write_mode == FileWriteMode::SEQUENTIAL) {
-      throw NotImplementedException(
-        "Injected missing positional write support");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Injected missing positional write support"));
     }
     if (nr_bytes == 0) {
       TrackingWriteFileSystem::Write(handle, buffer, nr_bytes, location);
@@ -418,7 +432,8 @@ class NonPositionalWriteFileSystem : public TrackingWriteFileSystem {
     : TrackingWriteFileSystem(local_file_p) {}
 
   void Write(FileHandle&, void*, int64_t, idx_t) override {
-    throw NotImplementedException("Injected missing positional write support");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Injected missing positional write support"));
   }
 
   FileWriteMode GetWriteMode(FileHandle&) override {
@@ -437,7 +452,8 @@ class SequentialExplicitOffsetWriteFileSystem : public BlockingWriteFileSystem {
       return;
     }
     if (location != next_write_offset) {
-      throw InternalException("Injected non-sequential write");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Injected non-sequential write"));
     }
     next_write_offset += UnsafeNumericCast<idx_t>(nr_bytes);
     BlockingWriteFileSystem::Write(handle, buffer, nr_bytes);
@@ -475,8 +491,10 @@ class ConcurrentSequentialWriteFileSystem : public TrackingWriteFileSystem {
       auto admitted = [&] { return location == next_admission_offset; };
       if (!state_lock.AwaitWithTimeout(absl::Condition(&admitted),
                                        absl::Seconds(5))) {
-        throw InternalException(
-          "Concurrent-sequential write was not admitted in stream order");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Concurrent-sequential write was not admitted in stream order"));
       }
       admitted_offsets.push_back(location);
       next_admission_offset += write_size;
@@ -602,7 +620,8 @@ class FailingBlockedWriteFileSystem : public TrackingWriteFileSystem {
     }
 
     if (write_id == 1) {
-      throw IOException("Injected async write failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected async write failure"));
     }
     TrackingWriteFileSystem::Write(handle, buffer, nr_bytes, location);
   }
@@ -651,7 +670,8 @@ class BlockingMaterializationState {
     entered = true;
     lock.Await(absl::Condition(&released));
     if (fail) {
-      throw IOException("Injected payload materialization failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected payload materialization failure"));
     }
   }
 
@@ -711,7 +731,8 @@ class FailingAsyncWriteTarget : public AsyncWriteTarget {
     (void)buffer;
     (void)size;
     (void)offset;
-    throw IOException("Injected managed queue failure");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Injected managed queue failure"));
   }
 };
 
@@ -765,8 +786,9 @@ class SequentialAsyncWriteStreamTarget : public ManagedAsyncWriteStreamTarget {
   bool IsLocalFile() override { return local_file; }
 
   void Write(data_ptr_t, idx_t, idx_t) override {
-    throw InternalException(
-      "Unexpected positional write to sequential test target");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Unexpected positional write to sequential test target"));
   }
 
   void Write(data_ptr_t buffer, idx_t size) override {
@@ -886,7 +908,7 @@ TEST_F(AsyncFileWriterTest, SynchronousQueue) {
   std::vector<idx_t> completion_sizes;
   bool saw_error = false;
   auto completion = [&](idx_t offset, idx_t size,
-                        optional_ptr<const ErrorData> error) {
+                        optional_ptr<const irs::pg::SqlErrorData> error) {
     absl::MutexLock guard(completion_lock);
     completion_offsets.push_back(offset);
     completion_sizes.push_back(size);
@@ -917,7 +939,7 @@ TEST_F(AsyncFileWriterTest, ConcurrentPositionalQueue) {
   std::vector<idx_t> completion_sizes;
   bool saw_error = false;
   auto completion = [&](idx_t offset, idx_t size,
-                        optional_ptr<const ErrorData> error) {
+                        optional_ptr<const irs::pg::SqlErrorData> error) {
     absl::MutexLock guard(completion_lock);
     completion_offsets.push_back(offset);
     completion_sizes.push_back(size);
@@ -999,7 +1021,8 @@ TEST_F(AsyncFileWriterTest, AbortAllowsInFlightRefill) {
   std::atomic<bool> completion_released{false};
   std::atomic<bool> refill_finished{false};
 
-  auto completion = [&](idx_t, idx_t, optional_ptr<const ErrorData>) {
+  auto completion = [&](idx_t, idx_t,
+                        optional_ptr<const irs::pg::SqlErrorData>) {
     {
       absl::MutexLock guard(completion_lock);
       completion_entered = true;
@@ -1056,7 +1079,8 @@ TEST_F(AsyncFileWriterTest, AccountedRequestOwnership) {
     ManagedAsyncWriteQueue queue(context, target);
     idx_t completion_count = 0;
     bool completion_error = false;
-    auto completion = [&](idx_t, idx_t, optional_ptr<const ErrorData> error) {
+    auto completion = [&](idx_t, idx_t,
+                          optional_ptr<const irs::pg::SqlErrorData> error) {
       completion_count++;
       completion_error = completion_error || error;
     };
@@ -1064,11 +1088,11 @@ TEST_F(AsyncFileWriterTest, AccountedRequestOwnership) {
                               7, completion);
 
     ManagedAsyncWriteQueueTest::AddExternalPendingBytes(queue, 3);
-    ErrorData acceptance_error;
+    irs::pg::SqlErrorData acceptance_error;
     auto adopted =
       ManagedAsyncWriteQueueTest::TryAdopt(queue, request, acceptance_error);
     EXPECT_TRUE(adopted);
-    EXPECT_FALSE(acceptance_error.HasError());
+    EXPECT_EQ(acceptance_error.errcode, 0);
     EXPECT_EQ(request.payload, nullptr);
     EXPECT_EQ(ManagedAsyncWriteQueueTest::ExternalPendingBytes(queue), 0);
     EXPECT_EQ(ManagedAsyncWriteQueueTest::PendingBytes(queue), 3);
@@ -1094,13 +1118,15 @@ TEST_F(AsyncFileWriterTest, AccountedRequestOwnership) {
     idx_t completion_count = 0;
     AsyncWriteRequest request(
       std::make_unique<StringAsyncWriteBuffer>("abc"), 7,
-      [&](idx_t, idx_t, optional_ptr<const ErrorData>) { completion_count++; });
+      [&](idx_t, idx_t, optional_ptr<const irs::pg::SqlErrorData>) {
+        completion_count++;
+      });
     ManagedAsyncWriteQueueTest::AddExternalPendingBytes(queue, 3);
-    ErrorData rejection_error;
+    irs::pg::SqlErrorData rejection_error;
     auto adopted =
       ManagedAsyncWriteQueueTest::TryAdopt(queue, request, rejection_error);
     EXPECT_FALSE(adopted);
-    EXPECT_TRUE(rejection_error.HasError());
+    EXPECT_NE(rejection_error.errcode, 0);
     EXPECT_NE(request.payload, nullptr);
     EXPECT_EQ(ManagedAsyncWriteQueueTest::ExternalPendingBytes(queue), 3);
     EXPECT_EQ(ManagedAsyncWriteQueueTest::PendingBytes(queue), 0);
@@ -1164,8 +1190,7 @@ TEST_F(AsyncFileWriterTest, RequiresClientContext) {
   auto path = (test_dir() / "async_file_writer_no_context.tmp").string();
   fs.TryRemoveFile(path);
 
-  EXPECT_THROW(AsyncFileWriter(QueryContext(), fs, path),
-               InvalidInputException);
+  EXPECT_THROW(AsyncFileWriter(QueryContext(), fs, path), irs::InternalError);
   EXPECT_FALSE(fs.FileExists(path));
 }
 
@@ -1875,7 +1900,7 @@ TEST_F(AsyncFileWriterTest, CloseReportsNonPositionalErrors) {
   try {
     writer.Close();
     ADD_FAILURE() << "Expected async write failure";
-  } catch (const Exception& ex) {
+  } catch (const irs::SqlException& ex) {
     std::string error = ex.what();
     SCOPED_TRACE(error);
     EXPECT_NE(error.find("Injected async write failure"), std::string::npos);
@@ -1911,7 +1936,7 @@ TEST_F(AsyncFileWriterTest, SequentialFailureStopsStreamBeforeTaskReturns) {
   std::string write_error;
   try {
     writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(next));
-  } catch (const Exception& ex) {
+  } catch (const irs::SqlException& ex) {
     write_error = ex.what();
   }
   FaultPoints::Clear();
@@ -1923,7 +1948,7 @@ TEST_F(AsyncFileWriterTest, SequentialFailureStopsStreamBeforeTaskReturns) {
   std::string close_error;
   try {
     writer.Close();
-  } catch (const Exception& ex) {
+  } catch (const irs::SqlException& ex) {
     close_error = ex.what();
   }
   SCOPED_TRACE(close_error);
@@ -1964,7 +1989,7 @@ TEST_F(AsyncFileWriterTest, CloseReportsAsynchronousErrors) {
     writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("abcd"));
     writer.Close();
     ADD_FAILURE() << "Expected async write failure";
-  } catch (const Exception& ex) {
+  } catch (const irs::SqlException& ex) {
     std::string error = ex.what();
     EXPECT_NE(error.find("Injected async write failure"), std::string::npos);
   }
@@ -2040,7 +2065,7 @@ TEST_F(AsyncFileWriterTest, CloseDiscardsUnscheduledWritesAfterFailure) {
   try {
     writer.Close();
     ADD_FAILURE() << "Expected async write failure";
-  } catch (const Exception& ex) {
+  } catch (const irs::SqlException& ex) {
     std::string error = ex.what();
     EXPECT_NE(error.find("Injected async write failure"), std::string::npos);
   }
@@ -2121,7 +2146,7 @@ TEST_F(AsyncFileWriterTest, ExclusiveCreationPreservesExistingFiles) {
 
   auto flags = AsyncFileWriter::DEFAULT_OPEN_FLAGS |
                FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
-  EXPECT_THROW(AsyncFileWriter(context, fs, path, flags), Exception);
+  EXPECT_THROW(AsyncFileWriter(context, fs, path, flags), irs::DuplicateFile);
   EXPECT_EQ(ReadFile(path), "existing");
   fs.RemoveFile(path);
 }
@@ -2271,7 +2296,7 @@ TEST_F(AsyncFileWriterTest, CompressedInitializationFailureAbortsChild) {
                                 FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
     auto file =
       std::make_unique<CompressedFile>(compressed_fs, std::move(child), path);
-    EXPECT_THROW(file->Initialize(QueryContext(), true), Exception);
+    EXPECT_THROW(file->Initialize(QueryContext(), true), irs::IoError);
   }
 
   EXPECT_EQ(child_fs.AbortCount(), 1);

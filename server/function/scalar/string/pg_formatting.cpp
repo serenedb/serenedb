@@ -4712,7 +4712,7 @@ std::unique_ptr<duckdb::FunctionData> BindExtract(
       try {
         kExtract(probe, text, DecodeDateUnit(text), T{});
         safe = true;
-      } catch (const irs::SqlException&) {
+      } catch (const irs::SqlError&) {
       }
     }
   }

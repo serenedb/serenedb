@@ -43,7 +43,8 @@
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/selection_mask.hpp"
@@ -92,7 +93,7 @@ using Limits = std::array<uint64_t, STANDARD_VECTOR_SIZE>;
 using Distances = std::array<int64_t, STANDARD_VECTOR_SIZE>;
 
 [[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
-  throw InvalidInputException(message);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message));
 }
 
 template<typename OnNull, typename F>
@@ -853,7 +854,8 @@ std::unique_ptr<ParsedExpression> UnbindCheck(FunctionUnbindInput& input) {
 }
 
 std::unique_ptr<FunctionData> BindCheck(BindScalarFunctionInput&) {
-  throw BinderException("%s is for internal use only", DistanceCheckFun::Name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(DistanceCheckFun::Name, " is for internal use only"));
 }
 
 void SerializeCheck(Serializer& serializer,

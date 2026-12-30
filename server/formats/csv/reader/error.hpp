@@ -136,6 +136,7 @@ class CSVError {
   //! Error Type
   CSVErrorType type{};
   bool copy_has_value = false;
+  int errcode = 0;
   //! Column Index where error happened
   idx_t column_idx{};
   //! Original CSV row where error happened
@@ -146,7 +147,6 @@ class CSVError {
   idx_t row_byte_position{};
   //! Byte Position where error occurred.
   optional_idx byte_position;
-  std::string sqlstate;
   std::string detail;
   std::string hint;
   std::string copy_table;

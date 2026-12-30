@@ -31,7 +31,6 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/extension_type_info.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"

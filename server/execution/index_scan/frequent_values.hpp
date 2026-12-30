@@ -102,7 +102,7 @@ class FrequentValues {
  public:
   FrequentValues(duckdb::ClientContext& context, uint64_t limit,
                  uint64_t minimum, uint64_t blocks, uint64_t counted,
-                 uint64_t plain, uint32_t workers);
+                 uint64_t plain, uint64_t bytes, uint32_t workers);
 
   static bool Chooses(uint64_t limit, uint64_t values) noexcept {
     return values / kValuesPerChoice >= limit;
@@ -191,11 +191,13 @@ class FrequentValues {
   std::vector<CountedValue*> _candidates;
   uint64_t _least = 0;
   uint64_t _least_listed;
+  uint64_t _room_for_all = 0;
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _values{0};
   std::atomic_uint64_t _bytes{0};
   std::atomic_uint64_t _unsearched{0};
   std::atomic_uint64_t _added_blocks{0};
   std::atomic_uint64_t _listed{0};
+  std::atomic_bool _takes_all{false};
   std::atomic_bool _gives_up{false};
 };
 

@@ -786,11 +786,14 @@ struct Scan {
     SDB_ASSERT(first < end);
     const auto first_frame = s.FrameOf(first);
     const auto last_frame = s.FrameOf(end - 1);
-    const auto f = static_cast<uint32_t>(
-      PartitionIndex(
-        first_frame + 1, last_frame + 1,
-        [&](size_t i) { return Head(s, static_cast<uint32_t>(i), 0) <= key; }) -
-      1);
+    const auto after = static_cast<uint32_t>(
+      PartitionIndex(first_frame, last_frame + 1, [&](size_t i) {
+        return Head(s, static_cast<uint32_t>(i), 0) <= key;
+      }));
+    if (after == first_frame && first == s.frames[after].first_entry) {
+      return {first, first};
+    }
+    const auto f = std::max(after, first_frame + 1) - 1;
     const auto group_of = [&](uint32_t e) {
       return (e - s.frames[f].first_entry) / kChainRestart;
     };
@@ -808,6 +811,11 @@ struct Scan {
                          std::string_view key) {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
+    if (s.decoded[f] || group_decoded[groups.Base(f) + g]) {
+      const auto e = static_cast<uint32_t>(PartitionIndex(
+        first, end, [&](size_t i) { return s.values[i].AsView() < key; }));
+      return {e, e + (e < end && s.values[e].AsView() == key)};
+    }
     const auto head = Head(s, f, g);
     if (head >= key) {
       return {first, first + (head == key)};

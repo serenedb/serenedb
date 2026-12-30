@@ -51,7 +51,7 @@ uint64_t CountAtLeast(std::span<const uint8_t> counts, uint32_t least) {
 FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
                                uint64_t minimum, uint64_t blocks,
                                uint64_t counted, uint64_t plain,
-                               uint32_t workers)
+                               uint64_t bytes, uint32_t workers)
   : _limit{limit},
     _minimum{minimum},
     _expected_blocks{blocks},
@@ -64,7 +64,16 @@ FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
   for (uint32_t worker = 0; worker != workers; ++worker) {
     _workers.emplace_back(_allocator);
   }
-  Reserve(blocks * std::max<uint64_t>(2 * limit, kFewValues) / kMostPerSlot);
+  auto values = blocks * std::max<uint64_t>(2 * limit, kFewValues);
+  const auto share =
+    duckdb::TemporaryMemoryManager::Get(context).GetMemoryLimit(context) /
+    kMemoryShares;
+  if (bytes > (kMemoryShares - 1) * share) {
+    _takes_all = true;
+    _room_for_all = share / 2;
+    values = _room_for_all / sizeof(CountedValue);
+  }
+  Reserve(values / kMostPerSlot);
 }
 
 void FrequentValues::Reserve(uint64_t slots) {
@@ -133,6 +142,9 @@ void FrequentValues::CheckRoom(Worker& worker, uint64_t added) {
   const auto values =
     _values.fetch_add(added, std::memory_order_relaxed) + added;
   const auto bytes = _bytes.fetch_add(grown, std::memory_order_relaxed) + grown;
+  if (_takes_all.load(std::memory_order_relaxed) && bytes > _room_for_all) {
+    _takes_all.store(false, std::memory_order_relaxed);
+  }
   if (values > kMostPerSlot << (64 - _shift) || !HasRoom(bytes)) {
     _gives_up.store(true, std::memory_order_relaxed);
     ReserveUsed();
@@ -188,7 +200,8 @@ bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
   }
   own.rows += rows;
   _added_blocks.fetch_add(1, std::memory_order_relaxed);
-  if (values <= kFewValues || GivesUp()) {
+  if (values <= kFewValues || GivesUp() ||
+      _takes_all.load(std::memory_order_relaxed)) {
     ListEntries<uint8_t>(packed, chosen, 1);
     own.arena.ShrinkHead(counts.size());
     return false;

@@ -36,6 +36,7 @@ struct DictionaryBlock : SegmentScanState {
   static constexpr uint32_t kReadsTexts = std::numeric_limits<uint32_t>::max();
 
   virtual uint32_t EntryCount() const noexcept = 0;
+  virtual void OpenAgain() noexcept = 0;
   virtual void CountRows(duckdb::idx_t start, duckdb::idx_t count,
                          const duckdb::SelectionVector* rows,
                          duckdb::idx_t row_count, uint32_t* counts) = 0;

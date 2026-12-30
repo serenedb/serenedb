@@ -396,6 +396,7 @@ void OpenBlock(const ScanGlobalState& g, ValueCounter& c,
                                                 block.seg);
   }
   c.block = &OpenDictionary(column, scan->state, row);
+  c.block->OpenAgain();
 }
 
 CountedBlock* ClaimBlock(const ScanGlobalState& g, ScanStage& stage) {
@@ -589,15 +590,18 @@ void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
   SDB_ASSERT(!g.in_order && !g.Bind().partitions_to_scan);
   uint64_t blocks = 0;
   uint64_t counted = 0;
+  uint64_t bytes = 0;
   uint64_t plain = 0;
   for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
     const auto* column = CountedColumn(g, seg);
     const auto in_segment = column ? column->DataBlocks().size() : 0;
     for (size_t block = 0; block != in_segment; ++block) {
-      const auto block_rows = column->DataBlocks()[block].tuple_count;
+      const auto& stored = column->DataBlocks()[block];
+      const auto block_rows = stored.tuple_count;
       if (column->CountsTexts(block)) {
         ++blocks;
         counted += block_rows;
+        bytes += stored.byte_size;
       } else if (HasPlainRows(*column, block)) {
         plain += block_rows;
       }
@@ -615,7 +619,7 @@ void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
     g.top_values = std::make_unique<TopValues>();
     g.top_values->frequent.emplace(context, spec.limit, spec.minimum, blocks,
-                                   counted, plain, g.workers);
+                                   counted, plain, bytes, g.workers);
   }
 }
 

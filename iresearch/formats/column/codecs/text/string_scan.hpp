@@ -411,8 +411,9 @@ struct EntryScan {
         const std::string_view value = s.decoded[f] || self.entry_decoded[e]
                                          ? s.values[e].AsView()
                                          : self.Decode(s, e, f, self.probe);
-        equal |= value == key;
-        return value < key;
+        const auto order = value.compare(key);
+        equal |= order == 0;
+        return order < 0;
       }));
     return {lower, lower + equal};
   }

@@ -650,9 +650,14 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   void Write(const RowsAsked& asked, Entry entry_at, Row row_at,
              duckdb::Vector& result) {
     EnsureEntries(asked, entry_at);
+    WriteDecoded<kSurvivors>(asked.count, asked.span, entry_at, row_at, result);
+  }
+
+  template<bool kSurvivors = false, typename Entry, typename Row>
+  void WriteDecoded(idx_t count, idx_t span, Entry entry_at, Row row_at,
+                    duckdb::Vector& result) {
     entries.ReferenceHeap(result);
-    WriteOutputs<kSurvivors>(asked.count, asked.span, nullable, entry_at,
-                             row_at, result,
+    WriteOutputs<kSurvivors>(count, span, nullable, entry_at, row_at, result,
                              [values = entries.values](idx_t code)
                                IRS_FORCE_INLINE { return values[code]; });
   }
@@ -823,13 +828,36 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
         entries.Open();
         return entries.leaf->Find(entries, key, first, end);
       }
-    } else {
+    } else if (Ready() || WillBeCached()) {
       EnsureDictionary();
+    } else {
+      std::tie(first, end) = FrameWith(key, first, end);
     }
     const auto lower = static_cast<uint32_t>(PartitionIndex(
       first, end, [&](size_t e) { return entries.values[e].AsView() < key; }));
     const bool equal = lower < end && entries.values[lower].AsView() == key;
     return {lower, lower + equal};
+  }
+
+  std::pair<uint32_t, uint32_t> FrameWith(std::string_view key, uint32_t first,
+                                          uint32_t end) {
+    Allocate();
+    auto decoded = kNoFrame;
+    const auto starts_before = [&](size_t f) {
+      const auto e = entries.frames[f].first_entry;
+      entries.EnsureEntry(e, decoded, false);
+      return entries.values[e].AsView() <= key;
+    };
+    const auto f = static_cast<uint32_t>(
+      PartitionIndex(entries.FrameOf(first) + 1, entries.FrameOf(end - 1) + 1,
+                     starts_before) -
+      1);
+    first = std::max(first, entries.frames[f].first_entry);
+    entries.EnsureEntry(first, decoded, false);
+    if (entries.Complete()) {
+      Admit();
+    }
+    return {first, std::min(end, entries.FrameEnd(f))};
   }
 
   void FindSorted(std::span<const string_t> keys, uint32_t first, uint32_t end,
@@ -875,17 +903,28 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.OpenFrames();
     const auto count = read.size();
     const uint64_t span = read.back() - read.front() + 1;
-    const bool sparse =
-      entries.decoded_count == 0 && count * kChainRestart <= span;
+    const bool dense = count * kChainRestart > span;
+    const bool sparse = entries.decoded_count == 0 && !dense;
     const bool singly = sparse && Sorted(Leaf::kCodec);
     const bool decodes =
       !Ready() && room && !singly &&
-      (2 * wanted_of_block >= entries.header.entry_count || TouchesHalf(read));
+      (2 * wanted_of_block >= entries.header.entry_count ||
+       TouchesHalf(read) || (!Sorted(Leaf::kCodec) && SecondRead()));
+    const auto entry_at = [&](idx_t i) IRS_FORCE_INLINE { return read[i]; };
+    const auto row_at = [](idx_t i) IRS_FORCE_INLINE { return i; };
+    if (dense && !Ready() && !decodes && count > kSparseRows) {
+      Allocate();
+      entries.EnsureRange(std::max<uint32_t>(read.front(), kFirstEntry),
+                          read.back() + 1);
+      if (entries.Complete()) {
+        Admit();
+      }
+      WriteDecoded(count, count, entry_at, row_at, result);
+      return;
+    }
     if (Ready() || decodes || !sparse) {
-      Write(
-        {.count = count, .span = count, .decodes = decodes},
-        [&](idx_t i) IRS_FORCE_INLINE { return read[i]; },
-        [](idx_t i) IRS_FORCE_INLINE { return i; }, result);
+      Write({.count = count, .span = count, .decodes = decodes}, entry_at,
+            row_at, result);
       return;
     }
     if constexpr (kReadsChains<Leaf>) {
@@ -1494,6 +1533,12 @@ struct DictionaryScan final : DictionaryBlock {
   }
 
   uint32_t EntryCount() const noexcept final { return dict_count; }
+
+  void OpenAgain() noexcept final {
+    if constexpr (!Sorted(Leaf::kCodec)) {
+      dictionary.Strings().second_read = false;
+    }
+  }
 
   void CountRows(idx_t start, idx_t count, const duckdb::SelectionVector* rows,
                  idx_t row_count, uint32_t* counts) final {

@@ -452,10 +452,14 @@ const SelectionVector& MergedSelections::Merge(const SelectionVector& rows,
   return next.rows;
 }
 
-static bool SlicesRows(const Vector& slice, const SelectionVector& rows) {
-  return slice.GetBufferRef() &&
-         slice.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-         DictionaryVector::SelVector(slice).data() == rows.data();
+static bool SlicesRows(const Vector& slice, const SelectionVector& rows,
+                       idx_t count) {
+  if (!slice.GetBufferRef() ||
+      slice.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return false;
+  }
+  const auto& sliced = DictionaryVector::SelVector(slice);
+  return sliced.data() == rows.data() && sliced.Capacity() >= count;
 }
 
 void DataChunk::Slice(DataChunk& other, const SelectionVector& sel,
@@ -467,14 +471,14 @@ void DataChunk::Slice(DataChunk& other, const SelectionVector& sel,
     if (column.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
       auto& dictionary = downCast<DictionaryBuffer>(column.BufferMutable());
       const auto& rows = merged.Merge(dictionary.GetSelVector(), sel, count_p);
-      if (SlicesRows(slice, rows) &&
+      if (SlicesRows(slice, rows, count_p) &&
           &DictionaryVector::Child(slice) == &dictionary.GetEntry().data) {
         slice.BufferMutable().SetVectorSizeOnly(count_p);
       } else {
         slice.Dictionary(dictionary.GetEntryPtr(), rows, count_p);
       }
     } else if (column.GetVectorType() == VectorType::FLAT_VECTOR &&
-               SlicesRows(slice, sel) &&
+               SlicesRows(slice, sel, count_p) &&
                DictionaryVector::Child(slice).GetBufferRef() ==
                  column.GetBufferRef()) {
       slice.BufferMutable().SetVectorSizeOnly(count_p);

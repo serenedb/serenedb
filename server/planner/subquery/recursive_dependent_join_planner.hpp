@@ -14,6 +14,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/expression/subquery.hpp"
 #include "server/planner/operator/join_type.hpp"
 #include "server/planner/operator/operator.hpp"
 #include "server/planner/operator/visitor.hpp"

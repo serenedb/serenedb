@@ -2503,7 +2503,7 @@ void PgWireSession::OpenCursor(const StatementPtr& statement, PlanPtr plan,
   exec.wire = MakeWireContext({});
   exec.wire->paged = true;
   exec.pending = Submit(*portal.plan, portal.bind_info.param_values, exec.wire);
-  ThrowIfError(*exec.pending);
+  exec.pending->ThrowIfError();
   exec.state = PortalState::Paging;
   std::move(drop).Cancel();
 }
@@ -2542,7 +2542,7 @@ yaclib::Task<> PgWireSession::RunCursorStatement(
     const auto declared = std::make_shared<Statement>();
     declared->SetDeclares(TakeDeclaration(statement));
     auto prepared = _conn->Prepare(std::move(statement));
-    ThrowIfError(*prepared);
+    prepared->ThrowIfError();
     declared->SetPrepared(std::move(prepared));
     OpenCursor(declared, declared->Plan(), {});
   } else if (statement->type == duckdb::StatementType::FETCH_STATEMENT) {
@@ -2677,7 +2677,7 @@ CursorStep PgWireSession::MoveCursor(const duckdb::FetchStatement& fetch) {
     (fetch.target.direction == duckdb::FetchDirection::Absolute &&
      fetch.target.count < 0);
   if (needs_all && exec.pending) {
-    ThrowIfError(*exec.pending);
+    exec.pending->ThrowIfError();
   }
   return step;
 }
@@ -2729,7 +2729,7 @@ PgWireSession::HoldCursors() {
         co_await KeepRest(portal);
       }
       if (portal.exec.pending) {
-        ThrowIfError(*portal.exec.pending);
+        portal.exec.pending->ThrowIfError();
       }
       cursor->held = true;
     }

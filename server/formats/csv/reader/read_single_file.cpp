@@ -38,8 +38,6 @@ struct ReadSingleCSVFileData : public ReadCSVData {
   //! The names/types this file is read with
   std::vector<Identifier> csv_names;
   std::vector<LogicalType> csv_types;
-
-  bool SupportStatementCache() const override { return false; }
 };
 
 struct ReadSingleCSVFileGlobalState : public GlobalTableFunctionState {

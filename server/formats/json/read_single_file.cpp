@@ -35,8 +35,6 @@ struct ReadSingleJSONFileData : public JSONScanData {
   JSONReaderOptions parsed_options;
   idx_t file_size = 0;
 
-  bool SupportStatementCache() const override { return false; }
-
   std::shared_ptr<JsonSource> TakeBindSource() const {
     absl::MutexLock guard(bind_source_lock);
     return std::move(bind_source);

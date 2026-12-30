@@ -141,17 +141,6 @@ CallShape ShapeOf(const TableFunctionSet& functions, bool is_table) {
            : CallShape::Table;
 }
 
-bool SupportsCache(const LogicalOperator& plan) {
-  return LogicalOperatorVisitor::AllOperators(
-    plan, [](const LogicalOperator& op) {
-      if (op.type != LogicalOperatorType::LOGICAL_GET) {
-        return true;
-      }
-      const auto& get = downCast<LogicalGet>(op);
-      return !get.bind_data || get.bind_data->SupportStatementCache();
-    });
-}
-
 bool ReturnsValues(const BaseTableFunction& function) {
   return function.return_type ==
          TableFunctionReturnType::SET_RETURNING_FUNCTION;
@@ -354,9 +343,6 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   };
   if (function.bind_operator) {
     if (auto plan = function.bind_operator(context, input, index, own_names)) {
-      if (!SupportsCache(*plan)) {
-        SetAlwaysRequireRebind();
-      }
       plan->ResolveOperatorTypes();
       SDB_ASSERT(plan->types.size() == own_names.size());
       SDB_ASSERT(absl::c_all_of(plan->GetColumnBindings(),
@@ -425,9 +411,6 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   auto bind_data = function.bind(context, input, result.types, own_names);
   SDB_ASSERT(!result.types.empty());
   SDB_ASSERT(result.types.size() == own_names.size());
-  if (bind_data && !bind_data->SupportStatementCache()) {
-    SetAlwaysRequireRebind();
-  }
 
   auto virtual_columns =
     function.get_virtual_columns

@@ -349,8 +349,13 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
   if (from_end - 1 > input_size / delimiter_size) {
     return empty;
   }
-  delimiters.clear();
-  return collect([&](idx_t, uint32_t offset) { delimiters.push_back(offset); },
+  return collect([&](idx_t i, uint32_t offset) {
+                   if (i == delimiters.size()) {
+                     delimiters.push_back(offset);
+                   } else {
+                     delimiters[i] = offset;
+                   }
+                 },
                  [&](idx_t i) { return delimiters[i]; });
 }
 

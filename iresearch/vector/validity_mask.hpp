@@ -110,17 +110,26 @@ struct TemplatedValidityMask {
     if (CannotHaveNull() || from >= to) {
       return true;
     }
+    const auto first = from / BITS_PER_VALUE;
     const auto last = (to - 1) / BITS_PER_VALUE;
-    V checked = ValidityBuffer::MAX_ENTRY << (from % BITS_PER_VALUE);
-    for (auto entry = from / BITS_PER_VALUE; entry < last; entry++) {
-      if (~validity_mask[entry] & checked) {
+    const V before = EntryWithValidBits(from % BITS_PER_VALUE);
+    const V after = ~EntryWithValidBits((to - 1) % BITS_PER_VALUE + 1);
+    if (first == last) {
+      return AllValid(validity_mask[first] | before | after);
+    }
+    V valid = (validity_mask[first] | before) & (validity_mask[last] | after);
+    auto entry = first + 1;
+    for (; last - entry >= 4; entry += 4) {
+      if (!AllValid(valid)) {
         return false;
       }
-      checked = ValidityBuffer::MAX_ENTRY;
+      valid = validity_mask[entry] & validity_mask[entry + 1] &
+              validity_mask[entry + 2] & validity_mask[entry + 3];
     }
-    checked &= ValidityBuffer::MAX_ENTRY >>
-               (BITS_PER_VALUE - 1 - (to - 1) % BITS_PER_VALUE);
-    return !(~validity_mask[last] & checked);
+    for (; entry != last; ++entry) {
+      valid &= validity_mask[entry];
+    }
+    return AllValid(valid);
   }
 
   idx_t CountValid(idx_t count) const { return CountValid(0, count); }
@@ -136,10 +145,10 @@ struct TemplatedValidityMask {
     for (auto entry = first; entry <= last; ++entry) {
       valid += static_cast<idx_t>(std::popcount(validity_mask[entry]));
     }
-    const V before = validity_mask[first] &
-                     V(~(ValidityBuffer::MAX_ENTRY << (from % BITS_PER_VALUE)));
-    const V after = validity_mask[last] & V((ValidityBuffer::MAX_ENTRY - 1)
-                                            << ((to - 1) % BITS_PER_VALUE));
+    const V before =
+      validity_mask[first] & EntryWithValidBits(from % BITS_PER_VALUE);
+    const V after =
+      validity_mask[last] & ~EntryWithValidBits((to - 1) % BITS_PER_VALUE + 1);
     return valid - static_cast<idx_t>(std::popcount(before)) -
            static_cast<idx_t>(std::popcount(after));
   }

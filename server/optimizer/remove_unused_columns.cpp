@@ -724,7 +724,7 @@ bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
   switch (write.type) {
     case LogicalOperatorType::LOGICAL_UPDATE: {
       auto& update = downCast<LogicalUpdate>(write);
-      if (update.update_is_del_and_insert || update.capture_old_rows) {
+      if (update.update_is_del_and_insert) {
         return false;
       }
       auto kept = update.update_column_count;

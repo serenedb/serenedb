@@ -337,6 +337,13 @@ inline void PublishVersion(ExternalFileCache& cache, const std::string& path,
   appender.Finish("v1", Timestamp::FromEpochSeconds(1700000000));
 }
 
+struct NoWorkers {
+  NoWorkers() { EXPECT_FALSE(irs::Runtime::Get().Scheduler().HasWorkers()); }
+
+  tests::ScopedSetting external{"external_threads", Value::UBIGINT(1)};
+  tests::WorkerThreads threads{1};
+};
+
 struct SpillSize {
   explicit SpillSize(idx_t bytes) { limit = bytes; }
   ~SpillSize() { limit = before; }

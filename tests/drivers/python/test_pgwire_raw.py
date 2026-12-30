@@ -4726,8 +4726,8 @@ def test_search_index_whose_dictionary_plans_a_pivot(conn):
 
 
 @pytest.mark.parametrize("ended_by", ["cancel", "time limit"])
-@pytest.mark.parametrize("step", ["describe", "execute"])
-def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, ended_by):
+@pytest.mark.parametrize("step, slow_read", [("describe", 2), ("describe", 3), ("execute", 2)])
+def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_read, ended_by):
     reads = "SELECT last_value FROM pg_sequences WHERE sequencename = 'pivot_reads'"
     other = WireConn()
     try:
@@ -4735,8 +4735,8 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, ended_b
         conn.run_ok("CREATE SEQUENCE pivot_reads")
         if ended_by == "time limit":
             conn.run_ok("SET statement_timeout = '1s'")
-        conn.parse("", "SELECT * FROM (PIVOT (SELECT pg_sleep(CASE WHEN nextval('pivot_reads') > 1 "
-                       "THEN 60 END) IS NULL AS q) ON q USING count(*)), range($1::int)")
+        conn.parse("", "SELECT * FROM (PIVOT (SELECT pg_sleep(CASE WHEN nextval('pivot_reads') "
+                       f">= {slow_read} THEN 60 END) IS NULL AS q) ON q USING count(*)), range($1::int)")
         conn.bind("", "", params=(b"1",))
         if step == "describe":
             conn.describe("P", "")
@@ -4745,13 +4745,13 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, ended_b
         conn.sync()
         if ended_by == "cancel":
             deadline = time.monotonic() + 30
-            while first_field(other.run_ok(reads)) != b"2":
+            while int(first_field(other.run_ok(reads))) < slow_read:
                 assert time.monotonic() < deadline, "the values were never read again"
                 time.sleep(0.05)
             conn.cancel()
         msgs = conn.drain_to_ready()
         assert types(msgs) == ["1", "2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
-        assert first_field(other.run_ok(reads)) == b"2"
+        assert int(first_field(other.run_ok(reads))) == slow_read
     finally:
         other.run("DROP SEQUENCE IF EXISTS pivot_reads")
         other.close()

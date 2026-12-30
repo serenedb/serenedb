@@ -40,6 +40,8 @@ class PhysicalProjection : public PhysicalOperator {
     }
     return input;
   }
+  static void SetGroupKey(PhysicalOperator& plan, const Expression& key,
+                          bool is_key);
 
  public:
   void InitializeOutputChunk(Allocator& allocator,

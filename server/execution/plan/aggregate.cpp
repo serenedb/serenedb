@@ -269,6 +269,13 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
 
   D_ASSERT(!op.groups.empty() || op.grouping_sets.size() <= 1);
   if (op.groups.empty()) {
+    for (auto& expression : op.expressions) {
+      auto& aggregate = downCast<BoundAggregateExpression>(*expression);
+      if (aggregate.IsDistinct() && aggregate.GetChildren().size() == 1) {
+        PhysicalProjection::SetGroupKey(plan, *aggregate.GetChildren()[0],
+                                        true);
+      }
+    }
     // no groups: use the dedicated ungrouped aggregate path
     auto& group_by = Make<PhysicalUngroupedAggregate>(
       op.types, std::move(op.expressions), op.estimated_cardinality,
@@ -299,6 +306,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     return group_by;
   }
 
+  if (op.groups.size() == 1) {
+    PhysicalProjection::SetGroupKey(plan, *op.groups[0], true);
+  }
   auto& group_by = Make<PhysicalHashAggregate>(
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),

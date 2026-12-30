@@ -101,6 +101,30 @@ void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
 
 }  // namespace
 
+idx_t GroupRuns::SampleRepeats(const Vector& entries) {
+  static constexpr idx_t WINDOW = 4;
+  const auto type = entries.GetType().InternalType();
+  const auto count = entries.size();
+  D_ASSERT(count > WINDOW);
+  if (!RunKeyAxis::Contains(type)) {
+    return 0;
+  }
+  const auto& validity = FlatVector::Validity(entries);
+  idx_t repeats = 0;
+  irs::Resolve<RunKeyAxis>(type, [&]<typename T> IRS_FORCE_INLINE {
+    const auto* data = FlatVector::GetData<T>(entries);
+    for (idx_t sample = 0; sample < SAMPLED; sample++) {
+      const auto row =
+        sample / WINDOW * (count - WINDOW - 1) / (SAMPLED / WINDOW - 1) +
+        sample % WINDOW;
+      const auto valid = validity.RowIsValid(row);
+      repeats += valid == validity.RowIsValid(row + 1) &&
+                 (!valid || Equals::Operation(data[row], data[row + 1]));
+    }
+  });
+  return repeats;
+}
+
 bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
   if (skip != 0) {
     skip--;

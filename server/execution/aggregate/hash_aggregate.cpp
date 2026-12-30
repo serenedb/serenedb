@@ -401,6 +401,9 @@ bool PhysicalHashAggregate::TryFuseTopN(ClientContext& context, idx_t offset) {
   grouping.table_data.emplace<GroupTopNTable>(
     grouping_sets[0], data, group_validity, std::move(group_limit), is_sorted,
     is_sorted ? offset : 0);
+  for (const auto& group : data.groups) {
+    PhysicalProjection::SetGroupKey(children[0], *group, false);
+  }
   return true;
 }
 

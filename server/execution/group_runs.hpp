@@ -32,6 +32,8 @@ namespace duckdb {
 
 class GroupRuns {
  public:
+  static constexpr idx_t SAMPLED = 128;
+  static idx_t SampleRepeats(const Vector& entries);
   bool Find(DataChunk& chunk, idx_t most);
   DataChunk& Reduce(DataChunk& chunk);
   void Hash(DataChunk& chunk, Vector& hashes) { Reduce(chunk).Hash(hashes); }

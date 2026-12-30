@@ -21,6 +21,20 @@
 
 namespace duckdb {
 
+void PhysicalProjection::SetGroupKey(PhysicalOperator& plan,
+                                     const Expression& key, bool is_key) {
+  auto column = downCast<BoundReferenceExpression>(key).Index();
+  for (std::reference_wrapper<PhysicalOperator> node = plan;
+       node.get().type == TYPE; node = node.get().children[0].get()) {
+    auto& expr = *downCast<PhysicalProjection>(node.get()).select_list[column];
+    if (expr.GetExpressionType() != ExpressionType::BOUND_REF) {
+      expr.SetGroupKey(is_key);
+      return;
+    }
+    column = downCast<BoundReferenceExpression>(expr).Index();
+  }
+}
+
 class ProjectionState : public OperatorState {
  public:
   explicit ProjectionState(

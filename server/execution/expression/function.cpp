@@ -13,14 +13,18 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/execution/group_runs.hpp"
 
 namespace duckdb {
 
@@ -77,6 +81,47 @@ static void SetRowCount(DataChunk& arguments, idx_t count) {
     }
   }
   arguments.SetChildCardinality(count);
+}
+
+static SelectionVector ShareEqualNeighbours(DictionaryEntry& dictionary) {
+  static constexpr idx_t ROWS_PER_SAVED_ENTRY = 32;
+  static constexpr idx_t ENTRIES_PER_SAVED_ENTRY = 8;
+  auto& entries = dictionary.data;
+  const auto size = entries.size();
+  const auto min_saved =
+    dictionary.max_rows / ROWS_PER_SAVED_ENTRY + size / ENTRIES_PER_SAVED_ENTRY;
+  if (size < STANDARD_VECTOR_SIZE || min_saved >= size ||
+      GroupRuns::SampleRepeats(entries) * size <
+        GroupRuns::SAMPLED * min_saved) {
+    return SelectionVector();
+  }
+  SelectionVector first(size + 1);
+  idx_t kept = 0;
+  for (idx_t offset = 0; offset < size; offset += STANDARD_VECTOR_SIZE) {
+    const auto count = std::min<idx_t>(size - offset, STANDARD_VECTOR_SIZE);
+    DataChunk keys;
+    keys.data.emplace_back(entries, offset, offset + count);
+    GroupRuns runs;
+    const bool repeats = runs.Find(keys, count - 1);
+    const auto& starts =
+      repeats ? runs.starts : *FlatVector::IncrementalSelectionVector();
+    const auto run_count = repeats ? runs.count : count;
+    for (idx_t i = 0; i < run_count; i++) {
+      first.set_index(kept++, offset + starts.get_index(i));
+    }
+  }
+  if (kept + min_saved > size) {
+    return SelectionVector();
+  }
+  first.set_index(kept, size);
+  entries.Flatten(first, kept);
+  SelectionVector shared(size);
+  for (idx_t i = 0; i < kept; i++) {
+    std::fill(shared.data() + first.get_index(i),
+              shared.data() + first.get_index(i + 1),
+              UnsafeNumericCast<sel_t>(i));
+  }
+  return shared;
 }
 
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
@@ -136,6 +181,8 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     // partially initialized dictionary behind
     auto new_dictionary = DictionaryVector::CreateReusableDictionary(
       result.GetType(), input_dictionary_size);
+    new_dictionary->max_rows = DictionaryVector::MaxRows(unary_input);
+    SelectionVector new_entries;
 
     // Set up the input chunk
     DataChunk input_chunk;
@@ -167,6 +214,9 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         VectorOperations::Copy(output_intermediate, new_dictionary->data, count,
                                0, offset);
       }
+      if (expr.IsGroupKey()) {
+        new_entries = ShareEqualNeighbours(*new_dictionary);
+      }
     } catch (const irs::QueryCanceled&) {
       throw;
     } catch (...) {
@@ -175,11 +225,19 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     }
 
     output_dictionary = std::move(new_dictionary);
+    output_entries = std::move(new_entries);
   }
 
   // Result references the dictionary
-  result.Dictionary(output_dictionary, DictionaryVector::SelVector(unary_input),
-                    args.size());
+  const auto& input_entries = DictionaryVector::SelVector(unary_input);
+  if (output_entries.IsSet()) {
+    result.Dictionary(
+      output_dictionary,
+      SelectionVector(output_entries.Slice(input_entries, args.size())),
+      args.size());
+  } else {
+    result.Dictionary(output_dictionary, input_entries, args.size());
+  }
 
   return true;
 }

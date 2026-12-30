@@ -35,6 +35,7 @@ class Expression : public BaseExpression {
 
  protected:
   RewriteGuard rewrite_guard = RewriteGuard::NONE;
+  bool is_group_key = false;
   //! The return type of the expression
   LogicalType return_type;
 
@@ -50,6 +51,8 @@ class Expression : public BaseExpression {
 
   RewriteGuard GetRewriteGuard() const { return rewrite_guard; }
   void SetRewriteGuard(RewriteGuard guard) { rewrite_guard = guard; }
+  bool IsGroupKey() const { return is_group_key; }
+  void SetGroupKey(bool is_key) { is_group_key = is_key; }
   bool IsScored() const;
 
   //! Preserve the SQL result type when replacing an expression with an

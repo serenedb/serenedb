@@ -1,0 +1,209 @@
+# The sorted texts of the first block give long runs of equal results (sites a and c), those of the second block none, and
+# those of the third too few to share entries, though a sample of them promises enough. site, page and n are stored next
+# to them, so every answer is compared with one that needs no function of t
+statement ok
+CREATE VIEW fsd_v AS
+SELECT i, n, site, page, site || '/' || page AS t
+FROM (SELECT i, n,
+             CASE WHEN n % 97 = 96 THEN 'none' ELSE lpad(n::TEXT, 5, '0') END AS page,
+             CASE WHEN n % 89 = 88 THEN NULL
+                  WHEN i / 65536 = 1 OR i / 65536 = 2 AND n >= 5850 THEN 'b' || n
+                  WHEN n < 10000 THEN 'a' || n / 100
+                  WHEN n < 20000 THEN 'b' || n
+                  ELSE 'c, a site with a longer name'
+             END AS site
+      FROM (SELECT i::INTEGER AS i, (i * 7919 % 30000)::INTEGER AS n FROM range(200000) r(i)) r) s;
+
+statement ok
+CREATE TABLE fsd_s (i INTEGER PRIMARY KEY, n INTEGER, site TEXT, page TEXT, t TEXT USING COMPRESSION dict_fsst)
+  WITH (compaction_interval = 0, row_group_size = 65536);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO fsd_s SELECT i, n, site, page, t FROM fsd_v;
+
+statement ok
+RESET threads;
+
+statement ok
+VACUUM (FLUSH_TABLE) fsd_s;
+
+query
+SELECT string_agg(DISTINCT compression, ',') AS compression, bool_and(segment_info LIKE '%sorted: true%') AS every_sorted
+FROM pragma_storage_info('fsd_s', include_segment_info = true)
+WHERE column_name = 't' AND segment_type <> 'VALIDITY';
+----
+compression	every_sorted
+DICT_FSST	t
+
+statement ok
+CREATE VIEW fsd_got AS
+  SELECT 'texts' AS name, k::TEXT, c, s FROM (SELECT split_part(t, '/', 1) AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'texts of texts' AS name, k::TEXT, c, s FROM (SELECT upper(split_part(t, '/', 1)) AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'nulls' AS name, k::TEXT, c, s FROM (SELECT substring(t FROM '^a[^/]*') AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'numbers' AS name, k::TEXT, c, s FROM (SELECT strpos(t, '/') AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'dates' AS name, k::TEXT, c, s FROM (SELECT DATE '2020-01-01' + strpos(t, '/')::INTEGER AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'booleans' AS name, k::TEXT, c, s FROM (SELECT starts_with(t, 'a') AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'lists' AS name, k::TEXT, c, s FROM (SELECT string_to_array(split_part(t, '/', 1), 's') AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'one value' AS name, k::TEXT, c, s FROM (SELECT left(t, 0) AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g;
+
+statement ok
+CREATE VIEW fsd_want AS
+  SELECT 'texts' AS name, k::TEXT, c, s FROM (SELECT site AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'texts of texts' AS name, k::TEXT, c, s FROM (SELECT upper(site) AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'nulls' AS name, k::TEXT, c, s FROM (SELECT CASE WHEN site LIKE 'a%' THEN site END AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'numbers' AS name, k::TEXT, c, s FROM (SELECT length(site) + 1 AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'dates' AS name, k::TEXT, c, s FROM (SELECT DATE '2020-01-02' + length(site)::INTEGER AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'booleans' AS name, k::TEXT, c, s FROM (SELECT site LIKE 'a%' AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'lists' AS name, k::TEXT, c, s FROM (SELECT string_to_array(site, 's') AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g
+  UNION ALL
+  SELECT 'one value' AS name, k::TEXT, c, s FROM (SELECT left(site, 0) AS k, count(*) AS c, sum(n) AS s FROM fsd_s GROUP BY k) g;
+
+query
+SELECT name, count(*) AS groups, sum(c) AS rows,
+       (SELECT count(*) FROM (SELECT * FROM fsd_got g WHERE g.name = w.name
+                              EXCEPT SELECT * FROM fsd_want v WHERE v.name = w.name) d) AS wrong,
+       (SELECT count(*) FROM (SELECT * FROM fsd_want v WHERE v.name = w.name
+                              EXCEPT SELECT * FROM fsd_got g WHERE g.name = w.name) d) AS missing
+FROM fsd_want w GROUP BY name ORDER BY name;
+----
+name	groups	rows	wrong	missing
+booleans	3	200000	0	0
+dates	7	200000	0	0
+lists	29765	200000	0	0
+nulls	101	200000	0	0
+numbers	7	200000	0	0
+one value	2	200000	0	0
+texts	29765	200000	0	0
+texts of texts	29765	200000	0	0
+
+# Few rows of every chunk are left
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT split_part(t, '/', 1) AS k, count(*), min(n), max(t) FROM fsd_s WHERE n % 50 = 3 GROUP BY k
+   EXCEPT SELECT site, count(*), min(n), max(site || '/' || page) FROM fsd_s WHERE n % 50 = 3 GROUP BY site)
+  UNION ALL
+  (SELECT site, count(*), min(n), max(site || '/' || page) FROM fsd_s WHERE n % 50 = 3 GROUP BY site
+   EXCEPT SELECT split_part(t, '/', 1) AS k, count(*), min(n), max(t) FROM fsd_s WHERE n % 50 = 3 GROUP BY k)) s;
+----
+mismatches
+0
+
+# Two functions of one column
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT split_part(t, '/', 1) AS k, right(t, 1) AS l, count(*) FROM fsd_s GROUP BY k, l
+   EXCEPT SELECT site, CASE WHEN site IS NOT NULL THEN right(page, 1) END AS l, count(*) FROM fsd_s GROUP BY site, l)
+  UNION ALL
+  (SELECT site, CASE WHEN site IS NOT NULL THEN right(page, 1) END AS l, count(*) FROM fsd_s GROUP BY site, l
+   EXCEPT SELECT split_part(t, '/', 1) AS k, right(t, 1) AS l, count(*) FROM fsd_s GROUP BY k, l)) s;
+----
+mismatches
+0
+
+query
+SELECT (SELECT count(DISTINCT split_part(t, '/', 1)) FROM fsd_s) - (SELECT count(DISTINCT site) FROM fsd_s) AS counted,
+       (SELECT count(*) FROM (SELECT DISTINCT split_part(t, '/', 1) FROM fsd_s EXCEPT SELECT site FROM fsd_s) s) AS listed,
+       (SELECT count(*) FROM fsd_s s JOIN (SELECT DISTINCT site FROM fsd_s) d ON split_part(s.t, '/', 1) = d.site) -
+       (SELECT count(site) FROM fsd_s) AS joined;
+----
+counted	listed	joined
+0	0	0
+
+query
+SELECT split_part(t, '/', 1) AS k, count(DISTINCT split_part(t, '/', 1)) AS keys, count(DISTINCT left(t, 1)) AS letters,
+       max(split_part(t, '/', 1)) AS same, count(*) AS rows
+FROM fsd_s WHERE i < 65536 GROUP BY ROLLUP (k) HAVING count(*) > 1000 ORDER BY rows, k;
+----
+k	keys	letters	same	rows
+c, a site with a longer name	1	1	c, a site with a longer name	21597
+NULL	9989	3	c, a site with a longer name	65536
+
+# The results are in another order than the texts of the dictionary
+query
+SELECT count(DISTINCT k) AS keys, min(k) AS first, max(k) AS last FROM (SELECT reverse(split_part(t, '/', 1)) AS k FROM fsd_s) s
+UNION ALL
+SELECT count(DISTINCT k), min(k), max(k) FROM (SELECT reverse(site) AS k FROM fsd_s) s;
+----
+keys	first	last
+29764	00001b	eman regnol a htiw etis a ,c
+29764	00001b	eman regnol a htiw etis a ,c
+
+# A limit takes the groups row by row
+query
+SELECT split_part(t, '/', 1) AS k, count(*) AS rows FROM fsd_s GROUP BY k ORDER BY k LIMIT 3;
+----
+k	rows
+a0	444
+a1	446
+a10	441
+
+# A cast that fails for some texts of the dictionary fails the statement only when it reads a row with one of them
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE k IS DISTINCT FROM v) AS mismatches
+FROM (SELECT left(split_part(t, '/', 2), 3)::INTEGER AS k, n / 100 AS v, count(*) AS c
+      FROM fsd_s WHERE page <> 'none' AND site IS NOT NULL GROUP BY k, v) s;
+----
+groups	rows	mismatches
+300	195713	0
+
+query error
+SELECT count(*) FROM (SELECT left(split_part(t, '/', 2), 3)::INTEGER AS k FROM fsd_s GROUP BY k) s;
+----
+db error: ERROR: Could not convert string 'non' to INT32
+
+
+statement ok
+PREPARE fsd_p(TEXT, INTEGER) AS
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT split_part(t, $1, $2) AS k, count(*) AS c FROM fsd_s GROUP BY k) s;
+
+query
+EXECUTE fsd_p('/', 1);
+----
+groups	rows
+29765	200000
+
+query
+EXECUTE fsd_p('/', 2);
+----
+groups	rows
+29359	200000
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT site, count(*) AS c FROM fsd_s GROUP BY site) s
+UNION ALL
+SELECT count(*), sum(c) FROM (SELECT CASE WHEN site IS NOT NULL THEN page END AS k, count(*) AS c FROM fsd_s GROUP BY k) s;
+----
+groups	rows
+29765	200000
+29359	200000
+
+statement ok
+DEALLOCATE fsd_p;
+
+statement ok
+DROP VIEW fsd_got;
+
+statement ok
+DROP VIEW fsd_want;
+
+statement ok
+DROP TABLE fsd_s;
+
+statement ok
+DROP VIEW fsd_v;

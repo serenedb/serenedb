@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <limits>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -32,6 +34,7 @@ class DictionaryEntry {
   //! Set only via CreateReusableGlobalDictionary.
   bool global_dictionary = false;
   bool sorted = false;
+  uint32_t max_rows = std::numeric_limits<uint32_t>::max();
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
@@ -152,6 +155,10 @@ struct DictionaryVector {
     VerifyDictionary(vector);
     const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionaryId();
+  }
+  static uint32_t MaxRows(const Vector& vector) {
+    VerifyDictionary(vector);
+    return downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().max_rows;
   }
   static bool CanCacheHashes(const LogicalType& type) {
     return type.InternalType() == PhysicalType::VARCHAR;

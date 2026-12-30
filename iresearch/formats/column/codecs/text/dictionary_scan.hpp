@@ -671,6 +671,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.dictionary->sorted = owner->sorted;
+    entries.dictionary->max_rows = entries.header.row_count;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
     entries.heap = cached.Heap();
@@ -1126,6 +1127,7 @@ struct Outputs {
     const uint32_t n = strings.entries.header.entry_count;
     const auto first = strings.kFirstEntry;
     auto whole = duckdb::DictionaryVector::CreateReusableDictionary(type, n);
+    whole->max_rows = strings.entries.header.row_count;
     auto* out = duckdb::FlatVector::GetDataMutable<Value>(whole->data);
     bool measured = false;
     if constexpr (!kReadsText<O>) {

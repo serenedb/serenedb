@@ -29,6 +29,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/integer_overflow_mode.hpp"
 #include "server/function/scalar/operator/negate.hpp"
 #include "server/function/scalar_function.hpp"
@@ -312,9 +314,10 @@ scalar_function_t GetOverflowCheckFunction(PhysicalType type) {
     type,
     [&]<typename T> { return &OverflowCheckFunction<T, CHECKED_OP, MODE>; },
     [&] {
-      throw NotImplementedException(
-        "Unimplemented type for GetOverflowCheckFunction: %s",
-        magic_enum::enum_name(type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented type for GetOverflowCheckFunction: ",
+                magic_enum::enum_name(type)));
     });
 }
 

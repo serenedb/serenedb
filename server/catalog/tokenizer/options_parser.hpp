@@ -197,7 +197,7 @@ class OptionsParser {
         }
         return s[0];
       }
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return std::nullopt;
     }
   }

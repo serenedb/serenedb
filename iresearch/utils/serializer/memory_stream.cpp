@@ -13,6 +13,8 @@
 
 #include <bit>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
 namespace duckdb {
@@ -98,9 +100,9 @@ void MemoryStream::GrowCapacity(idx_t write_size) {
     if (allocator) {
       new_capacity *= 2;
     } else {
-      throw SerializationException(
-        "Failed to serialize: not enough space in buffer to fulfill write "
-        "request");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to serialize: not enough space in buffer "
+                              "to fulfill write request"));
     }
   }
   if (new_capacity != capacity) {
@@ -114,9 +116,9 @@ void MemoryStream::Underflow(QueryContext context, data_ptr_t destination,
                              idx_t read_size) {
   const auto at = GetPosition();
   if (at + read_size > capacity) {
-    throw SerializationException(
-      "Failed to deserialize: not enough data in buffer to fulfill read "
-      "request");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                    ERR_MSG("Failed to deserialize: not enough data in buffer "
+                            "to fulfill read request"));
   }
   if (mode != Mode::READING) {
     Park(at);

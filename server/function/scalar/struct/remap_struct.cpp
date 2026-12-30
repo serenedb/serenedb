@@ -58,14 +58,12 @@ void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
                  std::span<const RemapColumnInfo> remap_info);
 
-static void SetNullRows(Vector& vector, const ValidityMask& rows, idx_t count) {
-  if (!vector.GetType().IsNested()) {
-    FlatVector::SetValidity(vector, rows);
-    return;
-  }
-  for (idx_t row = 0; row < count; row++) {
-    if (!rows.RowIsValid(row)) {
-      FlatVector::SetNull(vector, row, true);
+static void KeepValidRows(Vector& vector, const ValidityMask& rows,
+                          idx_t count) {
+  FlatVector::ValidityMutable(vector).Combine(rows, count);
+  if (vector.GetType().InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      KeepValidRows(entry, rows, count);
     }
   }
 }
@@ -81,21 +79,28 @@ void RemapChildVectors(
     auto& remap = remap_info[i];
     if (remap.is_nested) {
       // nested remap - recurse
-      const bool has_source = remap.index.IsValid();
       std::reference_wrapper<Vector> child_default = default_vector;
       if (remap.default_index.IsValid()) {
         auto& defaults = StructVector::GetEntries(default_vector);
         child_default = defaults[remap.default_index.GetIndex()];
       }
       auto& target = result_vectors[i].get();
-      RemapNested(
-        has_source ? input_vectors[remap.index.GetIndex()] : child_default,
-        child_default, target, count, remap.child_remap_info);
-      if (!has_source) {
-        target.Flatten();
-        if (has_top_level_null) {
-          SetNullRows(target, FlatVector::Validity(result), count);
-        }
+      if (remap.index.IsValid()) {
+        RemapNested(input_vectors[remap.index.GetIndex()], child_default,
+                    target, count, remap.child_remap_info);
+        continue;
+      }
+      if (ConstantVector::IsNull(child_default)) {
+        ValidityMask no_rows(count);
+        no_rows.SetAllInvalid(count);
+        KeepValidRows(target, no_rows, count);
+        continue;
+      }
+      RemapNested(child_default, child_default, target, count,
+                  remap.child_remap_info);
+      target.Flatten();
+      if (has_top_level_null) {
+        KeepValidRows(target, FlatVector::Validity(result), count);
       }
       continue;
     }
@@ -114,7 +119,7 @@ void RemapChildVectors(
       if (has_top_level_null && !default_is_null) {
         // if we have any top-level NULL values and the default value is not
         // NULL, we need to propagate the NULL values to the default value
-        SetNullRows(result_vectors[i], FlatVector::Validity(result), count);
+        KeepValidRows(result_vectors[i], FlatVector::Validity(result), count);
       }
     } else {
       result_vectors[i].get().Reference(input_vectors[remap.index.GetIndex()]);

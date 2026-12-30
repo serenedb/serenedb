@@ -36,6 +36,12 @@ FROM aer_t WHERE s IS NULL OR s >= 'open';
 
 
 statement ok
+CREATE VIEW aer_g AS
+SELECT CASE WHEN s = 'open' THEN 'open' ELSE 'other' END AS kind, count(*) AS n, max(s) FILTER (WHERE s <> 'closed') AS last
+FROM aer_t GROUP BY CASE WHEN s = 'open' THEN 'open' ELSE 'other' END HAVING min(s) <> 'closed';
+
+
+statement ok
 INSERT INTO aer_t VALUES (1, 'open', 'open', 'open'), (2, 'closed', 'closed', 'new'), (3, 'new', 'x', NULL);
 
 
@@ -53,6 +59,14 @@ SELECT * FROM aer_v ORDER BY id;
 id	s	note_is_open	is_open	is_known	with_default	n	name
 1	running	t	t	t	running	1	open
 2	it's done	f	f	t	it's done	1	open
+
+
+query
+SELECT * FROM aer_g ORDER BY kind;
+----
+kind	n	last
+open	1	running
+other	2	new
 
 
 query
@@ -124,7 +138,7 @@ range
 
 
 statement ok
-DROP VIEW aer_v;
+DROP VIEW aer_v, aer_g;
 
 
 statement ok

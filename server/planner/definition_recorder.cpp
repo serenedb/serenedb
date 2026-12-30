@@ -469,6 +469,7 @@ void DefinitionRecorder::Share() {
   const auto take = [&](Answer& to, const Answer& from) {
     if (!to.reference && !to.in_tree && (from.reference || from.in_tree)) {
       to.reference = from.reference;
+      to.is_label = from.is_label;
       to.builtin_schema = from.builtin_schema;
       to.in_tree = from.in_tree;
       to.seen = from.seen;

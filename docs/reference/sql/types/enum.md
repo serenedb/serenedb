@@ -113,6 +113,22 @@ For example, `enum_range` lists the values of the `mood` enum:
 
 <SqlLogicTest id="reference/sql/types/enum/example_019" />
 
+## Changing Values
+
+`ALTER TYPE ... ADD VALUE` adds a value after the last one, or `BEFORE` or `AFTER` another one:
+
+<SqlLogicTest id="reference/sql/types/enum/add_value" />
+
+`ALTER TYPE ... RENAME VALUE` gives a value another name:
+
+<SqlLogicTest id="reference/sql/types/enum/rename_value" />
+
+A value at the end changes only the catalog, however many rows the tables have. A value before or after another one rewrites the columns of the type in every table, as [`ALTER TABLE ... ALTER COLUMN ... TYPE`](../statements/alter-table.md) does, because a row stores the position of its value. So does the value that takes a type past 255 or past 65,535 values, where the position needs more bytes.
+
+A new name shows in every row, and the defaults, constraints, views and functions that name the value follow it. The body of a function written as a string keeps its text. If a stored generated column or an index holds the text of the values, such as `(mood::TEXT)`, `RENAME VALUE` fails, since the old name would stay there.
+
+A value can't be removed from a type.
+
 ## Enum Removal
 
 Enum types are stored in the catalog, and `DROP TYPE` removes one:
@@ -120,5 +136,3 @@ Enum types are stored in the catalog, and `DROP TYPE` removes one:
 <SqlLogicTest id="reference/sql/types/enum/example_020" hideResult />
 
 `DROP TYPE` fails while a column, a function, a view or another type uses the type: `cannot drop type ⟨name⟩ because other objects depend on it`. `DROP TYPE ... CASCADE` drops them together with the type.
-
-`ALTER TYPE ... ADD VALUE` and `ALTER TYPE ... RENAME VALUE` are not supported. To add a value, create a type with all the values, then switch the column to it with [`ALTER TABLE ... ALTER COLUMN ... TYPE`](../statements/alter-table.md).

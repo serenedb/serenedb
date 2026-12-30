@@ -124,7 +124,7 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
     const ScanColumn values;
     const auto blocks = col.DataBlocks();
     ASSERT_GT(blocks.size(), 4);
-    constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
+    const auto page = tests::ScriptedMapping::Page();
     const auto* base = r.File()->Data();
     std::vector<uint64_t> string_pages;
     uint64_t strings = 0;
@@ -146,10 +146,10 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
       ASSERT_TRUE(prefix_bytes(ColumnOutput::NonZeroLength));
       EXPECT_EQ(prefix_bytes(ColumnOutput::NonZeroLength)(at, b.byte_size),
                 strings_at);
-      const auto first = (b.file_offset + strings_at + kPage - 1) / kPage;
+      const auto first = (b.file_offset + strings_at + page - 1) / page;
       const auto end = b.file_offset + b.byte_size;
-      if (!string_pages.empty() && end > first * kPage) {
-        strings += end - first * kPage;
+      if (!string_pages.empty() && end > first * page) {
+        strings += end - first * page;
       }
       string_pages.push_back(first);
     }
@@ -157,9 +157,9 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
       uint64_t bytes = 0;
       for (size_t i = from; i < to; ++i) {
         const auto end = blocks[i].file_offset + blocks[i].byte_size;
-        for (auto at = string_pages[i] * kPage; at < end; at += kPage) {
+        for (auto at = string_pages[i] * page; at < end; at += page) {
           if (duckdb::PageResidency::IsResident(base + at, 1)) {
-            bytes += std::min(kPage, end - at);
+            bytes += std::min(page, end - at);
           }
         }
       }
@@ -240,7 +240,7 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     EXPECT_EQ(nonempty(kRows), kRows - (kRows + 12) / 13);
     EXPECT_LT(resident() * 4, strings);
-    EXPECT_LT(resident_in(0, 1), kPage);
+    EXPECT_LT(resident_in(0, 1), page);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     const ScanColumn start{ColumnOutput::Substring, 0, 30};
     EXPECT_EQ(nonempty(kRows, start), kRows - (kRows + 12) / 13);

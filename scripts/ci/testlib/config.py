@@ -66,8 +66,9 @@ class Build:
     @classmethod
     def load(cls, root, build_dir):
         cache = _cmake_cache(build_dir)
-        if not cache:
-            raise SystemExit(f"{build_dir} has no CMakeCache.txt: not a build directory")
+        if not cache and not (build_dir / "bin" / "serened").exists():
+            raise SystemExit(f"{build_dir} has no CMakeCache.txt and no bin/serened: neither a build directory "
+                             "nor an installed package")
         return cls(
             root=root,
             dir=build_dir,

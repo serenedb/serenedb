@@ -1,0 +1,68 @@
+control substitution on
+
+statement ok
+SET s3_endpoint = '127.0.0.1:1';
+
+statement ok
+SET http_retries = 0;
+
+statement ok
+SET s3_uploader_max_filesize = '0B';
+
+statement error
+COPY (SELECT 1) TO 's3://bucket/invalid.csv' (FORMAT csv);
+----
+db error: ERROR: s3_uploader_max_filesize must be greater than zero
+
+
+statement ok
+SET s3_uploader_max_filesize = '1B';
+
+foreach parts 0 10001
+
+statement ok
+SET s3_uploader_max_parts_per_file = ${parts};
+
+statement error
+COPY (SELECT 1) TO 's3://bucket/invalid.csv' (FORMAT csv);
+----
+db error: ERROR: s3_uploader_max_parts_per_file must be between 1 and 10000
+
+
+endloop
+
+statement ok
+RESET s3_uploader_max_parts_per_file;
+
+foreach limit 53687091200001B none
+
+statement ok
+SET s3_uploader_max_filesize = '${limit}';
+
+statement error
+COPY (SELECT 1) TO 's3://bucket/invalid.csv' (FORMAT csv);
+----
+db error: ERROR: s3_uploader_max_filesize exceeds the size supported by s3_uploader_max_parts_per_file
+
+
+endloop
+
+statement ok
+SET s3_uploader_max_filesize = '5492189429761B';
+
+statement error
+COPY (SELECT 1) TO 'r2://bucket/invalid.csv' (FORMAT csv);
+----
+db error: ERROR: s3_uploader_max_filesize exceeds the provider's maximum object size
+
+
+statement ok
+SET s3_uploader_max_filesize = '5115GiB';
+
+statement ok
+SET s3_uploader_max_parts_per_file = 1023;
+
+statement error
+COPY (SELECT 1) TO 'r2://bucket/invalid.csv' (FORMAT csv);
+----
+db error: ERROR: s3_uploader_max_filesize exceeds the size supported by s3_uploader_max_parts_per_file

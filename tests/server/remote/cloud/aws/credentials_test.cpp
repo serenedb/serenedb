@@ -237,14 +237,16 @@ TEST(CommandTest, StopsAHelperAtItsDeadlineAndDrainsBothOutputs) {
 
 TEST_F(AwsCredentialsTest, RefreshesExpiringIcebergSigV4Secrets) {
   const auto count = home.Path("count");
+  const auto soon = absl::FormatTime(
+    "%Y-%m-%dT%H:%M:%SZ", absl::Now() + absl::Seconds(60), absl::UTCTimeZone());
   home.Write(
     "credentials.sh",
     absl::StrCat("n=$(( $(cat ", count, " 2>/dev/null || echo 0) + 1 ))\n",
                  "echo $n > ", count, "\n",
                  "printf '{\"Version\": 1, \"AccessKeyId\": "
                  "\"iceberg-%s\", \"SecretAccessKey\": \"secret\", "
-                 "\"Expiration\": \"%s\"}' \"$n\" "
-                 "\"$(date -u -d '+60 seconds' +%Y-%m-%dT%H:%M:%SZ)\"\n"));
+                 "\"Expiration\": \"",
+                 soon, "\"}' \"$n\"\n"));
   home.Write("config",
              absl::StrCat("[profile iceberg-sigv4]\ncredential_process = sh ",
                           home.Path("credentials.sh"), "\n"));

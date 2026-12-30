@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE ROLE uekv_writer_${__DATABASE__};
+
+statement ok
+CREATE TABLE uekv_accounts (email text, note text);
+
+statement ok
+CREATE UNIQUE INDEX uekv_lower ON uekv_accounts (lower(email));
+
+statement ok
+INSERT INTO uekv_accounts VALUES ('Person@example.org', 'private');
+
+statement ok
+GRANT INSERT, SELECT (email) ON uekv_accounts TO uekv_writer_${__DATABASE__};
+
+statement ok
+SET ROLE uekv_writer_${__DATABASE__};
+
+statement error
+INSERT INTO uekv_accounts VALUES ('person@example.org', 'duplicate');
+----
+db error: ERROR: duplicate key value violates unique constraint "uekv_lower"
+
+
+statement ok
+RESET ROLE;
+
+statement ok
+GRANT SELECT ON uekv_accounts TO uekv_writer_${__DATABASE__};
+
+statement ok
+SET ROLE uekv_writer_${__DATABASE__};
+
+statement error
+INSERT INTO uekv_accounts VALUES ('PERSON@example.org', 'duplicate');
+----
+db error: ERROR: duplicate key value violates unique constraint "uekv_lower"
+DETAIL: Key (lower(email))=(person@example.org) already exists.
+
+
+statement ok
+RESET ROLE;
+
+statement ok
+DROP TABLE uekv_accounts;
+
+statement ok
+DROP ROLE uekv_writer_${__DATABASE__};

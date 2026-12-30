@@ -1,0 +1,77 @@
+statement ok
+CREATE TABLE existing_entry AS SELECT 42 AS i;
+
+query
+SELECT COUNT(*) AS n FROM sdb_databases() WHERE database_name = 'attached';
+----
+n
+0
+
+statement ok
+ATTACH ':memory:' AS attached;
+
+query
+SELECT database_name FROM sdb_databases() WHERE database_name = 'attached';
+----
+database_name
+attached
+
+query
+SELECT COUNT(*) AS n FROM sdb_tables() WHERE database_name = 'attached' AND NOT internal;
+----
+n
+0
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE SCHEMA attached.nested;
+
+statement ok
+CREATE TABLE attached.nested.existing_entry AS SELECT 84 AS i;
+
+query
+SELECT schema_name, table_name FROM sdb_tables() WHERE database_name = 'attached' AND NOT internal;
+----
+schema_name	table_name
+nested	existing_entry
+
+statement ok
+CREATE TABLE attached.nested.more_rows AS SELECT 128 AS i;
+
+query
+SELECT schema_name, table_name FROM sdb_tables() WHERE database_name = 'attached' AND NOT internal
+ORDER BY table_name;
+----
+schema_name	table_name
+nested	existing_entry
+nested	more_rows
+
+statement ok
+COMMIT;
+
+statement ok
+CREATE TABLE IF NOT EXISTS attached.nested.existing_entry AS SELECT 0 AS i;
+
+query
+SELECT a.i AS original, b.i AS attached, c.i AS other
+FROM existing_entry a, attached.nested.existing_entry b, attached.nested.more_rows c;
+----
+original	attached	other
+42	84	128
+
+statement ok
+DETACH attached;
+
+query
+SELECT COUNT(*) AS n FROM sdb_databases() WHERE database_name = 'attached';
+----
+n
+0
+
+query
+SELECT * FROM existing_entry;
+----
+i
+42

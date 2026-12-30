@@ -9,8 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <cmath>
-
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -93,19 +91,11 @@ static double GlobFunctionProgress(
   // only look at the files that have been expanded so far - expanding the glob
   // here would perform I/O
   auto file_count = bind_data.file_list->GetFileCount(0);
-  double fraction;
-  if (file_count.type == FileExpansionType::ALL_FILES_EXPANDED) {
-    fraction = file_count.count == 0
-                 ? 1.0
-                 : files_returned / static_cast<double>(file_count.count);
-  } else {
-    // the number of files is not known yet - converge towards 100% as files are
-    // returned
-    fraction =
-      1 - 1 / (1 + std::log2(1 + files_returned /
-                                   static_cast<double>(STANDARD_VECTOR_SIZE)));
-    fraction = std::min<double>(0.99, fraction);
-  }
+  const double nothing_found =
+    file_count.type == FileExpansionType::ALL_FILES_EXPANDED ? 1 : 0;
+  const auto fraction = file_count.count == 0
+                          ? nothing_found
+                          : files_returned / file_count.EstimateTotal();
   auto result = state.progress.Update(
     ProgressData{std::min<double>(1.0, fraction), 1.0, false});
   return 100.0 * result.done;

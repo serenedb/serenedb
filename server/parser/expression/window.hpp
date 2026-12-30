@@ -15,6 +15,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/query_node.hpp"
@@ -140,6 +141,7 @@ class WindowExpression : public ParsedExpression {
 
   template<typename T>
   static std::string ToString(const T& entry, std::string_view function_name) {
+    StackDepth::Check();
     const auto& arguments = [&] -> const auto& {
       if constexpr (std::is_same_v<T, WindowExpression>) {
         return entry.GetArguments();

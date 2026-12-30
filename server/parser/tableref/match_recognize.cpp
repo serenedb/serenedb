@@ -17,6 +17,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
@@ -76,6 +77,7 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig& other) const {
 // Table reference
 //===--------------------------------------------------------------------===//
 std::string MatchRecognizeRef::ToString() const {
+  StackDepth::Check();
   const auto rows_per_match = [&] -> std::string_view {
     switch (config->rows_per_match) {
       case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:

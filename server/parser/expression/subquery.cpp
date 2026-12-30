@@ -15,6 +15,7 @@
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 
@@ -27,6 +28,7 @@ std::unique_ptr<SubqueryExpression> SubqueryExpression::Scalar(
 }
 
 std::string SubqueryExpression::ToString() const {
+  StackDepth::Check();
   switch (subquery_type) {
     case SubqueryType::ANY:
       return absl::StrCat("(", child->ToString(), " ",

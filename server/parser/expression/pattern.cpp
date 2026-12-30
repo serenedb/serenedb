@@ -18,6 +18,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 namespace {
@@ -63,6 +64,7 @@ std::unique_ptr<ParsedExpression> PatternExpression::Deserialize(
 // Concatenation
 //===--------------------------------------------------------------------===//
 std::string ConcatenationExpression::ToString() const {
+  StackDepth::Check();
   return children.empty()
            ? "()"
            : absl::StrJoin(children, " ",
@@ -157,6 +159,7 @@ std::string QuantifiedExpression::QuantifierString(optional_idx min_count,
 }
 
 std::string QuantifiedExpression::ToString() const {
+  StackDepth::Check();
   const bool is_factor =
     child->GetExpressionType() == ExpressionType::QUANTIFIER &&
     !downCast<QuantifiedExpression>(*child).excluded;
@@ -218,6 +221,7 @@ std::unique_ptr<ParsedExpression> QuantifiedExpression::Deserialize(
 // Alternation
 //===--------------------------------------------------------------------===//
 std::string AlternationExpression::ToString() const {
+  StackDepth::Check();
   const bool is_group =
     child_right->GetExpressionType() == ExpressionType::ALTERNATION;
   return absl::StrCat(

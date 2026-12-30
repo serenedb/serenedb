@@ -14,10 +14,12 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 
 std::string SubqueryRef::ToString() const {
+  StackDepth::Check();
   return BaseToString(
     absl::StrCat(lateral ? "LATERAL (" : "(", subquery->ToString(), ")"),
     column_name_alias);

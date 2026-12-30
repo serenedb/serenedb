@@ -304,25 +304,23 @@ struct BitwiseShiftLeftOperator {
   }
 };
 
-void BitwiseShiftLeftOperation(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
+template<bool LEFT>
+void ShiftBits(DataChunk& args, ExpressionState& state, Vector& result) {
   BinaryExecutor::Execute<string_t, int32_t, string_t>(
     args.data[0], args.data[1], result, [&](string_t input, int32_t shift) {
-      auto max_shift = UnsafeNumericCast<int32_t>(Bit::BitLength(input));
-      if (shift == 0) {
+      const auto places_left = LEFT ? int64_t{shift} : -int64_t{shift};
+      if (places_left == 0) {
         return input;
       }
-      if (shift < 0) {
-        throw OutOfRangeException("Cannot left-shift by negative number %s",
-                                  NumericHelper::ToString(shift));
-      }
-      string_t target = StringVector::EmptyString(result, input.GetSize());
-
-      if (shift >= max_shift) {
+      auto target = StringVector::EmptyString(result, input.GetSize());
+      const auto places = static_cast<idx_t>(std::abs(places_left));
+      if (places >= Bit::BitLength(input)) {
         Bit::SetEmptyBitString(target, input);
-        return target;
+      } else if (places_left > 0) {
+        Bit::LeftShift(input, places, target);
+      } else {
+        Bit::RightShift(input, places, target);
       }
-      Bit::LeftShift(input, UnsafeNumericCast<idx_t>(shift), target);
       return target;
     });
 }
@@ -337,12 +335,12 @@ ScalarFunctionSet LeftShiftFun::GetFunctions() {
     fun.GetSignature().AddParameter("input", type).AddParameter("shift", type);
     functions.AddFunction(fun);
   }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseShiftLeftOperation);
+  functions.SetFallible();
+  ScalarFunction bit_fun({}, LogicalType::BIT, ShiftBits<true>);
   bit_fun.GetSignature()
     .AddParameter("input", LogicalType::BIT)
     .AddParameter("shift", LogicalType::INTEGER);
   functions.AddFunction(bit_fun);
-  functions.SetFallible();
   return functions;
 }
 
@@ -363,24 +361,6 @@ struct BitwiseShiftRightOperator {
   }
 };
 
-void BitwiseShiftRightOperation(DataChunk& args, ExpressionState& state,
-                                Vector& result) {
-  BinaryExecutor::Execute<string_t, int32_t, string_t>(
-    args.data[0], args.data[1], result, [&](string_t input, int32_t shift) {
-      auto max_shift = UnsafeNumericCast<int32_t>(Bit::BitLength(input));
-      if (shift == 0) {
-        return input;
-      }
-      string_t target = StringVector::EmptyString(result, input.GetSize());
-      if (shift < 0 || shift >= max_shift) {
-        Bit::SetEmptyBitString(target, input);
-        return target;
-      }
-      Bit::RightShift(input, UnsafeNumericCast<idx_t>(shift), target);
-      return target;
-    });
-}
-
 }  // namespace
 
 ScalarFunctionSet RightShiftFun::GetFunctions() {
@@ -392,12 +372,11 @@ ScalarFunctionSet RightShiftFun::GetFunctions() {
     fun.GetSignature().AddParameter("input", type).AddParameter("shift", type);
     functions.AddFunction(fun);
   }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseShiftRightOperation);
+  ScalarFunction bit_fun({}, LogicalType::BIT, ShiftBits<false>);
   bit_fun.GetSignature()
     .AddParameter("input", LogicalType::BIT)
     .AddParameter("shift", LogicalType::INTEGER);
   functions.AddFunction(bit_fun);
-  functions.SetFallible();
   return functions;
 }
 

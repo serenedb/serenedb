@@ -558,10 +558,7 @@ class ClickHouseSession final : public SqlSession {
                                              _settings.binary_as_blob);
                        }
                      });
-    } catch (const irs::SqlException& e) {
-      if (e.error().errcode != ERRCODE_SYNTAX_ERROR) {
-        throw;
-      }
+    } catch (const irs::SyntaxError&) {
     }
     query.own = std::move(own);
     return query;
@@ -620,10 +617,7 @@ class ClickHouseSession final : public SqlSession {
             marks.emplace_back(TextAt(chunk, 0, row));
           }
         });
-    } catch (const irs::SqlException& e) {
-      if (e.error().errcode == ERRCODE_QUERY_CANCELED) {
-        throw;
-      }
+    } catch (const irs::SqlError&) {
       return parts;
     }
     std::string from;

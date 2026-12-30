@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/parsed_expression.hpp"
 
@@ -133,7 +135,8 @@ class OperatorExpression : public ParsedExpression {
         return absl::StrCat(
           "(ARRAY[", absl::StrJoin(children, ", ", ToStringFormatter()), "])");
       default:
-        throw InternalException("Unrecognized operator type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unrecognized operator type"));
     }
   }
 

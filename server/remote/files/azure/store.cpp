@@ -31,7 +31,8 @@
 #include <absl/time/time.h>
 
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/secret.hpp"
@@ -395,9 +396,9 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
           object.key = std::move(name);
           if (properties) {
             if (!absl::SimpleAtoi(length, &object.size)) {
-              throw duckdb::IOException(
-                "Malformed Azure list response for \"%s\"",
-                Display(object.key));
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                              ERR_MSG("Malformed Azure list response for \"",
+                                      Display(object.key), "\""));
             }
             ParseHttpDate(modified, object.last_modified);
             object.etag = Quoted(etag);
@@ -417,8 +418,9 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
       }
     });
   if (!parsed || !results) {
-    throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                              Display(prefix));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   page = std::move(result);
 }
@@ -468,8 +470,9 @@ void AzureStore::ListPaths(std::string_view prefix, bool delimited,
   const auto* paths =
     json ? cloud::Json::Member(json->Root(), "paths") : nullptr;
   if (!paths || paths->type != duckdb::JSONValueType::ARRAY) {
-    throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                              Display(prefix));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   for (const auto& entry : paths->Elements()) {
     const auto name = cloud::Json::Text(&entry, "name");
@@ -503,9 +506,11 @@ void AzureStore::Delete(std::string_view key) {
   Must(call);
 }
 
-bool AzureStore::DeleteTree(std::string_view key) {
+bool AzureStore::TryDelete(std::string_view key, bool recursive) {
   Call call{.method = http::Method::Delete, .op = Op::Delete, .key = key};
-  call.query.emplace_back("recursive", "true");
+  if (recursive) {
+    call.query.emplace_back("recursive", "true");
+  }
   return Try(call, 404);
 }
 

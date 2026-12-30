@@ -20,6 +20,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -206,9 +208,11 @@ Value HivePartitioning::GetValue(ClientContext& context, std::string_view key,
                 ? value.DefaultTryCastAs(type)
                 : value.TryCastAs(context, type);
   if (!cast) {
-    throw InvalidInputException(
-      "Unable to cast '%s' (from hive partition column '%s') to: '%s'",
-      value.ToString(), absl::AsciiStrToUpper(key), type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Unable to cast '", value.ToString(),
+              "' (from hive partition column '", absl::AsciiStrToUpper(key),
+              "') to: '", type.ToString(), "'"));
   }
   return std::move(*cast);
 }

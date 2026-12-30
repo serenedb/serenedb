@@ -31,9 +31,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/log/log.hpp"
 
 namespace duckdb {
@@ -58,8 +56,7 @@ void RemoveCopy(const std::string& path) noexcept {
   try {
     irs::Runtime::Get().Files().TryRemoveFile(path);
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "could not remove '", path,
-             "': ", ErrorData{e}.RawMessage());
+    SDB_WARN(GENERAL, "could not remove '", path, "': ", e.what());
   }
 }
 
@@ -337,8 +334,9 @@ std::unique_ptr<FileBuffer> BlockCopyStore::Read(
         }
       }
     }
-  } catch (
-    IOException&) {  // NOLINT: a copy that cannot be read is fetched again
+  } catch (const irs::SqlError&) {
+    // a copy that cannot be read is fetched again
+  } catch (const irs::InsufficientResources&) {
   }
   if (!result) {
     Remove(name);

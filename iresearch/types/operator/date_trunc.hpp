@@ -28,8 +28,8 @@
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -219,7 +219,8 @@ struct DateTrunc {
   }
 
   [[noreturn]] static void ThrowOutOfRange() {
-    throw ConversionException("Date and time not in timestamp range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date and time not in timestamp range"));
   }
 
   static inline timestamp_t BucketStart(int64_t micros, int64_t width,
@@ -506,8 +507,9 @@ struct DateTrunc {
       case DatePartSpecifier::MICROSECONDS:
         return func(FixedOperator<1>());
       default:
-        throw NotImplementedException(
-          "Specifier type not implemented for DATETRUNC");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Specifier type not implemented for DATETRUNC"));
     }
   }
 };

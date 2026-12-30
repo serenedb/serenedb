@@ -14,7 +14,6 @@
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 
 namespace duckdb {

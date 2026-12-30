@@ -206,7 +206,7 @@ bool TryClaimIResearchConjunctImpl(
         deferred->declined_parameter = true;
         return false;
       }
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       deferred->declined_parameter = true;
       return false;
     }
@@ -1709,7 +1709,7 @@ bool Claimed(const std::unique_ptr<duckdb::Expression>& conjunct,
     return TryClaimIResearchConjunctImpl(root, conjunct, getters.getter,
                                          getters.expr_getter, context, &scorers,
                                          &deferred);
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 }

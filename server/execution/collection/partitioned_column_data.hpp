@@ -98,8 +98,10 @@ class PartitionedColumnData {
   //! a partition index
   virtual void ComputePartitionIndices(PartitionedColumnDataAppendState& state,
                                        DataChunk& input) {
-    throw NotImplementedException(
-      "ComputePartitionIndices for this type of PartitionedColumnData");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "ComputePartitionIndices for this type of PartitionedColumnData"));
   }
 
  protected:

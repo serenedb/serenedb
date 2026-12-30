@@ -29,6 +29,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -1199,7 +1201,9 @@ void SetLoads(Column& column, const Vector& vector, Rows rows, Room& room) {
       column.elements = &PrepareElements(ArrayVector::GetChild(vector), room);
       return SetHashes(column, &ElementHashes<true>);
     default:
-      throw InvalidTypeException(vector.GetType(), "Invalid type for hash");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid Type [", vector.GetType().ToString(),
+                              "]: Invalid type for hash"));
   }
 }
 
@@ -1464,7 +1468,8 @@ void VectorOperations::Hash(PhysicalType type, const_data_ptr_t values,
   Column column{};
   column.data = values;
   if (!SetFlatLoads(column, type)) {
-    throw InvalidTypeException("Invalid type for hash");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid type for hash"));
   }
   LoadInto(column.hashes, column, nullptr, 0, count, hashes);
 }

@@ -44,6 +44,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/util.hpp"
 
@@ -819,6 +820,14 @@ struct TextParse {
   }
 
  public:
+  static TextParsed TimeFailure(std::string_view text) {
+    return Failed(
+      duckdb::Time::ConversionErrcode(text) == ERRCODE_DATETIME_FIELD_OVERFLOW
+        ? TextFailure::RANGE
+        : TextFailure::SYNTAX,
+      text.size());
+  }
+
   template<typename OP, typename STATE>
   static bool ScanNumberText(const char* buf, idx_t len, char separator,
                              bool is_signed, STATE& state) {
@@ -1077,7 +1086,10 @@ struct TextParse {
           ptr++;
         }
         if (ptr != end || ptr == zeros) {
-          return Failed(TextFailure::SYNTAX, ptr - value);
+          return Failed(ptr != end && absl::ascii_isdigit(*ptr)
+                          ? TextFailure::RANGE
+                          : TextFailure::SYNTAX,
+                        ptr - value);
         }
         out = T(0);
         return Parsed(size);
@@ -1217,13 +1229,15 @@ struct TextParse {
     idx_t fraction_digits = 0;
     uint8_t dropped = NO_DIGIT;
     bool negative = false;
+    bool out_of_range = false;
   };
 
   struct IntegerFractionDigits {
     template<typename S, bool NEGATIVE>
     static bool HandleDigit(S& state, uint8_t digit) {
       return S::Append(state.integer, digit,
-                       IntegerBound<typename S::Store>(NEGATIVE));
+                       IntegerBound<typename S::Store>(NEGATIVE)) ||
+             OutOfRange(state);
     }
 
     template<typename S, bool NEGATIVE>
@@ -1244,12 +1258,18 @@ struct TextParse {
 
     template<typename S, bool NEGATIVE>
     static bool HandleExponent(S& state, int16_t exponent) {
-      return Resolve<S, NEGATIVE>(state, exponent);
+      return Resolve<S, NEGATIVE>(state, exponent) || OutOfRange(state);
     }
 
     template<typename S, bool NEGATIVE>
     static bool Finalize(S& state) {
-      return Resolve<S, NEGATIVE>(state, 0);
+      return Resolve<S, NEGATIVE>(state, 0) || OutOfRange(state);
+    }
+
+    template<typename S>
+    static bool OutOfRange(S& state) {
+      state.out_of_range = true;
+      return false;
     }
 
     template<typename S, bool NEGATIVE>
@@ -1302,7 +1322,8 @@ struct TextParse {
     IntegerFractionState<T> state;
     if (!ScanNumberText<IntegerFractionDigits>(value, size, '.',
                                                SIGNED_INTEGER<T>, state)) {
-      return Failed(TextFailure::SYNTAX, size);
+      return Failed(
+        state.out_of_range ? TextFailure::RANGE : TextFailure::SYNTAX, size);
     }
     StoreInteger<T>(state.integer, state.negative, out);
     return Parsed(size);
@@ -1557,7 +1578,7 @@ struct TextParse {
       if (!duckdb::Time::TryConvertTimeTZ(value, size, pos, time, has_offset,
                                           zone, local, true,
                                           NANOS ? &nanos : nullptr)) {
-        return Failed(TextFailure::SYNTAX, pos);
+        return TimeFailure({value, size});
       }
       micros = time.time();
     } else if (!duckdb::Time::TryConvertTime(value, size, pos, micros,

@@ -15,7 +15,8 @@
 #include <utility>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -30,8 +31,9 @@ struct ProjectionIndex {
   }
   idx_t GetIndex() const {
     if (!IsValid()) {
-      throw InternalException(
-        "ProjectionIndex::GetIndex called on invalid index");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ProjectionIndex::GetIndex called on invalid index"));
     }
     return index;
   }

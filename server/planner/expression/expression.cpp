@@ -14,7 +14,7 @@
 #include <absl/container/inlined_vector.h>
 
 #include "iresearch/types/statistics/base.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "server/parser/expression_util.hpp"
 #include "server/planner/expression/iterator.hpp"
 

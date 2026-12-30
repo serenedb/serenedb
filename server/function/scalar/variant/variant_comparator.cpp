@@ -16,6 +16,8 @@
 #include "iresearch/types/variant/comparison.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/scalar/variant/functions.hpp"
 #include "server/planner/expression/function.hpp"

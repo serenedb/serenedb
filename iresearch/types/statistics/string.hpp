@@ -20,8 +20,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 

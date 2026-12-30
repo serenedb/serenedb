@@ -192,6 +192,11 @@ struct uhugeint_t {  // NOLINT
 
   std::string ToString() const;
 
+  template<typename Sink>
+  friend void AbslStringify(Sink& sink, const uhugeint_t& value) {
+    sink.Append(value.ToString());
+  }
+
   // comparison operators
   bool operator==(const uhugeint_t& rhs) const {
     return ToUint128() == rhs.ToUint128();

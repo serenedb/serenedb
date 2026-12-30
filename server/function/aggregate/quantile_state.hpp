@@ -29,6 +29,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/sort/rank_selection.hpp"

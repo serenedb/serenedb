@@ -1070,8 +1070,8 @@ void ScanCorruptedLists(std::string_view segment,
     col->Scan(state, result, count);
     ADD_FAILURE() << "the scan accepted a corrupted list";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(), error);
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(), error);
   }
 }
 
@@ -1132,8 +1132,8 @@ void ReadCorruptedDistinctLists(std::string_view segment,
     }
     ADD_FAILURE() << "the read accepted corrupted list ends";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(), error);
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(), error);
   }
 }
 

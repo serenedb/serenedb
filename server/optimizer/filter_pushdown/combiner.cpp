@@ -22,6 +22,8 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1080,7 +1082,8 @@ static Value MakeTemporalValue(LogicalTypeId type_id, int64_t result) {
         std::min<int64_t>(result, std::numeric_limits<int32_t>::max()),
         std::numeric_limits<int32_t>::min()))));
     default:
-      throw InternalException("MakeTemporalValue: unsupported type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("MakeTemporalValue: unsupported type"));
   }
 }
 

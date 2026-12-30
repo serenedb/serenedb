@@ -25,6 +25,8 @@
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -125,7 +127,8 @@ void RemoveUnusedColumns::GatherRecursiveDependencies(
   analysis.GetCTEMap().insert({cte_index, MaterializedCTEInfo()});
   for (auto column_idx : required_columns) {
     if (column_idx.GetIndex() >= bindings.size()) {
-      throw InternalException("Recursive CTE liveness column is out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Recursive CTE liveness column is out of range"));
     }
     analysis.column_references.emplace(bindings[column_idx.GetIndex()],
                                        ReferencedColumn());
@@ -370,8 +373,9 @@ static void ResolveProjectionBindings(
   auto replacement = replacements.find(binding);
   if (replacement != replacements.end()) {
     if (!active_bindings.insert(binding).second) {
-      throw InternalException("Cyclic column pruning replacement for %s",
-                              binding.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Cyclic column pruning replacement for ", binding.ToString()));
     }
     for (auto& new_binding : replacement->second) {
       if (new_binding == binding) {
@@ -406,8 +410,9 @@ static void RemapPrunedProjectionMap(
     selected_bindings.reserve(projection_map->size());
     for (auto projection_index : *projection_map) {
       if (projection_index.GetIndex() >= old_child_bindings.size()) {
-        throw InternalException(
-          "Projection map references a missing child column");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Projection map references a missing child column"));
       }
       selected_bindings.push_back(
         old_child_bindings[projection_index.GetIndex()]);
@@ -889,7 +894,8 @@ void RemoveUnusedColumns::PruneOperator(
           RemoveUnusedColumns remove(*this, false);
           for (auto column_idx : entries) {
             if (column_idx.GetIndex() >= bindings.size()) {
-              throw InternalException("UNION liveness column is out of range");
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                              ERR_MSG("UNION liveness column is out of range"));
             }
             remove.column_references.emplace(bindings[column_idx.GetIndex()],
                                              ReferencedColumn());
@@ -1110,9 +1116,9 @@ void RemoveUnusedColumns::PruneOperator(
         cte_map_entry.expected_readers == cte_map_entry.seen_readers;
       if (!have_seen_all_readers) {
         // We did not traverse the entire plan. Something is wrong.
-        throw InternalException(
-          "CTE pruning did not traverse the entire plan. This is a bug in the "
-          "optimizer.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("CTE pruning did not traverse the entire plan. "
+                                "This is a bug in the optimizer."));
       }
 
       // A CTE whose own output exposes its readers' bindings has no projection
@@ -1148,7 +1154,8 @@ void RemoveUnusedColumns::PruneOperator(
         RemoveUnusedColumns lhs_child_analyzer(*this, false);
         for (auto column_idx : referenced_columns_in_rhs) {
           if (column_idx.GetIndex() >= bindings.size()) {
-            throw InternalException("CTE liveness column is out of range");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("CTE liveness column is out of range"));
           }
           lhs_child_analyzer.column_references.emplace(
             bindings[column_idx.GetIndex()], ReferencedColumn());
@@ -1213,8 +1220,9 @@ void RemoveUnusedColumns::PruneOperator(
         if (allow_missing_cte_references) {
           break;
         }
-        throw InternalException(
-          "Could not find CTE definition for CTE reference");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Could not find CTE definition for CTE reference"));
       }
       auto& cte_entry = it->second;
       auto& referenced_columns = cte_entry.column_references;
@@ -1320,9 +1328,9 @@ void RemoveUnusedColumns::WritePushdownExtractColumns(
     auto [entry, depth] = FindShortestMatchingPath(col.unique_paths, full_path);
 
     if (entry == col.unique_paths.end()) {
-      throw InternalException(
-        "This path wasn't found in the registered paths for this expression at "
-        "all!?");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("This path wasn't found in the registered paths "
+                              "for this expression at all!?"));
     }
     D_ASSERT(struct_extract.components.size() > depth);
     auto& component = struct_extract.components[depth];
@@ -1600,9 +1608,10 @@ void RemoveUnusedColumns::CheckPushdownExtract(LogicalOperator& op) {
       return;
     }
     default:
-      throw InternalException(
-        "CheckPushdownExtract not supported for LogicalOperatorType::%s",
-        magic_enum::enum_name(op.type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("CheckPushdownExtract not supported for LogicalOperatorType::",
+                magic_enum::enum_name(op.type)));
   }
 }
 
@@ -1710,8 +1719,9 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     auto entry =
       column_references.find(ColumnBinding(get.table_index, col_sel_idx));
     if (entry == column_references.end()) {
-      throw InternalException(
-        "RemoveUnusedColumns - could not find referenced column");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("RemoveUnusedColumns - could not find referenced column"));
     }
     if (entry->second.child_columns.empty() ||
         entry->second.supports_pushdown_extract !=
@@ -1779,7 +1789,9 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     for (auto& entry : get.table_filters) {
       auto it = old_to_new_pos.find(entry.GetIndex());
       if (it == old_to_new_pos.end()) {
-        throw InternalException("RemoveUnusedColumns: removed a filter column");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("RemoveUnusedColumns: removed a filter column"));
       }
       remapped_filters.PushFilter(it->second, entry.TakeFilter());
     }
@@ -1791,8 +1803,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
       for (auto& column_index : remapped_filter->column_indexes) {
         auto it = old_to_new_pos.find(column_index);
         if (it == old_to_new_pos.end()) {
-          throw InternalException(
-            "RemoveUnusedColumns: removed a multi-column filter column");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "RemoveUnusedColumns: removed a multi-column filter column"));
         }
         column_index = it->second;
       }
@@ -2173,8 +2187,9 @@ std::unique_ptr<Expression> BaseColumnPruner::VisitReplace(
   BoundReferenceExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
   // BoundReferenceExpression should not be used here yet, they only belong in
   // the physical plan
-  throw InternalException(
-    "BoundReferenceExpression should not be used here yet!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("BoundReferenceExpression should not be used here yet!"));
 }
 
 }  // namespace duckdb

@@ -34,7 +34,6 @@
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/projection_index.hpp"
 #include "iresearch/types/table_index.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/scope.hpp"

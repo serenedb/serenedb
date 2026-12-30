@@ -20,7 +20,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -160,10 +161,10 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
       level_index += length;
     } else {
       if (!can_have_nulls) {
-        throw IOException(
-          "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
-          "marks as not "
-          "nullable) is not allowed to contain NULL values");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+                        ERR_MSG("Parquet writer: a REQUIRED column (a map key, "
+                                "or a field FIELD_IDS marks as not nullable) "
+                                "is not allowed to contain NULL values"));
       }
       state.own_null_count++;
       state.num_values++;

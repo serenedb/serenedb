@@ -19,7 +19,8 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
@@ -81,7 +82,8 @@ std::optional<int> CompareVariableSize(const Value& left, const Value& right) {
       return CompareEach(ArrayValue::GetChildren(left),
                          ArrayValue::GetChildren(right));
     default:
-      throw InternalException("Unimplemented type for value comparison");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for value comparison"));
   }
 }
 
@@ -110,14 +112,16 @@ std::optional<int> Compare(const Value& left, const Value& right) {
 
 bool ValueOperations::Equals(const Value& left, const Value& right) {
   if (left.IsNull() || right.IsNull()) {
-    throw InternalException("Comparison on NULL values");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Comparison on NULL values"));
   }
   return Compare(left, right) == 0;
 }
 
 bool ValueOperations::GreaterThan(const Value& left, const Value& right) {
   if (left.IsNull() || right.IsNull()) {
-    throw InternalException("Comparison on NULL values");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Comparison on NULL values"));
   }
   return Compare(left, right) > 0;
 }

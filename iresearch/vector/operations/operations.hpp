@@ -27,7 +27,7 @@ struct GetCastFunctionInput;
 // exception is thrown. Note that the functions underneath use restrict
 // pointers, hence the data that the vectors point to (and hence the vector
 // themselves) should not be equal! For example, if you call the function Add(A,
-// B, A) then ASSERT_RESTRICT will be triggered. Instead call AddInPlace(A, B)
+// B, A) then an assertion will be triggered. Instead call AddInPlace(A, B)
 // or Add(A, B, C)
 struct VectorOperations {
   //===--------------------------------------------------------------------===//

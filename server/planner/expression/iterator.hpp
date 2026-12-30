@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -274,8 +276,9 @@ class ExpressionIterator {
         // these node types have no children
         return false;
       default:
-        throw InternalException(
-          "ExpressionIterator used on unbound expression");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ExpressionIterator used on unbound expression"));
     }
   }
 

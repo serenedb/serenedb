@@ -13,7 +13,7 @@
 
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 

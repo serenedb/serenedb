@@ -16,6 +16,8 @@
 
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/formats/json/reader_options.hpp"
 #include "server/function/scalar/json/executors.hpp"

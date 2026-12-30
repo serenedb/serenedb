@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 #include <stdio.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/windows.hpp"
 #include "iresearch/utils/system/windows_util.hpp"
 

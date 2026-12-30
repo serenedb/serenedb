@@ -16,7 +16,6 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/files/compression_type.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"

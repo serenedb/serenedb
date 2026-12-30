@@ -21,6 +21,8 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/cte/cte.hpp"
 #include "server/execution/cte/recursive.hpp"
@@ -90,7 +92,8 @@ idx_t RecursiveCTEMetricDistribution::MedianUpperBound() const {
     }
     return (idx_t(1) << bucket) - 1;
   }
-  throw InternalException("Recursive CTE metric distribution is inconsistent");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Recursive CTE metric distribution is inconsistent"));
 }
 
 void RecursiveCTEEpochMetrics::Record(idx_t frontier_rows_p, idx_t workers_p,
@@ -395,7 +398,9 @@ void RecursiveCTESchedulerState::CompleteInlineStage(
   for (auto dependent_stage : plan.stages[stage_idx].dependents) {
     auto& remaining = remaining_schedule_dependencies[dependent_stage];
     if (remaining == 0) {
-      throw InternalException("Recursive inline schedule dependency underflow");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Recursive inline schedule dependency underflow"));
     }
     remaining--;
     if (remaining == 0) {
@@ -415,7 +420,8 @@ void RecursiveCTESchedulerState::PrepareExecutors(Pipeline& pipeline,
   // and recycle them across states.
   auto entry = cached_executors.find(pipeline);
   if (entry == cached_executors.end()) {
-    throw InternalException("Missing recursive pipeline executor cache entry");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Missing recursive pipeline executor cache entry"));
   }
   auto& executors = entry->second;
   if (executors.size() >= max_threads) {
@@ -446,7 +452,8 @@ std::vector<std::unique_ptr<PipelineExecutor>>&
 RecursiveCTESchedulerState::GetExecutors(Pipeline& pipeline) {
   auto entry = cached_executors.find(pipeline);
   if (entry == cached_executors.end()) {
-    throw InternalException("Missing recursive pipeline executor cache entry");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Missing recursive pipeline executor cache entry"));
   }
   return entry->second;
 }
@@ -561,8 +568,9 @@ class RecursiveCTETask : public ExecutorTask,
     switch (result) {
       case PipelineExecuteResult::NOT_FINISHED:
         if (mode != TaskExecutionMode::PROCESS_PARTIAL) {
-          throw InternalException(
-            "Execute without limit should not return NOT_FINISHED");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Execute without limit should not return NOT_FINISHED"));
         }
         return TaskExecutionResult::TASK_NOT_FINISHED;
       case PipelineExecuteResult::INTERRUPTED:
@@ -643,8 +651,9 @@ class RecursiveCTEInlineFinishEvent : public BasePipelineEvent {
   }
 
   void Schedule() override {
-    throw InternalException(
-      "RecursiveCTEInlineFinishEvent cannot be scheduled");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("RecursiveCTEInlineFinishEvent cannot be scheduled"));
   }
 };
 
@@ -1137,7 +1146,8 @@ void ScheduleRecursivePlan(const RecursiveCTEPipelineSchedulePlan& plan,
           std::make_shared<PipelineFinishEvent>(std::move(pipeline)));
         break;
       default:
-        throw InternalException("Unsupported recursive schedule stage");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported recursive schedule stage"));
     }
   }
 
@@ -1291,7 +1301,8 @@ static bool DriveRecursiveInlinePlanInternal(
         break;
       }
       default:
-        throw InternalException("Unsupported recursive inline stage");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported recursive inline stage"));
     }
 
     progress.stage_event.reset();
@@ -1302,8 +1313,9 @@ static bool DriveRecursiveInlinePlanInternal(
   }
 
   if (scheduler.ReadyStageCount() != plan.stages.size()) {
-    throw InternalException(
-      "Recursive inline plan did not schedule every stage");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Recursive inline plan did not schedule every stage"));
   }
   return true;
 }

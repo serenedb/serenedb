@@ -19,6 +19,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -40,8 +43,7 @@ class TaskExecutorTask : public Task {
     if (executor.HasError() || executor.IsCancelled()) {
       // another task encountered an error, or the executor was cancelled -
       // retire without doing the work
-      return RunGuarded([&] { task->Cancel(); },
-                        "Unknown exception while cancelling a task");
+      return RunGuarded([&] { task->Cancel(); });
     }
     TaskExecutionResult result;
     try {
@@ -49,13 +51,10 @@ class TaskExecutorTask : public Task {
         result = task->ExecuteTaskStep();
       } while (result == TaskExecutionResult::TASK_NOT_FINISHED &&
                !TaskScheduler::ShouldYield(mode));
-    } catch (std::exception& ex) {
-      executor.PushError(ErrorData(ex));
+    } catch (...) {
+      executor.PushError(irs::pg::ToSqlError(std::current_exception()));
       return TaskExecutionResult::TASK_ERROR;
-    } catch (...) {  // LCOV_EXCL_START
-      executor.PushError(ErrorData("Unknown exception during task execution"));
-      return TaskExecutionResult::TASK_ERROR;
-    }  // LCOV_EXCL_STOP
+    }
     if (result == TaskExecutionResult::TASK_NOT_FINISHED) {
       // yielded under PROCESS_PARTIAL: the scheduler re-enqueues this wrapper,
       // keep the task's slot open
@@ -67,13 +66,15 @@ class TaskExecutorTask : public Task {
   }
 
   void Deschedule() override {
-    throw InternalException(
-      "Tasks scheduled on a TaskExecutor cannot be descheduled");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Tasks scheduled on a TaskExecutor cannot be descheduled"));
   }
 
   void Reschedule(std::shared_ptr<Task>) override {
-    throw InternalException(
-      "Tasks scheduled on a TaskExecutor cannot be rescheduled");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Tasks scheduled on a TaskExecutor cannot be rescheduled"));
   }
 
   std::string TaskType() const override { return task->TaskType(); }
@@ -81,8 +82,7 @@ class TaskExecutorTask : public Task {
   //! Retire a task that never made it into the queue, without touching the
   //! executor's accounting
   void Retire() {
-    RunGuarded([&] { task->Cancel(); },
-               "Unknown exception while cancelling a task");
+    RunGuarded([&] { task->Cancel(); });
   }
 
   //! Hands the task back to a caller that could not start it
@@ -90,16 +90,13 @@ class TaskExecutorTask : public Task {
 
  private:
   template<typename FUNC>
-  TaskExecutionResult RunGuarded(FUNC&& callback, const char* unknown_error) {
+  TaskExecutionResult RunGuarded(FUNC&& callback) {
     try {
       callback();
-    } catch (std::exception& ex) {
-      executor.PushError(ErrorData(ex));
+    } catch (...) {
+      executor.PushError(irs::pg::ToSqlError(std::current_exception()));
       return TaskExecutionResult::TASK_ERROR;
-    } catch (...) {  // LCOV_EXCL_START
-      executor.PushError(ErrorData(unknown_error));
-      return TaskExecutionResult::TASK_ERROR;
-    }  // LCOV_EXCL_STOP
+    }
     return TaskExecutionResult::TASK_FINISHED;
   }
 

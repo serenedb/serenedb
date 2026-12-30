@@ -100,9 +100,8 @@ std::string RefusalOf(const api::ViewVersion* version,
   auto parser = duckdb::Parser::GetBuiltinParser();
   try {
     parser.ParseQuery(text->sql);
-  } catch (const std::exception& error) {
-    return absl::StrCat("its SQL cannot be parsed: ",
-                        duckdb::ErrorData{error}.RawMessage());
+  } catch (const irs::SqlError& error) {
+    return absl::StrCat("its SQL cannot be parsed: ", error.Message());
   }
   return parser.statements.size() == 1 &&
              parser.statements.front()->type ==

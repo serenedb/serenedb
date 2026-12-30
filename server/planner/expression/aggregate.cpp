@@ -153,7 +153,7 @@ std::unique_ptr<Expression> BoundAggregateExpression::Deserialize(
                                                AggregateStateExportMode::NONE);
   if (result->state_export_mode == AggregateStateExportMode::STATE_EXPORT) {
     if (!return_type.IsAggregateState()) {
-      throw SerializationException(
+      deserializer.ThrowInvalid(
         "Aggregate State export should return an aggregate state type");
     }
     ExportAggregateFunction::SetStateExport(*result, return_type);

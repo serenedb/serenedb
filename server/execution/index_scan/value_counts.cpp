@@ -446,23 +446,36 @@ StagePiece FindPiece(const ScanGlobalState& g, ValueCounter& c) {
   return StagePiece::Done;
 }
 
-std::vector<PlainRows> ListPlainRows(const ScanGlobalState& g) {
-  std::vector<PlainRows> shared;
-  for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
-    const auto* column = CountedColumn(g, seg);
-    const auto blocks = column ? column->DataBlocks().size() : 0;
-    for (size_t block = 0; block != blocks; ++block) {
-      if (!HasPlainRows(*column, block)) {
-        continue;
-      }
-      const auto first = column->DataBlockFirstRow(block);
-      const auto end = first + column->DataBlocks()[block].tuple_count;
-      for (auto row = first; row < end; row += STANDARD_VECTOR_SIZE) {
-        shared.push_back(
-          {seg, row, std::min<uint64_t>(row + STANDARD_VECTOR_SIZE, end)});
-      }
+template<typename Visit>
+void ForEachBlock(const ScanGlobalState& g, Visit&& visit) {
+  for (uint32_t i = 0; i != g.units.Size(); ++i) {
+    const auto unit = g.units.At(g.units.RunOf(i), i);
+    const auto* column = CountedColumn(g, unit.seg);
+    if (!column || column->DataBlocks().empty()) {
+      continue;
+    }
+    irs::BlockWindow window;
+    for (auto row = unit.rows.begin; row < unit.rows.end; row = window.end) {
+      window = column->Locate(row, window);
+      visit(*column, window.block,
+            PlainRows{unit.seg, row, std::min(window.end, unit.rows.end)});
     }
   }
+}
+
+std::vector<PlainRows> ListPlainRows(const ScanGlobalState& g) {
+  std::vector<PlainRows> shared;
+  ForEachBlock(g, [&](const irs::ColumnReader& column, size_t block,
+                      const PlainRows& rows) {
+    if (!HasPlainRows(column, block)) {
+      return;
+    }
+    for (auto row = rows.begin; row < rows.end; row += STANDARD_VECTOR_SIZE) {
+      shared.push_back(
+        {rows.seg, row,
+         std::min<uint64_t>(row + STANDARD_VECTOR_SIZE, rows.end)});
+    }
+  });
   return shared;
 }
 
@@ -593,21 +606,17 @@ void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
   uint64_t counted = 0;
   uint64_t bytes = 0;
   uint64_t plain = 0;
-  for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
-    const auto* column = CountedColumn(g, seg);
-    const auto in_segment = column ? column->DataBlocks().size() : 0;
-    for (size_t block = 0; block != in_segment; ++block) {
-      const auto& stored = column->DataBlocks()[block];
-      const auto block_rows = stored.tuple_count;
-      if (column->CountsTexts(block)) {
-        ++blocks;
-        counted += block_rows;
-        bytes += stored.byte_size;
-      } else if (HasPlainRows(*column, block)) {
-        plain += block_rows;
-      }
+  ForEachBlock(g, [&](const irs::ColumnReader& column, size_t block,
+                      const PlainRows& rows) {
+    const auto count = rows.end - rows.begin;
+    if (column.CountsTexts(block)) {
+      ++blocks;
+      counted += count;
+      bytes += column.DataBlocks()[block].byte_size;
+    } else if (HasPlainRows(column, block)) {
+      plain += count;
     }
-  }
+  });
   if (plain >= counted) {
     return;
   }

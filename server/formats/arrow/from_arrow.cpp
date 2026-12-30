@@ -1156,11 +1156,7 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
           break;
         }
         case ArrowVariableSizeType::FIXED_SIZE: {
-          SetValidityRows(vector, array, chunk_offset, size,
-                          NumericCast<int64_t>(parent_offset), nested_offset,
-                          rows);
           auto fixed_size = string_info.FixedSize();
-          // Have to check validity mask before setting this up
           idx_t offset =
             GetEffectiveOffset(array, NumericCast<int64_t>(parent_offset),
                                chunk_offset, nested_offset);

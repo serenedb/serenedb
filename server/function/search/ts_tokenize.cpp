@@ -33,7 +33,7 @@ void FromTokenize(BoolTarget parent, const FilterContext& ctx,
                   const duckdb::BoundFunctionExpression& func) {
   static constexpr std::string_view kSyntaxHint =
     "Example: ts_tokenize('quick fox') or ts_tokenize('foo', 'keyword').";
-  SDB_ASSERT(func.GetChildren().size() >= 1 && func.GetChildren().size() <= 2);
+  SDB_ASSERT(!func.GetChildren().empty() && func.GetChildren().size() <= 2);
   std::string text;
   GetVarcharArg(*func.GetChildren()[0], text,
                 {"ts_tokenize text", kSyntaxHint});

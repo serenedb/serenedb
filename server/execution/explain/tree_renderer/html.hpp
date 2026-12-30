@@ -21,11 +21,6 @@
 
 namespace duckdb {
 
-class LogicalOperator;
-class PhysicalOperator;
-class Pipeline;
-struct PipelineRenderNode;
-
 class HTMLTreeRenderer : public TreeRenderer {
  public:
   explicit HTMLTreeRenderer() {}

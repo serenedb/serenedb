@@ -57,7 +57,8 @@ struct IvfCluster {
 class IvfQueryScan {
  public:
   IvfQueryScan(std::unique_ptr<QuantizerReader> reader, score_t boost,
-               float width);
+               float width)
+    : _reader{std::move(reader)}, _boost{boost}, _width{width} {}
 
   void Score(const irs::detail::ScoreArgs& args, const SegmentView& segment,
              const FieldProperties& field, irs::detail::TableFilter* table);

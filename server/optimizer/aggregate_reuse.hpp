@@ -25,7 +25,8 @@ class Optimizer;
 //! materialized CTEs.
 class AggregateReuseOptimizer : public LogicalOperatorVisitor {
  public:
-  explicit AggregateReuseOptimizer(Optimizer& optimizer);
+  explicit AggregateReuseOptimizer(Optimizer& optimizer_p)
+    : optimizer(optimizer_p) {}
 
   void CollectCTEs(LogicalOperator& op);
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;

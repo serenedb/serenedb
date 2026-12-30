@@ -20,8 +20,9 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <concepts>
-#include <functional>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -38,7 +39,6 @@ namespace duckdb {
 class SharedObjectCache {
  public:
   SharedObjectCache();
-  ~SharedObjectCache();
 
   //! Return the live entry interned under T's (type, key), building it if
   //! absent. `build` returns unique_ptr<T> and runs without holding any cache
@@ -68,7 +68,7 @@ class SharedObjectCache {
   std::shared_ptr<ObjectCacheEntry> ClaimSlot(object_cache::KeyView lookup);
   std::shared_ptr<ObjectCacheEntry> GetOrBuildInternal(
     object_cache::KeyView lookup,
-    const std::function<std::unique_ptr<ObjectCacheEntry>()>& build);
+    absl::FunctionRef<std::unique_ptr<ObjectCacheEntry>()> build);
   std::shared_ptr<ObjectCacheEntry> GetInternal(object_cache::KeyView lookup);
 
  private:

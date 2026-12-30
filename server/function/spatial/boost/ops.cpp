@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 
 namespace duckdb {
 namespace {
@@ -94,16 +95,14 @@ int ComparePoints(const BoostPoint& left, const BoostPoint& right) {
 }
 
 void Prune(BoostMultiPoint& multi) {
-  absl::c_sort(multi, [](const BoostPoint& left, const BoostPoint& right) {
-    return ComparePoints(left, right) < 0;
-  });
-  multi.erase(
-    std::ranges::unique(multi,
-                        [](const BoostPoint& left, const BoostPoint& right) {
-                          return left.x() == right.x() && left.y() == right.y();
-                        })
-      .begin(),
-    multi.end());
+  irs::containers::SortUnique(
+    multi,
+    [](const BoostPoint& left, const BoostPoint& right) {
+      return ComparePoints(left, right) < 0;
+    },
+    [](const BoostPoint& left, const BoostPoint& right) {
+      return left.x() == right.x() && left.y() == right.y();
+    });
 }
 
 template<typename MULTI>
@@ -160,8 +159,8 @@ struct OverlayOut<2> {
 };
 
 template<int OUT_DIM>
-typename OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
-                                                   const BoostSingle& rhs) {
+OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
+                                          const BoostSingle& rhs) {
   typename OverlayOut<OUT_DIM>::type out;
   boost::variant2::visit(
     [&](const auto& a, const auto& b) {
@@ -177,9 +176,9 @@ typename OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
 }
 
 template<int OUT_DIM>
-typename OverlayOut<OUT_DIM>::type RunSameDim(const BoostOverlay op,
-                                              const BoostSingle& lhs,
-                                              const BoostSingle& rhs) {
+OverlayOut<OUT_DIM>::type RunSameDim(const BoostOverlay op,
+                                     const BoostSingle& lhs,
+                                     const BoostSingle& rhs) {
   typename OverlayOut<OUT_DIM>::type out;
   boost::variant2::visit(
     [&](const auto& a, const auto& b) {
@@ -199,8 +198,8 @@ typename OverlayOut<OUT_DIM>::type RunSameDim(const BoostOverlay op,
 }
 
 template<int OUT_DIM>
-typename OverlayOut<OUT_DIM>::type RunDifference(const BoostSingle& lhs,
-                                                 const BoostSingle& rhs) {
+OverlayOut<OUT_DIM>::type RunDifference(const BoostSingle& lhs,
+                                        const BoostSingle& rhs) {
   typename OverlayOut<OUT_DIM>::type out;
   boost::variant2::visit(
     [&](const auto& a, const auto& b) {
@@ -477,9 +476,7 @@ double ScanLineY(const BoostPolygon& polygon) {
   const auto centre = (lo + hi) / 2;
   const auto narrow = [&](const double y) {
     if (y <= centre) {
-      if (y > lo) {
-        lo = y;
-      }
+      lo = std::max(lo, y);
     } else if (y < hi) {
       hi = y;
     }
@@ -988,8 +985,8 @@ Islands UnionOf(Islands lhs, Islands rhs) {
   MoveApart(lhs, rhs_box, out);
   MoveApart(rhs, lhs_box, out);
   if (lhs.empty() || rhs.empty()) {
-    absl::c_move(lhs, std::back_inserter(out));
-    absl::c_move(rhs, std::back_inserter(out));
+    out.append_range(std::views::as_rvalue(lhs));
+    out.append_range(std::views::as_rvalue(rhs));
     return out;
   }
   auto met = Overlay(BoostOverlay::UNION,

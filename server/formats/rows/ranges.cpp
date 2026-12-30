@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <bit>
+#include <ranges>
 
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/io/cache/read_ahead_window.hpp"
@@ -118,7 +119,7 @@ bool OddCount(std::string_view bytes, char byte) {
 }
 
 bool Contains(std::string_view bytes, char byte) {
-  return byte != '\0' && bytes.find(byte) != std::string_view::npos;
+  return byte != '\0' && bytes.contains(byte);
 }
 
 bool QuoteParity(const RowDialect& dialect) {
@@ -636,16 +637,8 @@ bool RowRanges::ClaimRead(idx_t range, idx_t& from) {
     return failed || intake_drained ||
            (reading == range && range <= serving + INTAKE_AHEAD);
   };
-  {
-    const absl::MutexLock guard(&lock);
-    if (turn()) {
-      from = read_pos;
-      return !failed;
-    }
-  }
-  TaskScheduler::BlockingScope blocking;
   const absl::MutexLock guard(&lock);
-  lock.Await(absl::Condition(&turn));
+  TaskScheduler::Await(lock, turn);
   from = read_pos;
   return !failed;
 }
@@ -680,7 +673,7 @@ bool RowRanges::ClaimCut(idx_t range, RowClaim& claim) {
   const auto turn = [&] {
     return failed || intake_drained || serving == range;
   };
-  const auto take = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+  const auto take = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     if (failed) {
       return false;
     }
@@ -704,15 +697,8 @@ bool RowRanges::ClaimCut(idx_t range, RowClaim& claim) {
     }
     return true;
   };
-  {
-    const absl::MutexLock guard(&lock);
-    if (turn()) {
-      return take();
-    }
-  }
-  TaskScheduler::BlockingScope blocking;
   const absl::MutexLock guard(&lock);
-  lock.Await(absl::Condition(&turn));
+  TaskScheduler::Await(lock, turn);
   return take();
 }
 
@@ -720,11 +706,6 @@ void RowRanges::Cut(idx_t end, std::shared_ptr<RowBytes> rest, idx_t read_to,
                     CSVState origin, idx_t line_end) {
   PassCut(end, std::move(rest), std::vector<RowView>(), read_to, origin,
           line_end);
-}
-
-void RowRanges::Cut(idx_t end, std::vector<RowView> rest, idx_t read_to,
-                    CSVState origin, idx_t line_end) {
-  PassCut(end, nullptr, std::move(rest), read_to, origin, line_end);
 }
 
 void RowRanges::PassCut(idx_t end, std::shared_ptr<RowBytes> rest,
@@ -749,16 +730,6 @@ void RowRanges::PassCut(idx_t end, std::shared_ptr<RowBytes> rest,
   idle_from = end;
   serving++;
   WakeParked(wake);
-}
-
-void RowRanges::CarryOn(std::shared_ptr<RowBytes> rest, idx_t read_to,
-                        const RowSearch& search, bool idle) {
-  PassCarry(std::move(rest), std::vector<RowView>(), read_to, search, idle);
-}
-
-void RowRanges::CarryOn(std::vector<RowView> rest, idx_t read_to,
-                        const RowSearch& search, bool idle) {
-  PassCarry(nullptr, std::move(rest), read_to, search, idle);
 }
 
 void RowRanges::PassCarry(std::shared_ptr<RowBytes> rest,
@@ -835,22 +806,10 @@ bool RowRanges::AllFinished() const {
   return Complete();
 }
 
-void RowRanges::Computing(idx_t range, bool value) {
-  chain.Computing(range, value);
-}
-
 void RowRanges::Publish(idx_t range, CSVState origin,
                         const CsvRangeEntry& entry) {
   chain.Publish(range, static_cast<uint8_t>(origin), entry,
                 range_count.load(std::memory_order_relaxed));
-}
-
-CsvRangeEntry RowRanges::Entry(idx_t range, CSVState origin) const {
-  return chain.Entry(range, static_cast<uint8_t>(origin));
-}
-
-bool RowRanges::KnownStart(idx_t range, CsvRangeStart& start) const {
-  return chain.Known(range, start);
 }
 
 CsvRangeStart RowRanges::StartState(idx_t range) {
@@ -860,8 +819,6 @@ CsvRangeStart RowRanges::StartState(idx_t range) {
                               missing, static_cast<CSVState>(start.Origin()));
                           });
 }
-
-RowWindow::RowWindow(RowRanges& ranges_p) : ranges(ranges_p) {}
 
 void RowWindow::Start(idx_t from, bool release_p) {
   release = release_p;
@@ -1072,10 +1029,6 @@ RowSourceCursor& RowWindow::Cursor() {
     cursor = ranges.source.Cursor();
   }
   return *cursor;
-}
-
-idx_t RowWindow::ReadSource(char* data, idx_t count, idx_t offset) {
-  return Cursor().Read(data, count, offset);
 }
 
 bool RowWindow::Waits() const {
@@ -1433,8 +1386,6 @@ optional_idx RowLookup::Find(idx_t from, idx_t offset, idx_t want) {
   return window_offset + (offset - window_begin);
 }
 
-void RowLookup::Extend(idx_t want) { Read(window_end, want); }
-
 RowRangeReader::RowRangeReader(RowRanges& ranges_p)
   : ranges(ranges_p),
     lexer(*ranges_p.lexer),
@@ -1453,8 +1404,6 @@ void RowRangeReader::Start(idx_t range_p, bool extract_p, bool release_p,
   recover_pending = false;
   StartPass(false);
 }
-
-RowIntake::RowIntake(RowWindow& window_p) : window(window_p) {}
 
 RowIntake::~RowIntake() {
   if (open) {
@@ -1517,8 +1466,7 @@ RowTurn RowIntake::Claim(optional_ptr<TableFunctionInput> input) {
     auto parts = std::move(claim.views);
     claim.views.clear();
     const idx_t begin = parts.empty() ? claim.begin : parts.front().offset;
-    parts.insert(parts.end(), std::make_move_iterator(read_views.begin()),
-                 std::make_move_iterator(read_views.end()));
+    parts.append_range(std::views::as_rvalue(read_views));
     read_views.clear();
     window.StartParts(std::move(parts), begin);
     return RowTurn::TAKEN;
@@ -2174,10 +2122,6 @@ void RowRangeReader::ReadPiece(idx_t piece) {
   if (ranges.stream) {
     lex_stop = std::min(lex_stop, ranges.Size());
   }
-}
-
-bool RowRangeReader::Waits() const {
-  return lexer.Lookahead() == 0 && window.Waits();
 }
 
 bool RowRangeReader::CheckCountUtf8(idx_t end) {

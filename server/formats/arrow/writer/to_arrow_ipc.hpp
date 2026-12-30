@@ -15,8 +15,7 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/table_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 class ArrowStringVectorBuffer : public AuxiliaryDataHolder {
  public:
@@ -52,5 +51,4 @@ class ToArrowIPCFunction {
                                                   DataChunk& output);
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

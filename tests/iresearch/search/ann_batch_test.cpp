@@ -127,8 +127,8 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
       return col;
     };
     const tests::IndexOptions opts{
-      .fields = tests::FieldOptions(std::move(columns), DEFAULT_ROW_GROUP_SIZE,
-                                    std::move(anns)),
+      .fields = tests::FieldOptions(
+        std::move(columns), duckdb::DEFAULT_ROW_GROUP_SIZE, std::move(anns)),
     };
     const auto rows = MakeVectors(kRows, c.d, 7);
     auto writer = _dir.Session(opts);

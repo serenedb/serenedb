@@ -25,6 +25,7 @@
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "iresearch/utils/icu/segment/masks.hpp"
@@ -105,30 +106,31 @@ IRS_NO_INLINE void SplitByNonAlphaFill(duckdb::string_t raw, TokenSink& sink,
       },
       progress);
     return;
+  } else {
+    constexpr size_t kBlock = classify::kClassifyBlock;
+    CaseRuns<Layout, C, KeepNonAscii> runs{base, size, sink};
+    classify::ForEachRun(
+      bytes, size,
+      [&](const byte_type* block) IRS_FORCE_INLINE {
+        const auto b = classify::Load(block);
+        const uint32_t mask = ClassifyAlnum<KeepNonAscii>(b);
+        if (mask == ~uint32_t{0}) {
+          return mask;
+        }
+        const size_t offset =
+          size < kBlock ? 0 : static_cast<size_t>(block - bytes);
+        if (offset % kBlock == 0) {
+          runs.Fold(offset, b);
+          return mask;
+        }
+        for (size_t at = offset & ~(kBlock - 1); at < size; at += kBlock) {
+          runs.FoldAt(bytes, size, at);
+        }
+        return mask;
+      },
+      [&](size_t begin, size_t end) IRS_FORCE_INLINE { runs(begin, end); },
+      progress);
   }
-  constexpr size_t kBlock = classify::kClassifyBlock;
-  CaseRuns<Layout, C, KeepNonAscii> runs{base, size, sink};
-  classify::ForEachRun(
-    bytes, size,
-    [&](const byte_type* block) IRS_FORCE_INLINE {
-      const auto b = classify::Load(block);
-      const uint32_t mask = ClassifyAlnum<KeepNonAscii>(b);
-      if (mask == ~uint32_t{0}) {
-        return mask;
-      }
-      const size_t offset =
-        size < kBlock ? 0 : static_cast<size_t>(block - bytes);
-      if (offset % kBlock == 0) {
-        runs.Fold(offset, b);
-        return mask;
-      }
-      for (size_t at = offset & ~(kBlock - 1); at < size; at += kBlock) {
-        runs.FoldAt(bytes, size, at);
-      }
-      return mask;
-    },
-    [&](size_t begin, size_t end) IRS_FORCE_INLINE { runs(begin, end); },
-    progress);
 }
 
 template<TokenLayout Layout, Case C, bool KnownAscii,

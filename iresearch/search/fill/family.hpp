@@ -56,9 +56,10 @@ struct Family {
     ScoreMergeType merge;
   };
 
-  static uint64_t Interrogations(const DocsContext&) noexcept { return 0; }
-
-  static uint64_t Interrogations(const ScoredContext&) noexcept { return 0; }
+  template<typename Context>
+  static uint64_t Interrogations(const Context&) noexcept {
+    return 0;
+  }
 
   static DocsContext DocsOf(const ScoredContext&) noexcept { return {}; }
 

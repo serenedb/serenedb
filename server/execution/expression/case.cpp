@@ -11,6 +11,8 @@
 
 #include "server/planner/expression/case.hpp"
 
+#include <absl/container/fixed_array.h>
+
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -326,23 +328,30 @@ void ExpressionExecutor::FillSwitch(const Vector& vector, Vector& result,
         vector.Flatten();
       }
       ValidityFillLoop(vector, result, sel, count);
-      auto array_size = ArrayType::GetSize(result.GetType());
-      auto child_count = count * array_size;
-      SelectionVector source_sel(child_count);
-      SelectionVector result_sel(child_count);
-      for (idx_t i = 0; i < count; i++) {
-        auto source_idx = is_constant ? 0 : i;
-        auto result_idx = sel.get_index(i);
-        for (idx_t k = 0; k < array_size; k++) {
-          source_sel.set_index(i * array_size + k, source_idx * array_size + k);
-          result_sel.set_index(i * array_size + k, result_idx * array_size + k);
+      const auto width = ArrayType::GetSize(result.GetType());
+      const auto child_count = count * width;
+      const auto elements = NumericCast<sel_t>(child_count);
+      absl::FixedArray<sel_t> rows(is_constant ? 2 * child_count : child_count);
+      auto* repeated = rows.data() + child_count;
+      for (idx_t i = 0; i < count; ++i) {
+        const auto start = sel.get_index(i) * width;
+        for (idx_t k = 0; k < width; ++k) {
+          rows[i * width + k] = UnsafeNumericCast<sel_t>(start + k);
+          if (is_constant) {
+            repeated[i * width + k] = UnsafeNumericCast<sel_t>(k);
+          }
         }
       }
-      Vector source_child(ArrayVector::GetChild(vector), source_sel,
-                          child_count);
-      source_child.Flatten();
-      FillSwitch(source_child, ArrayVector::GetChildMutable(result), result_sel,
-                 NumericCast<sel_t>(child_count));
+      const SelectionVector result_sel(rows.data(), child_count);
+      const auto& source = ArrayVector::GetChild(vector);
+      auto& target = ArrayVector::GetChildMutable(result);
+      if (is_constant) {
+        const SelectionVector source_sel(repeated, child_count);
+        FillSwitch(Vector(source, source_sel, child_count), target, result_sel,
+                   elements);
+      } else {
+        FillSwitch(source, target, result_sel, elements);
+      }
       break;
     }
     default:

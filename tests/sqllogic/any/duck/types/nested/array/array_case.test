@@ -50,3 +50,31 @@ query
 SELECT sum(len(CASE WHEN i % 2 = 0 THEN [i::VARCHAR, 'x']::VARCHAR[2] END)) FROM range(100000) t(i);
 ----
 100000
+
+show-column-names true
+
+query
+SELECT i, CASE WHEN i % 2 = 0 THEN [i, NULL, i + 2]::INT[3]
+               ELSE [-1, 0, 1]::INT[3] END AS vals
+FROM range(6) t(i)
+ORDER BY i;
+----
+i	vals
+0	{0,NULL,2}
+1	{-1,0,1}
+2	{2,NULL,4}
+3	{-1,0,1}
+4	{4,NULL,6}
+5	{-1,0,1}
+
+query
+SELECT i, CASE WHEN i % 2 = 0 THEN [[i, i + 1], [i + 2, i + 3]]::INT[2][2]
+               ELSE [[10, 20], [30, 40]]::INT[2][2] END AS vals
+FROM range(4) t(i)
+ORDER BY i;
+----
+i	vals
+0	{{0,1},{2,3}}
+1	{{10,20},{30,40}}
+2	{{2,3},{4,5}}
+3	{{10,20},{30,40}}

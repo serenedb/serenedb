@@ -70,6 +70,10 @@ static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
       expr.GetChildTargets().size() != 1) {
     return false;
   }
+  if (!expr.IsCorrelated() &&
+      expr.GetChildTargets()[0].id() == LogicalTypeId::UNION) {
+    return false;
+  }
   auto cmp_type = expr.ComparisonType();
   return cmp_type == ExpressionType::COMPARE_GREATERTHAN ||
          cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||

@@ -24,12 +24,15 @@ class BetweenExpression : public ParsedExpression {
  public:
   BetweenExpression(std::unique_ptr<ParsedExpression> input,
                     std::unique_ptr<ParsedExpression> lower,
-                    std::unique_ptr<ParsedExpression> upper);
+                    std::unique_ptr<ParsedExpression> upper,
+                    bool symmetric = false);
 
  public:
   std::string ToString() const override;
 
   bool Equals(const ParsedExpression& other) const override;
+
+  hash_t NodeHash() const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -43,11 +46,15 @@ class BetweenExpression : public ParsedExpression {
   std::unique_ptr<ParsedExpression>& InputMutable() { return input; }
   std::unique_ptr<ParsedExpression>& LowerBoundMutable() { return lower; }
   std::unique_ptr<ParsedExpression>& UpperBoundMutable() { return upper; }
+  bool Symmetric() const { return symmetric; }
+  bool& SymmetricMutable() { return symmetric; }
 
  public:
   template<typename T>
-  static std::string ToString(const T& input, const T& lower, const T& upper) {
-    return absl::StrCat("(", input.ToString(), " BETWEEN ", lower.ToString(),
+  static std::string ToString(const T& input, const T& lower, const T& upper,
+                              bool symmetric = false) {
+    return absl::StrCat("(", input.ToString(), " BETWEEN ",
+                        symmetric ? "SYMMETRIC " : "", lower.ToString(),
                         " AND ", upper.ToString(), ")");
   }
 
@@ -58,6 +65,7 @@ class BetweenExpression : public ParsedExpression {
   std::unique_ptr<ParsedExpression> input;
   std::unique_ptr<ParsedExpression> lower;
   std::unique_ptr<ParsedExpression> upper;
+  bool symmetric;
 };
 
 }  // namespace duckdb

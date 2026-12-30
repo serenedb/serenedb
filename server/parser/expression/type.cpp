@@ -22,6 +22,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -33,23 +34,16 @@
 namespace duckdb {
 
 bool TypeExpression::IsSQLType(LogicalTypeId id) {
-  switch (id) {
-    case LogicalTypeId::INVALID:
-    case LogicalTypeId::UNKNOWN:
-    case LogicalTypeId::ANY:
-    case LogicalTypeId::UNBOUND:
-    case LogicalTypeId::TEMPLATE:
-    case LogicalTypeId::CHAR:
-    case LogicalTypeId::STRING_LITERAL:
-    case LogicalTypeId::INTEGER_LITERAL:
-    case LogicalTypeId::POINTER:
-    case LogicalTypeId::VALIDITY:
-    case LogicalTypeId::TABLE:
-    case LogicalTypeId::LAMBDA:
-      return false;
-    default:
-      return true;
-  }
+  static const auto admitted_ids = [] {
+    // TYPE has SQL syntax but is not included in AllTypes.
+    irs::containers::FlatHashSet<LogicalTypeId> ids{LogicalTypeId::SQLNULL,
+                                                    LogicalTypeId::TYPE};
+    for (auto& type : LogicalType::AllTypes()) {
+      ids.insert(type.id());
+    }
+    return ids;
+  }();
+  return admitted_ids.count(id) != 0;
 }
 
 bool TypeExpression::CanRepresent(const LogicalType& type) {

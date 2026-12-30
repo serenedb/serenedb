@@ -13,6 +13,8 @@
 
 #include <absl/base/internal/endian.h>
 
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 #include "server/formats/arrow/scan.hpp"
 

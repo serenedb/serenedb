@@ -60,7 +60,10 @@ class JsonParser {
 
   simdjson::ondemand::document& Document() noexcept { return _doc; }
 
-  size_t CopyCapacity() const noexcept { return _copy.capacity(); }
+  size_t CopyCapacity() const noexcept {
+    const auto capacity = _copy.capacity();
+    return capacity > std::string{}.capacity() ? capacity : 0;
+  }
 
  private:
   simdjson::ondemand::parser _parser;

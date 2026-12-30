@@ -20,6 +20,7 @@
 
 #include "server/function/table/tpc_tables.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <limits>
@@ -27,6 +28,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
@@ -183,6 +185,14 @@ TpcOptions BindTpcOptions(ClientContext& context,
     bind_place(catalog::SessionLookup(context));
   }
   return options;
+}
+
+idx_t ThreadsForRowsOf(ClientContext& context,
+                       std::span<const std::optional<TpcTable>> tables) {
+  const bool one_by_one = absl::c_any_of(tables, [](const auto& table) {
+    return table && table->rules.parallel_unsafe;
+  });
+  return one_by_one ? 1 : TaskScheduler::QueryThreads(context);
 }
 
 std::unique_ptr<CreateTableInfo> NewTpcTable(

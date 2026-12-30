@@ -1502,6 +1502,18 @@ void GrowExportedData(
   exported = std::move(grown);
 }
 
+static void GrowExportedDataToRadixBits(ClientContext& context,
+                                        RadixHTGlobalSinkState& gstate,
+                                        RadixHTLocalSinkState& lstate,
+                                        const idx_t radix_bits) {
+  auto& exported = lstate.abandoned_exported_data;
+  const auto partition_count =
+    RadixPartitioning::NumberOfPartitions(radix_bits);
+  if (!exported.empty() && exported.size() < partition_count) {
+    GrowExportedData(context, gstate, exported, partition_count);
+  }
+}
+
 // Export the abandoned states to spillable storage, so that their arena can be
 // freed. Every abandoned partition is exported sequentially into its own column
 // collection, so only one collection is being appended to at any time.
@@ -1514,13 +1526,7 @@ void ExportAbandonedData(ClientContext& context, RadixHTGlobalSinkState& gstate,
   const auto radix_bits =
     RadixPartitioning::RadixBitsOfPowerOfTwo(partition_count);
   const auto hash_col_idx = gstate.radix_ht.GetLayout().ColumnCount() - 1;
-  if (!lstate.abandoned_exported_data.empty() &&
-      lstate.abandoned_exported_data.size() < partition_count) {
-    // The abandoned data has grown to more radix bits since we last exported,
-    // grow to match
-    GrowExportedData(context, gstate, lstate.abandoned_exported_data,
-                     partition_count);
-  }
+  GrowExportedDataToRadixBits(context, gstate, lstate, radix_bits);
   if (lstate.abandoned_exported_data.size() < partition_count) {
     lstate.abandoned_exported_data.resize(partition_count);
   }
@@ -2049,6 +2055,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     // grow it to match before combining
     GrowAbandonedDataToRadixBits(context.client, gstate, lstate,
                                  gstate.config.GetRadixBits());
+    GrowExportedDataToRadixBits(context.client, gstate, lstate,
+                                gstate.config.GetRadixBits());
     D_ASSERT(lstate.abandoned_data->PartitionCount() ==
              lstate.ht->GetPartitionedData().PartitionCount());
     D_ASSERT(

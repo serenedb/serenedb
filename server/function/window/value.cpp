@@ -766,12 +766,16 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
     if (val_idx < (int64_t)row_idx) {
       // Count backwards
       delta = idx_t(row_idx - idx_t(val_idx));
+      const auto end =
+        std::max(partition_begin[i], std::min(row_idx, partition_end[i]));
       val_idx = int64_t(WindowBoundariesState::FindPrevStart(
-        *ignore_nulls, partition_begin[i], row_idx, delta));
+        *ignore_nulls, partition_begin[i], end, delta));
     } else if (val_idx > (int64_t)row_idx) {
       delta = idx_t(idx_t(val_idx) - row_idx);
+      const auto begin =
+        std::min(std::max(row_idx + 1, partition_begin[i]), partition_end[i]);
       val_idx = int64_t(WindowBoundariesState::FindNextStart(
-        *ignore_nulls, row_idx + 1, partition_end[i], delta));
+        *ignore_nulls, begin, partition_end[i], delta));
     }
     // else offset is zero, so don't move.
 

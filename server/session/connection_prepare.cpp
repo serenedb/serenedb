@@ -90,7 +90,9 @@ ConnectionContext::BindStatement(
   std::unique_ptr<duckdb::SQLStatement> statement) {
   auto bound = std::make_shared<duckdb::PreparedStatementData>(statement->type);
   RunFunctionInTransaction([&] {
-    const absl::Cleanup end_deadline = [&] { SetDeadline({}); };
+    const absl::Cleanup end_deadline = [&, outer = Deadline()] {
+      SetDeadline(outer);
+    };
     StartDeadline();
     duckdb::Planner planner{*this};
     planner.CreatePlan(std::move(statement));

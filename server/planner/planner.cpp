@@ -199,6 +199,19 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   return bound;
 }
 
+static bool IsMissingName(const irs::SqlError& error) {
+  switch (error.Code()) {
+    case ERRCODE_UNDEFINED_COLUMN:
+    case ERRCODE_UNDEFINED_FUNCTION:
+    case ERRCODE_UNDEFINED_OBJECT:
+    case ERRCODE_UNDEFINED_SCHEMA:
+    case ERRCODE_UNDEFINED_TABLE:
+      return true;
+    default:
+      return false;
+  }
+}
+
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   for (auto& [name, type] : parameter_type_hints) {
     type = CurrentType(*binder, type);
@@ -227,8 +240,8 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
     types = std::move(bound.types);
   } catch (const irs::ParameterNotResolved&) {
     leave_unresolved();
-  } catch (const irs::SqlError&) {
-    if (!parameters.assumes_result_types) {
+  } catch (const irs::SqlError& error) {
+    if (!parameters.assumes_result_types || IsMissingName(error)) {
       throw;
     }
     leave_unresolved();

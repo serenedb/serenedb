@@ -17,6 +17,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/date/fast_strftime.hpp"
 #include "server/function/scalar/date/functions.hpp"
@@ -148,18 +149,19 @@ inline timestamp_ns_t StrpTimeResult(StrpTimeFormat::ParseResult& parsed) {
   return parsed.ToTimestampNS();
 }
 
-template<typename T>
-inline bool StrpTimeTryResult(StrpTimeFormat::ParseResult& parsed, T& result) {
-  return parsed.TryToTimestamp(result);
-}
-
-template<>
-inline bool StrpTimeTryResult(StrpTimeFormat::ParseResult& parsed,
-                              timestamp_ns_t& result) {
-  return parsed.TryToTimestampNS(result);
-}
-
 struct StrpTimeFunction {
+  template<typename T, typename ReadRow>
+  static void Read(const StrpTimeBindData& info, DataChunk& args,
+                   Vector& result, ReadRow&& read_row) {
+    if constexpr (std::is_same_v<T, timestamp_t>) {
+      irs::civil::ReadVector<T>(
+        args.data[0], args.size(), result, info.formats[0].Plans(),
+        [&](const string_t& input, idx_t) { return read_row(input); });
+    } else {
+      UnaryExecutor::Execute<string_t, T>(args.data[0], result, read_row);
+    }
+  }
+
   template<typename T>
   static void Parse(DataChunk& args, ExpressionState& state, Vector& result) {
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
@@ -174,18 +176,17 @@ struct StrpTimeFunction {
       ConstantVector::SetNull(result, count_t(args.size()));
       return;
     }
-    UnaryExecutor::Execute<string_t, T>(
-      args.data[0], result, [&](string_t input) {
-        StrpTimeFormat::ParseResult result;
-        for (auto& format : info.formats) {
-          if (format.Parse(input, result)) {
-            return StrpTimeResult<T>(result);
-          }
+    Read<T>(info, args, result, [&](string_t input) {
+      StrpTimeFormat::ParseResult result;
+      for (auto& format : info.formats) {
+        if (format.Parse(input, result)) {
+          return StrpTimeResult<T>(result);
         }
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-          ERR_MSG(result.FormatError(input, info.formats[0].format_specifier)));
-      });
+      }
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                      ERR_MSG(result.FormatError(
+                        input.AsView(), info.formats[0].format_specifier)));
+    });
   }
 
   template<typename T>
@@ -201,18 +202,16 @@ struct StrpTimeFunction {
     }
 
     StrpTimeFormat::ParseResult parsed;
-    UnaryExecutor::Execute<string_t, T>(
-      args.data[0], result, [&](string_t input) -> std::optional<T> {
-        T result;
-        for (auto& format : info.formats) {
-          if (format.Parse(input, parsed) &&
-              StrpTimeTryResult(parsed, result)) {
-            return result;
-          }
+    Read<T>(info, args, result, [&](string_t input) -> std::optional<T> {
+      T result;
+      for (auto& format : info.formats) {
+        if (format.Parse(input, parsed) && parsed.TryTo(result)) {
+          return result;
         }
+      }
 
-        return std::nullopt;
-      });
+      return std::nullopt;
+    });
   }
 
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {

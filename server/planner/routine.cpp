@@ -402,6 +402,27 @@ bool TakesTypes(std::span<const catalog::Object* const> overloads) {
   });
 }
 
+bool IsExactType(const LogicalType& result) {
+  return result.IsValid() &&
+         !TypeVisitor::Contains(result, [](const LogicalType& type) {
+           switch (type.id()) {
+             case LogicalTypeId::SQLNULL:
+             case LogicalTypeId::UNKNOWN:
+             case LogicalTypeId::ANY:
+             case LogicalTypeId::TEMPLATE:
+             case LogicalTypeId::UNBOUND:
+             case LogicalTypeId::DECIMAL:
+             case LogicalTypeId::TIMESTAMP:
+             case LogicalTypeId::TIMESTAMP_SEC:
+             case LogicalTypeId::TIMESTAMP_MS:
+             case LogicalTypeId::TIMESTAMP_NS:
+               return true;
+             default:
+               return false;
+           }
+         });
+}
+
 LogicalType ResultTypeOf(const catalog::FunctionDefinition& function) {
   if (function.result.empty()) {
     return LogicalType::INVALID;

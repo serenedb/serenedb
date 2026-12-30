@@ -629,7 +629,8 @@ std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
   }
   executor.SetResultBuffer(buffer);
   executor.SetCallerDrives(parameters.caller_drives);
-  executor.SetDriverOnly(statement.properties.parallel_unsafe);
+  executor.SetDriverOnly(statement.properties.parallel_unsafe ||
+                         statement.physical_plan->IsParallelUnsafe());
   statement.physical_plan->SeedSamples(random_engine);
   executor.Initialize(std::move(collector));
   SDB_ASSERT(executor.GetTypes() == statement.types);

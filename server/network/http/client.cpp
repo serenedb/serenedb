@@ -1451,7 +1451,8 @@ Response Fetch(const Request& request, const Options& options) {
   response.url = request.url;
   Sink sink{response};
   auto result = Send(request, options, sink);
-  if (result.interrupted) {
+  const bool may_have_acted = request.once && !result.unsent;
+  if (result.interrupted && !may_have_acted) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
                     ERR_MSG(irs::pg::kCanceledByUser));
   }

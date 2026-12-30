@@ -289,6 +289,10 @@ struct BodyScope : CastScope {
     uses;
   irs::containers::FlatHashMap<sdb::catalog::Oid, Value> constants;
   irs::containers::NodeHashMap<sdb::catalog::Oid, BodyScope*> bodies;
+
+  const std::shared_ptr<const sdb::catalog::RunScope>& GetRunScope() const {
+    return runs_in->run;
+  }
 };
 
 struct UnfoldedQuery {
@@ -395,6 +399,7 @@ struct GlobalBinderState {
   identifier_map_t<BoundMacroArgument> bound_macro_arguments;
   std::vector<MacroParameterReference> macro_parameters;
   idx_t macro_type_probing = 0;
+  bool leaves_text_bodies = false;
   idx_t relation_references = 0;
   sdb::catalog::PrivilegeCheck relation_check;
   idx_t denied_reference = 0;
@@ -427,6 +432,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   friend class ColumnQualifier;
   friend class ExpressionBinder;
   friend class RecursiveDependentJoinPlanner;
+  friend class SubqueryPlanner;
 
  public:
   static std::shared_ptr<Binder> CreateBinder(
@@ -450,7 +456,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   const sdb::catalog::CatalogView& View() const { return scope->lookup.View(); }
   BodyScope& Scope() const { return *scope; }
   const std::shared_ptr<const sdb::catalog::RunScope>& GetRunScope() const {
-    return scope->runs_in->run;
+    return scope->GetRunScope();
   }
   const sdb::catalog::RoleAccess& CheckAs() const;
   const sdb::catalog::RoleAccess& ActsAs() const {
@@ -502,6 +508,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
   void AddBoundView(const sdb::catalog::Object& view);
 
+  void LeaveTextBodies() { global_binder_state->leaves_text_bodies = true; }
+  bool LeavesBodyOf(const sdb::catalog::FunctionDefinition& function) const;
   optional_ptr<DefinitionRecorder> GetRecorder() const {
     return global_binder_state->recorder;
   }
@@ -591,6 +599,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                           sdb::catalog::AclMode use,
                                           const NamedText* constant = nullptr);
   void AllowLocation(std::string_view location);
+  void AllowFilesOfView(const sdb::catalog::LocalRelation& index,
+                        const std::string& files);
   LogicalType GetNamedType(std::string_view text);
   std::unique_ptr<Expression> BindName(std::string_view text,
                                        std::unique_ptr<Expression> cast);
@@ -679,6 +689,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   optional_ptr<BoundParameterMap> GetParameters() const {
     return global_binder_state->parameters;
   }
+  bool TryAssumeResultType() const;
   void SetParameters(BoundParameterMap& parameters) {
     global_binder_state->parameters = parameters;
   }

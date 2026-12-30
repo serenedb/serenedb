@@ -16,16 +16,10 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/binder.hpp"
-#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/query_node/select.hpp"
 
 namespace duckdb {
-
-bool SelectBinder::KeepsUnknownType() const {
-  const auto parameters = binder.GetParameters();
-  return binder.IsRoot() && parameters && parameters->assumes_result_types;
-}
 
 BindResult SelectBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,

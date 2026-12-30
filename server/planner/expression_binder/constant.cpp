@@ -18,6 +18,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/keyword_reference.hpp"
+#include "server/planner/column_qualifier.hpp"
 
 namespace duckdb {
 
@@ -28,7 +29,11 @@ BindResult ConstantBinder::BindExpression(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
       auto& colref = downCast<ColumnRefExpression>(expr);
-      if (IsArgumentReference(colref)) {
+      if (auto parameter =
+            ColumnQualifier(binder, lambda_bindings).LambdaParameter(colref)) {
+        return BindExpression(parameter, depth, root_expression);
+      }
+      if (colref.IsMacroArgument()) {
         return ExpressionBinder::BindExpression(expr_ptr, depth,
                                                 root_expression);
       }

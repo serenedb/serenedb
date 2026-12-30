@@ -36,7 +36,7 @@ std::unique_ptr<Expression> BindCastToTypeFunction(
                     ERR_MSG("cast_to_type cannot be used to cast to NULL"));
   }
   auto result = BoundCastExpression::AddCastToType(
-    input.context, std::move(input.children[0]), return_type);
+    input.context, input.binder, std::move(input.children[0]), return_type);
   return Expression::PreserveReturnType(return_type, std::move(result));
 }
 

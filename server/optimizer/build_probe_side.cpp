@@ -560,7 +560,13 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT: {
-      TryFlipJoinChildren(op);
+      const bool left_is_one_row =
+        SourceOfRows(*op.children[0]).ReturnsOneRow();
+      if (left_is_one_row == SourceOfRows(*op.children[1]).ReturnsOneRow()) {
+        TryFlipJoinChildren(op);
+      } else if (left_is_one_row) {
+        FlipChildren(op);
+      }
       break;
     }
     default:

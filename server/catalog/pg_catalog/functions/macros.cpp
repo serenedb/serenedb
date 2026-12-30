@@ -343,8 +343,17 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
 
   {"pg_relation_is_publishable", {{"a"}}, "false"},
   {.name = "pg_partition_ancestors",
-   .parameters = {{"relid"}},
-   .query = "SELECT CAST(relid AS regclass) AS relid"},
+   .parameters = {{"partitionid"}},
+   .query = "SELECT CAST(partitionid AS regclass) AS relid WHERE false"},
+  {"pg_partition_root", {{"relation"}}, "CAST(NULL AS regclass)"},
+  {.name = "pg_partition_tree",
+   .parameters = {{"rootrelid"}},
+   .query =
+   R"(SELECT CAST(rootrelid AS regclass) AS relid,
+             CAST(NULL AS regclass) AS parentrelid,
+             CAST(NULL AS BOOLEAN) AS isleaf,
+             CAST(NULL AS INTEGER) AS level
+      WHERE false)"},
   {"pg_indexam_progress_phasename", {{"a"}, {"b"}}, "CAST(NULL AS TEXT)"},
   {"pg_statistics_obj_is_visible", {{"a"}}, "CAST(NULL AS BOOLEAN)"},
   {"pg_conversion_is_visible", {{"a"}},

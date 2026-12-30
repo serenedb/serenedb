@@ -231,8 +231,6 @@ class ExpressionBinder {
   //! one that reports any error.
   virtual bool ClaimsAlias(ColumnRefExpression& colref) { return false; }
 
-  virtual bool KeepsUnknownType() const { return false; }
-
   //! Unify the types of two bound operands and build the bound comparison over
   //! them
   std::unique_ptr<Expression> CreateBoundComparison(

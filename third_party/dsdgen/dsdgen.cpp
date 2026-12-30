@@ -489,7 +489,7 @@ public:
 		InitializeWork();
 		tables.emplace(context, options);
 
-		auto thread_count = TaskScheduler::QueryThreads(context);
+		auto thread_count = ThreadsForRowsOf(context, tables->tables);
 		parallel_thread_count = thread_count;
 		// the step of a partial generation is planned as work items, also on one thread
 		if (step || (thread_count > 1 && HasParallelWork())) {

@@ -106,8 +106,9 @@ IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
 
 # ----------------------------------------------------------------------
 # Prefix + Levenshtein fusion. A same-field ts_starts_with whose prefix is
-# a prefix of the edit-distance target folds into the edit-distance pinned
-# prefix, leaving a single LEVENSHTEIN_AUTOMATON (no STARTS_WITH / AND).
+# a prefix of the edit-distance target folds into the edit distance, leaving a
+# single LEVENSHTEIN_AUTOMATON (no STARTS_WITH / AND). With a cap, the prefix
+# filters the terms the cap chose; without one, it is the pinned prefix.
 # ----------------------------------------------------------------------
 
 query
@@ -116,7 +117,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_star
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
   Index Filter:
-    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
+    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50; Chosen Prefix: alp}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('alpha', 1)]) ORDER BY id;
@@ -149,7 +150,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_star
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
   Index Filter:
-    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
+    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50; Chosen Prefix: alp}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('lpha', 1, false, 'a')]) ORDER BY id;
@@ -166,8 +167,8 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
   Index Filter:
     And
-      Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
-      Levenshtein {Field: name(string); Target: alpino; Max Terms: 50}
+      Levenshtein {Field: name(string); Target: alpha; Max Terms: 50; Chosen Prefix: al}
+      Levenshtein {Field: name(string); Target: alpino; Max Terms: 50; Chosen Prefix: al}
 
 
 query
@@ -177,9 +178,9 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
   Index Filter:
     And
-      Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
-      Levenshtein {Field: name(string); Target: alpino; Max Terms: 50}
-      Levenshtein {Field: name(string); Target: beta; Max Terms: 50}
+      Levenshtein {Field: name(string); Target: alpha; Max Terms: 50; Chosen Prefix: al}
+      Levenshtein {Field: name(string); Target: alpino; Max Terms: 50; Chosen Prefix: al}
+      Levenshtein {Field: name(string); Target: beta; Max Terms: 50; Chosen Prefix: be}
 
 
 query
@@ -229,7 +230,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_star
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
   Index Filter:
-    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
+    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50; Chosen Prefix: alp}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('al'), ts_starts_with('alp'), ts_levenshtein('alpha', 1)]) ORDER BY id;
@@ -287,7 +288,7 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: fo_lev_mix_idx; Lookup: search; Projections: id
   Index Filter:
     And
-      Levenshtein {Field: k(string); Target: alpha; Max Terms: 50}
+      Levenshtein {Field: k(string); Target: alpha; Max Terms: 50; Chosen Prefix: al}
       Starts With {Field: a(string); Prefix: al}
       Levenshtein {Field: a(string); Target: alpha; Max Terms: 50}
 

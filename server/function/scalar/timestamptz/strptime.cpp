@@ -125,7 +125,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool TryFromOffset(ParseResult& parsed, timestamp_tz_t& result) {
     timestamp_t instant;
-    if (!parsed.TryToTimestamp(instant)) {
+    if (!parsed.TryTo(instant)) {
       return false;
     }
     result.value = instant.value;
@@ -134,7 +134,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool TryFromOffset(ParseResult& parsed, timestamp_tz_ns_t& result) {
     timestamp_ns_t instant;
-    if (!parsed.TryToTimestampNS(instant)) {
+    if (!parsed.TryTo(instant)) {
       return false;
     }
     result.value = instant.value;
@@ -180,7 +180,7 @@ struct ICUStrptime : public ICUDateFunc {
 
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-      ERR_MSG(parsed.FormatError(input, formats[0].format_specifier)));
+      ERR_MSG(parsed.FormatError(input.AsView(), formats[0].format_specifier)));
   }
 
   template<typename T>

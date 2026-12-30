@@ -312,6 +312,7 @@ class Creation final {
     const auto copy = tree->Copy();
     if (in.place == StoredPlace::ViewQuery) {
       binder->AddBoundView(in.holder);
+      binder->LeaveTextBodies();
       TakeColumns(binder->Bind(*copy), result);
       return;
     }
@@ -596,7 +597,8 @@ void NamePositions(const Object& relation,
       if (name.empty()) {
         return;
       }
-      auto column = std::make_unique<ColumnRefExpression>(Identifier{name});
+      auto column = std::make_unique<ColumnRefExpression>(
+        Identifier{name}, Identifier{relation.header.name});
       column->SetAlias(tree->GetAlias());
       column->SetQueryLocation(tree->GetQueryLocation());
       tree = std::move(column);

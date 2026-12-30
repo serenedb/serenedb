@@ -629,6 +629,26 @@ static void InlineLateralAliases(std::unique_ptr<Expression>& expr,
     });
 }
 
+static void RefuseAggregatesAndWindows(const Expression& group,
+                                       const BoundSelectNode& node) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    group, [&](const BoundColumnRefExpression& column) {
+      const auto& binding = column.Binding();
+      if (binding.table_index == node.aggregate_index) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_GROUPING_ERROR),
+          ERR_MSG("Cannot mix aggregates with non-aggregated columns!"),
+          CURSOR_POS(group));
+      }
+      if (binding.table_index == node.window_index) {
+        RefuseAggregatesAndWindows(*node.windows[binding.column_index], node);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+                        ERR_MSG("Cannot group on a window clause"),
+                        CURSOR_POS(group));
+      }
+    });
+}
+
 IRS_NO_INLINE std::vector<bool> Binder::NameSelectList(
   SelectNode& statement, BoundSelectNode& result) {
   // visit the select list and expand any "*" statements
@@ -860,7 +880,6 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
      }));
 
   for (idx_t i = 0; i < statement.select_list.size(); i++) {
-    bool is_window = statement.select_list[i]->IsWindow();
     idx_t unnest_count = result.unnests.SelectList().size();
     LogicalType result_type;
     auto expr =
@@ -930,14 +949,10 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
           ERR_MSG("Cannot mix aggregates with non-aggregated columns!"),
           CURSOR_POS(*expr));
       }
-      if (is_window) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
-                        ERR_MSG("Cannot group on a window clause"),
-                        CURSOR_POS(*expr));
-      }
       // we are forcing aggregates, and the node has columns bound
       // this entry becomes a group
       InlineLateralAliases(expr, result);
+      RefuseAggregatesAndWindows(*expr, result);
       group_by_all_indexes.push_back(i);
     }
 

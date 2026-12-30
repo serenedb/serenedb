@@ -14,6 +14,9 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/column_qualifier.hpp"
 #include "server/planner/expression/columnref.hpp"
 
 namespace duckdb {
@@ -28,10 +31,6 @@ BindResult ProjectionBinder::BindColumnRef(
   auto result = ExpressionBinder::BindExpression(expr_ptr, depth);
   in_child_projection = false;
   if (result.HasError()) {
-    return result;
-  }
-  if (result.expression->GetExpressionClass() ==
-      ExpressionClass::BOUND_LAMBDA_REF) {
     return result;
   }
   // we have successfully bound a column - push it into the projection and emit
@@ -60,6 +59,12 @@ BindResult ProjectionBinder::BindExpression(
         expr, depth, ERRCODE_WINDOWING_ERROR,
         absl::StrCat(clause, " cannot contain window functions!"));
     case ExpressionClass::COLUMN_REF:
+      if (auto parameter =
+            ColumnQualifier(binder, lambda_bindings)
+              .LambdaParameter(downCast<ColumnRefExpression>(expr))) {
+        return BindExpression(parameter, depth, root_expression);
+      }
+      [[fallthrough]];
     case ExpressionClass::SUBQUERY:
       return BindColumnRef(expr_ptr, depth, root_expression);
     default:

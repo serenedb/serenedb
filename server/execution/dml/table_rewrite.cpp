@@ -807,9 +807,10 @@ class GroupRewrite {
       _layout{*stale.layout},
       _group{std::move(group)},
       _part{part},
-      _in_order{absl::c_any_of(rewrite.added, [](const NewColumn& column) {
-        return column.value->IsParallelUnsafe();
-      })} {
+      _in_order{IsParallelUnsafe(rewrite.context, *_layout.Config()) ||
+                absl::c_any_of(rewrite.added, [](const NewColumn& column) {
+                  return column.value->IsParallelUnsafe();
+                })} {
     MakeSlices();
     Assign();
   }

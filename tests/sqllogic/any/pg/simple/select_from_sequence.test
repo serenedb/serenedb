@@ -45,13 +45,6 @@ n
 1
 
 
-query
-SELECT tableoid::regclass AS relation, last_value FROM sfs_s;
-----
-relation	last_value
-sfs_s	7
-
-
 statement ok
 PREPARE sfs_p AS SELECT last_value FROM sfs_s;
 

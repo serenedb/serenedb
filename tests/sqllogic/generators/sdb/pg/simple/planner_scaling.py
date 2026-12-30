@@ -1,11 +1,11 @@
 from sqllogic_gen import Test
 
-t = Test("Statements far larger than usual: a 3000-term AND chain, 48 EXISTS "
-         "subqueries, a 2000-column table, a 4000-branch UNION ALL, sums and "
-         "concatenations of 500 terms, 200 alternating levels of AND and OR, "
-         "and a select list that repeats its grouping keys. Each "
-         "plans in linear time; a pass quadratic in the statement's size runs "
-         "into the timeout.")
+t = Test("Statements far larger than usual. A pass quadratic in their size "
+         "runs into the timeout on the 3000-term AND chain, the 48 EXISTS "
+         "subqueries, the 2000-column table and the 4000-branch UNION ALL. "
+         "The sums and concatenations of 500 terms, the 200 alternating "
+         "levels of AND and OR and the select list that repeats its grouping "
+         "keys check that such statements are answered right.")
 
 t.part()
 t.statement("CREATE TABLE ps_t AS SELECT range::INT AS a, (range % 7)::INT AS b FROM range(10000)")

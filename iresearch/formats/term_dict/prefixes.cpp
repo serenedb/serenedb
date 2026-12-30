@@ -505,6 +505,7 @@ void PrefixTrie::BuildAnchors() {
   for (uint32_t level = 0; level != _anchor_first; ++level) {
     hash_chunk(level, AnchorChunk(path.data(), level));
   }
+  _anchor_prefix = prefixes[_anchor_first];
   std::vector<Anchor> found;
   std::vector<uint64_t> found_hashes;
   const auto visit = [&](this const auto& self, uint32_t node, size_t start,
@@ -586,9 +587,10 @@ const PrefixTrie::Anchor* PrefixTrie::FindAnchor(bytes_view key,
   }
   const Anchor* anchors = _anchors.data();
   const size_t slots = _anchors.size();
+  SDB_ASSERT(key.starts_with(_chain));
   std::array<uint32_t, kAnchorLevels> at;
-  absl::Hasher prefix;
-  for (uint32_t level = 0; level != levels; ++level) {
+  auto prefix = _anchor_prefix;
+  for (uint32_t level = _anchor_first; level != levels; ++level) {
     prefix.Add(AnchorChunk(key.data(), level));
     at[level] = AnchorSlot(prefix.Hash(), slots);
     __builtin_prefetch(anchors + at[level]);

@@ -23,8 +23,6 @@
 #include <absl/base/internal/endian.h>
 #include <absl/hash/stable_hash.h>
 
-#include <iterator>
-
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -111,13 +109,12 @@ void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       sketch.Insert(absl::StableHash(token));
     }
     const auto row_offset = offset;
-    const auto produced =
-      static_cast<duckdb::idx_t>(std::distance(sketch.begin(), sketch.end()));
+    const auto signature = sketch.Signature();
     duckdb::ListVector::SetListSize(result, offset);
-    duckdb::ListVector::Reserve(result, offset + produced);
+    duckdb::ListVector::Reserve(result, offset + signature.size());
     auto* data =
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(signatures);
-    for (const auto hash : sketch) {
+    for (const auto hash : signature) {
       const auto value = absl::little_endian::FromHost(hash);
       data[offset++] = duckdb::StringVector::AddStringOrBlob(
         signatures, reinterpret_cast<const char*>(&value), sizeof value);

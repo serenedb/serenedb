@@ -33,6 +33,7 @@
 #include <mutex>
 #include <new>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/index_meta.hpp"
@@ -42,6 +43,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/memory/huge_page_allocator.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
@@ -107,21 +109,16 @@ class HnswVisited {
     if (_dense) {
       return SetWord(id);
     }
-    const auto mask = _slots.size() - 1;
-    for (auto i = ScatteredSlot(id, _shift);; i = (i + 1) & mask) {
-      const auto key = _slots[i];
-      if (key == id + 1) {
-        return true;
-      }
-      if (key == 0) {
-        _slots[i] = id + 1;
-        _used.push_back(static_cast<uint32_t>(i));
-        if (_used.size() * 2 > _slots.size()) {
-          Grow();
-        }
-        return false;
-      }
+    const auto slot = SlotOf(id);
+    if (_slots[slot] != 0) {
+      return true;
     }
+    _slots[slot] = id + 1;
+    _used.push_back(static_cast<uint32_t>(slot));
+    if (_used.size() * 2 > _slots.size()) {
+      Grow();
+    }
+    return false;
   }
 
   bool Test(uint32_t id) const noexcept {
@@ -129,19 +126,7 @@ class HnswVisited {
     if (_dense) {
       return ((_words[id / 64] >> (id % 64)) & 1) != 0;
     }
-    if (_used.empty()) {
-      return false;
-    }
-    const auto mask = _slots.size() - 1;
-    for (auto i = ScatteredSlot(id, _shift);; i = (i + 1) & mask) {
-      const auto key = _slots[i];
-      if (key == id + 1) {
-        return true;
-      }
-      if (key == 0) {
-        return false;
-      }
-    }
+    return !_used.empty() && _slots[SlotOf(id)] != 0;
   }
 
   void Set(uint32_t id) { TestAndSet(id); }
@@ -187,19 +172,20 @@ class HnswVisited {
       _dense = true;
       return;
     }
-    std::vector<uint32_t> slots(size, 0);
+    const auto old_slots = std::exchange(_slots, std::vector<uint32_t>(size));
     _shift = ScatterShift(size);
-    const auto mask = size - 1;
     for (auto& used : _used) {
-      const auto key = _slots[used];
-      auto i = ScatteredSlot(key - 1, _shift);
-      while (slots[i] != 0) {
-        i = (i + 1) & mask;
-      }
-      slots[i] = key;
-      used = static_cast<uint32_t>(i);
+      const auto key = old_slots[used];
+      const auto slot = SlotOf(key - 1);
+      _slots[slot] = key;
+      used = static_cast<uint32_t>(slot);
     }
-    _slots = std::move(slots);
+  }
+
+  IRS_FORCE_INLINE size_t SlotOf(uint32_t id) const noexcept {
+    return ProbeSlots(_slots.size(), ScatteredSlot(id, _shift), [&](size_t at) {
+      return _slots[at] == id + 1 || _slots[at] == 0;
+    });
   }
 
   std::vector<uint64_t> _words;
@@ -940,13 +926,13 @@ struct HnswNoSync {
 class HnswStripeSync {
  public:
   explicit HnswStripeSync(size_t stripes)
-    : _stripes(std::bit_ceil(std::clamp<size_t>(4 * stripes, 256, 4096))) {}
+    : _stripes(std::bit_ceil(std::clamp<size_t>(4 * stripes, 256, 4096))),
+      _shift{ScatterShift(_stripes.size())} {}
 
   using Guard = std::unique_lock<absl::Mutex>;
 
   Guard Lock(uint32_t node) noexcept {
-    const auto h = (node * kHnswBuildSeed) >> 32;
-    return Guard{_stripes[h & (_stripes.size() - 1)].lock};
+    return Guard{_stripes[ScatteredSlot(node, _shift)].lock};
   }
 
  private:
@@ -955,6 +941,7 @@ class HnswStripeSync {
   };
 
   std::vector<Stripe> _stripes;
+  int _shift;
 };
 
 template<typename Dist, typename Sync = HnswNoSync>

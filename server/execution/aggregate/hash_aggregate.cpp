@@ -89,7 +89,7 @@ HashAggregateGroupingLocalState::HashAggregateGroupingLocalState(
   auto& table_map = op.distinct_collection_info->table_map;
 
   for (auto& idx : distinct_indices) {
-    idx_t table_idx = table_map[idx];
+    idx_t table_idx = table_map[idx].GetIndex();
     auto& radix_table = distinct_data.radix_tables[table_idx];
     if (radix_table == nullptr) {
       // This aggregate has identical input as another aggregate, so no table is
@@ -518,8 +518,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
     auto& aggregate = downCast<BoundAggregateExpression>(
       *grouped_aggregate_data.aggregates[idx]);
 
-    D_ASSERT(distinct_info.table_map.count(idx));
-    idx_t table_idx = distinct_info.table_map[idx];
+    idx_t table_idx = distinct_info.table_map[idx].GetIndex();
     if (!distinct_data->radix_tables[table_idx]) {
       continue;
     }
@@ -901,9 +900,7 @@ idx_t HashAggregateDistinctFinalizeEvent::CreateGlobalSources() {
         aggregate_sources.push_back(nullptr);
         continue;
       }
-      D_ASSERT(distinct_data.info.table_map.count(agg_idx));
-
-      auto table_idx = distinct_data.info.table_map.at(agg_idx);
+      auto table_idx = distinct_data.info.table_map[agg_idx].GetIndex();
       auto& table_aggregates = aggregate_indexes[table_idx];
       table_aggregates.push_back(agg_idx);
       payload_indexes[table_idx].push_back(payload_index);
@@ -1007,8 +1004,7 @@ HashAggregateDistinctFinalizeTask::AggregateDistinctGrouping(
       continue;
     }
 
-    D_ASSERT(distinct_data.info.table_map.count(agg_idx));
-    const auto& table_idx = distinct_data.info.table_map.at(agg_idx);
+    const auto table_idx = distinct_data.info.table_map[agg_idx].GetIndex();
     auto& radix_table = distinct_data.radix_tables[table_idx];
     auto& aggregate_indexes =
       finalize_event.table_aggregate_indexes[grouping_idx][table_idx];

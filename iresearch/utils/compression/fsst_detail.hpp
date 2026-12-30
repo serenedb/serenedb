@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 
@@ -41,6 +42,19 @@ namespace irs::fsst::detail {
 inline constexpr uint32_t kMaxLength = 8;
 inline constexpr uint64_t kVersion = 20190218;
 inline constexpr uint64_t kCorruptSymbol = 32774747032022883ULL;
+// 32 bits, because AVX-512 multiplies 32-bit numbers in one step and 64-bit
+// ones in three
+inline constexpr uint32_t kSlotMultiplier = 0x85EBCA77;
+
+template<uint32_t kSlotBits>
+IRS_FORCE_INLINE constexpr size_t SlotOf(uint32_t start) noexcept {
+  return start * kSlotMultiplier >> (32 - kSlotBits);
+}
+
+constexpr uint64_t NextRandom(uint64_t last) noexcept {
+  constexpr uint64_t kPrime = 2971215073;
+  return last * kPrime ^ last * kPrime >> 15;
+}
 
 template<uint32_t kCodes>
 class Counters {
@@ -149,7 +163,7 @@ class Candidates {
       _ranked.push_back(Priority{gain} << kGainShift |
                         Priority{~num} << kNumShift | length);
     }
-    _gains.erase(_gains.begin(), _gains.end());
+    containers::EmptyFor(_gains, _gains.size());
     table.Clear();
     ordering::VisitBest(std::span{_ranked}, 2 * size_t{limit}, std::greater{},
                         [&](Priority best) {

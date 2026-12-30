@@ -20,15 +20,18 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/hash/scatter.hpp"
+#include "iresearch/utils/hash/probe.hpp"
 
 namespace irs {
 
@@ -69,6 +72,20 @@ inline double RareValues(const DistinctSeen& before, const DistinctSeen& now,
   });
 }
 
+//! From how many different values keys were drawn at random, by how many pairs
+//! of them are equal
+inline size_t ValuesForPairs(std::span<const uint64_t> sorted_keys,
+                             size_t most) {
+  size_t pairs = 0;
+  size_t equal = 0;
+  for (size_t i = 1; i < sorted_keys.size(); ++i) {
+    equal = sorted_keys[i] == sorted_keys[i - 1] ? equal + 1 : 0;
+    pairs += equal;
+  }
+  const auto draws = sorted_keys.size();
+  return pairs == 0 ? most : std::min(most, draws * draws / (2 * pairs));
+}
+
 struct TimesDrawn {
   double once = 0;
   double twice = 0;
@@ -102,7 +119,6 @@ class DifferentKeys {
  public:
   void Start(size_t most) {
     _slots.assign(std::bit_ceil(2 * std::max<size_t>(most, 1)), kFree);
-    _shift = ScatterShift(_slots.size());
     _has_free = false;
     _count = 0;
   }
@@ -111,12 +127,12 @@ class DifferentKeys {
       _count += !std::exchange(_has_free, true);
       return;
     }
-    size_t at = ScatteredSlot(key, _shift);
-    while (_slots[at] != kFree && _slots[at] != key) {
-      at = (at + 1) & (_slots.size() - 1);
-    }
-    _count += _slots[at] == kFree;
-    _slots[at] = key;
+    auto& slot =
+      _slots[ProbeSlots(_slots.size(), absl::HashOf(key), [&](size_t at) {
+        return _slots[at] == kFree || _slots[at] == key;
+      })];
+    _count += slot == kFree;
+    slot = key;
   }
   size_t Count() const { return _count; }
 
@@ -124,7 +140,6 @@ class DifferentKeys {
   static constexpr uint64_t kFree = 0;
 
   std::vector<uint64_t> _slots;
-  int _shift = 0;
   bool _has_free = false;
   size_t _count = 0;
 };

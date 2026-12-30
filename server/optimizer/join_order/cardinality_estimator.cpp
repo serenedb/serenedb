@@ -1048,19 +1048,15 @@ void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set,
   auto relation_id = set->relations[0];
   //! Initialize the distinct count for all columns used in joins with the
   //! current relation.
-  for (idx_t i = 0; i < stats.columns.size(); i++) {
-    //! for every column used in a filter in the relation, get the distinct
-    //! count via HLL, or assume it to be the cardinality
-    // Update the relation_to_tdom set with the estimated distinct count (or
-    // tdom) calculated above
-    auto key = ColumnBinding(TableIndex(relation_id.index), ProjectionIndex(i));
-    auto distinct_count = stats.columns[i].distinct_count;
-    for (auto& relation_to_tdom : state->relation_set_stats) {
-      const auto& i_set = relation_to_tdom.equivalent_relations;
-      if (i_set.find(key) == i_set.end()) {
-        continue;
+  for (auto& relation_to_tdom : state->relation_set_stats) {
+    for (const auto& binding : relation_to_tdom.equivalent_relations) {
+      if (binding.table_index.index == relation_id.index &&
+          binding.column_index < stats.columns.size()) {
+        //! for every column used in a filter in the relation, get the distinct
+        //! count via HLL, or assume it to be the cardinality
+        relation_to_tdom.domain_estimate.Update(
+          stats.columns[binding.column_index].distinct_count);
       }
-      relation_to_tdom.domain_estimate.Update(distinct_count);
     }
   }
 }

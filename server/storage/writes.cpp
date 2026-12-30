@@ -342,7 +342,8 @@ struct ArbitratedProbe {
   const ProposedKeys& proposed;
 
   bool Exists(std::string_view key) const {
-    return (proposed.Contains(HashedKey{key}) ? unseen : existing).Exists(key);
+    const HashedKey hashed{key};
+    return (proposed.Contains(hashed) ? unseen : existing).Exists(hashed);
   }
 };
 
@@ -2228,16 +2229,19 @@ bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
       shard->mutex.unlock();
     }
   };
+  const auto shard_of = [&](size_t a) -> ProposedKeys::Shard& {
+    return _arbiters[a].proposed->Of(*keys[a]);
+  };
   for (size_t a = 0; a != width; ++a) {
-    if (keys[a] &&
-        _arbiters[a].proposed->Of(*keys[a]).keys.contains(*keys[a])) {
-      return false;
+    if (!keys[a] || shard_of(a).Insert(*keys[a])) {
+      continue;
     }
-  }
-  for (size_t a = 0; a != width; ++a) {
-    if (keys[a]) {
-      _arbiters[a].proposed->Of(*keys[a]).Insert(*keys[a]);
+    while (a-- != 0) {
+      if (keys[a]) {
+        shard_of(a).keys.erase(*keys[a]);
+      }
     }
+    return false;
   }
   return true;
 }
@@ -2560,19 +2564,20 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       continue;
     }
     const auto* parent = _transaction.Newest(spec.referenced_table);
-    if (parent) {
-      const auto it = w.referenced_checked.find(spec.key.field);
-      if (it != w.referenced_checked.end() &&
-          it->second == parent->RunningAs<Store>().State()) {
-        continue;
-      }
+    const auto checked = w.referenced_checked.find(spec.key.field);
+    const bool was_checked = checked != w.referenced_checked.end();
+    if (parent && was_checked &&
+        checked->second == parent->RunningAs<Store>().State()) {
+      continue;
     }
     duckdb::StringHeap heap;
     const auto keys = OwnKeys(w, spec.key.field, now(), heap);
     if (keys.empty()) {
       continue;
     }
-    w.referenced_checked.erase(spec.key.field);
+    if (was_checked) {
+      w.referenced_checked.erase(checked);
+    }
     const auto missing = w.missing_references.find(spec.key.field);
     CheckReferences(context, role, w, spec, keys,
                     [&](const duckdb::string_t& key, size_t) {

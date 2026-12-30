@@ -12,7 +12,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <span>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -158,7 +159,7 @@ struct VariantStatsVisitor {
       auto& key = variant.GetKey(row, keys_index);
 
       auto& child_stats =
-        stats.GetOrCreateField(stats_column_index, key.GetString());
+        stats.GetOrCreateField(stats_column_index, key.AsView());
       auto index = child_stats.index;
 
       //! Visit the child value
@@ -334,7 +335,7 @@ VariantColumnStatsData& VariantShreddingStats::GetOrCreateElement(
 }
 
 VariantColumnStatsData& VariantShreddingStats::GetOrCreateField(
-  idx_t parent_index, const std::string& name) {
+  idx_t parent_index, std::string_view name) {
   const auto [it, is_new] =
     columns[parent_index].field_stats.try_emplace(name, columns.size());
   const idx_t field_stats = it->second;
@@ -565,52 +566,6 @@ void VariantShreddingStats::Update(const Vector& input, idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     VariantVisitor<VariantStatsVisitor>::Visit(variant, i, 0, 0, *this,
                                                static_cast<idx_t>(0));
-  }
-}
-
-static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
-                        const VariantNestedData& nested_data,
-                        VariantNormalizerState& state,
-                        std::span<const uint32_t> child_indices) {
-  D_ASSERT(child_indices.size() <= nested_data.child_count);
-  //! First iterate through all fields to populate the map of key -> field
-  std::map<std::string, idx_t> sorted_fields;
-  for (auto& child_idx : child_indices) {
-    auto keys_index =
-      variant.GetKeysIndex(row, nested_data.children_idx + child_idx);
-    auto& key = variant.GetKey(row, keys_index);
-    sorted_fields.emplace(key, child_idx);
-  }
-
-  state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(),
-                                                        sorted_fields.size());
-  D_ASSERT(!sorted_fields.empty());
-
-  uint32_t children_idx = state.children_size;
-  uint32_t keys_idx = state.keys_size;
-  state.blob_size +=
-    EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), children_idx);
-  state.children_size += sorted_fields.size();
-  state.keys_size += sorted_fields.size();
-
-  //! Then visit the fields in sorted order
-  for (auto& entry : sorted_fields) {
-    auto source_children_idx = nested_data.children_idx + entry.second;
-
-    //! Add the key of the field to the result
-    auto keys_index = variant.GetKeysIndex(row, source_children_idx);
-    auto& key = variant.GetKey(row, keys_index);
-    auto dict_index = state.GetOrCreateIndex(key);
-    state.keys_selvec.set_index(state.keys_offset + keys_idx, dict_index);
-
-    //! Visit the child value
-    auto values_index = variant.GetValuesIndex(row, source_children_idx);
-    state.values_indexes[children_idx] = state.values_size;
-    state.keys_indexes[children_idx] = keys_idx;
-    children_idx++;
-    keys_idx++;
-    VariantVisitor<VariantNormalizer>::Visit(variant, row, values_index, 0,
-                                             state);
   }
 }
 
@@ -930,8 +885,15 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
         normalizer_state.byte_offsets[normalizer_state.values_size] =
           normalizer_state.blob_size;
         normalizer_state.values_size++;
-        VisitObject(variant, row, nested_data, normalizer_state,
-                    unshredded_value.unshredded_children);
+        VariantFields fields;
+        fields.reserve(unshredded_value.unshredded_children.size());
+        for (const auto child_idx : unshredded_value.unshredded_children) {
+          const auto child = nested_data.children_idx + child_idx;
+          fields.push_back(
+            {variant.GetKey(row, variant.GetKeysIndex(row, child)), child});
+        }
+        VariantNormalizer::VisitFields(variant, row, std::move(fields), 0,
+                                       normalizer_state);
         continue;
       }
       VariantVisitor<VariantNormalizer>::Visit(variant, row, value_index, 0,

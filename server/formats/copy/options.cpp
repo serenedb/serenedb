@@ -28,6 +28,7 @@
 #include "fast_float/fast_float.h"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -1261,7 +1262,7 @@ CopyFormatOptions ParseCopyFormatOptions(
       apply(*entry);
     }
   }
-  for (const auto* entry : CopyOptionsByName(options)) {
+  for (const auto* entry : irs::containers::EntriesByKey(options)) {
     if (!IsCopyFormatOption(entry->first)) {
       apply(*entry);
     }

@@ -13,6 +13,7 @@ duckdb::string_t, absl::node_hash_set (DuckDB's case_insensitive_set_t), userver
 TrivialSet.
 """
 import random
+import zlib
 from pathlib import Path
 
 SIZES = [10, 32, 100, 1000]
@@ -60,7 +61,7 @@ def gen_misses(n, dist, member_set):
 
 def mixed_case(s, salt):
     # deterministic per-char case flip so CI lookups actually fold case
-    r = random.Random(hash(s) ^ salt ^ 99)
+    r = random.Random(zlib.crc32(s.encode()) ^ salt)
     return "".join(c.upper() if (c.isalpha() and r.random() < 0.5) else c for c in s)
 
 
@@ -186,10 +187,10 @@ CPP = f'''//////////////////////////////////////////////////////////////////////
 #include <absl/hash/hash.h>
 #include <absl/strings/match.h>
 
-#include "duckdb/common/case_insensitive_map.hpp"
-#include "duckdb/common/string_map_set.hpp"
-#include "duckdb/common/string_util.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/string/util.hpp"
 #ifdef SDB_ENABLE_TRIVIAL_BIMAP
 #include "duckdb/common/trivial_map.hpp"
 #endif  // SDB_ENABLE_TRIVIAL_BIMAP
@@ -403,8 +404,6 @@ void RunTrivCi(benchmark::State& s, const SetT& set, const std::vector<std::stri
 {BENCHES}
 
 }}  // namespace
-
-BENCHMARK_MAIN();
 '''
 
 out = Path("tests/bench/micro/literal_lookup.cpp")

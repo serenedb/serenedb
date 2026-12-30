@@ -253,8 +253,13 @@ struct string_t {
   template<typename H>
   [[gnu::always_inline]] friend H AbslHashValue(H state,
                                                 const string_t& value) {
-    if (value.IsInlined()) {
-      return H::combine(std::move(state), std::bit_cast<__uint128_t>(value));
+    if constexpr (requires {
+                    H::combine_inline_string(std::move(state), nullptr);
+                  }) {
+      if (value.IsInlined()) {
+        return H::combine_inline_string(std::move(state),
+                                        const_data_ptr_cast(&value));
+      }
     }
     return H::combine(std::move(state), value.AsView());
   }

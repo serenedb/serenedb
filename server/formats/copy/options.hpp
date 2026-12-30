@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
 #include <optional>
@@ -248,19 +247,6 @@ CopyFormatOptions ParseCopyFormatOptions(
 void CheckCopyFormatOptions(const CopyFormatOptions& options, bool from);
 
 void NormalizeCopyErrorOptions(identifier_map_t<std::vector<Value>>& options);
-
-template<typename Options>
-auto CopyOptionsByName(Options& options) {
-  std::vector<decltype(&*options.begin())> sorted;
-  sorted.reserve(options.size());
-  for (auto& option : options) {
-    sorted.push_back(&option);
-  }
-  absl::c_sort(sorted, [](const auto* lhs, const auto* rhs) {
-    return lhs->first < rhs->first;
-  });
-  return sorted;
-}
 
 bool IsCopyFormatOption(const Identifier& key);
 

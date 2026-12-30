@@ -46,6 +46,7 @@
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sync/published.hpp"
@@ -357,6 +358,41 @@ TEST(DistinctEstimateTest, DifferentKeysAreCountedOnce) {
       EXPECT_EQ(expected.size(), keys.Count());
     }
   }
+}
+
+TEST(DistinctEstimateTest, PairsTellTheNumberOfValuesInAnyOrder) {
+  constexpr size_t kRows = 1'000'000;
+  constexpr size_t kDraws = 1024;
+  enum class Order { Together, InTurn, AtRandom };
+  for (const size_t values : {100, 1000, 10'000}) {
+    for (const auto order : {Order::Together, Order::InTurn, Order::AtRandom}) {
+      std::vector<uint64_t> keys(kDraws);
+      for (size_t draw = 0; draw < kDraws; ++draw) {
+        const auto row = irs::RandomPlace(draw, kRows);
+        switch (order) {
+          case Order::Together:
+            keys[draw] = row / (kRows / values);
+            break;
+          case Order::InTurn:
+            keys[draw] = row % values;
+            break;
+          case Order::AtRandom:
+            keys[draw] = irs::RandomPlace(kDraws + row, values);
+            break;
+        }
+      }
+      absl::c_sort(keys);
+      const auto estimate = irs::ValuesForPairs(keys, kRows);
+      EXPECT_GT(3 * estimate, 2 * values) << static_cast<int>(order);
+      EXPECT_LT(2 * estimate, 3 * values) << static_cast<int>(order);
+    }
+  }
+}
+
+TEST(DistinctEstimateTest, WithoutPairsEveryRowMayDiffer) {
+  std::vector<uint64_t> keys(1024);
+  absl::c_iota(keys, 0);
+  EXPECT_EQ(irs::ValuesForPairs(keys, 5'000'000), 5'000'000);
 }
 
 TEST(DistinctEstimateTest, UnevenValuesAreManyMoreThanTheirRepeatsTell) {

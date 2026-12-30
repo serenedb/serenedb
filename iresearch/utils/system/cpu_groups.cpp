@@ -157,7 +157,9 @@ void CpuGroups::AddCache(std::span<const Cpu> cpus, size_t bytes) {
       ++end;
     }
     for (size_t i = begin; i != end; ++i) {
-      _seats.emplace(cpus[i].id, Seat{_count, i - begin, end - begin});
+      const auto cpu = static_cast<size_t>(cpus[i].id);
+      _seats.resize(std::max(_seats.size(), cpu + 1));
+      _seats[cpu] = Seat{_count, i - begin, end - begin};
     }
     _cores = std::max(_cores, cores[end - 1] - cores[begin] + 1);
     ++_count;
@@ -172,8 +174,8 @@ const CpuGroups& CpuGroups::OfProcess() {
 }
 
 CpuGroups::Seat CpuGroups::SeatOf(size_t cpu) const {
-  if (const auto it = _seats.find(cpu); it != _seats.end()) {
-    return it->second;
+  if (cpu < _seats.size() && _seats[cpu]) {
+    return *_seats[cpu];
   }
   return {cpu % _count, cpu / _count % _cores, _cores};
 }

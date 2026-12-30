@@ -20,13 +20,12 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
+#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <cstring>
 #include <memory>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -37,7 +36,7 @@
 #include "iresearch/search/scorers/collectors.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -66,20 +65,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   void Finish(StatsArena& stats) final {
     const auto field = _counters.TotalField();
-    struct Merged {
-      TermCollector counter;
-      std::vector<byte_type*> slots;
-    };
-    TermMap<Merged> merged;
-    for (auto& own : _threads) {
-      for (auto& [term, slot] : own.terms) {
-        auto& one = merged[term];
-        one.counter.docs_with_term += slot.counter.docs_with_term;
-        one.counter.total_term_freq += slot.counter.total_term_freq;
-        one.slots.push_back(slot.stats);
-      }
-    }
-    for (auto& [term, one] : merged) {
+    for (const auto& [term, one] : Merge()) {
       auto* const first = one.slots.front();
       _scorer->collect(first, &field, &one.counter, stats);
       for (size_t i = 1; i != one.slots.size(); ++i) {
@@ -93,15 +79,9 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   template<typename Visitor>
   void VisitTerms(Visitor&& visitor) const {
-    TermMap<TermCollector> merged;
-    for (const auto& own : _threads) {
-      for (const auto& [term, slot] : own.terms) {
-        Accumulate(merged[term], slot.counter);
-      }
-    }
-    for (const auto& own : _threads) {
-      for (const auto& [term, slot] : own.terms) {
-        visitor(bytes_view{term}, merged.find(term)->second, slot.stats);
+    for (const auto& [term, one] : Merge()) {
+      for (const auto* stats : one.slots) {
+        visitor(term, one.counter, stats);
       }
     }
   }
@@ -119,6 +99,24 @@ class MultiTermCollector final : public FieldPrepareCollector {
     byte_type* chunk = nullptr;
     size_t left = 0;
   };
+
+  struct Merged {
+    TermCollector counter;
+    absl::InlinedVector<byte_type*, 1> slots;
+  };
+
+  containers::FlatHashMap<bytes_view, Merged> Merge() const {
+    containers::FlatHashMap<bytes_view, Merged> merged;
+    for (const auto& own : _threads) {
+      merged.reserve(own.terms.size());
+      for (const auto& [term, slot] : own.terms) {
+        auto& one = merged[term];
+        Accumulate(one.counter, slot.counter);
+        one.slots.push_back(slot.stats);
+      }
+    }
+    return merged;
+  }
 
   byte_type* Allocate(Thread& own) {
     if (own.left == 0) {
@@ -155,7 +153,7 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
                 explain::StatsIndex& out) const final;
 
   TermCollector Blended() const {
-    Terms merged;
+    containers::FlatHashMap<bytes_view, TermCollector> merged;
     for (const auto& terms : _threads) {
       for (const auto& [term, counter] : terms) {
         Accumulate(merged[term], counter);

@@ -79,7 +79,10 @@ struct OrderByNode {
   std::unique_ptr<ParsedExpression> expression;
 
  public:
-  bool operator==(const OrderByNode& other) const;
+  bool operator==(const OrderByNode& other) const {
+    return type == other.type && null_order == other.null_order &&
+           expression->Equals(*other.expression);
+  }
   template<typename H>
   friend H AbslHashValue(H state, const OrderByNode& order) {
     return H::combine(std::move(state), order.type, order.null_order,
@@ -87,8 +90,6 @@ struct OrderByNode {
   }
 
   std::string ToString() const;
-  static bool ListEquals(const std::vector<OrderByNode>& left,
-                         const std::vector<OrderByNode>& right);
 
   void Serialize(Serializer& serializer) const;
   static OrderByNode Deserialize(Deserializer& deserializer);

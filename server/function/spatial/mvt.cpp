@@ -18,6 +18,7 @@
 #include <numbers>
 #include <variant>
 
+#include "iresearch/types/float_bits.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -147,7 +148,8 @@ struct ST_TileEnvelope {
 //======================================================================================================================
 // ST_AsMVT
 //======================================================================================================================
-using MVTValue = std::variant<string_t, float, double, int64_t, bool>;
+using MVTValue =
+  std::variant<string_t, FloatBits<float>, FloatBits<double>, int64_t, bool>;
 
 class MVTValueSet {
  public:
@@ -292,8 +294,12 @@ struct MVTLayer {
                    [&](const string_t& value) {
                      val_writer.AddString(1, value.AsView());
                    },
-                   [&](float value) { val_writer.AddFloat(2, value); },
-                   [&](double value) { val_writer.AddDouble(3, value); },
+                   [&](FloatBits<float> value) {
+                     val_writer.AddFloat(2, static_cast<float>(value));
+                   },
+                   [&](FloatBits<double> value) {
+                     val_writer.AddDouble(3, static_cast<double>(value));
+                   },
                    [&](int64_t value) { val_writer.AddInt64(4, value); },
                    [&](bool value) { val_writer.AddBool(7, value); }),
                  val);
@@ -995,13 +1001,13 @@ struct ST_AsMVT {
                                 aggr.allocator.CopyString(prop_val));
           } break;
           case LogicalTypeId::FLOAT: {
-            auto& prop_val =
-              UnifiedVectorFormat::GetData<float>(prop_format)[prop_row_idx];
+            auto& prop_val = UnifiedVectorFormat::GetData<FloatBits<float>>(
+              prop_format)[prop_row_idx];
             feature.AddProperty(prop_vec_idx, prop_val);
           } break;
           case LogicalTypeId::DOUBLE: {
-            auto& prop_val =
-              UnifiedVectorFormat::GetData<double>(prop_format)[prop_row_idx];
+            auto& prop_val = UnifiedVectorFormat::GetData<FloatBits<double>>(
+              prop_format)[prop_row_idx];
             feature.AddProperty(prop_vec_idx, prop_val);
           } break;
           case LogicalTypeId::INTEGER: {

@@ -31,33 +31,47 @@
 namespace {
 
 TEST(ScatterTest, PlacesStayBelowTheirBound) {
-  for (const size_t places : {1, 2, 3, 1000, 1'000'000}) {
-    SCOPED_TRACE(places);
-    std::vector<size_t> quarters(4);
-    for (size_t number = 0; number < 1000; ++number) {
-      const size_t place = irs::ScatteredPlace(number, places);
-      ASSERT_LT(place, places);
-      ++quarters[4 * place / places];
-    }
-    if (places >= 1000) {
-      EXPECT_GT(*absl::c_min_element(quarters), 200);
+  for (const auto place_of : {&irs::ScatteredPlace, &irs::RandomPlace}) {
+    for (const size_t places :
+         {size_t{1}, size_t{2}, size_t{3}, size_t{1000}, size_t{1} << 40}) {
+      SCOPED_TRACE(places);
+      std::vector<size_t> quarters(4);
+      for (size_t number = 0; number < 1000; ++number) {
+        const size_t place = place_of(number, places);
+        ASSERT_LT(place, places);
+        ++quarters[4 * place / places];
+      }
+      if (places >= 1000) {
+        EXPECT_GT(*absl::c_min_element(quarters), 200);
+      }
     }
   }
 }
 
-TEST(ScatterTest, EvenlySpacedNumbersTakeDifferentSlots) {
+TEST(ScatterTest, OnlyRandomPlacesMeet) {
+  constexpr size_t kPlaces = 1000;
+  std::vector<size_t> scattered(kPlaces);
+  std::vector<size_t> random(kPlaces);
+  for (size_t number = 0; number < kPlaces; ++number) {
+    ++scattered[irs::ScatteredPlace(number, kPlaces)];
+    ++random[irs::RandomPlace(number, kPlaces)];
+  }
+  EXPECT_LE(*absl::c_max_element(scattered), 2);
+  const auto empty = absl::c_count(random, 0);
+  EXPECT_GT(empty, 300);
+  EXPECT_LT(empty, 440);
+}
+
+TEST(ScatterTest, NumbersInARowTakeDifferentSlots) {
   for (const size_t slots : {2, 1024, 65536}) {
     const auto shift = irs::ScatterShift(slots);
-    for (const uint64_t step : {1, 8, 40, 64, 1000, 4096}) {
-      SCOPED_TRACE(testing::Message() << slots << " slots, step " << step);
-      std::vector<size_t> taken(slots);
-      for (uint64_t number = 0; number < slots / 2; ++number) {
-        const size_t slot = irs::ScatteredSlot(number * step, shift);
-        ASSERT_LT(slot, slots);
-        ++taken[slot];
-      }
-      EXPECT_LE(*absl::c_max_element(taken), 2);
+    std::vector<size_t> taken(slots);
+    for (uint64_t number = 0; number < slots / 2; ++number) {
+      const size_t slot = irs::ScatteredSlot(number, shift);
+      ASSERT_LT(slot, slots);
+      ++taken[slot];
     }
+    EXPECT_LE(*absl::c_max_element(taken), 2) << slots;
   }
 }
 

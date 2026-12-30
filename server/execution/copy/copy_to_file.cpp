@@ -39,6 +39,7 @@
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/types/value_map.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1144,13 +1145,16 @@ class DelayedPartitionBuffers {
     bool has_result = false;
     {
       absl::MutexLock guard(lock);
-      auto& state = partitions[values];
+      const auto partition = partitions.try_emplace(values).first;
+      auto& state = partition->second;
       state.Buffer(std::move(data));
       if (state.Ready(flush_threshold, force)) {
         result = state.Take(values);
         has_result = true;
       }
-      EraseIfInactive(values, state);
+      if (!state.Active()) {
+        partitions.erase(partition);
+      }
     }
 
     if (!has_result) {
@@ -1197,14 +1201,6 @@ class DelayedPartitionBuffers {
   }
 
  private:
-  void EraseIfInactive(const std::vector<Value>& values,
-                       const DelayedPartitionState& state)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
-    if (!state.Active()) {
-      partitions.erase(values);
-    }
-  }
-
   mutable absl::Mutex lock;
   absl::btree_map<std::vector<Value>, DelayedPartitionState,
                   PartitionValuesLess>
@@ -1713,18 +1709,11 @@ void CheckDirectory(FileSystem& fs, const std::string& file_path,
 template<typename T, typename ToValue>
 static Value SortedMap(const irs::containers::FlatHashMap<std::string, T>& map,
                        const LogicalType& type, ToValue to_value) {
-  std::vector<const std::pair<const std::string, T>*> entries;
-  entries.reserve(map.size());
-  for (const auto& entry : map) {
-    entries.push_back(&entry);
-  }
-  absl::c_sort(
-    entries, [](const auto* a, const auto* b) { return a->first < b->first; });
   std::vector<Value> keys;
   std::vector<Value> values;
-  keys.reserve(entries.size());
-  values.reserve(entries.size());
-  for (const auto* entry : entries) {
+  keys.reserve(map.size());
+  values.reserve(map.size());
+  for (const auto* entry : irs::containers::EntriesByKey(map)) {
     keys.emplace_back(entry->first);
     values.push_back(to_value(entry->second));
   }
@@ -2061,10 +2050,9 @@ PartitionFileStateReservation PartitionWriteManager::ReserveFileState(
   if (UsePerPartitionFileOffsets(op)) {
     if (reason == FileCreationReason::SORTED_RUN_BOUNDARY ||
         reason == FileCreationReason::ROTATION) {
-      ++previous_partitions[values];
-    }
-    auto prev_offset = previous_partitions.find(values);
-    if (prev_offset != previous_partitions.end()) {
+      reservation.offset = ++previous_partitions[values];
+    } else if (const auto prev_offset = previous_partitions.find(values);
+               prev_offset != previous_partitions.end()) {
       reservation.offset = prev_offset->second;
     }
   } else {

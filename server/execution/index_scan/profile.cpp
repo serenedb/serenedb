@@ -100,7 +100,7 @@ T Read(const std::atomic<T>& counter) {
 
 void AddTiming(Info& info, std::string_view key, uint64_t ticks) {
   if (ticks != 0) {
-    info[std::string{key}] = Timing(ticks);
+    info[key] = Timing(ticks);
   }
 }
 
@@ -203,7 +203,7 @@ Info ScanProfile::Render() const {
   if (!nodes.empty()) {
     for (const std::string_view key :
          {"Table Filter", "Row Filter", "Dynamic Column Filter"}) {
-      info[std::string{key}] = duckdb::ExplainValue{};
+      info[key] = duckdb::ExplainValue{};
     }
   }
   info["Index Filter Prepare"] =

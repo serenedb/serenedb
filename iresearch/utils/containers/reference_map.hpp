@@ -21,20 +21,20 @@
 namespace duckdb {
 
 template<typename T>
-class ReferenceKey {
+class AddressKey {
  public:
-  ReferenceKey(T& object) noexcept : object(&object) {}
+  AddressKey(T& object) noexcept : object(&object) {}
   template<typename U>
     requires std::convertible_to<U*, T*>
-  ReferenceKey(std::reference_wrapper<U> reference) noexcept
+  AddressKey(std::reference_wrapper<U> reference) noexcept
     : object(&reference.get()) {}
 
   T& get() const noexcept { return *object; }
   operator T&() const noexcept { return *object; }
 
-  bool operator==(const ReferenceKey& other) const = default;
+  bool operator==(const AddressKey& other) const = default;
   template<typename H>
-  friend H AbslHashValue(H state, const ReferenceKey& key) {
+  friend H AbslHashValue(H state, const AddressKey& key) {
     return H::combine(std::move(state), key.object);
   }
 
@@ -43,9 +43,9 @@ class ReferenceKey {
 };
 
 template<typename T, typename TGT>
-using reference_map_t = irs::containers::FlatHashMap<ReferenceKey<T>, TGT>;
+using reference_map_t = irs::containers::FlatHashMap<AddressKey<T>, TGT>;
 
 template<typename T>
-using reference_set_t = irs::containers::FlatHashSet<ReferenceKey<T>>;
+using reference_set_t = irs::containers::FlatHashSet<AddressKey<T>>;
 
 }  // namespace duckdb

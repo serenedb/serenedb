@@ -12,9 +12,12 @@
 #include "server/function/scalar/json/structure.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/formats/json/scan.hpp"
@@ -604,13 +607,15 @@ optional_idx JSONStructureDescription::FindChild(const char* key_ptr,
 idx_t JSONStructureDescription::GetOrCreateChildIndex(const char* key_ptr,
                                                       const size_t key_size,
                                                       const idx_t hint) {
-  const auto found = FindChild(key_ptr, key_size, hint);
-  if (found.IsValid()) {
-    return found.GetIndex();
+  const std::string_view key(key_ptr, key_size);
+  if (hint < children.size() && *children[hint].key == key) {
+    return hint;
   }
-  children.emplace_back(key_ptr, key_size);
-  key_map.emplace(*children.back().key, children.size() - 1);
-  return children.size() - 1;
+  return irs::containers::FindOrMake(key_map, key, [&] {
+           const auto& child = children.emplace_back(key_ptr, key_size);
+           return std::pair{std::string_view{*child.key}, children.size() - 1};
+         })
+    ->second;
 }
 
 static void ExtractStructureArray(const JSONNode& arr, JSONStructureNode& node,
@@ -915,7 +920,9 @@ static double CalculateTypeSimilarity(const LogicalType& merged,
       const auto& merged_child_types = StructType::GetChildTypes(merged);
       const auto& type_child_types = StructType::GetChildTypes(type);
 
-      identifier_map_t<const LogicalType*> merged_child_types_map;
+      irs::containers::FlatHashMap<std::string_view, const LogicalType*>
+        merged_child_types_map;
+      merged_child_types_map.reserve(merged_child_types.size());
       for (const auto& merged_child : merged_child_types) {
         merged_child_types_map.emplace(merged_child.first,
                                        &merged_child.second);

@@ -406,12 +406,12 @@ std::optional<BoundStatement> Binder::TryExpandTriggers(
                           " TABLE AS triggers"));
     }
   }
-  auto& expanded = global_binder_state->expanded_triggers;
-  const auto outer = expanded[table];
-  expanded[table].append_range(EventsOf(node));
+  auto& expanded = global_binder_state->expanded_triggers[table];
+  const auto outer = expanded.size();
+  expanded.append_range(EventsOf(node));
   auto result = per_row ? ExpandRowTriggers(node, target, triggers)
                         : ExpandTriggers(node, target, triggers);
-  expanded[table] = outer;
+  expanded.resize(outer);
   return result;
 }
 

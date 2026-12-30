@@ -35,6 +35,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -216,7 +217,8 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
   } else if (bind_data->codec != CompressionCodec::ZSTD) {
     bind_data->compression_level = BlockCompressor::DEFAULT_LEVEL;
   }
-  for (auto& [option_name, option_values] : input.info.options) {
+  for (const auto* option : irs::containers::EntriesByKey(input.info.options)) {
+    const auto& [option_name, option_values] = *option;
     if (option_values.size() != 1) {
       // All parquet write options require exactly one argument
       throw BinderException(

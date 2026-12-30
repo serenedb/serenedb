@@ -11,6 +11,7 @@
 
 #include "server/execution/cte/recursive_scheduling.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <bit>
@@ -1033,19 +1034,14 @@ static bool PipelineDirectlyDependsOnRecursiveInput(Pipeline& pipeline,
 static bool PipelineIsRepeatable(
   Pipeline& pipeline,
   const reference_set_t<const PhysicalOperator>& non_repeatable_operators) {
-  auto source = pipeline.GetSource();
-  if (source && non_repeatable_operators.find(*source) !=
-                  non_repeatable_operators.end()) {
-    return false;
-  }
-  for (auto& op : pipeline.GetIntermediateOperators()) {
-    if (non_repeatable_operators.find(op) != non_repeatable_operators.end()) {
-      return false;
-    }
-  }
-  auto sink = pipeline.GetSink();
-  return !sink ||
-         non_repeatable_operators.find(*sink) == non_repeatable_operators.end();
+  const auto repeats = [&](const PhysicalOperator& op) {
+    return !non_repeatable_operators.contains(op);
+  };
+  const auto source = pipeline.GetSource();
+  const auto sink = pipeline.GetSink();
+  return (!source || repeats(*source)) &&
+         absl::c_all_of(pipeline.GetIntermediateOperators(), repeats) &&
+         (!sink || repeats(*sink));
 }
 
 reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
@@ -1080,8 +1076,7 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
   while (changed) {
     changed = false;
     for (auto& meta_pipeline : meta_pipelines) {
-      if (variant_meta_pipelines.find(*meta_pipeline) !=
-          variant_meta_pipelines.end()) {
+      if (variant_meta_pipelines.contains(*meta_pipeline)) {
         continue;
       }
 
@@ -1094,8 +1089,7 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
           if (dep_entry == pipeline_to_meta_pipeline.end()) {
             continue;
           }
-          if (variant_meta_pipelines.find(dep_entry->second) !=
-              variant_meta_pipelines.end()) {
+          if (variant_meta_pipelines.contains(dep_entry->second)) {
             depends_on_variant = true;
             break;
           }
@@ -1161,8 +1155,7 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
     if (!can_cache_build) {
       continue;
     }
-    if (variant_meta_pipelines.find(*meta_pipeline) ==
-        variant_meta_pipelines.end()) {
+    if (!variant_meta_pipelines.contains(*meta_pipeline)) {
       result.insert(*meta_pipeline);
     }
   }

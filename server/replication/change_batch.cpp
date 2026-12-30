@@ -25,6 +25,7 @@
 
 #include <utility>
 
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -287,13 +288,13 @@ void BuildKey(std::string& key, std::span<const size_t> keys,
 
 bool Touch(ReplBatch& batch, std::string_view key) {
   bool added = false;
-  batch.touched.lazy_emplace(key, [&](const auto& construct) {
+  irs::containers::FindOrMake(batch.touched, key, [&] {
     message::Writer writer{batch.touched_keys};
     auto* data = writer.Alloc(key.size());
     std::memcpy(data, key.data(), key.size());
     writer.Commit(false);
-    construct(reinterpret_cast<const char*>(data), key.size());
     added = true;
+    return std::string_view{reinterpret_cast<const char*>(data), key.size()};
   });
   return added;
 }

@@ -36,22 +36,18 @@ using absl::little_endian::Load64;
 using fsst::detail::kCorruptSymbol;
 using fsst::detail::kMaxLength;
 using fsst::detail::kVersion;
+using fsst::detail::NextRandom;
 
 constexpr uint32_t kCodeMax = 4096;
 constexpr uint32_t kCodeMask = kCodeMax - 1;
 constexpr uint32_t kSlotBits = 14;
 constexpr uint32_t kSlots = 1 << kSlotBits;
-constexpr uint32_t kSlotMultiplier = 0x85EBCA77;
 constexpr uint32_t kGclFree = (15U << 28) | (kCodeMask << 16);
 constexpr size_t kSampleTarget = size_t{1} << 17;
 constexpr int64_t kSampleMax = 2 * int64_t{kSampleTarget};
 
-constexpr uint64_t NextRandom(uint64_t last) noexcept {
-  return (last * 2971215073ULL) ^ ((last * 2971215073ULL) >> 13);
-}
-
-constexpr size_t SlotOf(uint64_t text) noexcept {
-  return static_cast<uint32_t>(text) * kSlotMultiplier >> (32 - kSlotBits);
+IRS_FORCE_INLINE constexpr size_t SlotOf(uint64_t text) noexcept {
+  return fsst::detail::SlotOf<kSlotBits>(static_cast<uint32_t>(text));
 }
 
 struct Symbol {

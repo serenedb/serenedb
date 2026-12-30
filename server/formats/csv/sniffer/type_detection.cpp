@@ -376,9 +376,8 @@ void CSVSniffer::DetectDateAndTimeStampFormats(CSVStateMachine& candidate,
 
 void CSVSniffer::SniffTypes(
   DataChunk& data_chunk, CSVStateMachine& state_machine,
-  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-    info_sql_types_candidates,
-  idx_t start_idx_detection) {
+  TypeCandidates& info_sql_types_candidates, idx_t start_idx_detection) {
+  D_ASSERT(data_chunk.ColumnCount() <= info_sql_types_candidates.size());
   const idx_t chunk_size = data_chunk.size();
   HasType has_type;
   const char decimal_separator = state_machine.options.decimal_separator[0];
@@ -486,12 +485,8 @@ void CSVSniffer::DetectTypes() {
   // columns...
   for (auto& candidate_cc : candidates) {
     auto& sniffing_state_machine = candidate_cc->GetStateMachine();
-    irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>
-      info_sql_types_candidates;
-    for (idx_t i = 0; i < max_columns_found; i++) {
-      info_sql_types_candidates[i] =
-        sniffing_state_machine.options.auto_type_candidates;
-    }
+    TypeCandidates info_sql_types_candidates(
+      max_columns_found, sniffing_state_machine.options.auto_type_candidates);
     D_ASSERT(max_columns_found > 0);
 
     // Set all return_types to VARCHAR, so we can do datatype detection based on

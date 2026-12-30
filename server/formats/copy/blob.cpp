@@ -11,6 +11,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/copy/rows_writer.hpp"
@@ -63,7 +64,7 @@ std::unique_ptr<FunctionData> WriteBlobBind(
 
   auto result = std::make_unique<WriteBlobBindData>();
 
-  for (const auto* option : CopyOptionsByName(input.info.options)) {
+  for (const auto* option : irs::containers::EntriesByKey(input.info.options)) {
     const auto& option_name = option->first;
     if (option_name != "compression" && option_name != "compression_level") {
       throw BinderException("Unrecognized option for COPY (FORMAT BLOB): %s",

@@ -16,6 +16,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/csv/fields.hpp"
@@ -331,7 +332,9 @@ CSVError CSVError::ColumnTypesError(
   std::span<const Identifier> names) {
   const NameIndex known{names};
   std::string missing;
-  for (const auto& [written, _] : sql_types_per_column) {
+  for (const auto* column :
+       irs::containers::EntriesByKey(sql_types_per_column)) {
+    const auto& written = column->first;
     if (!known.FindListed(written)) {
       absl::StrAppend(&missing, missing.empty() ? "\"" : ",\"", written, "\"");
     }

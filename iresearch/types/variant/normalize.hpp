@@ -14,11 +14,21 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 
 namespace duckdb {
+
+struct VariantField {
+  string_t name;
+  //! The place of the field among the children of its row
+  idx_t child;
+};
+
+using VariantFields = irs::containers::SmallVector<VariantField, 16>;
 
 struct VariantNormalizerState {
  public:
@@ -109,6 +119,10 @@ struct VariantNormalizer {
                          VariantNormalizerState& state);
   static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
                           const VariantNestedData& nested_data, idx_t depth,
+                          VariantNormalizerState& state);
+  //! Writes an object of these fields, ordered by name
+  static void VisitFields(const UnifiedVariantVectorData& variant, idx_t row,
+                          VariantFields fields, idx_t depth,
                           VariantNormalizerState& state);
   static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
                            VariantNormalizerState& state);

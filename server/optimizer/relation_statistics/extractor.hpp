@@ -43,7 +43,7 @@ class RelationStatsExtractor {
  private:
   ClientContext& context;
   relation_stats_cte_callback_t cte_callback;
-  irs::containers::NodeHashMap<ReferenceKey<LogicalOperator>, RelationStats>
+  irs::containers::NodeHashMap<AddressKey<LogicalOperator>, RelationStats>
     cache;
   reference_set_t<LogicalOperator> active_operators;
   reference_set_t<LogicalOperator> failed_operators;

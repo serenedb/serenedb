@@ -12,6 +12,8 @@
 #pragma once
 
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -22,10 +24,13 @@ namespace duckdb {
 
 class JoinHashTable;
 
+//! The places of columns, ordered by column
+using ColumnPlaces = std::vector<std::pair<idx_t, idx_t>>;
+
 //! Residual predicate information for hash joins
 struct ResidualPredicateInfo {
-  irs::containers::FlatHashMap<idx_t, idx_t> build_input_to_layout_map;
-  irs::containers::FlatHashMap<idx_t, idx_t> probe_input_to_probe_map;
+  ColumnPlaces build_input_to_layout_map;
+  ColumnPlaces probe_input_to_probe_map;
   std::vector<LogicalType> probe_types;
 
   ResidualPredicateInfo() = default;
@@ -170,7 +175,7 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
     std::span<const idx_t> build_cols,
     const irs::containers::FlatHashMap<idx_t, idx_t>&
       build_columns_in_conditions,
-    irs::containers::FlatHashMap<idx_t, idx_t>& build_input_to_layout);
+    ColumnPlaces& build_input_to_layout);
 };
 
 }  // namespace duckdb

@@ -11,6 +11,7 @@
 
 #include "server/formats/csv/reader/options.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -20,7 +21,6 @@
 
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/multiply.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/formats/copy/options.hpp"
@@ -347,34 +347,24 @@ std::string CSVReaderOptions::ToString(
 }
 
 static uint8_t GetCandidateSpecificity(const LogicalType& candidate_type) {
-  //! Const ht with accepted auto_types and their weights in specificity
-  const irs::containers::FlatHashMap<uint8_t, uint8_t>
-    auto_type_candidates_specificity{
-      {static_cast<uint8_t>(LogicalTypeId::VARCHAR), 0},
-      {static_cast<uint8_t>(LogicalTypeId::DOUBLE), 1},
-      {static_cast<uint8_t>(LogicalTypeId::FLOAT), 2},
-      {static_cast<uint8_t>(LogicalTypeId::DECIMAL), 3},
-      {static_cast<uint8_t>(LogicalTypeId::BIGNUM), 4},
-      {static_cast<uint8_t>(LogicalTypeId::HUGEINT), 5},
-      {static_cast<uint8_t>(LogicalTypeId::BIGINT), 6},
-      {static_cast<uint8_t>(LogicalTypeId::INTEGER), 7},
-      {static_cast<uint8_t>(LogicalTypeId::SMALLINT), 8},
-      {static_cast<uint8_t>(LogicalTypeId::TINYINT), 9},
-      {static_cast<uint8_t>(LogicalTypeId::TIMESTAMP_TZ), 10},
-      {static_cast<uint8_t>(LogicalTypeId::TIMESTAMP), 11},
-      {static_cast<uint8_t>(LogicalTypeId::DATE), 12},
-      {static_cast<uint8_t>(LogicalTypeId::TIME), 13},
-      {static_cast<uint8_t>(LogicalTypeId::BOOLEAN), 14},
-      {static_cast<uint8_t>(LogicalTypeId::SQLNULL), 15}};
-
-  auto id = static_cast<uint8_t>(candidate_type.id());
-  auto it = auto_type_candidates_specificity.find(id);
-  if (it == auto_type_candidates_specificity.end()) {
+  //! The accepted auto_types, the least specific first
+  constexpr std::array ACCEPTED_TYPES{
+    LogicalTypeId::VARCHAR,  LogicalTypeId::DOUBLE,
+    LogicalTypeId::FLOAT,    LogicalTypeId::DECIMAL,
+    LogicalTypeId::BIGNUM,   LogicalTypeId::HUGEINT,
+    LogicalTypeId::BIGINT,   LogicalTypeId::INTEGER,
+    LogicalTypeId::SMALLINT, LogicalTypeId::TINYINT,
+    LogicalTypeId::TIMESTAMP_TZ, LogicalTypeId::TIMESTAMP,
+    LogicalTypeId::DATE,     LogicalTypeId::TIME,
+    LogicalTypeId::BOOLEAN,  LogicalTypeId::SQLNULL,
+  };
+  const auto it = absl::c_find(ACCEPTED_TYPES, candidate_type.id());
+  if (it == ACCEPTED_TYPES.end()) {
     throw BinderException(
       "Auto Type Candidate of type %s is not accepted as a valid input",
       magic_enum::enum_name(candidate_type.id()));
   }
-  return it->second;
+  return static_cast<uint8_t>(it - ACCEPTED_TYPES.begin());
 }
 bool StoreUserDefinedParameter(const Identifier& option) {
   if (option == "column_types" || option == "types" || option == "dtypes" ||

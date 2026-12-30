@@ -571,8 +571,10 @@ void GroupedAggregateHashTable::CopyRows(data_ptr_t* rows,
   groups.Initialize(Allocator::DefaultAllocator(), group_types);
   AggregateHTLookupState lookup_state;
   Vector sources(LogicalType::POINTER);
+  Vector hashes(LogicalType::HASH);
   Vector targets(LogicalType::POINTER);
   const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);
+  const auto hash_data = FlatVector::GetDataMutable<hash_t>(hashes);
   for (idx_t offset = 0; offset < row_count; offset += STANDARD_VECTOR_SIZE) {
     const auto chunk_count =
       std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
@@ -581,7 +583,11 @@ void GroupedAggregateHashTable::CopyRows(data_ptr_t* rows,
     GatherGroups(lookup_state, sources,
                  *FlatVector::IncrementalSelectionVector(), chunk_count,
                  groups);
-    FindOrCreateGroups(groups, targets);
+    std::transform(
+      source_data, source_data + chunk_count, hash_data,
+      [&](const_data_ptr_t row) { return Load<hash_t>(row + hash_offset); });
+    FlatVector::SetSize(hashes, chunk_count);
+    FindOrCreateGroups(groups, hashes, targets, state.new_groups);
     FlatVector::SetSize(targets, chunk_count);
     RowOperations::CombineStates(state.row_state, *layout_ptr, sources, targets,
                                  AggregateCombineType::PRESERVE_INPUT);

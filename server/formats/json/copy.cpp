@@ -11,6 +11,7 @@
 
 #include <absl/strings/match.h>
 
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -139,7 +140,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
   identifier_map_t<std::vector<Value>> csv_copy_options{
     {"file_extension",
      {is_geojsonl ? "geojsonl" : (is_geojson ? "geojson" : "json")}}};
-  for (const auto* option : CopyOptionsByName(copy_info.options)) {
+  for (const auto* option : irs::containers::EntriesByKey(copy_info.options)) {
     auto& [option_name, option_values] = *option;
     if (option_name == "dateformat" || option_name == "date_format") {
       date_format = ParseDateFormatOption(
@@ -432,7 +433,8 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(
   std::optional<std::string> id_column;
   bool write_bbox = false;
   identifier_map_t<std::vector<Value>> file_options;
-  for (auto& [name, values] : input.info.options) {
+  for (const auto* option : irs::containers::EntriesByKey(input.info.options)) {
+    const auto& [name, values] = *option;
     if (name == "array") {
       result->array = BooleanValue::Get(values[0]);
     } else if (name == "dateformat") {

@@ -233,7 +233,7 @@ void HivePartitioning::ApplyFiltersToFileList(
   std::vector<OpenFileInfo> pruned_files;
   std::vector<bool> have_preserved_filter(filters.size(), false);
   std::vector<std::unique_ptr<Expression>> pruned_filters;
-  irs::containers::FlatHashSet<idx_t> filters_applied_to_files;
+  std::vector<bool> have_applied_filter(filters.size(), false);
   auto table_index = info.table_index;
 
   if ((!filter_info.filename_enabled && !filter_info.hive_enabled) ||
@@ -273,8 +273,9 @@ void HivePartitioning::ApplyFiltersToFileList(
         // filter evaluates to false
         should_prune_file = true;
         // convert the filter to a table filter.
-        if (filters_applied_to_files.insert(j).second) {
+        if (!have_applied_filter[j]) {
           info.extra_info.file_filters += filter->ToString();
+          have_applied_filter[j] = true;
         }
       }
     }

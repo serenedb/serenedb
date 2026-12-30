@@ -19,6 +19,7 @@
 
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/formats/arrow/appender.hpp"
@@ -97,7 +98,8 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
   bind_data->compression =
     ArrowIpcCompressionOptions::Parse(input.info.options);
 
-  for (auto& option : input.info.options) {
+  for (const auto* entry : irs::containers::EntriesByKey(input.info.options)) {
+    const auto& option = *entry;
     const auto loption =
       absl::AsciiStrToLower(option.first.GetIdentifierName());
     if (loption == "size_metadata") {

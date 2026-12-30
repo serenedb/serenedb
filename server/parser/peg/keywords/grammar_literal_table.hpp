@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "server/parser/peg/literal_info.hpp"
 #include "server/parser/peg/parser.hpp"
@@ -101,17 +102,16 @@ class GrammarLiteralTable {
 
   idx_t FindSlot(std::string_view text) const {
     const LiteralKey key(text);
-    const auto mask = literal_ids.size() - 1;
-    auto slot = absl::HashOf(key) & mask;
-    while (literal_ids[slot]) {
-      auto& literal = literals[literal_ids[slot] - 1];
-      if (literal.key == key && (text.size() <= SwarEnds::MAX_TEXT_SIZE ||
-                                 absl::EqualsIgnoreCase(literal.text, text))) {
-        break;
-      }
-      slot = (slot + 1) & mask;
-    }
-    return slot;
+    return irs::ProbeSlots(
+      literal_ids.size(), absl::HashOf(key), [&](size_t slot) {
+        if (!literal_ids[slot]) {
+          return true;
+        }
+        const auto& literal = literals[literal_ids[slot] - 1];
+        return literal.key == key &&
+               (text.size() <= SwarEnds::MAX_TEXT_SIZE ||
+                absl::EqualsIgnoreCase(literal.text, text));
+      });
   }
 
   void AddLiterals(const PEGExpression& expression);

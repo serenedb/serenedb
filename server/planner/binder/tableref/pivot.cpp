@@ -137,7 +137,7 @@ static Identifier NameInSource(BindContext& source,
 
 static void ExtractPivotExpressions(BindContext& source,
                                     ParsedExpression& root_expr,
-                                    identifier_set_t& handled_columns,
+                                    std::vector<Identifier>& columns,
                                     optional_ptr<DummyBinding> macro_binding) {
   ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
     root_expr, [&](const ColumnRefExpression& child_colref) {
@@ -157,7 +157,7 @@ static void ExtractPivotExpressions(BindContext& source,
         throw BinderException(
           child_colref, "PIVOT expression cannot contain qualified columns");
       }
-      handled_columns.insert(NameInSource(source, child_colref));
+      columns.push_back(NameInSource(source, child_colref));
     });
 }
 
@@ -936,7 +936,7 @@ static bool HasStar(const std::unique_ptr<ParsedExpression>& aggregate) {
 
 static PivotRows BindPivotRows(Binder& binder, PivotRef& ref,
                                std::span<const Identifier> star,
-                               const identifier_set_t& aggregated,
+                               std::span<const Identifier> aggregated,
                                std::vector<Identifier>& groups,
                                const PivotExpressions& computed) {
   SelectNode select;
@@ -1041,17 +1041,16 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
     }
   }
 
-  identifier_set_t handled_columns;
+  std::vector<Identifier> aggregated;
   for (FunctionExpression& aggregate : pivot_aggregates) {
-    ExtractPivotExpressions(tables, aggregate, handled_columns, macro_binding);
+    ExtractPivotExpressions(tables, aggregate, aggregated, macro_binding);
   }
-  const auto aggregated = handled_columns;
+  std::vector<Identifier> pivoted;
   PivotExpressions computed;
   std::vector<LogicalType> types;
   for (auto& pivot_column : ref.pivots) {
     for (auto& expression : pivot_column.pivot_expressions) {
-      ExtractPivotExpressions(tables, *expression, handled_columns,
-                              macro_binding);
+      ExtractPivotExpressions(tables, *expression, pivoted, macro_binding);
       auto copy = expression->Copy();
       WhereBinder where{*source, context};
       where.target_type = LogicalType::INVALID;
@@ -1064,6 +1063,8 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
   const auto star = ColumnsIn(all_columns);
   auto groups = ref.groups;
   if (groups.empty()) {
+    identifier_set_t handled_columns{aggregated.begin(), aggregated.end()};
+    handled_columns.insert(pivoted.begin(), pivoted.end());
     absl::c_copy_if(star, std::back_inserter(groups),
                     [&](const Identifier& column) {
                       return !handled_columns.contains(column);
@@ -1295,11 +1296,16 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
     }
   }
   if (!handled_columns.empty()) {
-    for (auto& entry : handled_columns) {
-      throw BinderException(ref,
-                            "Column %s referenced in UNPIVOT but no matching "
-                            "entry was found in the table",
-                            entry);
+    for (const auto& entry : unpivot_entries) {
+      const auto missing = absl::c_find_if(
+        entry.column_names,
+        [&](const Identifier& name) { return handled_columns.contains(name); });
+      if (missing != entry.column_names.end()) {
+        throw BinderException(ref,
+                              "Column %s referenced in UNPIVOT but no matching "
+                              "entry was found in the table",
+                              *missing);
+      }
     }
   }
   std::vector<Value> unpivot_names;

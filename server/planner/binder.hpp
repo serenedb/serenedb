@@ -405,7 +405,7 @@ struct GlobalBinderState {
   StatementProperties prop;
   std::vector<std::unique_ptr<UsingColumnSet>> using_column_sets;
   optional_ptr<BoundParameterMap> parameters;
-  irs::containers::FlatHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
+  irs::containers::NodeHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
     expanded_triggers;
   irs::containers::FlatHashMap<const QueryNode*, TriggerBase> trigger_bases;
   const sdb::catalog::Object* created = nullptr;

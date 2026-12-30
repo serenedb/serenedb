@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -697,11 +698,11 @@ void Binder::ExpandStarExpression(
         }
       }
       // check if all expressions found a match
-      for (auto& entry : selected_set) {
-        if (!entry.second) {
+      for (const auto* entry : irs::containers::EntriesByKey(selected_set)) {
+        if (!entry->second) {
           throw BinderException(
             "Column \"%s\" was selected but was not found in the FROM clause",
-            entry.first);
+            entry->first);
         }
       }
       star_list = std::move(new_list);

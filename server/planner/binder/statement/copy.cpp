@@ -23,6 +23,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -145,7 +146,7 @@ void Binder::CheckCopyOptions(
   CopyInfo& info) {
   const auto mode =
     info.is_from ? CopyOptionMode::READ_ONLY : CopyOptionMode::WRITE_ONLY;
-  for (auto* given_option : CopyOptionsByName(info.options)) {
+  for (auto* given_option : irs::containers::EntriesByKey(info.options)) {
     auto& [name, values] = *given_option;
     const auto entry = known.find(name);
     if (entry == known.end()) {
@@ -598,7 +599,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
 
   auto original_options = stmt.info->options;
   stmt.info->options.clear();
-  for (auto& [option_name, option_values] : original_options) {
+  for (auto* option : irs::containers::EntriesByKey(original_options)) {
+    auto& [option_name, option_values] = *option;
     if (option_name == "use_tmp_file") {
       parsed_options.use_tmp_file =
         GetBooleanArg(context, option_name, option_values);
@@ -1009,7 +1011,8 @@ void Binder::BindCopyOptions(CopyInfo& info) {
     info.file_path_expression.reset();
   }
   std::unique_ptr<ParsedExpression> partition_path;
-  for (auto& [option_name, option_expr] : info.parsed_options) {
+  for (auto* option : irs::containers::EntriesByKey(info.parsed_options)) {
+    auto& [option_name, option_expr] = *option;
     if (option_name == "partition_path") {
       // bound later against the partition columns
       if (!option_expr) {

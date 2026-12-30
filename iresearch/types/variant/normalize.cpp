@@ -11,6 +11,10 @@
 
 #include "iresearch/types/variant/normalize.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <utility>
+
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
@@ -177,38 +181,42 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData& variant,
                                     const VariantNestedData& nested_data,
                                     idx_t depth,
                                     VariantNormalizerState& state) {
-  state.blob_size += EncodingUtil::EncodeUnsignedLEB128(
-    state.GetDestination(), nested_data.child_count);
-  if (!nested_data.child_count) {
+  VariantFields fields;
+  fields.reserve(nested_data.child_count);
+  for (idx_t i = 0; i < nested_data.child_count; i++) {
+    const auto child = nested_data.children_idx + i;
+    fields.push_back(
+      {variant.GetKey(row, variant.GetKeysIndex(row, child)), child});
+  }
+  VisitFields(variant, row, std::move(fields), depth, state);
+}
+
+void VariantNormalizer::VisitFields(const UnifiedVariantVectorData& variant,
+                                    idx_t row, VariantFields fields,
+                                    idx_t depth,
+                                    VariantNormalizerState& state) {
+  state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(),
+                                                        fields.size());
+  if (fields.empty()) {
     return;
   }
   uint32_t children_idx = state.children_size;
   uint32_t keys_idx = state.keys_size;
   state.blob_size +=
     EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), children_idx);
-  state.children_size += nested_data.child_count;
-  state.keys_size += nested_data.child_count;
+  state.children_size += fields.size();
+  state.keys_size += fields.size();
 
-  //! First iterate through all fields to populate the map of key -> field
-  std::map<std::string, idx_t> sorted_fields;
-  for (idx_t i = 0; i < nested_data.child_count; i++) {
-    auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
-    auto& key = variant.GetKey(row, keys_index);
-    sorted_fields.emplace(key, i);
-  }
-
-  //! Then visit the fields in sorted order
-  for (auto& entry : sorted_fields) {
-    auto source_children_idx = nested_data.children_idx + entry.second;
-
+  absl::c_sort(fields, [](const VariantField& lhs, const VariantField& rhs) {
+    return lhs.name < rhs.name;
+  });
+  for (const auto& [name, child] : fields) {
     //! Add the key of the field to the result
-    auto keys_index = variant.GetKeysIndex(row, source_children_idx);
-    auto& key = variant.GetKey(row, keys_index);
-    auto dict_index = state.GetOrCreateIndex(key);
-    state.keys_selvec.set_index(state.keys_offset + keys_idx, dict_index);
+    state.keys_selvec.set_index(state.keys_offset + keys_idx,
+                                state.GetOrCreateIndex(name));
 
     //! Visit the child value
-    auto values_index = variant.GetValuesIndex(row, source_children_idx);
+    auto values_index = variant.GetValuesIndex(row, child);
     state.values_indexes[children_idx] = state.values_size;
     state.keys_indexes[children_idx] = keys_idx;
     children_idx++;

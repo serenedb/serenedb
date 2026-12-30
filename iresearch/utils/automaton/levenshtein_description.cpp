@@ -28,7 +28,7 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/meta/std.hpp"
 
 namespace irs {
@@ -156,7 +156,7 @@ class ParametricStates {
   size_t Size() const noexcept { return _states.size(); }
 
  private:
-  containers::FlatHashMap<ParametricState, uint32_t> _states;
+  containers::NodeHashMap<ParametricState, uint32_t> _states;
   std::vector<const ParametricState*> _states_by_id;
 };
 

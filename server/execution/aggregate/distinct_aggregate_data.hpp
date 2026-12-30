@@ -11,7 +11,9 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include <vector>
+
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/aggregate/grouped_aggregate_data.hpp"
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 
@@ -32,9 +34,9 @@ struct DistinctAggregateCollectionInfo {
   idx_t table_count;
   //! Occupied tables, not equal to indices if aggregates share input data
   std::vector<idx_t> table_indices;
-  //! This indirection is used to allow two aggregates to share the same input
-  //! data
-  irs::containers::FlatHashMap<idx_t, idx_t> table_map;
+  //! The table of every distinct aggregate, at the index of the aggregate. This
+  //! indirection is used to allow two aggregates to share the same input data
+  std::vector<optional_idx> table_map;
   const std::vector<std::unique_ptr<Expression>>& aggregates;
   // Total amount of children of the distinct aggregates
   idx_t total_child_count;

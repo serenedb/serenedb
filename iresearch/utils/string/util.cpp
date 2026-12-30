@@ -37,6 +37,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -608,9 +609,9 @@ std::string StringUtil::ToJSONMap(
   const irs::containers::FlatHashMap<std::string, std::string>& map) {
   JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
   writer.StartObject();
-  for (auto& entry : map) {
-    writer.Key(entry.first);
-    writer.String(entry.second);
+  for (const auto* entry : irs::containers::EntriesByKey(map)) {
+    writer.Key(entry->first);
+    writer.String(entry->second);
   }
   writer.EndObject();
   return writer.ToString();
@@ -639,9 +640,9 @@ std::string StringUtil::ExceptionToJSONMap(
   writer.String(Exception::ExceptionTypeToString(type));
   writer.Key("exception_message");
   writer.String(message);
-  for (auto& entry : map) {
-    writer.Key(entry.first);
-    writer.String(entry.second);
+  for (const auto* entry : irs::containers::EntriesByKey(map)) {
+    writer.Key(entry->first);
+    writer.String(entry->second);
   }
   writer.EndObject();
   return writer.ToString();

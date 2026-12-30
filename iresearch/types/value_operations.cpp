@@ -13,10 +13,8 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
-#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
@@ -156,22 +154,8 @@ static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
       return OP::Operation(StringValue::Get(left), StringValue::Get(right));
     case PhysicalType::STRUCT: {
       if (left_type.id() == LogicalTypeId::VARIANT) {
-        Vector left_vec(left, count_t(1));
-        Vector right_vec(right, count_t(1));
-
-        RecursiveUnifiedVectorFormat left_format;
-        RecursiveUnifiedVectorFormat right_format;
-        Vector::RecursiveToUnifiedFormat(left_vec, left_format);
-        Vector::RecursiveToUnifiedFormat(right_vec, right_format);
-
-        UnifiedVariantVectorData left_variant_data(left_format);
-        UnifiedVariantVectorData right_variant_data(right_format);
-
-        auto left_value =
-          VariantUtils::ConvertVariantToValue(left_variant_data, 0, 0);
-        auto right_value =
-          VariantUtils::ConvertVariantToValue(right_variant_data, 0, 0);
-        return TemplatedBooleanOperation<OP>(left_value, right_value);
+        return OP::Operation(VariantValue::GetKey(left),
+                             VariantValue::GetKey(right));
       }
       auto& left_children = StructValue::GetChildren(left);
       auto& right_children = StructValue::GetChildren(right);

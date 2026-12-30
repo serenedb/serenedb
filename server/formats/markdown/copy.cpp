@@ -20,6 +20,7 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -111,7 +112,8 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
   result->compression_level = compression.level;
 
   // Parse options
-  for (auto& option : options) {
+  for (const auto* entry : irs::containers::EntriesByKey(options)) {
+    const auto& option = *entry;
     auto loption = absl::AsciiStrToLower(option.first.GetIdentifierName());
     auto& value = option.second;
 

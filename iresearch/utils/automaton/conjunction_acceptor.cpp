@@ -22,7 +22,9 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
@@ -241,18 +243,19 @@ RegexpConjunction::State RegexpConjunction::InternLocked(
     accept = accept && parts[i]->accept;
     unknown = unknown || parts[i]->unknown;
   }
-  if (const auto it = _rows.find(parts); it != _rows.end()) {
-    return it->second;
-  }
   if (_arena.Size() + RowBytes<Row>(_classes) > _max_mem) {
-    return _unknown;
+    const auto known = _rows.find(parts);
+    return known == _rows.end() ? _unknown : known->second;
   }
-  Row* row = NewRow<Row>(_arena, _classes);
-  row->parts = parts;
-  row->accept = accept;
-  row->unknown = unknown;
-  _rows.emplace(parts, row);
-  return row;
+  return containers::FindOrMake(_rows, parts,
+                                [&] {
+                                  Row* row = NewRow<Row>(_arena, _classes);
+                                  row->parts = parts;
+                                  row->accept = accept;
+                                  row->unknown = unknown;
+                                  return std::pair{parts, row};
+                                })
+    ->second;
 }
 
 FuzzyConjunction::FuzzyConjunction(
@@ -307,10 +310,11 @@ size_t FuzzyConjunction::RowSize() const noexcept {
   return RowBytes<Row>(_classes);
 }
 
+bool FuzzyConjunction::IsFullLocked() const noexcept {
+  return _arena.Size() + RowSize() > _max_mem;
+}
+
 FuzzyConjunction::Row* FuzzyConjunction::NewRowLocked() const {
-  if (_arena.Size() + RowBytes<Row>(_classes) > _max_mem) {
-    return nullptr;
-  }
   return NewRow<Row>(_arena, _classes);
 }
 
@@ -390,24 +394,25 @@ FuzzyConjunction::State FuzzyConjunctionOf<A>::InternLocked(
       return _dead;
     }
   }
-  const auto [it, inserted] = _rows.try_emplace(Key{parts, state}, nullptr);
-  if (!inserted) {
-    return it->second;
+  const Key key{parts, state};
+  if (IsFullLocked()) {
+    const auto known = _rows.find(key);
+    return known == _rows.end() ? _unknown : known->second;
   }
-  Row* row = NewRowLocked();
-  if (!row) {
-    _rows.erase(it);
-    return _unknown;
-  }
-  row->parts = parts;
-  row->fuzzy = AutomatonState(state);
-  row->accept = _fuzzy->Accept(state, row->distance);
-  for (size_t i = 0; i != _size; ++i) {
-    row->accept = row->accept && parts[i]->accept;
-    row->unknown = row->unknown || parts[i]->unknown;
-  }
-  it->second = row;
-  return row;
+  return containers::FindOrMake(
+           _rows, key,
+           [&] {
+             Row* row = NewRowLocked();
+             row->parts = parts;
+             row->fuzzy = AutomatonState(state);
+             row->accept = _fuzzy->Accept(state, row->distance);
+             for (size_t i = 0; i != _size; ++i) {
+               row->accept = row->accept && parts[i]->accept;
+               row->unknown = row->unknown || parts[i]->unknown;
+             }
+             return std::pair{key, row};
+           })
+    ->second;
 }
 
 void FuzzyConjunction::InternStart() {

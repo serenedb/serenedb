@@ -20,6 +20,7 @@
 #include <span>
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -2397,7 +2398,8 @@ PEGTransformerFactory::TransformStarExpression(
   auto& replaced = result->ReplaceListMutable();
   if (replace_list) {
     replaced = std::move(*replace_list);
-    for (const auto& [column, _] : replaced) {
+    for (const auto* entry : irs::containers::EntriesByKey(replaced)) {
+      const auto& column = entry->first;
       if (excluded.contains(QualifiedColumnName{column})) {
         refuse_in_both(column, "EXCLUDE", "REPLACE");
       }
@@ -2405,7 +2407,8 @@ PEGTransformerFactory::TransformStarExpression(
   }
   if (rename_list) {
     auto& renamed = result->RenameListMutable();
-    for (const auto& [column, name] : *rename_list) {
+    for (const auto* entry : irs::containers::EntriesByKey(*rename_list)) {
+      const auto& [column, name] = *entry;
       if (excluded.contains(column)) {
         refuse_in_both(column.ToString(), "EXCLUDE", "RENAME");
       }

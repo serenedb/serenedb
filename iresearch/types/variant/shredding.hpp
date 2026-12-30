@@ -53,7 +53,7 @@ struct VariantShreddingStats {
  public:
   VariantColumnStatsData& GetOrCreateElement(idx_t parent_index);
   VariantColumnStatsData& GetOrCreateField(idx_t parent_index,
-                                           const std::string& name);
+                                           std::string_view name);
 
   VariantColumnStatsData& GetColumnStats(idx_t index);
   const VariantColumnStatsData& GetColumnStats(idx_t index) const;

@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 
 namespace duckdb {
 
@@ -42,11 +43,11 @@ std::string ExecuteStatement::ToString() const {
                     " := ", value);
     separator = ", ";
   };
-  for (const auto& [parameter, value] : named_values) {
-    add(parameter, value->ToString());
+  for (const auto* entry : irs::containers::EntriesByKey(named_values)) {
+    add(entry->first, entry->second->ToString());
   }
-  for (const auto& [parameter, value] : bound_values) {
-    add(parameter, value.GetValue().ToSQLString());
+  for (const auto* entry : irs::containers::EntriesByKey(bound_values)) {
+    add(entry->first, entry->second.GetValue().ToSQLString());
   }
   absl::StrAppend(&text, separator == "(" ? "" : ")", ";");
   return text;

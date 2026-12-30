@@ -507,6 +507,9 @@ struct TypeValue {
 struct VariantValue {
   //! Convert a (non-null) VARIANT-typed Value back to a plain Value
   static Value GetValue(const Value& variant_val);
+  //! What decides whether two (non-null) VARIANT-typed Values are equal and
+  //! which one comes first (see VariantKeyEncoder)
+  static std::string GetKey(const Value& variant_val);
 };
 
 //! Return the internal integral value for any type that is stored as an

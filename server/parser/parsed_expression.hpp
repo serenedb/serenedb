@@ -123,8 +123,6 @@ class ParsedExpression : public BaseExpression {
   uint16_t parts_behind = 0;
   uint32_t node : kNodeBits = 0;
   uint32_t scope : kScopeBits = 0;
-
- protected:
 };
 
 }  // namespace duckdb

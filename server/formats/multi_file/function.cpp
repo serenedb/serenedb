@@ -23,6 +23,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
@@ -286,7 +287,8 @@ class MultiFileFunction : public TableFunction {
     interface->InitializeFileOptions(file_options);
     file_options.auto_detect_hive_partitioning = false;
 
-    for (auto& [option_name, option_values] : input.info.options) {
+    for (auto* option : irs::containers::EntriesByKey(input.info.options)) {
+      auto& [option_name, option_values] = *option;
       if (multi_file_reader->ParseCopyOption(option_name, option_values,
                                              file_options)) {
         continue;

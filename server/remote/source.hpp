@@ -426,7 +426,7 @@ class Descriptions final {
   absl::Mutex _mutex;
   irs::containers::FlatHashSet<EntryPtr, ByName, ByName> _entries
     ABSL_GUARDED_BY(_mutex);
-  irs::containers::FlatHashMap<uint64_t, Entry*> _numbers
+  irs::containers::FlatHashMap<uint64_t, EntryPtr> _numbers
     ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<std::string, Query> _queries
     ABSL_GUARDED_BY(_mutex);

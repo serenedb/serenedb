@@ -15,6 +15,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/containers/find_or_make.hpp"
+
 namespace duckdb {
 
 JoinRelationSet::JoinRelationSet(std::span<const RelationIndex> relations)
@@ -66,8 +68,8 @@ bool JoinRelationSet::Intersects(const JoinRelationSet& left,
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
   std::span<const RelationIndex> relations) {
-  return **_sets.lazy_emplace(relations, [&](const auto& construct) {
-    construct(std::make_unique<JoinRelationSet>(relations));
+  return **irs::containers::FindOrMake(_sets, relations, [&] {
+    return std::make_unique<JoinRelationSet>(relations);
   });
 }
 

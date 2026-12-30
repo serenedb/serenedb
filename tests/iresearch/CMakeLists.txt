@@ -257,10 +257,14 @@ add_library(
     utils/compression/fsst_test.cpp
     utils/containers/bit_tree_test.cpp
     utils/containers/bitset_test.cpp
+    utils/containers/entries_by_key_test.cpp
+    utils/containers/find_or_make_test.cpp
+    utils/containers/insertion_order_preserving_map_test.cpp
     utils/containers/lru_cache_test.cpp
     utils/containers/object_pool_test.cpp
     utils/containers/primitive_dictionary_test.cpp
     utils/containers/ranked_multiset_test.cpp
+    utils/containers/row_keys_test.cpp
     utils/containers/wavelet_matrix_test.cpp
     utils/debug/assert_test.cpp
     utils/distance/string_distance_test.cpp
@@ -270,6 +274,7 @@ add_library(
     utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp
+    utils/hash/probe_test.cpp
     utils/hash/scatter_test.cpp
     utils/icu/normalize_test.cpp
     utils/icu/segment/case_test.cpp

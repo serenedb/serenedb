@@ -28,7 +28,9 @@
 #include <numeric>
 #include <span>
 #include <string>
+#include <utility>
 
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
@@ -281,28 +283,21 @@ std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {
   static uint64_t clock = 0;
 
   const auto& key = tz.GetId();
+  const auto build = [&] {
+    auto lut = std::make_shared<const ZoneLUT>(tz);
+    return std::pair{key, CacheEntry{lut->IsValid() ? std::move(lut) : nullptr}};
+  };
 
   absl::MutexLock guard(lock);
-  auto entry = cache.find(key);
-  if (entry != cache.end()) {
-    entry->second.last_use = ++clock;
-    return entry->second.lut;
+  const auto entry = irs::containers::FindOrMake(cache, key, build);
+  entry->second.last_use = ++clock;
+  auto lut = entry->second.lut;
+  if (cache.size() > CACHE_LIMIT) {
+    cache.erase(absl::c_min_element(
+      cache, [](const auto& lhs, const auto& rhs) {
+        return lhs.second.last_use < rhs.second.last_use;
+      }));
   }
-  std::shared_ptr<const ZoneLUT> lut;
-  auto built = std::make_shared<ZoneLUT>(tz);
-  if (built->IsValid()) {
-    lut = std::move(built);
-  }
-  if (cache.size() >= CACHE_LIMIT) {
-    auto victim = cache.begin();
-    for (auto it = cache.begin(); it != cache.end(); ++it) {
-      if (it->second.last_use < victim->second.last_use) {
-        victim = it;
-      }
-    }
-    cache.erase(victim);
-  }
-  cache.emplace(key, CacheEntry{lut, ++clock});
   return lut;
 }
 

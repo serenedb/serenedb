@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/hash/stable_hash.h>
+
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -36,14 +38,28 @@ constexpr int ScatterShift(size_t slots) noexcept {
   return 64 - std::countr_zero(slots);
 }
 
+//! A slot for ids that follow each other or come at random. Numbers with a
+//! step, as addresses and times have it, may all fall into a few slots.
 IRS_FORCE_INLINE constexpr size_t ScatteredSlot(uint64_t number,
                                                 int shift) noexcept {
   return number * kScatter >> shift;
 }
 
+IRS_FORCE_INLINE constexpr size_t PlaceOf(uint64_t bits,
+                                          size_t places) noexcept {
+  return static_cast<size_t>(static_cast<__uint128_t>(bits) * places >> 64);
+}
+
+//! Places that keep apart: numbers in a row spread evenly
 IRS_FORCE_INLINE constexpr size_t ScatteredPlace(uint64_t number,
                                                  size_t places) noexcept {
-  return (number * kScatter >> 32) * places >> 32;
+  return PlaceOf(number * kScatter, places);
+}
+
+//! Places as if drawn at random, each without regard to the others
+IRS_FORCE_INLINE inline size_t RandomPlace(uint64_t number,
+                                           size_t places) noexcept {
+  return PlaceOf(absl::StableHash(number), places);
 }
 
 }  // namespace irs

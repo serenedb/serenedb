@@ -35,6 +35,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/value_map.hpp"
 #include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -57,13 +58,20 @@ constexpr auto kBytes = [] {
 
 class Rows {
  public:
-  Rows() {
+  explicit Rows(bool has_nulls = false) : _has_nulls{has_nulls} {
     _columns.reserve(2 * kKinds);
     for (const auto& type :
          {duckdb::LogicalType::USMALLINT, duckdb::LogicalType::BLOB,
           duckdb::LogicalType::UINTEGER, duckdb::LogicalType::UHUGEINT,
           duckdb::LogicalType::DOUBLE, duckdb::LogicalType::UBIGINT}) {
       duckdb::FlatVector::SetSize(_columns.emplace_back(type, kRows), kRows);
+    }
+    for (size_t kind = 0; kind < kKinds; ++kind) {
+      for (duckdb::idx_t i = 0; i < kRows; ++i) {
+        if (IsNull(kind, i)) {
+          duckdb::FlatVector::SetNull(_columns[kind], i, true);
+        }
+      }
     }
     for (size_t kind = 0; kind < kKinds; ++kind) {
       _columns.push_back(duckdb::Vector::Ref(_columns[kind]));
@@ -83,8 +91,31 @@ class Rows {
 
   std::span<const duckdb::Vector> Columns() const { return _columns; }
 
+  bool IsNull(size_t column, duckdb::idx_t row) const {
+    if (!_has_nulls) {
+      return false;
+    }
+    switch (column % kKinds) {
+      case 0:
+        return row % 5 == 0;
+      case 1:
+        return row / 64 % 3 == 1;
+      case 2:
+        return row % 64 == 63;
+      case 3:
+        return row / 128 % 2 == 0;
+      case 4:
+        return false;
+      default:
+        return row % 2 == 0;
+    }
+  }
+
   template<typename H>
   H Combine(H state, size_t column, duckdb::idx_t row) {
+    if (IsNull(column, row)) {
+      return H::combine(std::move(state), duckdb::VectorOperations::kNullHash);
+    }
     switch (column % kKinds) {
       case 0:
         return H::combine(std::move(state), U16()[row]);
@@ -113,6 +144,7 @@ class Rows {
   double* F64() { return Data<double>(4); }
   uint64_t* U64() { return Data<uint64_t>(5); }
 
+  bool _has_nulls;
   std::vector<duckdb::Vector> _columns;
 };
 
@@ -182,7 +214,7 @@ TEST(Hash, StringsArePinned) {
       digest = digest * 31 + hash;
     }
   }
-  EXPECT_EQ(digest, 0x296b53a44745d0f0ULL);
+  EXPECT_EQ(digest, 0xcabb6b846e602f97ULL);
 }
 
 TEST(Hash, ValuesHashLikeTheirColumn) {
@@ -223,11 +255,63 @@ TEST(Hash, RowsArePinnedAndHashLikeTheirValues) {
       }
     }
   }
-  EXPECT_EQ(digest, 0x03e42bf5b2604a55ULL);
+  EXPECT_EQ(digest, 0x36734a505a9fa9f6ULL);
+}
+
+TEST(Hash, NullsHashAsOneWordOfTheirRow) {
+  Rows rows{true};
+  const auto columns = rows.Columns();
+  for (size_t first = 0; first < columns.size(); ++first) {
+    for (size_t count = 1; first + count <= columns.size(); ++count) {
+      const auto hashes = HashAll(columns.subspan(first, count), kRows);
+      for (duckdb::idx_t row = 0; row < kRows; ++row) {
+        ASSERT_EQ(hashes[row],
+                  count == 1 && rows.IsNull(first, row)
+                    ? duckdb::VectorOperations::kNullHash
+                    : absl::StableHash(RowValues{rows, first, count, row}))
+          << "first " << first << " count " << count << " row " << row;
+      }
+    }
+  }
+}
+
+TEST(Hash, StoredDictionariesHashLikeTheirValues) {
+  Rows rows{true};
+  const auto& texts = rows.Columns()[1];
+  auto dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
+    texts.GetType(), kRows);
+  duckdb::SelectionVector shuffled{kRows};
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    dictionary->data.SetValue(i, texts.GetValue(i));
+    shuffled.set_index(i, i * 7919 % kRows);
+  }
+  std::vector<duckdb::Vector> stored;
+  stored.emplace_back(texts.GetType(), nullptr, 0)
+    .Dictionary(std::move(dictionary), shuffled, kRows);
+  ASSERT_TRUE(duckdb::DictionaryVector::CanCacheHashes(stored[0]));
+  std::vector<duckdb::Vector> sliced;
+  sliced.emplace_back(texts, shuffled, kRows);
+  for (size_t kind = 0; kind < kKinds; ++kind) {
+    EXPECT_EQ(HashAll(stored, kRows), HashAll(sliced, kRows)) << kind;
+    stored.push_back(duckdb::Vector::Ref(rows.Columns()[kind]));
+    sliced.push_back(duckdb::Vector::Ref(rows.Columns()[kind]));
+  }
+}
+
+TEST(Hash, StructsMayBeDeep) {
+  auto value = duckdb::Value::INTEGER(7);
+  for (size_t level = 0; level < 1000; ++level) {
+    value = duckdb::Value::STRUCT({{"a", std::move(value)}});
+  }
+  const auto constant = HashOne(duckdb::Vector{value, duckdb::count_t{1}});
+  duckdb::Vector flat{value.type()};
+  duckdb::FlatVector::SetSize(flat, 1);
+  flat.SetValue(0, value);
+  EXPECT_EQ(HashAll({&flat, 1}, 1)[0], constant);
 }
 
 TEST(Hash, EqualWhateverTheVectorShape) {
-  Rows rows;
+  Rows rows{true};
   const auto columns = rows.Columns();
   duckdb::Vector nullable{duckdb::LogicalType::BIGINT, kRows};
   duckdb::FlatVector::SetSize(nullable, kRows);
@@ -280,7 +364,8 @@ TEST(Hash, EqualWhateverTheVectorShape) {
     }
 
     for (const duckdb::idx_t row :
-         {duckdb::idx_t{0}, duckdb::idx_t{1}, duckdb::idx_t{12}, kRows - 1}) {
+         {duckdb::idx_t{0}, duckdb::idx_t{1}, duckdb::idx_t{12},
+          duckdb::idx_t{64}, duckdb::idx_t{200}, kRows - 1}) {
       std::vector<duckdb::Vector> constants;
       for (const auto& key : keys) {
         constants.emplace_back(key.GetValue(row), duckdb::count_t{kRows});
@@ -293,10 +378,22 @@ TEST(Hash, EqualWhateverTheVectorShape) {
         duckdb::ConstantVector::GetData<duckdb::hash_t>(constant_hashes)[0],
         expected[row])
         << width << " " << row;
+      duckdb::VectorOperations::Hash(constants, constant_hashes, every_other,
+                                     selected);
+      EXPECT_EQ(
+        duckdb::ConstantVector::GetData<duckdb::hash_t>(constant_hashes)[0],
+        expected[row])
+        << width << " " << row;
 
       constants.back().Reference(keys.back());
-      EXPECT_EQ(HashAll(constants, kRows)[row], expected[row])
-        << width << " " << row;
+      const auto beside_constants = HashAll(constants, kRows);
+      EXPECT_EQ(beside_constants[row], expected[row]) << width << " " << row;
+      duckdb::VectorOperations::Hash(constants, hashes, every_other, selected);
+      for (duckdb::idx_t i = 0; i < selected; ++i) {
+        ASSERT_EQ(at_rows[every_other.get_index(i)],
+                  beside_constants[every_other.get_index(i)])
+          << width << " " << i;
+      }
     }
   }
 }
@@ -436,6 +533,18 @@ TEST(Hash, ValuesHashLikeValueMapsCompare) {
     values.push_back(
       duckdb::Value::ARRAY(duckdb::LogicalType::INTEGER, {integer}));
   }
+  const auto one = duckdb::Value::INTEGER(1);
+  const auto two = duckdb::Value::INTEGER(2);
+  for (const auto& value :
+       {one, duckdb::Value::BIGINT(1), duckdb::Value{"1"},
+        duckdb::Value::STRUCT({{"a", one}, {"b", two}}),
+        duckdb::Value::STRUCT({{"b", two}, {"a", one}})}) {
+    const auto variant = value.DefaultCastAs(duckdb::LogicalType::VARIANT());
+    values.push_back(variant);
+    values.push_back(duckdb::Value::STRUCT({{"x", variant}}));
+    values.push_back(
+      duckdb::Value::LIST(duckdb::LogicalType::VARIANT(), {variant}));
+  }
   const duckdb::ValueEquality equal;
   for (const auto& a : values) {
     for (const auto& b : values) {
@@ -444,7 +553,7 @@ TEST(Hash, ValuesHashLikeValueMapsCompare) {
     }
   }
   const duckdb::value_set_t set{values.begin(), values.end()};
-  EXPECT_EQ(set.size(), values.size() - 2);
+  EXPECT_EQ(set.size(), values.size() - 8);
 }
 
 TEST(Hash, TypesHashLikeTheyCompare) {

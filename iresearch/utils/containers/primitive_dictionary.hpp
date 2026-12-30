@@ -57,10 +57,36 @@ class PrimitiveDictionary {
   static constexpr idx_t HASHED_TOGETHER = 128;
 
   static constexpr uint32_t INVALID_INDEX = static_cast<uint32_t>(-1);
+
+  static uint32_t HashOf(const SRC& value) {
+    return static_cast<uint32_t>(absl::StableHash(value));
+  }
+
+  struct NoHash {};
+  static constexpr bool KEEPS_HASH = std::is_same_v<SRC, string_t>;
+
   struct primitive_dictionary_entry_t {
     SRC value;
     uint32_t index;
+    //! Kept where the entry has room for it, so that a text is not read again
+    //! to grow the table or to see that another one differs
+    [[no_unique_address]] std::conditional_t<KEEPS_HASH, uint32_t, NoHash> hash;
+
     bool IsEmpty() const { return index == INVALID_INDEX; }
+    uint32_t Hash() const {
+      if constexpr (KEEPS_HASH) {
+        return hash;
+      } else {
+        return HashOf(value);
+      }
+    }
+    bool Holds(const SRC& other, uint32_t other_hash) const {
+      if constexpr (KEEPS_HASH) {
+        return hash == other_hash && value == other;
+      } else {
+        return value == other;
+      }
+    }
   };
 
  public:
@@ -96,18 +122,16 @@ class PrimitiveDictionary {
   //! Insert value into dictionary (if not full)
   template<bool ADD_TO_TARGET = false>
   uint32_t Insert(SRC value) {
-    return InsertHashed<ADD_TO_TARGET>(value, absl::StableHash(value));
+    return InsertHashed<ADD_TO_TARGET>(value, HashOf(value));
   }
 
   //! Insert values into dictionary (if not full) and write their indices
   template<bool ADD_TO_TARGET = false>
   void Insert(std::span<const SRC> values, uint32_t* indices) {
-    std::array<uint64_t, HASHED_TOGETHER> hashes;
+    std::array<uint32_t, HASHED_TOGETHER> hashes;
     while (!values.empty()) {
       const auto block = values.first(std::min(values.size(), hashes.size()));
-      absl::c_transform(block, hashes.begin(), [](const SRC& value) {
-        return absl::StableHash(value);
-      });
+      absl::c_transform(block, hashes.begin(), HashOf);
       for (idx_t i = 0; i < block.size(); i++) {
         *indices++ = InsertHashed<ADD_TO_TARGET>(block[i], hashes[i]);
       }
@@ -117,7 +141,7 @@ class PrimitiveDictionary {
 
   //! Get dictionary index of an already inserted value
   uint32_t GetIndex(const SRC& value) const {
-    const auto& entry = Lookup(value, absl::StableHash(value));
+    const auto& entry = Lookup(value, HashOf(value));
     D_ASSERT(!entry.IsEmpty());
     return entry.index;
   }
@@ -191,7 +215,7 @@ class PrimitiveDictionary {
 
  private:
   template<bool ADD_TO_TARGET>
-  uint32_t InsertHashed(SRC value, uint64_t hash) {
+  uint32_t InsertHashed(SRC value, uint32_t hash) {
     if (full) {
       return INVALID_INDEX;
     }
@@ -207,14 +231,18 @@ class PrimitiveDictionary {
       }
       entry->value = value;
       entry->index = size++;
+      if constexpr (KEEPS_HASH) {
+        entry->hash = hash;
+      }
     }
     return entry->index;
   }
 
   //! Look up a value in the dictionary using linear probing
-  primitive_dictionary_entry_t& Lookup(const SRC& value, uint64_t hash) const {
+  primitive_dictionary_entry_t& Lookup(const SRC& value, uint32_t hash) const {
     auto offset = hash & capacity_mask;
-    while (!dictionary[offset].IsEmpty() && dictionary[offset].value != value) {
+    while (!dictionary[offset].IsEmpty() &&
+           !dictionary[offset].Holds(value, hash)) {
       ++offset &= capacity_mask;
     }
     return dictionary[offset];
@@ -236,7 +264,7 @@ class PrimitiveDictionary {
       if (entry.IsEmpty()) {
         continue;
       }
-      auto offset = absl::StableHash(entry.value) & grown_mask;
+      auto offset = entry.Hash() & grown_mask;
       while (!grown_dictionary[offset].IsEmpty()) {
         ++offset &= grown_mask;
       }

@@ -31,6 +31,7 @@
 #include <tuple>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -230,14 +231,17 @@ class StarList final {
         CURSOR_POS(_star.GetQueryLocation().CursorPosition()));
     };
     if (_excluded.size() != _star.ExcludeList().size()) {
-      for (const auto& column : _star.ExcludeList()) {
-        if (!_excluded.contains(&column)) {
-          missing("EXCLUDE", InQuotes(column), column.column);
+      for (const auto* column :
+           irs::containers::EntriesByKey(_star.ExcludeList())) {
+        if (!_excluded.contains(column)) {
+          missing("EXCLUDE", InQuotes(*column), column->column);
         }
       }
     }
     if (_replaced.size() != _star.ReplaceList().size()) {
-      for (const auto& [column, expression] : _star.ReplaceList()) {
+      for (const auto* entry :
+           irs::containers::EntriesByKey(_star.ReplaceList())) {
+        const auto& column = entry->first;
         if (!_replaced.contains(&column)) {
           missing("REPLACE", SQLQuotedIdentifier::ToString(column), column);
         }
@@ -616,23 +620,23 @@ void BindContext::NoteRead(const UsingColumnSet& set) {
 
 void BindContext::ThrowAmbiguous(
   const Identifier& column, const reference_set_t<UsingColumnSet>& sets) const {
-  const auto list = [](std::string* out, const auto& set) {
-    if (set.get().has_name) {
-      absl::StrAppend(out, "[",
-                      absl::StrJoin(set.get().columns, ", ",
-                                    [](std::string* text, const auto& merged) {
-                                      absl::StrAppend(
-                                        text,
-                                        merged.table.name.GetIdentifierName(),
-                                        ".", merged.name.GetIdentifierName());
-                                    }),
-                      "]");
+  std::vector<std::string> meanings;
+  meanings.reserve(sets.size());
+  for (const UsingColumnSet& set : sets) {
+    if (set.has_name) {
+      const auto columns = absl::StrJoin(
+        set.columns, ", ", [](std::string* text, const auto& merged) {
+          absl::StrAppend(text, merged.table.name.GetIdentifierName(), ".",
+                          merged.name.GetIdentifierName());
+        });
+      meanings.push_back(absl::StrCat("[", columns, "]"));
     }
-  };
+  }
+  absl::c_sort(meanings);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
     ERR_MSG("Ambiguous column reference: column \"", column.GetIdentifierName(),
-            "\" can refer to either:\n", absl::StrJoin(sets, "", list)));
+            "\" can refer to either:\n", absl::StrJoin(meanings, "")));
 }
 
 ErrorData BindContext::NotFound(const QualifiedNameView& table) const {

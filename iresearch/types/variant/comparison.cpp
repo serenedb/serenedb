@@ -22,6 +22,9 @@
 
 #include "fast_float/fast_float.h"
 #include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/text/number_float.hpp"
 #include "iresearch/types/uhugeint.hpp"
@@ -30,6 +33,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
+#include "iresearch/vector/operations/sort_key_strings.hpp"
 
 namespace duckdb {
 namespace {
@@ -278,6 +282,19 @@ double NearestDouble(VariantLogicalType type_id, const VariantNode& node) {
   return result;
 }
 
+constexpr char LIST_DELIMITER = 0;
+constexpr char OBJECT_ENTRY = 1;
+
+template<typename OPERATOR>
+void AppendText(string_t text, std::string& key) {
+  const auto start = key.size();
+  key.resize_and_overwrite(
+    start + OPERATOR::GetEncodeLength(text), [&](char* data, size_t size) {
+      OPERATOR::template Encode<false>(data_ptr_cast(data + start), text);
+      return size;
+    });
+}
+
 }  // namespace
 
 VariantComparisonType GetVariantComparisonType(VariantLogicalType type) {
@@ -418,6 +435,120 @@ int64_t VariantGetTimeValue(VariantLogicalType type_id,
     default:
       throw InternalException("VariantGetTimeValue called on non-TIME type");
   }
+}
+
+bool VariantKeyEncoder::AppendNode(const VariantNode& node) {
+  const auto type_id = node.GetTypeId();
+  const auto comparison_type = GetVariantComparisonType(type_id);
+  // write the type rank - this guarantees values are ordered by type first
+  key.push_back(static_cast<char>(comparison_type));
+
+  switch (comparison_type) {
+    case VariantComparisonType::NULL_VALUE:
+      // no payload - the rank fully describes the value
+      break;
+    case VariantComparisonType::BOOLEAN:
+      key.push_back(type_id == VariantLogicalType::BOOL_TRUE ? 1 : 0);
+      break;
+    // all numbers fold into the NUMBER rank and compare by numeric value
+    case VariantComparisonType::NUMBER:
+      VariantAppendNumberKey(type_id, node, key);
+      break;
+    case VariantComparisonType::UUID:
+      VariantAppendFixedKey(node.GetData<hugeint_t>(), key);
+      break;
+    // DATE and all (non-tz) TIMESTAMP precisions fold into the TIMESTAMP rank
+    // and compare as the number of nanoseconds since the epoch (DATE compares
+    // as midnight of that day, TIMESTAMP WITH TIME ZONE as its UTC instant).
+    // int128 is used so that the conversion to nanoseconds is lossless across
+    // the full range of each type. The type rank already separates the tz /
+    // non-tz groups.
+    case VariantComparisonType::TIMESTAMP:
+      VariantAppendFixedKey(VariantGetTimestampValue(type_id, node), key);
+      break;
+    case VariantComparisonType::TIMESTAMP_TZ:
+      VariantAppendFixedKey(VariantGetTimestampTZValue(type_id, node), key);
+      break;
+    // TIME precisions fold into the TIME rank and compare as nanoseconds since
+    // midnight (fits in int64)
+    case VariantComparisonType::TIME:
+      VariantAppendFixedKey(VariantGetTimeValue(type_id, node), key);
+      break;
+    case VariantComparisonType::TIME_TZ:
+      // TIME WITH TIME ZONE requires a dedicated byte-comparable transform
+      VariantAppendFixedKey(node.GetData<dtime_tz_t>().sort_key(), key);
+      break;
+    case VariantComparisonType::INTERVAL:
+      // normalize the interval so that equal intervals encode identically
+      VariantAppendFixedKey(node.GetData<interval_t>().Normalize(), key);
+      break;
+    case VariantComparisonType::VARCHAR:
+      AppendText<SortKeyVarcharOperator>(node.GetString(), key);
+      break;
+    case VariantComparisonType::BLOB:
+    case VariantComparisonType::GEOMETRY:
+      AppendText<SortKeyBlobOperator>(node.GetString(), key);
+      break;
+    case VariantComparisonType::BITSTRING: {
+      // BIT is ordered by its logical bit sequence, not by its raw bytes -
+      // expand each bit to a sort key byte (matching the
+      // bitstring_byte_comparable collation), terminated so a shorter bitstring
+      // (a prefix) sorts before a longer one
+      auto bitstring = node.GetString();
+      auto bit_length = Bit::BitLength(bitstring);
+      for (idx_t bit_idx = 0; bit_idx < bit_length; bit_idx++) {
+        key.push_back(static_cast<char>(Bit::SortKeyByte(bitstring, bit_idx)));
+      }
+      key.push_back(SortKeyWord::STRING_DELIMITER);
+      break;
+    }
+    case VariantComparisonType::ARRAY:
+      open.push_back({.children = node.GetArrayChildren()});
+      return true;
+    case VariantComparisonType::OBJECT:
+      // process the children in string-sorted key order so that objects that
+      // only differ in key order compare equal
+      open.push_back({.children = node.GetObjectChildren(
+                        VariantIterationOrder::LEXICOGRAPHIC)});
+      return true;
+  }
+  return false;
+}
+
+bool VariantKeyEncoder::AppendChildren() {
+  auto& [children, next] = open.back();
+  if (const auto* elements = std::get_if<VariantArrayIterator>(&children)) {
+    while (next != elements->size()) {
+      if (AppendNode((*elements)[next++])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  const auto& entries =
+    std::get<VariantObjectIterator>(children).OrderedEntries();
+  while (next != entries.size()) {
+    const auto& entry = entries[next++];
+    key.push_back(OBJECT_ENTRY);
+    AppendText<SortKeyVarcharOperator>(entry.key, key);
+    if (AppendNode(entry.value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string_view VariantKeyEncoder::Encode(const VariantNode& root) {
+  key.clear();
+  open.clear();
+  AppendNode(root);
+  while (!open.empty()) {
+    if (AppendChildren()) {
+      open.pop_back();
+      key.push_back(LIST_DELIMITER);
+    }
+  }
+  return key;
 }
 
 }  // namespace duckdb

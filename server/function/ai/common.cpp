@@ -266,7 +266,7 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
   const auto values = catalog::ValuesOf(&context, *secret);
   auto get = [&](std::string_view key, std::string_view fallback) {
     duckdb::Value v;
-    if (values->TryGetValue(duckdb::Identifier{key}, v) && !v.IsNull()) {
+    if (values->TryGetValue(key, v) && !v.IsNull()) {
       if (auto value = v.ToString(); !value.empty()) {
         return value;
       }

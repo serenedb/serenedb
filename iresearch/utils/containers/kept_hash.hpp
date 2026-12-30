@@ -21,8 +21,16 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace irs::containers {
+
+//! A finished hash that is the whole key
+struct HashKey {
+  uint64_t hash;
+
+  bool operator==(const HashKey&) const = default;
+};
 
 struct KeptHash {
   using is_transparent = void;

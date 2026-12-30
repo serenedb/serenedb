@@ -14,12 +14,16 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
+#include <functional>
+#include <queue>
 #include <ranges>
+#include <tuple>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/optimizer/join_order/join_node.hpp"
 #include "server/optimizer/join_order/query_graph_manager.hpp"
 #include "server/session/settings/settings.hpp"
@@ -381,95 +385,102 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
   // heuristic to obtain a join ordering now we use Greedy Operator Ordering to
   // construct the result tree first we start out with all the base relations
   // (the to-be-joined relations)
-  std::vector<std::reference_wrapper<JoinRelationSet>>
+  // A relation that got joined leaves its place empty, what it became is
+  // appended
+  std::vector<optional_ptr<JoinRelationSet>>
     join_relations;  // T in the paper
   for (idx_t i = 0; i < query_graph_manager.relation_manager.NumRelations();
        i++) {
-    join_relations.push_back(
+    join_relations.emplace_back(
       query_graph_manager.set_manager.GetJoinRelation(RelationIndex(i)));
   }
-  struct PairCost {
-    bool connected = false;
-    double cost = 0;
+
+  struct ConnectedPair {
+    double cost;
+    idx_t left;
+    idx_t right;
+
+    bool operator>(const ConnectedPair& other) const {
+      return std::tie(cost, left, right) >
+             std::tie(other.cost, other.left, other.right);
+    }
   };
-  irs::containers::FlatHashMap<
-    std::pair<const JoinRelationSet*, const JoinRelationSet*>, PairCost>
-    pair_costs;
-  while (join_relations.size() > 1) {
-    // now in every step of the algorithm, we greedily pick the join between the
-    // to-be-joined relations that has the smallest cost. This is O(r^2) per
-    // step, and every step will reduce the total amount of relations
-    // to-be-joined by 1, so the total cost is O(r^3) in the amount of relations
-    // long is needed to prevent clang-tidy complaints. (idx_t) cannot be added
-    // to an iterator position because it is unsigned.
-    idx_t best_left = 0, best_right = 0;
-    bool found_connection = false;
-    double best_cost = NumericLimits<double>::Maximum();
+  std::priority_queue<ConnectedPair, std::vector<ConnectedPair>, std::greater<>>
+    cheapest_first;
+  const auto add_pair = [&](idx_t left_idx, idx_t right_idx) {
+    auto& left = *join_relations[left_idx];
+    auto& right = *join_relations[right_idx];
+    // check if we can connect these two relations
+    auto& connection = GetConnections(left, right);
+    if (connection.empty()) {
+      return;
+    }
+    // we can check the cost of this connection
+    if (const auto node = EmitPair(left, right, connection)) {
+      cheapest_first.push({node->cost, left_idx, right_idx});
+    }
+  };
+  const auto for_each_pair = [&](const auto& visit) {
     for (idx_t i = 0; i < join_relations.size(); i++) {
       query_graph_manager.context.InterruptCheck();
-      auto left = join_relations[i];
-      for (idx_t j = i + 1; j < join_relations.size(); j++) {
-        auto right = join_relations[j];
-        const auto [entry, is_new] =
-          pair_costs.try_emplace(std::pair(&left.get(), &right.get()));
-        if (is_new) {
-          // check if we can connect these two relations
-          auto& connection = GetConnections(left, right);
-          if (!connection.empty()) {
-            // we can check the cost of this connection
-            if (const auto node = EmitPair(left, right, connection)) {
-              entry->second = {.connected = true, .cost = node->cost};
-            }
-          }
-        }
-        if (!entry->second.connected) {
-          continue;
-        }
-        if (!found_connection || entry->second.cost < best_cost) {
-          // best pair found so far
-          found_connection = true;
-          best_cost = entry->second.cost;
-          best_left = i;
-          best_right = j;
+      for (idx_t j = i + 1; join_relations[i] && j < join_relations.size();
+           j++) {
+        if (join_relations[j]) {
+          visit(i, j);
         }
       }
     }
-    if (!found_connection) {
+  };
+
+  for_each_pair(add_pair);
+  for (auto remaining = join_relations.size(); remaining > 1;) {
+    // now in every step of the algorithm, we greedily pick the join between the
+    // to-be-joined relations that has the smallest cost.
+    while (!cheapest_first.empty() &&
+           (!join_relations[cheapest_first.top().left] ||
+            !join_relations[cheapest_first.top().right])) {
+      cheapest_first.pop();
+    }
+    const bool found_connection = !cheapest_first.empty();
+    idx_t best_left = 0, best_right = 0;
+    if (found_connection) {
+      best_left = cheapest_first.top().left;
+      best_right = cheapest_first.top().right;
+    } else {
       if (ActivateRequiredCrossProducts()) {
-        pair_costs.clear();
+        for_each_pair(add_pair);
         continue;
       }
       // Optimizer-introduced cross products are valid only inside an inner-join
       // companion set (Section 6.2).
-      for (idx_t i = 0; i < join_relations.size(); i++) {
-        auto& left = join_relations[i].get();
-        for (idx_t j = i + 1; j < join_relations.size(); j++) {
-          auto& right = join_relations[j].get();
-          if (!query_graph_manager.CanCreateCrossProduct(left, right)) {
-            continue;
-          }
-          auto left_plan = plans.find(left);
-          auto right_plan = plans.find(right);
-          D_ASSERT(left_plan != plans.end() && right_plan != plans.end());
-          auto cost = left_plan->second->cost + right_plan->second->cost;
-          if (!found_connection || cost < best_cost) {
-            found_connection = true;
-            best_cost = cost;
-            best_left = i;
-            best_right = j;
-          }
+      bool found_cross_product = false;
+      double best_cost = NumericLimits<double>::Maximum();
+      for_each_pair([&](idx_t i, idx_t j) {
+        auto& left = *join_relations[i];
+        auto& right = *join_relations[j];
+        if (!query_graph_manager.CanCreateCrossProduct(left, right)) {
+          return;
         }
-      }
-      if (!found_connection) {
+        auto left_plan = plans.find(left);
+        auto right_plan = plans.find(right);
+        D_ASSERT(left_plan != plans.end() && right_plan != plans.end());
+        auto cost = left_plan->second->cost + right_plan->second->cost;
+        if (!found_cross_product || cost < best_cost) {
+          found_cross_product = true;
+          best_cost = cost;
+          best_left = i;
+          best_right = j;
+        }
+      });
+      if (!found_cross_product) {
         return false;
       }
-      auto& left = join_relations[best_left].get();
-      auto& right = join_relations[best_right].get();
+      auto& left = *join_relations[best_left];
+      auto& right = *join_relations[best_right];
       // create a cross product edge (i.e. edge with empty filter) between these
       // two sets in the query graph
       query_graph_manager.CreateQueryGraphCrossProduct(left, right);
       connection_cache.clear();
-      pair_costs.clear();
       // now emit the pair and continue with the algorithm
       auto& connections = GetConnections(left, right);
       D_ASSERT(!connections.empty());
@@ -481,16 +492,23 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
     }
     // now update the to-be-checked pairs
     // remove left and right, and add the combination
-
-    // important to erase the biggest element first
-    // if we erase the smallest element first the index of the biggest element
-    // changes
     auto& new_set = query_graph_manager.set_manager.Union(
-      join_relations.at(best_left).get(), join_relations.at(best_right).get());
-    D_ASSERT(best_right > best_left);
-    join_relations.erase(join_relations.begin() + (int64_t)best_right);
-    join_relations.erase(join_relations.begin() + (int64_t)best_left);
-    join_relations.push_back(new_set);
+      *join_relations[best_left], *join_relations[best_right]);
+    join_relations[best_left] = nullptr;
+    join_relations[best_right] = nullptr;
+    const auto new_idx = join_relations.size();
+    join_relations.emplace_back(new_set);
+    remaining--;
+    if (!found_connection) {
+      // the edge of the cross product can connect other pairs too
+      for_each_pair(add_pair);
+      continue;
+    }
+    for (idx_t i = 0; i < new_idx; i++) {
+      if (join_relations[i]) {
+        add_pair(i, new_idx);
+      }
+    }
   }
   return true;
 }

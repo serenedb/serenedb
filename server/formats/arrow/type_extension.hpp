@@ -39,16 +39,9 @@ struct ArrowExtensionMetadata {
 
   std::string GetArrowFormat() const;
 
-  void SetArrowFormat(std::string arrow_format);
-
   bool IsCanonical() const;
 
   bool operator==(const ArrowExtensionMetadata& other) const;
-  template<typename H>
-  friend H AbslHashValue(H state, const ArrowExtensionMetadata& metadata) {
-    return H::combine(std::move(state), metadata.extension_name,
-                      metadata.vendor_name, metadata.type_name);
-  }
 
   //! Arrow Extension for non-canonical types.
   static constexpr const char* ARROW_EXTENSION_NON_CANONICAL = "arrow.opaque";
@@ -105,7 +98,7 @@ class ArrowTypeExtension {
                      cast_arrow_duck_t arrow_to_duckdb,
                      cast_duck_arrow_t duckdb_to_arrow);
 
-  ArrowExtensionMetadata GetInfo() const;
+  const ArrowExtensionMetadata& GetInfo() const;
 
   std::unique_ptr<ArrowType> GetType(
     ClientContext& context, const ArrowSchema& schema,
@@ -136,6 +129,6 @@ class ArrowTypeExtension {
 ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info);
 ArrowTypeExtension GetArrowExtension(const LogicalType& type);
 bool HasArrowExtension(const LogicalType& type);
-bool HasArrowExtension(ArrowExtensionMetadata info);
+bool HasArrowExtension(const ArrowExtensionMetadata& info);
 
 }  // namespace duckdb

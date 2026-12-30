@@ -1136,38 +1136,34 @@ bool MultiFileReader::CanSkipFileFromFilters(
 
 void MultiFileReader::PruneReaders(MultiFileBindData& data,
                                    MultiFileList& file_list) {
-  irs::containers::FlatHashSet<std::string> file_set;
-
-  // Avoid materializing the file list if there's nothing to prune
-  if (!data.initial_reader && data.union_readers.empty()) {
-    return;
-  }
-
-  for (const auto& file : file_list.Files()) {
-    file_set.insert(file.path);
-  }
-
+  // The files of the readers that are not in the list
+  irs::containers::FlatHashSet<std::string> unlisted;
   if (data.initial_reader) {
-    // check if the initial reader should still be read
-    auto entry = file_set.find(data.initial_reader->GetFileName());
-    if (entry == file_set.end()) {
-      data.initial_reader.reset();
+    unlisted.insert(data.initial_reader->GetFileName());
+  }
+  for (const auto& reader : data.union_readers) {
+    if (reader) {
+      unlisted.insert(reader->GetFileName());
     }
   }
-  for (idx_t r = 0; r < data.union_readers.size(); r++) {
-    if (!data.union_readers[r]) {
-      data.union_readers.erase(data.union_readers.begin() + r);
-      r--;
-      continue;
-    }
-    // check if the union reader should still be read or not
-    auto entry = file_set.find(data.union_readers[r]->GetFileName());
-    if (entry == file_set.end()) {
-      data.union_readers.erase(data.union_readers.begin() + r);
-      r--;
-      continue;
+  // Avoid materializing the file list if there's nothing to prune
+  if (!unlisted.empty()) {
+    for (const auto& file : file_list.Files()) {
+      unlisted.erase(file.path);
+      if (unlisted.empty()) {
+        break;
+      }
     }
   }
+
+  // check which readers should still be read
+  const auto is_pruned = [&](const auto& reader) {
+    return !reader || unlisted.contains(reader->GetFileName());
+  };
+  if (is_pruned(data.initial_reader)) {
+    data.initial_reader.reset();
+  }
+  std::erase_if(data.union_readers, is_pruned);
 }
 
 FileGlobInput MultiFileReader::GetGlobInput(

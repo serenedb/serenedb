@@ -16,6 +16,7 @@
 #include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "server/function/aggregate/sql_value_map.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/list/list_elements.hpp"
@@ -63,7 +64,7 @@ static void VisitCommonElements(std::span<const T> few, std::span<const T> many,
     VisitFewCommonElements(few, many, emit);
     return;
   }
-  EmptyFor(positions, few.size());
+  irs::containers::EmptyFor(positions, few.size());
   for (idx_t i = 0; i < few.size(); ++i) {
     interrupts.Spend(1);
     positions.insert_or_assign(few[i], i);

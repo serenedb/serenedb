@@ -229,7 +229,8 @@ IRS_FORCE_INLINE bool ListIngest::IsNew(const duckdb::list_entry_t& entry,
     rep = kNoRep;
     return true;
   }
-  const auto head = _heads.try_emplace(hash, kNoRep).first;
+  const auto head =
+    _heads.try_emplace(containers::HashKey{hash}, kNoRep).first;
   for (rep = head->second; rep != kNoRep; rep = _reps[rep].next) {
     if (Matches(rep, entry)) {
       return false;

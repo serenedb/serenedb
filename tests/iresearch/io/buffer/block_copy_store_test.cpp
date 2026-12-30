@@ -24,6 +24,7 @@
 #include <fstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -106,9 +107,9 @@ TEST_F(BlockCopyStoreTest, CopiesGoOnlyWhereThatMakesEnoughRoom) {
   EXPECT_EQ(copies.files.Room(), 0);
 }
 
-TEST_F(BlockCopyStoreTest, ACopyWithSwappedPagesIsDamaged) {
+TEST_F(BlockCopyStoreTest, DamagedCopiesAreNotRead) {
   constexpr size_t kPages = 4;
-  constexpr size_t kSpace = 4 * kPages * kBytes;
+  constexpr size_t kSpace = 8 * kPages * kBytes;
   Copies copies{test_dir(), kSpace};
   duckdb::FileBuffer buffer{duckdb::BlockAllocator::Get(),
                             duckdb::FileBufferType::MANAGED_BUFFER,
@@ -119,27 +120,55 @@ TEST_F(BlockCopyStoreTest, ACopyWithSwappedPagesIsDamaged) {
     bytes[i] = static_cast<char>(i * 7 + i / kBytes);
   }
   const duckdb::BlockCopyName name{1, 2};
+  const duckdb::BlockCopyName other{1, 3};
+  const auto path_of = [&](const duckdb::BlockCopyName& copy) {
+    return std::filesystem::path{copies.directory} /
+           duckdb::BlockCopyStore::DIRECTORY / copy.ToString();
+  };
   const auto read = [&] {
     return copies.store.Read({}, name, duckdb::FileBufferType::MANAGED_BUFFER,
                              bytes.size(), nullptr);
   };
-  ASSERT_TRUE(copies.store.TryWrite({}, name, buffer, kSpace));
-  const auto copy = read();
-  ASSERT_TRUE(copy);
-  EXPECT_EQ(0, std::memcmp(copy->InternalBuffer(), bytes.data(), bytes.size()));
-
-  const auto path = std::filesystem::path{copies.directory} /
-                    duckdb::BlockCopyStore::DIRECTORY / name.ToString();
-  const auto header = std::filesystem::file_size(path) - bytes.size();
-  {
-    std::fstream file{path, std::ios::in | std::ios::out | std::ios::binary};
-    file.seekp(static_cast<std::streamoff>(header));
-    file.write(bytes.data() + kBytes, kBytes);
-    file.write(bytes.data(), kBytes);
+  const auto expect_damaged_by = [&](const auto& damage) {
+    ASSERT_TRUE(copies.store.TryWrite({}, name, buffer, kSpace));
+    const auto copy = read();
+    ASSERT_TRUE(copy);
+    ASSERT_EQ(0,
+              std::memcmp(copy->InternalBuffer(), bytes.data(), bytes.size()));
+    damage();
+    EXPECT_FALSE(read());
+    EXPECT_FALSE(copies.store.Contains(name));
+  };
+  const auto overwrite = [&](size_t offset, std::string_view with) {
+    std::fstream file{path_of(name),
+                      std::ios::in | std::ios::out | std::ios::binary};
+    file.seekp(static_cast<std::streamoff>(offset));
+    file.write(with.data(), static_cast<std::streamsize>(with.size()));
     ASSERT_TRUE(file);
+  };
+
+  ASSERT_TRUE(copies.store.TryWrite({}, other, buffer, kSpace));
+  const auto header = std::filesystem::file_size(path_of(other)) - bytes.size();
+  for (size_t offset = 0; offset <= header; ++offset) {
+    SCOPED_TRACE(offset);
+    expect_damaged_by([&] {
+      char byte;
+      std::ifstream{path_of(name), std::ios::binary}
+        .seekg(static_cast<std::streamoff>(offset))
+        .get(byte);
+      byte ^= 8;
+      overwrite(offset, {&byte, 1});
+    });
   }
-  EXPECT_FALSE(read());
-  EXPECT_FALSE(copies.store.Contains(name));
+  expect_damaged_by([&] {
+    overwrite(header, {bytes.data() + kBytes, kBytes});
+    overwrite(header + kBytes, {bytes.data(), kBytes});
+  });
+  expect_damaged_by([&] {
+    std::filesystem::copy_file(
+      path_of(other), path_of(name),
+      std::filesystem::copy_options::overwrite_existing);
+  });
 }
 
 }  // namespace

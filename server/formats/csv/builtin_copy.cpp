@@ -11,6 +11,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -188,9 +189,9 @@ static std::unique_ptr<FunctionData> WriteCSVBind(
   auto bind_data = std::make_unique<WriteCSVData>(names);
 
   // check all the options in the copy info
-  for (auto& [option_name, option_values] : input.info.options) {
-    bind_data->options.SetWriteOption(option_name,
-                                      ConvertVectorToValue(option_values));
+  for (const auto* option : irs::containers::EntriesByKey(input.info.options)) {
+    bind_data->options.SetWriteOption(option->first,
+                                      ConvertVectorToValue(option->second));
   }
   // verify the parsed options
   if (bind_data->options.force_quote.empty()) {

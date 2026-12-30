@@ -14,7 +14,9 @@
 #include <array>
 #include <span>
 
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/containers/primitive_dictionary.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/parquet/encoding/bss_encoder.hpp"
 #include "server/formats/parquet/encoding/dbp_encoder.hpp"
@@ -94,7 +96,7 @@ class StandardColumnWriterState : public PrimitiveColumnWriterState {
   uint32_t key_bit_width = 0;
 
   PrimitiveDictionary<SRC, TGT, OP> dictionary;
-  std::vector<uint32_t> dictionary_indices;
+  irs::ScratchVector<uint32_t> dictionary_indices;
   duckdb_parquet::Encoding::type encoding;
 };
 
@@ -259,36 +261,22 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
                                              indices.data() + first_index);
     };
 
-    const bool check_parent_empty = parent && !parent->is_empty.empty();
-    if (!check_parent_empty && validity.CannotHaveNull()) {
+    if (validity.CannotHaveNull()) {
       insert({data_ptr, count});
-    } else {
-      const idx_t parent_index = state.definition_levels.size();
-      D_ASSERT(!check_parent_empty || parent_index < parent->is_empty.size());
-      const idx_t vcount = check_parent_empty
-                             ? parent->definition_levels.size() - parent_index
-                             : count;
-      std::array<SRC, 128> valid_values;
-      idx_t valid_count = 0;
-      idx_t vector_index = 0;
-      for (idx_t i = 0; i < vcount; i++) {
-        if (check_parent_empty && parent->is_empty[parent_index + i]) {
-          continue;
+      return;
+    }
+    std::array<SRC, 128> valid_values;
+    idx_t valid_count = 0;
+    for (idx_t i = 0; i < count; i++) {
+      if (validity.RowIsValid(i)) {
+        valid_values[valid_count++] = data_ptr[i];
+        if (valid_count == valid_values.size()) {
+          insert(valid_values);
+          valid_count = 0;
         }
-        if (validity.RowIsValid(vector_index)) {
-          valid_values[valid_count++] = data_ptr[vector_index];
-          if (valid_count == valid_values.size()) {
-            insert(valid_values);
-            valid_count = 0;
-          }
-        }
-        vector_index++;
       }
-      insert({valid_values.data(), valid_count});
     }
-    if (parent) {
-      indices.clear();
-    }
+    insert({valid_values.data(), valid_count});
   }
 
   void FinalizeAnalyze(ColumnWriterState& state_p) override {
@@ -297,7 +285,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     if (state.dictionary.GetSize() == 0 || state.dictionary.IsFull()) {
       state.dictionary.Reset();
-      state.dictionary_indices = std::vector<uint32_t>();
+      irs::containers::FreeMemory(state.dictionary_indices);
       if (writer.GetParquetVersion() == ParquetVersion::V1) {
         // Can't do the cool stuff for V1
         state.encoding = duckdb_parquet::Encoding::PLAIN;

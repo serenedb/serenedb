@@ -20,12 +20,12 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
-
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {
 
@@ -66,7 +66,7 @@ class CpuGroups {
  private:
   void AddCache(std::span<const Cpu> cpus, size_t bytes);
 
-  containers::FlatHashMap<int64_t, Seat> _seats;
+  std::vector<std::optional<Seat>> _seats;
   size_t _count = 0;
   size_t _cores = 1;
   size_t _cache_bytes;

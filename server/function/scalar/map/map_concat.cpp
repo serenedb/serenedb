@@ -9,8 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+#include <vector>
+
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -93,6 +98,14 @@ void GatherMapComponent(Vector& target, std::span<const MapConcatInput> inputs,
   target.Flatten();
 }
 
+idx_t KeysOfRow(std::span<const MapConcatInput> inputs, idx_t row) {
+  return absl::c_accumulate(
+    inputs, idx_t{0}, [&](idx_t keys, const MapConcatInput& input) {
+      const auto list = input.entries[row];
+      return keys + (list.IsValid() ? list.GetValue().length : 0);
+    });
+}
+
 void MapConcatFunction(DataChunk& args, ExpressionState& state,
                        Vector& result) {
   if (result.GetType().id() == LogicalTypeId::SQLNULL) {
@@ -114,7 +127,7 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
   }
   std::vector<MapConcatSource> key_sources;
   std::vector<MapConcatSource> value_sources;
-  irs::containers::FlatHashMap<string_t, idx_t> positions;
+  irs::containers::RowKeys<string_t> row_keys;
   auto result_data = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t row = 0; row < count; row++) {
     const auto row_start = key_sources.size();
@@ -141,28 +154,24 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
       }
       if (!indexed) {
         indexed = true;
+        row_keys.Start(KeysOfRow(inputs, row));
         auto& first_keys = inputs[first.GetIndex()].SortKeys();
         for (idx_t position = row_start; position < key_sources.size();
              position++) {
-          positions.emplace(first_keys[key_sources[position].index].GetValue(),
-                            position);
+          row_keys.Add(first_keys[key_sources[position].index].GetValue());
         }
       }
       auto& keys = inputs[i].SortKeys();
       for (idx_t k = 0; k < list.length; k++) {
         const auto index = list.offset + k;
-        auto inserted =
-          positions.emplace(keys[index].GetValue(), key_sources.size());
-        if (inserted.second) {
+        const auto [number, is_new] = row_keys.Add(keys[index].GetValue());
+        if (is_new) {
           key_sources.push_back({i, index});
           value_sources.push_back({i, index});
         } else {
-          value_sources[inserted.first->second] = {i, index};
+          value_sources[row_start + number] = {i, index};
         }
       }
-    }
-    if (indexed) {
-      positions.clear();
     }
     if (all_null) {
       result_data.WriteNull();

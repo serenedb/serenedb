@@ -20,13 +20,22 @@
 
 #pragma once
 
-#include <cstdint>
+#include <absl/hash/hash.h>
+
+#include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
+
+//! A column written without its table, or with only a part of the table's name,
+//! is the same column, so the hash takes the column's name alone
+template<typename H>
+H AbslHashValue(H state, const QualifiedColumnName& name) {
+  return H::combine(std::move(state), name.column);
+}
 
 struct QualifiedColumnEquality {
   bool operator()(const QualifiedColumnName& a,
@@ -45,9 +54,6 @@ using qualified_column_set_t =
   irs::containers::FlatHashSet<QualifiedColumnName,
                                absl::Hash<QualifiedColumnName>,
                                QualifiedColumnEquality>;
-
-template<typename T>
-using qualified_name_map_t = irs::containers::FlatHashMap<QualifiedName, T>;
 
 template<typename T>
 using qualified_column_map_t =

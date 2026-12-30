@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -239,7 +240,7 @@ struct TextBindData final : public AIFunctionData {
 std::vector<Criterion> ParseLabels(const duckdb::Value& value,
                                    const TextSpec& spec, bool allow_empty) {
   auto criteria = ParseCriteria(value, spec.name, spec.second);
-  irs::containers::FlatHashSet<std::string> seen;
+  duckdb::case_insensitive_set_view_t seen;
   for (auto& criterion : criteria) {
     absl::StripAsciiWhitespace(&criterion.label);
     if (criterion.label.empty()) {
@@ -247,7 +248,7 @@ std::vector<Criterion> ParseLabels(const duckdb::Value& value,
                       ERR_MSG(spec.name, ": \"", spec.second,
                               "\" must not contain NULL or empty labels"));
     }
-    if (!seen.insert(absl::AsciiStrToLower(criterion.label)).second) {
+    if (!seen.insert(criterion.label).second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(spec.name, ": \"", spec.second, "\" labels must be unique"));

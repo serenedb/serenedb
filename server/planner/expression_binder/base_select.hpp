@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression_binder.hpp"
 
@@ -43,7 +44,9 @@ class FunctionalDependencies {
   hash_t Visit(const Expression& expression, Dependence& dependence) const;
 
  private:
-  irs::containers::FlatHashMap<hash_t, std::vector<Known>> dependencies;
+  irs::containers::FlatHashMap<irs::containers::HashKey, std::vector<Known>,
+                               irs::containers::KeptHash>
+    dependencies;
 };
 
 //! The BaseSelectBinder is the base binder of the SELECT, HAVING and QUALIFY

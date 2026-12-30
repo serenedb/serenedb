@@ -15,6 +15,7 @@
 #include <absl/container/inlined_vector.h>
 
 #include <utility>
+#include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/utils.hpp"
@@ -34,6 +35,7 @@
 #include "server/function/scalar/variant/functions.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/parser/info/vacuum.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -645,27 +647,36 @@ void RemoveUnusedColumns::PruneCTEReferences(
   column_binding_replacer.VisitOperator(subtree);
 }
 
-static bool IsDuplicateCondition(const std::vector<JoinCondition>& conditions,
-                                 const JoinCondition& cond) {
-  if (cond.IsComparison()
-        ? (cond.GetLHS().IsVolatile() || cond.GetRHS().IsVolatile())
-        : cond.GetJoinExpression().IsVolatile()) {
-    return false;
+static void RemoveDuplicateConditions(std::vector<JoinCondition>& conditions) {
+  if (conditions.size() < 2) {
+    return;
   }
-  for (auto& other : conditions) {
-    if (cond.IsComparison() && other.IsComparison()) {
-      if (cond.GetComparisonType() == other.GetComparisonType() &&
-          cond.GetLHS().Equals(other.GetLHS()) &&
-          cond.GetRHS().Equals(other.GetRHS())) {
-        return true;
-      }
-    } else if (!cond.IsComparison() && !other.IsComparison()) {
-      if (cond.GetJoinExpression().Equals(other.GetJoinExpression())) {
-        return true;
-      }
+  // The right sides that were seen with every left side
+  struct RightSide {
+    ExpressionType comparison;
+    optional_ptr<const Expression> expression;
+  };
+  expression_map_t<absl::InlinedVector<RightSide, 1>> seen;
+  std::erase_if(conditions, [&](const JoinCondition& condition) {
+    const bool compares = condition.IsComparison();
+    const auto& left =
+      compares ? condition.GetLHS() : condition.GetJoinExpression();
+    if (left.IsVolatile() || (compares && condition.GetRHS().IsVolatile())) {
+      return false;
     }
-  }
-  return false;
+    const RightSide right =
+      compares ? RightSide{condition.GetComparisonType(), condition.GetRHS()}
+               : RightSide{ExpressionType::INVALID, nullptr};
+    auto& same_left = seen[ExpressionKey{left}];
+    if (absl::c_any_of(same_left, [&](const RightSide& other) {
+          return other.comparison == right.comparison &&
+                 (!compares || other.expression->Equals(*right.expression));
+        })) {
+      return true;
+    }
+    same_left.push_back(right);
+    return false;
+  });
 }
 
 void RemoveUnusedColumns::VisitOperator(
@@ -1275,16 +1286,9 @@ void RemoveUnusedColumns::PruneOperator(
 
   if (!analyze && (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
                    op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN)) {
-    auto& comp_join = downCast<LogicalComparisonJoin>(op);
     // after removing duplicate columns we may have duplicate join conditions
     // (if the join graph is cyclical)
-    std::vector<JoinCondition> unique_conditions;
-    for (auto& cond : comp_join.conditions) {
-      if (!IsDuplicateCondition(unique_conditions, cond)) {
-        unique_conditions.push_back(std::move(cond));
-      }
-    }
-    comp_join.conditions = std::move(unique_conditions);
+    RemoveDuplicateConditions(downCast<LogicalComparisonJoin>(op).conditions);
   }
 }
 
@@ -1666,8 +1670,6 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   std::vector<ProjectionIndex> original_ids;
   //! Map of column index to binding, for pushed down struct extracts
   column_index_map<ProjectionIndex> child_map;
-  //! Created bindings per original_column (for pushdown extract verification)
-  irs::containers::FlatHashMap<idx_t, idx_t> created_bindings;
 
   // Create "selection vector" that contains all indices of the old 'column_ids'
   // of the LogicalGet
@@ -1776,8 +1778,6 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         const auto [child_entry, is_new] =
           child_map.try_emplace(new_index, new_column_ids.size());
         if (is_new) {
-          created_bindings[new_index.GetPrimaryIndex()]++;
-
           new_column_ids.emplace_back(std::move(new_index));
           original_ids.emplace_back(col_sel_idx);
         }

@@ -261,7 +261,7 @@ void WindowDistinctAggregatorGlobalState::Link(KeyRowsMap& linked,
 
 void WindowDistinctAggregatorGlobalState::AddToPartition(
   LinkRun& run, const uint64_t key, const LinkedRows rows) const {
-  const auto partition = irs::ScatteredPlace(key, link_partitions);
+  const auto partition = irs::RandomPlace(key, link_partitions);
   run.partitions[partition].emplace_back(key, rows);
 }
 

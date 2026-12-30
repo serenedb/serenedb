@@ -263,18 +263,15 @@ bool CompressedMaterialization::CompressOrderedDistinct(
       const auto output = bindings_out[groups.size() + expr_idx];
       const auto binding =
         downCast<BoundColumnRefExpression>(*children[0]).Binding();
-      const auto result_stats = statistics_map.find(output);
-      const bool can_be_null = result_stats == statistics_map.end() ||
-                               !result_stats->second ||
-                               result_stats->second->CanHaveNull();
       auto input_stats = statistics_map.at(binding)->ToUnique();
       auto output_stats = compress->stats->ToUnique();
-      if (can_be_null) {
+      auto& result_stats = statistics_map[output];
+      if (!result_stats || result_stats->CanHaveNull()) {
         input_stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
         output_stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
       }
       restore(*children[0], output, *compress, *input_stats);
-      statistics_map[output] = std::move(output_stats);
+      result_stats = std::move(output_stats);
     }
     std::vector<LogicalType> types;
     for (auto& child : children) {
@@ -378,11 +375,8 @@ void CompressedMaterialization::CompressAggregate(
   }
 
   absl::erase_if(carried, [&](const auto& column) {
-    return referenced_bindings.contains(column.first);
+    return !referenced_bindings.insert(column.first).second;
   });
-  for (auto& column : carried) {
-    referenced_bindings.insert(column.first);
-  }
 
   CompressedMaterializationInfo info(*op, {}, {});
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
@@ -464,16 +458,16 @@ void CompressedMaterialization::CompressAggregate(
       continue;
     }
     const auto output = bindings_out[groups.size() + expr_idx];
-    const auto result_stats = statistics_map.find(output);
-    const bool can_be_null = result_stats == statistics_map.end() ||
-                             !result_stats->second ||
-                             result_stats->second->CanHaveNull();
     CMBindingInfo binding_info(output, children[0]->GetReturnType());
     binding_info.materialization_type = compress_expr->materialization_type;
     binding_info.stats = stats->second->ToUnique();
-    if (can_be_null) {
+    auto output_stats = compress_expr->stats->ToUnique();
+    auto& result_stats = statistics_map[output];
+    if (!result_stats || result_stats->CanHaveNull()) {
       binding_info.stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+      output_stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
     }
+    result_stats = std::move(output_stats);
     info.binding_map.emplace(output, std::move(binding_info));
     if (!CompressIntoChildProjection(*op, binding, *compress_expr)) {
       children[0] = std::move(compress_expr->expression);
@@ -486,10 +480,6 @@ void CompressedMaterialization::CompressAggregate(
     expression = FunctionBinder(context).BindAggregateFunction(
       function, std::move(children), std::move(filter));
     expression->SetAlias(std::move(alias));
-    if (can_be_null) {
-      compress_expr->stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-    }
-    statistics_map[output] = std::move(compress_expr->stats);
   }
   if (!info.binding_map.empty()) {
     CreateDecompressProjection(op, info);

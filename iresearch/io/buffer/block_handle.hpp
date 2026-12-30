@@ -406,7 +406,7 @@ class ABSL_CACHELINE_ALIGNED BlockHandle
   block_id_t BlockId() const { return block_id; }
   //! Returns the block allocation size of this block.
   idx_t GetBlockAllocSize() const { return block_alloc_size; }
-  //! Returns the block header size including the 8-byte checksum.
+  //! Returns the block header size.
   idx_t GetBlockHeaderSize() const { return block_header_size; }
   //! Returns the size of the block that is available for usage, as determined
   //! by the block manager that created the block. The block_alloc_size can
@@ -435,7 +435,7 @@ class ABSL_CACHELINE_ALIGNED BlockHandle
   //! block, then we know how much memory to reserve. This is NOT the actual
   //! memory available on a block.
   idx_t block_alloc_size;
-  //! The size of the block header, including the checksum.
+  //! The size of the block header.
   idx_t block_header_size;
   //! The block id of the block.
   const block_id_t block_id;

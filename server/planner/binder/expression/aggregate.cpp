@@ -36,17 +36,18 @@
 namespace duckdb {
 
 void FunctionalDependencies::AddValue(const Expression& expression) {
-  dependencies[expression.Hash()].push_back({expression, true});
+  dependencies[{expression.Hash()}].push_back({expression, true});
 }
 
 void FunctionalDependencies::AddKey(const Expression& expression) {
   const bool same_value =
     !TypeVisitor::EqualValuesCanDiffer(expression.GetReturnType());
-  dependencies[expression.Hash()].push_back({expression, same_value});
+  dependencies[{expression.Hash()}].push_back({expression, same_value});
 }
 
 void FunctionalDependencies::Remove(const Expression& expression) {
-  auto entry = dependencies.find(expression.Hash());
+  auto entry =
+    dependencies.find(irs::containers::HashKey{expression.Hash()});
   D_ASSERT(entry != dependencies.end());
   auto& candidates = entry->second;
   for (idx_t i = 0; i < candidates.size(); i++) {
@@ -86,7 +87,7 @@ hash_t FunctionalDependencies::Visit(const Expression& expression,
   if (is_computed) {
     return hash;
   }
-  auto entry = dependencies.find(hash);
+  auto entry = dependencies.find(irs::containers::HashKey{hash});
   if (entry != dependencies.end()) {
     for (auto& known : entry->second) {
       if (expression.Equals(known.expression)) {

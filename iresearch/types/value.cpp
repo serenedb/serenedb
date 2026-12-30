@@ -43,6 +43,8 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value_map.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/types/variant/comparison.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/error_manager.hpp"
@@ -1726,6 +1728,10 @@ absl::HashState Value::HashDataTo(absl::HashState state) const {
       return absl::HashState::combine(
         std::move(state), std::string_view{StringValue::Get(*this)});
     case PhysicalType::STRUCT:
+      if (type_.id() == LogicalTypeId::VARIANT) {
+        return absl::HashState::combine(std::move(state),
+                                        VariantValue::GetKey(*this));
+      }
       return combine_children(StructValue::GetChildren(*this));
     case PhysicalType::LIST:
       return combine_children(ListValue::GetChildren(*this));
@@ -2076,6 +2082,14 @@ Value VariantValue::GetValue(const Value& variant_val) {
   Vector::RecursiveToUnifiedFormat(tmp, format);
   UnifiedVariantVectorData vector_data(format);
   return VariantUtils::ConvertVariantToValue(vector_data, 0, 0);
+}
+
+std::string VariantValue::GetKey(const Value& variant_val) {
+  D_ASSERT(variant_val.type().id() == LogicalTypeId::VARIANT &&
+           !variant_val.IsNull());
+  const Vector vector(variant_val, count_t(1));
+  VariantKeyEncoder encoder;
+  return std::string(encoder.Encode(vector.Values<VectorVariantType>()[0]));
 }
 
 hugeint_t IntegralValue::Get(const Value& value) {

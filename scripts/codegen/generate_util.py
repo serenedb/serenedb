@@ -58,12 +58,7 @@ def is_expression_map(type_str):
 
 
 def member_should_be_compared(member):
-    if member.get('equals_skip', False):
-        return False
-    status = member.get('status', 'existing')
-    if status in ('read_only', 'deleted'):
-        return False
-    return True
+    return not member.get('equals_skip', False)
 
 
 # ---------------------------------------------------------------------------
@@ -135,12 +130,6 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
-    elif type_str == 'std::vector<OrderByNode>':
-        return [
-            f'{indent}if (!OrderByNode::ListEquals({field_name}, other_p.{field_name})) {{',
-            f'{indent}\treturn false;',
-            f'{indent}}}',
-        ]
     elif is_expression_map(type_str):
         return generate_expression_map_comparison(field_name, indent)
     else:
@@ -198,12 +187,8 @@ def generate_subclass_equals(entry):
 
 
 def member_should_be_copied(member):
-    if member.get('status') in ('read_only', 'deleted'):
-        return False
     # Synthetic serialization views that alias an already-copied field
-    if member.get('serialize_property') and member.get('equals_skip'):
-        return False
-    return True
+    return not (member.get('serialize_property') and member.get('equals_skip'))
 
 
 def generate_member_copy(member, indent='\t'):
@@ -355,8 +340,6 @@ def generate_subclass_hash(entry):
 
 
 def member_is_iterable_expression(member):
-    if member.get('status') in ('read_only', 'deleted'):
-        return False
     # Synthetic views that alias already-handled fields
     if member.get('serialize_property') and member.get('equals_skip'):
         return False

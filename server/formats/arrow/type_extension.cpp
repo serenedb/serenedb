@@ -14,11 +14,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <vector>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -70,10 +71,6 @@ std::string ArrowExtensionMetadata::GetArrowFormat() const {
   return arrow_format;
 }
 
-void ArrowExtensionMetadata::SetArrowFormat(std::string arrow_format_p) {
-  arrow_format = std::move(arrow_format_p);
-}
-
 bool ArrowExtensionMetadata::IsCanonical() const {
   D_ASSERT((!vendor_name.empty() && !type_name.empty()) ||
            (vendor_name.empty() && type_name.empty()));
@@ -116,7 +113,7 @@ ArrowTypeExtension::ArrowTypeExtension(
   type_extension->duckdb_to_arrow = duckdb_to_arrow;
 }
 
-ArrowExtensionMetadata ArrowTypeExtension::GetInfo() const {
+const ArrowExtensionMetadata& ArrowTypeExtension::GetInfo() const {
   return extension_metadata;
 }
 
@@ -171,21 +168,29 @@ void ArrowTypeExtension::PopulateArrowSchema(
 namespace {
 
 struct ArrowTypeExtensionSet {
-  irs::containers::NodeHashMap<ArrowExtensionMetadata, ArrowTypeExtension>
-    type_extensions;
+  std::vector<ArrowTypeExtension> type_extensions;
 
-  void Add(const ArrowTypeExtension& extension) {
-    [[maybe_unused]] const auto added =
-      type_extensions.try_emplace(extension.GetInfo(), extension).second;
-    SDB_ASSERT(added);
+  void Add(ArrowTypeExtension extension) {
+    SDB_ASSERT(!Find(extension.GetInfo()));
+    type_extensions.push_back(std::move(extension));
+  }
+
+  const ArrowTypeExtension* Find(const ArrowExtensionMetadata& info) const {
+    return FindIf([&](const ArrowTypeExtension& extension) {
+      return extension.GetInfo() == info;
+    });
   }
 
   const ArrowTypeExtension* Find(const LogicalType& type) const {
-    const auto entry = absl::c_find_if(type_extensions, [&](const auto& each) {
-      const auto known = each.second.GetLogicalType();
+    return FindIf([&](const ArrowTypeExtension& extension) {
+      const auto known = extension.GetLogicalType();
       return known.id() == type.id() && known.Oid() == type.BaseOid();
     });
-    return entry == type_extensions.end() ? nullptr : &entry->second;
+  }
+
+  const ArrowTypeExtension* FindIf(const auto& is_meant) const {
+    const auto entry = absl::c_find_if(type_extensions, is_meant);
+    return entry == type_extensions.end() ? nullptr : &*entry;
   }
 };
 
@@ -194,19 +199,12 @@ const ArrowTypeExtensionSet& ArrowExtensions();
 }  // namespace
 
 ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info) {
-  auto& type_extensions = ArrowExtensions().type_extensions;
-  auto entry = type_extensions.find(info);
-  if (entry == type_extensions.end()) {
-    auto og_info = info;
-    info.SetArrowFormat("");
-    entry = type_extensions.find(info);
-    if (entry == type_extensions.end()) {
-      auto format = og_info.GetArrowFormat();
-      auto type = ArrowType::GetTypeFromFormat(format);
-      return ArrowTypeExtension(og_info, std::move(type));
-    }
+  if (const auto* extension = ArrowExtensions().Find(info)) {
+    return *extension;
   }
-  return entry->second;
+  auto format = info.GetArrowFormat();
+  auto type = ArrowType::GetTypeFromFormat(format);
+  return ArrowTypeExtension(info, std::move(type));
 }
 
 ArrowTypeExtension GetArrowExtension(const LogicalType& type) {
@@ -217,13 +215,8 @@ bool HasArrowExtension(const LogicalType& type) {
   return static_cast<bool>(ArrowExtensions().Find(type));
 }
 
-bool HasArrowExtension(ArrowExtensionMetadata info) {
-  auto& type_extensions = ArrowExtensions().type_extensions;
-  if (type_extensions.find(info) != type_extensions.end()) {
-    return true;
-  }
-  info.SetArrowFormat("");
-  return type_extensions.find(info) != type_extensions.end();
+bool HasArrowExtension(const ArrowExtensionMetadata& info) {
+  return static_cast<bool>(ArrowExtensions().Find(info));
 }
 
 struct ArrowJson {

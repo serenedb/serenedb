@@ -43,7 +43,9 @@ namespace {
 using absl::little_endian::Load64;
 using detail::kCorruptSymbol;
 using detail::kMaxLength;
+using detail::kSlotMultiplier;
 using detail::kVersion;
+using detail::NextRandom;
 
 constexpr uint32_t kCodeBase = 256;
 constexpr uint32_t kCodeMax = 512;
@@ -51,7 +53,6 @@ constexpr uint32_t kCodeMask = kCodeMax - 1;
 constexpr uint32_t kLenBits = 12;
 constexpr uint32_t kSlotBits = 10;
 constexpr uint32_t kSlots = 1 << kSlotBits;
-constexpr uint32_t kSlotMultiplier = 0x85EBCA77;
 constexpr uint32_t kNoPrefix = 1 << 16;
 constexpr uint64_t kIclFree =
   (uint64_t{15} << 28) | (uint64_t{kCodeMask} << 16);
@@ -59,13 +60,8 @@ constexpr size_t kSampleTarget = size_t{1} << 14;
 constexpr size_t kSampleMax = 2 * kSampleTarget;
 constexpr size_t kSampleLine = 512;
 
-constexpr uint64_t NextRandom(uint64_t last) noexcept {
-  return (last * 2971215073ULL) ^ ((last * 2971215073ULL) >> 15);
-}
-
 IRS_FORCE_INLINE constexpr size_t SlotOf(uint64_t text) noexcept {
-  const auto start = static_cast<uint32_t>(text & 0xFFFFFF);
-  return start * kSlotMultiplier >> (32 - kSlotBits);
+  return detail::SlotOf<kSlotBits>(text & 0xFFFFFF);
 }
 
 struct Symbol {

@@ -54,14 +54,14 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
                                           *sort_key_data);
       sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
     }
-    seen.clear();
+    seen.Start(list.length);
   }
   for (idx_t i = 0; i < list.length; i++) {
     const auto key = list.offset + i;
     if (!key_validity.IsValid(key)) {
       return MapInvalidReason::NULL_KEY;
     }
-    if (check_duplicates && !seen.insert((*sort_keys)[key].GetValue()).second) {
+    if (check_duplicates && !seen.Add((*sort_keys)[key].GetValue()).second) {
       return MapInvalidReason::DUPLICATE_KEY;
     }
   }

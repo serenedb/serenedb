@@ -429,10 +429,11 @@ void OperatorProfiler::StartOperator(
   }
   active_operator = phys_op;
 
-  if (!OperatorMetricsIsInitialized(*active_operator)) {
+  const auto [entry, is_new] = operator_metrics.try_emplace(*active_operator);
+  active_metrics = entry->second;
+  if (is_new) {
     // first time calling into this operator - fetch the info
-    auto& info = GetOperatorMetrics(*active_operator);
-    info.SetExtraInfo(active_operator->ParamsToValue());
+    active_metrics->SetExtraInfo(active_operator->ParamsToValue());
   }
 
   // Start the timing of the current operator.
@@ -497,10 +498,10 @@ void OperatorProfiler::EndOperator(optional_ptr<DataChunk> chunk) {
       "active");
   }
 
-  auto& info = GetOperatorMetrics(*active_operator);
   op.End();
-  info.GatherMetrics(context, op.Elapsed(), chunk);
+  active_metrics->GatherMetrics(context, op.Elapsed(), chunk);
   active_operator = nullptr;
+  active_metrics = nullptr;
 }
 
 void OperatorProfiler::FinishSource(GlobalSourceState& gstate,
@@ -524,12 +525,6 @@ void OperatorProfiler::FinishSource(const PhysicalOperator& phys_op,
     auto& scan_metrics = GetOperatorMetrics(phys_op);
     table_scan.GetMetrics(context, gstate, lstate, scan_metrics);
   }
-}
-
-bool OperatorProfiler::OperatorMetricsIsInitialized(
-  const PhysicalOperator& phys_op) {
-  auto entry = operator_metrics.find(phys_op);
-  return entry != operator_metrics.end();
 }
 
 OperatorMetrics& OperatorProfiler::GetOperatorMetrics(

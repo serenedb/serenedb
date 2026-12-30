@@ -43,7 +43,10 @@ class InClauseRewriter : public LogicalOperatorVisitor {
   void VisitExpressionChildren(Expression& expression) override;
 
  private:
+  void PlaceOtherConditionsBelow();
+
   bool guarded = false;
+  optional_ptr<std::unique_ptr<Expression>> current_condition;
 };
 
 }  // namespace duckdb

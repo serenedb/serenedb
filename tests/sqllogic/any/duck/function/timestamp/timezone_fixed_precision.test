@@ -1,7 +1,7 @@
 query
-SELECT id, timezone('UTC', timezone(z, wall)) AS utc_time,
-       timezone(z, instant) AS local_time,
-       timezone(z, timezone(z, wall)) AS round_trip
+SELECT id, timezone('UTC', timezone(z, wall))::VARCHAR AS utc_time,
+       timezone(z, instant)::VARCHAR AS local_time,
+       timezone(z, timezone(z, wall))::VARCHAR AS round_trip
 FROM (VALUES (1, 'Etc/GMT-3', TIMESTAMP_NS '1970-01-01 01:00:00.123456789', TIMESTAMPTZ_NS '1969-12-31 23:59:59.999999999+00'),
              (2, 'Etc/GMT+5', TIMESTAMP_NS '1969-12-31 23:59:59.987654321', TIMESTAMPTZ_NS '1970-01-01 01:00:00.000000001+00'),
              (3, 'UTC', TIMESTAMP_NS '2000-02-29 12:34:56.000000001', TIMESTAMPTZ_NS '2000-02-29 12:34:56.000000001+00'),
@@ -36,8 +36,8 @@ SET SESSION TimeZone = 'Etc/GMT-2';
 
 
 query
-SELECT id, timezone('UTC', TRY_CAST(wall AS TIMESTAMPTZ_NS)) AS utc_time,
-       TRY_CAST(instant AS TIMESTAMP_NS) AS local_time
+SELECT id, timezone('UTC', TRY_CAST(wall AS TIMESTAMPTZ_NS))::VARCHAR AS utc_time,
+       TRY_CAST(instant AS TIMESTAMP_NS)::VARCHAR AS local_time
 FROM (VALUES (1, TIMESTAMP_NS '1677-09-21 01:00:00', TIMESTAMPTZ_NS '2262-04-11 23:00:00+00'),
              (2, TIMESTAMP_NS '1677-09-21 03:00:00', TIMESTAMPTZ_NS '2262-04-11 21:00:00+00'),
              (3, TIMESTAMP_NS 'infinity', TIMESTAMPTZ_NS 'infinity'),
@@ -54,7 +54,7 @@ id	utc_time	local_time
 
 
 query
-SELECT id, TRY_CAST(instant AS TIMESTAMP) AS local_time,
+SELECT id, TRY_CAST(instant AS TIMESTAMP)::VARCHAR AS local_time,
        TRY_CAST(instant AS TIMETZ)::VARCHAR AS clock_time
 FROM (VALUES (1, TIMESTAMPTZ '294247-01-10 03:00:00+00'),
              (2, TIMESTAMPTZ '10000-12-31 23:59:59.999999+00'),

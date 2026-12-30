@@ -1,5 +1,5 @@
 query
-SELECT id, try_strptime(s, '%Y-%m-%d %H:%M:%S.%n') AS stamp
+SELECT id, try_strptime(s, '%Y-%m-%d %H:%M:%S.%n')::VARCHAR AS stamp
 FROM (VALUES (1, '2000-02-29 12:34:56.123456789'), (2, '1969-12-31 23:59:59.999999999'),
              (3, '2262-04-11 23:47:16.854775806'), (4, '2262-04-11 23:47:16.854775808'),
              (5, '2500-01-01 00:00:00.000000001'), (6, '1900-02-29 00:00:00.000000000'),
@@ -20,7 +20,7 @@ id	stamp
 
 
 query
-SELECT id, timezone('UTC', strptime(s, ['%Y-%m-%d %H:%M:%S.%n%z', '%Y%m%d %H%M%S%z'])) AS precise,
+SELECT id, timezone('UTC', strptime(s, ['%Y-%m-%d %H:%M:%S.%n%z', '%Y%m%d %H%M%S%z']))::VARCHAR AS precise,
        timezone('UTC', try_strptime(s, ['%Y%m%d %H%M%S%z', '%Y-%m-%d %H:%M:%S.%f%z'])) AS micros
 FROM (VALUES (1, '2000-02-29 23:59:59.123456789-02'), (2, '20000101 010203+05:30'),
              (3, '1969-12-31 23:59:59.123456+00'), (4, NULL)) AS t(id, s)
@@ -34,8 +34,8 @@ id	precise	micros
 
 
 query
-SELECT timezone('UTC', strptime('1970-01-01 01:00:00.000000001+01', '%Y-%m-%d %H:%M:%S.%n%z')) AS plus_one,
-       timezone('UTC', try_strptime('1969-12-31 23:59:59.999999999+00', '%Y-%m-%d %H:%M:%S.%n%z')) AS minus_one;
+SELECT timezone('UTC', strptime('1970-01-01 01:00:00.000000001+01', '%Y-%m-%d %H:%M:%S.%n%z'))::VARCHAR AS plus_one,
+       timezone('UTC', try_strptime('1969-12-31 23:59:59.999999999+00', '%Y-%m-%d %H:%M:%S.%n%z'))::VARCHAR AS minus_one;
 ----
 plus_one	minus_one
 1970-01-01 00:00:00.000000001	1969-12-31 23:59:59.999999999

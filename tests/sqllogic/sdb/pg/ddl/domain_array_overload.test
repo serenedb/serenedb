@@ -1,0 +1,20 @@
+# An array of a domain over a composite type is closer to an array of that type than to one of a struct with the same
+# fields.
+
+statement ok
+CREATE TYPE dao_comp AS (a int4);
+
+statement ok
+CREATE DOMAIN dao_dom AS dao_comp;
+
+statement ok
+CREATE FUNCTION dao_f(x dao_comp[]) RETURNS text LANGUAGE sql AS $$SELECT 'comp[]'$$;
+
+statement ok
+CREATE FUNCTION dao_f(x STRUCT(a int4)[]) RETURNS text LANGUAGE sql AS $$SELECT 'struct[]'$$;
+
+query
+SELECT dao_f(ARRAY[ROW(1)::dao_comp::dao_dom]) AS dom, dao_f(ARRAY[ROW(1)::dao_comp]) AS comp;
+----
+dom	comp
+comp[]	comp[]

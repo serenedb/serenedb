@@ -598,7 +598,7 @@ static int64_t ImplicitCastBaseType(const LogicalType& from,
     // Lists can be cast if their child types can be cast
     auto child_cost = CastRules::ImplicitCast(ListType::GetChildType(from),
                                               ListType::GetChildType(to));
-    if (child_cost > 1) {
+    if (child_cost >= 100) {
       // subtract one from the cost because we prefer LIST[X] -> LIST[VARCHAR]
       // over LIST[X] -> VARCHAR
       child_cost--;

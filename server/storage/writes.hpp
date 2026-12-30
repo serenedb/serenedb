@@ -45,6 +45,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/size.hpp"
@@ -61,6 +62,7 @@
 #include "server/storage/keys/key_spec.hpp"
 #include "server/storage/keys/table_keys.hpp"
 #include "server/storage/layout.hpp"
+#include "server/storage/row_position_deduplicator.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/store_commit.hpp"
 #include "server/storage/store_version.hpp"
@@ -105,6 +107,8 @@ struct StoreWrites {
   };
   std::optional<Pin> pin;
   std::atomic<const Pin*> pinned{nullptr};
+  std::unique_ptr<connector::RowPositionDeduplicator> rows_of_statement;
+  std::vector<std::shared_ptr<const irs::DocRemoval>> removed_by_statement;
   StoreWrites* listed = nullptr;
   HeldSegment piece;
   uint64_t piece_id = 0;
@@ -181,6 +185,26 @@ struct StoreWrites {
                                  std::shared_ptr<const StoreVersion>>;
   CheckedByForeignKey referenced_checked;
   CheckedByForeignKey referencing_checked;
+};
+
+class RowsRemovedByStatement {
+ public:
+  RowsRemovedByStatement(
+    std::span<const std::shared_ptr<const irs::DocRemoval>> removals,
+    std::span<const irs::SegmentView> segments);
+
+  bool Contains(uint64_t segment, irs::doc_id_t doc) const {
+    const auto& docs = _of_segment[segment];
+    return docs && docs->Contains(doc);
+  }
+  bool Contains(int64_t row_id) const {
+    const auto position = static_cast<uint64_t>(row_id);
+    return Contains(connector::RowPositionIndex(position),
+                    connector::RowPositionDoc(position));
+  }
+
+ private:
+  std::vector<std::optional<irs::DocumentMask>> _of_segment;
 };
 
 class ProposedKeys {
@@ -270,6 +294,8 @@ class ConflictArbiter {
 
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
+  const std::span<const irs::SegmentView> _segments;
+  irs::Lazy<std::unique_ptr<const RowsRemovedByStatement>> _removed;
   std::vector<Arbiter> _arbiters;
   irs::containers::FlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;
@@ -357,6 +383,10 @@ class Writes {
   const StoreVersion* CommittedVersion(const Store& store);
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
+  connector::RowPositionDeduplicator& RowsOfStatement(
+    duckdb::ClientContext& context, Store& store);
+  std::unique_ptr<const RowsRemovedByStatement> RemovedByStatement(
+    duckdb::ClientContext& context, Store& store);
   void ResetPins(bool all) noexcept;
   StoreRead LatestView(duckdb::ClientContext& context, Store& store);
 

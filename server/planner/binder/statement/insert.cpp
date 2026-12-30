@@ -1196,6 +1196,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       return result;
     }
   }
+  scope->writes.push_back(insert->table_index);
   RequireIndexCalls(target, nullptr);
 
   insert->AddChild(bind_rows());

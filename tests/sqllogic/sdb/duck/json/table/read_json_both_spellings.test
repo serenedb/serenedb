@@ -172,13 +172,13 @@ COPY (SELECT line FROM (VALUES
 
 
 query
-SELECT * FROM read_json('${__TEST_DIR__}/spellings_of_lists.json', columns = {'id': 'INTEGER', 'l': 'DATE[]', 'm': 'MAP(VARCHAR, DATE)', 'd': 'DATE[][]', 's': 'STRUCT(l DATE[], d DATE[][])'}) ORDER BY id;
+SELECT id, l, m, d[1] AS d, d[2] AS e, s FROM read_json('${__TEST_DIR__}/spellings_of_lists.json', columns = {'id': 'INTEGER', 'l': 'DATE[]', 'm': 'MAP(VARCHAR, DATE)', 'd': 'DATE[][]', 's': 'STRUCT(l DATE[], d DATE[][])'}) ORDER BY id;
 ----
-id	l	m	d	s
-1	{2024-01-02}	{b=2024-01-03}	{{2024-01-04},NULL}	NULL
-2	{2024-02-02,NULL}	{b=NULL}	{{NULL,2024-02-04}}	NULL
-3	NULL	NULL	NULL	({2024-03-02},"{{2024-03-04}}")
-4	{2024-04-02}	NULL	{{2024-04-04}}	NULL
+id	l	m	d	e	s
+1	{2024-01-02}	{"(b,2024-01-03)"}	{2024-01-04}	NULL	NULL
+2	{2024-02-02,NULL}	{"(b,)"}	{NULL,2024-02-04}	NULL	NULL
+3	NULL	NULL	NULL	NULL	({2024-03-02},{{2024-03-04}})
+4	{2024-04-02}	NULL	{2024-04-04}	NULL	NULL
 
 
 query

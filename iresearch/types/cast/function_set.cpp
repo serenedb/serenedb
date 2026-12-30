@@ -79,7 +79,11 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     BindCastInput input(*this, bind_function.info.get(), get_input.context);
     input.scope = get_input.scope;
     input.query_location = get_input.query_location;
-    return bind_function.function(input, source, target);
+    auto result = bind_function.function(input, source, target);
+    if (result.HasFunction()) {
+      result.checks_domain = target.ContainsDomain();
+    }
+    return result;
   };
 
   // Registered casts can have different semantics, so only their own statistics

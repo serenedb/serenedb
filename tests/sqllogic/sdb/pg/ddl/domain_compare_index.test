@@ -1,0 +1,84 @@
+# A comparison of an indexed domain column with a constant of another type uses the index, and the CHECK of the domain
+# never runs on that constant.
+
+statement ok
+CREATE DOMAIN d_idx_pos AS int4 CHECK (10 / VALUE >= 0);
+
+statement ok
+CREATE DOMAIN d_idx_text AS text CHECK (VALUE <> '');
+
+statement ok
+CREATE TABLE t_idx (id d_idx_pos PRIMARY KEY, x int);
+
+statement ok
+INSERT INTO t_idx SELECT i, i FROM generate_series(1, 5000) g(i);
+
+statement ok
+CREATE TABLE t_idx_text (id d_idx_text PRIMARY KEY);
+
+statement ok
+INSERT INTO t_idx_text SELECT 'k' || i FROM generate_series(1, 5000) g(i);
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM t_idx WHERE id = 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: t_idx; Projections: id
+  Index Filter:
+    Term {Field: id(numeric); Value: 5}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM t_idx WHERE id IN (5, 7);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Table: t_idx; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: id(numeric); Values: 5, 7}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM t_idx_text WHERE id = 'k5';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: t_idx_text; Projections: id
+  Index Filter:
+    Term {Field: id(string); Value: k5}
+
+query
+SELECT id FROM t_idx WHERE id IN (5, 7, 0, -1) ORDER BY id;
+----
+id
+5
+7
+
+query
+SELECT id FROM t_idx WHERE id BETWEEN -1 AND 2 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM t_idx_text WHERE id IN ('k5', '');
+----
+id
+k5
+
+# Constants that violate the CHECK, or make it divide by zero, match nothing and raise no error.
+
+query
+SELECT count(*) FROM t_idx WHERE id = -1::int8;
+----
+count
+0
+
+query
+SELECT count(*) FROM t_idx WHERE id IS DISTINCT FROM 0::float8;
+----
+count
+5000
+
+# An explicit cast to the domain still runs the CHECK.
+
+statement error check constraint
+SELECT count(*) FROM t_idx WHERE id = (-1)::d_idx_pos;

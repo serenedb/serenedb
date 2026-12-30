@@ -45,6 +45,7 @@ enum class JsonDirectKind : uint8_t {
   NULL_VALUE,
   GEOMETRY,
   NAMED,
+  DOMAIN,
   STRUCT,
   TUPLE,
   LIST,
@@ -180,6 +181,7 @@ struct JsonDirectNodeState {
 struct JsonPlanOptions {
   bool rendering = false;
   bool postgres_blobs = false;
+  bool without_domains = false;
   optional_ptr<const DateFormatMap> date_format_map;
 };
 
@@ -546,6 +548,7 @@ class JsonDirectDecoder {
                 simdjson::ondemand::value& value, idx_t row);
   bool FinishGeometry(idx_t id, idx_t count);
   bool FinishAlias(idx_t id, idx_t count);
+  bool FinishDomain(idx_t id, idx_t count);
   void Own(idx_t id, idx_t from, idx_t capacity);
   bool Tuple(idx_t id, simdjson::ondemand::value& value, idx_t row);
   bool Array(idx_t id, simdjson::ondemand::value& value, idx_t row);

@@ -19,6 +19,7 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -223,7 +224,7 @@ static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(
     }
     return std::move(result);
   } else {
-    auto member_cast_info = cast_data.member_casts[0].Copy();
+    auto& member_cast_info = cast_data.member_casts[0];
     if (!member_cast_info.HasInitLocalState()) {
       return nullptr;
     }
@@ -239,7 +240,7 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
   auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   auto& selected_member_vector =
     UnionVector::GetMember(result, cast_data.tag_map[0]);
-  auto member_cast_info = cast_data.member_casts[0].Copy();
+  auto& member_cast_info = cast_data.member_casts[0];
 
   CastParameters child_parameters(parameters, member_cast_info.GetCastData(),
                                   parameters.local_state);
@@ -257,6 +258,11 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
         ConstantVector::SetNull(result, count_t(count));
       }
     } else {
+      for (idx_t member_idx = 0;
+           member_idx < UnionType::GetMemberCount(result.GetType());
+           member_idx++) {
+        UnionVector::GetMember(result, member_idx).Flatten();
+      }
       for (idx_t row_idx = 0; row_idx < count; row_idx++) {
         if (source_validity.IsValid(row_idx) &&
             !member_validity.IsValid(row_idx)) {
@@ -281,6 +287,9 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
 
   auto target_member_is_mapped = std::vector<bool>(target_member_count);
 
+  auto& source_tag_vector = UnionVector::GetTags(source);
+  auto source_tag_entries = source_tag_vector.Values<union_tag_t>();
+
   // Perform the casts from source to target members
   bool all_converted = true;
   for (idx_t member_idx = 0; member_idx < source_member_count; member_idx++) {
@@ -293,8 +302,12 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
 
     CastParameters child_parameters(parameters, member_cast.GetCastData(),
                                     lstate.local_states[member_idx]);
-    if (!member_cast.Cast(source_member_vector, target_member_vector, count,
-                          child_parameters)) {
+    if (!VectorCastHelpers::CastPresentRows(
+          member_cast, source_member_vector, target_member_vector, count,
+          child_parameters, [&](idx_t row) {
+            const auto tag = source_tag_entries[row];
+            return tag.IsValid() && tag.GetValue() == member_idx;
+          })) {
       all_converted = false;
     }
 
@@ -315,7 +328,6 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
   }
 
   // Update the tags in the result vector
-  auto& source_tag_vector = UnionVector::GetTags(source);
   auto& result_tag_vector = UnionVector::GetTags(result);
 
   if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
@@ -354,7 +366,6 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
 
     // We assume that a union tag vector validity matches the union vector
     // validity.
-    auto source_tag_entries = source_tag_vector.Values<union_tag_t>();
     std::vector<std::unique_ptr<VectorValidityIterator>> source_member_validity;
     if (!all_converted) {
       for (idx_t member_idx = 0; member_idx < source_member_count;

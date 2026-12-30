@@ -31,6 +31,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/bignum.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/comparison.hpp"
@@ -481,8 +482,13 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
     CsvScanColumn column;
     column.file_column = source.projection[i].first;
     column.output_column = source.projection[i].second;
-    column.type =
-      source.types[i].IsDomain() ? source.types[i] : source.types[i].Base();
+    column.type = source.types[i];
+    if (!protocol && !source.sniffing && column.type.ContainsDomain()) {
+      column.domain = column.type;
+    }
+    if (column.domain || !column.type.IsDomain()) {
+      column.type = column.type.Base();
+    }
     const bool rendered = options.rendering == ValueRendering::POSTGRES &&
                           !source.sniffing &&
                           column.type.id() != LogicalTypeId::VARCHAR;
@@ -521,7 +527,8 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
         ExpressionFilter::GetExpressionFilter(entry.Filter(), "read_csv");
       if (filter.column != DConstants::INVALID_INDEX &&
           expression_filter.column_indexes.empty() &&
-          !columns[filter.column].force_not_null) {
+          !columns[filter.column].force_not_null &&
+          !columns[filter.column].domain) {
         auto& column = columns[filter.column];
         const bool string_column =
           column.type.id() == LogicalTypeId::VARCHAR &&
@@ -1660,30 +1667,114 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
     failed[row] = true;
     rows_failed = true;
     if (!global.ignore_errors) {
-      const idx_t last_row = SourceRow(end - 1);
-      if (lines_now == DConstants::INVALID_INDEX) {
-        lines_now = LeanLinesAt(LeanRow(last_row).end + 1);
-      }
-      const auto csv_row = LeanRow(row);
-      bool first_nl = false;
-      auto line = LineText(csv_row, first_nl);
       auto value = FlatVector::GetData<string_t>(parse)[i];
-      auto message =
+      const auto message =
         CastMessage(value.GetData(), value.GetSize(),
                     first ? column.type.ToString()
                           : magic_enum::enum_name(column.type.id()));
-      idx_t row_position = csv_row.begin + first_nl;
-      if (first && csv_row.begin == csv_row.end) {
-        row_position = 0;
-      }
-      const LinesPerBoundary lines(range, lines_now - (last_row + 1) + row);
-      auto csv_error = CSVError::CastError(
-        options, source.names[column.file_column], message, column.file_column,
-        line, lines, row_position, optional_idx::Invalid(), column.type.id(),
-        source.path);
-      Report(row, csv_error, false);
+      ReportCast(column, message, row, SourceRow(end - 1), first, lines_now);
     }
     first = false;
+  }
+}
+
+void CsvScan::ReportCast(const CsvScanColumn& column,
+                         const std::string& message, idx_t row, idx_t last_row,
+                         bool first, idx_t& lines_now) {
+  if (lines_now == DConstants::INVALID_INDEX) {
+    lines_now = LeanLinesAt(LeanRow(last_row).end + 1);
+  }
+  const auto csv_row = LeanRow(row);
+  bool first_nl = false;
+  auto line = LineText(csv_row, first_nl);
+  idx_t row_position = csv_row.begin + first_nl;
+  if (first && csv_row.begin == csv_row.end) {
+    row_position = 0;
+  }
+  const LinesPerBoundary lines(range, lines_now - (last_row + 1) + row);
+  std::string text = message;
+  auto csv_error =
+    CSVError::CastError(options, source.names[column.file_column], text,
+                        column.file_column, line, lines, row_position,
+                        optional_idx::Invalid(), column.type.id(), source.path);
+  Report(row, csv_error, false);
+}
+
+void CsvScan::CheckDomain(const CsvScanColumn& column, idx_t from, idx_t count,
+                          DataChunk& output) {
+  const bool flags = !global.filters.empty() && !survivors;
+  SelectionVector decoded(count);
+  idx_t decoded_count = 0;
+  for (idx_t i = from; i < from + count; i++) {
+    const idx_t row = SourceRow(i);
+    if (!failed[row] && (!flags || selected[row])) {
+      decoded.set_index(decoded_count++, i);
+    }
+  }
+  if (decoded_count == 0) {
+    return;
+  }
+  const auto base_type = column.domain->WithoutDomains();
+  Vector values(output.data[column.output_column], decoded, decoded_count);
+  Vector base(base_type, decoded_count);
+  VectorOperations::Cast(global.context, values, base, decoded_count);
+  GetCastFunctionInput input(global.context);
+  const auto cast =
+    CastFunctionSet::Get().GetCastFunction(base_type, *column.domain, input);
+  std::unique_ptr<FunctionLocalState> state;
+  if (cast.HasInitLocalState()) {
+    CastLocalStateParameters parameters(global.context, cast.GetCastData());
+    state = cast.InitLocalState(parameters);
+  }
+  const auto try_cast = [&](Vector& source, Vector& result, idx_t rows,
+                            std::string& message) {
+    CastParameters parameters(cast.GetCastData(), false, &message, state.get());
+    return cast.Cast(source, result, rows, parameters);
+  };
+  Vector checked(*column.domain, decoded_count);
+  std::string message;
+  if (try_cast(base, checked, decoded_count, message)) {
+    return;
+  }
+  const auto base_validity = base.Validity();
+  const auto checked_validity = checked.Validity();
+  const auto row_message = [&](idx_t i) {
+    Vector value(base, i, i + 1);
+    Vector value_checked(*column.domain, 1);
+    std::string text;
+    try_cast(value, value_checked, 1, text);
+    return text;
+  };
+  const bool nested = column.type.ContainsDomain();
+  std::optional<std::string> null_message;
+  bool first = true;
+  idx_t lines_now = DConstants::INVALID_INDEX;
+  for (idx_t i = 0; i < decoded_count; i++) {
+    const bool is_null = !base_validity.IsValid(i);
+    const bool cast_alone = is_null || nested;
+    if (!cast_alone && checked_validity.IsValid(i)) {
+      continue;
+    }
+    if (is_null && !null_message) {
+      null_message = row_message(i);
+    }
+    std::string text;
+    if (is_null) {
+      text = *null_message;
+    } else if (nested || !global.ignore_errors) {
+      text = row_message(i);
+    }
+    if (cast_alone && text.empty()) {
+      continue;
+    }
+    const idx_t row = SourceRow(decoded.get_index(i));
+    if (!global.ignore_errors) {
+      ReportCast(column, text, row, SourceRow(from + count - 1), first,
+                 lines_now);
+    }
+    first = false;
+    failed[row] = true;
+    rows_failed = true;
   }
 }
 
@@ -2416,6 +2507,11 @@ void CsvScan::ReportAndCast(idx_t first, idx_t count, idx_t cast_count,
   } else {
     LeanReport(first, count);
     FlushCasts(first, cast_count, output, late, false);
+    for (auto& column : global.columns) {
+      if (column.domain && column.output_column < output.ColumnCount()) {
+        CheckDomain(column, first, cast_count, output);
+      }
+    }
   }
 }
 

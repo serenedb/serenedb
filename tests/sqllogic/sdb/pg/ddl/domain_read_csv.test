@@ -1,0 +1,249 @@
+control substitution on
+
+# read_csv checks the constraints of the domains in 'types' and 'columns', like any other conversion of a value.
+
+statement ok
+CREATE DOMAIN rc_pos AS int4 CHECK (VALUE > 0);
+
+statement ok
+CREATE DOMAIN rc_nn AS int4 NOT NULL;
+
+statement ok
+CREATE DOMAIN rc_date AS date CHECK (VALUE > '2000-01-01');
+
+statement ok
+CREATE DOMAIN rc_num AS numeric(5,2) CHECK (VALUE > 0);
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'x'), (-1, 'y'), (NULL, 'n'), (5, 'z')) v(a, b)) TO '${__TEST_DIR__}/rows.csv' (FORMAT csv, HEADER);
+
+statement ok
+COPY (SELECT '31/12/2024' AS d, '1,5' AS n) TO '${__TEST_DIR__}/formats.csv' (FORMAT csv, HEADER, DELIMITER ';');
+
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_pos'});
+----
+<REGEX>:(?s).*CSV Error on Line: 3.*value for domain rc_pos violates check constraint "rc_pos_check".*
+
+
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/rows.csv', columns={'a': 'rc_pos', 'b': 'text'}, header=true);
+----
+<REGEX>:(?s).*CSV Error on Line: 3.*value for domain rc_pos violates check constraint "rc_pos_check".*
+
+
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_pos'}, rendering='postgres');
+----
+<REGEX>:(?s).*CSV Error on Line: 3.*value for domain rc_pos violates check constraint "rc_pos_check".*
+
+
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_nn'});
+----
+<REGEX>:(?s).*CSV Error on Line: 4.*domain rc_nn does not allow null values.*
+
+
+# The options of the reader apply to the base type.
+
+query
+SELECT d, n FROM read_csv('${__TEST_DIR__}/formats.csv', delim=';', types={'d': 'rc_date', 'n': 'rc_num'}, dateformat='%d/%m/%Y', decimal_separator=',');
+----
+d	n
+2024-12-31	1.50
+
+# ignore_errors skips the row of a rejected value.
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_pos'}, ignore_errors=true) ORDER BY b;
+----
+a	b
+NULL	n
+1	x
+5	z
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_nn'}, ignore_errors=true) ORDER BY b;
+----
+a	b
+1	x
+-1	y
+5	z
+
+# Every rejected row names the constraint it violates itself.
+
+statement ok
+CREATE DOMAIN rc_two AS int4 CONSTRAINT a_small CHECK (VALUE < 100) CONSTRAINT b_pos CHECK (VALUE > 0);
+
+statement ok
+CREATE DOMAIN rc_nn_pos AS int4 NOT NULL CHECK (VALUE > 0);
+
+statement ok
+COPY (SELECT * FROM (VALUES (-1, 'x'), (500, 'y'), (7, 'z')) v(a, b)) TO '${__TEST_DIR__}/two.csv' (FORMAT csv, HEADER);
+
+statement ok
+COPY (SELECT * FROM (VALUES (-1, 'x'), (NULL, 'y'), (7, 'z')) v(a, b)) TO '${__TEST_DIR__}/nn_pos.csv' (FORMAT csv, HEADER);
+
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/two.csv', types={'a': 'rc_two'});
+----
+<REGEX>:(?s).*CSV Error on Line: 2.*value for domain rc_two violates check constraint "b_pos".*
+
+
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/nn_pos.csv', types={'a': 'rc_nn_pos'});
+----
+<REGEX>:(?s).*CSV Error on Line: 2.*value for domain rc_nn_pos violates check constraint "rc_nn_pos_check".*
+
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/two.csv', types={'a': 'rc_two'}, store_rejects=true);
+----
+a	b
+7	z
+
+query
+SELECT line, substring(error_message FROM 'constraint "([a-z_]+)"') AS violated FROM reject_errors ORDER BY line;
+----
+line	violated
+2	b_pos
+3	a_small
+
+statement ok
+DROP TABLE reject_scans;
+
+statement ok
+DROP TABLE reject_errors;
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/nn_pos.csv', types={'a': 'rc_nn_pos'}, store_rejects=true);
+----
+a	b
+7	z
+
+query
+SELECT line, substring(error_message FROM 'violates check constraint|does not allow null values') AS violated FROM reject_errors ORDER BY line;
+----
+line	violated
+2	violates check constraint
+3	does not allow null values
+
+statement ok
+DROP TABLE reject_scans;
+
+statement ok
+DROP TABLE reject_errors;
+
+# Every row of the file is rejected before its domain is checked.
+
+query
+SELECT count(b) AS n FROM read_csv('${__TEST_DIR__}/rows.csv', types={'b': 'rc_pos'}, header=true, ignore_errors=true);
+----
+n
+0
+
+# A value the CHECK rejects inside an array.
+
+statement ok
+COPY (SELECT '{1,2}' AS a UNION ALL SELECT '{1,-1}') TO '${__TEST_DIR__}/arrays.csv' (FORMAT csv, HEADER);
+
+statement error
+SELECT a FROM read_csv('${__TEST_DIR__}/arrays.csv', types={'a': 'rc_pos[]'}, header=true, rendering='postgres');
+----
+<REGEX>:(?s).*CSV Error on Line: 3.*value for domain rc_pos violates check constraint "rc_pos_check".*
+
+
+query
+SELECT a FROM read_csv('${__TEST_DIR__}/arrays.csv', types={'a': 'rc_pos[]'}, header=true, rendering='postgres', ignore_errors=true);
+----
+a
+{1,2}
+
+# A row the domain of the array accepts is still rejected for its elements, also next to a row that domain rejects.
+
+statement ok
+CREATE DOMAIN rc_small AS rc_pos[] CHECK (cardinality(VALUE) < 3);
+
+statement ok
+COPY (SELECT unnest(ARRAY['{1,2,3}', '{1,-1}', NULL, '{5}']) AS a, unnest(ARRAY['w', 'x', 'y', 'z']) AS b) TO '${__TEST_DIR__}/small.csv' (FORMAT csv, HEADER);
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/small.csv', types={'a': 'rc_small'}, header=true, rendering='postgres', ignore_errors=true) ORDER BY b;
+----
+a	b
+NULL	y
+{5}	z
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/small.csv', types={'a': 'rc_small'}, header=true, rendering='postgres', store_rejects=true) ORDER BY b;
+----
+a	b
+NULL	y
+{5}	z
+
+query
+SELECT line, substring(error_message FROM 'constraint "([a-z_]+)"') AS violated FROM reject_errors ORDER BY line;
+----
+line	violated
+2	rc_small_check
+3	rc_pos_check
+
+statement ok
+DROP TABLE reject_scans;
+
+statement ok
+DROP TABLE reject_errors;
+
+# A NULL inside an array.
+
+statement ok
+COPY (SELECT '{1,2}' AS a, '[1, 2]' AS n UNION ALL SELECT '{1,NULL}', '[1, NULL]') TO '${__TEST_DIR__}/nulls.csv' (FORMAT csv, HEADER);
+
+query
+SELECT a FROM read_csv('${__TEST_DIR__}/nulls.csv', types={'a': 'rc_nn[]'}, header=true, rendering='postgres', ignore_errors=true);
+----
+a
+{1,2}
+
+query
+SELECT n FROM read_csv('${__TEST_DIR__}/nulls.csv', types={'n': 'rc_nn[]'}, header=true, ignore_errors=true);
+----
+n
+{1,2}
+
+statement error
+SELECT n FROM read_csv('${__TEST_DIR__}/nulls.csv', types={'n': 'rc_nn[]'}, header=true);
+----
+<REGEX>:(?s).*CSV Error on Line: 3.*domain rc_nn does not allow null values.*
+
+
+# A field of a struct.
+
+statement ok
+COPY (SELECT '(1,x)' AS a UNION ALL SELECT '(-1,y)') TO '${__TEST_DIR__}/structs.csv' (FORMAT csv, HEADER);
+
+query
+SELECT (a).p, (a).t FROM read_csv('${__TEST_DIR__}/structs.csv', types={'a': 'STRUCT(p rc_pos, t text)'}, header=true, rendering='postgres', ignore_errors=true);
+----
+p	t
+1	x
+
+
+# A row a filter drops is not checked.
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/rows.csv', types={'a': 'rc_pos'}) WHERE b = 'z';
+----
+a	b
+5	z
+
+# Rejected rows in a file of several chunks.
+
+statement ok
+COPY (SELECT CASE WHEN i % 1000 = 0 THEN -1 ELSE i END AS a FROM range(100000) t(i)) TO '${__TEST_DIR__}/chunks.csv' (FORMAT csv, HEADER);
+
+query
+SELECT count(*) AS n, min(a) AS low FROM read_csv('${__TEST_DIR__}/chunks.csv', types={'a': 'rc_pos'}, ignore_errors=true);
+----
+n	low
+99900	1

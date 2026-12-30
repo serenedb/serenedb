@@ -1,0 +1,93 @@
+# A value goes to the member of its own type, not to a member of a domain over that type.
+
+statement ok
+CREATE DOMAIN um_pos AS int4 CHECK (VALUE > 0);
+
+query
+SELECT union_tag((-1)::int4::UNION(i int4, p um_pos))::text AS tag;
+----
+tag
+i
+
+query
+SELECT union_tag(1::um_pos::UNION(i int4, p um_pos))::text AS tag;
+----
+tag
+p
+
+# A value cast to a union is checked by the domain of the member it goes to.
+
+statement ok
+CREATE DOMAIN um_nn AS int4 NOT NULL;
+
+statement ok
+CREATE DOMAIN um_plain AS int4;
+
+statement ok
+CREATE TYPE um_u AS UNION(i um_pos, s text);
+
+loop i 0 10
+
+query
+SELECT 1::um_u::text AS v;
+----
+v
+1
+
+endloop
+
+statement error
+SELECT (-1)::um_u;
+----
+db error: ERROR: value for domain um_pos violates check constraint "um_pos_check"
+
+
+statement error
+SELECT ARRAY[1, -2]::um_u[];
+----
+db error: ERROR: value for domain um_pos violates check constraint "um_pos_check"
+
+
+statement error
+SELECT NULL::int4::UNION(i um_nn, s text);
+----
+db error: ERROR: domain um_nn does not allow null values
+
+
+# A value of a domain goes to a member of the domain and to a member of its base type.
+
+query
+SELECT 1::um_pos::um_u::text AS pos, 1::um_nn::UNION(i um_nn, s text)::text AS nn, 1::um_plain::UNION(i um_plain, s text)::text AS plain;
+----
+pos	nn	plain
+1	1	1
+
+query
+SELECT 1::um_pos::UNION(i int4, s text)::text AS pos, 1::um_nn::UNION(i int4, s text)::text AS nn, 1::um_plain::UNION(i int4, s text)::text AS plain;
+----
+pos	nn	plain
+1	1	1
+
+statement ok
+CREATE TABLE um_src (x int4, p um_pos);
+
+statement ok
+INSERT INTO um_src VALUES (1, 1), (2, 2), (-3, 3), (NULL, NULL);
+
+query
+SELECT p::um_u::text AS u, p::UNION(i int4, s text)::text AS i FROM um_src WHERE p IS NOT NULL ORDER BY p;
+----
+u	i
+1	1
+2	2
+3	3
+
+# TRY_CAST makes the whole union NULL when the member's domain rejects the value.
+
+query
+SELECT x, TRY_CAST(x AS um_u) IS NULL AS rejected FROM um_src WHERE x IS NOT NULL ORDER BY x;
+----
+x	rejected
+-3	t
+1	f
+2	f

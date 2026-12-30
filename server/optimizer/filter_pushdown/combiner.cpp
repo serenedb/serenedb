@@ -1264,7 +1264,8 @@ FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(
   if (constant_value.IsNull()) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto cast_result = constant_value.TryCastAs(context, source_type, &error_msg);
+  auto cast_result =
+    constant_value.TryCastAs(context, source_type.Base(), &error_msg);
   if (!cast_result) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
@@ -1289,7 +1290,7 @@ FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(
   auto push_optional = [&](ExpressionType filter_type, Value filter_val) {
     auto filter_expr =
       CreateComparisonExpression(BoundCastExpression::Child(cast_expr),
-                                 filter_type, std::move(filter_val));
+                                 filter_type, filter_val.WithType(source_type));
     table_filters.PushFilter(
       proj_index,
       CreateOptionalExpressionFilter(std::move(filter_expr), source_type));

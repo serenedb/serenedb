@@ -173,3 +173,34 @@ SELECT * FROM fn_setof(-1);
 
 statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT * FROM fn_table(-1);
+
+# Overloads on arrays of a domain and of its base type: the argument's own type wins.
+
+statement ok
+CREATE FUNCTION fn_oa(x int4[]) RETURNS text LANGUAGE sql AS $$SELECT 'int[]'$$;
+
+statement ok
+CREATE FUNCTION fn_oa(x fn_pos[]) RETURNS text LANGUAGE sql AS $$SELECT 'pos[]'$$;
+
+query
+SELECT fn_oa(ARRAY[1]) AS i, fn_oa(ARRAY[1]::fn_pos[]) AS pos;
+----
+i	pos
+int[]	pos[]
+
+# An array of a domain is closer to an array of its base type than to one of a type the base casts to.
+
+statement ok
+CREATE DOMAIN fn_dj AS json;
+
+statement ok
+CREATE FUNCTION fn_oj(x json[]) RETURNS text LANGUAGE sql AS $$SELECT 'json[]'$$;
+
+statement ok
+CREATE FUNCTION fn_oj(x text[]) RETURNS text LANGUAGE sql AS $$SELECT 'text[]'$$;
+
+query
+SELECT fn_oj(ARRAY['{}'::fn_dj]) AS dom, fn_oj(ARRAY['{}'::json]) AS js, fn_oj(ARRAY['a'::text]) AS txt;
+----
+dom	js	txt
+json[]	json[]	text[]

@@ -1,0 +1,291 @@
+# The elements and fields of a NULL value are not values: a NOT NULL domain inside it does not reject them.
+
+statement ok
+CREATE DOMAIN np_nn AS int4 NOT NULL;
+
+statement ok
+CREATE DOMAIN np_check AS int4 CHECK (VALUE IS NOT NULL AND VALUE > 0);
+
+statement ok
+CREATE DOMAIN np_text AS text NOT NULL;
+
+statement ok
+CREATE TYPE np_pair AS (x np_nn, y int4);
+
+statement ok
+CREATE TABLE np (id int4, s STRUCT(x int4, y int4), a int4[2], st text, at text, u UNION(i int4, b text), su STRUCT(tag utinyint, i text, b text));
+
+statement ok
+INSERT INTO np VALUES (1, NULL, NULL, NULL, NULL, NULL, NULL), (2, {'x': 5, 'y': 6}, [1, 2], '{"x": 5, "y": 6}', '[1, 2]', 'a string longer than twelve'::UNION(i int4, b text), {'tag': 1, 'i': NULL, 'b': 'a string longer than twelve'}), (3, {'x': 7, 'y': 8}, [3, 4], '{"x": 7}', '[3, 4]', 5::UNION(i int4, b text), {'tag': 0, 'i': '5', 'b': NULL});
+
+query
+SELECT id, s::np_pair AS p, s::STRUCT(x np_check, y int4) AS c, s::MAP(text, np_nn) AS m, st::STRUCT(x np_nn, y int4) AS st FROM np ORDER BY id;
+----
+id	p	c	m	st
+1	NULL	NULL	NULL	NULL
+2	(5,6)	(5,6)	{"(x,5)","(y,6)"}	(5,6)
+3	(7,8)	(7,8)	{"(x,7)","(y,8)"}	(7,)
+
+query
+SELECT id, a::np_nn[2] AS a, a::np_check[] AS l, at::np_nn[2] AS at FROM np ORDER BY id;
+----
+id	a	l	at
+1	NULL	NULL	NULL
+2	{1,2}	{1,2}	{1,2}
+3	{3,4}	{3,4}	{3,4}
+
+query
+SELECT id, u::UNION(i np_nn, b np_text) AS u, su::UNION(i np_nn, b np_text) AS su FROM np ORDER BY id;
+----
+id	u	su
+1	NULL	NULL
+2	a string longer than twelve	a string longer than twelve
+3	5	5
+
+# Every value of the batch is NULL.
+
+query
+SELECT id, s::np_pair AS p, a::np_nn[2] AS a FROM np WHERE s IS NULL;
+----
+id	p	a
+1	NULL	NULL
+
+# Arrays inside arrays and inside structs.
+
+statement ok
+CREATE TABLE np_deep (id int4, a int4[2][2], p STRUCT(x int4, y int4)[2], l STRUCT(v int4[], k int4));
+
+statement ok
+INSERT INTO np_deep VALUES (1, NULL, NULL, NULL), (2, [[1, 2], NULL], [{'x': 5, 'y': 6}, NULL], {'v': [7, 8], 'k': 1}), (3, [NULL, [3, 4]], [NULL, {'x': 7, 'y': NULL}], {'v': NULL, 'k': 2});
+
+query
+SELECT id, a::np_nn[2][2]::text AS a, p::np_pair[2] AS p, l::STRUCT(v np_nn[], k np_nn) AS l FROM np_deep ORDER BY id;
+----
+id	a	p	l
+1	NULL	NULL	NULL
+2	[[1, 2], NULL]	{"(5,6)",NULL}	("{7,8}",1)
+3	[NULL, [3, 4]]	{NULL,"(7,)"}	(,2)
+
+# A long list is cast once, not once more for every NULL row.
+
+statement ok
+CREATE TABLE np_long AS SELECT CASE WHEN i = 7 THEN {'l': range(1, 100001)::int4[]} END AS s FROM generate_series(1, 2000) g(i);
+
+query
+SELECT count(c) AS n, sum(len(c.l)) AS l, sum(c.l[100000]) AS last FROM (SELECT s::STRUCT(l np_check[]) AS c FROM np_long) q;
+----
+n	l	last
+1	100000	100000
+
+# A value that is not NULL is still checked, next to NULL ones too.
+
+statement ok
+INSERT INTO np VALUES (4, {'x': NULL, 'y': 1}, [1, NULL], '{"y": 1}', '[1, NULL]', NULL::int4::UNION(i int4, b text), {'tag': 0, 'i': NULL, 'b': NULL});
+
+statement error
+SELECT s::STRUCT(x np_check, y int4) FROM np;
+----
+db error: ERROR: value for domain np_check violates check constraint "np_check_check"
+
+
+statement error
+SELECT a::np_nn[2] FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT at::np_nn[2] FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT u::UNION(i np_nn, b text) FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT su::UNION(i np_nn, b np_text) FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT {'tag': 1::utinyint, 'i': '5', 'b': 'q'}::UNION(i np_nn, b np_text);
+----
+db error: ERROR: One or more rows in the produced UNION have tags that don't point to the valid member
+
+
+# More rows than one vector.
+
+statement ok
+CREATE TABLE np_many AS SELECT i AS id, CASE WHEN i % 3 = 1 THEN NULL ELSE {'x': i, 't': 'a string longer than twelve ' || i} END AS s, CASE WHEN i % 3 = 1 THEN NULL ELSE [i, i + 1]::int4[2] END AS a FROM generate_series(1, 5000) g(i);
+
+query
+SELECT count(*) AS n, count(c) AS c, count(a) AS a, bool_and(c.x = id AND c.t = 'a string longer than twelve ' || id AND a[1] = id) AS same FROM (SELECT id, s::STRUCT(x np_nn, t np_text) AS c, a::np_nn[2] AS a FROM np_many) q;
+----
+n	c	a	same
+5000	3333	3333	t
+
+# The same holds for JSON.
+
+statement ok
+CREATE DOMAIN np_pos AS int4 CHECK (VALUE > 0);
+
+query
+SELECT 'null'::json::STRUCT(x np_nn) AS s, '{"b": "x"}'::json::UNION(i np_nn, b text) AS u, '[null]'::json::np_nn[2][]::text AS a;
+----
+s	u	a
+NULL	x	[NULL]
+
+query
+SELECT i, j::json::np_pair AS p FROM (VALUES (1, '{"x": 1, "y": 2}'), (2, 'null'), (3, NULL), (4, '{"x": 3, "y": null}')) v(i, j) ORDER BY i;
+----
+i	p
+1	(1,2)
+2	NULL
+3	NULL
+4	(3,)
+
+query
+SELECT '[[1, "a"], null]'::json::TUPLE(np_nn, np_text)[]::text AS t, '{"k": {"x": 1, "y": 2}, "n": null}'::json::MAP(text, np_pair)::text AS m, '[{"x": 5, "y": 1}, null]'::json::STRUCT(x np_check, y int4)[]::text AS c;
+----
+t	m	c
+[(1, a), NULL]	{k={'x': 1, 'y': 2}, n=NULL}	[{'x': 5, 'y': 1}, NULL]
+
+query
+SELECT '[{"a": [{"x": 1, "y": 2}, null]}, {"a": null}, null]'::json::STRUCT(a np_pair[2])[]::text AS n, '[{"x": 1, "y": 2}, "{\"x\": 3, \"y\": 4}", null]'::json::np_pair[] AS s;
+----
+n	s
+[{'a': [{'x': 1, 'y': 2}, NULL]}, {'a': NULL}, NULL]	{"(1,2)","(3,4)",NULL}
+
+# An array of the wrong length is NULL, whatever its elements hold.
+
+query
+SELECT json_transform('{"a": [1]}', '{"a": "np_nn[2]"}')::text AS a, json_transform('{"a": [{"y": 1}]}', '{"a": "np_pair[2]"}')::text AS p, json_transform('{"s": null}', '{"s": {"x": "np_nn"}}')::text AS s;
+----
+a	p	s
+{'a': NULL}	{'a': NULL}	{'s': NULL}
+
+# Elements of a list or a map that did not make it into the result are not values either.
+
+query
+SELECT json_transform('{"a": [[null]]}', '{"a": "np_nn[][2]"}')::text AS a, '{"L": [null], "l": [1]}'::json::STRUCT(l np_nn[])::text AS l, json_transform('{"m": {"x": null}}', '{"m": "MAP(int4, np_nn)"}')::text AS m;
+----
+a	l	m
+{'a': NULL}	{'l': [1]}	{'m': NULL}
+
+# The keys of a map are unique once its values are domains, as in every cast to a map.
+
+statement error
+SELECT '{"a": 1, "a": 2}'::json::MAP(text, np_nn);
+----
+db error: ERROR: Map keys must be unique.
+ If this error occurred during read_json, line/object number information is approximate
+
+
+# A member the CHECK rejects makes the union NULL.
+
+query
+SELECT (json_transform('{"u": {"i": -1}}', '{"u": "UNION(i np_pos, b text)"}')).u IS NULL AS rejected, (json_transform('{"u": {"i": null}}', '{"u": "UNION(i np_pos, b text)"}')).u IS NULL AS null_member, (json_transform('{"u": {"i": 1}}', '{"u": "UNION(i np_pos, b text)"}')).u IS NULL AS ok;
+----
+rejected	null_member	ok
+t	f	f
+
+# A value the CHECK rejects becomes NULL, unless the domain rejects NULL too.
+
+query
+SELECT json_transform('[{"x": -1}, null, {"x": null}]', '[{"x": "np_pos"}]') AS v;
+----
+v
+{(),NULL,()}
+
+statement error
+SELECT json_transform('[{"x": -1}]', '[{"x": "np_check"}]');
+----
+db error: ERROR: value for domain np_check violates check constraint "np_check_check"
+
+
+statement error
+SELECT '[null, {"x": null}]'::json::STRUCT(x np_nn)[];
+----
+db error: ERROR: domain np_nn does not allow null values
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+SELECT '[null, [1, null]]'::json::np_nn[2][];
+----
+db error: ERROR: domain np_nn does not allow null values
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+SELECT '[null, {"i": null}]'::json::UNION(i np_nn, b text)[];
+----
+db error: ERROR: domain np_nn does not allow null values
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+SELECT '[null, {"x": -1}]'::json::STRUCT(x np_check)[];
+----
+db error: ERROR: value for domain np_check violates check constraint "np_check_check"
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+SELECT json_transform('[null, {"x": null}]', '[{"x": "np_nn"}]');
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+control substitution on
+
+statement ok
+COPY (SELECT CASE WHEN i % 3 <> 1 THEN {'x': i, 't': 'a string longer than twelve ' || i} END AS s, i FROM generate_series(1, 5000) g(i)) TO '${__TEST_DIR__}/null_parent.json' (FORMAT json);
+
+query
+SELECT count(*) AS n, count(s) AS s, bool_and(s.x = i AND s.t = 'a string longer than twelve ' || i) AS same FROM read_json('${__TEST_DIR__}/null_parent.json', columns={'s': 'STRUCT(x np_nn, t np_text)', 'i': 'int4'});
+----
+n	s	same
+5000	3333	t
+
+query
+SELECT count(*) AS n, count(s) AS s FROM read_json('${__TEST_DIR__}/null_parent.json', columns={'s': 'STRUCT(x np_nn, t np_text)'}, ignore_errors=true);
+----
+n	s
+5000	3333
+
+# A broken record is NULL, whatever was read of it.
+
+statement ok
+COPY (SELECT unnest(['{"l": [1]}', '{"l": [null], "x": }', '{"l": [2]}'])) TO '${__TEST_DIR__}/null_parent_broken.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT l FROM read_json('${__TEST_DIR__}/null_parent_broken.json', columns={'l': 'np_nn[]'}, format='newline_delimited', ignore_errors=true);
+----
+l
+{1}
+NULL
+{2}
+
+# All fields of a value are checked, also those the query does not read.
+
+statement ok
+COPY (SELECT {'x': NULL::int4, 'y': 1} AS s) TO '${__TEST_DIR__}/null_parent_field.json' (FORMAT json);
+
+query
+SELECT s.y FROM read_json('${__TEST_DIR__}/null_parent_field.json', columns={'s': 'STRUCT(x int4, y int4)'});
+----
+y
+1
+
+statement error
+SELECT s.y FROM read_json('${__TEST_DIR__}/null_parent_field.json', columns={'s': 'STRUCT(x np_nn, y int4)'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/null_parent_field.json", in line 1: domain np_nn does not allow null values
+ If this error occurred during read_json, line/object number information is approximate
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.

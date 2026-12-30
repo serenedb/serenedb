@@ -109,6 +109,8 @@ bool StructBoundCastData::StructToStructCast(Vector& source, Vector& result,
   auto& source_vectors = StructVector::GetEntries(source);
   auto& target_children = StructVector::GetEntries(result);
 
+  const auto validity = source.Validity();
+  const auto is_present = [&](idx_t row) { return validity.IsValid(row); };
   bool all_converted = true;
   for (idx_t i = 0; i < cast_data.source_indexes.size(); i++) {
     auto source_idx = cast_data.source_indexes[i];
@@ -120,8 +122,9 @@ bool StructBoundCastData::StructToStructCast(Vector& source, Vector& result,
     auto& child_cast_info = cast_data.child_cast_info[i];
     CastParameters child_parameters(parameters, child_cast_info.GetCastData(),
                                     l_state.local_states[i]);
-    auto success = child_cast_info.Cast(source_vector, target_vector, count,
-                                        child_parameters);
+    auto success = VectorCastHelpers::CastPresentRows(
+      child_cast_info, source_vector, target_vector, count, child_parameters,
+      is_present);
     if (!success) {
       all_converted = false;
     }
@@ -331,6 +334,10 @@ static bool StructToMapCast(Vector& source, Vector& result, idx_t count,
   map_keys.Slice(slice_sel, total_count);
 
   // Fill the values vector
+  auto validity_entries = source.Validity();
+  const auto is_present = [&](idx_t row) {
+    return validity_entries.IsValid(row);
+  };
   bool values_converted = true;
   auto& map_values = MapVector::GetValues(result);
   for (idx_t field_idx = 0; field_idx < field_count; field_idx++) {
@@ -339,8 +346,9 @@ static bool StructToMapCast(Vector& source, Vector& result, idx_t count,
     CastParameters child_params(parameters,
                                 cast_data.value_casts[field_idx].GetCastData(),
                                 local_state.value_states[field_idx]);
-    auto success = cast_data.value_casts[field_idx].Cast(
-      source_field, temp_converted, count, child_params);
+    auto success = VectorCastHelpers::CastPresentRows(
+      cast_data.value_casts[field_idx], source_field, temp_converted, count,
+      child_params, is_present);
     if (!success) {
       values_converted = false;
     }
@@ -355,7 +363,6 @@ static bool StructToMapCast(Vector& source, Vector& result, idx_t count,
   }
 
   // Check for nulls in the source rows, and set the list data
-  auto validity_entries = source.Validity();
   auto list_data = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t i = 0; i < count; i++) {
     if (!validity_entries.IsValid(i)) {  // is row null?

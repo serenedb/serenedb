@@ -1589,6 +1589,12 @@ LogicalType LogicalType::WithBases() const {
     *this, [](const LogicalType& child) { return child.WithBases(); });
 }
 
+LogicalType LogicalType::WithoutDomains() const {
+  return TypeVisitor::VisitReplace(*this, [](const LogicalType& type) {
+    return type.IsDomain() ? type.Base() : type;
+  });
+}
+
 LogicalType LogicalType::WithoutName() const {
   auto& info = type_info_.get();
   if (!IsNamed() && !info.extension_info) {

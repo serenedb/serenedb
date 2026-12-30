@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -91,6 +92,7 @@ bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
 
   auto& source_children = StructVector::GetEntries(source);
   auto& target_children = StructVector::GetEntries(result);
+  const auto source_tags = source_children[0].Values<union_tag_t>();
   bool all_converted = true;
 
   for (idx_t i = 0; i < source_children.size(); i++) {
@@ -99,8 +101,16 @@ bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
     CastParameters child_parameters(parameters,
                                     cast_data.child_cast_info[i].GetCastData(),
                                     lstate.local_states[i]);
-    all_converted &= cast_data.child_cast_info[i].Cast(
-      source_child_vector, result_child_vector, count, child_parameters);
+    const auto source_validity = source_child_vector.Validity();
+    all_converted &= VectorCastHelpers::CastPresentRows(
+      cast_data.child_cast_info[i], source_child_vector, result_child_vector,
+      count, child_parameters, [&](idx_t row) {
+        if (source_validity.IsValid(row)) {
+          return true;
+        }
+        const auto tag = source_tags[row];
+        return tag.IsValid() && tag.GetValue() + 1 == i;
+      });
     // we flatten the child because we use FlatVector::SetNull below and we may
     // get non-flat from source/cast
     result_child_vector.Flatten();

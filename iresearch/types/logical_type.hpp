@@ -474,6 +474,7 @@ struct LogicalType {
                      sdb::catalog::Oid array_oid, bool is_domain) const;
   LogicalType Base() const;
   LogicalType WithBases() const;
+  LogicalType WithoutDomains() const;
   LogicalType WithoutName() const;
   static LogicalType Builtin(const LogicalType& structure,
                              sdb::catalog::Oid oid, std::string name,

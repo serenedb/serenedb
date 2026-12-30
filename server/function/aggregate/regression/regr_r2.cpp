@@ -44,17 +44,6 @@ struct RegrR2Operation : public PairAggregate<RegrR2Operation> {
     state.var_pop_y = state.corr.dev_pop_y;
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    CorrOperation::Combine<CorrState, OP>(source.corr, target.corr,
-                                          aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.var_pop_x, target.var_pop_x, aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.var_pop_y, target.var_pop_y, aggr_input_data);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {

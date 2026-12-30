@@ -122,6 +122,9 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | COPY TO      | Yes           |      |
 | ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |
 
+<a id="exploiting-functional-dependencies-for-group-by"></a>
+<a id="group-by-and-primary-keys"></a>
+
 ## Queries
 | Feature                    | Support State | Details        |
 |----------------------------|---------------|----------------|
@@ -134,7 +137,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Column Definition Lists    | No            |                |
 | Lateral Subqueries         | Yes           |                |
 | User-Specified Aliases     | Yes           |                |
-| GROUP BY                   | Yes           |  |
+| GROUP BY                   | Yes           | With the [primary key](../sql/select/index.md#group-by-and-primary-keys) of a table in it, the other columns of the table can be read too |
 | HAVING                     | Yes           |  |
 | GROUPING SETS              | Yes           |                |
 | CUBE                       | Yes           |                |

@@ -338,7 +338,7 @@ class PlainReader final : public FrameReader<T> {
         return ReadLanes(row);
       }
     }
-    const auto item = this->SourceItem(row);
+    const auto item = this->SourceItem(row, next);
     U v = 0;
     Widen(item.source + size_t{item.at} * this->_f.stored, 1, this->_f.stored,
           &v);

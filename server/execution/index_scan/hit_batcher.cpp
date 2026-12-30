@@ -159,22 +159,6 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _filters.FinishBind();
 }
 
-void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
-                               uint64_t first, uint64_t last,
-                               std::vector<duckdb::FileRange>& out) const {
-  const auto collect = [&](irs::field_id id) {
-    if (const auto* column = columns.Column(id)) {
-      column->CollectBlocks(first, last, out);
-    }
-  };
-  if (_pk_field_id != irs::field_limits::invalid()) {
-    collect(_pk_field_id);
-  }
-  for (const auto& p : _projections) {
-    collect(p.column_id);
-  }
-}
-
 uint64_t HitBatcher::RgEndFor(uint64_t row) noexcept {
   if (row < _rg_cache_begin || row >= _rg_cache_end) {
     _rg_cache_end = _rg_col ? _rg_col->RowGroupEnd(row)

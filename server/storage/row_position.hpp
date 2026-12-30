@@ -48,9 +48,9 @@ inline irs::doc_id_t RowPositionDoc(uint64_t position) noexcept {
 
 inline void FillRowPositions(uint32_t index,
                              std::span<const irs::doc_id_t> docs,
-                             duckdb::Vector& out) {
-  duckdb::FlatVector::SetSize(out, docs.size());
-  auto* positions = duckdb::FlatVector::GetDataMutable<duckdb::row_t>(out);
+                             duckdb::Vector& out, duckdb::idx_t at = 0) {
+  duckdb::FlatVector::SetSize(out, at + docs.size());
+  auto* positions = duckdb::FlatVector::GetDataMutable<duckdb::row_t>(out) + at;
   for (size_t i = 0; i < docs.size(); ++i) {
     positions[i] = static_cast<duckdb::row_t>(MakeRowPosition(index, docs[i]));
   }

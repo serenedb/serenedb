@@ -306,10 +306,10 @@ uint64_t ColumnReader::CollectBlocks(
   uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
   auto end = std::numeric_limits<uint64_t>::max();
   if (!_segments.empty() && first < _row_count) {
-    const auto from = Locate(first).block;
-    const auto to = Locate(std::min(last, _row_count - 1)).block;
+    const auto from = Locate(first);
+    const auto to = Locate(std::min(last, _row_count - 1), from).block;
     auto shared = std::numeric_limits<uint64_t>::max();
-    for (auto block = from; block <= to; ++block) {
+    for (auto block = from.block; block <= to; ++block) {
       const auto& m = _segments[block];
       if (m.shared_size != 0 && m.shared_offset != shared) {
         shared = m.shared_offset;
@@ -372,6 +372,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   slot.paired_touches = ctx.PairedTouches(_id);
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();
+  slot.keeps_at_once = ctx.KeepsAtOnce();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
   PrefetchPrefix(block, *segment, s);
   return segment;

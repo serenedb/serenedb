@@ -1,0 +1,95 @@
+# A LIMIT reads the rows it has found with one call per column. What has to be decoded whole for that stays in memory for the next
+# statement. A sorted dictionary, whose values can be read one by one, is not decoded for a few rows.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE frames (a INTEGER PRIMARY KEY, r INTEGER, t TEXT USING COMPRESSION dict_lz4) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE numbers (a INTEGER PRIMARY KEY, r INTEGER, t BIGINT USING COMPRESSION lz4) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE chains (a INTEGER PRIMARY KEY, r INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO frames SELECT a, (a * 7919) % 200003, 'key ' || (a * 31) % 60013 || ' of many' FROM range(120000) r(a);
+
+
+statement ok
+INSERT INTO numbers SELECT a, (a * 7919) % 500009, (hash(a % 1000) >> 3)::BIGINT FROM range(360000) r(a);
+
+
+statement ok
+INSERT INTO chains SELECT a, (a * 7919) % 200003, 'key ' || (a * 31) % 60013 || ' of many' FROM range(120000) r(a);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) frames;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) numbers;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) chains;
+
+
+statement ok
+CREATE TABLE kept AS SELECT 0 AS n, 'nothing' AS after, memory_usage_bytes AS bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+
+query
+SELECT count(*), min(t), max(t) FROM (SELECT * FROM frames ORDER BY r LIMIT 1000);
+----
+count	min	max
+1000	key 0 of many	key 9882 of many
+
+
+statement ok
+INSERT INTO kept SELECT 1, 'frames', memory_usage_bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+
+query
+SELECT count(*), min(t), max(t) FROM (SELECT * FROM numbers ORDER BY r LIMIT 1000);
+----
+count	min	max
+1000	0	2302425644659373809
+
+
+statement ok
+INSERT INTO kept SELECT 2, 'numbers', memory_usage_bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+
+query
+SELECT count(*), min(t), max(t) FROM (SELECT * FROM chains ORDER BY r LIMIT 1000);
+----
+count	min	max
+1000	key 0 of many	key 9882 of many
+
+
+query
+SELECT count(*), min(t), max(t) FROM (SELECT * FROM chains ORDER BY r LIMIT 1000);
+----
+count	min	max
+1000	key 0 of many	key 9882 of many
+
+
+statement ok
+INSERT INTO kept SELECT 3, 'chains, twice', memory_usage_bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+
+query
+SELECT after, bytes - lag(bytes) OVER (ORDER BY n) > 2000000 AS keeps_the_column FROM kept ORDER BY n;
+----
+after	keeps_the_column
+nothing	NULL
+frames	t
+numbers	t
+chains, twice	f

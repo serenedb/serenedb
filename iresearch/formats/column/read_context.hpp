@@ -72,6 +72,8 @@ class ReadContext final : public BlockManager {
   }
   bool Streams() const noexcept { return _merge_read && _streams; }
   void SetStreams(bool streams) noexcept { _streams = streams; }
+  bool KeepsAtOnce() const noexcept { return _keeps_at_once; }
+  void SetKeepsAtOnce() noexcept { _keeps_at_once = true; }
 
   duckdb::Vector Strings();
 
@@ -101,6 +103,7 @@ class ReadContext final : public BlockManager {
     FirstTouches* paired_touches = nullptr;
     duckdb::GlobalObjectCache::Handle cache;
     bool streams = false;
+    bool keeps_at_once = false;
   };
 
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
@@ -129,6 +132,7 @@ class ReadContext final : public BlockManager {
   bool _read_ahead = true;
   bool _merge_read = false;
   bool _streams = false;
+  bool _keeps_at_once = false;
   duckdb::GlobalObjectCache::Handle _cache;
   std::optional<duckdb::VectorCache> _strings;
 };

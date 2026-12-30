@@ -1,0 +1,42 @@
+statement ok
+CREATE VIEW moments AS
+SELECT seq, copies, count(x) EXPORT_STATE AS n, skewness(x) EXPORT_STATE AS skew,
+       kurtosis(x) EXPORT_STATE AS sample_k, kurtosis_pop(x) EXPORT_STATE AS pop_k
+FROM (VALUES (1, 1, 0), (2, 1, 2), (3, 2, 2),
+             (4, 1, 4), (5, 3, NULL), (6, 0, 9), (7, 4, 7)) AS t(seq, copies, x)
+GROUP BY seq, copies;
+
+query
+SELECT seq, finalize(combine_aggr(n, copies) OVER w) AS observations,
+       finalize(combine_aggr(skew, copies) OVER w)::DECIMAL(9,4) AS skewness,
+       round(finalize(combine_aggr(sample_k, copies) OVER w), 4) AS sample_kurtosis,
+       round(finalize(combine_aggr(pop_k, copies) OVER w), 4) AS population_kurtosis
+FROM moments
+WINDOW w AS (ORDER BY seq ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+ORDER BY seq;
+----
+seq	observations	skewness	sample_kurtosis	population_kurtosis
+1	1	NULL	NULL	NULL
+2	2	NULL	NULL	-2
+3	4	-2.0000	4	-0.6667
+4	4	2.0000	4	-0.6667
+5	3	1.7321	NULL	-1.5
+6	1	NULL	NULL	NULL
+7	4	NULL	NULL	NULL
+
+query
+SELECT seq, finalize(combine_aggr(n, copies) OVER w) AS observations,
+       finalize(combine_aggr(skew, copies) OVER w)::DECIMAL(9,4) AS skewness,
+       round(finalize(combine_aggr(sample_k, copies) OVER w), 4) AS sample_kurtosis
+FROM moments
+WINDOW w AS (ORDER BY seq ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+ORDER BY seq;
+----
+seq	observations	skewness	sample_kurtosis
+1	1	NULL	NULL
+2	2	NULL	NULL
+3	4	-2.0000	4
+4	5	0.0000	2
+5	5	0.0000	2
+6	5	0.0000	2
+7	9	-0.1613	-1.9014

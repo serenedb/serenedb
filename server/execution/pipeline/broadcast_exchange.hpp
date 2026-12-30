@@ -106,9 +106,11 @@ class PipelineBroadcastExchangeLocalState {
     const InterruptState& interrupt_state);
   SinkCombineResultType Finish(const SourcePartitionInfo& partition_info,
                                const InterruptState& interrupt_state);
-  bool HasDirectConsumers() const;
+  bool HasDirectConsumers() const { return !direct_executors.empty(); }
   bool DirectConsumersFinished() const;
-  void ResetPush();
+  void ResetPush() {
+    direct_push_state = PipelineBroadcastExchangeDirectPushState::NOT_STARTED;
+  }
   OperatorPartitionData GetSourcePartitionData(
     const SourcePartitionInfo& partition_info) const;
   optional_idx GetSourceMinBatchIndex(
@@ -316,7 +318,9 @@ class PipelineBroadcastExchange {
   SinkResultType CompletePush(DataChunk& chunk,
                               PipelineBroadcastExchangeLocalState& lstate,
                               BufferedPushState buffered_state);
-  void RecordProducedRows(idx_t count);
+  void RecordProducedRows(idx_t count) {
+    produced_rows.fetch_add(count, std::memory_order_relaxed);
+  }
   void ResetExchangeStateLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void ResetConsumerReadStateLocked(ConsumerState& consumer, idx_t position)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);

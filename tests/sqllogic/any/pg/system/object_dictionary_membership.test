@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA odm_schema;
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY odm_schema."Mixed Words" AS keyword();
+
+skipif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY odm_schema."Mixed Words" (TEMPLATE = pg_catalog.simple);
+
+query
+SELECT (pg_identify_object('pg_ts_dict'::regclass, oid, 0)).*,
+       pg_describe_object('pg_ts_dict'::regclass, oid, 0) AS description
+FROM pg_ts_dict WHERE dictnamespace = 'odm_schema'::regnamespace;
+----
+type	schema	name	identity	description
+text search dictionary	odm_schema	"Mixed Words"	odm_schema."Mixed Words"	text search dictionary odm_schema."Mixed Words"
+
+statement ok
+DROP SCHEMA odm_schema CASCADE;
+
+statement ok
+CREATE ROLE odm_granted_${__DATABASE__};
+
+statement ok
+CREATE ROLE odm_member_${__DATABASE__};
+
+statement ok
+GRANT odm_granted_${__DATABASE__} TO odm_member_${__DATABASE__};
+
+query
+SELECT (pg_identify_object('pg_auth_members'::regclass, oid, 0)).type AS kind,
+       (pg_identify_object('pg_auth_members'::regclass, oid, 0)).identity =
+           pg_describe_object('pg_auth_members'::regclass, oid, 0) AS same_text
+FROM pg_auth_members
+WHERE member = 'odm_member_${__DATABASE__}'::regrole AND roleid = 'odm_granted_${__DATABASE__}'::regrole;
+----
+kind	same_text
+role membership	t
+
+query
+SELECT (pg_identify_object('pg_auth_members'::regclass, 0, 0)).*;
+----
+type	schema	name	identity
+role membership	NULL	NULL	NULL
+
+statement ok
+DROP ROLE odm_granted_${__DATABASE__}, odm_member_${__DATABASE__};

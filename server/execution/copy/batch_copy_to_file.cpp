@@ -169,11 +169,9 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
                     const CopyFunctionBatchAnalyzer& batch_analyzer) {
     // move the batch data to the set of prepared batch data
     absl::MutexLock l(lock);
-    auto prepared_data =
-      std::unique_ptr<FixedPreparedBatchData>(new FixedPreparedBatchData{
-        memory_usage, std::move(new_batch), batch_analyzer});
-    auto entry =
-      batch_data.insert(std::make_pair(batch_index, std::move(prepared_data)));
+    auto prepared_data = std::make_unique<FixedPreparedBatchData>(
+      memory_usage, std::move(new_batch), batch_analyzer);
+    auto entry = batch_data.emplace(batch_index, std::move(prepared_data));
     if (!entry.second) {
       throw InternalException(
         "Duplicate batch index %llu encountered in PhysicalFixedBatchCopy",
@@ -194,22 +192,14 @@ enum class FixedBatchCopyState : uint8_t {
 
 class FixedBatchCopyLocalState : public LocalSinkState {
  public:
-  explicit FixedBatchCopyLocalState(
-    std::unique_ptr<LocalFunctionData> local_state_p)
-    : local_state(std::move(local_state_p)),
-      rows_copied(0),
-      local_memory_usage(0) {}
-
-  //! Local copy state
-  std::unique_ptr<LocalFunctionData> local_state;
   //! The current collection we are appending to
   std::unique_ptr<ColumnDataCollection> collection;
   //! The append state of the collection
   ColumnDataAppendState append_state;
   //! How many rows have been copied in total
-  idx_t rows_copied;
+  idx_t rows_copied = 0;
   //! Memory usage of the thread-local collection
-  idx_t local_memory_usage;
+  idx_t local_memory_usage = 0;
   //! The current batch index
   optional_idx batch_index;
   //! Current task
@@ -494,8 +484,7 @@ void PhysicalBatchCopyToFile::AddRawBatchData(
 
   // add the batch index to the set of raw batches
   absl::MutexLock l(gstate.lock);
-  auto entry = gstate.raw_batches.insert(
-    std::make_pair(batch_index, std::move(raw_batch)));
+  auto entry = gstate.raw_batches.emplace(batch_index, std::move(raw_batch));
   if (!entry.second) {
     throw InternalException(
       "Duplicate batch index %llu encountered in PhysicalFixedBatchCopy",
@@ -563,14 +552,13 @@ void PhysicalBatchCopyToFile::RepartitionBatches(ClientContext& context,
     // merge past the batch threshold
     idx_t candidate_rows = 0;
     idx_t candidate_size_bytes = 0;
-    for (auto entry = gstate.raw_batches.begin();
-         entry != gstate.raw_batches.end(); entry++) {
-      if (entry->first >= min_index) {
+    for (auto& batch : gstate.raw_batches) {
+      if (batch.first >= min_index) {
         // we have exceeded the minimum batch
         break;
       }
-      candidate_rows += entry->second->collection->Count();
-      candidate_size_bytes += entry->second->collection->SizeInBytes();
+      candidate_rows += batch.second->collection->Count();
+      candidate_size_bytes += batch.second->collection->SizeInBytes();
     }
     const CopyFunctionBatchAnalyzer batch_analyzer(
       candidate_rows, candidate_size_bytes, batch_size, batch_size_bytes);
@@ -821,8 +809,7 @@ SinkNextBatchType PhysicalBatchCopyToFile::UpdateMinBatchIndex(
 
 std::unique_ptr<LocalSinkState> PhysicalBatchCopyToFile::GetLocalSinkState(
   ExecutionContext& context) const {
-  return std::make_unique<FixedBatchCopyLocalState>(
-    function.copy_to_initialize_local(context, *bind_data));
+  return std::make_unique<FixedBatchCopyLocalState>();
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalBatchCopyToFile::GetGlobalSinkState(

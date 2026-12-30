@@ -495,7 +495,7 @@ void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t value) {
       const auto text = value.AsView();
-      if (text.find("--") != std::string_view::npos || text.ends_with('-')) {
+      if (text.contains("--") || text.ends_with('-')) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_XML_COMMENT),
                         ERR_MSG("invalid XML comment"));
       }
@@ -918,7 +918,7 @@ void RegisterFunctions(Functions& functions) {
                         duckdb::LogicalType result,
                         duckdb::scalar_function_t function) {
     duckdb::ScalarFunction scalar{std::move(arguments), std::move(result),
-                                  function};
+                                  std::move(function)};
     scalar.SetInitStateCallback(InitXmlFunction);
     return Fallible(std::move(scalar));
   };

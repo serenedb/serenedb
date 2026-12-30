@@ -23,14 +23,6 @@
 
 namespace duckdb {
 
-DynamicFilterFunctionData::DynamicFilterFunctionData(
-  std::shared_ptr<DynamicFilterData> filter_data_p)
-  : filter_data(std::move(filter_data_p)) {}
-
-std::unique_ptr<FunctionData> DynamicFilterFunctionData::Copy() const {
-  return std::make_unique<DynamicFilterFunctionData>(filter_data);
-}
-
 bool DynamicFilterFunctionData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<DynamicFilterFunctionData>(other_p);
   return filter_data.get() == other.filter_data.get();

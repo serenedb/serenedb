@@ -71,12 +71,6 @@ class ExplainAnalyzeStateGlobalState : public GlobalSinkState {
   ColumnDataCollection collection;
 };
 
-SinkResultType PhysicalExplainAnalyze::Sink(ExecutionContext& context,
-                                            DataChunk& chunk,
-                                            OperatorSinkInput& input) const {
-  return SinkResultType::NEED_MORE_INPUT;
-}
-
 SinkFinalizeType PhysicalExplainAnalyze::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {

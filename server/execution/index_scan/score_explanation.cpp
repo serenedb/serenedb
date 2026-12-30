@@ -61,6 +61,7 @@ enum class Field : uint8_t {
   Column,
   Expression,
   Inputs,
+  MaxWidth,
   Note,
   Parts,
   Phrase,
@@ -72,9 +73,9 @@ enum class Field : uint8_t {
   Value,
 };
 
-constexpr std::array<std::string_view, 13> kFieldNames{
-  "clauses", "column", "expression", "inputs", "note",  "parts", "phrase",
-  "scored",  "scorer", "slop",       "term",   "terms", "value",
+constexpr std::array<std::string_view, 14> kFieldNames{
+  "clauses", "column", "expression", "inputs", "maxwidth", "note",  "parts",
+  "phrase",  "scored", "scorer",     "slop",   "term",     "terms", "value",
 };
 
 class Emitter {
@@ -112,6 +113,8 @@ class Emitter {
     add(Field::Column, labeled);
     add(Field::Expression, !node.expression.empty());
     add(Field::Inputs, !inputs.empty());
+    add(Field::MaxWidth,
+        labeled && !subject.phrase.empty() && subject.max_width != 0);
     add(Field::Note, !node.note.empty());
     add(Field::Parts, !group && !parts.empty());
     add(Field::Phrase, labeled && !subject.phrase.empty());
@@ -145,6 +148,9 @@ class Emitter {
               inputs.size(),
               [&](duckdb::idx_t j) { return duckdb::string_t{inputs[j]->key}; },
               [&](duckdb::idx_t j) { Tree(*inputs[j]); });
+            break;
+          case Field::MaxWidth:
+            Whole(subject.max_width);
             break;
           case Field::Note:
             String(node.note);
@@ -412,6 +418,7 @@ struct Fields {
   duckdb::string_t scorer{};
   duckdb::string_t term{};
   uint64_t slop = 0;
+  uint64_t max_width = 0;
   bool unscored = false;
 };
 
@@ -435,6 +442,9 @@ Fields FieldsOf(const VariantNode& node) {
         break;
       case Field::Inputs:
         fields.inputs = value;
+        break;
+      case Field::MaxWidth:
+        fields.max_width = WholeOf(value);
         break;
       case Field::Note:
         fields.note = StringOf(value);
@@ -529,11 +539,18 @@ std::string Label(const Fields& node) {
   }
   std::string text{column};
   if (Is(node.phrase, VariantLogicalType::ARRAY)) {
-    text += ":\"";
+    text += ':';
+    if (node.max_width != 0) {
+      absl::StrAppend(&text, "MAXWIDTH/", node.max_width, "(");
+    }
+    text += '"';
     AppendPhrase(text, node.phrase);
     text += '"';
     if (node.slop != 0) {
       absl::StrAppend(&text, "~", node.slop);
+    }
+    if (node.max_width != 0) {
+      text += ')';
     }
   } else if (Is(node.terms, VariantLogicalType::ARRAY)) {
     text += ":(";

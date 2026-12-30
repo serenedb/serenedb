@@ -20,6 +20,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -74,12 +75,15 @@ bool TryParseTemporaryFileOwner(const std::string& file_prefix,
 //===--------------------------------------------------------------------===//
 struct TemporaryFileIdentifier {
  public:
-  TemporaryFileIdentifier();
-  TemporaryFileIdentifier(TemporaryBufferSize size, idx_t file_index);
+  TemporaryFileIdentifier() : size(TemporaryBufferSize::INVALID) {}
+  TemporaryFileIdentifier(TemporaryBufferSize size_p, idx_t file_index_p)
+    : size(size_p), file_index(file_index_p) {}
 
  public:
   //! Whether this temporary file identifier is valid (fields have been set)
-  bool IsValid() const;
+  bool IsValid() const {
+    return size != TemporaryBufferSize::INVALID && file_index.IsValid();
+  }
 
  public:
   //! The size of the buffers within the temp file
@@ -90,7 +94,7 @@ struct TemporaryFileIdentifier {
 
 struct TemporaryFileIndex {
  public:
-  TemporaryFileIndex();
+  TemporaryFileIndex() {}
   TemporaryFileIndex(TemporaryFileIdentifier identifier, idx_t block_index,
                      idx_t block_header_size, FileBufferType buffer_type,
                      idx_t alloc_size);
@@ -120,8 +124,9 @@ struct TemporaryFileIndex {
 //===--------------------------------------------------------------------===//
 struct BlockIndexManager {
  public:
-  BlockIndexManager();
-  explicit BlockIndexManager(TemporaryFileManager& manager);
+  BlockIndexManager() : max_index(0), manager(nullptr) {}
+  explicit BlockIndexManager(TemporaryFileManager& manager)
+    : max_index(0), manager(&manager) {}
 
  public:
   //! Obtains a new block index from the index manager
@@ -130,9 +135,9 @@ struct BlockIndexManager {
   //! been altered)
   bool RemoveIndex(idx_t index, TemporaryBufferSize size);
   //! Get the maximum block index
-  idx_t GetMaxIndex() const;
+  idx_t GetMaxIndex() const { return max_index; }
   //! Whether there are free blocks available within the file
-  bool HasFreeBlocks() const;
+  bool HasFreeBlocks() const { return !free_indexes.empty(); }
 
  private:
   //! Get/set max block index
@@ -154,18 +159,17 @@ struct BlockIndexManager {
 // TemporaryFileHandle
 //===--------------------------------------------------------------------===//
 class TemporaryFileHandle {
-  constexpr static idx_t MAX_ALLOWED_INDEX_BASE = 4000;
+  static constexpr idx_t MAX_ALLOWED_INDEX_BASE = 4000;
 
  public:
   TemporaryFileHandle(TemporaryFileManager& manager,
                       TemporaryFileIdentifier identifier,
                       idx_t temp_file_count);
-  ~TemporaryFileHandle();
 
  public:
   struct TemporaryFileLock {
    public:
-    explicit TemporaryFileLock(absl::Mutex& mutex);
+    explicit TemporaryFileLock(absl::Mutex& mutex) : lock(mutex) {}
 
    public:
     absl::MutexLock lock;
@@ -200,7 +204,9 @@ class TemporaryFileHandle {
   //! Remove block index from this file
   void RemoveTempBlockIndex(TemporaryFileLock&, idx_t index);
   //! Get the position of a block in the file
-  idx_t GetPositionInFile(idx_t index) const;
+  idx_t GetPositionInFile(const idx_t index) const {
+    return index * static_cast<idx_t>(identifier.size);
+  }
 
  private:
   //! The identifier (size/file index) of this TemporaryFileHandle
@@ -224,11 +230,12 @@ class TemporaryFileMap {
   using temporary_buffer_size_map_t =
     irs::containers::FlatHashMap<TemporaryBufferSize, T>;
   using temporary_file_map_t =
-    irs::containers::FlatHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
+    irs::containers::NodeHashMap<idx_t, TemporaryFileHandle>;
 
  public:
-  explicit TemporaryFileMap(TemporaryFileManager& manager);
-  void Clear();
+  explicit TemporaryFileMap(TemporaryFileManager& manager_p)
+    : manager(manager_p) {}
+  void Clear() { files.clear(); }
 
  public:
   //! Gets the map for the given size
@@ -255,8 +262,13 @@ class TemporaryFileManager {
 
  public:
   TemporaryFileManager(const std::string& temp_directory_p,
-                       std::atomic<idx_t>& size_on_disk,
-                       std::string file_prefix);
+                       std::atomic<idx_t>& size_on_disk_p,
+                       std::string file_prefix_p)
+    : file_prefix(std::move(file_prefix_p)),
+      temp_directory(temp_directory_p),
+      files(*this),
+      size_on_disk(size_on_disk_p),
+      max_swap_space(0) {}
   ~TemporaryFileManager();
 
  private:
@@ -269,7 +281,7 @@ class TemporaryFileManager {
  public:
   struct TemporaryFileManagerLock {
    public:
-    explicit TemporaryFileManagerLock(absl::Mutex& mutex);
+    explicit TemporaryFileManagerLock(absl::Mutex& mutex) : lock(mutex) {}
 
    public:
     absl::MutexLock lock;
@@ -297,18 +309,22 @@ class TemporaryFileManager {
   std::vector<TemporaryFileInformation> GetTemporaryFiles();
 
   //! Get/set maximum swap space
-  optional_idx GetMaxSwapSpace() const;
+  optional_idx GetMaxSwapSpace() const {
+    return max_swap_space.load(std::memory_order_relaxed);
+  }
   void SetMaxSwapSpace(optional_idx limit);
 
   //! Get temporary file size
-  idx_t GetTotalUsedSpaceInBytes() const;
+  idx_t GetTotalUsedSpaceInBytes() const {
+    return size_on_disk.load(std::memory_order_relaxed);
+  }
   //! Register temporary file size growth
   void IncreaseSizeOnDisk(idx_t amount);
   bool TryIncreaseSizeOnDisk(idx_t amount);
   idx_t Room() const;
   //! Register temporary file size decrease
-  void DecreaseSizeOnDisk(idx_t amount);
-  void SetCopies(optional_ptr<BlockCopyStore> copies);
+  void DecreaseSizeOnDisk(idx_t bytes) { size_on_disk -= bytes; }
+  void SetCopies(optional_ptr<BlockCopyStore> copies_p) { copies = copies_p; }
 
  private:
   static CompressionResult CompressBuffer(TemporaryCompression::Codec codec,
@@ -378,7 +394,9 @@ class TemporaryRunFile {
                AllocatedData& compressed);
   void Read(QueryContext context, const Range& range, data_ptr_t to,
             AllocatedData& compressed) const;
-  void HintRead(const Range& range) const;
+  void HintRead(const Range& range) const {
+    handle->HintRead(range.offset, range.stored_size);
+  }
 
   TemporaryFileInformation GetTemporaryFile() const;
 
@@ -401,9 +419,9 @@ class TemporaryDirectoryHandle {
   ~TemporaryDirectoryHandle();
 
  public:
-  TemporaryFileManager& GetTempFile() const;
+  TemporaryFileManager& GetTempFile() const { return *temp_file; }
   //! The copies of evicted blocks that have a name, which outlive this handle
-  BlockCopyStore& GetCopies() const;
+  BlockCopyStore& GetCopies() const { return *copies; }
   //! Removes what databases left in the temporary directory [directory]: their
   //! temporary files and, unless [keep_copies], the copies that have a name.
   //! For a caller that knows no database uses the directory

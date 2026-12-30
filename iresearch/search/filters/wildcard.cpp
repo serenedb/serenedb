@@ -23,8 +23,6 @@
 #include "iresearch/search/filters/wildcard.hpp"
 
 #include "iresearch/search/filters/field_target.hpp"
-#include "iresearch/search/terms/acceptor.hpp"
-#include "iresearch/utils/automaton/wildcard_pattern.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
@@ -35,49 +33,17 @@ QueryBuilder::ptr ByWildcard::PrepareSegment(const SegmentView&,
     ERR_MSG("ByWildcard must be lowered by the optimizer before prepare"));
 }
 
-Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
-                          const ByWildcardOptions& options, score_t boost) {
-  const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = options.merge};
-  bstring buf;
-  return ExecuteWildcard(
-    buf, options.term, options.bytes,
-    [&](bytes_view term) { return target.Term(term); },
-    [&](bytes_view prefix) { return target.Prefix(prefix); },
-    [&](bytes_view pattern) {
-      return target.Automaton(pattern, WildcardPattern(options.bytes));
-    });
-}
-
 Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
                              score_t boost, bool bytes) {
-  auto filter = std::make_unique<ByWildcard>();
-  *filter->mutable_field_id() = id;
-  *filter->mutable_dict() = dict;
+  auto filter =
+    FieldTarget{.id = id, .dict = dict, .boost = boost}.Make<ByWildcard>();
   filter->mutable_options()->term = term;
   filter->mutable_options()->bytes = bytes;
-  filter->SetBoost(boost);
   return filter;
 }
 
 TermPredicate::ptr ByWildcard::CompileTermPredicate() const {
-  bstring buf;
-  return ExecuteWildcard(
-    buf, options().term, options().bytes,
-    [](bytes_view term) -> TermPredicate::ptr {
-      return MakeTermPredicate(
-        [term = bstring{term}](bytes_view key) { return key == term; });
-    },
-    [](bytes_view prefix) -> TermPredicate::ptr {
-      return MakeTermPredicate([prefix = bstring{prefix}](bytes_view key) {
-        return key.starts_with(prefix);
-      });
-    },
-    [&](bytes_view pattern) -> TermPredicate::ptr {
-      const auto source =
-        MakePatternSource(pattern, WildcardPattern(options().bytes));
-      return source->ok() ? source->Predicate() : nullptr;
-    });
+  return CompilePattern(options());
 }
 
 }  // namespace irs

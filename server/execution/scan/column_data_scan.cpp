@@ -18,6 +18,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
@@ -55,11 +56,7 @@ static idx_t GetColumnDataScanBatchSize(
 
 static std::vector<column_t> GenerateColumnDataColumnIds(
   std::span<const LogicalType> types) {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(types.size());
   return column_ids;
 }
 
@@ -246,18 +243,12 @@ OperatorPartitionData PhysicalColumnDataScan::GetPartitionData(
 ProgressData PhysicalColumnDataScan::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   if (!collection) {
-    ProgressData progress;
-    progress.SetInvalid();
-    return progress;
+    return ProgressData::Unknown();
   }
   auto& state = downCast<PhysicalColumnDataGlobalScanState>(gstate);
   absl::MutexLock guard(state.global_scan_state.lock);
-  auto total = std::max<idx_t>(collection->Count(), 1);
-  ProgressData progress;
-  progress.done = double(
-    std::min<idx_t>(state.global_scan_state.scan_state.next_row_index, total));
-  progress.total = double(total);
-  return progress;
+  return ProgressData::Of(state.global_scan_state.scan_state.next_row_index,
+                          collection->Count());
 }
 
 //===--------------------------------------------------------------------===//

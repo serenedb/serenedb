@@ -77,7 +77,9 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
   OperatorPartitionInfo RequiredPartitionInfo() const override {
     return AggregateObject::RequiredPartitionInfo(aggregates);
   }
-  bool SinkOrderDependent() const override;
+  bool SinkOrderDependent() const override {
+    return AggregateObject::AnyDependsOnOrder(aggregates);
+  }
 
  private:
   //! Finalize the distinct aggregates

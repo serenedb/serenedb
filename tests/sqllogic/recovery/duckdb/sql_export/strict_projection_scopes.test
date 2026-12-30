@@ -1,0 +1,95 @@
+control substitution on
+
+statement ok
+SET preserve_insertion_order = true;
+
+foreach mode '' 'verify_statement_explain_sql_strict'
+
+statement ok
+SET sdb_faults = ${mode};
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT 42, 43) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+43	42	43
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT 42 AS same, 43 AS same) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+43	42	43
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT 42 AS "odd.name", 43 AS "a b") q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+43	42	43
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT v.a, v.b FROM (VALUES (1,2),(1,2),(3,4)) v(a,b)) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+2	1	2
+2	1	2
+4	3	4
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT DISTINCT v.a, v.b FROM (VALUES (1,2),(1,2),(3,4)) v(a,b)) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+2	1	2
+4	3	4
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) ORDER BY v.a DESC LIMIT 1) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+4	3	4
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) LIMIT 0) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) QUALIFY row_number() OVER () = 1) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+2	1	2
+
+query
+SELECT q.b, q.a, q.b
+FROM (WITH v(a,b) AS (VALUES (11,12)) SELECT v.a, v.b FROM v) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+12	11	12
+
+query
+SELECT src."select" < src."Mixed Case" AS smaller
+FROM (SELECT 11 AS "select", 22 AS "Mixed Case") AS src;
+----
+smaller
+t
+
+statement ok
+RESET sdb_faults;
+
+endloop

@@ -36,13 +36,6 @@ CastExpression::CastExpression(const LogicalType& target,
   : CastExpression(TypeExpression::FromLogicalType(target), std::move(child_p),
                    try_cast_p) {}
 
-CastExpression::CastExpression()
-  : ParsedExpression(ExpressionType::OPERATOR_CAST, ExpressionClass::CAST) {}
-
-std::string CastExpression::ToString() const {
-  return ToString<CastExpression, ParsedExpression>(*this);
-}
-
 void CastExpression::Serialize(Serializer& serializer) const {
   ParsedExpression::Serialize(serializer);
   serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(

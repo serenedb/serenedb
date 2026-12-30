@@ -134,7 +134,7 @@ void FaultPoints::WaitWhileArmed(std::string_view name) {
   TaskScheduler::BlockingScope blocking;
   auto& registry = GetRegistry();
   const absl::MutexLock guard(&registry.lock);
-  const auto disarmed = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
+  const auto disarmed = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
     return !registry.armed.contains(name);
   };
   registry.lock.Await(absl::Condition(&disarmed));
@@ -153,7 +153,7 @@ void FaultPoints::ParkOnce(std::string_view name) {
   registry.armed.emplace(absl::StrCat(name, ":parked"));
   const auto release = absl::StrCat(name, ":release");
   const auto clears = registry.clears;
-  const auto released = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
+  const auto released = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
     return registry.clears != clears || registry.armed.contains(release);
   };
   registry.lock.Await(absl::Condition(&released));

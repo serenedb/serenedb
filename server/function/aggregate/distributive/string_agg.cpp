@@ -107,9 +107,9 @@ struct StringAggFunction {
     state.value.SetSizeAndFinalize(new_size, state.alloc_size);
   }
 
-  static inline void PerformOperation(StringAggState& state,
-                                      ArenaAllocator& allocator, string_t str,
-                                      optional_ptr<FunctionData> data_p) {
+  static void PerformOperation(StringAggState& state, ArenaAllocator& allocator,
+                               string_t str,
+                               optional_ptr<FunctionData> data_p) {
     auto& data = downCast<StringAggBindData>(*data_p);
     PerformOperation(state, allocator, str.GetData(), data.sep.c_str(),
                      str.GetSize(), data.sep.size());

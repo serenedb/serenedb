@@ -29,9 +29,7 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
-#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/types/function.hpp"
 
@@ -58,38 +56,6 @@ duckdb::LogicalType CIRCLE();
 std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type);
 
 char ArrayDelimiter(const duckdb::LogicalType& element);
-
-struct GeometricAxis : irs::EnumAxis<Geometric> {
-  template<typename Visit>
-  static decltype(auto) Dispatch(Geometric kind, Visit&& visit) {
-    switch (kind) {
-      case Geometric::Point:
-        return visit.template operator()<Geometric::Point>();
-      case Geometric::Line:
-        return visit.template operator()<Geometric::Line>();
-      case Geometric::Lseg:
-        return visit.template operator()<Geometric::Lseg>();
-      case Geometric::Box:
-        return visit.template operator()<Geometric::Box>();
-      case Geometric::Path:
-        return visit.template operator()<Geometric::Path>();
-      case Geometric::Polygon:
-        return visit.template operator()<Geometric::Polygon>();
-      case Geometric::Circle:
-        return visit.template operator()<Geometric::Circle>();
-    }
-    SDB_UNREACHABLE();
-  }
-};
-
-}  // namespace irs::pg
-
-template<>
-struct irs::AxisFor<irs::pg::Geometric> {
-  using Type = irs::pg::GeometricAxis;
-};
-
-namespace irs::pg {
 
 std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
                                                     std::string_view text,

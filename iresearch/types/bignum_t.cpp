@@ -95,10 +95,6 @@ uint32_t BignumIntermediate::GetStartDataPos(data_ptr_t data, idx_t size,
   return actual_start;
 }
 
-uint32_t BignumIntermediate::GetStartDataPos() const {
-  return GetStartDataPos(data, size, is_negative);
-}
-
 void BignumIntermediate::Reallocate(ArenaAllocator& allocator, idx_t min_size) {
   if (min_size < size) {
     return;
@@ -151,10 +147,6 @@ bool BignumIntermediate::OverOrUnderflow(data_ptr_t data, idx_t size,
     }
   }
   return false;
-}
-
-bool BignumIntermediate::OverOrUnderflow() const {
-  return OverOrUnderflow(data, size, is_negative);
 }
 
 bignum_t BignumIntermediate::ToBignum(ArenaAllocator& allocator) const {

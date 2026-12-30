@@ -25,7 +25,6 @@
 #include <vector>
 
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs::detail {
 

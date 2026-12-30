@@ -13,6 +13,7 @@
 
 #include <vector>
 
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "server/optimizer/join_filter_pushdown.hpp"
@@ -63,7 +64,7 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   ClientContext& context;
   std::vector<ColumnBinding> preferred_on_probe_side;
-  std::vector<TableIndex> active_recursive_cte_indexes;
+  irs::containers::FlatHashSet<TableIndex> active_recursive_cte_indexes;
   reference_map_t<const LogicalOperator, bool> filtering;
 };
 

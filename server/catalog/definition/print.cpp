@@ -27,8 +27,10 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -189,12 +191,16 @@ std::shared_ptr<const Tree> Current(const Printer& printer,
 }
 
 ObjectType ObjectTypeOf(Kind kind) noexcept {
-  for (const auto type : magic_enum::enum_values<ObjectType>()) {
-    if (duckdb::KindOf(type) == kind) {
-      return type;
+  static constexpr auto kTypes = [] {
+    std::array<ObjectType, std::numeric_limits<uint8_t>::max() + 1> types;
+    types.fill(ObjectType::Table);
+    for (const auto type :
+         std::views::reverse(magic_enum::enum_values<ObjectType>())) {
+      types[std::to_underlying(duckdb::KindOf(type))] = type;
     }
-  }
-  return ObjectType::Table;
+    return types;
+  }();
+  return kTypes[std::to_underlying(kind)];
 }
 
 ObjectType ObjectTypeOf(const Object& object) noexcept {

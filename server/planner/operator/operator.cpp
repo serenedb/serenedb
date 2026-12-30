@@ -16,12 +16,14 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
 #include "server/parser/parser.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/join.hpp"
@@ -289,12 +291,15 @@ std::vector<LogicalType> LogicalOperator::MapTypes(
 void LogicalOperator::KeepBindings(std::vector<ProjectionIndex>& projection_map,
                                    LogicalOperator& child,
                                    std::span<const ColumnBinding> bindings) {
+  const column_binding_set_t added(bindings.begin(), bindings.end());
   const auto child_bindings = child.GetColumnBindings();
-  for (const auto& binding : bindings) {
-    const ProjectionIndex index(
-      ColumnBinding::IndexOf(child_bindings, binding).GetIndex());
-    if (!absl::c_linear_search(projection_map, index)) {
-      projection_map.push_back(index);
+  irs::DynamicBitset kept{child_bindings.size()};
+  for (const auto index : projection_map) {
+    kept.set(index.GetIndex());
+  }
+  for (idx_t i = 0; i < child_bindings.size(); i++) {
+    if (!kept.test(i) && added.contains(child_bindings[i])) {
+      projection_map.emplace_back(i);
     }
   }
 }

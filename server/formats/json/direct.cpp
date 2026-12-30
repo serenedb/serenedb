@@ -208,7 +208,7 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
                    optional_ptr<const ColumnIndex> index,
                    const JsonPlanOptions& plan) {
   StackDepth::Check();
-  if (type.HasBase() && !type.IsDomain()) {
+  if (type.HasBase() && (plan.without_domains || !type.IsDomain())) {
     return PlanJsonNode(nodes, type.Base(), index, plan);
   }
   if (index && index->ChildIndexCount() == 0) {
@@ -216,9 +216,11 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
   }
   JsonDirectNode node;
   const auto id = type.id();
-  if (type.IsDomain()) {
+  if (!plan.without_domains && type.ContainsDomain()) {
+    auto base_plan = plan;
+    base_plan.without_domains = true;
     node.kind = JsonDirectKind::DOMAIN;
-    node.child = PlanJsonNode(nodes, type.Base(), nullptr, plan);
+    node.child = PlanJsonNode(nodes, type, nullptr, base_plan);
     DropReferences(nodes, node.child);
   } else if (JSONTransform::UsesDateFormats(type, plan.date_format_map)) {
     node.kind = JsonDirectKind::STRING;
@@ -389,7 +391,7 @@ void JsonDirectDecoder::Bind(idx_t id, Vector& vector, idx_t capacity) {
       break;
     case JsonDirectKind::DOMAIN:
       state.storage =
-        std::make_unique<Vector>(vector.GetType().Base(), capacity);
+        std::make_unique<Vector>(vector.GetType().WithoutDomains(), capacity);
       Bind(node.child, *state.storage, capacity);
       return;
     case JsonDirectKind::STRUCT: {
@@ -486,11 +488,6 @@ void JsonDirectDecoder::Own(idx_t id, idx_t from, idx_t capacity) {
 void JsonDirectDecoder::Refresh(idx_t id, idx_t from, idx_t capacity) {
   StackDepth::Check();
   auto& node = nodes[id];
-  if (node.kind == JsonDirectKind::DOMAIN) {
-    states[id].storage->Reserve(capacity);
-    Refresh(node.child, from, capacity);
-    return;
-  }
   Own(id, from, capacity);
   switch (node.kind) {
     case JsonDirectKind::STRUCT:
@@ -1643,14 +1640,19 @@ bool JsonDirectDecoder::FinishDomain(idx_t id, idx_t count) {
   auto& values = *states[id].storage;
   auto& target = *states[id].target;
   const bool decoded = Finish(nodes[id].child, count);
-  const bool success =
-    JSONTransform::CastValues(values, target, count, options, decoded);
-  if (!options.strict_cast && VectorOperations::HasNull(target)) {
-    auto& context = *options.parameters.context;
-    VectorOperations::Cast(context, target, values, count);
-    VectorOperations::Cast(context, values, target, count);
+  FlatVector::SetSize(values, count);
+  if (options.strict_cast) {
+    return JSONTransform::CastValues(values, target, count, options, decoded);
   }
-  return success;
+  auto& context = *options.parameters.context;
+  std::string message;
+  if (!VectorOperations::TryCast(context, values, target, count, &message)) {
+    Vector replaced(values.GetType(), count);
+    Vector checked(target.GetType(), count);
+    VectorOperations::Cast(context, target, replaced, count);
+    VectorOperations::Cast(context, replaced, checked, count);
+  }
+  return decoded;
 }
 
 bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {

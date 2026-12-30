@@ -128,3 +128,164 @@ SELECT count(*) AS n, count(c) AS c, count(a) AS a, bool_and(c.x = id AND c.t = 
 ----
 n	c	a	same
 5000	3333	3333	t
+
+# The same holds for JSON.
+
+statement ok
+CREATE DOMAIN np_pos AS int4 CHECK (VALUE > 0);
+
+query
+SELECT 'null'::json::STRUCT(x np_nn) AS s, '{"b": "x"}'::json::UNION(i np_nn, b text) AS u, '[null]'::json::np_nn[2][]::text AS a;
+----
+s	u	a
+NULL	x	[NULL]
+
+query
+SELECT i, j::json::np_pair AS p FROM (VALUES (1, '{"x": 1, "y": 2}'), (2, 'null'), (3, NULL), (4, '{"x": 3, "y": null}')) v(i, j) ORDER BY i;
+----
+i	p
+1	(1,2)
+2	NULL
+3	NULL
+4	(3,)
+
+query
+SELECT '[[1, "a"], null]'::json::TUPLE(np_nn, np_text)[]::text AS t, '{"k": {"x": 1, "y": 2}, "n": null}'::json::MAP(text, np_pair)::text AS m, '[{"x": 5, "y": 1}, null]'::json::STRUCT(x np_check, y int4)[]::text AS c;
+----
+t	m	c
+[(1, a), NULL]	{k={'x': 1, 'y': 2}, n=NULL}	[{'x': 5, 'y': 1}, NULL]
+
+query
+SELECT '[{"a": [{"x": 1, "y": 2}, null]}, {"a": null}, null]'::json::STRUCT(a np_pair[2])[]::text AS n, '[{"x": 1, "y": 2}, "{\"x\": 3, \"y\": 4}", null]'::json::np_pair[] AS s;
+----
+n	s
+[{'a': [{'x': 1, 'y': 2}, NULL]}, {'a': NULL}, NULL]	{"(1,2)","(3,4)",NULL}
+
+# An array of the wrong length is NULL, whatever its elements hold.
+
+query
+SELECT json_transform('{"a": [1]}', '{"a": "np_nn[2]"}')::text AS a, json_transform('{"a": [{"y": 1}]}', '{"a": "np_pair[2]"}')::text AS p, json_transform('{"s": null}', '{"s": {"x": "np_nn"}}')::text AS s;
+----
+a	p	s
+{'a': NULL}	{'a': NULL}	{'s': NULL}
+
+# Elements of a list or a map that did not make it into the result are not values either.
+
+query
+SELECT json_transform('{"a": [[null]]}', '{"a": "np_nn[][2]"}')::text AS a, '{"L": [null], "l": [1]}'::json::STRUCT(l np_nn[])::text AS l, json_transform('{"m": {"x": null}}', '{"m": "MAP(int4, np_nn)"}')::text AS m;
+----
+a	l	m
+{'a': NULL}	{'l': [1]}	{'m': NULL}
+
+# The keys of a map are unique once its values are domains, as in every cast to a map.
+
+statement error
+SELECT '{"a": 1, "a": 2}'::json::MAP(text, np_nn);
+----
+db error: ERROR: Map keys must be unique.
+ If this error occurred during read_json, line/object number information is approximate
+
+
+# A member the CHECK rejects makes the union NULL.
+
+query
+SELECT (json_transform('{"u": {"i": -1}}', '{"u": "UNION(i np_pos, b text)"}')).u IS NULL AS rejected, (json_transform('{"u": {"i": null}}', '{"u": "UNION(i np_pos, b text)"}')).u IS NULL AS null_member, (json_transform('{"u": {"i": 1}}', '{"u": "UNION(i np_pos, b text)"}')).u IS NULL AS ok;
+----
+rejected	null_member	ok
+t	f	f
+
+# A value the CHECK rejects becomes NULL, unless the domain rejects NULL too.
+
+query
+SELECT json_transform('[{"x": -1}, null, {"x": null}]', '[{"x": "np_pos"}]') AS v;
+----
+v
+{(),NULL,()}
+
+statement error
+SELECT json_transform('[{"x": -1}]', '[{"x": "np_check"}]');
+----
+db error: ERROR: value for domain np_check violates check constraint "np_check_check"
+
+
+statement error
+SELECT '[null, {"x": null}]'::json::STRUCT(x np_nn)[];
+----
+db error: ERROR: domain np_nn does not allow null values
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+SELECT '[null, [1, null]]'::json::np_nn[2][];
+----
+db error: ERROR: domain np_nn does not allow null values
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+SELECT '[null, {"i": null}]'::json::UNION(i np_nn, b text)[];
+----
+db error: ERROR: domain np_nn does not allow null values
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+SELECT '[null, {"x": -1}]'::json::STRUCT(x np_check)[];
+----
+db error: ERROR: value for domain np_check violates check constraint "np_check_check"
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+SELECT json_transform('[null, {"x": null}]', '[{"x": "np_nn"}]');
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+control substitution on
+
+statement ok
+COPY (SELECT CASE WHEN i % 3 <> 1 THEN {'x': i, 't': 'a string longer than twelve ' || i} END AS s, i FROM generate_series(1, 5000) g(i)) TO '${__TEST_DIR__}/null_parent.json' (FORMAT json);
+
+query
+SELECT count(*) AS n, count(s) AS s, bool_and(s.x = i AND s.t = 'a string longer than twelve ' || i) AS same FROM read_json('${__TEST_DIR__}/null_parent.json', columns={'s': 'STRUCT(x np_nn, t np_text)', 'i': 'int4'});
+----
+n	s	same
+5000	3333	t
+
+query
+SELECT count(*) AS n, count(s) AS s FROM read_json('${__TEST_DIR__}/null_parent.json', columns={'s': 'STRUCT(x np_nn, t np_text)'}, ignore_errors=true);
+----
+n	s
+5000	3333
+
+# A broken record is NULL, whatever was read of it.
+
+statement ok
+COPY (SELECT unnest(['{"l": [1]}', '{"l": [null], "x": }', '{"l": [2]}'])) TO '${__TEST_DIR__}/null_parent_broken.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT l FROM read_json('${__TEST_DIR__}/null_parent_broken.json', columns={'l': 'np_nn[]'}, format='newline_delimited', ignore_errors=true);
+----
+l
+{1}
+NULL
+{2}
+
+# All fields of a value are checked, also those the query does not read.
+
+statement ok
+COPY (SELECT {'x': NULL::int4, 'y': 1} AS s) TO '${__TEST_DIR__}/null_parent_field.json' (FORMAT json);
+
+query
+SELECT s.y FROM read_json('${__TEST_DIR__}/null_parent_field.json', columns={'s': 'STRUCT(x int4, y int4)'});
+----
+y
+1
+
+statement error
+SELECT s.y FROM read_json('${__TEST_DIR__}/null_parent_field.json', columns={'s': 'STRUCT(x np_nn, y int4)'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/null_parent_field.json", in line 1: domain np_nn does not allow null values
+ If this error occurred during read_json, line/object number information is approximate
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.

@@ -166,8 +166,8 @@ TEST(DrainGateTest, CloseEndsAtTheStatementDeadline) {
   const auto pass = gate.TryEnter();
   auto connection = std::make_unique<duckdb::Connection>();
   auto& context = *connection->context;
-  context.query_deadline = duckdb::optional_idx{static_cast<duckdb::idx_t>(
-    duckdb::TimePoint::Now() + duckdb::TimePoint::FromNanos(50'000'000))};
+  context.SetDeadline(duckdb::optional_idx{static_cast<duckdb::idx_t>(
+    duckdb::TimePoint::Now() + duckdb::TimePoint::FromNanos(50'000'000))});
 
   EXPECT_THROW(std::ignore = gate.Close(context), duckdb::InterruptException);
   EXPECT_FALSE(gate.IsClosed());

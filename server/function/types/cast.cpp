@@ -85,31 +85,41 @@ void RegisterInputs(duckdb::CastFunctionSet& casts,
 
 struct StorageCastData final : duckdb::BoundCastData {
   StorageCastData(duckdb::LogicalType storage, duckdb::BoundCastInfo convert,
-                  duckdb::cast_function_t check)
-    : storage{std::move(storage)}, convert{std::move(convert)}, check{check} {}
+                  duckdb::BoundCastInfo check)
+    : storage{std::move(storage)},
+      convert{std::move(convert)},
+      check{std::move(check)} {}
 
   std::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return std::make_unique<StorageCastData>(storage, convert.Copy(), check);
+    return std::make_unique<StorageCastData>(storage, convert.Copy(),
+                                             check.Copy());
   }
 
   duckdb::LogicalType storage;
   duckdb::BoundCastInfo convert;
-  duckdb::cast_function_t check;
+  duckdb::BoundCastInfo check;
 };
 
 struct StorageCastState final : duckdb::FunctionLocalState {
   std::unique_ptr<duckdb::FunctionLocalState> convert;
+  std::unique_ptr<duckdb::FunctionLocalState> check;
 };
 
 std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
   duckdb::CastLocalStateParameters& parameters) {
+  const auto& data =
+    irs::utils::downCast<StorageCastData>(*parameters.cast_data);
+  const auto state_of = [&](const duckdb::BoundCastInfo& cast)
+    -> std::unique_ptr<duckdb::FunctionLocalState> {
+    if (!cast.HasInitLocalState()) {
+      return nullptr;
+    }
+    duckdb::CastLocalStateParameters child{parameters, cast.GetCastData()};
+    return cast.InitLocalState(child);
+  };
   auto state = std::make_unique<StorageCastState>();
-  const auto& convert =
-    irs::utils::downCast<StorageCastData>(*parameters.cast_data).convert;
-  if (convert.HasInitLocalState()) {
-    duckdb::CastLocalStateParameters child{parameters, convert.GetCastData()};
-    state->convert = convert.InitLocalState(child);
-  }
+  state->convert = state_of(data.convert);
+  state->check = state_of(data.check);
   return state;
 }
 
@@ -117,14 +127,15 @@ bool StorageCast(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
   const auto& data =
     irs::utils::downCast<StorageCastData>(*parameters.cast_data);
+  const auto& state =
+    irs::utils::downCast<StorageCastState>(*parameters.local_state);
   duckdb::Vector storage{data.storage, count};
-  duckdb::CastParameters convert{
-    parameters, data.convert.GetCastData(),
-    irs::utils::downCast<StorageCastState>(*parameters.local_state)
-      .convert.get()};
+  duckdb::CastParameters convert{parameters, data.convert.GetCastData(),
+                                 state.convert.get()};
   const bool converted = data.convert.Cast(source, storage, count, convert);
-  duckdb::CastParameters check{parameters, nullptr, nullptr};
-  return data.check(storage, result, count, check) && converted;
+  duckdb::CastParameters check{parameters, data.check.GetCastData(),
+                               state.check.get()};
+  return data.check.Cast(storage, result, count, check) && converted;
 }
 
 }  // namespace
@@ -235,13 +246,12 @@ void ReplaceTextInput(duckdb::CastFunctionSet& casts,
 
 duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType& source,
-                                      const duckdb::LogicalType& target,
-                                      duckdb::cast_function_t check) {
-  auto storage = target.WithoutName();
+                                      duckdb::LogicalType storage,
+                                      duckdb::BoundCastInfo check) {
   auto convert = input.GetCastFunction(source, storage);
   return {StorageCast,
-          std::make_unique<StorageCastData>(std::move(storage),
-                                            std::move(convert), check),
+          std::make_unique<StorageCastData>(
+            std::move(storage), std::move(convert), std::move(check)),
           InitStorageCast};
 }
 

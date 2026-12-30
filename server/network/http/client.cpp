@@ -1449,7 +1449,8 @@ Response Fetch(const Request& request, const Options& options) {
   response.url = request.url;
   Sink sink{response};
   auto result = Send(request, options, sink);
-  if (result.interrupted) {
+  const bool may_have_acted = request.once && !result.unsent;
+  if (result.interrupted && !may_have_acted) {
     throw duckdb::InterruptException();
   }
   response.status = result.status;

@@ -574,6 +574,33 @@ void FlatVector::SetNull(Vector& vector, idx_t idx, bool is_null) {
   }
 }
 
+void FlatVector::SetNulls(Vector& vector, const ValidityMask& valid,
+                          idx_t count) {
+  if (valid.CannotHaveNull()) {
+    return;
+  }
+  const auto type = vector.GetType().InternalType();
+  if (type == PhysicalType::ARRAY) {
+    for (idx_t row = 0; row < count; ++row) {
+      if (!valid.RowIsValid(row)) {
+        SetNull(vector, row, true);
+      }
+    }
+    return;
+  }
+  auto& validity = ValidityMutable(vector);
+  if (validity.CannotHaveNull()) {
+    validity.Copy(valid, count);
+  } else {
+    validity.Combine(valid, count);
+  }
+  if (type == PhysicalType::STRUCT) {
+    for (auto& field : StructVector::GetEntries(vector)) {
+      SetNulls(field, valid, count);
+    }
+  }
+}
+
 void FlatVector::CopyValidity(Vector& target, const Vector& source,
                               idx_t count) {
   if (source.GetVectorType() == VectorType::FLAT_VECTOR) {

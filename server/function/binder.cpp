@@ -496,9 +496,11 @@ void TemplateTypes::Infer(const LogicalType& declared, const LogicalType& given,
       return;
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
-      SDB_ENSURE(StructType::IsStruct(given) && StructType::IsUnnamed(declared),
-                 "the template types of ", declared.ToString(),
-                 " can't be inferred from ", given.ToString());
+      SDB_ENSURE(StructType::IsUnnamed(declared), "the template types of ",
+                 declared.ToString(), " have no positions");
+      if (!StructType::IsStruct(given)) {
+        return;
+      }
       const auto& fields = StructType::GetChildTypes(declared);
       const auto& given_fields = StructType::GetChildTypes(given);
       for (idx_t i = 0; i < std::min(fields.size(), given_fields.size()); ++i) {

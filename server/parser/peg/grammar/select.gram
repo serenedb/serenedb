@@ -41,7 +41,9 @@ Materialized <- 'NOT'? 'MATERIALIZED'
 WithClause <- 'WITH' Recursive? List(WithStatement)
 Recursive <- 'RECURSIVE'
 SelectClause <- 'SELECT' DistinctClause? TargetList? SelectIntoClause?
-SelectIntoClause <- 'INTO' BaseTableName
+SelectIntoClause <- SelectIntoTemporary / SelectIntoTable
+SelectIntoTemporary <- 'INTO' 'LOCAL'? TemporaryKeyword 'TABLE'? BaseTableName
+SelectIntoTable <- 'INTO' 'TABLE'? BaseTableName
 TargetList <- List(AliasedExpression)
 ColumnAliases <- Parens(List(ColIdOrString))
 
@@ -203,7 +205,9 @@ GroupingSetsClause <- 'GROUPING' 'SETS' Parens(List(GroupByExpression))
 
 SubqueryReference <- Parens(SelectStatementInternal)
 
-OrderByExpression <- Expression DescOrAsc? NullsFirstOrLast?
+OrderByExpression <- Expression OrderDirection? NullsFirstOrLast?
+OrderDirection <- DescOrAsc / OrderUsing
+OrderUsing <- 'USING' AnyAllOperatorName
 DescOrAsc <- DescendingOrder / AscendingOrder
 DescendingOrder <- 'DESC' / 'DESCENDING'
 AscendingOrder <- 'ASC' / 'ASCENDING'

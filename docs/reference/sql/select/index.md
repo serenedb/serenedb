@@ -363,7 +363,7 @@ The [`QUALIFY` clause](./window-and-qualify.md) filters rows by the results of [
 
 `ORDER BY` applies just before `LIMIT` and `OFFSET`, if the query has them. It sorts the rows by its expressions, each in ascending or descending order, and each expression can also say whether `NULL` values go first or last.
 
-`ORDER BY` takes one or more expressions, separated by commas. An `ORDER BY` with no expression is a syntax error; leave the clause out instead. Each item is a scalar expression, such as a column name, a column position counted from 1, or the keyword `ALL`. An item can be followed by a direction, `ASC` or `DESC` (`ASC` by default), and by `NULLS FIRST` or `NULLS LAST` (`NULLS LAST` by default).
+`ORDER BY` takes one or more expressions, separated by commas. An `ORDER BY` with no expression is a syntax error; leave the clause out instead. Each item is a scalar expression, such as a column name, a column position counted from 1, or the keyword `ALL`. An item can be followed by a direction, `ASC` or `DESC` (`ASC` by default), and by `NULLS FIRST` or `NULLS LAST` (`NULLS LAST` by default). `USING <` and `USING >` are PostgreSQL's other spelling of `ASC` and `DESC`.
 
 The examples below use this table:
 

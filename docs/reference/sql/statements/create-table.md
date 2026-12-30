@@ -98,6 +98,10 @@ The CTAS construct also works with the `OR REPLACE` modifier, yielding `CREATE O
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_015" />
 
+`SELECT ... INTO` is another spelling of the same: the name of the new table comes after the select list of the query, or of its first `SELECT` when there are several. `TEMP` or `TEMPORARY` before the name makes the table temporary, and `TABLE` can be left out:
+
+<SqlLogicTest id="reference/sql/statements/create-table/select_into_001" />
+
 When the query gives several columns the same name, the first keeps it and the others get the lowest number that no other column has: the second `id` of `CREATE TABLE t AS SELECT * FROM a JOIN b ON a.id = b.id` becomes `id_1`. A name that stands twice in a list of columns, as in `CREATE TABLE t (a, a) AS ...`, is an error.
 
 ### Copying the Schema

@@ -12,6 +12,7 @@
 #include "server/parser/query_node/select.hpp"
 
 #include <absl/strings/match.h>
+#include <absl/strings/strip.h>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -74,12 +75,10 @@ void ValidateRecursiveCTEQueryNode(const QueryNode& query_node) {
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformSelectStatement(
   PEGTransformer& transformer,
   std::unique_ptr<SelectStatement> select_statement_internal) {
-  const auto into = transformer.TakeInto(*select_statement_internal->node);
-  if (!into) {
+  auto info = transformer.TakeInto(*select_statement_internal->node);
+  if (!info) {
     return std::move(select_statement_internal);
   }
-  auto info = std::make_unique<CreateTableInfo>();
-  info->name = into->GetQualifiedName();
   info->query = std::move(select_statement_internal->node);
   return std::make_unique<CreateStatement>(std::move(info));
 }
@@ -1320,7 +1319,7 @@ PEGTransformerFactory::TransformUsingKey(
 std::unique_ptr<SelectNode> PEGTransformerFactory::TransformSelectClause(
   PEGTransformer& transformer, std::optional<DistinctClause> distinct_clause,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> target_list,
-  std::optional<std::unique_ptr<BaseTableRef>> select_into_clause) {
+  std::optional<std::unique_ptr<CreateTableInfo>> select_into_clause) {
   auto result = std::make_unique<SelectNode>();
   if (distinct_clause && distinct_clause->is_distinct) {
     auto distinct_modifier = std::make_unique<DistinctModifier>();
@@ -1339,6 +1338,23 @@ std::unique_ptr<SelectNode> PEGTransformerFactory::TransformSelectClause(
     transformer.into_of = result.get();
   }
   return result;
+}
+
+std::unique_ptr<CreateTableInfo>
+PEGTransformerFactory::TransformSelectIntoTemporary(
+  PEGTransformer& transformer, const bool& local, const bool& temporary,
+  const bool& table, std::unique_ptr<BaseTableRef> name) {
+  auto info = TransformSelectIntoTable(transformer, table, std::move(name));
+  info->temporary = true;
+  return info;
+}
+
+std::unique_ptr<CreateTableInfo>
+PEGTransformerFactory::TransformSelectIntoTable(
+  PEGTransformer&, const bool& table, std::unique_ptr<BaseTableRef> name) {
+  auto info = std::make_unique<CreateTableInfo>();
+  info->name = name->GetQualifiedName();
+  return info;
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>
@@ -1811,12 +1827,28 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformSubqueryReference(
 
 OrderByNode PEGTransformerFactory::TransformOrderByExpression(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
-  const std::optional<OrderType>& desc_or_asc,
+  const std::optional<OrderType>& direction,
   const std::optional<OrderByNullType>& nulls_first_or_last) {
   return OrderByNode(
-    desc_or_asc.value_or(OrderType::ORDER_DEFAULT),
+    direction.value_or(OrderType::ORDER_DEFAULT),
     nulls_first_or_last.value_or(OrderByNullType::ORDER_DEFAULT),
     std::move(expression));
+}
+
+OrderType PEGTransformerFactory::TransformOrderUsing(PEGTransformer&,
+                                                     const std::string& name) {
+  const auto symbol = absl::StripPrefix(name, "pg_catalog.");
+  if (symbol == "<") {
+    return OrderType::ASCENDING;
+  }
+  if (symbol == ">") {
+    return OrderType::DESCENDING;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+    ERR_MSG("operator ", symbol, " is not a valid ordering operator"),
+    ERR_HINT("Ordering operators must be \"<\" or \">\" members of btree "
+             "operator families."));
 }
 
 std::vector<OrderByNode> PEGTransformerFactory::TransformOrderByClause(

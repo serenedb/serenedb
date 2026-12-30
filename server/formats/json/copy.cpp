@@ -11,6 +11,8 @@
 
 #include <absl/strings/match.h>
 
+#include <utility>
+
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -228,13 +230,14 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
   // then invoke the CSV writer SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM
   // <source>
 
-  auto source_ref = std::make_unique<SubqueryRef>(
-    std::make_unique<SelectStatement>(std::move(copy_info.select_statement)));
+  auto source = std::move(copy_info.select_statement);
 
   // Build outer: SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM <source_ref>
   copy_info.select_statement = std::make_unique<SelectNode>();
   auto& select_node = downCast<SelectNode>(*copy_info.select_statement);
-  select_node.from_table = std::move(source_ref);
+  select_node.cte_map = std::exchange(source->cte_map, {});
+  select_node.from_table = std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(source)));
 
   auto columns_star = std::make_unique<StarExpression>();
   columns_star->IsColumnsMutable() = true;

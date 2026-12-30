@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -317,9 +318,11 @@ std::vector<optional_idx> CSVReaderOptions::TypesByName(
 
 bool CSVReaderOptions::DeclaresType(const std::vector<Identifier>& names,
                                     idx_t column) const {
+  const std::string_view name = names[column].GetIdentifierName();
   return absl::c_any_of(sql_types_per_column,
                         [&](const auto& declared) {
-                          return declared.first == names[column];
+                          return absl::EqualsIgnoreCase(
+                            declared.first.GetIdentifierName(), name);
                         }) &&
          TypesByName(names)[column].IsValid();
 }

@@ -63,13 +63,15 @@ struct ByEditDistanceOptions : ByEditDistanceAllOptions {
   using FilterType = ByEditDistance;
   ScoreMergeType merge{ScoreMergeType::Max};
   size_t max_terms{};
+  bstring chosen_prefix;
 
   bool operator==(const ByEditDistanceOptions& rhs) const noexcept {
     return term == rhs.term && prefix == rhs.prefix &&
            max_distance == rhs.max_distance &&
            with_transpositions == rhs.with_transpositions &&
            starts_with == rhs.starts_with && unit == rhs.unit &&
-           max_terms == rhs.max_terms && merge == rhs.merge;
+           max_terms == rhs.max_terms && chosen_prefix == rhs.chosen_prefix &&
+           merge == rhs.merge;
   }
 };
 
@@ -120,6 +122,7 @@ struct LevenshteinAutomatonOptions {
   bool with_ties{false};
   ScoreMergeType merge{ScoreMergeType::Max};
   size_t max_terms{};
+  bstring chosen_prefix;
 
   LevenshteinAutomatonOptions() = default;
   LevenshteinAutomatonOptions(const ParametricDescription& d,
@@ -138,7 +141,7 @@ struct LevenshteinAutomatonOptions {
            with_transpositions == rhs.with_transpositions &&
            starts_with == rhs.starts_with && unit == rhs.unit &&
            with_ties == rhs.with_ties && max_terms == rhs.max_terms &&
-           merge == rhs.merge;
+           chosen_prefix == rhs.chosen_prefix && merge == rhs.merge;
   }
 };
 

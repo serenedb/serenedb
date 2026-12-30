@@ -222,6 +222,7 @@ TEST_F(ivf_cuda_build_backend_test, recovers_from_a_failed_allocation) {
   } catch (const IvfBackendException& e) {
     EXPECT_TRUE(std::string_view{e.what()}.starts_with("allocating vectors: "))
       << e.what();
+    EXPECT_TRUE(e.OutOfMemory());
   }
   EXPECT_TRUE(buffer.Reserve(kFloats, "allocating vectors"));
 }

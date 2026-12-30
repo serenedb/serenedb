@@ -55,7 +55,7 @@ class IvfBuildCoordinator {
   class AssignerProxy;
   class EncoderProxy;
 
-  void SwitchToCpu(const IvfBackendException& error);
+  void OnBackendError(const IvfBackendException& error);
 
   std::unique_ptr<IvfBuildBackend> _backend;
 };
@@ -77,8 +77,6 @@ class IvfBuildCoordinator::Step {
   void Run(absl::FunctionRef<void(Strategy&)> work);
 
  private:
-  void Attempt(absl::FunctionRef<void(Strategy&)> work);
-
   IvfBuildCoordinator& _coordinator;
   Stage _stage;
   std::unique_ptr<Strategy> _strategy;

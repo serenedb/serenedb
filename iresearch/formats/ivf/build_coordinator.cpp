@@ -37,21 +37,16 @@ template<typename Stage>
 void IvfBuildCoordinator::Step<Stage>::Run(
   absl::FunctionRef<void(Strategy&)> work) {
   try {
-    Attempt(work);
+    if (!_strategy) {
+      _strategy = _coordinator._backend->Make(_stage);
+    }
+    work(*_strategy);
     return;
   } catch (const IvfBackendException& e) {
     _strategy.reset();
-    _coordinator.SwitchToCpu(e);
+    _coordinator.OnBackendError(e);
   }
-  Attempt(work);
-}
-
-template<typename Stage>
-void IvfBuildCoordinator::Step<Stage>::Attempt(
-  absl::FunctionRef<void(Strategy&)> work) {
-  if (!_strategy) {
-    _strategy = _coordinator._backend->Make(_stage);
-  }
+  _strategy = CpuIvfBuildBackend{}.Make(_stage);
   work(*_strategy);
 }
 
@@ -97,7 +92,11 @@ std::unique_ptr<IvfEncoder> IvfBuildCoordinator::MakeEncoder(
   return std::make_unique<EncoderProxy>(*this, stage);
 }
 
-void IvfBuildCoordinator::SwitchToCpu(const IvfBackendException& error) {
+void IvfBuildCoordinator::OnBackendError(const IvfBackendException& error) {
+  if (error.OutOfMemory()) {
+    SDB_WARN(IRESEARCH, "IVF build runs this stage on the CPU: ", error.what());
+    return;
+  }
   SDB_WARN(IRESEARCH, "IVF build continues on the CPU: ", error.what());
   _backend = std::make_unique<CpuIvfBuildBackend>();
 }

@@ -22,13 +22,16 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/debug/fault_points.hpp"
+
 namespace irs::cuda {
 
 void CheckCuda(cudaError_t status, std::string_view operation) {
   if (status != cudaSuccess) {
     cudaGetLastError();
     throw CudaException{
-      absl::StrCat(operation, ": ", cudaGetErrorString(status))};
+      absl::StrCat(operation, ": ", cudaGetErrorString(status)),
+      status == cudaErrorMemoryAllocation};
   }
 }
 
@@ -36,13 +39,17 @@ void CheckBlas(cublasStatus_t status, std::string_view operation) {
   if (status != CUBLAS_STATUS_SUCCESS) {
     cudaGetLastError();
     throw CudaException{
-      absl::StrCat(operation, ": ", cublasGetStatusString(status))};
+      absl::StrCat(operation, ": ", cublasGetStatusString(status)),
+      status == CUBLAS_STATUS_ALLOC_FAILED};
   }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 
 void* DeviceAllocate(size_t bytes, std::string_view operation) {
+  SDB_IF_FAILURE("irs::cuda::DeviceAllocate") {
+    CheckCuda(cudaErrorMemoryAllocation, operation);
+  }
   void* data = nullptr;
   CheckCuda(cudaMalloc(&data, bytes), operation);
   return data;

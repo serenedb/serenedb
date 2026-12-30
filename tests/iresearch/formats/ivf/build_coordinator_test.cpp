@@ -77,11 +77,16 @@ struct Trace {
   bool destroyed = false;
 };
 
+struct OutOfMemory final : IvfBackendException {
+  explicit OutOfMemory(const char* what)
+    : IvfBackendException{what, /*out_of_memory=*/true} {}
+};
+
 template<typename Exception>
 class FailingBackend final : public IvfBuildBackend {
  public:
-  FailingBackend(size_t working_steps, Trace& trace)
-    : _working_steps{working_steps}, _trace{trace} {}
+  FailingBackend(size_t working_steps, Trace& trace, size_t failures = 1)
+    : _working_steps{working_steps}, _failures{failures}, _trace{trace} {}
 
   ~FailingBackend() final {
     EXPECT_EQ(_trace.strategies, 0);
@@ -156,12 +161,14 @@ class FailingBackend final : public IvfBuildBackend {
   }
 
   void Step() {
-    if (_trace.steps++ == _working_steps) {
+    const size_t step = _trace.steps++;
+    if (step >= _working_steps && step - _working_steps < _failures) {
       throw Exception{"injected failure"};
     }
   }
 
   size_t _working_steps;
+  size_t _failures;
   Trace& _trace;
 };
 
@@ -212,6 +219,22 @@ Built Build(std::unique_ptr<IvfBuildBackend> backend,
   return built;
 }
 
+void ExpectBuilt(const Built& got, const Built& cpu, size_t cpu_begin,
+                 size_t cpu_end) {
+  const auto want = [&](size_t step, const std::vector<uint32_t>& ids) {
+    return step < cpu_begin || step >= cpu_end ? Mark(ids) : ids;
+  };
+  for (size_t i = 0; i < kNodes.size(); ++i) {
+    EXPECT_EQ(got.nodes[i].centroids, cpu.nodes[i].centroids);
+    EXPECT_EQ(got.nodes[i].assigned,
+              want(kFirstTrain + i, cpu.nodes[i].assigned));
+  }
+  for (size_t i = 0; i < kChunks.size(); ++i) {
+    EXPECT_EQ(got.chunks[i], want(kFirstAssign + i, cpu.chunks[i]));
+  }
+  EXPECT_EQ(got.file, cpu.file);
+}
+
 }  // namespace
 
 TEST(ivf_build_coordinator_test, repeats_only_the_failed_step_on_the_cpu) {
@@ -220,27 +243,46 @@ TEST(ivf_build_coordinator_test, repeats_only_the_failed_step_on_the_cpu) {
   ASSERT_FALSE(cpu.file.empty());
   for (size_t working_steps = 0; working_steps <= kSteps; ++working_steps) {
     SCOPED_TRACE(working_steps);
-    const auto want = [&](size_t step, const std::vector<uint32_t>& ids) {
-      return step < working_steps ? Mark(ids) : ids;
-    };
     Trace trace;
     const auto got =
       Build(std::make_unique<FailingBackend<IvfBackendException>>(working_steps,
                                                                   trace),
             rows);
-    for (size_t i = 0; i < kNodes.size(); ++i) {
-      EXPECT_EQ(got.nodes[i].centroids, cpu.nodes[i].centroids);
-      EXPECT_EQ(got.nodes[i].assigned,
-                want(kFirstTrain + i, cpu.nodes[i].assigned));
-    }
-    for (size_t i = 0; i < kChunks.size(); ++i) {
-      EXPECT_EQ(got.chunks[i], want(kFirstAssign + i, cpu.chunks[i]));
-    }
-    EXPECT_EQ(got.file, cpu.file);
+    ExpectBuilt(got, cpu, working_steps, kSteps);
     EXPECT_EQ(trace.steps, std::min(working_steps + 1, kSteps));
     EXPECT_EQ(trace.max_strategies, working_steps == 0 ? 0 : 1);
     EXPECT_TRUE(trace.destroyed);
   }
+}
+
+TEST(ivf_build_coordinator_test,
+     returns_to_the_backend_in_the_stage_after_running_out_of_memory) {
+  const auto rows = MakeRows(kRows, 5);
+  const auto cpu = Build(std::make_unique<CpuIvfBuildBackend>(), rows);
+  size_t failed = 0;
+  for (const size_t stage_end : {kFirstAssign - 1, kFirstEncode - 1, kSteps}) {
+    for (; failed < stage_end; ++failed) {
+      SCOPED_TRACE(failed);
+      Trace trace;
+      const auto got = Build(
+        std::make_unique<FailingBackend<OutOfMemory>>(failed, trace), rows);
+      ExpectBuilt(got, cpu, failed, stage_end);
+      EXPECT_EQ(trace.steps, failed + 1 + kSteps - stage_end);
+      EXPECT_EQ(trace.max_strategies, 1);
+    }
+  }
+}
+
+TEST(ivf_build_coordinator_test,
+     tries_the_backend_once_per_stage_while_memory_is_short) {
+  const auto rows = MakeRows(kRows, 6);
+  const auto cpu = Build(std::make_unique<CpuIvfBuildBackend>(), rows);
+  Trace trace;
+  const auto got = Build(std::make_unique<FailingBackend<OutOfMemory>>(
+                           /*working_steps=*/0, trace, /*failures=*/kSteps),
+                         rows);
+  ExpectBuilt(got, cpu, 0, kSteps);
+  EXPECT_EQ(trace.steps, 3);
 }
 
 TEST(ivf_build_coordinator_test, frees_the_failed_backend_at_once) {

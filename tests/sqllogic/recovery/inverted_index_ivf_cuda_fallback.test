@@ -117,3 +117,36 @@ SELECT count(*) AS same FROM (
 ----
 same
 10
+
+
+statement ok
+DROP INDEX ivf_fallback_rotate;
+
+
+statement ok
+SET sdb_faults = 'irs::cuda::DeviceAllocate';
+
+
+statement ok
+CREATE INDEX ivf_fallback_memory ON ivf_fallback
+  USING inverted(pk, emb ivf (metric = 'ip', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ivf_fallback;
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT count(*) AS same FROM (
+  (SELECT pk FROM ivf_fallback_memory
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)
+  INTERSECT
+  (SELECT pk FROM ivf_fallback
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)) t;
+----
+same
+10

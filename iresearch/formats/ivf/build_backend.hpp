@@ -25,6 +25,7 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizer.hpp"
@@ -35,7 +36,14 @@ namespace irs {
 
 class IvfBackendException : public std::runtime_error {
  public:
-  using std::runtime_error::runtime_error;
+  explicit IvfBackendException(const std::string& what,
+                               bool out_of_memory = false)
+    : std::runtime_error{what}, _out_of_memory{out_of_memory} {}
+
+  bool OutOfMemory() const noexcept { return _out_of_memory; }
+
+ private:
+  bool _out_of_memory;
 };
 
 struct IvfClusters {

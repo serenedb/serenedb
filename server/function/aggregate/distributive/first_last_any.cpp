@@ -13,10 +13,12 @@
 
 #include <bit>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/aggregate/clustered.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/binder.hpp"
@@ -130,27 +132,13 @@ struct FirstStringStateBase {
   bool value_is_valid;
   //! Whether the state has been set (i.e. we have seen a row)
   bool is_set;
-  //! The size of the arena allocation for a non-inlined string value - not part
-  //! of the exported state. Must be wide enough for
-  //! std::bit_ceil(MAX_STRING_SIZE), which does not fit in a uint32_t.
-  idx_t alloc_size;
+  //! Not part of the exported state
+  ArenaString buffer;
 
-  void Assign(string_t input, AggregateInputData& input_data) {
-    if (input.IsInlined() || input_data.borrow_strings) {
-      value = input;
-      alloc_size = 0;
-    } else {
-      auto len = input.GetSize();
-      char* ptr;
-      if (alloc_size >= len) {
-        ptr = value.GetDataWriteable();
-      } else {
-        alloc_size = std::bit_ceil(len);
-        ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
-      }
-      memcpy(ptr, input.GetData(), len);
-      value = string_t(ptr, UnsafeNumericCast<uint32_t>(len));
-    }
+  void Assign(const string_t& input, AggregateInputData& input_data) {
+    value = input_data.borrow_strings
+              ? input
+              : buffer.Keep(input_data.allocator, input);
   }
 };
 
@@ -200,7 +188,7 @@ struct FirstFunction : public FirstFunctionBase<LAST, SKIP_NULLS> {
                         AggregateUnaryInput& unary_input) {
     if (LAST || !state.is_set) {
       if (!unary_input.RowIsValid()) {
-        if (!SKIP_NULLS) {
+        if constexpr (!SKIP_NULLS) {
           state.is_set = true;
           state.value_is_valid = false;
         }
@@ -242,7 +230,7 @@ struct FirstFunctionStringBase : public FirstFunctionBase<LAST, SKIP_NULLS> {
   static void SetValue(STATE& state, AggregateInputData& input_data,
                        string_t value, bool is_null) {
     if (is_null) {
-      if (!SKIP_NULLS) {
+      if constexpr (!SKIP_NULLS) {
         state.is_set = true;
         state.value_is_valid = false;
       }
@@ -399,65 +387,19 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType& type) {
 }
 
 template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstFunction(const LogicalType& type);
-
-template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetDecimalFirstFunction(const LogicalType& type) {
-  D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
-  switch (type.InternalType()) {
-    case PhysicalType::INT16:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::SMALLINT);
-    case PhysicalType::INT32:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::INTEGER);
-    case PhysicalType::INT64:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::BIGINT);
-    default:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::HUGEINT);
-  }
-}
-template<bool LAST, bool SKIP_NULLS>
 AggregateFunction GetFirstFunction(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DECIMAL) {
-    type.Verify();
-    AggregateFunction function =
-      GetDecimalFirstFunction<LAST, SKIP_NULLS>(type);
-    function.GetSignature().GetParameter(0).SetType(type);
-    function.SetReturnType(type);
-    return function;
-  }
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return GetFirstAggregateTemplated<int8_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT16:
-      return GetFirstAggregateTemplated<int16_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT32:
-      return GetFirstAggregateTemplated<int32_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT64:
-      return GetFirstAggregateTemplated<int64_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT8:
-      return GetFirstAggregateTemplated<uint8_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT16:
-      return GetFirstAggregateTemplated<uint16_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT32:
-      return GetFirstAggregateTemplated<uint32_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT64:
-      return GetFirstAggregateTemplated<uint64_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT128:
-      return GetFirstAggregateTemplated<hugeint_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT128:
-      return GetFirstAggregateTemplated<uhugeint_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::FLOAT:
-      return GetFirstAggregateTemplated<float, LAST, SKIP_NULLS>(type);
-    case PhysicalType::DOUBLE:
-      return GetFirstAggregateTemplated<double, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INTERVAL:
-      return GetFirstAggregateTemplated<interval_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::VARCHAR:
-      return AggregateFunction::UnaryAggregate<
-        FirstStringState, string_t, string_t,
-        FirstFunctionString<LAST, SKIP_NULLS>>(type, type);
-    default: {
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    type.InternalType(),
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        return AggregateFunction::UnaryAggregate<
+          FirstStringState, string_t, string_t,
+          FirstFunctionString<LAST, SKIP_NULLS>>(type, type);
+      } else {
+        return GetFirstAggregateTemplated<T, LAST, SKIP_NULLS>(type);
+      }
+    },
+    [&] {
       using OP = FirstVectorFunction<LAST, SKIP_NULLS>;
       using STATE = FirstSortKeyState;
       auto fun = AggregateFunction(
@@ -468,8 +410,7 @@ AggregateFunction GetFirstFunction(const LogicalType& type) {
         FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, OP::Bind);
       AggregateFunction::WireStructStateType<STATE>(fun);
       return fun;
-    }
-  }
+    });
 }
 
 template<bool LAST, bool SKIP_NULLS>

@@ -19,6 +19,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -33,7 +34,7 @@ struct AggregateInputData;
 
 // The bounds of a window frame
 struct FrameBounds {
-  FrameBounds() : start(0), end(0) {}
+  FrameBounds() {}
   FrameBounds(idx_t start, idx_t end) : start(start), end(end) {}
   idx_t start = 0;
   idx_t end = 0;
@@ -263,7 +264,7 @@ class AggregateExecutor {
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static void UnaryScatter(Vector& input, Vector& states,
                            AggregateInputData& aggr_input_data, idx_t count) {
-    if constexpr (HasSmallInputOperation<OP>::value) {
+    if constexpr (requires { typename OP::SmallInputOperation; }) {
       if (OP::template SmallInputs<INPUT_TYPE>(input, count)) {
         UnaryScatterRows<STATE_TYPE, INPUT_TYPE,
                          typename OP::SmallInputOperation>(
@@ -274,13 +275,6 @@ class AggregateExecutor {
     UnaryScatterRows<STATE_TYPE, INPUT_TYPE, OP>(input, states, aggr_input_data,
                                                  count);
   }
-
-  template<typename OP, typename = void>
-  struct HasSmallInputOperation : std::false_type {};
-  template<typename OP>
-  struct HasSmallInputOperation<OP,
-                                std::void_t<typename OP::SmallInputOperation>>
-    : std::true_type {};
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static void UnaryScatterRows(Vector& input, Vector& states,
@@ -310,31 +304,14 @@ class AggregateExecutor {
       UnifiedVectorFormat idata, sdata;
       input.ToUnifiedFormat(idata);
       states.ToUnifiedFormat(sdata);
-      if (idata.sel->IsSet()) {
-        if (sdata.sel->IsSet()) {
-          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, true, true>(
+      irs::ResolveFlags(
+        {idata.sel->IsSet(), sdata.sel->IsSet()},
+        [&]<bool HAS_ISEL, bool HAS_SSEL> IRS_FORCE_INLINE {
+          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, HAS_ISEL, HAS_SSEL>(
             UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
             (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
             count);
-        } else {
-          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, true, false>(
-            UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
-            (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
-            count);
-        }
-      } else {
-        if (sdata.sel->IsSet()) {
-          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, false, true>(
-            UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
-            (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
-            count);
-        } else {
-          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, false, false>(
-            UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
-            (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
-            count);
-        }
-      }
+        });
     }
   }
 
@@ -347,7 +324,7 @@ class AggregateExecutor {
     b.ToUnifiedFormat(bdata);
     states.ToUnifiedFormat(sdata);
 
-    if constexpr (HasBinaryBatchUpdate<STATE_TYPE, A_TYPE, B_TYPE, OP>::value) {
+    if constexpr (HasBinaryBatchUpdate<STATE_TYPE, A_TYPE, B_TYPE, OP>) {
       auto state_ptrs = (STATE_TYPE**)sdata.data;
       if (count > 0) {
         auto first = state_ptrs[sdata.sel->get_index(0)];
@@ -374,46 +351,13 @@ class AggregateExecutor {
       bdata.validity);
   }
 
-  template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP,
-           typename = void>
-  struct HasBinaryBatchUpdate : std::false_type {};
   template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP>
-  struct HasBinaryBatchUpdate<
-    STATE_TYPE, A_TYPE, B_TYPE, OP,
-    std::void_t<
-      decltype(&OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>)>>
-    : std::true_type {};
-
-  template<typename STATE_TYPE, typename OP, typename = void>
-  struct HasRepeatedCombine : std::false_type {};
-  template<typename STATE_TYPE, typename OP>
-  struct HasRepeatedCombine<
-    STATE_TYPE, OP,
-    std::void_t<decltype(OP::template RepeatedCombine<STATE_TYPE, OP>(
-      std::declval<const STATE_TYPE&>(), std::declval<STATE_TYPE&>(),
-      std::declval<AggregateInputData&>(), std::declval<idx_t>()))>>
-    : std::true_type {};
-
-  template<typename STATE_TYPE, typename OP, typename = void>
-  struct HasInitialize : std::false_type {};
-  template<typename STATE_TYPE, typename OP>
-  struct HasInitialize<
-    STATE_TYPE, OP,
-    std::void_t<decltype(OP::Initialize(std::declval<STATE_TYPE&>()))>>
-    : std::true_type {};
-
-  template<typename STATE_TYPE, typename OP, typename = void>
-  struct HasDestroy : std::false_type {};
-  template<typename STATE_TYPE, typename OP>
-  struct HasDestroy<
-    STATE_TYPE, OP,
-    std::void_t<decltype(OP::template Destroy<STATE_TYPE>(
-      std::declval<STATE_TYPE&>(), std::declval<AggregateInputData&>()))>>
-    : std::true_type {};
+  static constexpr bool HasBinaryBatchUpdate =
+    requires { &OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>; };
 
   template<typename STATE_TYPE, typename OP>
   static void InitializeState(STATE_TYPE& state) {
-    if constexpr (HasInitialize<STATE_TYPE, OP>::value) {
+    if constexpr (requires { OP::Initialize(state); }) {
       OP::Initialize(state);
     } else {
       memset(&state, 0, sizeof(STATE_TYPE));
@@ -423,7 +367,9 @@ class AggregateExecutor {
   template<typename STATE_TYPE, typename OP>
   static void DestroyState(STATE_TYPE& state,
                            AggregateInputData& aggr_input_data) {
-    if constexpr (HasDestroy<STATE_TYPE, OP>::value) {
+    if constexpr (requires {
+                    OP::template Destroy<STATE_TYPE>(state, aggr_input_data);
+                  }) {
       OP::template Destroy<STATE_TYPE>(state, aggr_input_data);
     }
   }
@@ -504,7 +450,10 @@ class AggregateExecutor {
   static void RepeatedCombine(const STATE_TYPE& source, STATE_TYPE& target,
                               AggregateInputData& aggr_input_data,
                               idx_t multiplicity) {
-    if constexpr (HasRepeatedCombine<STATE_TYPE, OP>::value) {
+    if constexpr (requires {
+                    OP::template RepeatedCombine<STATE_TYPE, OP>(
+                      source, target, aggr_input_data, multiplicity);
+                  }) {
       AggregateInputData combine_input(
         aggr_input_data.function, aggr_input_data.bind_data,
         aggr_input_data.allocator, aggr_input_data.combine_type);

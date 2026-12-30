@@ -15,36 +15,35 @@
 #include "server/function/set.hpp"
 
 namespace duckdb {
-namespace {
-
-template<typename OP>
-AggregateFunction VarianceFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double, OP>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
-}
-
-}  // namespace
 
 AggregateFunction StdDevSampFun::GetFunction() {
-  return VarianceFunction<STDDevSampOperation>();
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           STDDevSampOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 AggregateFunction StdDevPopFun::GetFunction() {
-  return VarianceFunction<STDDevPopOperation>();
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           STDDevPopOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 AggregateFunction VarPopFun::GetFunction() {
-  return VarianceFunction<VarPopOperation>();
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           VarPopOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 AggregateFunction VarSampFun::GetFunction() {
-  return VarianceFunction<VarSampOperation>();
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           VarSampOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 AggregateFunction StandardErrorOfTheMeanFun::GetFunction() {
-  return VarianceFunction<StandardErrorOfTheMeanOperation>();
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           StandardErrorOfTheMeanOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 }  // namespace duckdb

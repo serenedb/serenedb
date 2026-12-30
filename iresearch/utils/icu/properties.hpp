@@ -24,8 +24,7 @@
 #include <string_view>
 #include <vector>
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 struct PropertyRange {
   uint32_t first;
@@ -38,5 +37,4 @@ class UnicodeProperties {
                      std::vector<PropertyRange>& ranges);
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

@@ -50,7 +50,9 @@ class S2MultiPolylineRegion final : public S2Region {
   S2Region* Clone() const final;
   S2Cap GetCapBound() const final;
   S2LatLngRect GetRectBound() const final;
-  void GetCellUnionBound(std::vector<S2CellId>* cell_ids) const final;
+  void GetCellUnionBound(std::vector<S2CellId>* cell_ids) const final {
+    GetRectBound().GetCellUnionBound(cell_ids);
+  }
   bool Contains(const S2Cell& cell) const final;
   bool MayIntersect(const S2Cell& cell) const final;
   bool Contains(const S2Point& p) const final;

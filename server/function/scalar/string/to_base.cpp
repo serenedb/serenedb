@@ -14,7 +14,7 @@
 
 namespace duckdb {
 
-static const char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+constexpr char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 static void ToBaseFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {

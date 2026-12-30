@@ -24,6 +24,7 @@
 #include <type_traits>
 
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/vector/validity_range.hpp"
 

@@ -97,7 +97,7 @@ struct ClusteredAggr {
       if constexpr (!NULLS) {
         return count;
       } else if constexpr (CONSECUTIVE) {
-        return duckdb::CountValid(*validity, rows.begin, rows.begin + count);
+        return validity->CountValid(rows.begin, rows.begin + count);
       } else {
         idx_t valid = 0;
         for (idx_t i = 0; i < count; ++i) {

@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -448,10 +449,9 @@ bool Unwrap(utils::JsonParser& json, std::string_view text,
 
 const std::string* MatchLabel(const TextBindData& bind,
                               std::string_view reply) {
-  const auto it = absl::c_find_if(bind.labels, [&](const std::string& label) {
+  return irs::FindIf(bind.labels, [&](const std::string& label) {
     return absl::EqualsIgnoreCase(label, reply);
   });
-  return it == bind.labels.end() ? nullptr : &*it;
 }
 
 duckdb::Value ClassifyReply(const TextBindData& bind, std::string_view text) {
@@ -463,7 +463,7 @@ duckdb::Value ClassifyReply(const TextBindData& bind, std::string_view text) {
     text = category;
   }
   const auto* label = MatchLabel(bind, absl::StripAsciiWhitespace(text));
-  if (label == nullptr) {
+  if (!label) {
     label = MatchLabel(bind, Unquote(text));
   }
   return label ? duckdb::Value{*label}
@@ -490,7 +490,7 @@ duckdb::Value ClassifyLabelsReply(const TextBindData& bind,
     if (item.get_string().get(category) == simdjson::SUCCESS) {
       label = MatchLabel(bind, absl::StripAsciiWhitespace(category));
     }
-    if (label == nullptr) {
+    if (!label) {
       std::ignore = item.raw_json().get(category);
       ThrowBadReply(name, "model returned a category outside the allowed set",
                     MinifyJson(category));

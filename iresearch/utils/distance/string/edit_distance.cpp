@@ -33,6 +33,7 @@
 #include <utility>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string/edit_kernels.hpp"
 #include "iresearch/utils/distance/string/lanes.hpp"
@@ -407,7 +408,7 @@ IRS_FORCE_INLINE void StepLanes(const Pattern& pattern, LaneGroup& group,
   constexpr bool kMany = kBytes == kManyWords;
   using Word = WordOf<kMany ? kWordChunks : kBytes>;
   using V = LaneVec<Word>;
-  using State = typename Core::template State<V>;
+  using State = Core::template State<V>;
   using Members = std::array<V, sizeof(State) / sizeof(V)>;
   constexpr size_t kParts = sizeof(Word);
   using States = std::array<State, kParts>;
@@ -476,7 +477,7 @@ constexpr size_t kUncheckedColumns = size_t{1} << 16;
 
 template<typename Core, typename Word>
 struct Band {
-  using Narrow = typename Core::template Narrow<Word>;
+  using Narrow = Core::template Narrow<Word>;
 
   size_t rows;
   size_t gap;
@@ -576,7 +577,7 @@ template<>
 struct ColumnsAxis<Isa::Avx512> : CountsAxis<4, 8, 16> {};
 
 template<typename Core>
-using WordState = typename Core::template State<uint64_t>;
+using WordState = Core::template State<uint64_t>;
 
 template<typename Core>
 constexpr size_t kMembers = sizeof(WordState<Core>) / sizeof(uint64_t);
@@ -614,8 +615,8 @@ IRS_FORCE_INLINE void StepColumns(const BlockStates<Core>& states,
                                   const uint64_t* const* matches, size_t first,
                                   size_t last) {
   using V = simd::Vec<uint64_t, kCount>;
-  using State = typename Core::template State<V>;
-  using Carry = typename Core::template Carry<V>;
+  using State = Core::template State<V>;
+  using Carry = Core::template Carry<V>;
   using Members = std::array<V, kMembers<Core>>;
   using CarryMembers = std::array<V, sizeof(Carry) / sizeof(V)>;
   constexpr auto kSequence = std::make_index_sequence<kCount>{};

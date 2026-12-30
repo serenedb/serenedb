@@ -122,7 +122,7 @@ Type TypeOf(std::string_view keyword, const ParsedFunction& function,
 }  // namespace
 
 FunctionClause PEGTransformerFactory::Merge(
-  std::vector<FunctionClause> clauses) {
+  const std::vector<FunctionClause>& clauses) {
   FunctionClause merged;
   for (auto& clause : clauses) {
     auto& given = merged.attributes;

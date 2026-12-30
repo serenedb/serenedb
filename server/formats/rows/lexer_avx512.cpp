@@ -25,8 +25,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "server/formats/rows/lexer.hpp"
 
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && \
-  !defined(_MSC_VER)
+#if defined(__x86_64__)
 
 #include <immintrin.h>
 

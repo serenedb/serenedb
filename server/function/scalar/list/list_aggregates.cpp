@@ -213,10 +213,8 @@ struct ListAggregatesLocalState : public FunctionLocalState {
 };
 
 bool ReferencesListElement(const Expression& expr) {
-  bool result = false;
-  ExpressionIterator::VisitExpression<BoundReferenceExpression>(
-    expr, [&](const BoundReferenceExpression&) { result = true; });
-  return result;
+  return ExpressionIterator::AnyExpression<BoundReferenceExpression>(
+    expr, [](const BoundReferenceExpression&) { return true; });
 }
 
 std::unique_ptr<FunctionData> ListAggregatesBindFailure(
@@ -393,7 +391,7 @@ std::unique_ptr<FunctionData> ListAggregatesBindFunction(
     }
     child = std::make_unique<BoundConstantExpression>(
       ExpressionExecutor::EvaluateScalar(context, *child));
-    folded_children.push_back(*child);
+    folded_children.emplace_back(*child);
   }
 
   // Preserve folded SQL arguments without evaluating them again.

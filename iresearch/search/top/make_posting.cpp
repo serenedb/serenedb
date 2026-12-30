@@ -36,7 +36,7 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
                               const SegmentView& segment, const Context& ctx,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   const auto args = posting.Args(&ctx.fetcher);
   const auto* const doc = irs::detail::DocOf(own);

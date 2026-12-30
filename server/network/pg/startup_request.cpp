@@ -25,6 +25,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/network/pg/protocol.hpp"
@@ -42,28 +43,15 @@ ReplicationKind ClassifyReplication(std::string_view value) {
   // PG parses `replication` as parse_bool() plus the special "database" mode
   // (parse_bool_with_len + backend_startup.c). A true bool or "database"
   // requests replication; a false bool is a normal connection; anything else is
-  // rejected as a malformed value. parse_bool_with_len accepts these
-  // case-insensitive prefixes (and only these).
-  static constexpr std::string_view kTrue[] = {
-    "t", "tr", "tru", "true", "y", "ye", "yes", "on", "1",
-  };
-  static constexpr std::string_view kFalse[] = {
-    "f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0",
-  };
+  // rejected as a malformed value.
   if (absl::EqualsIgnoreCase(value, "database")) {
     return ReplicationKind::On;
   }
-  for (const auto candidate : kTrue) {
-    if (absl::EqualsIgnoreCase(value, candidate)) {
-      return ReplicationKind::On;
-    }
+  bool on = false;
+  if (!duckdb::TryCastStringBool(value, on, false)) {
+    return ReplicationKind::Invalid;
   }
-  for (const auto candidate : kFalse) {
-    if (absl::EqualsIgnoreCase(value, candidate)) {
-      return ReplicationKind::Off;
-    }
-  }
-  return ReplicationKind::Invalid;
+  return on ? ReplicationKind::On : ReplicationKind::Off;
 }
 
 }  // namespace

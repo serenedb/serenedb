@@ -16,16 +16,9 @@
 #include <absl/strings/str_format.h>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/string/util.hpp"
-
-#ifdef DUCKDB_CRASH_ON_ASSERT
-#include <stdio.h>
-#include <stdlib.h>
-
-#include "iresearch/utils/system/printer.hpp"
-#endif
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/system/stacktrace.hpp"
 
 namespace duckdb {
@@ -46,11 +39,8 @@ std::string Exception::ToJSON(ExceptionType type, std::string_view message) {
 std::string Exception::ToJSON(
   const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   ExceptionType type, std::string_view message) {
-#ifndef DUCKDB_DEBUG_STACKTRACE
   // by default we only enable stack traces for internal exceptions
-  if (type == ExceptionType::INTERNAL)
-#endif
-  {
+  if (type == ExceptionType::INTERNAL) {
     auto extended_extra_info = extra_info;
     // We only want to add the stack trace pointers if they are not already
     // present, otherwise the original stack traces are lost
@@ -65,13 +55,7 @@ std::string Exception::ToJSON(
   return StringUtil::ExceptionToJSONMap(type, message, extra_info);
 }
 
-bool Exception::UncaughtException() {
-#if __cplusplus >= 201703L
-  return std::uncaught_exceptions() > 0;
-#else
-  return std::uncaught_exception();
-#endif
-}
+bool Exception::UncaughtException() { return std::uncaught_exceptions() > 0; }
 
 std::string Exception::FormatMessage(
   std::string_view msg, std::span<const ExceptionFormatValue> values) {
@@ -219,9 +203,6 @@ InvalidTypeException::InvalidTypeException(const LogicalType& type,
   : Exception(ExceptionType::INVALID_TYPE,
               absl::StrCat("Invalid Type [", type.ToString(), "]: ", msg)) {}
 
-InvalidTypeException::InvalidTypeException(std::string_view msg)
-  : Exception(ExceptionType::INVALID_TYPE, msg) {}
-
 TypeMismatchException::TypeMismatchException(const LogicalType& type_1,
                                              const LogicalType& type_2,
                                              std::string_view msg)
@@ -236,16 +217,7 @@ TypeMismatchException::TypeMismatchException(QueryLocation error_location,
               absl::StrCat("Type ", type_1.ToString(), " does not match with ",
                            type_2.ToString(), ". ", msg)) {}
 
-NotImplementedException::NotImplementedException(std::string_view msg)
-  : Exception(ExceptionType::NOT_IMPLEMENTED, msg) {}
-
-OutOfRangeException::OutOfRangeException(std::string_view msg)
-  : Exception(ExceptionType::OUT_OF_RANGE, msg) {}
-
 void ThrowOutOfRange(std::string_view msg) { throw OutOfRangeException(msg); }
-
-ObjectSizeException::ObjectSizeException(std::string_view msg)
-  : Exception(ExceptionType::OBJECT_SIZE, msg) {}
 
 OutOfRangeException::OutOfRangeException(const double value,
                                          const PhysicalType orig_type,
@@ -256,90 +228,6 @@ OutOfRangeException::OutOfRangeException(const double value,
                               "destination type %s",
                               magic_enum::enum_name(orig_type), value,
                               magic_enum::enum_name(new_type))) {}
-
-ConnectionException::ConnectionException(std::string_view msg)
-  : Exception(ExceptionType::CONNECTION, msg) {}
-
-PermissionException::PermissionException(std::string_view msg)
-  : Exception(ExceptionType::PERMISSION, msg) {}
-
-PermissionException::PermissionException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::PERMISSION, msg) {}
-
-SyntaxException::SyntaxException(std::string_view msg)
-  : Exception(ExceptionType::SYNTAX, msg) {}
-
-SyntaxException::SyntaxException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::SYNTAX, msg) {}
-
-ConstraintException::ConstraintException(std::string_view msg)
-  : Exception(ExceptionType::CONSTRAINT, msg) {}
-
-IOException::IOException(std::string_view msg)
-  : Exception(ExceptionType::IO, msg) {}
-
-IOException::IOException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::IO, msg) {}
-
-DataCorruptionException::DataCorruptionException(std::string_view msg)
-  : Exception(ExceptionType::DATA_CORRUPTION, msg) {}
-
-NotImplementedException::NotImplementedException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::NOT_IMPLEMENTED, msg) {}
-
-SerializationException::SerializationException(std::string_view msg)
-  : Exception(ExceptionType::SERIALIZATION, msg) {}
-
-InterruptException::InterruptException()
-  : Exception(ExceptionType::INTERRUPT, INTERRUPT_MESSAGE) {}
-
-InterruptException::InterruptException(const std::string& message)
-  : Exception(ExceptionType::INTERRUPT, message) {}
-
-FatalException::FatalException(ExceptionType type, std::string_view msg)
-  : Exception(type, msg) {
-  // FIXME: Make any log context available to add error logging.
-}
-
-InternalException::InternalException(std::string_view msg)
-  : Exception(ExceptionType::INTERNAL, msg) {
-  // FIXME: Make any log context available to add error logging.
-#ifdef DUCKDB_CRASH_ON_ASSERT
-  Printer::Print(absl::StrCat("ABORT THROWN BY INTERNAL EXCEPTION: ", msg, "\n",
-                              StackTrace::GetStackTrace()));
-  abort();
-#endif
-}
-
-InternalException::InternalException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::INTERNAL, msg) {}
-
-InvalidInputException::InvalidInputException(std::string_view msg)
-  : Exception(ExceptionType::INVALID_INPUT, msg) {}
-
-InvalidInputException::InvalidInputException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::INVALID_INPUT, msg) {}
-
-InvalidConfigurationException::InvalidConfigurationException(
-  std::string_view msg)
-  : Exception(ExceptionType::INVALID_CONFIGURATION, msg) {}
-
-InvalidConfigurationException::InvalidConfigurationException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::INVALID_CONFIGURATION, msg) {}
 
 OutOfMemoryException::OutOfMemoryException(std::string_view msg)
   : Exception(ExceptionType::OUT_OF_MEMORY, ExtendOutOfMemoryError(msg)) {}
@@ -358,12 +246,5 @@ std::string OutOfMemoryException::ExtendOutOfMemoryError(std::string_view msg) {
     "* Increasing the memory limit (SET memory_limit='...GB' for the session, "
     "SET GLOBAL memory_limit='...GB' for the server)");
 }
-
-ParameterNotAllowedException::ParameterNotAllowedException(std::string_view msg)
-  : Exception(ExceptionType::PARAMETER_NOT_ALLOWED, msg) {}
-
-ParameterNotResolvedException::ParameterNotResolvedException()
-  : Exception(ExceptionType::PARAMETER_NOT_RESOLVED,
-              "Parameter types could not be resolved") {}
 
 }  // namespace duckdb

@@ -103,10 +103,6 @@ struct CountFunctionBase {
   static AggregateFunction GetFunction();
 };
 
-struct FirstFunctionGetter {};
-
-struct LastFunctionGetter {};
-
 struct MinFunction {
   static AggregateFunction GetFunction();
 };

@@ -61,7 +61,7 @@ SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
     },
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
-  if (gInstance == nullptr) {
+  if (!gInstance) {
     gInstance = this;
   }
 }
@@ -164,15 +164,13 @@ void SearchEngine::Start() {
   }
 }
 
-bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
-
 void SearchEngine::Stop() {
   _loops.Done();
   _loops.Wait();
   {
     absl::MutexLock lock{&_merging_mutex};
     _merging_closed = true;
-    const auto idle = [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
+    const auto idle = [this] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
       return _merging == 0;
     };
     _merging_mutex.Await(absl::Condition(&idle));

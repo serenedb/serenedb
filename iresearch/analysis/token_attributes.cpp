@@ -20,8 +20,6 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 
-#include "iresearch/utils/compiler.hpp"
-
 namespace irs {
 namespace {
 
@@ -38,10 +36,5 @@ EmptyPosition gNoPosition;
 }  // namespace
 
 PosAttr& PosAttr::empty() noexcept { return gNoPosition; }
-
-REGISTER_ATTRIBUTE(FreqAttr);
-REGISTER_ATTRIBUTE(PosAttr);
-REGISTER_ATTRIBUTE(OffsAttr);
-REGISTER_ATTRIBUTE(PayAttr);
 
 }  // namespace irs

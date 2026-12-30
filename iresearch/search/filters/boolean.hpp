@@ -41,7 +41,7 @@ enum class Occur : uint8_t {
 
 inline constexpr size_t kNumOccur = 3;
 
-inline constexpr size_t OccurIndex(Occur occur) noexcept {
+constexpr size_t OccurIndex(Occur occur) noexcept {
   return static_cast<size_t>(occur);
 }
 
@@ -142,8 +142,7 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   void Add(FilterClause clause) { Add(std::move(clause.filter), clause.occur); }
 
   bool Transparent() const noexcept {
-    return Size(Occur::Should) == 0 && GetScorer() == nullptr &&
-           GetBoost() == kNoBoost;
+    return Size(Occur::Should) == 0 && !GetScorer() && GetBoost() == kNoBoost;
   }
 
   void SpliceInto(BooleanFilter& to) {

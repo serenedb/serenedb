@@ -260,6 +260,7 @@ sdb_unity_sources(
     plan/secure_view.cpp
     plan/set.cpp
     plan/set_operation.cpp
+    plan/spatial_join.cpp
     plan/top_n.cpp
     plan/unnest.cpp
     plan/window.cpp

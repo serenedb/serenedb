@@ -317,7 +317,8 @@ static idx_t FirstUnsettled(const StrpTimeFormat& format,
   return FirstUnparsed<T>(
     values, validity, row, end, [&](const char* value, idx_t size, T& out) {
       if (!format.Empty()) {
-        return format.Parse(value, size, result, true) && result.TryTo(out);
+        return format.Plans().Read({value, size}, out) ||
+               (format.Parse(value, size, result, true) && result.TryTo(out));
       }
       return StartsWithLongYear(value, size) &&
              TextParse::Temporal<TextForm::DuckDBStrict>(value, size, out).Ok();

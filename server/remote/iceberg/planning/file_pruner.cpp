@@ -143,8 +143,13 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
       stats.has_not_null = true;
     }
 
-    auto nan_counts_it = data_file.nan_value_counts.find(field.source_id);
-    if (nan_counts_it != data_file.nan_value_counts.end()) {
+    if (field.transform.Type() == IcebergTransformType::IDENTITY &&
+        partition_val.value.type().IsFloating()) {
+      stats.has_nan = !partition_val.value.IsNull() &&
+                      IcebergValue::IsNaN(partition_val.value);
+    } else if (auto nan_counts_it =
+                 data_file.nan_value_counts.find(field.source_id);
+               nan_counts_it != data_file.nan_value_counts.end()) {
       stats.has_nan = nan_counts_it->second != 0;
     }
 

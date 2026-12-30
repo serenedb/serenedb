@@ -219,7 +219,7 @@ Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. 
 
 ### epoch_ms(value) {#epoch_mstimestamp}
 
-Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight, and for a `TIMETZ` since midnight UTC.
+Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For `TIME` and `TIME_NS`, it counts whole milliseconds since midnight. For `TIMETZ`, it counts from midnight UTC.
 
 <a id="epoch_ustimestamptz"></a>
 

@@ -16,7 +16,8 @@
 #include <span>
 
 #include "iresearch/types/date_part_specifier.hpp"
-#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time.hpp"
@@ -24,6 +25,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -605,8 +607,9 @@ struct DatePart {
 
   struct EpochMillisOperator {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return Cast::Operation<TA, TR>(input);
+    static TR Operation(TA input) {
+      return AsTime::Operation<TA, dtime_base_t<Interval::MSECS_PER_SEC>>(input)
+        .value;
     }
 
     template<typename T>
@@ -1476,11 +1479,6 @@ int64_t DatePart::EpochMillisOperator::Operation(date_t input) {
 template<>
 int64_t DatePart::EpochMillisOperator::Operation(interval_t input) {
   return Interval::GetMilli(input);
-}
-
-template<>
-int64_t DatePart::EpochMillisOperator::Operation(dtime_t input) {
-  return input.value / Interval::MICROS_PER_MSEC;
 }
 
 template<>

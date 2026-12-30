@@ -126,6 +126,7 @@ add_library(
     network/proxy_protocol_test.cpp
     network/stream_test.cpp
     network/stream_tls_test.cpp
+    optimizer/join_order/join_relation_set_test.cpp
     optimizer/search/filter_builder_test.cpp
     optimizer/search/filter_printer_test.cpp
     optimizer/search/scorer_options_test.cpp

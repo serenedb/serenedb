@@ -22,48 +22,12 @@ namespace duckdb {
 JoinRelationSet::JoinRelationSet(std::span<const RelationIndex> relations)
   : relations(
       std::make_unique_for_overwrite<RelationIndex[]>(relations.size())),
-    count(relations.size()) {
+    count(relations.size()),
+    _bits(relations.empty() ? 0 : relations.back().index / 64 + 1) {
   absl::c_copy(relations, this->relations.get());
-}
-
-// LCOV_EXCL_STOP
-
-bool JoinRelationSet::Empty() const { return count == 0; }
-
-//! Returns true if sub is a subset of super
-bool JoinRelationSet::IsSubset(const JoinRelationSet& super,
-                               const JoinRelationSet& sub) {
-  D_ASSERT(sub.count > 0);
-  if (sub.count > super.count) {
-    return false;
+  for (const auto relation : relations) {
+    _bits[relation.index / 64] |= uint64_t{1} << (relation.index % 64);
   }
-  idx_t j = 0;
-  for (idx_t i = 0; i < super.count; i++) {
-    if (sub.relations[j] == super.relations[i]) {
-      j++;
-      if (j == sub.count) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-bool JoinRelationSet::Intersects(const JoinRelationSet& left,
-                                 const JoinRelationSet& right) {
-  idx_t left_idx = 0;
-  idx_t right_idx = 0;
-  while (left_idx < left.count && right_idx < right.count) {
-    if (left.relations[left_idx] == right.relations[right_idx]) {
-      return true;
-    }
-    if (left.relations[left_idx] < right.relations[right_idx]) {
-      left_idx++;
-    } else {
-      right_idx++;
-    }
-  }
-  return false;
 }
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(

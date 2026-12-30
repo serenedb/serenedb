@@ -12,8 +12,11 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/hash/hash.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -33,19 +36,57 @@ struct JoinRelationSet {
   explicit JoinRelationSet(std::span<const RelationIndex> relations);
 
  public:
-  bool Empty() const;
+  bool Empty() const { return count == 0; }
   std::span<const RelationIndex> AsSpan() const {
     return {relations.get(), count};
   }
+  bool Contains(RelationIndex relation) const {
+    return Bits(relation.index / 64) >> (relation.index % 64) & 1;
+  }
   static bool IsSubset(const JoinRelationSet& super,
-                       const JoinRelationSet& sub);
+                       const JoinRelationSet& sub) {
+    return IsSubsetOfUnion(super, super, sub);
+  }
+  //! Whether each relation of `sub` is in one of the two sets
+  static bool IsSubsetOfUnion(const JoinRelationSet& left,
+                              const JoinRelationSet& right,
+                              const JoinRelationSet& sub);
   static bool Intersects(const JoinRelationSet& left,
                          const JoinRelationSet& right);
 
  public:
   std::unique_ptr<RelationIndex[]> relations;
   idx_t count;
+
+ private:
+  uint64_t Bits(size_t word) const {
+    return word < _bits.size() ? _bits[word] : 0;
+  }
+
+  //! A bit for each relation, up to the last one of the set
+  absl::InlinedVector<uint64_t, 2> _bits;
 };
+
+inline bool JoinRelationSet::IsSubsetOfUnion(const JoinRelationSet& left,
+                                             const JoinRelationSet& right,
+                                             const JoinRelationSet& sub) {
+  for (size_t i = 0; i < sub._bits.size(); ++i) {
+    if ((sub._bits[i] & ~(left.Bits(i) | right.Bits(i))) != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+inline bool JoinRelationSet::Intersects(const JoinRelationSet& left,
+                                        const JoinRelationSet& right) {
+  for (size_t i = 0; i < left._bits.size(); ++i) {
+    if ((left._bits[i] & right.Bits(i)) != 0) {
+      return true;
+    }
+  }
+  return false;
+}
 
 class JoinRelationSetManager {
  public:

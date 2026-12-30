@@ -45,123 +45,94 @@
 
 namespace irs::probe {
 
-template<Type Leaf, size_t N, bool FirstOnly = false>
-class DueLeaves : public containers::Fixed<Leaf, N> {
+inline constexpr size_t kFewLeaves = simd::kLanes<simd::I32x8>;
+
+class NextDocs {
  public:
-  using containers::Fixed<Leaf, N>::Fixed;
+  explicit NextDocs(size_t size)
+    : _docs{size == 0 ? 0 : size + kFewLeaves - 1,
+            [size](doc_id_t& doc, size_t i) {
+              doc = i < size ? doc_limits::kInvalid : doc_limits::kEOF;
+            }} {}
 
-  IRS_FORCE_INLINE doc_id_t Probe(size_t i, doc_id_t target) {
-    if constexpr (kVirtual) {
-      auto& next = _next[i];
-      if (next <= target) {
-        next = (*this)[i].Probe(target);
-      }
-      return next;
-    } else {
-      return (*this)[i].Probe(target);
-    }
-  }
-
-  template<typename Match>
-  IRS_FORCE_INLINE doc_id_t ProbeFirst(doc_id_t target, Match match) {
-    const auto size = this->size();
-    const auto count = size > kNarrow ? simd::kLanes<simd::I32x8> : size;
-    auto least = doc_limits::kEOF;
-    for (size_t i = 0; i < count; ++i) {
-      const auto doc = (*this)[i].Probe(target);
-      if (doc == target) {
-        match(i);
-        return target;
-      }
-      least = std::min(least, doc);
-    }
-    if constexpr (N == 0) {
-      if (count < size) [[unlikely]] {
-        return ProbeWide(target, least, match);
-      }
-    }
-    return least;
-  }
-
-  IRS_FORCE_INLINE void Gather(containers::Fixed<ScoreMask, N>& held,
-                               size_t from, doc_id_t target, uint32_t slot) {
-    const auto match = [this, &held, slot](size_t i) IRS_FORCE_INLINE {
-      SetBit(held[i], slot);
-      (*this)[i].FetchScoreArgs(slot);
+  template<typename Leaves, typename Found>
+  IRS_FORCE_INLINE doc_id_t Find(Leaves& leaves, size_t from, doc_id_t target,
+                                 Found&& found) {
+    const auto load = [&](size_t i) IRS_FORCE_INLINE {
+      return simd::Load<simd::I32x8>(_docs.data() + i);
     };
-    const auto size = this->size();
-    if constexpr (N == 0) {
-      if (size > kNarrow) [[unlikely]] {
-        return GatherWide(from, target, match);
+    auto least = doc_limits::kEOF;
+    const auto stops = [&](size_t i) IRS_FORCE_INLINE {
+      _docs[i] = leaves[i].Probe(target);
+      least = std::min(least, _docs[i]);
+      return _docs[i] == target && found(i);
+    };
+    const auto size = leaves.size();
+    SDB_ASSERT(size > kFewLeaves);
+    if (simd::AllLanes(load(size - kFewLeaves) <= target)) {
+      for (; from != size; ++from) {
+        if (stops(from)) {
+          return target;
+        }
+      }
+      return least;
+    }
+    auto rest = simd::I32x8{} + doc_limits::kEOF;
+    while (from < size) {
+      uint32_t due = 0;
+      for (; from < size && due == 0; from += kFewLeaves) {
+        const auto next = load(from);
+        rest = __builtin_elementwise_min(rest, next <= target ? rest : next);
+        due = simd::MoveMask(next <= target);
+      }
+      for (; due != 0; due = PopBit(due)) {
+        if (stops(from - kFewLeaves + std::countr_zero(due))) {
+          return target;
+        }
       }
     }
-    for (; from < size; ++from) {
-      if (Probe(from, target) == target) {
-        match(from);
+    return std::min(least, __builtin_reduce_min(rest));
+  }
+
+  template<typename Leaves, typename Held>
+  IRS_NO_INLINE doc_id_t Gather(Leaves& leaves, Held& held, size_t from,
+                                doc_id_t doc, uint32_t slot) {
+    return Find(leaves, from, doc, [&](size_t i) IRS_FORCE_INLINE {
+      SetBit(held[i], slot);
+      leaves[i].FetchScoreArgs(slot);
+      return false;
+    });
+  }
+
+  template<typename Leaves, typename Held>
+  IRS_FORCE_INLINE void GatherFew(Leaves& leaves, Held& held, doc_id_t doc,
+                                  uint32_t slot) {
+    for (size_t i = 0, count = leaves.size(); i != count; ++i) {
+      if (_docs[i] > doc) {
+        continue;
+      }
+      _docs[i] = leaves[i].Probe(doc);
+      if (_docs[i] == doc) {
+        SetBit(held[i], slot);
+        leaves[i].FetchScoreArgs(slot);
       }
     }
   }
 
  private:
-  static constexpr bool kVirtual = std::is_same_v<Leaf, Erased>;
-  static constexpr size_t kNarrow = 2 * simd::kLanes<simd::I32x8>;
-  static_assert(N <= kNarrow);
-
-  static constexpr size_t Remembered(size_t size) {
-    if (size > kNarrow) {
-      return size + simd::kLanes<simd::I32x8> - 1;
-    }
-    return kVirtual && !FirstOnly ? size : 0;
-  }
-
-  template<typename Match>
-  IRS_NO_INLINE doc_id_t ProbeWide(doc_id_t target, doc_id_t least,
-                                   Match match) {
-    SDB_ASSERT(!doc_limits::eof(target));
-    const auto size = this->size();
-    auto waiting = simd::I32x8{} + doc_limits::kEOF;
-    for (size_t begin = simd::kLanes<simd::I32x8>; begin < size;
-         begin += simd::kLanes<simd::I32x8>) {
-      const auto next = simd::Load<simd::I32x8>(_next.data() + begin);
-      waiting = __builtin_elementwise_min(
-        waiting, next <= target ? simd::I32x8{} + doc_limits::kEOF : next);
-      for (uint32_t due = simd::MoveMask(next <= target); due != 0;
-           due = PopBit(due)) {
-        const auto i = begin + std::countr_zero(due);
-        const auto doc = _next[i] = (*this)[i].Probe(target);
-        if (doc == target) {
-          match(i);
-          return target;
-        }
-        least = std::min(least, doc);
-      }
-    }
-    return std::min<doc_id_t>(least, __builtin_reduce_min(waiting));
-  }
-
-  template<typename Match>
-  IRS_NO_INLINE void GatherWide(size_t from, doc_id_t target, Match match) {
-    SDB_ASSERT(!doc_limits::eof(target));
-    const auto size = this->size();
-    for (; from < size; from += simd::kLanes<simd::I32x8>) {
-      const auto next = simd::Load<simd::I32x8>(_next.data() + from);
-      const auto due = simd::MoveMask(next <= target);
-      ForEachSetBit(due, [&](uint32_t lane) IRS_FORCE_INLINE {
-        const auto i = from + lane;
-        const auto doc = _next[i] = (*this)[i].Probe(target);
-        if (doc == target) {
-          match(i);
-        }
-      });
-    }
-  }
-
-  [[no_unique_address]] utils::Need<N == 0 || (kVirtual && !FirstOnly),
-                                    containers::Fixed<doc_id_t, N>> _next{
-    Remembered(this->size()), [this](doc_id_t& next, size_t i) {
-      next = i < this->size() ? doc_limits::kInvalid : doc_limits::kEOF;
-    }};
+  containers::Fixed<doc_id_t> _docs;
 };
+
+template<typename Leaves, typename Held>
+IRS_FORCE_INLINE void GatherHeld(Leaves& leaves, Held& held, size_t from,
+                                 doc_id_t doc, uint32_t slot) {
+  for (size_t i = from, count = leaves.size(); i != count; ++i) {
+    if (leaves[i].Probe(doc) == doc) {
+      SetBit(held[i], slot);
+      leaves[i].FetchScoreArgs(slot);
+    }
+  }
+}
 
 template<Type Leaf, size_t N = 0>
 class AndLeaves {
@@ -206,7 +177,7 @@ class AndLeaves {
   containers::Fixed<Leaf, N> _leaves;
 };
 
-template<Type Leaf, size_t N = 0, bool Scored = false>
+template<Type Leaf, size_t N = 0, bool Scored = false, bool Remembers = false>
 class OrLeaves {
  public:
   static constexpr bool kDecides = true;
@@ -225,16 +196,36 @@ class OrLeaves {
   OrLeaves& operator=(OrLeaves&&) = delete;
 
   doc_id_t Probe(doc_id_t target) {
+    auto next = doc_limits::kEOF;
     if constexpr (Scored) {
-      _doc = target;
       _hit = false;
-      return _leaves.ProbeFirst(target, [this](size_t i) IRS_FORCE_INLINE {
-        _first = static_cast<uint32_t>(i);
-        _hit = true;
-      });
-    } else {
-      return _leaves.ProbeFirst(target, [](size_t) IRS_FORCE_INLINE {});
     }
+    if constexpr (Remembers) {
+      if (target < _least) {
+        return _least;
+      }
+      return _least = _next.Find(_leaves, 0, target, [&](size_t i) {
+        if constexpr (Scored) {
+          _doc = target;
+          _first = static_cast<uint32_t>(i);
+          _hit = true;
+        }
+        return true;
+      });
+    }
+    for (size_t i = 0, count = _leaves.size(); i != count; ++i) {
+      const auto doc = _leaves[i].Probe(target);
+      if (doc == target) {
+        if constexpr (Scored) {
+          _doc = target;
+          _first = static_cast<uint32_t>(i);
+          _hit = true;
+        }
+        return target;
+      }
+      next = std::min(next, doc);
+    }
+    return next;
   }
 
   uint32_t Drop(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
@@ -279,7 +270,11 @@ class OrLeaves {
     }
     SetBit(_held[_first], slot);
     _leaves[_first].FetchScoreArgs(slot);
-    _leaves.Gather(_held, _first + 1, _doc, slot);
+    if constexpr (Remembers) {
+      _next.Gather(_leaves, _held, _first + 1, _doc, slot);
+    } else {
+      GatherHeld(_leaves, _held, _first + 1, _doc, slot);
+    }
   }
 
   ScoreFunction PrepareScore(ScoreMergeType inner, score_t absorbed)
@@ -289,16 +284,19 @@ class OrLeaves {
   }
 
  private:
-  DueLeaves<Leaf, N, !Scored> _leaves;
+  containers::Fixed<Leaf, N> _leaves;
   [[no_unique_address]] utils::Need<Scored, containers::Fixed<ScoreMask, N>>
     _held;
   [[no_unique_address]] utils::Need<Scored, doc_id_t> _doc =
     doc_limits::kInvalid;
   [[no_unique_address]] utils::Need<Scored, uint32_t> _first = 0;
   [[no_unique_address]] utils::Need<Scored, bool> _hit = false;
+  [[no_unique_address]] utils::Need<Remembers, doc_id_t> _least =
+    doc_limits::kInvalid;
+  [[no_unique_address]] utils::Need<Remembers, NextDocs> _next{_leaves.size()};
 };
 
-template<Type Leaf, bool Scored = false>
+template<Type Leaf, size_t N = 0, bool Scored = false>
 class ThresholdLeaves {
  public:
   static constexpr bool kDecides = true;
@@ -317,22 +315,40 @@ class ThresholdLeaves {
   ThresholdLeaves& operator=(ThresholdLeaves&&) = delete;
 
   doc_id_t Probe(doc_id_t target) {
-    uint32_t hits = 0;
-    auto left = static_cast<uint32_t>(_probes.size());
-    for (uint32_t i = 0;; ++i) {
-      if constexpr (Scored) {
-        _matched[hits] = i;
-      }
-      hits += static_cast<uint32_t>(_probes.Probe(i, target) == target);
-      if (hits == _min_match) {
-        if constexpr (Scored) {
-          _doc = target;
+    if constexpr (Scored) {
+      auto next = doc_limits::kEOF;
+      uint32_t hits = 0;
+      auto left = static_cast<uint32_t>(_probes.size());
+      for (size_t i = 0, count = _probes.size(); i != count; ++i) {
+        const auto doc = _probes[i].Probe(target);
+        if (doc == target) {
+          _matched[hits++] = static_cast<uint32_t>(i);
+          if (hits == _min_match) {
+            _doc = target;
+            return target;
+          }
+        } else {
+          next = std::min(next, doc);
         }
-        return target;
+        if (hits + --left < _min_match) {
+          return target + 1;
+        }
       }
-      if (hits + --left < _min_match) {
-        return target + 1;
+      return next;
+    } else {
+      uint32_t hits = 0;
+      uint32_t left = static_cast<uint32_t>(_probes.size());
+      for (auto& probe : _probes) {
+        hits += static_cast<uint32_t>(probe.Probe(target) == target);
+        if (hits == _min_match) {
+          return target;
+        }
+        --left;
+        if (hits + left < _min_match) {
+          break;
+        }
       }
+      return target + 1;
     }
   }
 
@@ -344,7 +360,7 @@ class ThresholdLeaves {
       SetBit(_held[matched], slot);
       _probes[matched].FetchScoreArgs(slot);
     }
-    _probes.Gather(_held, _matched[_min_match - 1] + 1, _doc, slot);
+    GatherHeld(_probes, _held, _matched[_min_match - 1] + 1, _doc, slot);
   }
 
   ScoreFunction PrepareScore(ScoreMergeType inner, score_t absorbed)
@@ -354,9 +370,10 @@ class ThresholdLeaves {
   }
 
  private:
-  DueLeaves<Leaf, 0> _probes;
-  [[no_unique_address]] utils::Need<Scored, containers::Fixed<ScoreMask>> _held;
-  [[no_unique_address]] utils::Need<Scored, containers::Fixed<uint32_t>>
+  containers::Fixed<Leaf, N> _probes;
+  [[no_unique_address]] utils::Need<Scored, containers::Fixed<ScoreMask, N>>
+    _held;
+  [[no_unique_address]] utils::Need<Scored, containers::Fixed<uint32_t, N>>
     _matched;
   [[no_unique_address]] utils::Need<Scored, doc_id_t> _doc =
     doc_limits::kInvalid;
@@ -400,7 +417,18 @@ class BoostLeaves {
         return;
       }
     }
-    _leaves.Gather(_held, 0, doc, slot);
+    if constexpr (N == 0) {
+      if (_leaves.size() > kFewLeaves) {
+        if (doc >= _least) {
+          _least = _next.Gather(_leaves, _held, 0, doc, slot);
+        }
+        return;
+      }
+      if constexpr (std::is_same_v<Leaf, Erased>) {
+        return _next.GatherFew(_leaves, _held, doc, slot);
+      }
+    }
+    GatherHeld(_leaves, _held, 0, doc, slot);
   }
 
   void DeferScoreArgs() noexcept
@@ -436,13 +464,18 @@ class BoostLeaves {
   }
 
  private:
-  DueLeaves<Leaf, N> _leaves;
+  containers::Fixed<Leaf, N> _leaves;
   containers::Fixed<ScoreMask, N> _held;
   [[no_unique_address]] utils::Need<kDefers, std::array<doc_id_t, kScoreBlock>>
     _pending;
   [[no_unique_address]] utils::Need<kDefers, uint32_t> _pending_size{};
   doc_id_t _doc = doc_limits::kInvalid;
   [[no_unique_address]] utils::Need<kDefers, bool> _deferred{};
+  [[no_unique_address]] utils::Need<N == 0, doc_id_t> _least =
+    doc_limits::kInvalid;
+  [[no_unique_address]] utils::Need<N == 0, NextDocs> _next{
+    std::is_same_v<Leaf, Erased> || _leaves.size() > kFewLeaves ? _leaves.size()
+                                                                : 0};
 };
 
 class NoLeaves {

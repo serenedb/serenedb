@@ -86,6 +86,16 @@ Node::ptr MakeSparseDisjunction(std::span<const Term> terms,
     terms, filters, field, segment, interrogations, detail::ProbeOrder::Densest,
     scoring, ClauseFor(segment, ctx, scoring),
     [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
+      if constexpr (std::is_same_v<Leaf, Erased>) {
+        if (size > kFewLeaves) {
+          return MakeSparse<utils::Empty,
+                            OrLeaves<Leaf, 0, detail::kScores<Scoring>, true>,
+                            utils::Empty>(
+            detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
+            std::forward_as_tuple(size, std::forward<decltype(init)>(init)),
+            std::forward_as_tuple());
+        }
+      }
       return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
         size, [&]<size_t N> -> Node::ptr {
           return MakeSparse<utils::Empty,
@@ -192,13 +202,16 @@ Node::ptr MakeSparseThreshold(std::span<const detail::PostingClause> terms,
     terms, filters, nullptr, segment, interrogations,
     detail::ProbeOrder::Densest, scoring, ClauseFor(segment, ctx, scoring),
     [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
-      return MakeSparse<utils::Empty,
-                        ThresholdLeaves<Leaf, detail::kScores<Scoring>>,
-                        utils::Empty>(
-        detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
-        std::forward_as_tuple(size, std::forward<decltype(init)>(init),
-                              min_match),
-        std::forward_as_tuple());
+      return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
+        size, [&]<size_t N> -> Node::ptr {
+          return MakeSparse<utils::Empty,
+                            ThresholdLeaves<Leaf, N, detail::kScores<Scoring>>,
+                            utils::Empty>(
+            detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
+            std::forward_as_tuple(size, std::forward<decltype(init)>(init),
+                                  min_match),
+            std::forward_as_tuple());
+        });
     });
 }
 

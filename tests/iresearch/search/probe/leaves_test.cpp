@@ -29,6 +29,7 @@
 
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -162,15 +163,20 @@ void ForEachCase(Check&& check) {
 
 TEST(ProbeLeavesTest, or_matches_what_any_clause_matches) {
   ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
-    const auto check = [&]<size_t N> {
-      irs::probe::OrLeaves<Erased, N, true> scored{size, clauses.Init()};
+    const auto check = [&]<size_t N, bool Remembers> {
+      irs::probe::OrLeaves<Erased, N, true, Remembers> scored{size,
+                                                              clauses.Init()};
       CheckDecides(scored, clauses, 1, range, step);
-      irs::probe::OrLeaves<Erased, N> leaves{size, clauses.Init()};
+      irs::probe::OrLeaves<Erased, N, false, Remembers> leaves{size,
+                                                               clauses.Init()};
       CheckDecides(leaves, clauses, 1, range, step);
     };
-    check.template operator()<0>();
+    check.template operator()<0, false>();
+    if (size > irs::probe::kFewLeaves) {
+      check.template operator()<0, true>();
+    }
     if (size == 2) {
-      check.template operator()<2>();
+      check.template operator()<2, false>();
     }
   });
 }
@@ -182,8 +188,8 @@ TEST(ProbeLeavesTest, threshold_matches_what_enough_clauses_match) {
     }
     const auto all = static_cast<uint32_t>(size);
     for (const uint32_t min_match : {2U, all / 2 + 1, all}) {
-      irs::probe::ThresholdLeaves<Erased, true> scored{size, clauses.Init(),
-                                                       min_match};
+      irs::probe::ThresholdLeaves<Erased, 0, true> scored{size, clauses.Init(),
+                                                          min_match};
       CheckDecides(scored, clauses, min_match, range, step);
       irs::probe::ThresholdLeaves<Erased> leaves{size, clauses.Init(),
                                                  min_match};
@@ -210,18 +216,111 @@ TEST(ProbeLeavesTest, boost_adds_every_matching_clause) {
   });
 }
 
+TEST(ProbeLeavesTest, next_docs_report_matches_until_one_stops) {
+  ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
+    if (size <= irs::probe::kFewLeaves) {
+      return;
+    }
+    irs::containers::Fixed<Erased> leaves{size, clauses.Init()};
+    irs::probe::NextDocs next{size};
+    for (doc_id_t doc = 0; doc < range; doc += step) {
+      std::vector<size_t> found;
+      const auto at = next.Find(leaves, 0, doc, [&](size_t i) {
+        found.push_back(i);
+        return i % 3 == 2;
+      });
+      std::vector<size_t> expected;
+      bool stops = false;
+      for (size_t i = 0; i != size && !stops; ++i) {
+        if (absl::c_binary_search(clauses.clauses[i].docs, doc)) {
+          expected.push_back(i);
+          stops = i % 3 == 2;
+        }
+      }
+      ASSERT_EQ(expected, found);
+      ASSERT_EQ(!expected.empty(), at == doc);
+    }
+  });
+}
+
 TEST(ProbeLeavesTest, asks_a_clause_only_where_it_can_match) {
   constexpr doc_id_t kRange = 1000;
   std::mt19937 rng{7};
-  Clauses clauses{rng, 100, kRange};
-  clauses.slack = kRange;
-  irs::probe::BoostLeaves<Erased> leaves{100, clauses.Init()};
-  for (doc_id_t doc = 0; doc != kRange; ++doc) {
-    leaves.Probe(doc);
-    leaves.FetchScoreArgs(0);
+  for (const size_t size : {2, 8, 16, 100}) {
+    Clauses clauses{rng, size, kRange};
+    for (auto& clause : clauses.clauses) {
+      std::erase(clause.docs, 0);
+    }
+    clauses.clauses.back().docs.clear();
+    clauses.slack = kRange;
+    const auto check = [&](auto&& ask) {
+      absl::c_fill(clauses.asked, 0);
+      for (doc_id_t doc = 0; doc != kRange; ++doc) {
+        ask(doc);
+      }
+      for (size_t i = 0; i != size; ++i) {
+        EXPECT_GE(2 * clauses.clauses[i].docs.size() + 2, clauses.asked[i]);
+      }
+    };
+    if (size > irs::probe::kFewLeaves) {
+      irs::probe::OrLeaves<Erased, 0, false, true> any{size, clauses.Init()};
+      check([&](doc_id_t doc) { any.Probe(doc); });
+    }
+    irs::probe::BoostLeaves<Erased> boost{size, clauses.Init()};
+    check([&](doc_id_t doc) {
+      boost.Probe(doc);
+      boost.FetchScoreArgs(0);
+    });
   }
-  for (size_t i = 0; i != clauses.clauses.size(); ++i) {
-    EXPECT_GE(2 * clauses.clauses[i].docs.size() + 1, clauses.asked[i]);
+}
+
+TEST(ProbeLeavesTest, asks_every_clause_where_even_the_last_can_match) {
+  constexpr doc_id_t kRange = 100;
+  std::mt19937 rng{7};
+  for (const size_t size : {9, 17, 40}) {
+    for (const size_t rare : {size_t{0}, size - 1}) {
+      SCOPED_TRACE(testing::Message{} << "size " << size << " rare " << rare);
+      Clauses clauses{rng, size, kRange};
+      clauses.slack = kRange;
+      for (size_t i = 0; i != size; ++i) {
+        auto& docs = clauses.clauses[i].docs;
+        docs.clear();
+        for (doc_id_t doc = 0; doc != kRange; ++doc) {
+          if (i == rare ? doc % 40 == 0
+                        : (static_cast<size_t>(doc) + i) % 10 != 0) {
+            docs.push_back(doc);
+          }
+        }
+      }
+      const auto check = [&](auto&& run) {
+        absl::c_fill(clauses.asked, 0);
+        run();
+        if (rare == 0) {
+          EXPECT_EQ(kRange, clauses.asked[rare]);
+        } else {
+          EXPECT_GE(2 * clauses.clauses[rare].docs.size() + 1,
+                    clauses.asked[rare]);
+        }
+      };
+      check([&] {
+        irs::probe::OrLeaves<Erased, 0, true, true> scored{size,
+                                                           clauses.Init()};
+        CheckDecides(scored, clauses, 1, kRange, 1);
+      });
+      check([&] {
+        irs::probe::OrLeaves<Erased, 0, false, true> any{size, clauses.Init()};
+        CheckDecides(any, clauses, 1, kRange, 1);
+      });
+      check([&] {
+        irs::probe::BoostLeaves<Erased> boost{size, clauses.Init()};
+        auto score = boost.PrepareScore(ScoreMergeType::Sum);
+        for (doc_id_t doc = 0; doc != kRange; ++doc) {
+          ASSERT_EQ(doc, boost.Probe(doc));
+          boost.FetchScoreArgs(0);
+          ASSERT_EQ(clauses.Score(doc), score.Score());
+        }
+      });
+    }
   }
 }
 
@@ -231,5 +330,9 @@ TEST(ProbeLeavesTest, nothing_matches_after_the_last_document) {
     Clauses clauses{rng, size, 64};
     irs::probe::OrLeaves<Erased> leaves{size, clauses.Init()};
     EXPECT_TRUE(irs::doc_limits::eof(leaves.Probe(irs::doc_limits::kEOF)));
+    if (size > irs::probe::kFewLeaves) {
+      irs::probe::OrLeaves<Erased, 0, false, true> many{size, clauses.Init()};
+      EXPECT_TRUE(irs::doc_limits::eof(many.Probe(irs::doc_limits::kEOF)));
+    }
   }
 }

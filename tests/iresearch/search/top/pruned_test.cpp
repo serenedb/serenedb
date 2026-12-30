@@ -1428,6 +1428,21 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
     filter.Add(Clause("sparse"), irs::Occur::Must);
     filter.Add(std::move(inner), irs::Occur::Must);
     check(filter, both(term("sparse"), sums));
+    auto boosted = std::make_unique<irs::BooleanFilter>();
+    boosted->Add(Clause("common"), irs::Occur::Must);
+    auto scores = term("common");
+    for (const auto& word : words) {
+      boosted->Add(Clause(word), irs::Occur::Should);
+    }
+    for (auto& [doc, score] : scores) {
+      if (const auto it = sums.find(doc); it != sums.end()) {
+        score += it->second;
+      }
+    }
+    irs::BooleanFilter nested;
+    nested.Add(Clause("sparse"), irs::Occur::Must);
+    nested.Add(std::move(boosted), irs::Occur::Must);
+    check(nested, both(term("sparse"), scores));
   }
 }
 

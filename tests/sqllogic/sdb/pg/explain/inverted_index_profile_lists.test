@@ -1,7 +1,7 @@
-# A list whose conditions all have to be asked about a row, or that is long,
-# skips those whose next match comes later. Each phrase is in 10 of the 100 rows
-# with the word rare. A short list that needs one match asks its conditions in
-# order until one matches.
+# A list skips phrases whose next match comes later: from two phrases on when
+# they only add to the score, from nine on when one match decides. Any other list
+# asks its conditions in order until the row is decided. Each phrase is in 10 of
+# the 100 rows with the word rare.
 
 statement ok
 SET profiling_renderer_settings = {'deterministic': true};
@@ -92,9 +92,9 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Execute: Total: 0µs; Rows: 20
           count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 20}
             probe::Impl<probe::BooleanSparse> {Filter: Bool; Plans: 1; Calls: 100; Timed: 3; Total: 0µs; Time: 0µs; Rows: 20}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 90; Timed: 3; Time: 0µs; Rows: 10}
               probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 10; Timed: 0; Time: 0µs; Rows: 10}
 
 
@@ -168,7 +168,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                 probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
 
 
-# more than 16 conditions: eight next matches are compared at a time
+# 20 conditions: lists where one match decides remember as well
 
 statement ok
 CREATE TABLE long_docs (id INTEGER, body VARCHAR);
@@ -246,14 +246,14 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Execute: Total: 0µs; Rows: 53
           docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 53}
             probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 73; Timed: 3; Total: 0µs; Time: 0µs; Rows: 53}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 73; Timed: 3; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 70; Timed: 3; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 67; Timed: 3; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 64; Timed: 3; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 61; Timed: 3; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 58; Timed: 3; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 55; Timed: 3; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 52; Timed: 2; Time: 0µs; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
               probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
               probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
               probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}

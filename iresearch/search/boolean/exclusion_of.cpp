@@ -48,7 +48,7 @@ bool TakeProbes(std::span<const PostingClause> terms,
     probes.emplace_back(std::move(node));
     return true;
   };
-  return VisitOrderedOf(
+  const bool taken = VisitOrderedOf(
     terms, filters, false, 0, std::numeric_limits<size_t>::max(),
     [&](const PostingClause& term) {
       return take(ProbeOf(term, nullptr, segment, candidates));
@@ -57,6 +57,14 @@ bool TakeProbes(std::span<const PostingClause> terms,
       return take(ProbeOf(PostingClause{TermState{nullptr, PostingMeta{}}},
                           &child, segment, candidates));
     });
+  if (probes.size() > probe::kFewLeaves) {
+    using Any = probe::OrLeaves<probe::Erased, 0, false, true>;
+    auto any = std::make_unique<probe::Impl<Any>>(probes.size(),
+                                                  probe::TakeLeaves{probes});
+    probes.clear();
+    probes.emplace_back(std::move(any));
+  }
+  return taken;
 }
 
 FoldPtr FoldExcludes(std::span<const PostingClause> terms,

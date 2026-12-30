@@ -264,7 +264,13 @@ statement ok
 SET ROLE ctl_reader;
 
 
+onlyif postgres
 statement error (42501)
+CREATE TABLE ctl_of_reader.copy (LIKE ctl_source);
+
+
+skipif postgres
+statement error (42P01)
 CREATE TABLE ctl_of_reader.copy (LIKE ctl_source);
 
 

@@ -29,28 +29,7 @@ class DbpEncoder {
     : total_value_count(total_value_count_p) {}
 
  public:
-  template<typename T>
-  void BeginWrite(WriteStream& writer, const T& first_value) {
-    throw InternalException("DbpEncoder should only be used with integers");
-  }
-
-  template<typename T>
-  void WriteValue(WriteStream& writer, const T& value) {
-    throw InternalException("DbpEncoder should only be used with integers");
-  }
-
-  void FinishWrite(WriteStream& writer) {
-    if (count + block_count != total_value_count) {
-      throw InternalException(
-        "value count mismatch when writing DELTA_BINARY_PACKED");
-    }
-    if (block_count != 0) {
-      WriteBlock(writer);
-    }
-  }
-
- private:
-  void BeginWriteInternal(WriteStream& writer, const int64_t& first_value) {
+  void BeginWrite(WriteStream& writer, int64_t first_value) {
     // <block size in values> <number of miniblocks in a block> <total value
     // count> <first value>
 
@@ -80,7 +59,7 @@ class DbpEncoder {
     block_count = 0;
   }
 
-  void WriteValueInternal(WriteStream& writer, const int64_t& value) {
+  void WriteValue(WriteStream& writer, int64_t value) {
     // 1. Compute the differences between consecutive elements. For the first
     // element in the block, use the last element in the previous block or, in
     // the case of the first block, use the first value of the whole sequence,
@@ -104,6 +83,17 @@ class DbpEncoder {
     }
   }
 
+  void FinishWrite(WriteStream& writer) {
+    if (count + block_count != total_value_count) {
+      throw InternalException(
+        "value count mismatch when writing DELTA_BINARY_PACKED");
+    }
+    if (block_count != 0) {
+      WriteBlock(writer);
+    }
+  }
+
+ private:
   void WriteBlock(WriteStream& writer) {
     D_ASSERT(count + block_count == total_value_count ||
              block_count == BLOCK_SIZE_IN_VALUES);
@@ -214,53 +204,5 @@ class DbpEncoder {
     list_of_bitwidths_of_miniblocks[NUMBER_OF_MINIBLOCKS_IN_A_BLOCK];
   data_t data_packed[NUMBER_OF_VALUES_IN_A_MINIBLOCK * sizeof(int64_t)];
 };
-
-template<>
-inline void DbpEncoder::BeginWrite(WriteStream& writer,
-                                   const int32_t& first_value) {
-  BeginWriteInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::BeginWrite(WriteStream& writer,
-                                   const int64_t& first_value) {
-  BeginWriteInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::BeginWrite(WriteStream& writer,
-                                   const uint32_t& first_value) {
-  BeginWriteInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::BeginWrite(WriteStream& writer,
-                                   const uint64_t& first_value) {
-  BeginWriteInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::WriteValue(WriteStream& writer,
-                                   const int32_t& first_value) {
-  WriteValueInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::WriteValue(WriteStream& writer,
-                                   const int64_t& first_value) {
-  WriteValueInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::WriteValue(WriteStream& writer,
-                                   const uint32_t& first_value) {
-  WriteValueInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::WriteValue(WriteStream& writer,
-                                   const uint64_t& first_value) {
-  WriteValueInternal(writer, first_value);
-}
 
 }  // namespace duckdb

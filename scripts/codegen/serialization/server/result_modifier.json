@@ -5,6 +5,10 @@
     "includes": [
       "server/parser/result_modifier.hpp"
     ],
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "members": [
       {
         "id": 100,
@@ -66,6 +70,10 @@
     "class": "BoundOrderModifier",
     "includes": [
       "server/planner/result_modifier.hpp"
+    ],
+    "functions": [
+      "Equals",
+      "Copy"
     ],
     "members": [
       {

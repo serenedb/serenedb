@@ -181,11 +181,8 @@ class BoundOrderModifier : public BoundResultModifier {
   //! List of order nodes
   std::vector<BoundOrderByNode> orders;
 
+  bool Equals(const BoundOrderModifier& other) const;
   std::unique_ptr<BoundOrderModifier> Copy() const;
-  static bool Equals(const BoundOrderModifier& left,
-                     const BoundOrderModifier& right);
-  static bool Equals(const std::unique_ptr<BoundOrderModifier>& left,
-                     const std::unique_ptr<BoundOrderModifier>& right);
 
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<BoundOrderModifier> Deserialize(

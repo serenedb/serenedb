@@ -52,31 +52,6 @@ std::string BoundOrderByNode::ToString() const {
                       OrderSuffix(null_order));
 }
 
-std::unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {
-  auto result = std::make_unique<BoundOrderModifier>();
-  for (auto& order : orders) {
-    result->orders.push_back(order.Copy());
-  }
-  return result;
-}
-
-bool BoundOrderModifier::Equals(const BoundOrderModifier& left,
-                                const BoundOrderModifier& right) {
-  return left.orders == right.orders;
-}
-
-bool BoundOrderModifier::Equals(
-  const std::unique_ptr<BoundOrderModifier>& left,
-  const std::unique_ptr<BoundOrderModifier>& right) {
-  if (left.get() == right.get()) {
-    return true;
-  }
-  if (!left || !right) {
-    return false;
-  }
-  return BoundOrderModifier::Equals(*left, *right);
-}
-
 bool BoundOrderModifier::Simplify(
   std::vector<BoundOrderByNode>& orders,
   std::span<const std::unique_ptr<Expression>> groups,

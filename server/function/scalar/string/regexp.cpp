@@ -44,18 +44,15 @@ using regexp_util::VerifyUTF8Result;
 
 namespace {
 
-string_t ExtractCaptureGroup(const RE2& re, const string_t& input,
-                             const re2::StringPiece* group,
-                             bool no_match_returns_input) {
+IRS_FORCE_INLINE string_t ExtractCaptureGroup(const RE2& re,
+                                              const string_t& input,
+                                              const re2::StringPiece* group,
+                                              bool no_match_returns_input) {
   if (group) {
     VerifyUTF8Result(re, group->data(), group->size());
     return string_t(group->data(), UnsafeNumericCast<uint32_t>(group->size()));
   }
   return no_match_returns_input ? input : string_t(nullptr, 0);
-}
-
-int SubstringGroup(const RE2& re) {
-  return re.NumberOfCapturingGroups() > 0 ? 1 : 0;
 }
 
 template<typename FUNC>
@@ -75,9 +72,9 @@ void WithFirstMatch(RegexLocalState& constant, int group_count, FUNC&& func) {
          IRS_FORCE_INLINE { return matcher.Match(text, groups); });
 }
 
-template<typename COUNT, typename ANSWER>
+template<typename GROUP, typename ANSWER>
 void SearchTexts(DataChunk& args, ExpressionState& state, Vector& result,
-                 COUNT&& group_count_of, ANSWER&& answer) {
+                 GROUP&& group_of, ANSWER&& answer) {
   const auto& strings = args.data[0];
   // Result strings are zero-copy slices of the input vector (or the input
   // itself when no_match_returns_input is set), so register the heap reference
@@ -87,33 +84,32 @@ void SearchTexts(DataChunk& args, ExpressionState& state, Vector& result,
   RegexRowPattern patterns{state};
   if (auto* const constant = patterns.Constant()) {
     const auto& re = constant->constant_pattern;
-    const int group_count = group_count_of(re);
-    if (group_count == 0) {
+    const int group = group_of(re);
+    if (group < 0) {
       UnaryExecutor::Execute<string_t, string_t>(
         strings, result,
         [&](const string_t& input) { return answer(re, input, nullptr); });
       return;
     }
-    WithFirstMatch(*constant, group_count, [&](const auto& match) {
+    WithFirstMatch(*constant, group + 1, [&](const auto& match) {
       UnaryExecutor::Execute<string_t, string_t>(
         strings, result, [&](const string_t& input) {
-          return answer(
-            re, input,
-            match(CreateStringPiece(input), groups) ? groups : nullptr);
+          const bool matched = match(CreateStringPiece(input), groups);
+          return answer(re, input, matched ? groups + group : nullptr);
         });
     });
     return;
   }
+  auto& cache = patterns.Cache();
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     strings, args.data[1], result,
     [&](const string_t& input, const string_t& pattern) {
-      const auto& re = patterns.Get(pattern);
-      const int group_count = group_count_of(re);
+      const auto& re = cache.Get(CreateStringPiece(pattern));
+      const int group = group_of(re);
       const bool matched =
-        group_count != 0 &&
-        re.Match(CreateStringPiece(input), 0, input.GetSize(),
-                 re2::RE2::UNANCHORED, groups, group_count);
-      return answer(re, input, matched ? groups : nullptr);
+        group >= 0 && re.Match(CreateStringPiece(input), 0, input.GetSize(),
+                               re2::RE2::UNANCHORED, groups, group + 1);
+      return answer(re, input, matched ? groups + group : nullptr);
     });
 }
 
@@ -209,10 +205,12 @@ static void RegexpMatchesFunction(DataChunk& args, ExpressionState& state,
                              constant->constant_pattern);
       });
   } else {
+    auto& cache = patterns.Cache();
     BinaryExecutor::Execute<string_t, string_t, bool>(
       args.data[0], args.data[1], result,
       [&](const string_t& input, const string_t& pattern) {
-        return OP::Operation(CreateStringPiece(input), patterns.Get(pattern));
+        return OP::Operation(CreateStringPiece(input),
+                             cache.Get(CreateStringPiece(pattern)));
       });
   }
 }
@@ -394,7 +392,8 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
   auto& [rewrite, out] =
     downCast<RegexBuffers>(*ExecuteFunctionState::GetFunctionState(state));
   auto& heap = StringVector::GetStringHeap(result);
-  const auto answer = [&](const string_t& input, const RE2& re, bool replaced) {
+  const auto answer = [&](const string_t& input, const RE2& re,
+                          bool replaced) IRS_FORCE_INLINE {
     if (!replaced) {
       return input;
     }
@@ -414,11 +413,13 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
   RegexRowPattern patterns{state};
   auto* const constant = patterns.Constant();
   if (!constant) {
+    auto& cache = patterns.Cache();
     TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
       strings, args.data[1], replaces, result,
       [&](const string_t& input, const string_t& pattern,
           const string_t& replace) {
-        return replace_row(input, patterns.Get(pattern), replace);
+        return replace_row(input, cache.Get(CreateStringPiece(pattern)),
+                           replace);
       });
   } else if (const auto& re = constant->constant_pattern;
              replaces.GetVectorType() != VectorType::CONSTANT_VECTOR ||
@@ -509,7 +510,7 @@ static void RegexReplaceFromFunction(DataChunk& args, ExpressionState& state,
       n == 0 ? RegexpGlobalReplace(state, input, position, re, rewrite, out)
              : RegexpReplaceNth(state, input, position, n, re, rewrite, out);
     if (replaced) {
-      VerifyUTF8Result(out.data(), out.size());
+      VerifyUTF8Result(re, out.data(), out.size());
       rows.WriteValue(string_t(out));
     } else {
       rows.WriteStringRef(text);
@@ -538,32 +539,34 @@ static void RegexExtractFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& info = downCast<RegexpExtractBindData>(*func_expr.BindInfo());
-  const int group = info.group_index;
   SearchTexts(
     args, state, result,
-    [&](const RE2& re) {
-      return group <= re.NumberOfCapturingGroups() ? group + 1 : 0;
+    [&](const RE2& re) IRS_FORCE_INLINE {
+      return info.group_index <= re.NumberOfCapturingGroups() ? info.group_index
+                                                              : -1;
     },
-    [&](const RE2& re, const string_t& input, const re2::StringPiece* groups) {
-      return ExtractCaptureGroup(re, input, groups ? groups + group : nullptr,
-                                 info.no_match_returns_input);
-    });
+    [&](const RE2& re, const string_t& input, const re2::StringPiece* group)
+      IRS_FORCE_INLINE {
+        return ExtractCaptureGroup(re, input, group,
+                                   info.no_match_returns_input);
+      });
 }
 
 static void RegexSubstringFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
   SearchTexts(
-    args, state, result, [](const RE2& re) { return SubstringGroup(re) + 1; },
-    [](const RE2& re, const string_t&,
-       const re2::StringPiece* groups) -> std::optional<string_t> {
-      const auto* group = groups ? groups + SubstringGroup(re) : nullptr;
-      if (!group || !group->data()) {
-        return std::nullopt;
-      }
-      VerifyUTF8Result(re, group->data(), group->size());
-      return string_t(group->data(),
-                      UnsafeNumericCast<uint32_t>(group->size()));
-    });
+    args, state, result,
+    [](const RE2& re)
+      IRS_FORCE_INLINE { return re.NumberOfCapturingGroups() > 0 ? 1 : 0; },
+    [](const RE2& re, const string_t&, const re2::StringPiece* group)
+      IRS_FORCE_INLINE -> std::optional<string_t> {
+        if (!group || !group->data()) {
+          return std::nullopt;
+        }
+        VerifyUTF8Result(re, group->data(), group->size());
+        return string_t(group->data(),
+                        UnsafeNumericCast<uint32_t>(group->size()));
+      });
 }
 
 //===--------------------------------------------------------------------===//

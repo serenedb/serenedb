@@ -125,7 +125,7 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
     const auto& re = patterns.Get(pattern_entry.GetValue());
     const auto input = CreateStringPiece(string_entry.GetValue());
     auto list = list_writer.WriteDynamicList();
-    const auto emit = [&](const re2::StringPiece& part) {
+    const auto emit = [&](const re2::StringPiece& part) IRS_FORCE_INLINE {
       auto& child_writer = list.WriteElement();
       if (!part.data()) {
         // Unmatched optional group -> NULL

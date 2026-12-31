@@ -201,12 +201,6 @@ void VerifyUTF8Result(const char* data, idx_t size) {
   }
 }
 
-void VerifyUTF8Result(const re2::RE2& pattern, const char* data, idx_t size) {
-  if (pattern.SplitsRunes()) {
-    VerifyUTF8Result(data, size);
-  }
-}
-
 void ThrowPatternError(const re2::RE2& pattern) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
                   ERR_MSG("invalid regular expression: ", pattern.error()));

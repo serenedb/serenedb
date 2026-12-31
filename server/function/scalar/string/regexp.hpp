@@ -63,8 +63,13 @@ inline bool NextMatch(const re2::RE2& pattern, const re2::StringPiece& input,
 idx_t SearchStart(const re2::StringPiece& input, int64_t start);
 void CheckAtLeast(std::string_view parameter, int64_t value, int64_t least);
 //! Throws if a regex result is not valid UTF-8
-void VerifyUTF8Result(const char* data, idx_t size);
-void VerifyUTF8Result(const re2::RE2& pattern, const char* data, idx_t size);
+IRS_NO_INLINE void VerifyUTF8Result(const char* data, idx_t size);
+inline void VerifyUTF8Result(const re2::RE2& pattern, const char* data,
+                             idx_t size) {
+  if (pattern.SplitsRunes()) [[unlikely]] {
+    VerifyUTF8Result(data, size);
+  }
+}
 [[noreturn]] void ThrowPatternError(const re2::RE2& pattern);
 
 inline re2::StringPiece CreateStringPiece(const string_t& input) {
@@ -305,6 +310,10 @@ class RegexRowPattern {
   explicit RegexRowPattern(ExpressionState& state);
 
   RegexLocalState* Constant() const { return constant; }
+  RegexPatternCache& Cache() const {
+    SDB_ASSERT(cache);
+    return *cache;
+  }
 
   re2::RE2& Get(const string_t& pattern) {
     return constant ? constant->constant_pattern

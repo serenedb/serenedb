@@ -124,7 +124,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
-    if (g.distinct_hint) {
+    if (scanner.DistinctIsDue(l.doc_cursor)) {
       if (const auto values = ScanDistinct(g, l, output)) {
         if (*values == 0) {
           output.Reset();

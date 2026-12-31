@@ -119,6 +119,8 @@ OWNERS = (
     "OrderByNode",
 )
 
+WRAPPED = {"CommonTableExpressionMap": ".map"}
+
 LARGE = EMPTY_BY_DEFAULT | {"Literal", "LogicalType", "QualifiedName", "Reference", "qualified_column_set_t"}
 
 CHILDREN = {
@@ -173,7 +175,8 @@ class Member:
         self.is_required = not self.default and not self.is_nullable and holds_statement_part(self.type)
         self.is_filled = entry.get("filled", False)
 
-        self.holds_nodes = "*" in self.type or "unique_ptr<" in self.type or any(name in self.type for name in OWNERS)
+        self.contents = self.property + WRAPPED.get(self.type, "")
+        self.holds_nodes = "*" in self.type or any(name in self.type for name in ("unique_ptr<", *OWNERS, *WRAPPED))
         self.is_map = self.holds_nodes and "map" in self.type.lower()
         self.cost = 2 if self.holds_nodes else int("<" in self.type or self.type in LARGE)
         self.is_compared = not entry.get("equals_skip", False)
@@ -223,14 +226,14 @@ class Member:
 
     def copy_to(self, target, source=""):
         if self.is_map:
-            return f"\tirs::utils::CopyEntries({source}{self.property}, {target}{self.property});\n"
+            return f"\tirs::utils::CopyEntries({source}{self.contents}, {target}{self.contents});\n"
         return f"\t{target}{self.property} = {self.copied(source)};\n"
 
     def equals(self):
         if self.is_named:
             return f"ParsedExpression::NamedListEquals({self.property}, other.{self.property})"
         if self.holds_nodes:
-            return f"irs::utils::AreEqual({self.property}, other.{self.property})"
+            return f"irs::utils::AreEqual({self.contents}, other.{self.contents})"
         return f"{self.property} == other.{self.property}"
 
     def hashed(self):

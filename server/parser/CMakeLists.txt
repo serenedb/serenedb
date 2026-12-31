@@ -4,7 +4,6 @@ sdb_unity_sources(
     sereneserver
     parser
     base_expression.cpp
-    common_table_expression_info.cpp
     expression_depth_check.cpp
     expression_util.cpp
     keyword_helper.cpp

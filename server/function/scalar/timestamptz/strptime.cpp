@@ -402,8 +402,7 @@ struct ICUStrptime : public ICUDateFunc {
                      : ERRCODE_INVALID_DATETIME_FORMAT);
       return std::nullopt;
     } else if (!has_offset) {
-      const auto& lut =
-        downCast<BindData>(*downCast<CastData>(*parameters.cast_data).info).lut;
+      const auto* const lut = cache.GetBaseLUT();
       timestamp_tz_t instant;
       if (!tz.GetSize() && lut && ICUZoneCasts::Try(*lut, us, instant)) {
         return instant;

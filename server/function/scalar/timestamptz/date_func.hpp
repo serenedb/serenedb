@@ -124,7 +124,9 @@ struct ICUDateFunc : ICUHelpers {
     };
 
     explicit CalendarCacheState(const BindData& info)
-      : base_calendar(info.calendar->Copy()), cal_setting(info.cal_setting) {}
+      : base_calendar(info.calendar->Copy()),
+        cal_setting(info.cal_setting),
+        base_lut(info.lut) {}
 
     //! Returns a calendar for the time zone. Throws for unknown zones.
     TZCalendar& GetTZCalendar(const string_t& tz_id);
@@ -144,12 +146,14 @@ struct ICUDateFunc : ICUHelpers {
     }
 
     Calendar* GetBaseCalendar() { return base_calendar.get(); }
+    const ZoneLUT* GetBaseLUT() const { return base_lut.get(); }
 
    private:
     CacheEntry& GetEntry(const string_t& tz_id);
 
     CalendarPtr base_calendar;
     std::string cal_setting;
+    std::shared_ptr<const ZoneLUT> base_lut;
     irs::containers::NodeHashMap<std::string, CacheEntry> cache;
     //! Exploit locality for timestamp rows
     std::pair<const std::string, CacheEntry>* last = nullptr;

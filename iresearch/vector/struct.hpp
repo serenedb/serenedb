@@ -43,8 +43,6 @@ class VectorStructBuffer : public VectorBuffer {
   void ToUnifiedFormat(UnifiedVectorFormat& format) const override;
   std::shared_ptr<VectorBuffer> Flatten(const LogicalType& type) const override;
   Value GetValue(const LogicalType& type, idx_t index) const override;
-  void SetValue(const LogicalType& type, idx_t index,
-                const Value& val) override;
 
  protected:
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
@@ -59,6 +57,8 @@ class VectorStructBuffer : public VectorBuffer {
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
                     idx_t source_offset, idx_t target_offset,
                     idx_t copy_count) override;
+  void SetValueInternal(const LogicalType& type, idx_t index,
+                        const Value& val) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;

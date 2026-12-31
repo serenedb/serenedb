@@ -13,11 +13,11 @@ CREATE SCHEMA cart_${__DATABASE__}.couriers_${__DATABASE__};
 statement ok
 CALL postgres_execute('cart_${__DATABASE__}', $$
     CREATE TABLE couriers_${__DATABASE__}.orders AS
-    SELECT i AS id, 'Pudge ordered ward ' || i AS item FROM generate_series(1, 7000) AS i
+    SELECT i AS id, 'Pudge ordered ward ' || i AS item FROM generate_series(1, 32768) AS i
 $$);
 
 statement ok
-SET late_materialization_lookup_max_rows = 8192;
+SET late_materialization_lookup_max_rows = 24576;
 
 statement ok
 SET threads = 1;
@@ -53,6 +53,14 @@ FROM (SELECT id, item FROM cart_${__DATABASE__}.couriers_${__DATABASE__}.orders 
 ----
 total	correct
 6200	6200
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE item = 'Pudge ordered ward ' || id) AS correct,
+       min(id) AS first_delivery, max(id) AS last_delivery
+FROM (SELECT id, item FROM cart_${__DATABASE__}.couriers_${__DATABASE__}.orders ORDER BY id LIMIT 24576) AS deliveries;
+----
+total	correct	first_delivery	last_delivery
+24576	24576	1	24576
 
 statement ok
 COMMIT;

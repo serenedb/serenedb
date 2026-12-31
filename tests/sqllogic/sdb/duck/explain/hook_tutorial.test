@@ -1,0 +1,13 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET explain_output_format = 'CLI';
+
+statement ok
+CREATE TABLE "Pudge's `hook` ""tutorial""" ("mid""or`feed" INT);
+
+query
+EXPLAIN (FORMAT MERMAID) SELECT "mid""or`feed" FROM "Pudge's `hook` ""tutorial""" WHERE "mid""or`feed" = 322;
+----
+physical_plan	<REGEX>:(?s).*Pudge's \\`hook\\` \\\\"tutorial\\\\".*mid\\\\"or\\`feed.*322.*

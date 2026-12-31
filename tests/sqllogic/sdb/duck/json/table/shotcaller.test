@@ -1,0 +1,32 @@
+control substitution on
+
+statement count 5
+COPY (
+    SELECT entry FROM (VALUES
+        (1, '{"tick":1,"callout":{"hero":"Pudge"}}'),
+        (2, 'null'),
+        (3, '{"tick":3,"callout":{"gold":322}}'),
+        (4, '{"tick":4,"callout":null}'),
+        (5, '{"tick":5,"callout":{"hero":"Chinchopa"}}')
+    ) t(pos, entry) ORDER BY pos
+) TO '${__TEST_DIR__}/shotcaller.ndjson' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '', ESCAPE '');
+
+query
+SELECT tick, union_tag(callout) AS kind, union_extract(callout, 'hero') AS hero, union_extract(callout, 'gold') AS gold
+FROM read_ndjson('${__TEST_DIR__}/shotcaller.ndjson', records = true,
+    columns = {'tick': 'INTEGER', 'callout': 'UNION(hero VARCHAR, gold BIGINT)'})
+ORDER BY tick NULLS LAST;
+----
+tick	kind	hero	gold
+1	hero	Pudge	NULL
+3	gold	NULL	322
+4	NULL	NULL	NULL
+5	hero	Chinchopa	NULL
+NULL	NULL	NULL	NULL
+
+query
+SELECT count(*) AS entries, count(packet) AS present, count(*) FILTER (WHERE packet->>'tick' IS NULL) AS empty
+FROM read_ndjson('${__TEST_DIR__}/shotcaller.ndjson', records = false, columns = {'packet': 'JSON'});
+----
+entries	present	empty
+5	4	1

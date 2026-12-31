@@ -140,7 +140,7 @@ struct ToVariantSourceData {
   optional_ptr<const SelectionVector> source_sel;
 };
 
-template<bool WRITE_DATA, bool IGNORE_NULLS = false>
+template<bool WRITE_DATA>
 bool ConvertToVariant(ToVariantSourceData& source,
                       ToVariantGlobalResultData& result, idx_t count,
                       optional_ptr<const SelectionVector> selvec,

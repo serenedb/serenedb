@@ -68,24 +68,6 @@ db error: ERROR: conflicting or redundant options
 
 
 statement error
-ALTER SEQUENCE hook_streak INCREMENT BY 25;
-----
-db error: ERROR: ALTER SEQUENCE option not yet supported
-
-
-statement error
-VACUUM FREEZE ancient;
-----
-db error: ERROR: FREEZE is not yet implemented
-
-
-statement error
-VACUUM VERBOSE team_chat;
-----
-db error: ERROR: VERBOSE is not yet implemented
-
-
-statement error
 SELECT TIME(3) '00:00:01' AS reaction_time;
 ----
 db error: ERROR: Type TIME does not allow any modifiers

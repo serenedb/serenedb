@@ -54,11 +54,6 @@ enum class ParquetIntervalBloomFilterVersion : uint8_t {
   NORMALIZED_V1,
 };
 
-enum class ParquetBloomFilterHashStrategy : uint8_t {
-  STANDARD,
-  NORMALIZED_INTERVAL_V1,
-};
-
 struct ParquetStatisticsUtils {
   static constexpr const char* INTERVAL_BLOOM_FILTER_KEY =
     "duckdb.interval_bloom_filter";
@@ -84,11 +79,6 @@ struct ParquetStatisticsUtils {
 
   static ParquetIntervalBloomFilterVersion GetIntervalBloomFilterVersion(
     const duckdb_parquet::FileMetaData& file_meta_data);
-
-  static std::optional<ParquetBloomFilterHashStrategy>
-  GetBloomFilterHashStrategy(
-    const ParquetColumnSchema& schema,
-    ParquetIntervalBloomFilterVersion interval_bloom_filter_version);
 
   static bool BloomFilterExcludes(const TableFilter& filter,
                                   const ParquetColumnSchema& schema,

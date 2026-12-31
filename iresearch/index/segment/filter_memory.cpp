@@ -162,12 +162,13 @@ FilterMemory::Recalled FilterMemory::Recall(
     notes.resize(each ? 1 + filters.size() : 1);
   }
   if (_first_filters.load(std::memory_order_relaxed) != 0) {
-    const absl::MutexLock lock{&_mutex};
+    const auto now = duckdb::TimePoint::Now();
+    const absl::ReaderMutexLock lock{_mutex};
     for (auto& entry : _entries) {
       if (!entry.FollowsFrom(filters)) {
         continue;
       }
-      entry.last_used = duckdb::TimePoint::Now();
+      std::atomic_ref{entry.last_used}.store(now, std::memory_order_relaxed);
       const bool any = entry.places->any.load(std::memory_order_relaxed);
       if (any) {
         known.push_back(entry.places);
@@ -235,7 +236,7 @@ void FilterMemory::Keep(std::span<const FilterOnColumn> filters,
     });
   }
   std::vector<Entry> dropped;
-  const absl::MutexLock lock{&_mutex};
+  const absl::MutexLock lock{_mutex};
   if (absl::c_any_of(_entries, [&](const Entry& known) {
         return known.HasAll(filters) && known.FollowsFrom(filters);
       })) {

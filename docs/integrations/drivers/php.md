@@ -81,4 +81,4 @@ PDO closes the connection once no variable refers to it or to a statement made f
 
 - `SAVEPOINT` is not supported, so nested transactions fail, in plain SQL and in frameworks that build them on savepoints. Keep one transaction per unit of work.
 - `LISTEN` and `NOTIFY` are not supported.
-- `DECLARE ... CURSOR` is not supported. Page through large results with `LIMIT` and a key.
+- Read large results in parts with a [cursor](../../reference/sql/statements/cursors.md).

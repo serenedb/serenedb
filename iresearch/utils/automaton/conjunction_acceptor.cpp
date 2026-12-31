@@ -22,64 +22,14 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 namespace {
-
-constexpr uint32_t kLabels = RegexpAcceptor::kMaxLabel + 1;
-
-template<typename Row>
-size_t RowBytes(uint32_t classes) noexcept {
-  const size_t bytes =
-    sizeof(Row) + size_t{classes} * sizeof(std::atomic<const Row*>);
-  return (bytes + alignof(Row) - 1) & ~(alignof(Row) - 1);
-}
-
-template<typename Row>
-Row* NewRow(RowArena& arena, uint32_t classes) {
-  auto* row = new (arena.Allocate(RowBytes<Row>(classes))) Row{};
-  auto* next = row->Next();
-  for (uint32_t c = 0; c != classes; ++c) {
-    new (next + c) std::atomic<const Row*>{nullptr};
-  }
-  return row;
-}
-
-template<typename Row>
-void Loop(Row* row, uint32_t classes) noexcept {
-  for (uint32_t c = 0; c != classes; ++c) {
-    row->Next()[c].store(row, std::memory_order_relaxed);
-  }
-}
-
-template<typename KeyOf>
-uint32_t Refine(KeyOf&& key_of, std::array<uint8_t, kLabels>& bytemap,
-                std::array<uint8_t, kLabels>& representative) {
-  containers::FlatHashMap<uint64_t, uint8_t> ids;
-  uint32_t classes = 0;
-  for (uint32_t label = 0; label != kLabels; ++label) {
-    const auto [it, inserted] =
-      ids.try_emplace(key_of(label), static_cast<uint8_t>(classes));
-    if (inserted) {
-      representative[classes++] = static_cast<uint8_t>(label);
-    }
-    bytemap[label] = it->second;
-  }
-  return classes;
-}
-
-uint64_t PatternsKey(
-  std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
-  uint32_t label) noexcept {
-  uint64_t key = 0;
-  for (const auto& pattern : patterns) {
-    key = (key << 8) | pattern->Bytemap()[label];
-  }
-  return key;
-}
 
 const LevenshteinAcceptor::State& AutomatonState(
   const LevenshteinAcceptor::State& state) noexcept {
@@ -101,12 +51,13 @@ LevenshteinPrefixAcceptor::State StateOf(
   return {row.fuzzy, row.distance};
 }
 
-void Collect(std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
-             std::span<std::shared_ptr<const RegexpAcceptor>> owned,
-             RegexpConjunction::Parts& start, bytes_view& lower,
-             std::span<const bstring>& suffixes, bytes_view& infix,
-             KeyBytes& bytes) {
-  SDB_ASSERT(patterns.size() <= owned.size());
+}  // namespace
+
+PatternConjunction::PatternConjunction(
+  std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
+  bytes_view lower, const KeyBytes& bytes)
+  : _size{patterns.size()}, _lower{lower}, _bytes{bytes} {
+  SDB_ASSERT(_size <= kMaxPatterns);
   const auto shortest = [](std::span<const bstring> set) {
     size_t size = set.empty() ? 0 : std::numeric_limits<size_t>::max();
     for (const auto& suffix : set) {
@@ -114,66 +65,23 @@ void Collect(std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
     }
     return size;
   };
-  for (size_t i = 0; i != patterns.size(); ++i) {
+  for (size_t i = 0; i != _size; ++i) {
     const auto& pattern = *patterns[i];
     SDB_ASSERT(pattern.ok());
-    owned[i] = patterns[i];
-    start[i] = pattern.Start();
-    lower = std::max(lower, pattern.LowerBound());
+    _patterns[i] = patterns[i];
+    _lower = std::max(_lower, pattern.LowerBound());
     if (pattern.ExemptKeys().empty() &&
-        shortest(pattern.RequiredSuffixes()) > shortest(suffixes)) {
-      suffixes = pattern.RequiredSuffixes();
+        shortest(pattern.RequiredSuffixes()) > shortest(_suffixes)) {
+      _suffixes = pattern.RequiredSuffixes();
     }
-    if (pattern.RequiredInfix().size() > infix.size()) {
-      infix = pattern.RequiredInfix();
+    if (pattern.RequiredInfix().size() > _infix.size()) {
+      _infix = pattern.RequiredInfix();
     }
-    Join(bytes, pattern.Bytes());
+    Join(_bytes, pattern.Bytes());
   }
 }
 
-}  // namespace
-
-std::byte* RowArena::Allocate(size_t bytes) {
-  if (_used + bytes > _capacity) {
-    _capacity = std::max(
-      _chunks.empty() ? kFirstChunkBytes : std::min(_capacity * 2, kChunkBytes),
-      bytes);
-    _chunks.emplace_back(
-      std::make_unique_for_overwrite<std::byte[]>(_capacity));
-    _used = 0;
-  }
-  auto* memory = _chunks.back().get() + _used;
-  _used += bytes;
-  _size += bytes;
-  return memory;
-}
-
-RegexpConjunction::RegexpConjunction(
-  std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
-  size_t max_mem)
-  : _size{patterns.size()}, _bytes{.dead = {}}, _max_mem{max_mem} {
-  Parts start{};
-  Collect(patterns, _patterns, start, _lower, _suffixes, _infix, _bytes);
-  _classes =
-    Refine([&](uint32_t label) { return PatternsKey(patterns, label); },
-           _bytemap, _representative);
-
-  absl::MutexLock lock{&_mutex};
-  _dead = NewRow<Row>(_arena, _classes);
-  _dead->dead = true;
-  Loop(_dead, _classes);
-  _dead->built.store(true, std::memory_order_relaxed);
-  _unknown = NewRow<Row>(_arena, _classes);
-  _unknown->unknown = true;
-  _unknown->lo = 0;
-  _unknown->hi = RegexpAcceptor::kMaxLabel;
-  _unknown->loop.words.fill(~uint64_t{0});
-  Loop(_unknown, _classes);
-  _unknown->built.store(true, std::memory_order_relaxed);
-  _start = InternLocked(start);
-}
-
-bool RegexpConjunction::Matches(bytes_view term) const {
+bool PatternConjunction::Matches(bytes_view term) const {
   for (size_t i = 0; i != _size; ++i) {
     if (!_patterns[i]->Matches(term)) {
       return false;
@@ -182,121 +90,15 @@ bool RegexpConjunction::Matches(bytes_view term) const {
   return true;
 }
 
-RegexpConjunction::State RegexpConjunction::StepSlow(State from,
-                                                     uint8_t c) const {
-  Build(const_cast<Row*>(from));
-  return from->Next()[c].load(std::memory_order_acquire);
-}
-
-void RegexpConjunction::Build(Row* row) const {
-  absl::MutexLock lock{&_mutex};
-  BuildLocked(row);
-}
-
-void RegexpConjunction::BuildLocked(Row* row) const {
-  if (row->built.load(std::memory_order_relaxed)) {
-    return;
-  }
-  auto* next = row->Next();
-  for (uint32_t c = 0; c != _classes; ++c) {
-    const auto label = _representative[c];
-    Parts parts{};
-    size_t i = 0;
-    for (; i != _size; ++i) {
-      parts[i] = _patterns[i]->Step(row->parts[i], label);
-      if (parts[i]->dead) {
-        break;
-      }
-    }
-    next[c].store(i == _size ? InternLocked(parts) : _dead,
-                  std::memory_order_release);
-  }
-  uint8_t lo = 1;
-  uint8_t hi = 0;
-  for (uint32_t label = 0; label != kLabels; ++label) {
-    const auto* target = next[_bytemap[label]].load(std::memory_order_relaxed);
-    if (target->dead) {
-      continue;
-    }
-    if (lo > hi) {
-      lo = static_cast<uint8_t>(label);
-    }
-    hi = static_cast<uint8_t>(label);
-    if (target == row) {
-      row->loop.Add(static_cast<byte_type>(label));
-    }
-  }
-  row->lo = lo;
-  row->hi = hi;
-  row->built.store(true, std::memory_order_release);
-}
-
-RegexpConjunction::State RegexpConjunction::InternLocked(
-  const Parts& parts) const {
-  bool accept = true;
-  bool unknown = false;
+uint64_t PatternConjunction::ClassKey(uint32_t label) const noexcept {
+  uint64_t key = 0;
   for (size_t i = 0; i != _size; ++i) {
-    if (parts[i]->dead) {
-      return _dead;
-    }
-    accept = accept && parts[i]->accept;
-    unknown = unknown || parts[i]->unknown;
+    key = (key << 8) | _patterns[i]->Bytemap()[label];
   }
-  if (const auto it = _rows.find(parts); it != _rows.end()) {
-    return it->second;
-  }
-  if (_arena.Size() + RowBytes<Row>(_classes) > _max_mem) {
-    return _unknown;
-  }
-  Row* row = NewRow<Row>(_arena, _classes);
-  row->parts = parts;
-  row->accept = accept;
-  row->unknown = unknown;
-  _rows.emplace(parts, row);
-  return row;
+  return key;
 }
 
-FuzzyConjunction::FuzzyConjunction(
-  std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
-  bytes_view lower, const KeyBytes& bytes,
-  const std::array<uint8_t, 256>& fuzzy_bytemap, size_t max_mem,
-  bool starts_with, TextUnit unit)
-  : _size{patterns.size()},
-    _lower{lower},
-    _bytes{bytes},
-    _max_mem{max_mem},
-    _starts_with{starts_with},
-    _unit{unit} {
-  Parts start{};
-  Collect(patterns, _patterns, start, _lower, _suffixes, _infix, _bytes);
-  if (patterns.empty()) {
-    _bytemap = fuzzy_bytemap;
-    for (uint32_t label = 0; label != kLabels; ++label) {
-      if (_bytemap[label] == _classes) {
-        _representative[_classes++] = static_cast<uint8_t>(label);
-      }
-    }
-  } else {
-    _classes = Refine(
-      [&](uint32_t label) {
-        return (PatternsKey(patterns, label) << 8) | fuzzy_bytemap[label];
-      },
-      _bytemap, _representative);
-  }
-
-  absl::MutexLock lock{&_mutex};
-  _dead = NewRow<Row>(_arena, _classes);
-  _dead->dead = true;
-  Loop(_dead, _classes);
-  _dead->range.store(PackRange(1, 0), std::memory_order_relaxed);
-  _unknown = NewRow<Row>(_arena, _classes);
-  _unknown->unknown = true;
-  Loop(_unknown, _classes);
-  _unknown->range.store(PackRange(0, RegexpAcceptor::kMaxLabel),
-                        std::memory_order_relaxed);
-}
-
-FuzzyConjunction::Parts FuzzyConjunction::StartParts() const noexcept {
+PatternConjunction::Parts PatternConjunction::StartParts() const noexcept {
   Parts start{};
   for (size_t i = 0; i != _size; ++i) {
     start[i] = _patterns[i]->Start();
@@ -304,15 +106,86 @@ FuzzyConjunction::Parts FuzzyConjunction::StartParts() const noexcept {
   return start;
 }
 
-size_t FuzzyConjunction::RowSize() const noexcept {
-  return RowBytes<Row>(_classes);
+IRS_FORCE_INLINE bool PatternConjunction::StepParts(const Parts& from,
+                                                    byte_type label,
+                                                    Parts& to) const {
+  for (size_t i = 0; i != _size; ++i) {
+    to[i] = _patterns[i]->Step(from[i], label);
+    if (to[i]->dead) {
+      return false;
+    }
+  }
+  return true;
 }
 
-FuzzyConjunction::Row* FuzzyConjunction::NewRowLocked() const {
-  if (_arena.Size() + RowBytes<Row>(_classes) > _max_mem) {
-    return nullptr;
+IRS_FORCE_INLINE bool PatternConjunction::AnyDead(
+  const Parts& parts) const noexcept {
+  for (size_t i = 0; i != _size; ++i) {
+    if (parts[i]->dead) {
+      return true;
+    }
   }
-  return NewRow<Row>(_arena, _classes);
+  return false;
+}
+
+IRS_FORCE_INLINE void PatternConjunction::SetParts(
+  auto& row, const Parts& parts) const noexcept {
+  row.parts = parts;
+  for (size_t i = 0; i != _size; ++i) {
+    row.accept = row.accept && parts[i]->accept;
+    row.unknown = row.unknown || parts[i]->unknown;
+  }
+}
+
+RegexpConjunction::RegexpConjunction(
+  std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
+  size_t max_mem)
+  : PatternConjunction{patterns, {}, {.dead = {}}}, RangedAutomaton{max_mem} {
+  SplitClasses([&](uint32_t label) { return ClassKey(label); });
+  AddTraps();
+  _start = InternLocked(StartParts());
+}
+
+RegexpConjunction::State RegexpConjunction::TargetLocked(
+  const Row& from, byte_type label) const {
+  Parts parts{};
+  return StepParts(from.parts, label, parts) ? InternLocked(parts) : _dead;
+}
+
+RegexpConjunction::State RegexpConjunction::InternLocked(
+  const Parts& parts) const {
+  if (AnyDead(parts)) {
+    return _dead;
+  }
+  return Intern(_rows, parts, 0, [&] {
+    Row* row = NewRow();
+    row->accept = true;
+    SetParts(*row, parts);
+    return std::pair{parts, row};
+  });
+}
+
+FuzzyConjunction::FuzzyConjunction(
+  std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
+  bytes_view lower, const KeyBytes& bytes, const ByteClasses& fuzzy_bytemap,
+  size_t max_mem, bool starts_with, TextUnit unit)
+  : PatternConjunction{patterns, lower, bytes},
+    LazyAutomaton{max_mem},
+    _starts_with{starts_with},
+    _unit{unit} {
+  if (patterns.empty()) {
+    SetClasses(fuzzy_bytemap.data());
+  } else {
+    SplitClasses([&](uint32_t label) {
+      return (ClassKey(label) << 8) | fuzzy_bytemap[label];
+    });
+  }
+  _dead = NewTrap();
+  _dead->dead = true;
+  _dead->range.store(PackRange(1, 0), std::memory_order_relaxed);
+  _unknown = NewTrap();
+  _unknown->unknown = true;
+  _unknown->range.store(PackRange(0, kMaxLabel), std::memory_order_relaxed);
 }
 
 IRS_FORCE_INLINE FuzzyConjunction::State FuzzyConjunction::Link(
@@ -341,12 +214,9 @@ IRS_FORCE_INLINE FuzzyConjunction::State FuzzyConjunctionOf<A>::StepMissed(
   State from, uint8_t c) const {
   const auto label = _representative[c];
   const auto state = _fuzzy->Step(StateOf(*_fuzzy, *from), label);
-  bool alive = _fuzzy->Alive(state);
   Parts parts{};
-  for (size_t i = 0; alive && i != _size; ++i) {
-    parts[i] = _patterns[i]->Step(from->parts[i], label);
-    alive = !parts[i]->dead;
-  }
+  const bool alive =
+    _fuzzy->Alive(state) && StepParts(from->parts, label, parts);
   return Link(from, c, alive, [&] { return InternLocked(parts, state); });
 }
 
@@ -374,41 +244,24 @@ IRS_FORCE_INLINE uint32_t FuzzyConjunctionOf<A>::RangeOf(Row& row) const {
 template<typename A>
 IRS_FORCE_INLINE bool FuzzyConjunctionOf<A>::MatchesOf(
   bytes_view term, PayloadType& payload) const {
-  for (size_t i = 0; i != _size; ++i) {
-    if (!_patterns[i]->Matches(term)) {
-      return false;
-    }
-  }
-  return _fuzzy->Matches(term, payload);
+  return PatternConjunction::Matches(term) && _fuzzy->Matches(term, payload);
 }
 
 template<typename A>
 FuzzyConjunction::State FuzzyConjunctionOf<A>::InternLocked(
   const Parts& parts, const AcceptorState& state) const {
   SDB_ASSERT(_fuzzy->Alive(state));
-  for (size_t i = 0; i != _size; ++i) {
-    if (parts[i]->dead) {
-      return _dead;
-    }
+  if (AnyDead(parts)) {
+    return _dead;
   }
-  const auto [it, inserted] = _rows.try_emplace(Key{parts, state}, nullptr);
-  if (!inserted) {
-    return it->second;
-  }
-  Row* row = NewRowLocked();
-  if (!row) {
-    _rows.erase(it);
-    return _unknown;
-  }
-  row->parts = parts;
-  row->fuzzy = AutomatonState(state);
-  row->accept = _fuzzy->Accept(state, row->distance);
-  for (size_t i = 0; i != _size; ++i) {
-    row->accept = row->accept && parts[i]->accept;
-    row->unknown = row->unknown || parts[i]->unknown;
-  }
-  it->second = row;
-  return row;
+  const Key key{parts, state};
+  return Intern(_rows, key, 0, [&] {
+    Row* row = NewRow();
+    row->fuzzy = AutomatonState(state);
+    row->accept = _fuzzy->Accept(state, row->distance);
+    SetParts(*row, parts);
+    return std::pair{key, row};
+  });
 }
 
 void FuzzyConjunction::InternStart() {

@@ -81,8 +81,8 @@ struct PostgresOption {
 
 constexpr PostgresOption kPostgresOptions[] = {
   {"buffer_usage_limit", OptionKind::Size, true},
-  {"disable_page_skipping", OptionKind::Unsupported},
-  {"freeze", OptionKind::Unsupported},
+  {"disable_page_skipping", OptionKind::Switch},
+  {"freeze", OptionKind::Switch},
   {"full", OptionKind::Unsupported},
   {"index_cleanup", OptionKind::SwitchOrAuto},
   {"only_database_stats", OptionKind::Switch},
@@ -92,7 +92,7 @@ constexpr PostgresOption kPostgresOptions[] = {
   {"skip_database_stats", OptionKind::Switch},
   {"skip_locked", OptionKind::Switch, true},
   {"truncate", OptionKind::Switch},
-  {"verbose", OptionKind::Unsupported, true},
+  {"verbose", OptionKind::Switch, true},
 };
 
 constexpr int64_t kSmallestRing = 128;
@@ -223,10 +223,8 @@ VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(
   const std::optional<std::string>& freeze,
   const std::optional<std::string>& verbose,
   const std::optional<std::string>& analyze) {
-  for (const auto* option : {&full, &freeze, &verbose}) {
-    if (*option) {
-      ThrowUnsupported(**option);
-    }
+  if (full) {
+    ThrowUnsupported(*full);
   }
   return {.vacuum = true, .analyze = !!analyze};
 }
@@ -352,11 +350,62 @@ bool PEGTransformerFactory::TransformCheckpointForce(
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReindexStatement(
+  PEGTransformer& transformer,
+  const std::optional<std::vector<GenericCopyOption>>& options,
+  std::unique_ptr<ReindexStatement> target) {
+  for (const auto& option :
+       options.value_or(std::vector<GenericCopyOption>{})) {
+    const auto& name = option.name.GetIdentifierName();
+    if (name == "concurrently") {
+      target->concurrently |= option.IsOn();
+    } else if (name == "verbose") {
+      CheckValue(OptionKind::Switch, option);
+    } else if (name == "tablespace") {
+      ThrowUnsupported("REINDEX (TABLESPACE)");
+    } else {
+      ThrowUnrecognized("REINDEX", name);
+    }
+  }
+  if (target->scope == ReindexScope::SYSTEM && target->concurrently) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("cannot reindex system catalogs concurrently"));
+  }
+  return target;
+}
+
+std::unique_ptr<ReindexStatement>
+PEGTransformerFactory::TransformReindexRelation(
   PEGTransformer& transformer, std::string_view kind,
   const std::optional<std::string>& concurrently,
   std::unique_ptr<BaseTableRef> relation) {
-  return std::make_unique<ReindexStatement>(relation->GetQualifiedName(),
-                                            !!concurrently, kind == "table");
+  return std::make_unique<ReindexStatement>(
+    kind == "table" ? ReindexScope::TABLE : ReindexScope::INDEX,
+    relation->GetQualifiedName(), !!concurrently);
+}
+
+std::unique_ptr<ReindexStatement> PEGTransformerFactory::TransformReindexSchema(
+  PEGTransformer& transformer, const std::optional<std::string>& concurrently,
+  const QualifiedName& name) {
+  return std::make_unique<ReindexStatement>(
+    ReindexScope::SCHEMA, QualifiedName::SchemaFromParts(name.Parts()),
+    !!concurrently);
+}
+
+std::unique_ptr<ReindexStatement>
+PEGTransformerFactory::TransformReindexDatabase(
+  PEGTransformer& transformer, std::string_view kind,
+  const std::optional<std::string>& concurrently,
+  const std::optional<Identifier>& name) {
+  return std::make_unique<ReindexStatement>(
+    kind == "database" ? ReindexScope::DATABASE : ReindexScope::SYSTEM,
+    QualifiedName{name.value_or(Identifier{})}, !!concurrently);
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformClusterStatement(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("CLUSTER is not supported"),
+                  ERR_DETAIL("A table keeps no order by an index."));
 }
 
 }  // namespace duckdb

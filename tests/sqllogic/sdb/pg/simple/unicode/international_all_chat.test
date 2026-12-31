@@ -1,0 +1,69 @@
+query
+SELECT split_text_icu('Pudge', 'en_US_3v3') AS battle_cup,
+       split_text_icu('Chinchopa', 'en_US@ ss= standard ; ss=unused; ') AS repeat_option,
+       normalize_tokens('INVOKER', locale := 'tur_TUR', case := 'lower') AS caster;
+----
+battle_cup	repeat_option	caster
+{Pudge}	{Chinchopa}	{ınvoker}
+
+statement error
+SELECT split_text_icu('pord weather', 'root');
+----
+db error: ERROR: Invalid locale "root" for option "locale"
+DETAIL: the language is not an ISO 639 code
+
+
+statement error
+SELECT split_text_icu('pord weather', 'und_US');
+----
+db error: ERROR: Invalid locale "und_US" for option "locale"
+DETAIL: the language is not an ISO 639 code
+
+
+statement error
+SELECT split_text_icu('pord weather', 'x-dota');
+----
+db error: ERROR: Invalid locale "x-dota" for option "locale"
+DETAIL: the language is not an ISO 639 code
+
+
+statement error
+SELECT split_text_icu('pord weather', 'chinchopaaaa');
+----
+db error: ERROR: Invalid locale "chinchopaaaa" for option "locale"
+DETAIL: it is not a locale identifier
+
+
+statement error
+SELECT split_text_icu('pord weather', 'en_US_3!');
+----
+db error: ERROR: Invalid locale "en_US_3!" for option "locale"
+DETAIL: a variant is not 1 to 8 letters or digits
+
+
+statement error
+SELECT split_text_icu('pord weather', 'en_US.UTF+8');
+----
+db error: ERROR: Invalid locale "en_US.UTF+8" for option "locale"
+DETAIL: the charset is not letters, digits, '-' and '_'
+
+
+statement error
+SELECT split_text_icu('pord weather', 'en@ss=;game=dota');
+----
+db error: ERROR: Invalid locale "en@ss=;game=dota" for option "locale"
+DETAIL: it is not a locale identifier
+
+
+statement error
+SELECT split_text_icu('pord weather', 'en@ss=standard;game');
+----
+db error: ERROR: Invalid locale "en@ss=standard;game" for option "locale"
+DETAIL: it is not a locale identifier
+
+
+statement error
+SELECT split_text_icu('pord weather', 'en@game=dota!');
+----
+db error: ERROR: Invalid locale "en@game=dota!" for option "locale"
+DETAIL: a keyword is not key=value with letters and digits

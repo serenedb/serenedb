@@ -28,6 +28,16 @@ std::unique_ptr<Expression> NotComparisonSimplificationRule::Apply(
 
   auto& child = not_expr.GetChildrenMutable()[0];
 
+  const auto type = child->GetExpressionType();
+  if (type == ExpressionType::OPERATOR_IS_NULL ||
+      type == ExpressionType::OPERATOR_IS_NOT_NULL) {
+    child->SetExpressionTypeUnsafe(type == ExpressionType::OPERATOR_IS_NULL
+                                     ? ExpressionType::OPERATOR_IS_NOT_NULL
+                                     : ExpressionType::OPERATOR_IS_NULL);
+    changes_made = true;
+    return std::move(child);
+  }
+
   if (!BoundComparisonExpression::IsComparison(*child)) {
     return nullptr;
   }

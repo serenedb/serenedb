@@ -1,0 +1,311 @@
+control substitution on
+
+statement ok
+CREATE VIEW draft AS
+SELECT mmr, 0.5::FLOAT AS odds, 3.22::DECIMAL(9,2) AS cost,
+       DATE '2026-01-01' AS game_day, TIME '03:22:00' AS queued,
+       INTERVAL '3 months 5 days' AS ban, mmr > 400 AS won, hero,
+       [mmr, 0]::INTEGER[2] AS scores, {'kills': mmr} AS stats,
+       union_value(hooks := mmr) AS pick
+FROM (VALUES (322, 'Pudge'), (420, 'Chinchopa')) t(mmr, hero);
+
+statement ok
+COPY (SELECT * FROM draft ORDER BY mmr)
+TO '${__TEST_DIR__}/draft.arrows' (FORMAT arrows, COMPRESSION 'uncompressed');
+
+statement ok
+COPY (SELECT * FROM draft ORDER BY mmr)
+TO '${__TEST_DIR__}/compressed.arrows' (FORMAT arrows, COMPRESSION 'zstd');
+
+system ok
+python3 fixtures/arrow_replay.py '$__TEST_DIR__'
+
+foreach replay draft compressed default_tags
+
+query
+SELECT mmr, hero, won, scores[1] AS score, stats.kills AS kills, pick.hooks AS hooks
+FROM read_arrow('${__TEST_DIR__}/${replay}.arrows') ORDER BY mmr;
+----
+mmr	hero	won	score	kills	hooks
+322	Pudge	f	322	322	322
+420	Chinchopa	t	420	420	420
+
+endloop
+
+query
+SELECT mmr, date_part('month', ban) AS months FROM read_arrow('${__TEST_DIR__}/months.arrows') ORDER BY mmr;
+----
+mmr	months
+322	3
+420	5
+
+query
+SELECT mmr, date_part('day', ban) AS days, date_part('milliseconds', ban) AS milliseconds
+FROM read_arrow('${__TEST_DIR__}/day_time.arrows') ORDER BY mmr;
+----
+mmr	days	milliseconds
+322	3	5
+420	0	0
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/bad_table.arrows');
+----
+db error: ERROR: Invalid FlatBuffer: a vtable is out of bounds
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/bad_size.arrows');
+----
+db error: ERROR: Invalid FlatBuffer: a vtable is malformed
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/bad_field.arrows');
+----
+db error: ERROR: Invalid FlatBuffer: a field is outside its table
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/bad_vector.arrows');
+----
+db error: ERROR: Invalid FlatBuffer: a vector is out of bounds
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/old_version.arrows');
+----
+db error: ERROR: Arrow IPC: metadata version 3 is not supported, expected V4 or V5
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/unknown_message.arrows');
+----
+db error: ERROR: Arrow IPC: a message type is invalid
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/no_header.arrows');
+----
+db error: ERROR: Arrow IPC: a message has no header
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/negative_body.arrows');
+----
+db error: ERROR: Arrow IPC: a message body length is negative
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/unknown_type.arrows');
+----
+db error: ERROR: Arrow IPC: type 88 is not supported
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/empty_list.arrows');
+----
+db error: ERROR: Arrow IPC: a field of format "+l" must have 1 children
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/integer_width.arrows');
+----
+db error: ERROR: Arrow IPC: an integer of 24 bits is not supported
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/float_precision.arrows');
+----
+db error: ERROR: Arrow IPC: a floating point precision is invalid
+
+
+statement error
+SELECT odds FROM read_arrow('${__TEST_DIR__}/half_float.arrows');
+----
+db error: ERROR: Unsupported Internal Arrow Type e
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/decimal_width.arrows');
+----
+db error: ERROR: Arrow IPC: a decimal of 24 bits is not supported
+
+
+statement error
+SELECT cost FROM read_arrow('${__TEST_DIR__}/decimal256.arrows');
+----
+db error: ERROR: Unsupported Internal Arrow Type for Decimal d:9,2,256
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/date_unit.arrows');
+----
+db error: ERROR: Arrow IPC: a date unit is invalid
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/time_unit.arrows');
+----
+db error: ERROR: Arrow IPC: a time unit is invalid
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/time_width.arrows');
+----
+db error: ERROR: Arrow IPC: a time's bit width does not match its unit
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/interval_unit.arrows');
+----
+db error: ERROR: Arrow IPC: an interval unit is invalid
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/union_mode.arrows');
+----
+db error: ERROR: Arrow IPC: a union mode is invalid
+
+
+statement error
+SELECT pick FROM read_arrow('${__TEST_DIR__}/tag_range.arrows');
+----
+db error: ERROR: Arrow IPC: a union type id is out of range
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/negative_rows.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a record batch length is negative
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/no_nodes.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a record batch has fewer nodes than its schema has fields
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/no_buffers.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a record batch has fewer buffers than its schema needs
+
+
+statement error
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/no_buffers.arrows');
+----
+db error: ERROR: Arrow IPC: a record batch has fewer buffers than its schema needs
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/null_count.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a field node's length or null count is invalid
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/missing_row.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a column is shorter than its record batch
+
+
+statement error
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/missing_row.arrows');
+----
+db error: ERROR: Arrow IPC: a column is shorter than its record batch
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/short_integer.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a values buffer is smaller than its field
+
+
+statement error
+SELECT won FROM read_arrow('${__TEST_DIR__}/short_boolean.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a boolean buffer is smaller than its field
+
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/short_offsets.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: an offsets buffer is smaller than its field
+
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/short_names.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: offsets point outside of their data
+
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/decreasing.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: offsets are not increasing
+
+
+statement error
+SELECT scores FROM read_arrow('${__TEST_DIR__}/short_array.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a fixed size list's child is shorter than its lists
+
+
+statement error
+SELECT stats FROM read_arrow('${__TEST_DIR__}/short_struct.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a struct's child is shorter than the struct
+
+
+statement error
+SELECT pick FROM read_arrow('${__TEST_DIR__}/old_union.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: unions are only supported with metadata version V5
+
+
+statement error
+SELECT pick FROM read_arrow('${__TEST_DIR__}/short_tags.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a union's type ids buffer is smaller than its field
+
+
+statement error
+SELECT pick FROM read_arrow('${__TEST_DIR__}/bad_tag.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a union type id is not among the union's
+
+
+statement error
+SELECT pick FROM read_arrow('${__TEST_DIR__}/short_member.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a sparse union's child is shorter than the union
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/dictionary_replacement.arrows');
+----
+db error: ERROR: Arrow IPC: the stream uses the unsupported feature DICTIONARY_REPLACEMENT
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/compression.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: only buffer by buffer body compression is supported
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/codec.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a compression codec is invalid
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/missing_prefix.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a compressed buffer has no length prefix
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/negative_size.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a buffer's uncompressed length is invalid

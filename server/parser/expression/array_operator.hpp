@@ -63,7 +63,7 @@ class ArrayOperatorExpression final : public ParsedExpression {
     return ToString(_left->ToString(), _op, _quantifier, _array->ToString());
   }
   bool Equals(const ParsedExpression& other) const final;
-  hash_t NodeHash() const final;
+  absl::HashState HashTo(absl::HashState state) const final;
   std::unique_ptr<ParsedExpression> Copy() const final;
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<ParsedExpression> Deserialize(

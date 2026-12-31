@@ -1,0 +1,49 @@
+statement ok
+SET sdb_ann_rescore_width = 256;
+
+statement ok
+SET sdb_hnsw_ef_search = 256;
+
+statement ok
+CREATE MACRO aim(lane, power) AS
+  list_transform(range(17), lambda i: CASE WHEN lane = i THEN power ELSE 0 END)::FLOAT[17];
+
+statement ok
+CREATE TABLE hooks (id INTEGER PRIMARY KEY, target FLOAT[17]);
+
+statement ok
+CREATE INDEX minimap ON hooks USING inverted (id, target hnsw (metric = 'l2', quant = 'tq', nb_bits = 5));
+
+statement count 170
+INSERT INTO hooks SELECT lane * 10 + power, aim(lane, power * 2 - 9)
+FROM range(17) l(lane), range(10) p(power);
+
+statement count 2
+INSERT INTO hooks VALUES (322, aim(0, 0)), (420, NULL);
+
+statement ok
+VACUUM (FLUSH_TABLE) hooks;
+
+query
+SELECT id FROM minimap ORDER BY target <-> aim(16, 7.25) LIMIT 3;
+----
+id
+168
+169
+167
+
+query
+SELECT id FROM minimap ORDER BY target <-> aim(0, 0) LIMIT 1;
+----
+id
+322
+
+statement count 1
+DELETE FROM hooks WHERE id = 168;
+
+query
+SELECT id FROM minimap ORDER BY target <-> aim(16, 7.25) LIMIT 2;
+----
+id
+169
+167

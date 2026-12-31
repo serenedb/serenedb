@@ -1,0 +1,47 @@
+statement ok
+CREATE SCHEMA radiant;
+
+statement ok
+CREATE TABLE radiant.draft (
+    arena INTEGER, slot INTEGER, hero TEXT NOT NULL, votes INTEGER,
+    PRIMARY KEY (arena, slot), UNIQUE (hero, arena)
+);
+
+statement ok
+INSERT INTO radiant.draft VALUES (1, 1, 'Pudge', 4), (1, 2, 'Chinchopa', 3), (2, 1, 'Pudge', 1);
+
+statement ok
+SET VARIABLE draft_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('draft_dsn') AS spectator (TYPE POSTGRES);
+
+statement ok
+CREATE DATABASE replay;
+
+statement ok
+COPY FROM DATABASE spectator TO replay;
+
+statement ok
+DETACH spectator;
+
+statement count 0
+INSERT INTO replay.radiant.draft VALUES (1, 1, 'Riki', 1) ON CONFLICT (arena, slot) DO NOTHING;
+
+statement count 1
+INSERT INTO replay.radiant.draft VALUES (1, 3, 'Pudge', 5)
+ON CONFLICT (hero, arena) DO UPDATE SET votes = draft.votes + excluded.votes;
+
+query
+SELECT arena, slot, hero, votes FROM replay.radiant.draft ORDER BY arena, slot;
+----
+arena	slot	hero	votes
+1	1	Pudge	9
+1	2	Chinchopa	3
+2	1	Pudge	1
+
+query
+SELECT votes FROM radiant.draft WHERE arena = 1 AND slot = 1;
+----
+votes
+4

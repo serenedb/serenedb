@@ -63,19 +63,9 @@ static bool IsOrderableDistinctAggregate(const BoundWindowExpression& w_expr) {
     return true;
   }
 
-  const auto& arguments = w_expr.GetChildren();
-  std::vector<std::reference_wrapper<Expression>> arg_refs;
-  arg_refs.reserve(arguments.size());
-  for (auto& arg : arguments) {
-    arg_refs.emplace_back(*arg);
-  }
-  const auto in_arguments = [&](const BoundOrderByNode& order) {
-    return BaseSelectBinder::IsFunctionallyDependent(order.expression,
-                                                     arg_refs);
-  };
-  return absl::c_all_of(w_expr.ArgOrders(), in_arguments) &&
+  return w_expr.ArgumentsDecide(w_expr.ArgOrders()) &&
          (FrameOrderIsRedundant(w_expr) ||
-          absl::c_all_of(w_expr.OrderBy(), in_arguments));
+          w_expr.ArgumentsDecide(w_expr.OrderBy()));
 }
 
 static std::unique_ptr<Expression> TranslateAggregate(

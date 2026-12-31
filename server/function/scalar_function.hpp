@@ -57,10 +57,6 @@ struct ScalarFunctionInfo : Castable {
   virtual ~ScalarFunctionInfo() = default;
 };
 
-struct BindLambdaContext : Castable {
-  virtual ~BindLambdaContext() = default;
-};
-
 struct FunctionStatisticsPruneInput {
   const BaseStatistics* ChildStats(idx_t index) const noexcept {
     return index < child_stats.size() ? child_stats[index].get() : nullptr;
@@ -123,7 +119,7 @@ using function_statistics_t = std::unique_ptr<BaseStatistics> (*)(
   ClientContext& context, FunctionStatisticsInput& input);
 using bind_lambda_function_t = LogicalType (*)(
   ClientContext& context, std::span<const LogicalType> child_types,
-  idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
+  idx_t parameter_idx);
 using function_serialize_t =
   void (*)(Serializer& serializer, const optional_ptr<FunctionData> bind_data,
            const BoundScalarFunction& function);

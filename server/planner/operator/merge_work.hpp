@@ -20,34 +20,26 @@
 
 #pragma once
 
-#include "iresearch/vector/vector.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 
-class FastStrftime {
+class LogicalMergeWork final : public LogicalOperator {
  public:
-  bool Compile(const std::string& format_string);
-  void Execute(const Vector& input, Vector& result) const;
+  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_MERGE_WORK;
+
+  explicit LogicalMergeWork(irs::MergePlan& plan)
+    : LogicalOperator{TYPE}, plan{plan} {}
+
+  bool RequireOptimizer() const final { return false; }
+  bool SupportSerialization() const final { return false; }
+
+  irs::MergePlan& plan;
 
  private:
-  enum class Field {
-    LITERAL,
-    YEAR,
-    MONTH,
-    DAY,
-    HOUR,
-    MINUTE,
-    SECOND,
-  };
-  struct Op {
-    Field field;
-    uint32_t offset;
-    uint32_t size;
-  };
-
-  std::vector<Op> ops;
-  std::string literals;
-  int64_t granularity = 0;
+  void ResolveTypes() final { types.emplace_back(LogicalType::BIGINT); }
 };
 
 }  // namespace duckdb

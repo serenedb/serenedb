@@ -582,4 +582,39 @@ TEST(PgSerializeRecordTest, RecordsDecodedIntoTheSameVectorKeepTheirOwnFields) {
   }
 }
 
+TEST(PgSerializeRecordTest, BinaryValuesWithWrongLengthsAreRefused) {
+  const auto decodes = [](const LogicalType& type, std::string_view body) {
+    irs::pg::DeserializeContext ctx{};
+    duckdb::Vector slot{type, 1};
+    irs::pg::VectorSink sink{slot, 0};
+    return irs::pg::GetDeserialization<irs::pg::VectorSink>(
+      type, VarFormat::Binary)(ctx, body, sink);
+  };
+  const auto record = Mixed();
+  const auto person = Value::STRUCT(
+    record,
+    {Value::DATE(duckdb::date_t{1}), Value{"a name longer than twelve bytes"}});
+  const std::vector<std::pair<LogicalType, Value>> cases{
+    {record, person},
+    {LogicalType::LIST(record),
+     Value::LIST(record, {person, Value(record), person})},
+    {LogicalType::MAP(LogicalType::VARCHAR, record),
+     Value::MAP(LogicalType::VARCHAR, record, {Value{"one"}, Value{"two"}},
+                {person, Value(record)})},
+  };
+  for (const auto& [type, value] : cases) {
+    const auto body = FieldOf(type, value, VarFormat::Binary);
+    EXPECT_TRUE(decodes(type, body)) << type.ToString();
+    for (size_t size = 0; size < body.size(); ++size) {
+      EXPECT_FALSE(decodes(type, std::string_view{body}.substr(0, size)))
+        << type.ToString() << " cut to " << size << " of " << body.size();
+    }
+  }
+
+  auto negative = FieldOf(record, person, VarFormat::Binary);
+  absl::big_endian::Store32(negative.data() + 2 * sizeof(int32_t),
+                            static_cast<uint32_t>(-2));
+  EXPECT_FALSE(decodes(record, negative));
+}
+
 }  // namespace

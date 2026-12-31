@@ -144,36 +144,6 @@ AlterTarget PEGTransformerFactory::TransformRoutineTarget(
     .type = type, .if_exists = if_exists.value_or(false), .object = routine};
 }
 
-ObjectType PEGTransformerFactory::TransformOwnedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformOwnedPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRenamedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRenamedPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformMovedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRoutineKind(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 ObjectName PEGTransformerFactory::TransformRoutineSignature(
   PEGTransformer& transformer, const QualifiedName& name,
   const std::optional<std::vector<LogicalType>>& arguments) {
@@ -198,11 +168,6 @@ std::vector<LogicalType> PEGTransformerFactory::TransformFuncArgSignature(
   return types;
 }
 
-LogicalType PEGTransformerFactory::TransformUntypedFuncArg(
-  PEGTransformer& transformer) {
-  return LogicalType::UNKNOWN;
-}
-
 ParameterClause PEGTransformerFactory::TransformNamedFuncArg(
   PEGTransformer& transformer, const std::optional<ParameterMode>& mode,
   const Identifier& name, const LogicalType& type) {
@@ -213,21 +178,6 @@ ParameterClause PEGTransformerFactory::TransformUnnamedFuncArg(
   PEGTransformer& transformer, const std::optional<ParameterMode>& mode,
   const LogicalType& type) {
   return {.type = type, .mode = mode.value_or(ParameterMode::In)};
-}
-
-ParameterMode PEGTransformerFactory::TransformInArgMode(
-  PEGTransformer& transformer) {
-  return ParameterMode::In;
-}
-
-ParameterMode PEGTransformerFactory::TransformOutArgMode(
-  PEGTransformer& transformer) {
-  return ParameterMode::Out;
-}
-
-ParameterMode PEGTransformerFactory::TransformInoutArgMode(
-  PEGTransformer& transformer) {
-  return ParameterMode::InOut;
 }
 
 ParameterMode PEGTransformerFactory::TransformVariadicArgMode(
@@ -415,21 +365,6 @@ TableActionClause PEGTransformerFactory::TransformSetDefault(
   return AlterTableInfo::SetDefault{.value = std::move(value)};
 }
 
-TableActionClause PEGTransformerFactory::TransformDropDefault(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetDefault{};
-}
-
-TableActionClause PEGTransformerFactory::TransformSetNotNull(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetNotNull{.not_null = true};
-}
-
-TableActionClause PEGTransformerFactory::TransformDropNotNull(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetNotNull{.not_null = false};
-}
-
 TableActionClause PEGTransformerFactory::TransformAddIdentity(
   PEGTransformer& transformer, ColumnClause identity) {
   return AlterTableInfo::AddIdentity{
@@ -504,11 +439,6 @@ TableActionClause PEGTransformerFactory::TransformAlterType(
   return change;
 }
 
-TableActionClause PEGTransformerFactory::TransformSetCompressionDefault(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetCompression{};
-}
-
 TableActionClause PEGTransformerFactory::TransformSetCompressionCodec(
   PEGTransformer& transformer, const CompressionClause& codec) {
   return AlterTableInfo::SetCompression{.compression = codec.type,
@@ -565,19 +495,9 @@ TableActionClause PEGTransformerFactory::TransformSetPartitionedBy(
   return change;
 }
 
-TableActionClause PEGTransformerFactory::TransformResetPartitionedBy(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetPartition{};
-}
-
 TableActionClause PEGTransformerFactory::TransformSetSortedBy(
   PEGTransformer& transformer, std::vector<OrderByNode> orders) {
   return AlterTableInfo::SetSort{.sort = SortKeysOf(std::move(orders))};
-}
-
-TableActionClause PEGTransformerFactory::TransformResetSortedBy(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetSort{};
 }
 
 TableActionClause PEGTransformerFactory::TransformSetTablespace(
@@ -620,21 +540,6 @@ TableActionClause PEGTransformerFactory::TransformDisableTrigger(
   PEGTransformer& transformer, const Identifier& trigger) {
   return AlterTableInfo::SetTriggerFiring{.trigger = trigger,
                                           .firing = TriggerFiring::DISABLED};
-}
-
-TriggerFiring PEGTransformerFactory::TransformReplicaFireMode(
-  PEGTransformer& transformer) {
-  return TriggerFiring::REPLICA;
-}
-
-TriggerFiring PEGTransformerFactory::TransformAlwaysFireMode(
-  PEGTransformer& transformer) {
-  return TriggerFiring::ALWAYS;
-}
-
-Identifier PEGTransformerFactory::TransformAllTriggers(
-  PEGTransformer& transformer) {
-  return {};
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterSequenceStmt(
@@ -766,10 +671,6 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAddDomainConstraint(
   constraint->validated = false;
   return DomainChange(
     AlterDomainInfo::AddConstraint{.constraint = std::move(*constraint)});
-}
-
-bool PEGTransformerFactory::TransformNotValid(PEGTransformer& transformer) {
-  return true;
 }
 
 }  // namespace duckdb

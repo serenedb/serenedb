@@ -214,21 +214,11 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(
 }
 
 void VectorStructBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
-  if (vector_type == VectorType::CONSTANT_VECTOR) {
-    format.sel = ConstantVector::ZeroSelectionVector(Size(), format.owned_sel);
-  } else {
-    format.sel = FlatVector::IncrementalSelectionVector();
-  }
-  format.data = nullptr;
-  format.validity = validity;
+  FlatVector::ToUnifiedFormat(*this, nullptr, validity, format);
 }
 
-void VectorStructBuffer::SetValue(const LogicalType& type, idx_t index,
-                                  const Value& val) {
-  if (!val.IsNull() && val.type() != type) {
-    SetValue(type, index, val.DefaultCastAs(type));
-    return;
-  }
+void VectorStructBuffer::SetValueInternal(const LogicalType& type, idx_t index,
+                                          const Value& val) {
   validity.Set(index, !val.IsNull());
   if (val.IsNull()) {
     for (auto& child : children) {

@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE marks AS
+SELECT seq, copies, bit_and(mark) EXPORT_STATE AS common,
+       bit_or(mark) EXPORT_STATE AS present,
+       bit_xor(mark) EXPORT_STATE AS parity,
+       bool_and(mark > 4) EXPORT_STATE AS all_high,
+       bool_or(mark > 5) EXPORT_STATE AS any_high
+FROM (VALUES (1, 2, 5), (2, 3, 6), (3, 4, NULL), (4, 0, 8), (5, 1, 4), (6, NULL, 7)) AS t(seq, copies, mark)
+GROUP BY seq, copies;
+
+query
+SELECT seq, finalize(combine_aggr(common, copies)) AS common,
+       finalize(combine_aggr(present, copies)) AS present,
+       finalize(combine_aggr(parity, copies)) AS parity,
+       finalize(combine_aggr(all_high, copies)) AS all_high,
+       finalize(combine_aggr(any_high, copies)) AS any_high
+FROM marks GROUP BY seq ORDER BY seq;
+----
+seq	common	present	parity	all_high	any_high
+1	5	5	0	t	f
+2	6	6	6	t	t
+3	NULL	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL	NULL
+5	4	4	4	f	f
+6	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT finalize(combine_aggr(common, copies)) AS common,
+       finalize(combine_aggr(present, copies)) AS present,
+       finalize(combine_aggr(parity, copies)) AS parity,
+       finalize(combine_aggr(all_high, copies)) AS all_high,
+       finalize(combine_aggr(any_high, copies)) AS any_high
+FROM marks;
+----
+common	present	parity	all_high	any_high
+4	7	2	f	t

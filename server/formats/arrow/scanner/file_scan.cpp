@@ -108,9 +108,7 @@ void SliceBatch(std::shared_ptr<ArrowArrayWrapper> batch, idx_t begin,
 ArrowFile::ArrowFile(ClientContext& context, const OpenFileInfo& file)
   : path(file.path) {
   factory = std::make_shared<FileIPCStreamFactory>(context, file);
-
-  factory->InitReader();
-  auto& reader = static_cast<IPCFileStreamReader&>(*factory->reader);
+  auto& reader = *factory->reader;
   // A remote footer carries the schema, so reading it first skips the start of
   // the file
   const bool has_footer = reader.TryReadFooter();
@@ -270,7 +268,7 @@ bool ArrowFile::Claim(ArrowFileLocalState& lstate) {
   lstate.prepared = false;
   if (StreamClaims()) {
     absl::MutexLock guard(claim_lock);
-    auto& reader = static_cast<IPCFileStreamReader&>(*factory->reader);
+    auto& reader = *factory->reader;
     if (stream_done) {
       return false;
     }
@@ -389,8 +387,8 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState& lstate,
   std::unique_ptr<IPCFileStreamReader> adopted;
   {
     absl::MutexLock guard(reader_lock);
-    if (!StreamClaims() && factory->reader) {
-      adopted = downCast<IPCFileStreamReader>(std::move(factory->reader));
+    if (!StreamClaims()) {
+      adopted = std::move(factory->reader);
     }
   }
   lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
@@ -468,8 +466,7 @@ void ArrowFile::PrepareScan(ClientContext& context,
           ERR_CODE(ERRCODE_INTERNAL_ERROR),
           ERR_MSG("ArrowFile counted a file whose reader was moved"));
       }
-      lstate.count_owned_reader =
-        downCast<IPCFileStreamReader>(std::move(factory->reader));
+      lstate.count_owned_reader = std::move(factory->reader);
       lstate.count_reader = lstate.count_owned_reader.get();
       return;
     }

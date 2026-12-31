@@ -33,6 +33,7 @@
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/histogram_helpers.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/list_aggregate.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -448,47 +449,29 @@ void WriteApproxTopKValue(const ApproxTopKValue& value, Vector& result,
 template<typename OP, bool HAS_KEY>
 void ApproxTopKFinalize(Vector& state_vector, AggregateFinalizeInputData&,
                         Vector& result, idx_t count, idx_t offset) {
-  auto states = state_vector.Values<ApproxTopKState*>();
-
-  auto old_len = ListVector::GetListSize(result);
-  idx_t new_entries = 0;
-  // figure out how much space we need
-  for (idx_t i = 0; i < count; i++) {
-    auto& state = states[i].GetValue()->GetState();
-    if (state.values.empty()) {
-      continue;
+  // get up to k values for each state
+  // this can be less if fewer unique values were found
+  const auto length_of =
+    [](const ApproxTopKState& state) -> std::optional<idx_t> {
+    if (!state.state || state.state->values.empty()) {
+      return {};
     }
-    // get up to k values for each state
-    // this can be less of fewer unique values were found
-    new_entries += std::min<idx_t>(state.values.size(), state.k);
-  }
-  // reserve space in the list vector
-  ListVector::Reserve(result, old_len + new_entries);
-  auto list_entries = FlatVector::Writer<list_entry_t>(result, count, offset);
-  auto& child_data = ListVector::GetChildMutable(result);
-
-  idx_t current_offset = old_len;
-  for (idx_t i = 0; i < count; i++) {
-    auto& state = states[i].GetValue()->GetState();
-    if (state.values.empty()) {
-      list_entries.WriteNull();
-      continue;
-    }
-    list_entry_t list_entry;
-    list_entry.offset = current_offset;
-    for (idx_t val_idx = 0;
-         val_idx < std::min<idx_t>(state.values.size(), state.k); val_idx++) {
-      auto& val = state.values[val_idx].get();
-      D_ASSERT(val.count > 0);
-      WriteApproxTopKValue<OP, HAS_KEY>(val, child_data, current_offset);
-      current_offset++;
-    }
-    list_entry.length = current_offset - list_entry.offset;
-    list_entries.WriteValue(list_entry);
-  }
-  D_ASSERT(current_offset == old_len + new_entries);
-  ListVector::SetListSize(result, current_offset);
-  result.Verify();
+    return std::min<idx_t>(state.state->values.size(), state.state->k);
+  };
+  FinalizeLists<ApproxTopKState>(
+    state_vector, result, count, offset, length_of, [&] {
+      return [&length_of, &child_data = ListVector::GetChildMutable(result)](
+               const ApproxTopKState& state, idx_t row) {
+        const auto length = *length_of(state);
+        for (idx_t val_idx = 0; val_idx < length; val_idx++) {
+          auto& val = state.state->values[val_idx].get();
+          D_ASSERT(val.count > 0);
+          WriteApproxTopKValue<OP, HAS_KEY>(val, child_data, row);
+          row++;
+        }
+        return row;
+      };
+    });
 }
 
 //===--------------------------------------------------------------------===//

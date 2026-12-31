@@ -13,16 +13,14 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression_map.hpp"
-#include "server/planner/expression/columnref.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/operator/aggregate.hpp"
 
 namespace duckdb {
 
 void CommonAggregateOptimizer::StandardVisitOperator(LogicalOperator& op) {
   VisitOperatorChildren(op);
-  if (!aggregate_map.empty()) {
-    VisitOperatorExpressions(op);
-  }
+  RebindColumns(op, aggregate_map);
 }
 
 void CommonAggregateOptimizer::VisitOperator(LogicalOperator& op) {
@@ -43,17 +41,6 @@ void CommonAggregateOptimizer::VisitOperator(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     ExtractCommonAggregates(downCast<LogicalAggregate>(op));
   }
-}
-
-std::unique_ptr<Expression> CommonAggregateOptimizer::VisitReplace(
-  BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  // check if this column ref points to an aggregate that was remapped; if it
-  // does we remap it
-  auto entry = aggregate_map.find(expr.Binding());
-  if (entry != aggregate_map.end()) {
-    expr.BindingMutable() = entry->second;
-  }
-  return nullptr;
 }
 
 void CommonAggregateOptimizer::ExtractCommonAggregates(LogicalAggregate& aggr) {

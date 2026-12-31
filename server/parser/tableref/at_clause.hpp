@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include "iresearch/utils/memory/optional_ptr.hpp"
+#include <memory>
+
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -27,16 +28,10 @@ class AtClause {
   auto& GetExpression(this auto& self) { return self.expr; }
 
   std::string ToString() const;
-  bool Equals(const AtClause& other) const {
-    return unit == other.unit && expr->Equals(*other.expr);
-  }
-  std::unique_ptr<AtClause> Copy() const {
-    return std::make_unique<AtClause>(unit, expr->Copy());
-  }
+  bool Equals(const AtClause& other) const;
+  std::unique_ptr<AtClause> Copy() const;
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<AtClause> Deserialize(Deserializer& source);
-
-  static bool Equals(optional_ptr<AtClause> lhs, optional_ptr<AtClause> rhs);
 
  private:
   //! The unit (e.g. TIMESTAMP or VERSION)

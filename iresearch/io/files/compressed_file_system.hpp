@@ -116,6 +116,9 @@ class CompressedFileSystem : public FileSystem {
   bool CanSeek() override { return false; }
   void AbortFileWrite(FileHandle& handle) override;
 
+  virtual std::unique_ptr<FileHandle> OpenCompressedFile(
+    QueryContext context, std::unique_ptr<FileHandle> handle, bool write);
+
   //! The compression scheme provided by this filesystem, e.g. "gzip"
   virtual FileCompressionType GetCompressionType() = 0;
   //! Whether this filesystem can decompress the given file - used to
@@ -154,9 +157,13 @@ std::unique_ptr<PiecedFile> CreatePiecedFile(
 class CompressedFile : public FileHandle {
  public:
   CompressedFile(CompressedFileSystem& fs,
-                 std::unique_ptr<FileHandle> child_handle_p,
+                 std::unique_ptr<FileHandle>&& child_handle_p,
                  const std::string& path);
   ~CompressedFile() override;
+
+  FileCompressionType GetFileCompressionType() final {
+    return compressed_fs.GetCompressionType();
+  }
 
   idx_t GetProgress() override {
     return compressed_bytes_consumed.load(std::memory_order_relaxed);

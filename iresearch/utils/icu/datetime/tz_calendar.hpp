@@ -20,7 +20,6 @@ namespace duckdb {
 
 using datetime::Calendar;
 using datetime::CalendarField;
-using datetime::LocalOption;
 using datetime::TimeZone;
 
 using datetime::CAL_AM_PM;

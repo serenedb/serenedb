@@ -25,19 +25,15 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/meta/copy_of.hpp"
 
 namespace duckdb {
 
 std::unique_ptr<PragmaInfo> PragmaInfo::Copy() const {
   auto copy = std::make_unique<PragmaInfo>();
   copy->name = name;
-  copy->parameters.reserve(parameters.size());
-  for (const auto& parameter : parameters) {
-    copy->parameters.push_back(parameter->Copy());
-  }
-  for (const auto& [option, value] : named_parameters) {
-    copy->named_parameters.emplace(option, value->Copy());
-  }
+  copy->parameters = irs::utils::CopyOf(parameters);
+  irs::utils::CopyEntries(named_parameters, copy->named_parameters);
   return copy;
 }
 

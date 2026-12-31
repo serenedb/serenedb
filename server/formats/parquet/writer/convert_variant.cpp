@@ -17,7 +17,6 @@
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -70,15 +69,6 @@ static void MarkTypedValueShreddingGroupsRequired(ColumnWriter& typed_value) {
 
 idx_t VariantColumnWriter::FinalizeSchema(
   std::vector<duckdb_parquet::SchemaElement>& schemas) {
-  idx_t schema_idx = schemas.size();
-
-  auto& schema = Schema();
-  schema.SetSchemaIndex(schema_idx);
-
-  auto& repetition_type = schema.repetition_type;
-  auto& name = schema.name;
-  auto& field_id = schema.field_id;
-
   // Mark shredded field/element groups REQUIRED (reserved Parquet names only)
   auto typed_value = FindChildWriterByName(*this, "typed_value");
   if (typed_value) {
@@ -86,26 +76,12 @@ idx_t VariantColumnWriter::FinalizeSchema(
   }
 
   // variant group
-  duckdb_parquet::SchemaElement top_element;
-  top_element.repetition_type = repetition_type;
-  top_element.num_children = NumericCast<int32_t>(child_writers.size());
+  const auto unique_columns = StructColumnWriter::FinalizeSchema(schemas);
+  auto& top_element = schemas[SchemaIndex()];
   top_element.logicalType.__isset.VARIANT = true;
   top_element.logicalType.VARIANT.__isset.specification_version = true;
   top_element.logicalType.VARIANT.specification_version = 1;
   top_element.__isset.logicalType = true;
-  top_element.__isset.num_children = true;
-  top_element.__isset.repetition_type = true;
-  top_element.name = writer.KeepString(name);
-  if (field_id.IsValid()) {
-    top_element.__isset.field_id = true;
-    top_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
-  }
-  schemas.push_back(top_element);
-
-  idx_t unique_columns = 0;
-  for (auto& child_writer : child_writers) {
-    unique_columns += child_writer->FinalizeSchema(schemas);
-  }
   return unique_columns;
 }
 

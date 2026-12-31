@@ -1,0 +1,90 @@
+control substitution on
+
+# The Gregorian calendar computes an instant from the fields, another one with the same days asks its calendar object. Both have the same answers.
+
+foreach calendar gregorian buddhist
+
+statement ok
+SET Calendar = '${calendar}';
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+# A day past the end of its month is counted on into the next one.
+
+query
+SELECT timezone('UTC', strptime('2023-02-31 00:00 America/New_York', '%Y-%m-%d %H:%M %Z')) AS by_name,
+       timezone('UTC', strptime('2023-04-31 12:00 America/New_York', '%Y-%m-%d %H:%M %Z')) AS next_day,
+       timezone('UTC', strptime('2023-02-31 00:00 +00', ['%Y-%m-%d %H:%M', '%Y-%m-%d %H:%M %z'])) AS by_offset,
+       timezone('UTC', strptime('2023-02-31 00:00', ['%Y-%m-%d %H:%M %z', '%Y-%m-%d %H:%M'])) AS by_session;
+----
+by_name	next_day	by_offset	by_session
+2023-03-03 05:00:00	2023-05-01 16:00:00	2023-03-03 00:00:00	2023-03-02 23:00:00
+
+
+query
+SELECT id, timezone('UTC', strptime(s, ['%Y-%m-%d %H:%M:%S.%f %z', '%Y-%m-%d %I:%M %p %Z', '%G-%V-%u %Z', '%Y-%j %Z', '%Y %U %w %Z', '%Y/%W/%w %Z', '%d.%m.%y'])) AS utc
+FROM (VALUES (1, '2024-01-01 00:00:00.5 -04:56:02'), (2, '2024-01-01 00:00:00.000001 +05:30'),
+             (3, '2024-07-04 12:30 AM America/New_York'), (4, '2024-07-04 12:30 pm America/New_York'),
+             (5, '2020-53-5 Etc/GMT+2'), (6, '2024-366 UTC'), (7, '2024 09 4 UTC'), (8, '2024/09/4 UTC'),
+             (9, '01.07.69'), (10, '01.07.68'), (11, NULL), (12, 'epoch')) t(id, s) ORDER BY id;
+----
+id	utc
+1	2024-01-01 04:56:02.5
+2	2023-12-31 18:30:00.000001
+3	2024-07-04 04:30:00
+4	2024-07-04 16:30:00
+5	2021-01-01 02:00:00
+6	2024-12-31 00:00:00
+7	2024-03-07 00:00:00
+8	2024-02-29 00:00:00
+9	1969-06-30 23:00:00
+10	2068-06-30 22:00:00
+11	NULL
+12	1970-01-01 00:00:00
+
+
+# A zone that nobody knows is an error, or the next format's turn.
+
+query
+SELECT try_strptime('2024-01-01 Nowhere/Land', '%Y-%m-%d %Z') AS none,
+       timezone('UTC', try_strptime('2024-01-01 Nowhere/Land', ['%Y-%m-%d %Z', '%Y-%m-%d Nowhere/Land'])) AS next_format;
+----
+none	next_format
+NULL	2023-12-31 23:00:00
+
+
+statement error
+SELECT strptime('2024-01-01 Nowhere/Land', ['%Y-%m-%d %Z', '%Y-%m-%d Nowhere/Land']);
+----
+db error: ERROR: Unknown TimeZone 'Nowhere/Land'!<slt:ignore>
+
+
+query
+SELECT id, epoch_ns(try_strptime(s, '%Y-%m-%d %H:%M:%S.%n %Z')) AS ns
+FROM (VALUES (1, '2262-04-11 23:47:16.854775806 UTC'), (2, '2262-04-11 23:47:16.854775807 UTC'), (3, '2262-04-12 01:47:16.854775806 Etc/GMT-2'),
+             (4, '1677-09-21 00:12:43.145224194 UTC'), (5, '1677-09-21 00:12:43.145224193 UTC'), (6, '1969-12-31 23:59:59.999999999 UTC'), (7, '1970-01-01 00:00:00.5 UTC')) t(id, s) ORDER BY id;
+----
+id	ns
+1	9223372036854775806
+2	NULL
+3	9223372036854775806
+4	-9223372036854775806
+5	NULL
+6	-1
+7	500000000
+
+
+statement error
+SELECT strptime('2262-04-11 23:47:16.854775807 UTC', '%Y-%m-%d %H:%M:%S.%n %Z');
+----
+db error: ERROR: ICU date overflows timestamp_ns range
+
+
+endloop
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

@@ -39,6 +39,8 @@ struct PqCodebook {
   std::vector<float> transposed;
 };
 
+void TransposeCentroids(const PqCodebook& pq, float* out);
+
 void TransposePqCentroids(PqCodebook& pq);
 
 void TrainPq(PqCodebook& pq, const float* x, size_t n, uint32_t niter);

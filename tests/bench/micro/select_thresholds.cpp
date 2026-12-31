@@ -278,7 +278,7 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         // duckdb's own scan loop granularity: <=2048-row flat scans into one
         // big scratch, then a single dictionary slice of the hits. A flat scan
         // reads its start from the state.
-        duckdb::FlatVector::ValidityMutable(scratch).Reset();
+        duckdb::FlatVector::ValidityMutable(scratch).Reset(w);
         for (uint64_t off = 0; off < w; off += kVec) {
           const auto n = std::min(kVec, w - off);
           fn.scan(segment, st, n, scratch, off,

@@ -123,6 +123,9 @@ struct NestedToVarcharCast {
 
   static void WriteLists(const Vector& vector, const NestedChildText& child,
                          Vector& result, idx_t count);
+  static void WriteMaps(const Vector& vector, const NestedChildText& key,
+                        const NestedChildText& value, Vector& result,
+                        idx_t count);
   static void WriteStructs(const Vector& vector,
                            std::span<const NestedField> fields,
                            std::span<const std::string> frame, Vector& result,

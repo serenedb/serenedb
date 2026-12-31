@@ -31,7 +31,9 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
 #include "iresearch/vector/rows.hpp"
+#include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/union.hpp"
 #include "iresearch/vector/writer.hpp"
 
@@ -234,6 +236,24 @@ void WriteStringLists(const NestedLists& lists, const NestedChildText& child,
   });
 }
 
+template<typename WRITE>
+IRS_FORCE_INLINE void WriteElements(NestedTextRows& rows, list_entry_t list,
+                                    idx_t max_length, char open, char close,
+                                    WRITE&& write) {
+  rows.WriteUpTo(max_length, [&](char* out) IRS_FORCE_INLINE {
+    *out++ = open;
+    const auto end = list.offset + list.length;
+    for (auto i = list.offset; i < end; i++) {
+      out = write(out, i);
+      memcpy(out, ", ", 2);
+      out += 2;
+    }
+    out -= list.length > 0 ? 2 : 0;
+    *out++ = close;
+    return out;
+  });
+}
+
 template<typename WRITER>
 IRS_NO_INLINE void WriteValueLists(const NestedLists& lists,
                                    value_text::State& state, Vector& result,
@@ -245,25 +265,121 @@ IRS_NO_INLINE void WriteValueLists(const NestedLists& lists,
   ChooseNestedWriter<WRITER>(state, format, sample.offset, sample.length);
   NestedTextRows rows(result, count);
   WRITER::With(state, [&](auto write) IRS_FORCE_INLINE {
+    static_assert(WRITER::MAX_BYTES >= NULL_TEXT.size());
     const VectorRows elements(format);
     const auto* const values = UnifiedVectorFormat::GetData<Value>(format);
     lists.ForEach(rows, count, [&](list_entry_t list) IRS_FORCE_INLINE {
       const auto max_length = 2 + list.length * (WRITER::MAX_BYTES + 2);
-      rows.WriteUpTo(max_length, [&](char* out) IRS_FORCE_INLINE {
-        static_assert(WRITER::MAX_BYTES >= NULL_TEXT.size());
-        *out++ = '[';
-        const auto end = list.offset + list.length;
-        for (auto i = list.offset; i < end; i++) {
-          const auto idx = elements.Index(i);
-          out =
-            elements.Valid(idx) ? write(out, values[idx]) : WriteNullText(out);
-          memcpy(out, ", ", 2);
-          out += 2;
+      WriteElements(rows, list, max_length, '[', ']',
+                    [&](char* out, idx_t i) IRS_FORCE_INLINE {
+                      const auto idx = elements.Index(i);
+                      return elements.Valid(idx) ? write(out, values[idx])
+                                                 : WriteNullText(out);
+                    });
+    });
+  });
+}
+
+struct MapEntries {
+  explicit MapEntries(const Vector& vector) {
+    const auto& fields = StructVector::GetEntries(vector);
+    vector.ToUnifiedFormat(entries);
+    fields[0].ToUnifiedFormat(keys);
+    fields[1].ToUnifiedFormat(values);
+  }
+
+  UnifiedVectorFormat entries;
+  UnifiedVectorFormat keys;
+  UnifiedVectorFormat values;
+};
+
+constexpr std::string_view NULL_KEY_TEXT = "invalid";
+
+void WriteStringMaps(const NestedLists& maps, const NestedChildText& key,
+                     const NestedChildText& value, Vector& result,
+                     idx_t count) {
+  const MapEntries formats(maps.Elements());
+  const VectorRows entries(formats.entries);
+  const VectorRows keys(formats.keys);
+  const VectorRows values(formats.values);
+  const auto* const key_texts =
+    UnifiedVectorFormat::GetData<string_t>(formats.keys);
+  const auto* const value_texts =
+    UnifiedVectorFormat::GetData<string_t>(formats.values);
+  NestedTextRows rows(result, count);
+  maps.ForEach(rows, count, [&](list_entry_t map) IRS_FORCE_INLINE {
+    rows.Write(2 * map.length, [&](auto& text) IRS_FORCE_INLINE {
+      text.Raw("{");
+      for (idx_t i = 0; i < map.length; i++) {
+        if (i > 0) {
+          text.Raw(", ");
         }
-        out -= list.length > 0 ? 2 : 0;
-        *out++ = ']';
-        return out;
-      });
+        const auto entry = map.offset + i;
+        const auto key_idx = keys.Index(entry);
+        if (!entries.Valid(entries.Index(entry))) {
+          text.Raw(NULL_TEXT);
+        } else if (!keys.Valid(key_idx)) {
+          text.Raw(NULL_KEY_TEXT);
+        } else {
+          text.Value(2 * i, key, true, key_texts[key_idx]);
+          text.Raw("=");
+          const auto value_idx = values.Index(entry);
+          text.Value(2 * i + 1, value, values.Valid(value_idx),
+                     value_texts[value_idx]);
+        }
+      }
+      text.Raw("}");
+    });
+  });
+}
+
+template<typename WRITER>
+IRS_NO_INLINE void WriteValueMaps(const NestedLists& maps,
+                                  value_text::State& state, Vector& result,
+                                  idx_t count) {
+  using Value = WRITER::Value;
+  const MapEntries formats(maps.Elements());
+  const auto sample = maps.Sample(count, NumberText::SHAPE_SAMPLE);
+  ChooseNestedWriter<WRITER>(state, formats.values, sample.offset,
+                             sample.length);
+  NestedTextRows rows(result, count);
+  WRITER::With(state, [&](auto write) IRS_FORCE_INLINE {
+    constexpr idx_t ENTRY_BYTES =
+      std::max<idx_t>(NULL_KEY_TEXT.size(), 1 + WRITER::MAX_BYTES) + 2;
+    const VectorRows entries(formats.entries);
+    const VectorRows keys(formats.keys);
+    const VectorRows values(formats.values);
+    const auto* const key_texts =
+      UnifiedVectorFormat::GetData<string_t>(formats.keys);
+    const auto* const data =
+      UnifiedVectorFormat::GetData<Value>(formats.values);
+    maps.ForEach(rows, count, [&](list_entry_t map) IRS_FORCE_INLINE {
+      auto max_length = 2 + map.length * ENTRY_BYTES;
+      const auto end = map.offset + map.length;
+      for (auto i = map.offset; i < end; i++) {
+        const auto key = keys.Index(i);
+        max_length += keys.Valid(key) ? 2 * key_texts[key].GetSize() + 2 : 0;
+      }
+      WriteElements(rows, map, max_length, '{', '}',
+                    [&](char* out, idx_t i) IRS_FORCE_INLINE {
+                      const auto key = keys.Index(i);
+                      if (!entries.Valid(entries.Index(i))) {
+                        return WriteNullText(out);
+                      }
+                      if (!keys.Valid(key)) {
+                        memcpy(out, NULL_KEY_TEXT.data(), NULL_KEY_TEXT.size());
+                        return out + NULL_KEY_TEXT.size();
+                      }
+                      const auto text = key_texts[key].AsView();
+                      out = NestedToVarcharCast::WriteString(
+                        out, text,
+                        NestedToVarcharCast::NeedsQuotes(
+                          text, NestedToVarcharCast::QUOTE_BYTES));
+                      *out++ = '=';
+                      const auto value = values.Index(i);
+                      return values.Valid(value) ? write(out, data[value])
+                                                 : WriteNullText(out);
+                    });
     });
   });
 }
@@ -570,6 +686,24 @@ void NestedToVarcharCast::WriteLists(const Vector& vector,
   VisitNestedWriter(lists.Elements().GetType(), child, state,
                     [&]<typename WRITER> {
                       WriteValueLists<WRITER>(lists, state, result, count);
+                    });
+}
+
+void NestedToVarcharCast::WriteMaps(const Vector& vector,
+                                    const NestedChildText& key,
+                                    const NestedChildText& value,
+                                    Vector& result, idx_t count) {
+  SDB_ASSERT(key.is_string && !value.NeedsCast());
+  const NestedLists maps(vector);
+  if (value.is_string) {
+    WriteStringMaps(maps, key, value, result, count);
+    return;
+  }
+  SDB_ASSERT(key.quote_bytes == &QUOTE_BYTES);
+  value_text::State state;
+  VisitNestedWriter(MapVector::GetValues(vector).GetType(), value, state,
+                    [&]<typename WRITER> {
+                      WriteValueMaps<WRITER>(maps, state, result, count);
                     });
 }
 

@@ -127,6 +127,14 @@ struct DictionaryView {
   bool IsReusable(idx_t limit = std::numeric_limits<idx_t>::max()) const {
     return size != 0 && size < limit && !id.empty();
   }
+  bool SavesWork(idx_t rows, idx_t limit) const {
+    if (id.empty()) {
+      // no id - can't cache across vectors, only use dict path if it is much
+      // smaller than the chunk
+      return size != 0 && 2 * size < rows;
+    }
+    return IsReusable(limit);
+  }
   bool IsLargeFor(idx_t rows) const {
     return size > STANDARD_VECTOR_SIZE && 2 * rows <= STANDARD_VECTOR_SIZE;
   }

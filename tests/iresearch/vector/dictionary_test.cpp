@@ -88,4 +88,14 @@ TEST(DictionaryViewTest, OnlyMoreValuesThanABatchAreTooManyForAHalfEmptyOne) {
   EXPECT_FALSE(larger.IsLargeFor(kHalf + 1));
 }
 
+TEST(DictionaryViewTest, WithoutAnIdValuesHaveToRepeatWithinTheBatch) {
+  const DictionaryView unnamed{.size = kValues};
+  EXPECT_TRUE(unnamed.SavesWork(2 * kValues + 1, kValues));
+  EXPECT_FALSE(unnamed.SavesWork(2 * kValues, kValues + 1));
+  const DictionaryView named{.id = "colors", .size = kValues};
+  EXPECT_TRUE(named.SavesWork(1, kValues + 1));
+  EXPECT_FALSE(named.SavesWork(2 * kValues + 1, kValues));
+  EXPECT_FALSE(DictionaryView{}.SavesWork(kRows, kValues));
+}
+
 }  // namespace

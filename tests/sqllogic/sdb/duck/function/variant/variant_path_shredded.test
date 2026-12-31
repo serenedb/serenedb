@@ -1,0 +1,54 @@
+control substitution on
+
+statement ok
+COPY (
+	SELECT * FROM (VALUES
+		(1, {'a': 'x', 'o': {'p': 1::INTEGER, 'q': 'left over'}}::VARIANT),
+		(2, {'o': {'q': [1, 2]}, 'z': {'n': NULL, 'm': 5}}::VARIANT),
+		(3, NULL::VARIANT),
+		(4, {'a': 7::INTEGER, 'o': 'no object'}::VARIANT),
+		(5, 'text'::VARCHAR::VARIANT),
+		(6, {'a': NULL}::VARIANT)
+	) t(id, v)
+) TO '${__TEST_DIR__}/variant_path_shredded.parquet' (
+	SHREDDING {v: 'STRUCT(a VARCHAR, o STRUCT(p INTEGER))'}
+)
+
+query
+SELECT
+	id,
+	variant_extract_string(v, 'a') AS a,
+	variant_extract_string(v, 'o') AS o,
+	variant_extract_string(v, 'z') AS z,
+	variant_exists(v, 'a') AS has_a
+FROM '${__TEST_DIR__}/variant_path_shredded.parquet'
+ORDER BY id
+----
+id	a	o	z	has_a
+1	x	{"p":1,"q":"left over"}	NULL	t
+2	NULL	{"q":[1,2]}	{"m":5,"n":null}	f
+3	NULL	NULL	NULL	NULL
+4	7	no object	NULL	t
+5	NULL	NULL	NULL	f
+6	NULL	NULL	NULL	t
+
+query
+SELECT
+	id,
+	variant_extract_string(v, 'a') AS a,
+	variant_extract_string(v, 'o') AS o,
+	variant_extract_string(v, 'z') AS z,
+	variant_exists(v, 'a') AS has_a
+FROM (
+	SELECT id, variant_normalize(v) AS v
+	FROM '${__TEST_DIR__}/variant_path_shredded.parquet'
+)
+ORDER BY id
+----
+id	a	o	z	has_a
+1	x	{"p":1,"q":"left over"}	NULL	t
+2	NULL	{"q":[1,2]}	{"m":5,"n":null}	f
+3	NULL	NULL	NULL	NULL
+4	7	no object	NULL	t
+5	NULL	NULL	NULL	f
+6	NULL	NULL	NULL	t

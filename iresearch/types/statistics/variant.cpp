@@ -20,6 +20,7 @@
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -190,14 +191,12 @@ optional_ptr<const BaseStatistics> VariantShreddedStats::FindChildStats(
       if (typed_value_type.id() != LogicalTypeId::STRUCT) {
         return nullptr;
       }
-      auto& object_fields = StructType::GetChildTypes(typed_value_type);
-      for (idx_t i = 0; i < object_fields.size(); i++) {
-        auto& object_field = object_fields[i];
-        if (object_field.first.GetIdentifierName() == component.key) {
-          return StructStats::GetChildStats(typed_value_stats, i);
-        }
+      const auto field =
+        VariantUtils::FindTypedField(typed_value_type, component.key);
+      if (!field.IsValid()) {
+        return nullptr;
       }
-      return nullptr;
+      return StructStats::GetChildStats(typed_value_stats, field.GetIndex());
     }
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),

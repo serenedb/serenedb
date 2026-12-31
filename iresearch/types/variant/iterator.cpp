@@ -12,6 +12,7 @@
 #include "iresearch/types/variant/iterator.hpp"
 
 #include "iresearch/types/variant/type_axis.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
@@ -212,6 +213,29 @@ VariantObjectIterator VariantNode::GetObjectChildren(
 
 VariantArrayIterator VariantNode::GetArrayChildren() const {
   return VariantArrayIterator(*this);
+}
+
+VariantNode VariantNode::GetField(const string_t& key) const {
+  if (kind == Kind::SHREDDED) {
+    const auto position =
+      VariantUtils::FindTypedField(shredded_format->logical_type, key.AsView());
+    if (position.IsValid()) {
+      const auto field = ResolveShredded(
+        unshredded, shredded_format->children[position.GetIndex()],
+        shredded_index);
+      if (!field.IsMissing()) {
+        return field;
+      }
+    }
+    if (!has_leftover) {
+      return Missing();
+    }
+  }
+  const auto nested = unshredded.GetNestedData();
+  const auto child = unshredded.FindChild(nested, key);
+  return child < nested.child_count
+           ? VariantNode(unshredded.GetChild(nested.children_idx + child))
+           : Missing();
 }
 
 //===--------------------------------------------------------------------===//

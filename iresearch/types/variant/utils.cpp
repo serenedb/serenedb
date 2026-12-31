@@ -26,6 +26,17 @@
 
 namespace duckdb {
 
+optional_idx VariantUtils::FindTypedField(const LogicalType& object,
+                                          std::string_view key) {
+  const auto& fields = StructType::GetChildTypes(object);
+  for (idx_t i = 0; i < fields.size(); i++) {
+    if (fields[i].first.GetIdentifierName() == key) {
+      return i;
+    }
+  }
+  return {};
+}
+
 void VariantUtils::FindChildValues(
   const UnifiedVariantVectorData& variant,
   const VariantPathComponent& component, const SelectionVector& rows,
@@ -53,15 +64,10 @@ void VariantUtils::FindChildValues(
   const string_t key(component.key);
   uint32_t child = 0;
   find([&](idx_t row, const VariantNestedData& nested) {
-    const auto has_key = [&] {
-      return variant.GetKey(row, variant.GetKeysIndex(
-                                   row, nested.children_idx + child)) == key;
-    };
-    if (child < nested.child_count && has_key()) {
-      return child;
-    }
-    for (child = 0; child < nested.child_count && !has_key();) {
-      ++child;
+    const PlainVariantNode object(variant, row, 0);
+    if (child >= nested.child_count ||
+        object.GetChildKey(nested.children_idx + child) != key) {
+      child = object.FindChild(nested, key);
     }
     return child;
   });

@@ -172,6 +172,7 @@ class VariantNode {
     VariantIterationOrder order = VariantIterationOrder::INTERNAL) const;
   //! Lazily iterates the element values of an ARRAY value
   VariantArrayIterator GetArrayChildren() const;
+  VariantNode GetField(const string_t& key) const;
 
  private:
   VariantNode(PlainVariantNode unshredded,

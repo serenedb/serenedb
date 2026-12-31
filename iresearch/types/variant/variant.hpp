@@ -321,6 +321,15 @@ class PlainVariantNode {
   const string_t& GetChildKey(idx_t child_index) const {
     return GetKey(GetChildKeyIndex(child_index));
   }
+  uint32_t FindChild(const VariantNestedData& object,
+                     const string_t& key) const {
+    uint32_t child = 0;
+    while (child < object.child_count &&
+           GetChildKey(object.children_idx + child) != key) {
+      child++;
+    }
+    return child;
+  }
   PlainVariantNode GetChild(idx_t child_index) const {
     return InSameRow(variant->GetValuesIndex(row, child_index));
   }

@@ -64,19 +64,16 @@ bool TryShreddedExtractRecursive(
     return false;
   }
 
-  // find the type in the struct type
-  auto& child_types = StructType::GetChildTypes(typed_value.GetType());
-  auto& child_entries = StructVector::GetEntries(typed_value);
-  for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
-    auto& entry = child_types[child_idx];
-    if (entry.first.GetIdentifierName() == component.key) {
-      // key found - move onto next component
-      return TryShreddedExtractRecursive(child_entries[child_idx], components,
-                                         result, count, path_index + 1);
-    }
+  const auto field =
+    VariantUtils::FindTypedField(typed_value.GetType(), component.key);
+  if (!field.IsValid()) {
+    // key not found - bail (FIXME: could we emit constant NULL here?)
+    return false;
   }
-  // key not found - bail (FIXME: could we emit constant NULL here?)
-  return false;
+  // key found - move onto next component
+  return TryShreddedExtractRecursive(
+    StructVector::GetEntries(typed_value)[field.GetIndex()], components, result,
+    count, path_index + 1);
 }
 
 bool TryFromShreddedExtract(const Vector& variant_vec,

@@ -12,9 +12,11 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/selection.hpp"
 
 namespace duckdb {
@@ -22,6 +24,8 @@ namespace duckdb {
 class VariantIterator;
 
 struct VariantUtils {
+  static optional_idx FindTypedField(const LogicalType& object,
+                                     std::string_view key);
   static void FindChildValues(const UnifiedVariantVectorData& variant,
                               const VariantPathComponent& component,
                               const SelectionVector& rows, idx_t count,

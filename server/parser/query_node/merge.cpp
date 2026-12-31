@@ -92,7 +92,7 @@ bool MergeQueryNode::Equals(const QueryNode* other_p) const {
       return false;
     }
     for (idx_t i = 0; i < entry.second.size(); i++) {
-      if (!MergeIntoAction::Equals(*entry.second[i], *other_entry->second[i])) {
+      if (!entry.second[i]->Equals(*other_entry->second[i])) {
         return false;
       }
     }

@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -43,7 +44,7 @@ bool UpdateQueryNode::Equals(const QueryNode* other_p) const {
   if (!TableRef::Equals(from_table, other.from_table)) {
     return false;
   }
-  if (!UpdateSetInfo::Equals(set_info, other.set_info)) {
+  if (!irs::utils::AreEqual(set_info, other.set_info)) {
     return false;
   }
   return ParsedExpression::NamedListEquals(returning_list,

@@ -16,6 +16,7 @@
 
 #include <ranges>
 
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/keyword_helper.hpp"
@@ -110,7 +111,7 @@ bool InsertQueryNode::Equals(const QueryNode* other_p) const {
   } else if (select_statement || other.select_statement) {
     return false;
   }
-  return OnConflictInfo::Equals(on_conflict_info, other.on_conflict_info) &&
+  return irs::utils::AreEqual(on_conflict_info, other.on_conflict_info) &&
          ParsedExpression::NamedListEquals(returning_list,
                                            other.returning_list);
 }

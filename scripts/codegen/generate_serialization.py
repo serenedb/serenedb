@@ -433,7 +433,8 @@ class Class:
         own = " && ".join(member.equals() for member in sorted(self.compared(), key=lambda member: member.cost))
         root = self.root.name
         if self is self.root:
-            return f"\nbool {root}::Equals(const {root} &other) const {{\n\tStackDepth::Check();\n\treturn {own};\n}}\n"
+            check = "\tStackDepth::Check();\n" if self.class_type else ""
+            return f"\nbool {root}::Equals(const {root} &other) const {{\n{check}\treturn {own};\n}}\n"
         if not own:
             return f"\nbool {self.name}::Equals(const {root} &other) const {{\n\treturn {root}::Equals(other);\n}}\n"
         return (
@@ -492,7 +493,9 @@ class Class:
         arguments = ", ".join(self.find(name).copied() for name in self.constructor)
         code = f"\tauto copy = std::unique_ptr<{self.name}>(new {self.name}({arguments}));\n"
         code += "".join(member.copy_to("copy->") for member in self.own() if member.name not in self.constructor)
-        if self.base.copied:
+        if not self.base:
+            code += "\treturn copy;\n"
+        elif self.base.copied:
             code += "\treturn WithChildren(std::move(copy));\n"
         else:
             code = f"\tStackDepth::Check();\n{code}\tcopy->CopyBase(*this);\n\treturn copy;\n"

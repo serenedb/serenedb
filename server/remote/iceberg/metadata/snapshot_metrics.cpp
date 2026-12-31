@@ -169,8 +169,8 @@ void ForEachMetric(const IcebergDataFile& file, Add&& add) {
 }  // namespace
 
 void IcebergFileMetrics::Add(const IcebergDataFile& file) {
-  files_size = IcebergUtils::AddFileSizeChecked(files_size,
-                                                file.GetContentSizeInBytes());
+  files_size =
+    IcebergUtils::AddFileSizeChecked(files_size, file.GetContentSizeInBytes());
   ForEachMetric(file, [&](const FileMetric& metric, int64_t count) {
     this->*metric.field += count;
   });
@@ -310,9 +310,8 @@ void IcebergSnapshotMetrics::RemoveManifestEntry(
   const IcebergManifestEntry& manifest_entry) {
   auto& data_file = manifest_entry.data_file;
   if (!magic_enum::enum_contains(data_file.content)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("Unsupported Iceberg manifest entry content type"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Unsupported Iceberg manifest entry content type"));
   }
   const auto content_size =
     IcebergUtils::AddFileSizeChecked(0, data_file.GetContentSizeInBytes());

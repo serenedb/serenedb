@@ -448,10 +448,10 @@ WindowExpression:
 SetScope:
   type: "SetScope"
   rules:
-    - LocalScope
-    - GlobalScope
-    - SessionScope
-    - VariableScope
+    - LocalScope: SetScope::LOCAL
+    - GlobalScope: SetScope::GLOBAL
+    - SessionScope: SetScope::SESSION
+    - VariableScope: SetScope::VARIABLE
     - SettingScope
     - RoleScope
 
@@ -930,6 +930,14 @@ QualifiedName:
     - CatalogReservedSchemaIdentifier
     - SchemaReservedIdentifier
 
+QualifiedNameList:
+  type: "std::vector<QualifiedName>"
+  rules:
+    - AllConstraints: "{}"
+    - ConstraintsToSet
+    - DefaultPrivInSchema
+    - NamedConstraints
+
 GroupByNode:
   type: "GroupByNode"
   rules:
@@ -1126,14 +1134,14 @@ ObjectType:
 RoleSpec:
   type: "RoleSpec"
   rules:
-    - AllRoles
+    - AllRoles: "{}"
     - AlterRoleTarget
     - GrantedBy
     - Grantee
     - GroupGrantee
     - OwnerRoleSpec
     - PlainRole
-    - PublicGrantee
+    - PublicGrantee: 'RoleSpec{Identifier{"public"}}'
     - SchemaAuthorization
     - SpecialRole
     - TablespaceOwner
@@ -1142,7 +1150,7 @@ RoleAttributes:
   type: "RoleAttributes"
   rules:
     - ConnLimitOption
-    - PasswordNullOption
+    - PasswordNullOption: "{.password = std::string{}, .null_password = true}"
     - PasswordOption
     - RoleFlag
     - RoleOption
@@ -1161,7 +1169,7 @@ RoleClause:
 SettingsClause:
   type: "SettingsClause"
   rules:
-    - ResetAllClause
+    - ResetAllClause: "{.reset_all = true}"
     - ResetClause
     - SetClause
     - SetFromCurrentClause
@@ -1994,10 +2002,6 @@ overrides:
   MacroParameters: "std::vector<ParameterClause>"
   PartitionOptions: "std::vector<SharedExpression>"
   SortedOptions: "std::vector<ParsedSortKey>"
-  DefaultPrivInSchema: "std::vector<QualifiedName>"
-  ConstraintsToSet: "std::vector<QualifiedName>"
-  AllConstraints: "std::vector<QualifiedName>"
-  NamedConstraints: "std::vector<QualifiedName>"
   MemberOptionList: "std::vector<MemberOptionClause>"
   ServerOptions: "std::vector<ServerOption>"
   OrderByExpression: "OrderByNode"

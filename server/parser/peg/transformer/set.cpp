@@ -146,14 +146,6 @@ PEGTransformerFactory::TransformSetSessionCharacteristics(
   return std::make_unique<SetTransactionStatement>(modes, SetScope::SESSION);
 }
 
-// SetAssignment <- VariableAssign VariableList
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformSetAssignment(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> variable_list) {
-  return variable_list;
-}
-
 Identifier PEGTransformerFactory::TransformSettingPath(
   PEGTransformer& transformer, const Identifier& setting_name,
   const std::optional<std::vector<Identifier>>& dot_identifier) {
@@ -185,11 +177,6 @@ PEGTransformerFactory::TransformSetConstraintsStatement(
   statement->names = names;
   statement->deferred = time == ConstraintCheckMode::DEFERRED;
   return statement;
-}
-
-std::vector<QualifiedName> PEGTransformerFactory::TransformAllConstraints(
-  PEGTransformer& transformer) {
-  return {};
 }
 
 // SetStatement <- 'SET' SetAssignmentOrTimeZone
@@ -287,38 +274,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformSetValueOn(
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformSetValueOff(
   PEGTransformer& transformer) {
   return ConstantExpression::String("off");
-}
-
-// VariableList <- List(SetValue)
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformVariableList(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> set_value) {
-  return set_value;
-}
-
-// VariableScope <- 'VARIABLE'
-SetScope PEGTransformerFactory::TransformVariableScope(
-  PEGTransformer& transformer) {
-  return SetScope::VARIABLE;
-}
-
-// LocalScope <- 'LOCAL'
-SetScope PEGTransformerFactory::TransformLocalScope(
-  PEGTransformer& transformer) {
-  return SetScope::LOCAL;
-}
-
-// SessionScope <- 'SESSION'
-SetScope PEGTransformerFactory::TransformSessionScope(
-  PEGTransformer& transformer) {
-  return SetScope::SESSION;
-}
-
-// GlobalScope <- 'GLOBAL'
-SetScope PEGTransformerFactory::TransformGlobalScope(
-  PEGTransformer& transformer) {
-  return SetScope::GLOBAL;
 }
 
 static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(

@@ -77,9 +77,8 @@ class LogicalAggregate : public LogicalOperator {
     return grouping_sets.size() <= 1 && grouping_functions.empty();
   }
   bool GroupsByAll() const {
-    return grouping_sets.empty() ||
-           (grouping_sets.size() == 1 &&
-            grouping_sets[0].size() == groups.size());
+    return grouping_sets.empty() || (grouping_sets.size() == 1 &&
+                                     grouping_sets[0].size() == groups.size());
   }
   bool IgnoresDuplicates() const;
   bool KeepsAnyRow() const;

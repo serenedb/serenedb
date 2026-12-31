@@ -430,14 +430,6 @@ void CompressedMaterialization::ReplaceAbove(
   ancestors.Verify(*root, replaced_subtree);
 }
 
-void CompressedMaterialization::GetReferencedBindings(
-  const Expression& root_expr, column_binding_set_t& referenced_bindings) {
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    root_expr, [&](const BoundColumnRefExpression& col_ref) {
-      referenced_bindings.insert(col_ref.Binding());
-    });
-}
-
 bool CompressedMaterialization::IsVariantWrapperFunction(
   const BoundFunctionExpression& expr) {
   const auto& function_name = expr.Function().GetName();
@@ -814,7 +806,7 @@ void CompressedMaterialization::CreateDecompressProjection(
   column_binding_set_t read_bindings;
   if (feeds_projection) {
     for (auto& expression : parent->expressions) {
-      GetReferencedBindings(*expression, read_bindings);
+      CollectColumns(*expression, read_bindings);
     }
   }
 

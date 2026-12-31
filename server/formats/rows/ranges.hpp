@@ -23,7 +23,6 @@
 #include <absl/synchronization/mutex.h>
 
 #include <functional>
-#include <optional>
 #include <span>
 
 #include "iresearch/parallel/interrupt.hpp"
@@ -396,7 +395,7 @@ class RowIntake {
   RowTurn TakeViews(idx_t want, std::vector<RowView>& views,
                     optional_ptr<TableFunctionInput> input);
   bool Read(
-    idx_t range, idx_t want,
+    idx_t want,
     const std::function<void(const std::vector<RowView>&)>& read = nullptr);
   RowTurn Claim(optional_ptr<TableFunctionInput> input);
   void Cut(idx_t end, CSVState origin = CSVState::RECORD_SEPARATOR,
@@ -419,7 +418,7 @@ class RowIntake {
   };
 
   bool ClaimRead();
-  bool ReadViews(idx_t range, idx_t want, std::vector<RowView>& views);
+  bool ReadViews(idx_t want, std::vector<RowView>& views);
   RowTurn ClaimTurn(optional_ptr<TableFunctionInput> input);
 
  private:
@@ -524,6 +523,7 @@ class RowRangeReader {
   const RowDialect& dialect;
   const idx_t columns;
   RowWindow window;
+  RowIntake taken;
   RowCursor cursor;
   RowFields fields;
   idx_t emitted_rows = 0;
@@ -597,7 +597,6 @@ class RowRangeReader {
   bool cut_odd = false;
   bool cut_quote = false;
   idx_t cuts[2] = {DConstants::INVALID_INDEX, DConstants::INVALID_INDEX};
-  std::optional<RowIntake> taken;
 };
 
 }  // namespace duckdb

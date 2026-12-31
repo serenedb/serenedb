@@ -11,7 +11,6 @@
 
 #include "server/planner/operator/any_join.hpp"
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/function.hpp"
@@ -31,10 +30,7 @@ void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
     return;
   }
 
-  irs::containers::FlatHashSet<TableIndex> left_bindings;
-  irs::containers::FlatHashSet<TableIndex> right_bindings;
-  LogicalJoin::GetTableReferences(*any_join.children[0], left_bindings);
-  LogicalJoin::GetTableReferences(*any_join.children[1], right_bindings);
+  const JoinTables tables{*any_join.children[0], *any_join.children[1]};
 
   std::vector<std::unique_ptr<Expression>> expressions;
   expressions.push_back(std::move(any_join.condition));
@@ -45,24 +41,17 @@ void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
     if (BoundComparisonExpression::IsComparison(*expression)) {
       auto& comparison = downCast<BoundFunctionExpression>(*expression);
       auto left_side = JoinSide::GetCurrentJoinSide(
-        BoundComparisonExpression::Left(comparison), left_bindings,
-        right_bindings);
+        BoundComparisonExpression::Left(comparison), tables.left, tables.right);
       auto right_side = JoinSide::GetCurrentJoinSide(
-        BoundComparisonExpression::Right(comparison), left_bindings,
-        right_bindings);
+        BoundComparisonExpression::Right(comparison), tables.left,
+        tables.right);
       if ((left_side == JoinSide::LEFT && right_side == JoinSide::RIGHT) ||
           (left_side == JoinSide::RIGHT && right_side == JoinSide::LEFT)) {
-        auto comparison_type = expression->GetExpressionType();
-        auto left =
-          std::move(BoundComparisonExpression::LeftMutable(comparison));
-        auto right =
-          std::move(BoundComparisonExpression::RightMutable(comparison));
+        auto& condition =
+          conditions.emplace_back(JoinCondition::FromComparison(*expression));
         if (left_side == JoinSide::RIGHT) {
-          std::swap(left, right);
-          comparison_type = FlipComparisonExpression(comparison_type);
+          condition.Swap();
         }
-        conditions.emplace_back(std::move(left), std::move(right),
-                                comparison_type);
         comparison_count++;
         continue;
       }

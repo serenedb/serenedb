@@ -14,7 +14,6 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -126,18 +125,15 @@ static bool IsCanonicalComparisonJoin(const LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(plan);
-    irs::containers::FlatHashSet<TableIndex> left_bindings;
-    irs::containers::FlatHashSet<TableIndex> right_bindings;
-    LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
-    LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
+    const JoinTables tables{*join.children[0], *join.children[1]};
     for (auto& condition : join.conditions) {
       if (!condition.IsComparison()) {
         continue;
       }
-      auto left_side = JoinSide::GetCurrentJoinSide(
-        condition.GetLHS(), left_bindings, right_bindings);
-      auto right_side = JoinSide::GetCurrentJoinSide(
-        condition.GetRHS(), left_bindings, right_bindings);
+      auto left_side = JoinSide::GetCurrentJoinSide(condition.GetLHS(),
+                                                    tables.left, tables.right);
+      auto right_side = JoinSide::GetCurrentJoinSide(condition.GetRHS(),
+                                                     tables.left, tables.right);
       // A condition side can be independent of both children, for example a
       // constant or an outer reference. It is non-canonical only when it
       // requires the opposite child or both children.

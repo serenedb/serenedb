@@ -312,9 +312,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
   score_t BlockScore(uint32_t k) {
-    return _block_scores.Get(k, [&] IRS_FORCE_INLINE {
-      return BoundScore(_walk.Index().Bound(k));
-    });
+    return _block_scores.Get(
+      k, [&] IRS_FORCE_INLINE { return BoundScore(_walk.Index().Bound(k)); });
   }
 
   score_t RunScore(uint32_t r) {

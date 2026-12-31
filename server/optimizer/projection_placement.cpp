@@ -926,12 +926,7 @@ bool FindPlacement(
       break;
     }
     column_binding_set_t dependency_bindings;
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      *current_expression, [&](const BoundColumnRefExpression& colref) {
-        if (colref.Depth() == 0) {
-          dependency_bindings.insert(colref.Binding());
-        }
-      });
+    CollectColumns(*current_expression, dependency_bindings);
     if (OperatorReferencesAnyBinding(op, dependency_bindings)) {
       can_credit_input_transport = false;
     }

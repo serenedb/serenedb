@@ -14,7 +14,6 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -131,17 +130,17 @@ void HistogramFinalizeFunction(Vector& state_vector,
       return state.hist->size();
     },
     [&] {
-      return [&keys = MapVector::GetKeys(result),
-              counts = FlatVector::GetDataMutable<uint64_t>(
-                MapVector::GetValues(result))](const HIST_STATE& state,
-                                               idx_t row) {
-        for (auto& entry : *state.hist) {
-          OP::template HistogramFinalize<T>(entry.first, keys, row);
-          counts[row] = entry.second;
-          row++;
-        }
-        return row;
-      };
+      return
+        [&keys = MapVector::GetKeys(result),
+         counts = FlatVector::GetDataMutable<uint64_t>(
+           MapVector::GetValues(result))](const HIST_STATE& state, idx_t row) {
+          for (auto& entry : *state.hist) {
+            OP::template HistogramFinalize<T>(entry.first, keys, row);
+            counts[row] = entry.second;
+            row++;
+          }
+          return row;
+        };
     });
 }
 
@@ -236,9 +235,7 @@ std::unique_ptr<FunctionData> HistogramBindFunction(
   auto& arguments = input.GetArguments();
   D_ASSERT(arguments.size() == 1);
 
-  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(arguments[0]->GetReturnType());
   function.ReplaceImplementation(
     GetHistogramFunction(arguments[0]->GetReturnType()));
   function.SetRewriteCallback(RewriteHistogram,

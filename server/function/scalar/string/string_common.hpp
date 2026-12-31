@@ -86,29 +86,56 @@ idx_t FindWithFinder(const re2::LiteralFinder& finder,
                      idx_t haystack_size);
 idx_t FindShort(const unsigned char* haystack, idx_t haystack_size,
                 const unsigned char* needle, idx_t needle_size);
-idx_t FindSeveralBytes(const unsigned char* haystack, idx_t haystack_size,
-                       const unsigned char* needle, idx_t needle_size);
 idx_t FindStrInStr(const string_t& haystack_s, const string_t& needle_s);
-inline idx_t FindStrInStr(const unsigned char* haystack, idx_t haystack_size,
-                          const unsigned char* needle, idx_t needle_size) {
-  D_ASSERT(needle_size > 0);
-  return needle_size == 1
-           ? FindByte(haystack, haystack_size, *needle)
-           : FindSeveralBytes(haystack, haystack_size, needle, needle_size);
-}
-inline idx_t FindStrInStr(const unsigned char* haystack, idx_t haystack_size,
-                          const unsigned char* needle, idx_t needle_size,
-                          const re2::LiteralFinder& finder) {
-  D_ASSERT(needle_size > 0);
-  if (needle_size == 1) {
-    return FindByte(haystack, haystack_size, *needle);
-  }
+inline idx_t FindSeveralBytes(const unsigned char* haystack,
+                              idx_t haystack_size, const unsigned char* needle,
+                              idx_t needle_size,
+                              const re2::LiteralFinder& finder) {
   if (UseFinder(haystack_size, needle_size)) {
     const absl::string_view literal(const_char_ptr_cast(needle), needle_size);
     return FindWithFinder(finder, literal, haystack, haystack_size);
   }
   return FindShort(haystack, haystack_size, needle, needle_size);
 }
+inline idx_t FindStrInStr(const unsigned char* haystack, idx_t haystack_size,
+                          const unsigned char* needle, idx_t needle_size,
+                          const re2::LiteralFinder& finder) {
+  D_ASSERT(needle_size > 0);
+  return needle_size == 1 ? FindByte(haystack, haystack_size, *needle)
+                          : FindSeveralBytes(haystack, haystack_size, needle,
+                                             needle_size, finder);
+}
+
+class NeedleFinder {
+ public:
+  explicit NeedleFinder(const Vector& needles)
+    : _constant(needles.GetVectorType() == VectorType::CONSTANT_VECTOR) {}
+
+  const re2::LiteralFinder& Get(const string_t& needle, idx_t haystack_size) {
+    if (!_built && UseFinder(haystack_size, needle.GetSize())) {
+      _finder = re2::LiteralFinder(needle.AsView());
+      _built = _constant;
+    }
+    return _finder;
+  }
+
+  idx_t Find(const string_t& haystack, const string_t& needle) {
+    const auto haystack_size = haystack.GetSize();
+    const auto needle_size = needle.GetSize();
+    if (needle_size == 0) {
+      return 0;
+    }
+    return FindStrInStr(const_uchar_ptr_cast(haystack.GetData()), haystack_size,
+                        const_uchar_ptr_cast(needle.GetData()), needle_size,
+                        Get(needle, haystack_size));
+  }
+
+ private:
+  re2::LiteralFinder _finder;
+  bool _constant;
+  bool _built = false;
+};
+
 string_t SubstringASCII(Vector& result, const string_t& input, int64_t offset,
                         int64_t length);
 string_t SubstringUnicode(Vector& result, const string_t& input, int64_t offset,

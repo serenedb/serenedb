@@ -69,13 +69,8 @@ static std::unique_ptr<ParsedExpression> OnlyWhenMatched(
   const std::string& state, std::unique_ptr<ParsedExpression> value) {
   auto in_match = std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_NOT, CreateStructExtract(state, "is_empty"));
-  auto result = std::make_unique<CaseExpression>();
-  CaseCheck check;
-  check.when_expr = std::move(in_match);
-  check.then_expr = std::move(value);
-  result->CaseChecksMutable().push_back(std::move(check));
-  result->ElseMutable() = ConstantExpression::Null();
-  return std::move(result);
+  return std::make_unique<CaseExpression>(std::move(in_match), std::move(value),
+                                          ConstantExpression::Null());
 }
 
 //! struct_pack(v := <value>) is never NULL, which keeps a NULL the value holds
@@ -86,17 +81,8 @@ static std::unique_ptr<ParsedExpression> PackValue(
   value->SetAlias(Identifier(MATCH_RECOGNIZE_VALUE_FIELD));
   std::vector<std::unique_ptr<ParsedExpression>> fields;
   fields.push_back(std::move(value));
-  auto packed = FunctionExpression::Builtin("struct_pack", std::move(fields));
-
-  auto in_match = std::make_unique<OperatorExpression>(
-    ExpressionType::OPERATOR_NOT, CreateStructExtract(state, "is_empty"));
-  auto result = std::make_unique<CaseExpression>();
-  CaseCheck check;
-  check.when_expr = std::move(in_match);
-  check.then_expr = std::move(packed);
-  result->CaseChecksMutable().push_back(std::move(check));
-  result->ElseMutable() = ConstantExpression::Null();
-  return std::move(result);
+  return OnlyWhenMatched(
+    state, FunctionExpression::Builtin("struct_pack", std::move(fields)));
 }
 
 //! CASE WHEN <classifier> IN (symbols) THEN <column> END - NULL on every row
@@ -117,14 +103,9 @@ static std::unique_ptr<ParsedExpression> ClassifierMatches(
 static std::unique_ptr<ParsedExpression> ClassifiedValue(
   const std::string& state, const std::vector<std::string>& symbols,
   std::unique_ptr<ParsedExpression> value) {
-  auto matches_symbol = ClassifierMatches(state, symbols);
-  auto result = std::make_unique<CaseExpression>();
-  CaseCheck check;
-  check.when_expr = std::move(matches_symbol);
-  check.then_expr = std::move(value);
-  result->CaseChecksMutable().push_back(std::move(check));
-  result->ElseMutable() = ConstantExpression::Null();
-  return std::move(result);
+  return std::make_unique<CaseExpression>(ClassifierMatches(state, symbols),
+                                          std::move(value),
+                                          ConstantExpression::Null());
 }
 
 //! A reference to <symbol>.<column> resolves to that column on the last row the
@@ -1291,13 +1272,8 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(
   auto within = std::make_unique<BetweenExpression>(
     std::move(target), as_signed(StateField("match_start")),
     as_signed(StateField("match_end")));
-  auto result = std::make_unique<CaseExpression>();
-  CaseCheck check;
-  check.when_expr = std::move(within);
-  check.then_expr = std::move(at);
-  result->CaseChecksMutable().push_back(std::move(check));
-  result->ElseMutable() = ConstantExpression::Null();
-  expr_ptr = std::move(result);
+  expr_ptr = std::make_unique<CaseExpression>(std::move(within), std::move(at),
+                                              ConstantExpression::Null());
   return BindGenerated(expr_ptr, depth, root_expression);
 }
 

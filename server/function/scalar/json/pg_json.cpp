@@ -54,6 +54,8 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/execution/expression/state.hpp"
@@ -889,6 +891,19 @@ struct JsonRecordReader {
              : simdjson::TAPE_ERROR;
   }
 
+  void CheckDomain(const duckdb::Vector& records,
+                   const duckdb::SelectionVector& rows, duckdb::idx_t count) {
+    if (count == 0) {
+      return;
+    }
+    const auto& type = records.GetType();
+    duckdb::Vector values{type.Base(), nullptr};
+    values.Reinterpret(records);
+    values.Slice(rows, count);
+    duckdb::Vector checked{type, count};
+    duckdb::VectorOperations::Cast(*options.context, values, checked, count);
+  }
+
   duckdb::JSONTransformOptions options;
   duckdb::JSONTreeParser parser;
   duckdb::JSONStringWriter writer{
@@ -939,6 +954,10 @@ struct JsonRecordsetState final : duckdb::LocalTableFunctionState {
     }
     reader.decoder.Finish(reader.root, count);
     duckdb::FlatVector::SetSize(records, count);
+    if (records.GetType().IsDomain()) {
+      reader.CheckDomain(
+        records, *duckdb::FlatVector::IncrementalSelectionVector(), count);
+    }
   }
 
   simdjson::error_code ReadRecords(ondemand::document& doc,
@@ -1129,6 +1148,17 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
                 });
   }
   reader.decoder.Finish(reader.root, count);
+  if (result.GetType().IsDomain()) {
+    duckdb::FlatVector::SetSize(result, count);
+    duckdb::SelectionVector given{count};
+    duckdb::idx_t given_count = 0;
+    for (duckdb::idx_t row = 0; row < count; ++row) {
+      if (json.validity.RowIsValid(json.sel->get_index(row))) {
+        given.set_index(given_count++, row);
+      }
+    }
+    reader.CheckDomain(result, given, given_count);
+  }
 }
 
 template<typename Members>

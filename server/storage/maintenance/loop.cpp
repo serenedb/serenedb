@@ -489,6 +489,7 @@ yaclib::Future<> MaintenanceLoop() {
   auto& runtime = irs::AsyncRuntime::Get();
   auto& targets = GetTargets();
   Tick settled_commit = 0;
+  auto parked_since = Clock::now();
   try {
     while (!ShouldStop()) {
       auto [woken, wake] = yaclib::MakeContract<>();
@@ -499,7 +500,10 @@ yaclib::Future<> MaintenanceLoop() {
       auto next = Clock::time_point::max();
       if (HasMaintenanceWork(targets)) {
         co_await yaclib::On(runtime.Background());
-        irs::MergeAdmission::WakeParked();
+        if (const auto now = Clock::now(); now >= parked_since + kPoll) {
+          parked_since = now;
+          irs::MergeAdmission::WakeParked();
+        }
         next = RunMaintenanceTurn(targets, settled_commit);
       } else {
         metrics::Set(metrics::Gauge::CompactionPending, 0);

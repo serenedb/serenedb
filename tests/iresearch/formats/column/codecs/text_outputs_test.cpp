@@ -172,6 +172,28 @@ class TextOutputsTest : public TestBase {
   }
 };
 
+TEST_F(TextOutputsTest, PointReadsAnswerLengthsOfTexts) {
+  const Case c{"addresses", LogicalType::VARCHAR, All, [](uint64_t g) {
+                 return Value{absl::StrCat("https://example.org/", Mix(g))};
+               }};
+  const auto texts = ExpectedRows(c);
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  ASSERT_NO_FATAL_FAILURE(
+    WriteCase(dir, c, texts, irs::Compression::Default));
+  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+  const auto* col = r.Column(kField);
+  ASSERT_NE(nullptr, col);
+  for (const auto& output : Outputs(c.type)) {
+    SCOPED_TRACE(output.name);
+    irs::ColumnReader::PointReader points{r, *col, false, output.column};
+    duckdb::Vector out{output.column.Type(c.type), 1};
+    for (const uint64_t row : {uint64_t{7}, c.rows - 1}) {
+      ASSERT_TRUE(points.FetchRow(row, out, 0));
+      EXPECT_EQ(Expected(texts[row], output), out.GetValue(0)) << row;
+    }
+  }
+}
+
 TEST_F(TextOutputsTest, LengthsAndSlicesOfEveryShape) { TextCases(Check); }
 
 TEST_F(TextOutputsTest, LengthsAndSlicesOfConstants) { ConstantCases(Check); }

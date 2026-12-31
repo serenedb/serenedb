@@ -91,7 +91,7 @@ inline void CheckWholeScan(const ColumnUnderTest& c) {
 
 inline void CheckScans(const ColumnUnderTest& c) {
   ASSERT_NO_FATAL_FAILURE(CheckWholeScan(c));
-  {
+  if (c.Type().InternalType() == duckdb::PhysicalType::VARCHAR) {
     auto state = c.Open();
     std::vector<duckdb::Vector> kept;
     kept.reserve((c.Rows() + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE);

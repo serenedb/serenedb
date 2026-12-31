@@ -156,7 +156,8 @@ class ColumnFiltersTest : public TestBase {
     for (const auto cmp : {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL,
                            Cmp::COMPARE_LESSTHAN, Cmp::COMPARE_GREATERTHAN}) {
       const auto filter = tests::Compared(cmp, key);
-      for (const uint64_t read : {40, 700, STANDARD_VECTOR_SIZE}) {
+      for (const uint64_t read : {uint64_t{40}, uint64_t{700},
+                                  uint64_t{STANDARD_VECTOR_SIZE}}) {
         SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(cmp), " after ", read,
                                   " rows"));
         const auto filter_state = filter.State();
@@ -203,11 +204,12 @@ class ColumnFiltersTest : public TestBase {
     const auto filter = tests::NullChecked(false);
     const auto filter_state = filter.State();
     auto state = c.Open();
-    duckdb::Vector out{c.Type(), STANDARD_VECTOR_SIZE};
+    irs::ColumnReader::VectorScratch scratch{c.Type()};
     for (uint64_t anchor = 0; anchor < c.Rows();
          anchor += STANDARD_VECTOR_SIZE) {
-      duckdb::ConstantVector::SetNull(out, STANDARD_VECTOR_SIZE);
-      out.Flatten();
+      auto& out = scratch.Reset();
+      duckdb::FlatVector::ValidityMutable(out).SetAllInvalid(
+        STANDARD_VECTOR_SIZE);
       const auto span =
         std::min<uint64_t>(c.Rows() - anchor, STANDARD_VECTOR_SIZE);
       duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};

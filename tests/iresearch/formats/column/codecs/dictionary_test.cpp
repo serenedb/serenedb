@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -437,7 +438,7 @@ TEST_F(DictionaryTest, TextsOutliveTheirReader) {
         std::unique_ptr<duckdb::Vector> out;
         std::vector<std::pair<duckdb::idx_t, uint64_t>> rows;
       };
-      std::vector<Held> held;
+      std::deque<Held> held;
       const auto hold = [&]() -> Held& {
         auto& next = held.emplace_back();
         next.out = std::make_unique<duckdb::Vector>(
@@ -488,6 +489,9 @@ TEST_F(DictionaryTest, TextsOutliveTheirReader) {
                                 irs::NullCheckKind::None, *pass.out);
           for (duckdb::idx_t i = 0; i != kept; ++i) {
             pass.rows.emplace_back(sel.get_index(i), pos + sel.get_index(i));
+          }
+          for (auto* read : {&scan, &part, &gather, &point, &pass}) {
+            read->out->Flatten();
           }
         }
       }

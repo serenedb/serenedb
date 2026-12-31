@@ -67,9 +67,12 @@ add_library(
     analysis/tokenizers/wildcard_test.cpp
     analysis/tokenizers/wordnet_synonyms_test.cpp
     formats/array_tokenizer_test.cpp
+    formats/column/codecs/dictionary_test.cpp
+    formats/column/codecs/filters_test.cpp
     formats/column/codecs/paths_test.cpp
     formats/column/codecs/related_columns_test.cpp
     formats/column/codecs/row_collector_test.cpp
+    formats/column/codecs/text_outputs_test.cpp
     formats/column/columnstore_test.cpp
     formats/column/file_writer_test.cpp
     formats/column/filter/adaptive_filter_test.cpp

@@ -23,7 +23,6 @@ namespace duckdb {
 
 class Allocator;
 class ClientContext;
-class MergedSelections;
 class VectorCache;
 class Serializer;
 class Deserializer;
@@ -156,8 +155,6 @@ class DataChunk {
   //! Turning all Vectors into Dictionary Vectors, using 'sel'
   void Slice(const DataChunk& other, const SelectionVector& sel, idx_t count,
              idx_t col_offset = 0);
-  void Slice(DataChunk& other, const SelectionVector& sel, idx_t count,
-             MergedSelections& merged);
   //! Slice all vectors from other.data from "offset..end"
   void Slice(const DataChunk& other, idx_t offset, idx_t end);
 

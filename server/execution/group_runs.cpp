@@ -189,7 +189,7 @@ DataChunk& GroupRuns::Reduce(DataChunk& chunk, idx_t repeated_eighths,
   if (groups.ColumnCount() == 0) {
     groups.InitializeEmpty(chunk.GetTypes());
   }
-  groups.Slice(chunk, starts, count, merged);
+  groups.Slice(chunk, starts, count);
   return groups;
 }
 

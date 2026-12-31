@@ -26,7 +26,6 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
-#include "iresearch/vector/selection_cache.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 
 namespace duckdb {
@@ -65,7 +64,6 @@ class GroupRuns {
   template<bool kComparesValues>
   bool Mark(DataChunk& chunk, idx_t first, idx_t rows, idx_t most);
 
-  MergedSelections merged;
   validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
   idx_t skipped_rows = 0;
   idx_t failed = 0;

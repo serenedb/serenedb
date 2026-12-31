@@ -14,7 +14,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/string/regexp.hpp"
@@ -63,6 +67,17 @@ static std::vector<FunctionArgument>& GetFunctionArgumentsMutable(
   return downCast<FunctionExpression>(expr).GetArgumentsMutable();
 }
 
+static void CollectRelations(const ParsedExpression& expr,
+                             std::vector<Identifier>& relations) {
+  if (expr.GetExpressionClass() == ExpressionClass::STAR) {
+    relations.push_back(downCast<StarExpression>(expr).RelationName());
+    return;
+  }
+  ParsedExpressionIterator::EnumerateChildren(
+    expr,
+    [&](const ParsedExpression& child) { CollectRelations(child, relations); });
+}
+
 StarExpressionType Binder::FindStarExpression(
   std::unique_ptr<ParsedExpression>& expr, StarExpression** star, bool is_root,
   bool in_columns) {
@@ -72,9 +87,10 @@ StarExpressionType Binder::FindStarExpression(
     auto res = FindStarExpression(operator_expr.GetChildrenMutable()[0], star,
                                   is_root, in_columns);
     if (res != StarExpressionType::STAR && res != StarExpressionType::COLUMNS) {
-      throw BinderException(
-        "UNPACK can only be used in combination with a STAR (*) expression or "
-        "COLUMNS expression");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("UNPACK can only be used in combination with a "
+                              "STAR (*) expression or COLUMNS expression"),
+                      CURSOR_POS(operator_expr));
     }
     return StarExpressionType::UNPACKED;
   }
@@ -93,22 +109,26 @@ StarExpressionType Binder::FindStarExpression(
 
       if (!in_columns) {
         // '*' can only appear inside COLUMNS or at the root level
-        throw BinderException(
-          "STAR expression is only allowed as the root element of an "
-          "expression. Use COLUMNS(*) instead.");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("STAR expression is only allowed as the root element of an "
+                  "expression. Use COLUMNS(*) instead."),
+          CURSOR_POS(current_star));
       }
 
       if (!current_star.ReplaceList().empty()) {
         // '*' inside COLUMNS can not have a REPLACE list
-        throw BinderException(
-          "STAR expression with REPLACE list is only allowed as the root "
-          "element of COLUMNS");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("STAR expression with REPLACE list is only "
+                                "allowed as the root element of COLUMNS"),
+                        CURSOR_POS(current_star));
       }
       if (!current_star.RenameList().empty()) {
         // '*' inside COLUMNS can not have a REPLACE list
-        throw BinderException(
-          "STAR expression with RENAME list is only allowed as the root "
-          "element of COLUMNS");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("STAR expression with RENAME list is only "
+                                "allowed as the root element of COLUMNS"),
+                        CURSOR_POS(current_star));
       }
 
       // '*' expression inside a COLUMNS - convert to a constant list of strings
@@ -125,17 +145,35 @@ StarExpressionType Binder::FindStarExpression(
       return StarExpressionType::STAR;
     }
     if (in_columns) {
-      throw BinderException(
-        "COLUMNS expression is not allowed inside another COLUMNS expression");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("COLUMNS expression is not allowed inside "
+                              "another COLUMNS expression"),
+                      CURSOR_POS(current_star));
     }
     in_columns = true;
+    if (current_star.Expression() && current_star.RelationName().empty()) {
+      std::vector<Identifier> relations;
+      CollectRelations(*current_star.Expression(), relations);
+      const auto is_first = [&](const Identifier& name) {
+        const auto& first = relations.front();
+        if (name == first || name.empty() || first.empty()) {
+          return name == first;
+        }
+        const auto table = bind_context.GetBinding(QualifiedName{name});
+        return table && table == bind_context.GetBinding(QualifiedName{first});
+      };
+      if (!relations.empty() && absl::c_all_of(relations, is_first)) {
+        current_star.RelationNameMutable() = std::move(relations.front());
+      }
+    }
 
     if (*star) {
       // we can have multiple
       if (!(*star)->Equals(current_star)) {
-        throw BinderException(*expr,
-                              "Multiple different STAR/COLUMNS in the same "
-                              "expression are not supported");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Multiple different STAR/COLUMNS in the same "
+                                "expression are not supported"),
+                        CURSOR_POS(*expr));
       }
       return StarExpressionType::STAR;
     }
@@ -144,7 +182,7 @@ StarExpressionType Binder::FindStarExpression(
   }
   // the star of COUNT(tbl.*) is rewritten when the aggregate is bound
   optional_ptr<const ParsedExpression> count_star;
-  if (IsQualifiedCountStar(*expr)) {
+  if (CountedRelation(*expr)) {
     count_star = &GetFunctionArguments(*expr)[0].GetExpression();
   }
   ParsedExpressionIterator::EnumerateChildren(
@@ -188,29 +226,30 @@ std::string Binder::ReplaceColumnsAlias(std::string_view alias,
     if (alias[c] == '\\') {
       c++;
       if (c >= alias.size()) {
-        throw BinderException(
-          "Unterminated backslash in COLUMNS(*) \"%s\" alias. Backslashes must "
-          "either be "
-          "escaped or followed by a number",
-          alias);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+          ERR_MSG("Unterminated backslash in COLUMNS(*) \"", alias,
+                  "\" alias. Backslashes must either be escaped or followed by "
+                  "a number"));
       }
       if (alias[c] == '\\') {
-        result += "\\";
+        result += '\\';
         continue;
       }
       if (alias[c] < '0' || alias[c] > '9') {
-        throw BinderException(
-          "Invalid backslash code in COLUMNS(*) \"%s\" alias. Backslashes must "
-          "either be "
-          "escaped or followed by a number",
-          alias);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+          ERR_MSG("Invalid backslash code in COLUMNS(*) \"", alias,
+                  "\" alias. Backslashes must either be escaped or followed by "
+                  "a number"));
       }
       if (alias[c] == '0') {
         result += column_name;
       } else if (!regex) {
-        throw BinderException(
-          "Only the backslash escape code \\0 can be used when no regex is "
-          "supplied to COLUMNS(*)");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+          ERR_MSG("Only the backslash escape code \\0 can be used when no "
+                  "regex is supplied to COLUMNS(*)"));
       } else {
         std::string extracted;
         RE2::Extract(column_name, *regex, alias.substr(c - 1, 2), &extracted);
@@ -271,23 +310,22 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   if (!absl::c_linear_search(kSupported,
                              std::string_view{function.FunctionName()})) {
     // unsupported op for * expression
-    throw BinderException(*root,
-                          "Function %s cannot be applied to a star expression",
-                          function.FunctionName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Function ",
+              SQLQuotedIdentifier::ToString(function.FunctionName()),
+              " cannot be applied to a star expression"),
+      CURSOR_POS(*root));
   }
   belongs_to_star(function);
   function.reference = {.builtin = sdb::catalog::Kind::ScalarFunction};
   auto& right = function.GetArgumentsMutable()[1];
-  if (function.FunctionName() == "regexp_full_match" &&
-      right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
+  if (function.FunctionName() == "regexp_full_match" && function.IsOperator()) {
     auto& prefixed =
       downCast<FunctionExpression>(*right.GetExpressionMutable());
-    if (prefixed.FunctionName() == "||" &&
-        prefixed.GetArguments().size() == 2) {
-      belongs_to_star(prefixed);
-      auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
-      right = std::move(pattern);
-    }
+    belongs_to_star(prefixed);
+    auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
+    right = std::move(pattern);
   }
   // `* SIMILAR TO '[regex]'` filters column names by regex (it becomes
   // COLUMNS('[regex]') below), so it is not the SQL SIMILAR TO predicate the
@@ -308,16 +346,22 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
     }
   }
   if (right.GetExpression().GetExpressionClass() != ExpressionClass::CONSTANT) {
-    throw BinderException(
-      *root, "Pattern applied to a star expression must be a constant");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+      ERR_MSG("Pattern applied to a star expression must be a constant"),
+      CURSOR_POS(*root));
   }
   if (!star.RenameList().empty()) {
-    throw BinderException(
-      *root, "Rename list cannot be combined with a filtering operation");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Rename list cannot be combined with a filtering operation"),
+      CURSOR_POS(*root));
   }
   if (!star.ReplaceList().empty()) {
-    throw BinderException(
-      *root, "Replace list cannot be combined with a filtering operation");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Replace list cannot be combined with a filtering operation"),
+      CURSOR_POS(*root));
   }
   auto original_alias = root->GetAlias();
   auto star_expr = std::move(left);
@@ -332,7 +376,7 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
     // "* LIKE '%literal%'
     // -> COLUMNS(list_filter(*, x -> x LIKE '%literal%'))
     std::vector<std::string> named_parameters;
-    named_parameters.push_back("__lambda_col");
+    named_parameters.emplace_back("__lambda_col");
     function.GetArgumentsMutable()[0] =
       FunctionArgument(std::make_unique<ColumnRefExpression>("__lambda_col"));
     function.GetArgumentsMutable()[1] = std::move(right);
@@ -429,25 +473,24 @@ static const ParsedExpression* WhatIsCounted(const ParsedExpression& expr) {
   return arguments.size() == 1 ? &arguments[0].GetExpression() : nullptr;
 }
 
-bool Binder::IsQualifiedCountStar(const ParsedExpression& expr) {
+const Identifier* Binder::CountedRelation(const ParsedExpression& expr) {
   const auto* counted = WhatIsCounted(expr);
-  return counted && IsQualifiedStar(*counted);
+  return counted && IsQualifiedStar(*counted)
+           ? &downCast<StarExpression>(*counted).RelationName()
+           : nullptr;
 }
 
 void Binder::CountRowOfOuterTable(ParsedExpression& expr) {
-  if (!IsQualifiedCountStar(expr)) {
+  const auto* counted = CountedRelation(expr);
+  if (!counted) {
     return;
   }
-  auto& counted = GetFunctionArgumentsMutable(expr)[0];
-  const auto& star = downCast<StarExpression>(counted.GetExpression());
-  const QualifiedName relation{star.RelationName()};
-  if (bind_context.GetBinding(relation) ||
-      bind_context.FindColumn({.name = relation.name}, star.GetQueryLocation())
-        .table) {
+  const QualifiedName relation{*counted};
+  if (bind_context.GetBinding(relation)) {
     return;
   }
   if (const auto table = bind_context.FindNearest(relation).only) {
-    counted = FunctionArgument(RowOf(*table));
+    GetFunctionArgumentsMutable(expr)[0] = FunctionArgument(RowOf(*table));
   }
 }
 
@@ -486,11 +529,17 @@ static std::vector<std::unique_ptr<ParsedExpression>> ColumnsOfRow(
 }
 
 static std::unique_ptr<ParsedExpression> WhatCountsRows(
-  BindContext& tables, const Binding& table, const ParsedExpression& row,
+  Binder& binder, const Binding& table, const ParsedExpression& row,
   ExpressionBinder* reader) {
+  binder.CheckRowRead(table);
+  if (table.row_is_value) {
+    return ColumnRefExpression::Resolved(table.GetColumnNames().front(),
+                                         table.GetBindingAlias());
+  }
   if (!table.IsNullExtended()) {
     return nullptr;
   }
+  auto& tables = binder.bind_context;
   auto presence = tables.PresenceOf(table, reader);
   return presence ? std::move(presence)
                   : AnyColumnNotNull(ColumnsOfRow(row, tables));
@@ -499,17 +548,17 @@ static std::unique_ptr<ParsedExpression> WhatCountsRows(
 //! Returns the argument that COUNT(tbl.*) counts, or nullptr if every row of
 //! tbl is counted
 static std::unique_ptr<ParsedExpression> GetCountStarArgument(
-  BindContext& bind_context, const StarExpression& star,
-  ExpressionBinder* reader) {
+  Binder& binder, const StarExpression& star, ExpressionBinder* reader) {
+  auto& bind_context = binder.bind_context;
   const QualifiedName relation{star.RelationName()};
   if (const auto table = bind_context.GetBinding(relation)) {
-    return WhatCountsRows(bind_context, *table, star, reader);
+    return WhatCountsRows(binder, *table, star, reader);
   }
   // struct.*
   auto found = bind_context.FindColumn({.name = star.RelationName()},
                                        star.GetQueryLocation());
   if (!found.table) {
-    bind_context.NotFound(relation).Throw();
+    irs::ThrowSqlError(bind_context.NotFound(relation));
   }
   if (!found.table->IsNullExtended()) {
     return nullptr;
@@ -529,8 +578,8 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
   std::unique_ptr<ParsedExpression> count_argument;
   const bool is_star = IsQualifiedStar(*counted);
   if (is_star) {
-    count_argument = GetCountStarArgument(
-      bind_context, downCast<StarExpression>(*counted), reader);
+    count_argument =
+      GetCountStarArgument(*this, downCast<StarExpression>(*counted), reader);
   } else {
     const auto name = TableOfRow(*counted);
     const auto table =
@@ -538,7 +587,7 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
     if (!table) {
       return nullptr;
     }
-    count_argument = WhatCountsRows(bind_context, *table, *counted, reader);
+    count_argument = WhatCountsRows(*this, *table, *counted, reader);
   }
   auto result = expr.Copy();
   if (is_star && result->GetAlias().empty()) {
@@ -549,8 +598,12 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
   auto& arguments = GetFunctionArgumentsMutable(*result);
   if (count_argument) {
     arguments[0] = FunctionArgument(std::move(count_argument));
-  } else {
-    arguments.clear();
+    return result;
+  }
+  arguments.clear();
+  if (result->GetExpressionClass() == ExpressionClass::FUNCTION) {
+    downCast<FunctionExpression>(*result).GetQualifiedNameMutable().name =
+      Identifier{"count_star"};
   }
   return result;
 }
@@ -593,17 +646,21 @@ void Binder::ExpandStarExpression(
     if (!result->IsFoldable()) {
       // cannot resolve parameters here
       if (star->Expression()->HasParameter()) {
-        throw ParameterNotResolvedException();
+        throw irs::ParameterNotResolved{};
       } else {
-        throw BinderException("Unsupported expression in COLUMNS");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                        ERR_MSG("Unsupported expression in COLUMNS"),
+                        CURSOR_POS(*star));
       }
     }
     auto val = ExpressionExecutor::EvaluateScalar(context, *result);
     if (val.type().id() == LogicalTypeId::VARCHAR) {
       // regex
       if (val.IsNull()) {
-        throw BinderException(
-          "COLUMNS does not support NULL as regex argument");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG("COLUMNS does not support NULL as regex argument"),
+          CURSOR_POS(*star));
       }
       auto& regex_str = StringValue::Get(val);
       re2::RE2::Options options;
@@ -630,10 +687,11 @@ void Binder::ExpandStarExpression(
           candidates.empty() ? std::string()
                              : StringUtil::CandidatesErrorMessage(
                                  candidates, regex_str, "Did you mean");
-        throw BinderException(
-          *star, absl::StrCat("No matching columns found that match regex \"",
-                              regex_str, "\"", candidates.empty() ? "" : "\n",
-                              candidate_message));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("No matching columns found that match regex \"", regex_str,
+                  "\"", candidates.empty() ? "" : "\n", candidate_message),
+          CURSOR_POS(*star));
       }
       star_list = std::move(new_list);
     } else if (val.type().id() == LogicalTypeId::LIST &&
@@ -641,9 +699,10 @@ void Binder::ExpandStarExpression(
                  LogicalTypeId::VARCHAR) {
       // list of varchar columns
       if (val.IsNull() || ListValue::GetChildren(val).empty()) {
-        auto err = absl::StrCat("Star expression \"", star->ToString(),
-                                "\" resulted in an empty set of columns");
-        throw BinderException(*star, err);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("Star expression \"", star->ToString(),
+                                "\" resulted in an empty set of columns"),
+                        CURSOR_POS(*star));
       }
       auto& children = ListValue::GetChildren(val);
       std::vector<StarColumn> new_list;
@@ -651,8 +710,11 @@ void Binder::ExpandStarExpression(
       irs::containers::FlatHashMap<std::string_view, bool> selected_set;
       for (auto& child : children) {
         if (child.IsNull()) {
-          throw BinderException(
-            *star, "Columns expression does not support NULL input parameters");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+            ERR_MSG(
+              "Columns expression does not support NULL input parameters"),
+            CURSOR_POS(*star));
         }
         selected_set.try_emplace(StringValue::Get(child), false);
       }
@@ -668,16 +730,19 @@ void Binder::ExpandStarExpression(
       // check if all expressions found a match
       for (auto& entry : selected_set) {
         if (!entry.second) {
-          throw BinderException(
-            "Column \"%s\" was selected but was not found in the FROM clause",
-            entry.first);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_MSG("Column \"", entry.first,
+                    "\" was selected but was not found in the FROM clause"),
+            CURSOR_POS(*star));
         }
       }
       star_list = std::move(new_list);
     } else {
-      throw BinderException(*star,
-                            "COLUMNS expects either a VARCHAR argument (regex) "
-                            "or a LIST of VARCHAR (list of columns)");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("COLUMNS expects either a VARCHAR argument "
+                              "(regex) or a LIST of VARCHAR (list of columns)"),
+                      CURSOR_POS(*star));
     }
     if (auto recorder = GetRecorder();
         recorder && depends_on_session && star->node != 0) {
@@ -700,8 +765,10 @@ void Binder::ExpandStarExpression(
   // now perform the replacement
   if (star_type == StarExpressionType::UNPACKED) {
     if (StarExpression::IsColumnsUnpacked(*expr)) {
-      throw BinderException(
-        "*COLUMNS not allowed at the root level, use COLUMNS instead");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("*COLUMNS not allowed at the root level, use COLUMNS instead"),
+        CURSOR_POS(*expr));
     }
     ReplaceUnpackedStarExpression(expr, star_list, copied_star, regex.get());
     new_select_list.push_back(std::move(expr));

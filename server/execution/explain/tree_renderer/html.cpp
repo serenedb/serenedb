@@ -17,6 +17,7 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
+#include <algorithm>
 #include <limits>
 
 #include "iresearch/utils/json/document.hpp"
@@ -90,16 +91,6 @@ static int64_t ParseCardinality(std::string_view text) {
   return result;
 }
 
-//! Prettify a leftover internal key (e.g. "__some_metric__" -> "Some Metric").
-//! Regular keys are returned unchanged.
-static std::string PrettifyKey(const std::string& key) {
-  if (!absl::StartsWith(key, "__")) {
-    return key;
-  }
-  return StringUtil::Title(
-    absl::StrReplaceAll(absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}));
-}
-
 static JSONBuildValue* BuildNodeJSON(JSONBuilder& builder, RenderTree& tree,
                                      idx_t x, idx_t y, double& total_time,
                                      bool& has_timing) {
@@ -146,7 +137,8 @@ static JSONBuildValue* BuildNodeJSON(JSONBuilder& builder, RenderTree& tree,
       continue;
     }
     auto detail = builder.Object();
-    JSONBuilder::Add(*detail, "key", builder.String(PrettifyKey(key)));
+    JSONBuilder::Add(*detail, "key",
+                     builder.String(RenderTree::DisplayKey(key)));
     auto values = builder.Array();
     std::vector<std::string_view> lines =
       absl::StrSplit(value, '\n', absl::SkipEmpty());
@@ -227,7 +219,7 @@ static std::string HighlightSQL(const std::string& sql) {
   std::vector<SimplifiedToken> tokens;
   try {
     tokens = Parser::Tokenize(sql);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     // tokenization can throw on invalid SQL - fall back to escaped plain text
     return HTML_ESCAPER.Escaped(sql);
   }
@@ -240,9 +232,7 @@ static std::string HighlightSQL(const std::string& sql) {
       break;
     }
     idx_t end = i + 1 == tokens.size() ? sql.size() : tokens[i + 1].start;
-    if (end > sql.size()) {
-      end = sql.size();
-    }
+    end = std::min<idx_t>(end, sql.size());
     // emit any text before this token (e.g. leading whitespace) unhighlighted
     if (start > pos) {
       out += HTML_ESCAPER.Escaped(text.substr(pos, start - pos));
@@ -296,7 +286,7 @@ void HTMLTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
     query_timings.emplace_back(entry.first,
                                static_cast<double>(entry.second) / 1e9);
   }
-  has_query_metrics = true;
+  has_query_metrics = parts.summary;
   profiler.RenderProfilingNodeTree(*this, ss);
 }
 

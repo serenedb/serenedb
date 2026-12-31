@@ -81,7 +81,7 @@ CopyToFiles::CopyToFiles(duckdb::PhysicalPlan& plan,
       duckdb::GetCopyFunctionReturnLogicalTypes(
         duckdb::CopyFunctionReturnType::WRITTEN_FILE_STATISTICS),
       std::move(function), nullptr, rows} {
-  use_tmp_file = false;
+  temp_file = duckdb::CopyTempFile::Never;
   per_thread_output = false;
   parallel = true;
   overwrite_mode = duckdb::CopyOverwriteMode::COPY_OVERWRITE_OR_IGNORE;
@@ -183,10 +183,6 @@ duckdb::SourceResultType WriteSink::GetDataInternal(
          sink_state ? irs::utils::downCast<SinkState>(*sink_state).done : 0);
   chunk.SetChildCardinality(1);
   return duckdb::SourceResultType::FINISHED;
-}
-
-void WriteSink::Answer(duckdb::DataChunk& chunk, uint64_t done) const {
-  chunk.data[0].Append(duckdb::Value::BIGINT(static_cast<int64_t>(done)));
 }
 
 void Pick(duckdb::DataChunk& from, const std::vector<duckdb::idx_t>& columns,

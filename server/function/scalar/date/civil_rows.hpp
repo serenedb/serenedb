@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -45,8 +47,9 @@ inline constexpr size_t kSegmentBytes = 16;
 
 inline constexpr int64_t kMicrosPerSecond = 1'000'000;
 
-template<typename T>
-struct alignas(64) Column : std::array<T, kMaxRows> {};
+template<typename T, size_t kRows = kMaxRows>
+struct alignas(kRows == 1 ? alignof(T) : ABSL_CACHELINE_SIZE) Column
+  : std::array<T, kRows> {};
 
 using Words = Column<uint32_t>;
 
@@ -183,6 +186,21 @@ constexpr WordSet Only(Word word) {
 inline constexpr WordSet kTimeOfDay =
   Only(Word::kClock) | Only(Word::kFraction);
 
+struct DigitRun {
+  Word word;
+  uint8_t first;
+  uint8_t count;
+};
+
+inline constexpr DigitRun kFullYear{Word::kDate, 0, 4};
+inline constexpr DigitRun kCentury{Word::kDate, 0, 2};
+inline constexpr DigitRun kShortYear{Word::kDate, 2, 2};
+inline constexpr DigitRun kMonth{Word::kDate, 4, 2};
+inline constexpr DigitRun kDayOfMonth{Word::kDate, 6, 2};
+inline constexpr DigitRun kHour{Word::kClock, 0, 2};
+inline constexpr DigitRun kMinute{Word::kClock, 2, 2};
+inline constexpr DigitRun kSecond{Word::kClock, 4, 2};
+
 class RowWords {
  public:
   void Fill(const int64_t* micros, size_t rows, WordSet used) {
@@ -303,19 +321,20 @@ void WriteFixedRows(const WordColumns& words, size_t rows,
       if constexpr (kInlined) {
         Store(out + i + 2 * pair, first);
         continue;
+      } else {
+        const auto starts = Halves(first);
+        Store(heap, starts[0]);
+        for (size_t at = 1; at < segments.size(); ++at) {
+          const auto next = Halves(piece(segments[at], low[pair], high[pair]));
+          Store(heap + at * kSegmentBytes, next[0]);
+          Store(heap + size + at * kSegmentBytes, next[1]);
+        }
+        Store(heap + size, starts[1]);
+        heap += 2 * size_t{size};
+        Store(out + i + 2 * pair,
+              std::bit_cast<U64x4>(Lookup16PerHalf(first, prefix)) | headers);
+        headers += step;
       }
-      const auto starts = Halves(first);
-      Store(heap, starts[0]);
-      for (size_t at = 1; at < segments.size(); ++at) {
-        const auto next = Halves(piece(segments[at], low[pair], high[pair]));
-        Store(heap + at * kSegmentBytes, next[0]);
-        Store(heap + size + at * kSegmentBytes, next[1]);
-      }
-      Store(heap + size, starts[1]);
-      heap += 2 * size_t{size};
-      Store(out + i + 2 * pair,
-            std::bit_cast<U64x4>(Lookup16PerHalf(first, prefix)) | headers);
-      headers += step;
     }
   }
 }
@@ -377,8 +396,6 @@ struct ReadLayout {
   simd::U8x16 defaults;
   uint32_t size = 0;
 };
-
-using PairWords = Column<uint64_t>;
 
 constexpr std::optional<size_t> PlaceInText(size_t lane, size_t size) {
   const size_t part = size < kSegmentBytes ? kSegmentBytes / 2 : kSegmentBytes;
@@ -443,10 +460,12 @@ inline void ReadInlinedRows(const duckdb::string_t* IRS_RESTRICT texts,
   }
 }
 
-inline void ReadRows(const duckdb::string_t* IRS_RESTRICT texts, size_t rows,
-                     const ReadLayout& layout, uint64_t* IRS_RESTRICT pairs,
-                     uint64_t* IRS_RESTRICT more_pairs,
-                     uint32_t* IRS_RESTRICT irregular) {
+template<bool kFraction, typename TextOf>
+IRS_FORCE_INLINE inline void ReadRows(TextOf&& text_of, size_t rows,
+                                      const ReadLayout& layout,
+                                      uint64_t* IRS_RESTRICT pairs,
+                                      uint64_t* IRS_RESTRICT more_pairs,
+                                      uint32_t* IRS_RESTRICT irregular) {
   using namespace simd;
   const auto fold = layout.fold;
   const auto text = layout.text;
@@ -459,28 +478,44 @@ inline void ReadRows(const duckdb::string_t* IRS_RESTRICT texts, size_t rows,
     return halves[0] | halves[1];
   };
   for (size_t i = 0; i < rows; ++i) {
-    const auto rest =
-      (detail::LoadText(texts[i].GetPointer(), size) & fold) ^ text;
+    const auto rest = (detail::LoadText(text_of(i), size) & fold) ^ text;
     irregular[i] = MoveMask(rest > limit);
-    const auto numbers = detail::TwoDigitNumbers(
-      Join(pick(rest, digits[0]), pick(rest, digits[1])) | defaults);
+    const auto fraction = [&] IRS_FORCE_INLINE {
+      if constexpr (kFraction) {
+        return pick(rest, digits[1]);
+      } else {
+        return U8x16{};
+      }
+    }();
+    const auto numbers =
+      detail::TwoDigitNumbers(Join(pick(rest, digits[0]), fraction) | defaults);
     pairs[i] = numbers[0];
-    more_pairs[i] = numbers[2];
+    if constexpr (kFraction) {
+      more_pairs[i] = numbers[2];
+    }
   }
 }
 
-inline void SplitPairs(const uint64_t* IRS_RESTRICT pairs, size_t rows,
-                       uint32_t* IRS_RESTRICT low,
-                       uint32_t* IRS_RESTRICT high) {
+IRS_FORCE_INLINE inline void SplitPairs(const uint64_t* IRS_RESTRICT pairs,
+                                        size_t rows, uint32_t* IRS_RESTRICT low,
+                                        uint32_t* IRS_RESTRICT high) {
   for (size_t i = 0; i < rows; ++i) {
     low[i] = static_cast<uint32_t>(pairs[i]);
     high[i] = static_cast<uint32_t>(pairs[i] >> 32);
   }
 }
 
-inline void DaysFromWords(const uint32_t* IRS_RESTRICT dates, size_t rows,
-                          int32_t* IRS_RESTRICT days,
-                          uint32_t* IRS_RESTRICT irregular) {
+IRS_FORCE_INLINE inline void MoveTo2000s(uint32_t* IRS_RESTRICT dates,
+                                         size_t rows, uint32_t first_of_1900s) {
+  for (size_t i = 0; i < rows; ++i) {
+    dates[i] += WordPart(dates[i], 1) < first_of_1900s;
+  }
+}
+
+IRS_FORCE_INLINE inline void DaysFromWords(const uint32_t* IRS_RESTRICT dates,
+                                           size_t rows,
+                                           int32_t* IRS_RESTRICT days,
+                                           uint32_t* IRS_RESTRICT irregular) {
   for (size_t i = 0; i < rows; ++i) {
     const uint32_t century = WordPart(dates[i], 0);
     const uint32_t year_of_century = WordPart(dates[i], 1);
@@ -499,9 +534,9 @@ inline void DaysFromWords(const uint32_t* IRS_RESTRICT dates, size_t rows,
 }
 
 template<bool kHalfDay>
-void SecondsFromWords(const uint32_t* IRS_RESTRICT clocks, size_t rows,
-                      uint32_t* IRS_RESTRICT seconds,
-                      uint32_t* IRS_RESTRICT irregular) {
+IRS_FORCE_INLINE inline void SecondsFromWords(
+  const uint32_t* IRS_RESTRICT clocks, size_t rows,
+  uint32_t* IRS_RESTRICT seconds, uint32_t* IRS_RESTRICT irregular) {
   constexpr uint32_t kAfternoon = 'P' ^ 'A';
   for (size_t i = 0; i < rows; ++i) {
     uint32_t hour = WordPart(clocks[i], 0);
@@ -520,9 +555,9 @@ void SecondsFromWords(const uint32_t* IRS_RESTRICT clocks, size_t rows,
   }
 }
 
-inline void MicrosFromParts(const int32_t* IRS_RESTRICT days,
-                            const uint32_t* IRS_RESTRICT seconds, size_t rows,
-                            int64_t* IRS_RESTRICT micros) {
+IRS_FORCE_INLINE inline void MicrosFromParts(
+  const int32_t* IRS_RESTRICT days, const uint32_t* IRS_RESTRICT seconds,
+  size_t rows, int64_t* IRS_RESTRICT micros) {
   for (size_t i = 0; i < rows; ++i) {
     micros[i] =
       int64_t{days[i]} * kMicrosPerDay +
@@ -530,8 +565,9 @@ inline void MicrosFromParts(const int32_t* IRS_RESTRICT days,
   }
 }
 
-inline void AddFractions(const uint64_t* IRS_RESTRICT pairs, size_t rows,
-                         int64_t* IRS_RESTRICT micros) {
+IRS_FORCE_INLINE inline void AddFractions(const uint64_t* IRS_RESTRICT pairs,
+                                          size_t rows,
+                                          int64_t* IRS_RESTRICT micros) {
   for (size_t i = 0; i < rows; ++i) {
     const auto fraction = static_cast<uint32_t>(pairs[i]);
     micros[i] += WordPart(fraction, 0) * 10'000 + WordPart(fraction, 1) * 100 +

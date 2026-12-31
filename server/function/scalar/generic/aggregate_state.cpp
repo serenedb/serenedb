@@ -9,14 +9,26 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <optional>
+
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/cast/fidelity.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/extension_type_info.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -80,8 +92,8 @@ struct ExportAggregateBindData : public FunctionData {
   }
 };
 
-static AggregateStateLayout GetLayout(const BoundAggregateFunction& aggr,
-                                      optional_ptr<FunctionData> bind_data) {
+AggregateStateLayout GetLayout(const BoundAggregateFunction& aggr,
+                               optional_ptr<FunctionData> bind_data) {
   return aggr.GetStateType(bind_data);
 }
 
@@ -168,12 +180,9 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
   bind_data.aggr.GetStateFinalizeCallback()(local_state.addresses,
                                             aggr_input_data, result, count, 0);
 
-  auto validity = input.data[0].Validity();
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.IsValid(i)) {
-      FlatVector::SetNull(result, i, true);
-    }
-  }
+  ValidityMask valid(count);
+  valid.Combine(input.data[0], count);
+  FlatVector::SetNulls(result, valid, count);
 }
 
 void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
@@ -190,9 +199,10 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
 
   if (input.data[0].GetType().InternalType() !=
       input.data[1].GetType().InternalType()) {
-    throw IOException(
-      "Aggregate state combine type mismatch, expect %s, got %s",
-      input.data[0].GetType().ToString(), input.data[1].GetType().ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Aggregate state combine type mismatch, expect ",
+                            input.data[0].GetType().ToString(), ", got ",
+                            input.data[1].GetType().ToString()));
   }
 
   auto& layout = local_state.layout;
@@ -261,21 +271,25 @@ std::vector<LogicalType> ArgumentsWithoutBindKeys(
 // arguments that must be re-bound with a specific constant (e.g. string_agg's
 // separator), keyed by argument index - all other arguments are bound with a
 // NULL value
-std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
+std::unique_ptr<ExportAggregateBindData> TryBindExportedAggregate(
   ClientContext& context, const std::string& function_name,
   std::span<const LogicalType> argument_types,
-  const std::map<idx_t, Value>& constant_parameters) {
-  auto& functions = sdb::catalog::Builtins::Get()
-                      .Get<sdb::catalog::AggregateDefinition>(function_name)
-                      .functions;
+  const std::map<idx_t, Value>& constant_parameters,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
+  const auto* aggregate = sdb::catalog::Builtins::Get().Find(
+    sdb::catalog::Kind::Aggregate, function_name);
+  if (!aggregate) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("aggregate ", function_name, " does not exist"));
+  }
+  auto& functions =
+    aggregate->As<sdb::catalog::AggregateDefinition>().functions;
 
-  ErrorData error;
   FunctionBinder function_binder(context);
   auto best_function = function_binder.BindFunction(functions.name, functions,
                                                     argument_types, error);
   if (!best_function.IsValid()) {
-    throw InternalException("Could not re-bind exported aggregate %s: %s",
-                            function_name, error.Message());
+    return nullptr;
   }
   const auto& aggr = functions.GetFunctionByOffset(best_function.GetIndex());
 
@@ -309,15 +323,32 @@ std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
     }
   }
   if (!signature_matches) {
-    throw InternalException(
-      "Type mismatch for exported aggregate %s: bound=[%s] requested=[%s]",
-      function_name, absl::StrJoin(bound_args, ", ", ToStringFormatter()),
-      absl::StrJoin(argument_types, ", ", ToStringFormatter()));
+    error = std::make_unique<irs::pg::SqlErrorData>(SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("bound=[", absl::StrJoin(bound_args, ", ", ToStringFormatter()),
+              "] requested=[",
+              absl::StrJoin(argument_types, ", ", ToStringFormatter()), "]")));
+    return nullptr;
   }
 
   const auto state_size = bound_aggr.GetStateSize(bind_info.get());
   return std::make_unique<ExportAggregateBindData>(
     bound_aggr, std::move(bind_info), state_size);
+}
+
+std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
+  ClientContext& context, const std::string& function_name,
+  std::span<const LogicalType> argument_types,
+  const std::map<idx_t, Value>& constant_parameters) {
+  std::unique_ptr<irs::pg::SqlErrorData> error;
+  auto bound = TryBindExportedAggregate(context, function_name, argument_types,
+                                        constant_parameters, error);
+  if (!bound) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Could not re-bind exported aggregate ",
+                            function_name, ": ", error->errmsg));
+  }
+  return bound;
 }
 
 // parses the "parameters" property of an AGGREGATE_STATE type
@@ -340,8 +371,10 @@ void ParseStateParameters(const Value& parameters,
       if (children.size() != 2 || children[0].IsNull() ||
           children[0].type().id() != LogicalTypeId::TYPE ||
           children[1].type().id() != LogicalTypeId::VARIANT) {
-        throw InternalException(
-          "Aggregate state parameter entry should be a (type, value) pair");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Aggregate state parameter entry should be a (type, value) pair"));
       }
       argument_types.push_back(TypeValue::GetType(children[0]));
       if (!children[1].IsNull()) {
@@ -355,9 +388,9 @@ void ParseStateParameters(const Value& parameters,
       }
       continue;
     }
-    throw InternalException(
-      "Aggregate state object should have a property called parameters that is "
-      "a list of types");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Aggregate state object should have a property "
+                            "called parameters that is a list of types"));
   }
 }
 
@@ -371,8 +404,10 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   std::span<const std::unique_ptr<Expression>> arguments) {
   auto& arg_return_type = arguments[0]->GetReturnType();
   if (!arg_return_type.IsAggregateState()) {
-    throw BinderException("Can only %s %s, not AGGREGATE_STATE",
-                          function.GetName(), arg_return_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Can only ", SQLQuotedIdentifier::ToString(function.GetName()),
+              " ", arg_return_type.ToString(), ", not AGGREGATE_STATE"));
   }
   //
   // now we can look up the function in the catalog again and bind it
@@ -381,9 +416,9 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   if (entry == ext_info->properties.end() ||
       entry->second.type().id() != LogicalTypeId::VARCHAR ||
       entry->second.IsNull()) {
-    throw InternalException(
-      "Aggregate state object should have a property called function_name that "
-      "is a string");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Aggregate state object should have a property "
+                            "called function_name that is a string"));
   }
   auto& function_name = StringValue::Get(entry->second);
 
@@ -391,9 +426,9 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   if (entry == ext_info->properties.end() ||
       entry->second.type().id() != LogicalTypeId::LIST ||
       entry->second.IsNull()) {
-    throw InternalException(
-      "Aggregate state object should have a property called parameters that is "
-      "a list of types");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Aggregate state object should have a property "
+                            "called parameters that is a list of types"));
   }
   std::vector<LogicalType> argument_types;
   std::map<idx_t, Value> constant_parameters;
@@ -402,8 +437,9 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   auto inner = BindExportedAggregate(context, function_name, argument_types,
                                      constant_parameters);
 
-  auto order_entry = ext_info->properties.find("order_bys");
-  if (order_entry == ext_info->properties.end()) {
+  const auto orders =
+    ExportAggregateFunction::GetSortedStateOrders(arg_return_type);
+  if (orders.empty()) {
     // a plain (non-ordered) aggregate state
     return inner;
   }
@@ -412,16 +448,14 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   // sorts the buffer and combine concatenates buffers
   const auto buffer_struct = ListType::GetChildType(arg_return_type);
   const idx_t column_count = StructType::GetChildTypes(buffer_struct).size();
-  std::vector<SortedAggregateStateOrder> orders;
-  ParseOrderBys(order_entry->second, column_count, orders);
   // the leading buffered columns are the inner aggregate's bound arguments
   // (post constant-erasure)
   const idx_t argument_count = inner->aggr.GetArguments().size();
   if (argument_count > column_count) {
-    throw BinderException(
-      "to_aggregate_state: argument count %llu exceeds the number of state "
-      "columns (%llu)",
-      (uint64_t)argument_count, (uint64_t)column_count);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("to_aggregate_state: argument count ", argument_count,
+              " exceeds the number of state columns (", column_count, ")"));
   }
 
   auto reconstructed = FunctionBinder::BindSortedAggregateState(
@@ -458,19 +492,24 @@ std::unique_ptr<FunctionData> BindAggregateState(
           left_name->second == right_name->second) {
         auto left_params = left_props.find("parameters");
         auto right_params = right_props.find("parameters");
-        throw BinderException(
-          "Cannot COMBINE aggregate states of \"%s\" that were created with "
-          "different parameters: %s <> %s",
-          StringValue::Get(left_name->second),
-          left_params == left_props.end() ? "?"
-                                          : left_params->second.ToString(),
-          right_params == right_props.end() ? "?"
-                                            : right_params->second.ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("Cannot COMBINE aggregate states of \"",
+                  StringValue::Get(left_name->second),
+                  "\" that were created with different parameters: ",
+                  left_params == left_props.end()
+                    ? "?"
+                    : left_params->second.ToString(),
+                  " <> ",
+                  right_params == right_props.end()
+                    ? "?"
+                    : right_params->second.ToString()));
       }
     }
-    throw BinderException(
-      "Cannot COMBINE aggregate states from different functions, %s <> %s",
-      left_type.ToString(), right_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Cannot COMBINE aggregate states from different functions, ",
+              left_type.ToString(), " <> ", right_type.ToString()));
   }
 
   if (bound_function.GetName() == "finalize") {
@@ -492,8 +531,10 @@ void ExportAggregateFinalize(Vector& state,
   const data_ptr_t* addresses_ptrs;
   if (state.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     if (count != 1) {
-      throw InternalException(
-        "Finalize with a constant vector only supported with count of 1");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Finalize with a constant vector only supported with count of 1"));
     }
     addresses_ptrs = ConstantVector::GetData<data_ptr_t>(state);
   } else {
@@ -709,6 +750,8 @@ LogicalType CreateSortedAggregateStateType(
   // per key: the buffered column it sorts on and the modifier string (the
   // argument count is re-derived on re-bind)
   std::vector<Value> order_values;
+  std::vector<Value> key_types;
+  const auto& columns = StructType::GetChildTypes(buffer_struct);
   for (auto& order : orders) {
     child_list_t<Value> children;
     children.emplace_back(
@@ -716,9 +759,12 @@ LogicalType CreateSortedAggregateStateType(
     children.emplace_back("order", Value(OrderModifierToString(
                                      order.order_type, order.null_order)));
     order_values.push_back(Value::STRUCT(std::move(children)));
+    key_types.push_back(Value::TYPE(columns[order.column].second));
   }
   ext_info->properties.emplace(
     "order_bys", Value::LIST(OrderByEntryType(), std::move(order_values)));
+  ext_info->properties.emplace(
+    "key_types", Value::LIST(LogicalType::TYPE(), std::move(key_types)));
   return state_layout.WithOid(irs::pg::kSdbAggregateState, "AGGREGATE_STATE")
     .WithExtensionInfo(std::move(ext_info));
 }
@@ -729,8 +775,9 @@ LogicalType CreateSortedAggregateStateType(
 LogicalType ParseSignatureType(BindScalarFunctionInput& input,
                                const Value& arg) {
   if (arg.IsNull()) {
-    throw BinderException(
-      "to_aggregate_state: the signature cannot contain NULL values");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("to_aggregate_state: the signature cannot contain NULL values"));
   }
   if (arg.type().id() == LogicalTypeId::TYPE) {
     return TypeValue::GetType(arg);
@@ -738,8 +785,9 @@ LogicalType ParseSignatureType(BindScalarFunctionInput& input,
   if (arg.type().id() == LogicalTypeId::VARCHAR) {
     return input.GetNamedType(StringValue::Get(arg));
   }
-  throw BinderException(
-    "to_aggregate_state: the signature must be a list of types");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("to_aggregate_state: the signature must be a list of types"));
 }
 
 // parses the optional fourth argument of to_aggregate_state: the constant
@@ -755,21 +803,21 @@ void ParseConstantParameters(const Value& constants, idx_t argument_count,
     return;
   }
   if (constants.type().id() != LogicalTypeId::LIST) {
-    throw BinderException(
-      "to_aggregate_state: the constant parameters must be a list with one "
-      "entry per argument "
-      "(use NULL for arguments that are not bound to a constant), e.g. [NULL, "
-      "'|']");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("to_aggregate_state: the constant parameters must be a list with "
+              "one entry per argument (use NULL for arguments that are not "
+              "bound to a constant), e.g. [NULL, '|']"));
   }
   auto& children = ListValue::GetChildren(constants);
   if (children.size() != argument_count) {
-    throw BinderException(
-      "to_aggregate_state: the constant parameters list has %llu entries but "
-      "the aggregate has "
-      "%llu arguments - it must have exactly one entry per argument (use NULL "
-      "for arguments "
-      "that are not bound to a constant)",
-      children.size(), argument_count);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("to_aggregate_state: the constant parameters list has ",
+              children.size(), " entries but the aggregate has ",
+              argument_count,
+              " arguments - it must have exactly one entry per argument (use "
+              "NULL for arguments that are not bound to a constant)"));
   }
   for (idx_t i = 0; i < children.size(); i++) {
     if (children[i].IsNull()) {
@@ -790,16 +838,17 @@ void ParseOrderBys(const Value& order_value, idx_t column_count,
     return;
   }
   if (order_value.type().id() != LogicalTypeId::LIST) {
-    throw BinderException(
-      "to_aggregate_state: the ORDER BY argument must be a list of {column, "
-      "order} structs, e.g. "
-      "[{'column': 1, 'order': 'DESC NULLS LAST'}]");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "to_aggregate_state: the ORDER BY argument must be a list of {column, "
+        "order} structs, e.g. [{'column': 1, 'order': 'DESC NULLS LAST'}]"));
   }
   for (auto& entry : ListValue::GetChildren(order_value)) {
     if (entry.IsNull() || entry.type().id() != LogicalTypeId::STRUCT) {
-      throw BinderException(
-        "to_aggregate_state: each ORDER BY entry must be a {column, order} "
-        "struct");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("to_aggregate_state: each ORDER BY entry must be "
+                              "a {column, order} struct"));
     }
     auto& field_types = StructType::GetChildTypes(entry.type());
     auto& field_values = StructValue::GetChildren(entry);
@@ -812,23 +861,23 @@ void ParseOrderBys(const Value& order_value, idx_t column_count,
       }
     }
     if (column.IsNull() || order.IsNull()) {
-      throw BinderException(
-        "to_aggregate_state: each ORDER BY entry must have a non-NULL 'column' "
-        "and 'order'");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("to_aggregate_state: each ORDER BY entry must "
+                              "have a non-NULL 'column' and 'order'"));
     }
     if (order.type().id() != LogicalTypeId::VARCHAR) {
-      throw BinderException(
-        "to_aggregate_state: the 'order' of an ORDER BY entry must be a "
-        "string, e.g. "
-        "'DESC NULLS LAST'");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("to_aggregate_state: the 'order' of an ORDER BY entry must be "
+                "a string, e.g. 'DESC NULLS LAST'"));
     }
     SortedAggregateStateOrder state_order;
     state_order.column = column.GetValue<uint32_t>();
     if (state_order.column >= column_count) {
-      throw BinderException(
-        "to_aggregate_state: ORDER BY column %llu is out of range (the state "
-        "has %llu columns)",
-        (uint64_t)state_order.column, (uint64_t)column_count);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("to_aggregate_state: ORDER BY column ", state_order.column,
+                " is out of range (the state has ", column_count, " columns)"));
     }
     auto modifiers = OrderModifiers::Parse(StringValue::Get(order));
     state_order.order_type = modifiers.order_type;
@@ -844,19 +893,25 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
   auto& context = input.GetClientContext();
   for (idx_t i = 1; i < arguments.size(); i++) {
     if (arguments[i]->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     if (!arguments[i]->IsFoldable()) {
-      throw BinderException(
-        "to_aggregate_state: the aggregate name, signature and constant "
-        "parameters must be "
-        "constant");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+        ERR_MSG("to_aggregate_state: the aggregate name, signature and "
+                "constant parameters must be constant"));
     }
   }
-  auto function_name_val = input.GetNonNullConstant(1);
+  auto function_name_val =
+    input.GetNonNullConstant(1).DefaultCastAs(LogicalType::VARCHAR);
   auto function_name = StringValue::Get(function_name_val);
 
   auto signature_val = input.GetNonNullConstant(2);
+  if (signature_val.type().id() != LogicalTypeId::LIST) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("to_aggregate_state: the signature must be a list of types"));
+  }
   // the signature lists all of the argument types in order
   std::vector<LogicalType> argument_types;
   for (auto& arg : ListValue::GetChildren(signature_val)) {
@@ -881,10 +936,10 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
                                          constant_parameters);
   auto& aggr = bind_data->aggr;
   if (!aggr.HasGetStateTypeCallback()) {
-    throw BinderException(
-      "Aggregate function \"%s\" does not have a state type callback defined - "
-      "cannot convert to its state",
-      function_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Aggregate function \"", function_name,
+                            "\" does not have a state type callback defined - "
+                            "cannot convert to its state"));
   }
 
   if (arguments.size() > 4) {
@@ -893,10 +948,11 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
     auto& state_type = arguments[0]->GetReturnType();
     if (state_type.id() != LogicalTypeId::LIST ||
         ListType::GetChildType(state_type).id() != LogicalTypeId::STRUCT) {
-      throw BinderException(
-        "to_aggregate_state: an ordered aggregate state value must be a LIST "
-        "of STRUCTs (the "
-        "buffer of values), e.g. [{'v0': ...}, ...]");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG(
+          "to_aggregate_state: an ordered aggregate state value must be a LIST "
+          "of STRUCTs (the buffer of values), e.g. [{'v0': ...}, ...]"));
     }
     auto buffer_columns =
       StructType::GetChildTypes(ListType::GetChildType(state_type));
@@ -905,10 +961,10 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
     // the argument types
     auto& aggr_arguments = aggr.GetArguments();
     if (aggr_arguments.size() > column_count) {
-      throw BinderException(
-        "to_aggregate_state: argument count %llu exceeds the number of state "
-        "columns (%llu)",
-        (uint64_t)aggr_arguments.size(), (uint64_t)column_count);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("to_aggregate_state: argument count ", aggr_arguments.size(),
+                " exceeds the number of state columns (", column_count, ")"));
     }
     for (idx_t i = 0; i < aggr_arguments.size(); i++) {
       if (aggr_arguments[i].IsComplete()) {
@@ -920,9 +976,9 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
     auto order_value = input.GetConstant(4);
     ParseOrderBys(order_value, column_count, orders);
     if (orders.empty()) {
-      throw BinderException(
-        "to_aggregate_state: an ordered aggregate state must have at least one "
-        "ORDER BY key");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("to_aggregate_state: an ordered aggregate state "
+                              "must have at least one ORDER BY key"));
     }
     bound_function.GetArguments()[0] = LogicalType::LIST(buffer_struct);
     bound_function.SetReturnType(CreateSortedAggregateStateType(
@@ -931,7 +987,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
   }
 
   auto state_layout = aggr.GetStateType(bind_data->bind_data.get()).type;
-  bound_function.GetArguments()[0] = state_layout;
+  bound_function.GetArguments()[0] = std::move(state_layout);
   bound_function.SetReturnType(
     CreateAggregateStateType(aggr, bind_data->bind_data.get()));
   return std::move(bind_data);
@@ -944,7 +1000,290 @@ void ToAggregateStateFunction(DataChunk& input, ExpressionState& state,
   result.Reinterpret(input.data[0]);
 }
 
+enum class StateCast : uint8_t {
+  Refused,
+  MayFail,
+  Succeeds,
+};
+
+enum class ArgumentUse : uint8_t {
+  Kept,
+  Collated,
+  Ranked,
+};
+
+std::optional<uint8_t> NumberScale(const LogicalType& type) {
+  if (type.id() == LogicalTypeId::DECIMAL) {
+    return DecimalType::GetScale(type);
+  }
+  return type.IsNumeric() || type.id() == LogicalTypeId::BOOLEAN
+           ? std::optional<uint8_t>{0}
+           : std::nullopt;
+}
+
+bool NeedsSameText(const LogicalType& type, ArgumentUse use) {
+  return use != ArgumentUse::Kept &&
+         TypeVisitor::Contains(type, [&](const LogicalType& part) {
+           return part.id() == LogicalTypeId::VARCHAR &&
+                  (use == ArgumentUse::Ranked ||
+                   !StringType::GetCollation(part).empty());
+         });
+}
+
+StateCast CastOfValues(const LogicalType& from, const LogicalType& to,
+                       ArgumentUse use) {
+  if ((NeedsSameText(from, use) || NeedsSameText(to, use)) &&
+      !from.EqualsIncludingCollation(to)) {
+    return StateCast::Refused;
+  }
+  if (LogicalType::DefaultForceMaxLogicalType(from, to) == to) {
+    return StateCast::Succeeds;
+  }
+  switch (GetCastFidelity(from, to)) {
+    case CastFidelity::Value:
+      return StateCast::Succeeds;
+    case CastFidelity::ValueOrError:
+      return StateCast::MayFail;
+    default:
+      return StateCast::Refused;
+  }
+}
+
+std::string PrimaryName(const std::string& aggregate) {
+  const auto* found = sdb::catalog::Builtins::Get().Find(
+    sdb::catalog::Kind::Aggregate, aggregate);
+  if (!found) {
+    return aggregate;
+  }
+  const auto& functions =
+    found->As<sdb::catalog::AggregateDefinition>().functions;
+  const auto primary_name = functions.GetFunctionByOffset(0)->alias_of;
+  return primary_name.empty() ? aggregate : std::string{primary_name};
+}
+
+class StateSource {
+ public:
+  explicit StateSource(const LogicalType& state)
+    : _layout{state.WithoutName()} {
+    const auto& properties = state.GetExtensionInfo()->properties;
+    _name = StringValue::Get(properties.at("function_name"));
+    _aggregate = PrimaryName(_name);
+    ParseStateParameters(properties.at("parameters"), _arguments, _constants);
+    if (const auto orders = properties.find("order_bys");
+        orders != properties.end()) {
+      ParseOrderBys(orders->second, Columns().size(), _orders);
+    }
+  }
+
+  bool IsSameAggregate(const StateSource& other) const {
+    return _aggregate == other._aggregate && _orders == other._orders &&
+           Separator() == other.Separator() &&
+           (_orders.empty() ||
+            absl::c_equal(Columns(), other.Columns(),
+                          [](const auto& left, const auto& right) {
+                            return absl::EqualsIgnoreCase(left.first,
+                                                          right.first);
+                          }));
+  }
+
+  StateCast CastTo(const StateSource& target) const {
+    if (IsCount() && target.IsCount()) {
+      return StateCast::Succeeds;
+    }
+    if (!IsSameAggregate(target)) {
+      return StateCast::Refused;
+    }
+    auto cast = StateCast::Succeeds;
+    const auto argument_count =
+      std::min(_arguments.size(), target._arguments.size());
+    for (idx_t at = 0; at < argument_count; at++) {
+      if (!_constants.contains(at)) {
+        cast = std::min(cast, CastOfArgument(target, at));
+      }
+    }
+    for (const auto& order : _orders) {
+      cast = std::min(cast, CastOfValues(Columns()[order.column].second,
+                                         target.Columns()[order.column].second,
+                                         ArgumentUse::Collated));
+    }
+    return cast;
+  }
+
+  std::optional<LogicalType> Widened(ClientContext& context,
+                                     const StateSource& other) const {
+    const auto widen = [&](LogicalType& type, const LogicalType& other_type) {
+      type = LogicalType::ForceMaxLogicalType(context, type, other_type);
+    };
+    auto arguments = _arguments;
+    const auto argument_count =
+      std::min(arguments.size(), other._arguments.size());
+    for (idx_t at = 0; at < argument_count; at++) {
+      if (!_constants.contains(at)) {
+        widen(arguments[at], other._arguments[at]);
+      }
+    }
+    std::unique_ptr<irs::pg::SqlErrorData> error;
+    const auto bound =
+      TryBindExportedAggregate(context, _name, arguments, _constants, error);
+    if (!bound) {
+      return std::nullopt;
+    }
+    if (_orders.empty()) {
+      return CreateAggregateStateType(bound->aggr, bound->bind_data.get());
+    }
+    auto columns = Columns();
+    for (idx_t at = 0; at < columns.size(); at++) {
+      widen(columns[at].second, other.Columns()[at].second);
+    }
+    return CreateSortedAggregateStateType(
+      bound->aggr, bound->bind_data.get(),
+      LogicalType::STRUCT(std::move(columns)), _orders);
+  }
+
+  std::string ToString() const {
+    std::vector<std::string> arguments;
+    for (idx_t at = 0; at < _arguments.size(); at++) {
+      const auto constant = _constants.find(at);
+      arguments.push_back(constant == _constants.end()
+                            ? TypeName(_arguments[at])
+                            : constant->second.ToSQLString());
+    }
+    std::vector<std::string> orders;
+    for (const auto& [column, order_type, null_order] : _orders) {
+      orders.push_back(absl::StrCat(
+        TypeName(Columns()[column].second),
+        order_type == OrderType::DESCENDING ? " DESC" : "",
+        null_order == OrderByNullType::NULLS_FIRST ? " NULLS FIRST"
+                                                   : " NULLS LAST"));
+    }
+    return absl::StrCat(_name, "(", absl::StrJoin(arguments, ", "),
+                        orders.empty() ? "" : " ORDER BY ",
+                        absl::StrJoin(orders, ", "), ")");
+  }
+
+ private:
+  static constexpr std::string_view kKeepFirstArgument[] = {
+    "any_value",
+    "arg_max",
+    "arg_max_null",
+    "arg_max_nulls_last",
+    "arg_min",
+    "arg_min_null",
+    "arg_min_nulls_last",
+    "first",
+    "last",
+    "list",
+    "median",
+    "quantile_disc",
+    "string_agg",
+  };
+
+  static std::string TypeName(const LogicalType& type) {
+    return TypeExpression::CanRepresent(type)
+             ? TypeExpression::FromLogicalType(type)->ToString()
+             : absl::AsciiStrToLower(type.ToString());
+  }
+
+  const child_list_t<LogicalType>& Columns() const {
+    return StructType::GetChildTypes(ListType::GetChildType(_layout));
+  }
+
+  bool IsCount() const {
+    return _aggregate == "count" || _aggregate == "count_star";
+  }
+
+  std::string_view Separator() const {
+    if (_aggregate != "string_agg") {
+      return {};
+    }
+    const auto separator = _constants.find(1);
+    return separator == _constants.end()
+             ? std::string_view{","}
+             : std::string_view{StringValue::Get(separator->second)};
+  }
+
+  ArgumentUse UseOf(idx_t at) const {
+    if (at == 0 && absl::c_contains(kKeepFirstArgument, _aggregate)) {
+      return ArgumentUse::Kept;
+    }
+    return _aggregate == "approx_top_k" ? ArgumentUse::Collated
+                                        : ArgumentUse::Ranked;
+  }
+
+  bool Holds(const LogicalType& argument) const {
+    return TypeVisitor::Contains(
+      _layout, [&](const LogicalType& part) { return part == argument; });
+  }
+
+  StateCast CastOfArgument(const StateSource& target, idx_t at) const {
+    const auto& from = _arguments[at];
+    const auto& to = target._arguments[at];
+    const auto scale = NumberScale(from);
+    const bool same_unit = from == to || (scale && scale == NumberScale(to)) ||
+                           (Holds(from) && target.Holds(to));
+    return same_unit ? CastOfValues(from, to, UseOf(at)) : StateCast::Refused;
+  }
+
+  LogicalType _layout;
+  std::string _name;
+  std::string _aggregate;
+  std::vector<LogicalType> _arguments;
+  std::map<idx_t, Value> _constants;
+  std::vector<SortedAggregateStateOrder> _orders;
+};
+
+bool AreStates(const LogicalType& left, const LogicalType& right) {
+  return left.IsAggregateState() && right.IsAggregateState();
+}
+
+BoundCastInfo BindStateCast(BindCastInput& input, const LogicalType& source,
+                            const LogicalType& target) {
+  if (!AreStates(source, target)) {
+    return nullptr;
+  }
+  const StateSource from{source};
+  const StateSource to{target};
+  if (from.CastTo(to) == StateCast::Refused) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("cannot cast the state of ", from.ToString(),
+                            " to the state of ", to.ToString()),
+                    CURSOR_POS(input.query_location));
+  }
+  return DefaultCasts::Reinterpreting(
+    input.GetCastFunction(source.WithoutName(), target.WithoutName()));
+}
+
+bool PickState(LogicalTypeResolver& resolver, const LogicalType& left,
+               const LogicalType& right, LogicalType& result) {
+  const StateSource first{left};
+  const StateSource second{right};
+  auto best = StateCast::Refused;
+  const auto consider = [&](const LogicalType& state) {
+    const StateSource target{state};
+    const auto cast = std::min(first.CastTo(target), second.CastTo(target));
+    if (cast > best) {
+      best = cast;
+      result = state;
+    }
+  };
+  result = left;
+  consider(left);
+  consider(right);
+  if (best != StateCast::Succeeds && resolver.context &&
+      first.IsSameAggregate(second)) {
+    if (const auto widened = first.Widened(*resolver.context, second)) {
+      consider(*widened);
+    }
+  }
+  return true;
+}
+
 }  // namespace
+
+void ExportAggregateFunction::RegisterCasts(CastFunctionSet& casts) {
+  casts.RegisterBindCastFunction(BindStateCast);
+  casts.RegisterCombineTypesRule({AreStates, PickState});
+}
 
 std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
   const LogicalType& type, std::unique_ptr<ParsedExpression> value) {
@@ -982,7 +1321,7 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
     try {
       constant = ConstantExpression::FromValue(
         entry == constants.end() ? Value() : entry->second);
-    } catch (const NotImplementedException&) {
+    } catch (const irs::FeatureNotSupported&) {
       return nullptr;
     }
     constant_arguments.push_back(std::make_unique<CastExpression>(
@@ -1026,22 +1365,27 @@ std::unique_ptr<BoundAggregateExpression> ExportAggregateFunction::Bind(
   std::unique_ptr<BoundAggregateExpression> child_aggregate) {
   auto& bound_function = child_aggregate->Function();
   if (!bound_function.HasStateCombineCallback()) {
-    throw BinderException(
-      "Cannot use EXPORT_STATE for non-combinable function %s",
-      bound_function.GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cannot use EXPORT_STATE for non-combinable function ",
+              SQLQuotedIdentifier::ToString(bound_function.GetName())));
   }
   if (bound_function.HasExportAggregateStateCallback() !=
       bound_function.HasImportAggregateStateCallback()) {
-    throw InternalException(
-      "Aggregate function %s must define either both or neither of the "
-      "export_aggregate_state/import_aggregate_state callbacks",
-      bound_function.GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Aggregate function ",
+              SQLQuotedIdentifier::ToString(bound_function.GetName()),
+              " must define either both or neither of the "
+              "export_aggregate_state/import_aggregate_state callbacks"));
   }
   if (!bound_function.HasGetStateTypeCallback()) {
-    throw NotImplementedException(
-      "Aggregate function %s does not have a state type callback defined - "
-      "cannot export state",
-      bound_function.GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(
+        "Aggregate function ",
+        SQLQuotedIdentifier::ToString(bound_function.GetName()),
+        " does not have a state type callback defined - cannot export state"));
   }
   D_ASSERT(bound_function.HasStateSizeCallback());
   D_ASSERT(bound_function.HasStateFinalizeCallback());
@@ -1067,6 +1411,18 @@ std::unique_ptr<BoundAggregateExpression> ExportAggregateFunction::Bind(
                  CreateAggregateStateType(bound_function,
                                           child_aggregate->BindInfo().get()));
   return child_aggregate;
+}
+
+std::vector<SortedAggregateStateOrder>
+ExportAggregateFunction::GetSortedStateOrders(const LogicalType& state_type) {
+  std::vector<SortedAggregateStateOrder> orders;
+  const auto info = state_type.GetExtensionInfo();
+  const auto found = info->properties.find("order_bys");
+  if (found != info->properties.end()) {
+    const auto& buffer = ListType::GetChildType(state_type);
+    ParseOrderBys(found->second, StructType::GetChildCount(buffer), orders);
+  }
+  return orders;
 }
 
 ScalarFunction FinalizeFun::GetFunction() {

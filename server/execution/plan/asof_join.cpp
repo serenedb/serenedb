@@ -13,7 +13,10 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/join/ie_join.hpp"
@@ -90,8 +93,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   const auto& build_types = build.GetTypes();
 
   join_op.types = build_types;
-  join_op.types.insert(join_op.types.end(), probe_types.begin(),
-                       probe_types.end());
+  join_op.types.append_range(probe_types);
 
   // Project pk
   LogicalType pk_type = LogicalType::BIGINT;
@@ -102,16 +104,14 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   // we have to track this carefully...
   join_op.left_projection_map = op.right_projection_map;
   if (join_op.left_projection_map.empty()) {
-    for (idx_t i = 0; i < build_types.size(); ++i) {
-      join_op.left_projection_map.emplace_back(i);
-    }
+    join_op.left_projection_map =
+      irs::Indexes<ProjectionIndex>(build_types.size());
   }
 
   join_op.right_projection_map = op.left_projection_map;
   if (join_op.right_projection_map.empty()) {
-    for (idx_t i = 0; i < probe_types.size(); ++i) {
-      join_op.right_projection_map.emplace_back(i);
-    }
+    join_op.right_projection_map =
+      irs::Indexes<ProjectionIndex>(probe_types.size());
   }
 
   // Remap predicate column references.
@@ -350,7 +350,8 @@ static idx_t ValidateAsOfConditions(LogicalComparisonJoin& op,
         asof_idx = c;
         break;
       default:
-        throw InternalException("Invalid ASOF JOIN comparison");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid ASOF JOIN comparison"));
     }
   }
   D_ASSERT(asof_idx < op.conditions.size());
@@ -403,10 +404,10 @@ PhysicalOperator& PhysicalPlanGenerator::PlanAsOfJoin(
         return *result;
       }
       if (has_predicate) {
-        throw NotImplementedException(
-          "Unsupported ASOF JOIN: the join predicate cannot be evaluated "
-          "together "
-          "with these join conditions");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Unsupported ASOF JOIN: the join predicate cannot be "
+                  "evaluated together with these join conditions"));
       }
     }
 
@@ -453,11 +454,8 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
   // Strip extra column from rhs projections
   auto& right_projection_map = op.right_projection_map;
   if (right_projection_map.empty()) {
-    const auto right_count = right.GetTypes().size();
-    right_projection_map.reserve(right_count);
-    for (column_t i = 0; i < right_count; ++i) {
-      right_projection_map.emplace_back(i);
-    }
+    right_projection_map =
+      irs::Indexes<ProjectionIndex>(right.GetTypes().size());
   }
 
   // Debug implementation: IEJoin of Window
@@ -496,7 +494,8 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
         Value::NegativeInfinity(asof_type)));
       break;
     default:
-      throw InternalException("Invalid ASOF JOIN ordering for WINDOW");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid ASOF JOIN ordering for WINDOW"));
   }
 
   auto asof_end =
@@ -525,7 +524,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
   auto left_expr = asof_comp.GetLHS().Copy();
   auto right_expr = std::make_unique<BoundReferenceExpression>(
     asof_type, window_types.size() - 1);
-  const auto comparison = [&]() -> ExpressionType {
+  const auto comparison = [&] -> ExpressionType {
     switch (asof_comp.GetComparisonType()) {
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
         return ExpressionType::COMPARE_LESSTHAN;
@@ -536,7 +535,8 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
       case ExpressionType::COMPARE_LESSTHAN:
         return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
       default:
-        throw InternalException("Invalid ASOF JOIN comparison for IEJoin");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid ASOF JOIN comparison for IEJoin"));
     }
   }();
   JoinCondition asof_upper(std::move(left_expr), std::move(right_expr),

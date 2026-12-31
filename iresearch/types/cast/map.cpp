@@ -15,6 +15,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -108,7 +109,6 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
         continue;
       }
       if (!key_validity.RowIsValid(idx)) {
-        // throw InternalException("Error in map: key validity invalid?!");
         string_length += INVALID_LENGTH;
         continue;
       }
@@ -140,7 +140,6 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
         continue;
       }
       if (!key_validity.RowIsValid(idx)) {
-        // throw InternalException("Error in map: key validity invalid?!");
         memcpy(dataptr + offset, "invalid", INVALID_LENGTH);
         offset += INVALID_LENGTH;
         continue;
@@ -173,7 +172,8 @@ static bool MapToMapCast(Vector& source, Vector& result, idx_t count,
   // CAST: throw exception if error occurred.
   if (!parameters.error_message) {
     if (!all_valid) {
-      HandleCastError::AssignError("Failed to cast map entries", parameters);
+      HandleCastError::AssignError("Failed to cast map entries", parameters,
+                                   ERRCODE_INVALID_PARAMETER_VALUE);
       // throws exceptions
     }
     MapVector::MapConversionVerify(result, count);
@@ -186,11 +186,13 @@ static bool MapToMapCast(Vector& source, Vector& result, idx_t count,
     if (reason == MapInvalidReason::VALID) {
       return false;
     }
-    auto error_message = reason == MapInvalidReason::DUPLICATE_KEY
-                           ? "Map keys must be unique."
-                           : "Map keys can not be NULL.";
+    const bool duplicate = reason == MapInvalidReason::DUPLICATE_KEY;
     D_ASSERT(parameters.error_message);
-    HandleCastError::AssignError(error_message, parameters);
+    HandleCastError::AssignError(
+      duplicate ? "Map keys must be unique." : "Map keys can not be NULL.",
+      parameters,
+      duplicate ? ERRCODE_INVALID_PARAMETER_VALUE
+                : ERRCODE_NULL_VALUE_NOT_ALLOWED);
     all_valid = false;
     return true;
   };
@@ -230,9 +232,15 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
       auto data =
         ListBoundCastData::BindListToListCast(input, source, varchar_type);
-      downCast<ListBoundCastData>(*data).child_texts = {
+      auto& map_data = downCast<ListBoundCastData>(*data);
+      map_data.child_texts = {
         VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
         VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
+      if (auto entry_data = map_data.child_cast_info.GetCastData()) {
+        NestedToVarcharCast::WrapChildCasts(
+          input, StructType::GetChildTypes(ListType::GetChildType(source)),
+          downCast<StructBoundCastData>(*entry_data));
+      }
       return BoundCastInfo(MapToVarcharCast, std::move(data),
                            ListBoundCastData::InitListLocalState);
     }

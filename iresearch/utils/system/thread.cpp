@@ -13,8 +13,8 @@
 
 #include <chrono>
 
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 
@@ -24,6 +24,7 @@ void ThreadUtil::SleepMs(idx_t sleep_ms, optional_ptr<ClientContext> context) {
   auto start_time = TimePoint::Tick();
   static constexpr idx_t DEFAULT_SLEEP_INTERVAL_MS = 100;
 
+  TaskScheduler::BlockingScope blocking;
   while (true) {
     if (context) {
       context->InterruptCheck();

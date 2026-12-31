@@ -50,6 +50,12 @@ target_link_libraries(
         zstd::zstd
     PRIVATE absl::failure_signal_handler absl::stacktrace absl::symbolize
 )
+sdb_precompile_headers(
+    iresearch
+    PRIVATE
+        <iresearch/search/lead/family.hpp>
+        <iresearch/search/plan/make_term.hpp>
+)
 
 include(Codegen)
 sdb_iresearch_codegen()
@@ -79,18 +85,15 @@ sdb_unity_sources(
     types/expression_type.cpp
     types/geometry.cpp
     types/geometry_crs.cpp
-    types/hash.cpp
     types/hugeint.cpp
     types/interval.cpp
     types/logical_type.cpp
     types/logical_type_info.cpp
     types/name/quoting.cpp
     types/storage_index.cpp
-    types/string_heap.cpp
     types/string_type.cpp
     types/text/number.cpp
     types/text/timestamp.cpp
-    types/text/to_string.cpp
     types/time.cpp
     types/timestamp.cpp
     types/uhugeint.cpp

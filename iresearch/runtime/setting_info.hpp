@@ -88,11 +88,18 @@ struct SettingCallbackInfo {
   ClientContext* context = nullptr;
   SetScope scope = SetScope::GLOBAL;
   bool is_reset = false;
+  //! The value is only checked and nothing may change, as for ALTER ROLE ...
+  //! SET
+  bool only_checks = false;
 };
 
 struct ConfigurationOption {
   bool IsGeneric() const noexcept {
     return !get_global && !get_local && !to_stored;
+  }
+
+  uint32_t StoredIndex() const noexcept {
+    return to_stored ? stored_as : index;
   }
 
   std::string_view name;

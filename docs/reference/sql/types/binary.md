@@ -43,6 +43,10 @@ A string converts to `BYTEA` in one of two formats:
 
 <SqlLogicTest id="reference/sql/types/binary/input" />
 
+`EXPLAIN` shows a binary constant in hex. You can paste the displayed literal into SQL and get the same bytes. In this example the zero byte precedes the letters `a` and `b`, whose hex codes are `61` and `62`.
+
+<SqlLogicTest id="reference/sql/types/binary/plan_literal" />
+
 A hex string fails when it has an odd number of digits or a character that isn't a hex digit:
 
 <SqlLogicTest id="reference/sql/types/binary/input_odd" />
@@ -96,7 +100,7 @@ These functions convert between `BYTEA` and text:
 
 ## Bit strings
 
-A `BIT` value is a string of bits of any length, and each value keeps its own length. Write it as `B'...'`, as a string of `0` and `1` digits, or as `x` followed by hex digits, each of which gives four bits:
+A `BIT` value is a string of bits of any length, and each value keeps its own length. Write it as `B'...'`, as a string of `0` and `1` digits, which may follow a `b`, or as `x` followed by hex digits, each of which gives four bits. `B` and `X` in the string mean the same:
 
 <SqlLogicTest id="reference/sql/types/binary/bits" />
 

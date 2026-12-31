@@ -15,7 +15,6 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -48,11 +47,8 @@ static LogicalPlanVerificationIssue UnsupportedOperator(
 
 static std::optional<Value> ConstantSQLInput(const Expression& expression,
                                              LogicalOperator& input) {
-  if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return downCast<BoundConstantExpression>(expression).GetValue();
-  }
-  if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
-    return ConstantSQLInput(*wrapped, input);
+  if (const auto* value = BoundConstantExpression::TryGet(expression)) {
+    return *value;
   }
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
       input.children.size() != 1) {
@@ -79,7 +75,7 @@ static std::optional<Value> ConstantSQLInput(const Expression& expression,
         return {};
       }
       for (auto& grouping_set : aggregate.grouping_sets) {
-        if (!grouping_set.count(index)) {
+        if (!grouping_set.contains(index)) {
           return {};
         }
       }
@@ -163,10 +159,6 @@ struct LogicalPlanSQLExportContext::SourceScope {
   optional_ptr<const SourceScope> parent;
 };
 
-LogicalPlanSQLExportContext::LogicalPlanSQLExportContext(
-  ClientContext& context_p)
-  : context(context_p) {}
-
 LogicalPlanSQLExportResult LogicalPlanSQLExportContext::Export(
   LogicalOperator& op, const LogicalPlanVerificationPath& path) {
   StackDepth::Check();
@@ -179,7 +171,7 @@ LogicalPlanSQLExportResult LogicalPlanSQLExportContext::Export(
       }
     }
   }
-  ancestors.push_back(op);
+  ancestors.emplace_back(op);
   auto result = op.ToSQL(*this, path);
   ancestors.pop_back();
   return EnsureSQLProjection(std::move(result));
@@ -245,6 +237,28 @@ LogicalPlanSQLExportContext::ExportChild(
   return ExportChild(child, path);
 }
 
+LogicalPlanVerificationResult<LogicalPlanSQLExportedInput>
+LogicalPlanSQLExportContext::ExportInput(
+  LogicalOperator& op, const LogicalPlanVerificationPath& path) {
+  using Result = LogicalPlanVerificationResult<LogicalPlanSQLExportedInput>;
+  D_ASSERT(op.children.size() == 1);
+  auto fields = LogicalPlanSQLExportHelpers::CreateFields(op, path);
+  if (fields.HasError()) {
+    return Result::Failure(fields);
+  }
+  auto exported = ExportChild(
+    *op.children[0], LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
+  if (exported.HasError()) {
+    return Result::Failure(exported);
+  }
+  auto& child = exported.GetValue();
+  auto plain = LogicalPlanSQLExportHelpers::PlainScope(*child.relation.query);
+  auto expression_context =
+    LogicalPlanSQLExportHelpers::CreateBindingContext({child}, {plain});
+  return Result::Success({std::move(fields.GetValue()), std::move(child), plain,
+                          std::move(expression_context)});
+}
+
 LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 LogicalPlanSQLExportContext::ExportExpression(
   const LogicalOperator& op,
@@ -292,7 +306,7 @@ std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::ForwardFields(
   optional_ptr<const SelectNode> plain) {
   auto select = std::make_unique<SelectNode>();
   for (auto& field : fields) {
-    bool found = false;
+    [[maybe_unused]] bool found = false;
     for (idx_t i = 0; i < child.relation.fields.size(); i++) {
       if (field.source_binding != child.relation.fields[i].source_binding) {
         continue;
@@ -307,7 +321,6 @@ std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::ForwardFields(
       break;
     }
     D_ASSERT(found);
-    (void)found;
   }
   return select;
 }

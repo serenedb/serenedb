@@ -9,135 +9,131 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
-#include "iresearch/utils/helper.hpp"
-#include "iresearch/vector/data_chunk.hpp"
-#include "iresearch/vector/operations/create_sort_key.hpp"
+#include <array>
+#include <numeric>
+#include <utility>
+
+#include "iresearch/utils/containers/empty_for.hpp"
+#include "iresearch/utils/interrupt_budget.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/function/aggregate/sql_value_map.hpp"
 #include "server/function/scalar/list/functions.hpp"
-#include "server/function/scalar/nested_functions.hpp"
+#include "server/function/scalar/list/list_elements.hpp"
 #include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
 
-static constexpr idx_t LIST_INTERSECT_CHECK_ELEMENTS = 1 << 20;
+template<typename T>
+using ElementPositions = sql_value_map_t<T, idx_t>;
+
+template<typename T, typename Emit>
+static void VisitFewCommonElements(std::span<const T> few,
+                                   std::span<const T> many, Emit&& emit) {
+  std::array<T, kFewElements<T>> waiting;
+  std::array<uint32_t, kFewElements<T>> positions;
+  size_t count = few.size();
+  std::copy_n(few.data(), count, waiting.data());
+  std::iota(positions.data(), positions.data() + count, 0U);
+  for (idx_t i = 0; i < many.size() && count != 0; ++i) {
+    const T value = many[i];
+    if (!IsAmongFew(std::span<const T>{waiting.data(), count}, value)) {
+      continue;
+    }
+    idx_t position = 0;
+    size_t kept = 0;
+    for (size_t k = 0; k < count; ++k) {
+      if (Equals::Operation(waiting[k], value)) {
+        position = positions[k];
+      } else {
+        waiting[kept] = waiting[k];
+        positions[kept++] = positions[k];
+      }
+    }
+    count = kept;
+    emit(position, i);
+  }
+}
+
+template<typename T, typename Emit>
+static void VisitCommonElements(std::span<const T> few, std::span<const T> many,
+                                irs::InterruptBudget& interrupts,
+                                ElementPositions<T>& positions, Emit&& emit) {
+  if (few.size() <= kFewElements<T>) {
+    interrupts.Spend(few.size() + many.size());
+    VisitFewCommonElements(few, many, emit);
+    return;
+  }
+  irs::containers::EmptyFor(positions, few.size());
+  for (idx_t i = 0; i < few.size(); ++i) {
+    interrupts.Spend(1);
+    positions.insert_or_assign(few[i], i);
+  }
+  auto waiting = positions.size();
+  for (idx_t i = 0; i < many.size() && waiting != 0; ++i) {
+    interrupts.Spend(1);
+    const auto entry = positions.find(many[i]);
+    if (entry != positions.end() &&
+        entry->second != DConstants::INVALID_INDEX) {
+      emit(std::exchange(entry->second, DConstants::INVALID_INDEX), i);
+      --waiting;
+    }
+  }
+}
+
+template<typename T>
+static void IntersectLists(const Vector& lhs, const Vector& rhs, idx_t count,
+                           irs::InterruptBudget& interrupts, Vector& result) {
+  ListElements<T> left{lhs};
+  ListElements<T> right{rhs};
+  ListWriter<T> writer{left, result};
+  ElementPositions<T> positions;
+  const auto left_lists = left.Lists().template Values<list_entry_t>();
+  const auto right_lists = right.Lists().template Values<list_entry_t>();
+  auto lists = FlatVector::Writer<list_entry_t>(result, count);
+  for (idx_t i = 0; i < count; ++i) {
+    const auto left_entry = left_lists[i];
+    if (!left_entry.IsValid()) {
+      lists.WriteNull();
+      continue;
+    }
+    const auto begin = writer.Size();
+    if (const auto right_entry = right_lists[i]; right_entry.IsValid()) {
+      const auto left_list = left_entry.GetValue();
+      const auto right_list = right_entry.GetValue();
+      const auto elements = left.Of(left_list);
+      const auto others = right.Of(right_list);
+      writer.Reserve(elements.size());
+      const auto write = [&](idx_t position) {
+        writer.Write(left_list, position, elements[position], true);
+      };
+      if (left_list.length <= right_list.length) {
+        VisitCommonElements(elements, others, interrupts, positions,
+                            [&](idx_t position, idx_t) { write(position); });
+      } else {
+        VisitCommonElements(others, elements, interrupts, positions,
+                            [&](idx_t, idx_t position) { write(position); });
+      }
+    }
+    lists.WriteValue(list_entry_t{begin, writer.Size() - begin});
+  }
+  writer.Finish();
+}
 
 static void ListIntersectFunction(DataChunk& args, ExpressionState& state,
                                   Vector& result) {
-  auto row_count = args.size();
-
-  // Handle NULL return type case
   if (result.GetType() == LogicalType::SQLNULL) {
-    ConstantVector::SetNull(result, count_t(row_count));
+    ConstantVector::SetNull(result, count_t(args.size()));
     return;
   }
-
-  auto& l_vec = args.data[0];
-  auto& r_vec = args.data[1];
-
-  const auto l_size = ListVector::GetListSize(l_vec);
-  const auto r_size = ListVector::GetListSize(r_vec);
-
-  auto& l_child = ListVector::GetChildMutable(l_vec);
-  auto& r_child = ListVector::GetChildMutable(r_vec);
-
-  auto l_entries = l_vec.Values<list_entry_t>();
-  auto r_entries = r_vec.Values<list_entry_t>();
-
-  Vector l_sortkey_vec(LogicalType::BLOB, l_size);
-  Vector r_sortkey_vec(LogicalType::BLOB, r_size);
-
-  const OrderModifiers order_modifiers;
-
-  CreateSortKeyHelpers::CreateSortKey(l_child, order_modifiers, l_sortkey_vec);
-  CreateSortKeyHelpers::CreateSortKey(r_child, order_modifiers, r_sortkey_vec);
-
-  const auto l_sortkey_ptr = l_sortkey_vec.Values<string_t>();
-  const auto r_sortkey_ptr = r_sortkey_vec.Values<string_t>();
-  auto l_validity = l_child.Validity();
-  auto r_validity = r_child.Validity();
-
-  irs::containers::FlatHashMap<string_t, idx_t, StringHash> hashed;
-  idx_t unchecked = 0;
-  auto check = [&] {
-    if (++unchecked == LIST_INTERSECT_CHECK_ELEMENTS) {
-      state.InterruptCheck();
-      unchecked = 0;
-    }
-  };
-
-  const auto result_offset = ListVector::GetListSize(result);
-  std::vector<sel_t> result_rows;
-  auto result_data = FlatVector::Writer<list_entry_t>(result, row_count);
-  for (idx_t i = 0; i < row_count; i++) {
-    auto l_entry = l_entries[i];
-    auto r_entry = r_entries[i];
-
-    if (!l_entry.IsValid()) {
-      result_data.WriteNull();
-      continue;
-    }
-
-    const auto row_start = result_rows.size();
-    if (!r_entry.IsValid()) {
-      result_data.WriteValue(list_entry_t(result_offset + row_start, 0));
-      continue;
-    }
-
-    const auto& l_list = l_entry.GetValue();
-    const auto& r_list = r_entry.GetValue();
-
-    if (l_list.length == 0 || r_list.length == 0) {
-      result_data.WriteValue(list_entry_t(result_offset + row_start, 0));
-      continue;
-    }
-
-    hashed.clear();
-
-    // Choose which side to hash and which to iterate
-    const bool use_l_for_hash = l_list.length <= r_list.length;
-    const auto& hash_list = use_l_for_hash ? l_list : r_list;
-    const auto& iter_list = use_l_for_hash ? r_list : l_list;
-    const auto& hash_fmt = use_l_for_hash ? l_validity : r_validity;
-    const auto& iter_fmt = use_l_for_hash ? r_validity : l_validity;
-    const auto& hash_keys = use_l_for_hash ? l_sortkey_ptr : r_sortkey_ptr;
-    const auto& iter_keys = use_l_for_hash ? r_sortkey_ptr : l_sortkey_ptr;
-
-    for (idx_t j = 0; j < hash_list.length; j++) {
-      check();
-      const idx_t h_idx = hash_list.offset + j;
-      if (!hash_fmt.IsValid(h_idx)) {
-        // value is NULL - skip
-        continue;
-      }
-      hashed.insert_or_assign(hash_keys.GetValueUnsafe(h_idx), h_idx);
-    }
-
-    // Iterate the chosen side, but ALWAYS emit a LEFT index
-    for (idx_t j = 0; j < iter_list.length; j++) {
-      check();
-      const idx_t it_idx = iter_list.offset + j;
-      if (!iter_fmt.IsValid(it_idx)) {
-        // value is NULL - skip
-        continue;
-      }
-      auto entry = hashed.find(iter_keys.GetValueUnsafe(it_idx));
-      if (entry == hashed.end() || entry->second == DConstants::INVALID_INDEX) {
-        continue;
-      }
-      const idx_t emit_left_idx = use_l_for_hash ? entry->second : it_idx;
-      entry->second = DConstants::INVALID_INDEX;
-
-      result_rows.push_back(UnsafeNumericCast<sel_t>(emit_left_idx));
-    }
-
-    result_data.WriteValue(
-      list_entry_t(result_offset + row_start, result_rows.size() - row_start));
-  }
-  ListVector::Append(result, l_child,
-                     SelectionVector(result_rows.data(), result_rows.size()),
-                     result_rows.size());
+  irs::InterruptBudget interrupts{state.TryGetContext()};
+  VisitElementType(CommonElementType(args.data[0], args.data[1]),
+                   [&]<typename T> {
+                     IntersectLists<T>(args.data[0], args.data[1], args.size(),
+                                       interrupts, result);
+                   });
 }
+
 static std::unique_ptr<FunctionData> ListIntersectBind(
   BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();

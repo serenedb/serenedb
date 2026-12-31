@@ -32,7 +32,7 @@
 #include <utility>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/string_format.hpp"
+#include "server/function/scalar/string/string_format.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -93,21 +93,26 @@ std::string ShapeName(const std::type_info& type) {
   return name;
 }
 
+template<typename T>
+T Read(const std::atomic<T>& counter) {
+  return counter.load(std::memory_order_relaxed);
+}
+
 void AddTiming(Info& info, std::string_view key, uint64_t ticks) {
   if (ticks != 0) {
-    info[std::string{key}] = Timing(ticks);
+    info[key] = Timing(ticks);
   }
 }
 
 uint64_t EstimatedTicks(const irs::QueryProfile::Executed& slot,
                         uint64_t timer_ticks) {
-  const uint64_t timed = slot.timed_calls;
+  const uint64_t timed = Read(slot.timed_calls);
   if (timed == 0) {
     return 0;
   }
-  const auto measured = Minus(slot.ticks, timed * timer_ticks);
+  const auto measured = Minus(Read(slot.ticks), timed * timer_ticks);
   return static_cast<uint64_t>(static_cast<double>(measured) *
-                               static_cast<double>(slot.calls) /
+                               static_cast<double>(Read(slot.calls)) /
                                static_cast<double>(timed));
 }
 
@@ -165,10 +170,10 @@ void ScanProfile::FinishInit() {
   uint64_t ticks = _snapshot_ticks + _classify_ticks;
   for (uint32_t i = 0; i != _filter.boxes.size(); ++i) {
     if (_filter.boxes[i].parent == irs::FilterBox::kRoot) {
-      ticks += _query.Node(i).ticks;
+      ticks += Read(_query.Node(i).ticks);
     }
   }
-  _init_ticks = ticks;
+  _init_ticks.store(ticks, std::memory_order_relaxed);
 }
 
 void ScanProfile::Report(duckdb::OperatorMetrics& metrics) {
@@ -181,24 +186,24 @@ void ScanProfile::Report(duckdb::OperatorMetrics& metrics) {
 Info ScanProfile::Render() const {
   Info info;
   const bool draws_filter =
-    !_filter.boxes.empty() && _query.Node(0).segments != 0;
+    !_filter.boxes.empty() && Read(_query.Node(0).segments) != 0;
   if (draws_filter) {
     info["Index Filter"] = duckdb::ExplainValue{};
   }
   const auto& columns = _query.Checks().columns;
   const bool draws_duals =
     !_checks.duals.empty() &&
-    (_checks.duals_on_rows || columns.batches.calls != 0 ||
-     columns.rows.calls != 0);
+    (_checks.duals_on_rows || Read(columns.batches.calls) != 0 ||
+     Read(columns.rows.calls) != 0);
   auto nodes = _checks.nodes;
   if (draws_duals) {
-    nodes.insert(nodes.end(), _checks.duals.begin(), _checks.duals.end());
+    nodes.append_range(_checks.duals);
     info["Index or Column Filter"] = duckdb::ExplainValue{};
   }
   if (!nodes.empty()) {
     for (const std::string_view key :
          {"Table Filter", "Row Filter", "Dynamic Column Filter"}) {
-      info[std::string{key}] = duckdb::ExplainValue{};
+      info[key] = duckdb::ExplainValue{};
     }
   }
   info["Index Filter Prepare"] =
@@ -211,7 +216,7 @@ Info ScanProfile::Render() const {
     info["Column Filter"] =
       duckdb::ExplainValue::Section(Checked(std::move(nodes)));
   }
-  if (const uint64_t rows = _lookup_rows; rows != 0) {
+  if (const uint64_t rows = Read(_lookup_rows); rows != 0) {
     info["Lookup"] = duckdb::ExplainValue::Section(LookedUp(rows));
   }
   return info;
@@ -224,12 +229,12 @@ duckdb::ExplainNode ScanProfile::Prepared(bool draws_filter) const {
   for (uint32_t i = 0; i != size; ++i) {
     const auto parent = _filter.boxes[i].parent;
     if (parent == irs::FilterBox::kRoot) {
-      filter_ticks += _query.Node(i).ticks;
+      filter_ticks += Read(_query.Node(i).ticks);
     } else {
       children[parent].push_back(i);
     }
   }
-  const uint64_t stats_ticks = _stats_ticks;
+  const uint64_t stats_ticks = Read(_stats_ticks);
   duckdb::ExplainNode prepared;
   prepared.attributes["Total"] =
     Timing(_snapshot_ticks + stats_ticks + filter_ticks);
@@ -245,29 +250,29 @@ duckdb::ExplainNode ScanProfile::Prepared(bool draws_filter) const {
   PreOrder(tree, nodes);
   for (uint32_t i = 0; i != size; ++i) {
     const auto& stats = _query.Node(i);
-    if (stats.segments == 0) {
+    if (Read(stats.segments) == 0) {
       continue;
     }
-    uint64_t ticks = stats.ticks;
-    uint64_t terms = stats.terms;
-    uint64_t postings = stats.postings;
+    uint64_t ticks = Read(stats.ticks);
+    uint64_t terms = Read(stats.terms);
+    uint64_t postings = Read(stats.postings);
     for (const auto child : children[i]) {
       const auto& sub = _query.Node(child);
-      ticks = Minus(ticks, sub.ticks);
-      terms = Minus(terms, sub.terms);
-      postings = Minus(postings, sub.postings);
+      ticks = Minus(ticks, Read(sub.ticks));
+      terms = Minus(terms, Read(sub.terms));
+      postings = Minus(postings, Read(sub.postings));
     }
     auto& attributes = nodes[_filter.boxes[i].node]->attributes;
-    const bool lists = terms != 0 && CountsPostingLists(stats.kind);
+    const bool lists = terms != 0 && CountsPostingLists(Read(stats.kind));
     if (lists) {
       attributes["Posting Lists"] = Count(terms);
     }
-    attributes["Estimated Matches"] = Count(stats.matches);
+    attributes["Estimated Matches"] = Count(Read(stats.matches));
     if (lists) {
       attributes["Postings"] = Count(postings);
     }
     if (!children[i].empty()) {
-      attributes["Total"] = Timing(stats.ticks);
+      attributes["Total"] = Timing(Read(stats.ticks));
     }
     attributes["Time"] = Timing(ticks);
   }
@@ -288,9 +293,9 @@ duckdb::ExplainNode ScanProfile::Executed() const {
     slot_ticks[s] = EstimatedTicks(slot, _query.TimerTicks());
     if (slots[s].node == 0) {
       plans.push_back(s);
-      plan_ticks += slot.plan_ticks;
+      plan_ticks += Read(slot.plan_ticks);
       run_ticks += slot_ticks[s];
-      rows += slot.docs;
+      rows += Read(slot.docs);
     }
   }
   duckdb::ExplainNode executed;
@@ -334,11 +339,11 @@ duckdb::ExplainNode ScanProfile::Executed() const {
       node.attributes["Filter"] =
         filters[_filter.boxes[slots[s].node].node]->label;
     }
-    node.attributes["Plans"] = Count(slot.plans);
-    node.attributes["Calls"] = Count(slot.calls);
-    AddTiming(node.attributes, "Plan", slot.plan_ticks);
-    if (slot.timed_calls < slot.calls) {
-      node.attributes["Timed"] = Count(slot.timed_calls);
+    node.attributes["Plans"] = Count(Read(slot.plans));
+    node.attributes["Calls"] = Count(Read(slot.calls));
+    AddTiming(node.attributes, "Plan", Read(slot.plan_ticks));
+    if (Read(slot.timed_calls) < Read(slot.calls)) {
+      node.attributes["Timed"] = Count(Read(slot.timed_calls));
     }
     auto own_ticks = slot_ticks[s];
     if (!slot_children[s].empty()) {
@@ -348,7 +353,7 @@ duckdb::ExplainNode ScanProfile::Executed() const {
       }
     }
     node.attributes["Time"] = Timing(own_ticks);
-    node.attributes["Rows"] = Count(slot.docs);
+    node.attributes["Rows"] = Count(Read(slot.docs));
     for (const auto child : slot_children[s]) {
       node.children.push_back(self(child));
     }
@@ -370,9 +375,9 @@ duckdb::ExplainNode ScanProfile::Checked(
   uint64_t ticks = 0;
   for (const auto* counts :
        {&_query.Checks().table, &_query.Checks().columns}) {
-    calls += counts->batches.calls + counts->rows.calls;
-    rows += counts->checked;
-    dropped += counts->dropped;
+    calls += Read(counts->batches.calls) + Read(counts->rows.calls);
+    rows += Read(counts->checked);
+    dropped += Read(counts->dropped);
     ticks += EstimatedTicks(counts->batches, _query.TimerTicks()) +
              EstimatedTicks(counts->rows, _query.TimerTicks());
   }
@@ -397,8 +402,8 @@ duckdb::ExplainNode ScanProfile::LookedUp(uint64_t rows) const {
     lookup.attributes["Source"] = _lookup_source;
   }
   lookup.attributes["Rows"] = Count(rows);
-  lookup.attributes["Rows Removed"] = Count(_lookup_dropped);
-  lookup.attributes["Time"] = Timing(_lookup_ticks);
+  lookup.attributes["Rows Removed"] = Count(Read(_lookup_dropped));
+  lookup.attributes["Time"] = Timing(Read(_lookup_ticks));
   return lookup;
 }
 

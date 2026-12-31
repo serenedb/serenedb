@@ -21,10 +21,12 @@
 #include "server/parser/tableref/join.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
+#include <ranges>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -48,6 +50,7 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression_binder/lateral.hpp"
 #include "server/planner/expression_binder/where.hpp"
+#include "server/planner/operator/dependent_join.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/planner/tableref/join.hpp"
 
@@ -227,11 +230,11 @@ std::unique_ptr<Expression> CompareSides(Binder& left, Binder& right,
   ExpressionBinder expression_binder{left, left.context};
   auto left_side = BindSide(left, column.left);
   auto right_side = BindSide(right, column.right);
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto condition = expression_binder.CreateBoundComparison(
     type, std::move(left_side), std::move(right_side), error);
   if (!condition) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return condition;
 }
@@ -242,7 +245,7 @@ std::unique_ptr<UsingColumnSet> Merge(JoinType type, JoinColumn column) {
   auto& columns = set->columns;
   for (const auto* side : {&column.left, &column.right}) {
     if (side->merged) {
-      absl::c_copy(side->merged->columns, std::back_inserter(columns));
+      columns.append_range(side->merged->columns);
     } else {
       columns.push_back(side->column);
     }
@@ -250,20 +253,10 @@ std::unique_ptr<UsingColumnSet> Merge(JoinType type, JoinColumn column) {
   set->has_name = absl::c_all_of(columns, [&](const auto& merged) {
     return absl::EqualsIgnoreCase(merged.name, columns.front().name);
   });
-  switch (type) {
-    case JoinType::LEFT:
-    case JoinType::INNER:
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-      set->primary = std::move(column.left.column);
-      break;
-    case JoinType::RIGHT:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      set->primary = std::move(column.right.column);
-      break;
-    default:
-      break;
+  if (KeepsSide(type, 0)) {
+    set->primary = std::move(column.left.column);
+  } else if (KeepsSide(type, 1)) {
+    set->primary = std::move(column.right.column);
   }
   return set;
 }
@@ -315,7 +308,12 @@ BoundStatement Binder::BindNearestJoin(JoinRef& ref) {
   join.right = std::move(nearest);
   join.condition = ConstantExpression::Boolean(true);
   join.query_location = ref.query_location;
-  return Bind(join);
+  auto result = Bind(join);
+  if (result.plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+    downCast<LogicalDependentJoin>(*result.plan).exact_nearest =
+      !ref.nearest_approx;
+  }
+  return result;
 }
 
 BoundStatement Binder::Bind(JoinRef& ref) {
@@ -332,6 +330,9 @@ BoundStatement Binder::Bind(JoinRef& ref) {
   join.type = ref.type;
   join.left_per_outer_row = ref.left_per_outer_row;
   join.left = left_binder.BindJoin(*this, *ref.left);
+  const absl::Cleanup keep_scans = [&] {
+    Reads().Keep(std::move(join.left.plan));
+  };
   {
     LateralBinder lateral_binder{left_binder, context};
     right_binder.BeginSubqueryBind(left_binder, lateral_binder);
@@ -386,7 +387,7 @@ BoundStatement Binder::Bind(JoinRef& ref) {
     }
     auto set = Merge(join.type, std::move(column));
     bind_context.AddUsingBinding(*set);
-    merged_columns.push_back(*set);
+    merged_columns.emplace_back(*set);
     AddUsingBindingSet(std::move(set));
   }
 
@@ -406,17 +407,13 @@ BoundStatement Binder::Bind(JoinRef& ref) {
   }
 
   const auto hidden_tables = [&] -> std::vector<QualifiedName> {
-    switch (join.type) {
-      case JoinType::SEMI:
-      case JoinType::ANTI:
-      case JoinType::MARK:
-        return right_scope.GetBindingAliases();
-      case JoinType::RIGHT_SEMI:
-      case JoinType::RIGHT_ANTI:
-        return left_scope.GetBindingAliases();
-      default:
-        return {};
+    if (!OutputsSide(join.type, 0)) {
+      return left_scope.GetBindingAliases();
     }
+    if (!OutputsSide(join.type, 1)) {
+      return right_scope.GetBindingAliases();
+    }
+    return {};
   }();
   bind_context.AddContext(std::move(left_scope));
   bind_context.AddContext(std::move(right_scope));
@@ -464,8 +461,8 @@ BoundStatement Binder::Bind(JoinRef& ref) {
     .types = std::move(join.left.types),
     .names = std::move(join.left.names),
   };
-  absl::c_move(join.right.types, std::back_inserter(result.types));
-  absl::c_move(join.right.names, std::back_inserter(result.names));
+  result.types.append_range(std::views::as_rvalue(join.right.types));
+  result.names.append_range(std::views::as_rvalue(join.right.names));
   result.plan = CreatePlan(join);
   return result;
 }

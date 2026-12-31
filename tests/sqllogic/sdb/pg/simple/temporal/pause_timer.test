@@ -1,0 +1,25 @@
+query
+SELECT INTERVAL '03:22:00 1 hour 2 minutes 3 seconds 4 milliseconds 5 microseconds' AS pudge,
+       INTERVAL '1 2 hours' AS riki,
+       INTERVAL 'P1-02-03T04:05:06.007' AS chinchopa;
+----
+pudge	riki	chinchopa
+04:24:03.004005	1 day 02:00:00	1 year 2 mons 3 days 04:05:06.007
+
+query
+SELECT hero, try_cast(cooldown AS INTERVAL) AS pause
+FROM (VALUES ('Pudge', '1 2 seconds'),
+             ('Invoker', 'P2147483648-01-01'),
+             ('Riki', 'P1-99999999999999999999-01'),
+             ('Rubick', 'PT1:'),
+             ('Meepo', 'PT1E42S'),
+             ('Dazzle', 'PT3.22E2S')) AS party(hero, cooldown)
+ORDER BY hero;
+----
+hero	pause
+Dazzle	00:05:22
+Invoker	NULL
+Meepo	NULL
+Pudge	NULL
+Riki	NULL
+Rubick	NULL

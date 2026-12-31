@@ -92,8 +92,8 @@ std::vector<size_t> UnitsOf(std::span<const irs::MergeUnit> units,
 class MergePlanTest : public ::testing::Test {
  protected:
   void SetUp() final {
-    _writer =
-      OpenWriter(_dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+    _writer = OpenWriter(
+      _dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns));
     Generator gen{91};
     size_t next_id = 0;
     for (const double delete_ratio : {0.0, 0.25, 0.0}) {
@@ -146,18 +146,14 @@ class MergePlanTest : public ::testing::Test {
   std::unique_ptr<Writer> _writer;
   tests::Reader _reader;
   std::vector<const irs::SegmentView*> _inputs;
-  irs::FunctionFieldOptions _field_options{
-    PlainColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions _field_options{PlainColumns,
+                                           tests::MakeNormColumnIdProvider(),
+                                           duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                           {}};
   irs::FunctionFieldOptions _small_row_groups{
-    PlainColumns, irs::tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
+    PlainColumns, tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
   irs::FunctionFieldOptions _uncompressed_text{
-    UncompressedText,
-    irs::tests::MakeNormColumnIdProvider(),
-    kSmallRowGroup,
-    {}};
+    UncompressedText, tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
   irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
 };
@@ -540,7 +536,7 @@ std::vector<std::string> DictionariesByBlock(const irs::SegmentView& segment,
 
 class ColumnSplitTest : public ::testing::Test {
  protected:
-  void SetUp() final { FlushRowGroups(DEFAULT_ROW_GROUP_SIZE); }
+  void SetUp() final { FlushRowGroups(duckdb::DEFAULT_ROW_GROUP_SIZE); }
 
   void FlushRowGroups(uint32_t row_group_size) {
     _writer = OpenWriter(_dir, WriterOptions(row_group_size, PlainColumns));
@@ -587,7 +583,7 @@ class ColumnSplitTest : public ::testing::Test {
       _doc_map.emplace_back(input);
     }
     _options = std::make_unique<irs::FunctionFieldOptions>(
-      _merge_columns, irs::tests::MakeNormColumnIdProvider(), row_group,
+      _merge_columns, tests::MakeNormColumnIdProvider(), row_group,
       _merge_anns);
     _planned = PlanMerge(
       out, {.field_options = _with_options ? _options.get() : nullptr});

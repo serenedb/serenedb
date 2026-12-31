@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
 
@@ -25,31 +28,10 @@ class DbpEncoder {
 
  public:
   explicit DbpEncoder(const idx_t total_value_count_p)
-    : total_value_count(total_value_count_p), count(0) {}
+    : total_value_count(total_value_count_p) {}
 
  public:
-  template<typename T>
-  void BeginWrite(WriteStream& writer, const T& first_value) {
-    throw InternalException("DbpEncoder should only be used with integers");
-  }
-
-  template<typename T>
-  void WriteValue(WriteStream& writer, const T& value) {
-    throw InternalException("DbpEncoder should only be used with integers");
-  }
-
-  void FinishWrite(WriteStream& writer) {
-    if (count + block_count != total_value_count) {
-      throw InternalException(
-        "value count mismatch when writing DELTA_BINARY_PACKED");
-    }
-    if (block_count != 0) {
-      WriteBlock(writer);
-    }
-  }
-
- private:
-  void BeginWriteInternal(WriteStream& writer, const int64_t& first_value) {
+  void BeginWrite(WriteStream& writer, int64_t first_value) {
     // <block size in values> <number of miniblocks in a block> <total value
     // count> <first value>
 
@@ -67,7 +49,7 @@ class DbpEncoder {
     // the total value count is stored as a ULEB128 int
     writer.WriteVarint(total_value_count);
     // the first value is stored as a zigzag ULEB128 int
-    writer.WriteVarint(ParquetDecodeUtils::IntToZigzag(first_value));
+    writer.WriteVarint(EncodingUtil::ZigZagEncode(first_value));
 
     // initialize
     if (total_value_count != 0) {
@@ -79,7 +61,7 @@ class DbpEncoder {
     block_count = 0;
   }
 
-  void WriteValueInternal(WriteStream& writer, const int64_t& value) {
+  void WriteValue(WriteStream& writer, int64_t value) {
     // 1. Compute the differences between consecutive elements. For the first
     // element in the block, use the last element in the previous block or, in
     // the case of the first block, use the first value of the whole sequence,
@@ -103,6 +85,18 @@ class DbpEncoder {
     }
   }
 
+  void FinishWrite(WriteStream& writer) {
+    if (count + block_count != total_value_count) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("value count mismatch when writing DELTA_BINARY_PACKED"));
+    }
+    if (block_count != 0) {
+      WriteBlock(writer);
+    }
+  }
+
+ private:
   void WriteBlock(WriteStream& writer) {
     D_ASSERT(count + block_count == total_value_count ||
              block_count == BLOCK_SIZE_IN_VALUES);
@@ -160,7 +154,7 @@ class DbpEncoder {
 
     // the min delta is a zigzag ULEB128 int (we compute a minimum as we need
     // positive integers for bit packing)
-    writer.WriteVarint(ParquetDecodeUtils::IntToZigzag(min_delta));
+    writer.WriteVarint(EncodingUtil::ZigZagEncode(min_delta));
     // the bitwidth of each block is stored as a byte
     writer.WriteData(list_of_bitwidths_of_miniblocks,
                      NUMBER_OF_MINIBLOCKS_IN_A_BLOCK);
@@ -200,7 +194,7 @@ class DbpEncoder {
  private:
   //! Overall fields
   const idx_t total_value_count;
-  idx_t count;
+  idx_t count{0};
   int64_t previous_value;
 
   //! Block-specific fields
@@ -213,53 +207,5 @@ class DbpEncoder {
     list_of_bitwidths_of_miniblocks[NUMBER_OF_MINIBLOCKS_IN_A_BLOCK];
   data_t data_packed[NUMBER_OF_VALUES_IN_A_MINIBLOCK * sizeof(int64_t)];
 };
-
-template<>
-inline void DbpEncoder::BeginWrite(WriteStream& writer,
-                                   const int32_t& first_value) {
-  BeginWriteInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::BeginWrite(WriteStream& writer,
-                                   const int64_t& first_value) {
-  BeginWriteInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::BeginWrite(WriteStream& writer,
-                                   const uint32_t& first_value) {
-  BeginWriteInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::BeginWrite(WriteStream& writer,
-                                   const uint64_t& first_value) {
-  BeginWriteInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::WriteValue(WriteStream& writer,
-                                   const int32_t& first_value) {
-  WriteValueInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::WriteValue(WriteStream& writer,
-                                   const int64_t& first_value) {
-  WriteValueInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::WriteValue(WriteStream& writer,
-                                   const uint32_t& first_value) {
-  WriteValueInternal(writer, first_value);
-}
-
-template<>
-inline void DbpEncoder::WriteValue(WriteStream& writer,
-                                   const uint64_t& first_value) {
-  WriteValueInternal(writer, first_value);
-}
 
 }  // namespace duckdb

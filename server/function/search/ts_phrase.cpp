@@ -253,8 +253,9 @@ void PlanShingles(const irs::analysis::ShingleTokenizer& shingle,
       ERR_MSG(label,
               " on a shingle column without unigrams supports only "
               "phrases its shingles cover"),
-      ERR_HINT("Slop, interval gaps and pattern parts match unigrams; "
-               "create the dictionary with `output_unigrams := true`."));
+      ERR_HINT("Slop, interval gaps, pattern parts and maxwidth without "
+               "positions match unigrams; create the dictionary with "
+               "`output_unigrams := true`."));
   }
   if (shingle.Separator().empty() && irs::HasPatternParts(options)) {
     THROW_SQL_ERROR(
@@ -359,7 +360,7 @@ void AppendPhraseArgs(irs::ByPhraseOptions& options, const FilterContext& ctx,
   irs::ValueAnalyzer value_analyzer;
   PositionedTokens tokens{analyzer.Traits()};
   for (const auto& name : func.Function().GetNamedArguments()) {
-    if (name != "slop") {
+    if (name != "slop" && name != "maxwidth") {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_phrase has no argument named ", name.GetIdentifierName()),
@@ -426,7 +427,8 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
     "Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', "
     "slop := 2). INTEGER / INTEGER[] gap allowed between text args; "
     "`slop := N` is a non-negative budget for position rearrangements "
-    "(incompatible with interval gaps).";
+    "(incompatible with interval gaps); `maxwidth := W` keeps the whole "
+    "match within W positions.";
   SDB_ASSERT(!func.GetChildren().empty());
 
   if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
@@ -454,6 +456,18 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
     }
     arg_slop = slop_raw;
   }
+  irs::PosAttr::value_t max_width = 0;
+  if (const auto* named = NamedArgument(func, "maxwidth")) {
+    int64_t width = 0;
+    GetIntArg(*named, width, {"ts_phrase maxwidth", kSyntaxHint});
+    if (width < 1 || width > irs::pos_limits::max()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ts_phrase maxwidth must be between 1 and ",
+                              irs::pos_limits::max(), ", got ", width),
+                      ERR_HINT(kSyntaxHint));
+    }
+    max_width = static_cast<irs::PosAttr::value_t>(width);
+  }
   if (arg_slop && ctx.slop > 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("slop specified more than once"),
@@ -474,6 +488,15 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
       ERR_HINT("Use exact gaps (single INTEGER) with slop, or drop it."));
   }
   options.set_slop(slop);
+  if (max_width) {
+    if (slop > 0) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ts_phrase maxwidth can't be combined with slop"),
+        ERR_HINT("Use either `maxwidth := W` or slop, not both."));
+    }
+    options.LimitWidth(max_width);
+  }
   EmitPhrase(filter, ctx, column_info, std::move(options), "ts_phrase",
              "or query with a single-term ts_phrase / ts_like");
 }
@@ -732,10 +755,8 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
     std::string bare_text;
     std::unique_ptr<duckdb::Expression> structured;
     const duckdb::Expression* part = &part_expr_ref;
-    if (part->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-      const auto& val =
-        irs::utils::downCast<duckdb::BoundConstantExpression>(*part).GetValue();
-      if (auto parts = TryGetTSQueryParts(val)) {
+    if (const auto* val = duckdb::BoundConstantExpression::TryGet(*part)) {
+      if (auto parts = TryGetTSQueryParts(*val)) {
         if (parts->boost != irs::kNoBoost || !parts->tokenizer.empty()) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -748,12 +769,12 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
                             duckdb::ExpressionClass::BOUND_FUNCTION) {
           part = &UnwrapTSQueryCast(*structured);
         } else {
-          bare_text = std::move(parts->text);
+          bare_text = parts->text;
         }
-      } else if (!val.IsNull() &&
-                 (val.type().id() == duckdb::LogicalTypeId::VARCHAR ||
-                  val.type().id() == duckdb::LogicalTypeId::BLOB)) {
-        bare_text = duckdb::StringValue::Get(val);
+      } else if (!val->IsNull() &&
+                 (val->type().id() == duckdb::LogicalTypeId::VARCHAR ||
+                  val->type().id() == duckdb::LogicalTypeId::BLOB)) {
+        bare_text = duckdb::StringValue::Get(*val);
       } else {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("## part must be a VARCHAR constant"),
@@ -822,6 +843,13 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
       case TSQueryOp::Phrase: {
         if (NamedArgument(*f, "slop")) {
           reject_slop();
+        }
+        if (NamedArgument(*f, "maxwidth")) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("## part must not carry maxwidth"),
+            ERR_HINT("A width bounds a whole phrase: write it as one "
+                     "ts_phrase(..., maxwidth := W)."));
         }
         AppendPhraseArgs(options, ctx, column_info, *f, gap, kSyntaxHint);
       } break;

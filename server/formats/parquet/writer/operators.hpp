@@ -15,9 +15,12 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/fixed_bytes.hpp"
 #include "server/formats/parquet/interval.hpp"
 #include "server/formats/parquet/timestamp.hpp"
 #include "server/formats/parquet/writer/stats.hpp"
@@ -72,50 +75,30 @@ struct ParquetCastOperator : public BaseParquetOperator {
   }
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<
-      NumericStatisticsState<SRC, TGT, BaseParquetOperator>>();
+    return std::make_unique<NumericStatisticsState<SRC, TGT>>();
   }
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    auto& numeric_stats =
-      downCast<NumericStatisticsState<SRC, TGT, BaseParquetOperator>>(*stats);
-    if (LessThan::Operation(target_value, numeric_stats.min)) {
-      numeric_stats.min = target_value;
-    }
-    if (GreaterThan::Operation(target_value, numeric_stats.max)) {
-      numeric_stats.max = target_value;
-    }
+    downCast<MinMaxStatistics<TGT>>(*stats).Update(target_value);
   }
 };
 
-struct FloatingPointOperator : public BaseParquetOperator {
-  template<typename SRC, typename TGT>
-  static TGT Operation(SRC input) {
-    return TGT(input);
-  }
-
+struct FloatingPointOperator : public ParquetCastOperator {
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<
-      FloatingPointStatisticsState<SRC, TGT, BaseParquetOperator>>();
+    return std::make_unique<FloatingPointStatisticsState<SRC, TGT>>();
   }
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
     auto& numeric_stats =
-      downCast<FloatingPointStatisticsState<SRC, TGT, BaseParquetOperator>>(
-        *stats);
+      downCast<FloatingPointStatisticsState<SRC, TGT>>(*stats);
     if (Value::IsNan(target_value)) {
       numeric_stats.nan_count++;
       return;
     }
-    if (LessThan::Operation(target_value, numeric_stats.min)) {
-      numeric_stats.min = target_value;
-    }
-    if (GreaterThan::Operation(target_value, numeric_stats.max)) {
-      numeric_stats.max = target_value;
-    }
+    numeric_stats.Update(target_value);
   }
 };
 
@@ -126,41 +109,16 @@ struct ParquetTimestampSOperator : public ParquetCastOperator {
   }
 };
 
-struct ParquetTimestampInt96Operator : public BaseParquetOperator {
+template<timestamp_t (*CONVERT)(int64_t)>
+struct ParquetInt96Operator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
-    timestamp_t ts(input);
-    return TimestampToImpalaTimestamp(ts);
+    return TimestampToImpalaTimestamp(CONVERT(input));
   }
 };
 
-struct ParquetTimestampSInt96Operator : public BaseParquetOperator {
-  template<typename SRC, typename TGT>
-  static TGT Operation(SRC input) {
-    auto ts = Timestamp::FromEpochSecondsPossiblyInfinite(input);
-    return TimestampToImpalaTimestamp(ts);
-  }
-};
-
-struct ParquetTimestampMSInt96Operator : public BaseParquetOperator {
-  template<typename SRC, typename TGT>
-  static TGT Operation(SRC input) {
-    auto ts = Timestamp::FromEpochMsPossiblyInfinite(input);
-    return TimestampToImpalaTimestamp(ts);
-  }
-};
-
-struct ParquetTimestampNSInt96Operator : public BaseParquetOperator {
-  template<typename SRC, typename TGT>
-  static TGT Operation(SRC input) {
-    auto ts = Timestamp::FromEpochNanoSecondsPossiblyInfinite(input);
-    return TimestampToImpalaTimestamp(ts);
-  }
-};
-
-// We will need a different operator for GEOGRAPHY later, so we define a base
-// geo operator
-struct ParquetBaseGeoOperator : public BaseParquetOperator {
+template<typename STATS>
+struct ParquetBytesOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     return input;
@@ -168,8 +126,7 @@ struct ParquetBaseGeoOperator : public BaseParquetOperator {
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    auto& geo_stats = downCast<GeoStatisticsState>(*stats);
-    geo_stats.Update(target_value);
+    downCast<STATS>(*stats).Update(target_value);
   }
 
   template<typename SRC, typename TGT>
@@ -199,99 +156,41 @@ struct ParquetBaseGeoOperator : public BaseParquetOperator {
   }
 };
 
-struct ParquetGeometryOperator : public ParquetBaseGeoOperator {
+struct ParquetGeometryOperator
+  : public ParquetBytesOperator<GeoStatisticsState> {
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
     return std::make_unique<GeoStatisticsState>();
   }
 };
 
-struct ParquetBaseStringOperator : public BaseParquetOperator {
-  template<typename SRC, typename TGT>
-  static TGT Operation(SRC input) {
-    return input;
-  }
-
-  template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    auto& string_stats = downCast<StringStatisticsState>(*stats);
-    string_stats.Update(target_value);
-  }
-
-  template<typename SRC, typename TGT>
-  static void WriteToStream(const TGT& target_value, WriteStream& ser) {
-    ser.Write<uint32_t>(target_value.GetSize());
-    ser.WriteData(const_data_ptr_cast(target_value.GetData()),
-                  target_value.GetSize());
-  }
-
-  template<typename SRC, typename TGT>
-  static idx_t WriteSize(const TGT& target_value) {
-    return sizeof(uint32_t) + target_value.GetSize();
-  }
-
-  template<typename SRC, typename TGT>
-  static uint64_t XXHash64(const TGT& target_value) {
-    return XXH64(target_value.GetData(), target_value.GetSize(), 0);
-  }
-
-  template<typename SRC, typename TGT>
-  static idx_t GetRowSize(const Vector& vector, idx_t index) {
-    // This needs to add the 4 bytes (just like WriteSize) otherwise we
-    // underestimate and we have to realloc This seriously harms performance,
-    // mostly by making it very inconsistent (see internal issue #4990)
-    return sizeof(uint32_t) +
-           FlatVector::GetData<string_t>(vector)[index].GetSize();
-  }
-};
-
-struct ParquetBlobOperator : public ParquetBaseStringOperator {
+struct ParquetBlobOperator
+  : public ParquetBytesOperator<StringStatisticsState> {
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
     return std::make_unique<StringStatisticsState>(LogicalTypeId::BLOB);
   }
 };
 
-struct ParquetStringOperator : public ParquetBaseStringOperator {
+struct ParquetStringOperator
+  : public ParquetBytesOperator<StringStatisticsState> {
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
     return std::make_unique<StringStatisticsState>();
   }
 };
 
-struct ParquetIntervalTargetType {
-  static constexpr const idx_t PARQUET_INTERVAL_SIZE =
-    ParquetIntervalUtils::PARQUET_INTERVAL_SIZE;
-  data_t bytes[PARQUET_INTERVAL_SIZE];
-};
-
 struct ParquetIntervalOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     if (input.days < 0 || input.months < 0 || input.micros < 0) {
-      throw NotImplementedException(
-        "Parquet files do not support negative intervals");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Parquet files do not support negative intervals"));
     }
     TGT result;
     ParquetIntervalUtils::Encode(input, result.bytes);
     return result;
-  }
-
-  template<typename SRC, typename TGT>
-  static void WriteToStream(const TGT& target_value, WriteStream& ser) {
-    ser.WriteData(target_value.bytes,
-                  ParquetIntervalTargetType::PARQUET_INTERVAL_SIZE);
-  }
-
-  template<typename SRC, typename TGT>
-  static constexpr idx_t WriteSize(const TGT& target_value) {
-    return ParquetIntervalTargetType::PARQUET_INTERVAL_SIZE;
-  }
-
-  template<typename SRC, typename TGT>
-  static uint64_t XXHash64(const TGT& target_value) {
-    return XXH64(target_value.bytes,
-                 ParquetIntervalTargetType::PARQUET_INTERVAL_SIZE, 0);
   }
 
   template<typename SRC, typename TGT>
@@ -312,50 +211,26 @@ struct ParquetUUIDOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     TGT result;
-    // Use the utility function from BaseUUID
     BaseUUID::ToBlob(input, result.bytes);
     return result;
   }
 
   template<typename SRC, typename TGT>
-  static void WriteToStream(const TGT& target_value, WriteStream& ser) {
-    ser.WriteData(target_value.bytes, ParquetUUIDTargetType::PARQUET_UUID_SIZE);
-  }
-
-  template<typename SRC, typename TGT>
-  static constexpr idx_t WriteSize(const TGT& target_value) {
-    return ParquetUUIDTargetType::PARQUET_UUID_SIZE;
-  }
-
-  template<typename SRC, typename TGT>
-  static uint64_t XXHash64(const TGT& target_value) {
-    return XXH64(target_value.bytes, ParquetUUIDTargetType::PARQUET_UUID_SIZE,
-                 0);
-  }
-
-  template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<UUIDStatisticsState>();
+    TGT highest;
+    TGT lowest;
+    memset(highest.bytes, 0xFF, sizeof(highest.bytes));
+    memset(lowest.bytes, 0, sizeof(lowest.bytes));
+    return std::make_unique<MinMaxStatistics<TGT>>(highest, lowest);
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats_p, TGT target_value) {
-    auto& stats = downCast<UUIDStatisticsState>(*stats_p);
-    if (!stats.has_stats ||
-        memcmp(target_value.bytes, stats.min.bytes,
-               ParquetUUIDTargetType::PARQUET_UUID_SIZE) < 0) {
-      stats.min = target_value;
-    }
-    if (!stats.has_stats ||
-        memcmp(target_value.bytes, stats.max.bytes,
-               ParquetUUIDTargetType::PARQUET_UUID_SIZE) > 0) {
-      stats.max = target_value;
-    }
-    stats.has_stats = true;
+  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
+    downCast<MinMaxStatistics<TGT>>(*stats).Update(target_value);
   }
 };
 
-struct ParquetTimeTZOperator : public BaseParquetOperator {
+struct ParquetTimeTZOperator : public ParquetCastOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     return Time::NormalizeTimeTZ(input).value;
@@ -363,51 +238,24 @@ struct ParquetTimeTZOperator : public BaseParquetOperator {
 
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<
-      NumericStatisticsState<TGT, TGT, BaseParquetOperator>>();
-  }
-
-  template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    auto& numeric_stats =
-      downCast<NumericStatisticsState<TGT, TGT, BaseParquetOperator>>(*stats);
-    if (LessThan::Operation(target_value, numeric_stats.min)) {
-      numeric_stats.min = target_value;
-    }
-    if (GreaterThan::Operation(target_value, numeric_stats.max)) {
-      numeric_stats.max = target_value;
-    }
+    return std::make_unique<NumericStatisticsState<TGT, TGT>>();
   }
 };
 
 struct ParquetHugeintOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
-    return Hugeint::Cast<double>(input);
+    if constexpr (std::is_same_v<SRC, hugeint_t>) {
+      return Hugeint::Cast<double>(input);
+    } else {
+      return Uhugeint::Cast<double>(input);
+    }
   }
 
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
     return std::make_unique<ColumnWriterStatistics>();
   }
-
-  template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {}
-};
-
-struct ParquetUhugeintOperator : public BaseParquetOperator {
-  template<typename SRC, typename TGT>
-  static TGT Operation(SRC input) {
-    return Uhugeint::Cast<double>(input);
-  }
-
-  template<typename SRC, typename TGT>
-  static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<ColumnWriterStatistics>();
-  }
-
-  template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {}
 };
 
 }  // namespace duckdb

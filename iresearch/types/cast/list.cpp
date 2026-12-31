@@ -18,6 +18,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -144,20 +145,13 @@ bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
   return all_succeeded;
 }
 
-static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
-                              CastParameters& parameters) {
-  // first cast the child vector to varchar[]
-  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
-  FlatVector::SetSize(varchar_list, count);
-  ListCast::ListToListCast(source, varchar_list, count, parameters);
-
-  // now construct the actual varchar vector
-  const auto& child_text =
-    downCast<ListBoundCastData>(*parameters.cast_data).child_texts[0];
+void ListCast::WriteText(const Vector& elements,
+                         const NestedChildText& child_text, Vector& result,
+                         idx_t count) {
   auto string_length_func = child_text.length;
   auto write_string_func = child_text.write;
 
-  auto values = varchar_list.Values<VectorListType<string_t>>();
+  auto values = elements.Values<VectorListType<string_t>>();
 
   static constexpr idx_t SEP_LENGTH = 2;
   static constexpr idx_t NULL_LENGTH = 4;
@@ -214,6 +208,20 @@ static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
     dataptr[offset] = ']';
     result_str.Finalize();
   }
+}
+
+static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
+                              CastParameters& parameters) {
+  // first cast the child vector to varchar[]
+  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
+  FlatVector::SetSize(varchar_list, count);
+  ListCast::ListToListCast(source, varchar_list, count, parameters);
+
+  // now construct the actual varchar vector
+  ListCast::WriteText(
+    varchar_list,
+    downCast<ListBoundCastData>(*parameters.cast_data).child_texts[0], result,
+    count);
   return true;
 }
 
@@ -235,7 +243,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
       // Cant cast to array, list size mismatch
       auto msg = absl::StrCat("Cannot cast list with length ", ldata.length,
                               " to array with length ", array_size);
-      HandleCastError::AssignError(msg, parameters);
+      HandleCastError::AssignError(msg, parameters,
+                                   ERRCODE_ARRAY_SUBSCRIPT_ERROR);
       ConstantVector::SetNull(result, count_t(count));
       return false;
     }
@@ -290,7 +299,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
           auto msg =
             absl::StrCat("Cannot cast list with length ", ldata[i].length,
                          " to array with length ", array_size);
-          HandleCastError::AssignError(msg, parameters);
+          HandleCastError::AssignError(msg, parameters,
+                                       ERRCODE_ARRAY_SUBSCRIPT_ERROR);
         }
         FlatVector::SetNull(result, i, true);
         for (idx_t array_elem = 0; array_elem < array_size; array_elem++) {
@@ -377,9 +387,12 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
     case LogicalTypeId::VARCHAR: {
       auto data = ListBoundCastData::BindListToListCast(
         input, source, LogicalType::LIST(LogicalType::VARCHAR));
-      downCast<ListBoundCastData>(*data).child_texts = {
-        VectorCastHelpers::BindChildText(input,
-                                         ListType::GetChildType(source))};
+      auto& list_data = downCast<ListBoundCastData>(*data);
+      auto& child_type = ListType::GetChildType(source);
+      list_data.child_texts = {
+        VectorCastHelpers::BindChildText(input, child_type)};
+      NestedToVarcharCast::WrapChildCast(input, child_type,
+                                         list_data.child_cast_info);
       return BoundCastInfo(ListToVarcharCast, std::move(data),
                            ListBoundCastData::InitListLocalState);
     }

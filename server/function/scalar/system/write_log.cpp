@@ -16,6 +16,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -56,11 +57,13 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
 
   if (arguments.empty()) {
-    throw BinderException("write_log takes at least one argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("write_log takes at least one argument"));
   }
 
   if (arguments[0]->GetReturnType() != LogicalType::VARCHAR) {
-    throw InvalidTypeException("write_log first argument must be a VARCHAR");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("write_log first argument must be a VARCHAR"));
   }
 
   // Used to replace the actual log call with a nop: useful for benchmarking
@@ -72,30 +75,36 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
   for (idx_t i = 1; i < arguments.size(); i++) {
     auto& arg = arguments[i];
     if (arg->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     const auto name = input.GetArgumentName(i);
     if (name == "disable_logging") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-        throw BinderException(
-          "write_log: 'disable_logging' argument must be a boolean");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("write_log: 'disable_logging' argument must be a boolean"));
       }
       result->disable_logging = BooleanValue::Get(input.GetConstant(i));
     } else if (name == "scope") {
       if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-        throw BinderException("write_log: 'scope' argument must be a string");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("write_log: 'scope' argument must be a string"));
       }
       result->scope = StringValue::Get(input.GetConstant(i));
     } else if (name == "level") {
       if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-        throw BinderException("write_log: 'level' argument must be a string");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("write_log: 'level' argument must be a string"));
       }
       result->level =
         EnumFromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
     } else if (name == "log_type") {
       if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-        throw BinderException(
-          "write_log: 'log_type' argument must be a string");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("write_log: 'log_type' argument must be a string"));
       }
       result->type = StringValue::Get(input.GetConstant(i));
     } else if (name == "return_value") {
@@ -103,8 +112,9 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
       result->output_col = i;
       bound_function.SetReturnType(result->return_type);
     } else {
-      throw BinderException(absl::StrCat("write_log: Unknown argument ",
-                                         SQLQuotedIdentifier::ToString(name)));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("write_log: Unknown argument ",
+                              SQLQuotedIdentifier::ToString(name)));
     }
   }
 
@@ -153,8 +163,7 @@ void WriteLogFunction(DataChunk& args, ExpressionState& state, Vector& result) {
 
 //! write_log captures its named arguments as child aliases rather than as named
 //! parameters, so they are reattached as names when the call is rendered
-static std::unique_ptr<ParsedExpression> WriteLogUnbind(
-  FunctionUnbindInput& input) {
+std::unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput& input) {
   std::vector<FunctionArgument> arguments;
   for (idx_t i = 0; i < input.children.size(); i++) {
     auto name =

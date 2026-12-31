@@ -40,8 +40,9 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/local_file_system.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/storage_version.hpp"
 #include "server/catalog/log/log.hpp"
 #include "tests/iresearch/storage_versions.hpp"
@@ -80,7 +81,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
             duckdb::idx_t location) final {
     if (fail_reads) {
-      throw duckdb::IOException("the disk refused the read");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the read"));
     }
     LocalFileSystem::Read(handle, buffer, nr_bytes, location);
   }
@@ -88,7 +90,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   int64_t Read(duckdb::FileHandle& handle, void* buffer,
                int64_t nr_bytes) final {
     if (fail_reads) {
-      throw duckdb::IOException("the disk refused the read");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the read"));
     }
     return LocalFileSystem::Read(handle, buffer, nr_bytes);
   }
@@ -96,7 +99,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   void Write(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
              duckdb::idx_t location) final {
     if (fail_writes) {
-      throw duckdb::IOException("the disk refused the write");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the write"));
     }
     LocalFileSystem::Write(handle, buffer, nr_bytes, location);
   }
@@ -104,7 +108,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   bool TryRemoveFile(const std::string& filename,
                      duckdb::optional_ptr<duckdb::FileOpener> opener) final {
     if (fail_removal) {
-      throw duckdb::IOException("the disk refused the removal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the removal"));
     }
     return LocalFileSystem::TryRemoveFile(filename, opener);
   }
@@ -200,7 +205,7 @@ class LogTest : public ::testing::Test {
     return {};
   }
 
-  void ExpectRead(const ::tests::VersionCase& c, std::string_view file,
+  void ExpectRead(const tests::VersionCase& c, std::string_view file,
                   const std::vector<std::string>& records) {
     if (!c.reads) {
       const auto refusal = Refusal();
@@ -213,7 +218,7 @@ class LogTest : public ::testing::Test {
     Open();
     EXPECT_EQ(_records, records);
     EXPECT_EQ(_versions,
-              std::vector(records.size(), ::tests::SdbVersion(c.data)));
+              std::vector(records.size(), tests::SdbVersion(c.data)));
   }
 
   static void Snapshot(Log& log, Lsn covered,
@@ -495,29 +500,29 @@ TEST_F(LogTest, ADamagedSnapshotIsRefused) {
 }
 
 TEST_F(LogTest, ASnapshotIsReadAcrossBuilds) {
-  for (const auto& c : ::tests::kVersionCases) {
+  for (const auto& c : tests::kVersionCases) {
     SCOPED_TRACE(c.name);
     Reset();
     {
-      const ::tests::FakeBuild writer{c.data, c.data, c.data};
+      const tests::FakeBuild writer{c.data, c.data, c.data};
       auto log = Open();
       Snapshot(*log, log->Append(Bytes(Payload('A'))), {Payload('A')}, true);
     }
-    const ::tests::FakeBuild reader{c.written, c.oldest, c.newest};
+    const tests::FakeBuild reader{c.written, c.oldest, c.newest};
     ExpectRead(c, "snapshot", {Payload('A')});
   }
 }
 
 TEST_F(LogTest, AWalFileIsReadAcrossBuilds) {
-  for (const auto& c : ::tests::kVersionCases) {
+  for (const auto& c : tests::kVersionCases) {
     SCOPED_TRACE(c.name);
     Reset();
     {
-      const ::tests::FakeBuild writer{c.data, c.data, c.data};
+      const tests::FakeBuild writer{c.data, c.data, c.data};
       Open()->Append(Bytes(Payload('A')));
     }
-    EXPECT_EQ(WalVersion(0), ::tests::SdbVersion(c.data));
-    const ::tests::FakeBuild reader{c.written, c.oldest, c.newest};
+    EXPECT_EQ(WalVersion(0), tests::SdbVersion(c.data));
+    const tests::FakeBuild reader{c.written, c.oldest, c.newest};
     ExpectRead(c, "WAL file", {Payload('A')});
   }
 }
@@ -533,46 +538,46 @@ TEST_F(LogTest, EveryWalFileStartsWithTheVersionOfItsBuild) {
 }
 
 TEST_F(LogTest, ABuildAppendsOnlyToAWalFileOfItsVersion) {
-  const auto v1 = ::tests::SdbVersion(1);
-  const auto v2 = ::tests::SdbVersion(2);
+  const auto v1 = tests::SdbVersion(1);
+  const auto v2 = tests::SdbVersion(2);
   const std::vector all{Payload('A'), Payload('B'), Payload('C')};
   {
-    const ::tests::FakeBuild old{1, 1, 1};
+    const tests::FakeBuild old{1, 1, 1};
     auto log = Open();
     Snapshot(*log, log->Append(Bytes(Payload('A'))), {Payload('A')});
     log->Append(Bytes(Payload('B')));
   }
   {
-    const ::tests::FakeBuild next{2, 1, 2};
+    const tests::FakeBuild next{2, 1, 2};
     Open()->Append(Bytes(Payload('C')));
   }
   EXPECT_EQ(WalVersion(0), v1);
   EXPECT_EQ(WalVersion(1), v2);
   {
-    const ::tests::FakeBuild next{2, 1, 2};
+    const tests::FakeBuild next{2, 1, 2};
     Open();
     EXPECT_EQ(_records, all);
     EXPECT_EQ(_versions, (std::vector{v1, v1, v2}));
   }
   {
-    const ::tests::FakeBuild old{1, 1, 1};
+    const tests::FakeBuild old{1, 1, 1};
     const auto refusal = Refusal();
     EXPECT_NE(refusal.find(Chunk(1).string()), std::string::npos) << refusal;
   }
   {
-    const ::tests::FakeBuild newer{2, 2, 2};
+    const tests::FakeBuild newer{2, 2, 2};
     const auto refusal = Refusal();
     EXPECT_NE(refusal.find("snapshot '"), std::string::npos) << refusal;
   }
   {
-    const ::tests::FakeBuild next{2, 1, 2};
+    const tests::FakeBuild next{2, 1, 2};
     auto log = Open();
     Snapshot(*log, log->End(), all);
     log->DropCovered();
   }
   EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
   {
-    const ::tests::FakeBuild newer{2, 2, 2};
+    const tests::FakeBuild newer{2, 2, 2};
     Open();
     EXPECT_EQ(_records, all);
     EXPECT_EQ(_versions, (std::vector{v2, v2, v2}));
@@ -723,7 +728,7 @@ TEST_F(LogTest, ANextChunkThatCannotBeWrittenIsNotUsed) {
     log->Append(Bytes(Payload('A')));
     _fs->fail_writes = true;
     _fs->fail_removal = true;
-    EXPECT_THROW(log->PrepareNext(), duckdb::IOException);
+    EXPECT_THROW(log->PrepareNext(), irs::IoError);
     EXPECT_FALSE(log->HasNext());
     _fs->fail_writes = false;
     _fs->fail_removal = false;

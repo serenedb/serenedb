@@ -1,0 +1,272 @@
+# Encrypted Parquet files: written by Arrow, with several pages in a column, and by us.
+control substitution on
+
+
+statement ok
+PRAGMA add_parquet_key('pef_dict', 'TdUbdiNZUezC7X6H7qhzMcf7Rho2b2btXPjHp6Ic7iI=');
+
+
+statement ok
+PRAGMA add_parquet_key('pef_v2', 'U5K7WIeDnpeqqevcsZiTmh0FzwYQmXD7K4V/ga+pIkM=');
+
+
+statement ok
+PRAGMA add_parquet_key('pef_own', '01234567891123450123456789112345');
+
+
+statement ok
+COPY (SELECT from_base64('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')) TO '${__TEST_DIR__}/pef_dict.parquet' (FORMAT blob);
+
+
+statement ok
+CREATE VIEW pef_dict AS SELECT * FROM read_parquet('${__TEST_DIR__}/pef_dict.parquet', encryption_config = {footer_key: 'pef_dict'});
+
+
+query
+SELECT count(*), sum(id), min(id), max(id), count(*) FILTER (WHERE s = 'a') AS a, count(*) FILTER (WHERE s = 'b') AS b FROM pef_dict;
+----
+count	sum	min	max	a	b
+2000	1999000	0	1999	1200	800
+
+
+query
+SELECT s, count(*), min(id), max(id) FROM pef_dict WHERE id >= 1550 GROUP BY s ORDER BY s;
+----
+s	count	min	max
+a	50	1550	1599
+b	400	1600	1999
+
+
+query
+SELECT count(*), min(id), max(id) FROM pef_dict WHERE s = 'b';
+----
+count	min	max
+800	600	1999
+
+
+query
+SELECT id, s FROM pef_dict ORDER BY id DESC LIMIT 2;
+----
+id	s
+1999	b
+1998	b
+
+
+query
+SELECT id, s FROM pef_dict WHERE id = 950;
+----
+id	s
+950	b
+
+
+statement ok
+COPY (SELECT from_base64('UEFSRVMAAAA6IeqW8ze8MhSNNe806iTsbwMfEPNtAkmxX6owWMFo/ZGf4H+XVKXPyvYFSxt8DgpXHiMokPAx2Vo3aSCjFQG4C7kYHxxohQDfphHd2KXIP2jynUAAAAA4stoEy3I8QVMx/SMqpcL/TQ82fayPpmnXjgiynqkjvWR2faCXb5UPxASisuMQJyWvz+yZId/UKqzVa7//Vey0UwAAAFsRcBFIy2fokD6xvIrcVuGdUZgdWLxXC+WRSUHf6YGSXP8pd5/mLl4iMopcJdgizieuWQp7r89EYU2qQjWaoFqjSXH2fTOdTZjI+8qcqi0isVyNQQAAAPhK7/GXGbTn57S5vXfouR8aZKItqsHCjPvbq/QnqWHbYHddZjEAnRCUUxjIEf4gb/RSZNyE8wLWKKjwIYgFrZ8gUwAAAJ9UfMGhbqJWZdGtmr/+9PQzkr13y8lBJJ1bM4DhJCUOUlm785j9yAljB0wzMpag3NtO2b4A4QADDVS61xB/EH2Z0kpDN/wRHry8zpcVeLdrNh0IQQAAAEb1xnxddNmJSSM6O1uc6QgHtG4fmG97l7urqwNjyn0WsxeggYq9I2OQv5Q2BoLg67GA/4noScTIXTqnqxI2DFgMUwAAAKo9CdYEDO1twy3xQkDn403XTW+flZkIedeAuNCvYmZdPrJYqC+IR9JezwZFLaEYsdlNLtEUPpaDVyhGaqX/8sPChsV6h29eqrKpGUcnvoEMbGdZQQAAANChG3m47uQXTVdQm05mukCF/2iLP+Mr6OTcp1WS9611FLu6+AR5scj5rpQQqLGl82TCkZ7nFnqrwokMiINdnZ8QHBwoCPR7fPcsz/jOEgAAGN8BeyJrZXlNYXRlcmlhbFR5cGUiOiJQS01UMSIsImludGVybmFsU3RvcmFnZSI6dHJ1ZSwiaXNGb290ZXJLZXkiOnRydWUsImttc0luc3RhbmNlSUQiOiJERUZBVUxUIiwia21zSW5zdGFuY2VVUkwiOiJERUZBVUxUIiwibWFzdGVyS2V5SUQiOiJrIiwid3JhcHBlZERFSyI6IlU1SzdXSWVEbnBlcXFldmNzWmlUbWgwRnp3WVFtWEQ3SzRWL2dhK3BJa009IiwiZG91YmxlV3JhcHBpbmciOmZhbHNlfQDkAQAAL/xcEskTkiXtK1qXfpwedrWVXxw96nC0G4zATfBRwGjeSES/BkrnyKk+ocfJ8SG09rytPiCq+wrNkhk+1IMXk8wAcxxUZQSPI2mfT680AR+Q7cb7jaIS6RF6Xeznvk8KiIdKNzokjdo074me1JJuTYxhnJJFU5zCD8XLl3JcKl6kg2iX7/Kc4+0B45+dwfOpdZaA4q3nKtIeFbYtMP+s0df8UFO9qZQXup1gbh0yZVVE9FGjiCL8RT7601J6myxiY3CEPNYRx32hDppy7kAWZRqwKEp5heKKUZuG0bNjDiRbBBUKax1Z8DMX/8gi7AnAGr3MS8owo4NlLCbFYhiIDQnL0q3PPNivd36ts2JfgVxXpE4nJcqlm35PX1gTEtM6SkgqJVV0sHQPtlyxbX4kyicrht340XTclXwfWkb7xP9kZ/GFKX0qV+RuZ1i6blLLLPXi5NvysoeSTjb/XAysx/onXddV+3I7RFUhQH28cadwAIaYGTT6JOcYCc3e+KHwNdydRQqT04O38mtcI2aQ6yLqHvfu3/DJj/yZjSANnGLQjpNzTIXbJEW0SAU+DcQP4USGfB2Tf6Zv+gBMdmmzC5pA1/1Ew0W47s0djZRI7YKwCHPh3RVI+HsrWjbvGBwP0qvnx9oCAABQQVJF')) TO '${__TEST_DIR__}/pef_v2.parquet' (FORMAT blob);
+
+
+query
+SELECT count(*), count(v) AS v, sum(v), min(v), max(v) FROM read_parquet('${__TEST_DIR__}/pef_v2.parquet', encryption_config = {footer_key: 'pef_v2'});
+----
+count	v	sum	min	max
+400	342	68229	1	398
+
+
+query
+SELECT v FROM read_parquet('${__TEST_DIR__}/pef_v2.parquet', encryption_config = {footer_key: 'pef_v2'}) WHERE v BETWEEN 299 AND 303 ORDER BY v;
+----
+v
+299
+300
+302
+303
+
+
+statement ok
+COPY (SELECT CASE WHEN i < 4000 THEN 'head' ELSE 'tail' END AS stream, repeat('x', 100) || i AS record, i * 2 AS n FROM range(8000) t(i))
+TO '${__TEST_DIR__}/pef_own.parquet' (FORMAT parquet, ENCRYPTION_CONFIG {footer_key: 'pef_own'}, DATA_PAGE_SIZE_LIMIT 65536);
+
+
+query
+SELECT stream, count(*), sum(length(record)) FROM read_parquet('${__TEST_DIR__}/pef_own.parquet', encryption_config = {footer_key: 'pef_own'})
+WHERE stream = 'tail' GROUP BY stream;
+----
+stream	count	sum
+tail	4000	416000
+
+
+query
+SELECT count(*), sum(length(record)) FROM read_parquet('${__TEST_DIR__}/pef_own.parquet', encryption_config = {footer_key: 'pef_own'});
+----
+count	sum
+8000	830890
+
+
+query
+SELECT record = repeat('x', 100) || '7777' AS found FROM read_parquet('${__TEST_DIR__}/pef_own.parquet', encryption_config = {footer_key: 'pef_own'}) WHERE n = 15554;
+----
+found
+t
+
+
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/pef_own.parquet', encryption_config = {footer_key: 'pef_v2'}) WHERE n = 2;
+----
+db error: ERROR: Computed AES tag differs from read AES tag, are you using the right key?
+
+
+# Lists and structs that Arrow encrypted, with several pages and row groups
+statement ok
+PRAGMA add_parquet_key('pef_plain', '0123456789abcdef');
+
+
+statement ok
+COPY (SELECT from_base64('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')) TO '${__TEST_DIR__}/pef_nested.parquet' (FORMAT blob);
+
+
+query
+SELECT count(*), count(l) AS lists, count(*) FILTER (WHERE len(l) = 0) AS empty, sum(list_sum(l)) AS items, sum(st.a) AS a, count(*) FILTER (WHERE st.b = 'y') AS y
+FROM read_parquet('${__TEST_DIR__}/pef_nested.parquet', encryption_config = {footer_key: 'pef_plain'});
+----
+count	lists	empty	items	a	y
+120	102	17	333	163	55
+
+
+query
+SELECT id, l, st.a, st.b FROM read_parquet('${__TEST_DIR__}/pef_nested.parquet', encryption_config = {footer_key: 'pef_plain'}) WHERE id IN (99, 100, 101, 105) ORDER BY id;
+----
+id	l	a	b
+99	{}	NULL	NULL
+100	{0,0}	0	x
+101	{1,1,1}	1	y
+105	NULL	1	y
+
+
+# The AAD prefix is a part of the file
+statement ok
+COPY (SELECT from_base64('UEFSRSoAAABZDx78c8arsqmxegTmS8a6D5LL+URPsxsmBuoRugVHuOp+uPIZHSUprzQxAAAARqOeb4V5c64BvV2KHvzQBAB29WQZ5UAa0C0c/L6yE611BeDCWvb+DkqOCdoALAscgDQAAAAhFcuwfcRey0W7tHYsC5VAQRq019Z4+Sm/jtRcEZL1WXGBXlC+pXuhAL1T+dcJ9yHZhFjjIgAAAKyN6hS6A48wyOv27QT5RsUx3ku6qY6A+SYe1CsxluJTVt8qAAAAG3E8G7lCEj1HWHs4/QSozxNgmefmg2AO1PmR0N0mWXXB9nAMffeSUYMbMwAAAECugFs7dNNeiL/+c+z7/+vil1Ik2rXT+EDcxMNfysIye8uMq8gEnWquF/MPFcTNUm7bLzQAAACXbaWSbXu7SbMhLyE/ujrTKVTRdJ2RGZozT6sKAQvWZfhdZTdL4AVPjK/9tfRIacN/9zA+IQAAAOG0AA9PSl/+OBcvppAhIf3GOy6jKyefWKqiFSsgFa8HDRwcGAZvcmRlcnMYCM49vkY1s4DUEgAAAAIBAABAfxTMxipJkyS5dOyxidqZ/Q+6K9EKZfuIoBwaXmqYbPrVhrpz1Z+zdn9KCY8w+vjaYmnYLDfQgRe06uFcIs2zfxuNzcVAOINlG7MAOvcVzwbyHnCuPYSKOps3paLmzKdFhovpysgTf6JGhyjgn9oJb1q+KhuDIae1ROACt+mxNkFz0Yhtqth4a8KD5/I92DlJSea/4eiUPBxA4p2fc0uXOmaHOGn3AaL2ZpgClLLRiB8akwx+ffTl3r0Disayy5dahTWMU4cSZQmOfwSLB2fclicGkg6n80faEz3q+MzmOag1VltOZlnTFWH4+SOKngqyb73FbfNPikQ1io+J3/b6lokeAQAAUEFSRQ==')) TO '${__TEST_DIR__}/pef_prefix.parquet' (FORMAT blob);
+
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/pef_prefix.parquet', encryption_config = {footer_key: 'pef_plain'}) ORDER BY id;
+----
+id	name
+1	Ana
+2	Ben
+3	NULL
+
+
+# The reader has to know the prefix
+statement ok
+COPY (SELECT from_base64('UEFSRSoAAAB/Npu5HndtRmLGvUUQiDCCuZuihuRuosAGSbnmBnJW5beRhv8uazF43/ExAAAAp6RPO36d/uAE2vvOE7jPmi0BmFsS2nEr/Z7A8vdQ/S1YF/DtUcBgCQWsgCYHFkTYnDQAAADh8kF9HyfQZloc1QZmLOybsYRUIV+gtP9Tf/gSbYi7A4SvbXCbdFF0n3VJZN7mCGmaQ6tNIgAAABq72ShBR4vBSlf1Ei90CgyBiVSDxGAERYgwVZn1E6+YqcQqAAAAwzeoft4kVVkixNHTkzFa2ATaQg7LkojIyk1XG0elFUebr97+0lG4/ylfMwAAAPezJ7qDOVLiBEJZkVDOoSkRKFy4ipiYbCTVFcfEEe6kKsT7mixfxMFnLTYqpu70PvmU5jQAAACVaJMpyGMangIBhGr+/z67UK64VBy9g/n6JdRlz0sXppvrFHu/3b8t+H9F2LcN2/AYg14eIQAAAEZ1OERckCvy9qUFLxshq4IkQm3jrNBb9a+M09/bsIXdwhwcKAglZrvIk6iRTREAAAACAQAAW6DnChHgSKXXyIydGstSYzAqStVADMFS4CfTeQqPB+LZveRFQFjgWXH5M6S7u9i1nxNmwMDaA2fhtQsvtQ0pIFNIu9iTLqS7Oub7m/u0HyIL/OBMGpk9hYmVYlp4plmb5iag2LCIJyTC6nX1ZFBJ22+ZHaShQsPgu3L4/RkkkfNp+PNct89GZG76jvJzU5hnFcCml76N7jHqmwxXOd+QfDqp8rg9aQGfrl29Kx0vIivSYxvaAVzldl9ipIE/uBoqpKgw457IPZ8DlF5+YTBToN40BXHvKTy3G1zCZkR5XsHIAxt0P7yPO2Z2JjxhgM1lZJgqGyP5L6zhUB/r/ux3vjOcFgEAAFBBUkU=')) TO '${__TEST_DIR__}/pef_supplied.parquet' (FORMAT blob);
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/pef_supplied.parquet', encryption_config = {footer_key: 'pef_plain'});
+----
+<REGEX>:.*File '.*/pef_supplied\.parquet' is encrypted with an AAD prefix that it doesn't store, which is not supported.*
+
+
+# Encrypted columns with an unencrypted footer
+statement ok
+COPY (SELECT from_base64('UEFSMSoAAACkQfW+vuHBnls7zxiLQrV0yogeJj6ITMheF/TkXvnGZ1S0wuFahx8/OlMxAAAAwY7e9oruLQPKwLDvw0ep2pLit06K6m4Z/PybgwIh27hRE6Oia8sK61NkF2GlGce6IzQAAAAxi1iJLyxwh8+UkpB9qnGZTBsSStUKjLb3CO1EpsVzzUwMJrMLgPAEhzvwF2aUF1nCKjWbIgAAALhU2AjJ6V2CnHB6Hc/s+MKI54dX0qea7EX4lnm3tRN5IiQqAAAAN7EyNAtdcmAGBVgaQu60H3WeDjO1lHR9DN2KxQzkDP1KASqWbdoIq6BGMwAAAFHTyuMr3bo9CboX8W45nqkuoo5CLKlUVqecsNu+8KcH9UasyfkkkZkvCuIxkAW0tM9A8DQAAABaRSru6MTqD01MkCUkisLs4/xG7KMxPYFnckfMl/VSWnZztGbyLVa676/jZ9DU5MfOT1V5IQAAAK2x+KdCsxSDiHqteZtPM9RRae9WD/5ktO62uppt10B+jxUEGTw1ABgGc2NoZW1hFQQAFQIlAhgCaWQAFQwlAhgEbmFtZSUATBwAAAAWBhkcGSwmABwVAhk1AAYQGRgCaWQVDBYGFvABFoIDJs4BJghcKQYZJgAGAABcHAAAGFRQAAAAH1SLCKSgcYpCIk23iOK1GtDTd1D6iEHbh/Nf9kFsCHP1SQ0FQZhxRo5EK3Ticn/neUcnR5fF2cAmMXBGBxI19KxS+bFJSMv3KcYE4esOLJYAJgAcFQwZNQAGEBkYBG5hbWUVDBYGFvIBFoQDJtQEJooDXBYMGQYZJgIEAABcHAAAGFlVAAAAU6ITNF4X7tr2HLXkBLb9cZIqAB3BbH9T3B9HcicksIjQeiqDv8hntkctR/4ZTc1HKzZrncqEYteXC9vsUOhY0IjTC120XIMrNf31tZWncd870NMZhAAW4gMWBiYIFoYGFAAAKCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI3LjAuMBksHAAAHAAAHBwoCHJ/FI1AKaQPEgAAALknlQsrJ1LEEwnICYzBDBjNdjWO0H8QFNKlbLWiAQAAUEFSMQ==')) TO '${__TEST_DIR__}/pef_footer.parquet' (FORMAT blob);
+
+
+statement error
+SELECT name FROM read_parquet('${__TEST_DIR__}/pef_footer.parquet');
+----
+<REGEX>:.*Failed to read file ".*/pef_footer\.parquet": the column "name" is encrypted and the footer of the file isn't, which is not supported.*
+
+
+statement error
+SELECT name FROM read_parquet('${__TEST_DIR__}/pef_footer.parquet', encryption_config = {footer_key: 'pef_plain'});
+----
+<REGEX>:.*File '.*/pef_footer\.parquet' has encrypted columns and an unencrypted footer, which is not supported.*
+
+
+query
+SELECT num_rows, encryption_algorithm FROM parquet_file_metadata('${__TEST_DIR__}/pef_footer.parquet');
+----
+num_rows	encryption_algorithm
+3	AES_GCM_V1
+
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/pef_footer.parquet');
+----
+count
+3
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/pef_prefix.parquet', encryption_config = {footer_key: NULL});
+----
+db error: ERROR: footer_key in encryption_config cannot be NULL
+
+
+statement error
+COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/pef_null.parquet' (FORMAT parquet, ENCRYPTION_CONFIG {footer_key_value: NULL});
+----
+db error: ERROR: footer_key_value in encryption_config cannot be NULL
+
+
+# A column with a key of its own, next to an unencrypted one
+statement ok
+COPY (SELECT from_base64('UEFSRRUEFRgVKkwVBhUAEgAAKLUv/SAMYQAAAQAAAAIAAAADAAAAFQYVDBUMXBUGFQAVBhUQFQQVABIcAAAABgECAyQAKgAAAELBnY4Noqun1Yq1hlFqPeqsoy2FjcxdrP8TyoSBnZnYsuy+1dsXEFpECjMAAADzE+cSbpsGeOEwhDrHhIfNQu/AGAM5xnZetSPnhoFBeuxarHmyeu9kZzP5lcg/dUwXLjc0AAAAUP0kSMCO5W3yC6GmvbITURqeGSZpGGNfGD6ZRJFqUPcLzYtWwNMgo1ZD4geylD+MIjihcyEAAAC2kR//LAN18Dtwpfjlvia/D4X6XCodrtJBiQdQ/VHQLoMcHCgIrFYgh8nyKSUSAAAYywF7ImtleU1hdGVyaWFsVHlwZSI6IlBLTVQxIiwiaW50ZXJuYWxTdG9yYWdlIjp0cnVlLCJpc0Zvb3RlcktleSI6dHJ1ZSwia21zSW5zdGFuY2VJRCI6IkRFRkFVTFQiLCJrbXNJbnN0YW5jZVVSTCI6IkRFRkFVTFQiLCJtYXN0ZXJLZXlJRCI6ImYiLCJ3cmFwcGVkREVLIjoiL3ozOUlNbEE2TjZRaVpROGhBbUQ0QT09IiwiZG91YmxlV3JhcHBpbmciOmZhbHNlfQC+AQAATxmzb6a0vguAoU/ugIIH0515xnuwoTeYEoUrEZdsbwlO7420WsKBsKlwzGwuK7BQLPbMMeJP2o/ZwaHxaEZnkFoEn1Vens7vi65tyRcSpcvtVXs1obxyXxYcdKGBjghdmfKyiOsEn0GUDIk1x0FvaV0uHz992oaZzO3tw1f2CxljiuDif4vVPwITqgj2Pou65XmyEDqQ06mmWx62C7IaF6g4DI38mTCSXIMH8VaoNsZ50RUPbG6/YAUDpVKt2L9LUou8enPEz30DJlk5IHdkfc14qPa7QEd96gWCFs24FNT/wHbPGQKERa+7LkXBtGCdmlFCvo4BKwdvGKJ7SFCRKG0tQpYGCgnf6cpEIY7/vo3nDItdOA+/vteo+KRQCwec8BhEwc547OISBur1LjjH7a3+Z9ExwnuzAmquzWW3sJ0ZVT9+44kRFXqG47UQ1LjckoqED1J8UYl0nAKfNxOZuOwDJZ4dewLZickxe27zhiylAL9ez01Riu5Tk/sRZZwhwj3qqUSQpMQhvcphyQ/v+exYgQ87tdZ754FruWvASXvGWZdUdhWHV/1Ab40ECGcbf6yT2Ne4R4qKzivNk8CgAgAAUEFSRQ==')) TO '${__TEST_DIR__}/pef_column_key.parquet' (FORMAT blob);
+
+
+query
+SELECT id FROM read_parquet('${__TEST_DIR__}/pef_column_key.parquet', encryption_config = {footer_key_value: '\xff3dfd20c940e8de9089943c840983e0'::BYTEA}) WHERE id > 1 ORDER BY id;
+----
+id
+2
+3
+
+
+statement error
+SELECT name FROM read_parquet('${__TEST_DIR__}/pef_column_key.parquet', encryption_config = {footer_key_value: '\xff3dfd20c940e8de9089943c840983e0'::BYTEA});
+----
+<REGEX>:.*Failed to read file ".*/pef_column_key\.parquet": the column "name" is encrypted with a key of its own, which is not supported.*
+
+
+statement error
+SELECT id FROM read_parquet('${__TEST_DIR__}/pef_column_key.parquet', encryption_config = {footer_key_value: '\xff3dfd20c940e8de9089943c840983e0'::BYTEA}) WHERE name = 'Ana';
+----
+<REGEX>:.*Failed to read file ".*/pef_column_key\.parquet": the column "name" is encrypted with a key of its own, which is not supported.*
+
+
+# DuckDB 2.0.1 wrote this file, whose modules aren't tied to their place in it.
+statement ok
+COPY (SELECT from_base64('UEFSRS0AAAA9+5KCTNFpSfrsn44+YWRSpe9+YqFFO3rUL2L9eI37sEkkcpHboWwhVkXY/z4uAAAAB7C/zUp1ucVa4QI0pcWBFlohafy/oUCiGEraQhrQkIN414/TmJL2VKc1zexy3C0AAADzER09mY7KXvkVhLMD7l2+wOp0yLEUn1hHip9hDYsd8yIL+4+gGAyzC5jVGNpAAAAAZH/FBWaMhw9qhnTTSGMdIlojxEARNIXxGiBgkPLkACJ2eW9v387sZN4DNGB3CclgdiOJdZx+F2gbjcgrmjKmkxwcAAAAIQEAAGdQKyrBBWVQcisRXsWhvp3AsWcyaOUfMtnjlEYevACigjQFYB8dAckUoVMmHbVsMYInaxMBwAKvSXycsswx1+bJeXjgU2Zrb3FrJel4FcChqY+2C6qd/lyJSlyCYn051vgGevaYwSSDnPWQyzaIiL1VyJZCNEaVigtoNWa0TijH1oMMdYUE2lN+bnITsjWlM2UKITppm4i2f1imohM+Vg71OexzErW7tKjNEPo5PyMSzIhpvLLhXSoeXJpRQhQec+IlsADbEY6JY3/VFDHQYL6SMdM7jx5BqKW7FuHz+zrq2rBZiMCzT4NiHkxPve6HU5JAUrgcX7shQc7XaGsG+OwzuqbTTgMm0I18KRpbHxYKmGTNomA88Jz7zIYa7VBsRDUqAQAAUEFSRQ==')) TO '${__TEST_DIR__}/pef_duckdb.parquet' (FORMAT blob);
+
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/pef_duckdb.parquet', encryption_config = {footer_key_value: '0123456789abcdef'}) ORDER BY id;
+----
+id	name
+0	name 0
+1	name 1
+2	name 2
+
+
+query
+SELECT name FROM read_parquet('${__TEST_DIR__}/pef_duckdb.parquet', encryption_config = {footer_key_value: '0123456789abcdef'}) WHERE id = 1;
+----
+name
+name 1
+
+
+# The pages of a column are numbered with 16 bits.
+statement ok
+COPY (SELECT i FROM range(32768) r(i)) TO '${__TEST_DIR__}/pef_pages.parquet' (FORMAT parquet, DATA_PAGE_SIZE_LIMIT 1, DICTIONARY_SIZE_LIMIT 0, ENCRYPTION_CONFIG {footer_key: 'pef_own'});
+
+
+query
+SELECT count(*), sum(i) FROM read_parquet('${__TEST_DIR__}/pef_pages.parquet', encryption_config = {footer_key: 'pef_own'});
+----
+count	sum
+32768	536854528
+
+
+statement error
+COPY (SELECT i FROM range(32769) r(i)) TO '${__TEST_DIR__}/pef_pages.parquet' (FORMAT parquet, DATA_PAGE_SIZE_LIMIT 1, DICTIONARY_SIZE_LIMIT 0, ENCRYPTION_CONFIG {footer_key: 'pef_own'});
+----
+<REGEX>:.*An encrypted Parquet file has at most 32768 data pages in a column chunk.*

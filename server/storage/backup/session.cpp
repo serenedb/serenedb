@@ -32,7 +32,7 @@
 
 #include "iresearch/index/files.hpp"
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -80,6 +80,23 @@ void CheckName(std::string_view name) {
   }
 }
 
+void Drop(std::string_view name) {
+  const auto& layout = catalog::Transactions::Get().Directory();
+  auto& fs = catalog::StorageFileSystem();
+  fs.TryRemoveFile(fs.JoinPath(layout.BackupsDir(), name));
+  fs.SyncDirectory(layout.BackupsDir());
+  catalog::RemoveParked(catalog::Pins::Get().Remove(name));
+}
+
+void Discard(std::string_view name) noexcept {
+  const duckdb::TaskScheduler::InterruptScope held;
+  try {
+    Drop(name);
+  } catch (const std::exception& e) {
+    SDB_WARN(GENERAL, "cannot remove the backup \"", name, "\": ", e.what());
+  }
+}
+
 CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
                      std::string_view label, uint64_t start_lsn,
                      pg::ProgressMetrics& progress) {
@@ -99,10 +116,7 @@ CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
                     ERR_MSG("backup \"", name, "\" already exists"));
   }
   const auto pin = fs.JoinPath(layout.BackupsDir(), name);
-  absl::Cleanup drop_pin = [&] {
-    fs.TryRemoveFile(pin);
-    catalog::RemoveParked(pins.Remove(name));
-  };
+  absl::Cleanup drop_pin = [&] { Discard(name); };
   progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCheckpoint);
   const auto checkpoints = transactions.CloseCheckpoints(context);
   progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCommits);
@@ -126,14 +140,6 @@ CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
   };
   std::move(drop_pin).Cancel();
   return created;
-}
-
-void Drop(std::string_view name) {
-  const auto& layout = catalog::Transactions::Get().Directory();
-  auto& fs = catalog::StorageFileSystem();
-  fs.RemoveFile(fs.JoinPath(layout.BackupsDir(), name));
-  fs.SyncDirectory(layout.BackupsDir());
-  catalog::RemoveParked(catalog::Pins::Get().Remove(name));
 }
 
 }  // namespace
@@ -218,12 +224,7 @@ void BackupSession::End() noexcept {
 }
 
 void BackupSession::Stop() noexcept {
-  try {
-    Drop(_name);
-  } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "cannot remove the backup \"", _name,
-             "\": ", duckdb::ErrorData{e}.RawMessage());
-  }
+  Discard(_name);
   _name.clear();
   _owner_pid = 0;
   _label_file.clear();

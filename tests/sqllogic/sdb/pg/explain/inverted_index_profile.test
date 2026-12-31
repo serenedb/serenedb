@@ -1,10 +1,6 @@
 control substitution on
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-statement ok
 SET threads = 1;
 
 
@@ -34,7 +30,7 @@ CREATE INDEX profile_idx ON profile_docs USING inverted (id, body profile_words)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') AND (body @@ 'city' OR body @@ 'town')
@@ -42,90 +38,85 @@ ORDER BY bm25(profile_idx.tableoid) DESC
 LIMIT 10;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=10, time=0.000000s) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-        And {Estimated Matches: 1,110; Total: 0µs; Time: 0µs}
-          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-          Or {Posting Lists: 2; Estimated Matches: 4,792; Postings: 5,429; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=10) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        And {Estimated Matches: 1,110}
+          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+          Or {Posting Lists: 2; Estimated Matches: 4,792; Postings: 5,429}
             Terms {Field: body(string); Values: 'city', 'town'}
-      Index Filter Execute: Total: 0µs; Rows: 3,143
-        top::Walk<lead::BooleanSparse> {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 3,143}
+      Index Filter Execute: Rows: 3,143
+        top::Walk<lead::BooleanSparse> {Plans: 1; Calls: 1; Rows: 3,143}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM profile_idx
 WHERE body @@ 'york';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=2000, rows=5429, time=0.000000s) Index: profile_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          Term {Field: body(string); Value: york; Posting Lists: 1; Estimated Matches: 5,429; Postings: 5,429; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 5,429
-          count::TermCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 5,429}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=2000, rows=5429) Index: profile_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 1 of 1
+          Term {Field: body(string); Value: york; Posting Lists: 1; Estimated Matches: 5,429; Postings: 5,429}
+        Index Filter Execute: Rows: 5,429
+          count::TermCount {Plans: 1; Calls: 3; Rows: 5,429}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_idx
 WHERE body @@ 'city' AND year >= 2020;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=400, rows=1332, time=0.000000s) Index: profile_idx; Lookup: search; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 3,715; Postings: 3,715; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 3,715
-        docs::Posting {Plans: 1; Calls: 5; Plan: 0µs; Time: 0µs; Rows: 3,715}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=400, rows=1332) Index: profile_idx; Lookup: search; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 3,715; Postings: 3,715}
+      Index Filter Execute: Rows: 3,715
+        docs::Posting {Plans: 1; Calls: 5; Rows: 3,715}
       Column Filter:
         Column {Field: year; Check: year >= 2020}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id, body
 FROM profile_idx
 WHERE body @@ 'town';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=1714, time=0.000000s) Index: profile_idx; Lookup: search; Projections: id, body
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Term {Field: body(string); Value: town; Posting Lists: 1; Estimated Matches: 1,714; Postings: 1,714; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 1,714
-        docs::Posting {Plans: 1; Calls: 5; Plan: 0µs; Time: 0µs; Rows: 1,714}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=1714) Index: profile_idx; Lookup: search; Projections: id, body
+      Index Filter Prepare: Segments: 1 of 1
+        Term {Field: body(string); Value: town; Posting Lists: 1; Estimated Matches: 1,714; Postings: 1,714}
+      Index Filter Execute: Rows: 1,714
+        docs::Posting {Plans: 1; Calls: 5; Rows: 1,714}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id, bm25(profile_idx.tableoid) AS score
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') AND body @@ 'city';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=1429, time=0.000000s) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-        And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=1429) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter Prepare: Segments: 1 of 1
+        And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715}
           Terms {Field: body(string); Values: 'city'}
-          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 1,429
-        hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 5; Plan: 0µs; Time: 0µs; Rows: 1,429}
+          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+      Index Filter Execute: Rows: 1,429
+        hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 5; Rows: 1,429}
 
 
 statement ok
@@ -146,21 +137,20 @@ CREATE INDEX profile_lookup_idx ON profile_lookup USING inverted (body profile_w
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT title, n
 FROM profile_lookup_idx
 WHERE body @@ 'town';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=2000, time=0.000000s) Index: profile_lookup_idx; Projections: title (l), n (i)
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Term {Field: body(string); Value: town; Posting Lists: 1; Estimated Matches: 2,000; Postings: 2,000; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 2,000
-        docs::Posting {Plans: 1; Calls: 5; Plan: 0µs; Time: 0µs; Rows: 2,000}
-      Lookup: Source: parquet; Rows: 2,000; Rows Removed: 0; Time: 0µs
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=2000) Index: profile_lookup_idx; Projections: title (l), n (i)
+      Index Filter Prepare: Segments: 1 of 1
+        Term {Field: body(string); Value: town; Posting Lists: 1; Estimated Matches: 2,000; Postings: 2,000}
+      Index Filter Execute: Rows: 2,000
+        docs::Posting {Plans: 1; Calls: 5; Rows: 2,000}
+      Lookup: Source: parquet; Rows: 2,000; Rows Removed: 0
 
 
 statement ok
@@ -168,7 +158,7 @@ SET late_materialization_lookup_max_rows = 0;
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT title, n
 FROM profile_lookup_idx
 WHERE body @@ 'town'
@@ -176,15 +166,14 @@ ORDER BY bm25(profile_lookup_idx.tableoid) DESC
 LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=3, time=0.000000s) Index: profile_lookup_idx; Score: bm25(k1=1.2, b=0.75); Top: 3; Projections: title (l), n (i)
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-        Term {Field: body(string); Value: town; Posting Lists: 1; Estimated Matches: 2,000; Postings: 2,000; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 2,000
-        top::Posting {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 2,000}
-      Lookup: Source: parquet; Rows: 3; Rows Removed: 0; Time: 0µs
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=3) Index: profile_lookup_idx; Score: bm25(k1=1.2, b=0.75); Top: 3; Projections: title (l), n (i)
+      Index Filter Prepare: Segments: 1 of 1
+        Term {Field: body(string); Value: town; Posting Lists: 1; Estimated Matches: 2,000; Postings: 2,000}
+      Index Filter Execute: Rows: 2,000
+        top::Posting {Plans: 1; Calls: 1; Rows: 2,000}
+      Lookup: Source: parquet; Rows: 3; Rows Removed: 0
 
 
 statement ok
@@ -192,35 +181,33 @@ RESET late_materialization_lookup_max_rows;
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT unnest(ts_dict_agg(body)) AS term
 FROM profile_idx
 WHERE body @@ 'york';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    HASH_GROUP_BY (est=3, rows=4, time=0.000000s) Groups: #0
-      TABLE_SCAN (est=7, rows=4, time=0.000000s) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          Term {Field: body(string); Value: york; Posting Lists: 1; Estimated Matches: 5,429; Postings: 5,429; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 5,429
-          fill::Impl<detail::PostingFill> {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 5,429}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    HASH_GROUP_BY (est=3, rows=4) Groups: #0
+      TABLE_SCAN (est=7, rows=4) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+        Index Filter Prepare: Segments: 1 of 1
+          Term {Field: body(string); Value: york; Posting Lists: 1; Estimated Matches: 5,429; Postings: 5,429}
+        Index Filter Execute: Rows: 5,429
+          fill::Impl<detail::PostingFill> {Plans: 1; Calls: 3; Rows: 5,429}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT unnest(ts_dict_agg(body)) AS term
 FROM profile_idx;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    HASH_GROUP_BY (est=3, rows=7, time=0.000000s) Groups: #0
-      TABLE_SCAN (est=7, rows=7, time=0.000000s) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    HASH_GROUP_BY (est=3, rows=7) Groups: #0
+      TABLE_SCAN (est=7, rows=7) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+        Index Filter Prepare: Segments: 1 of 1
 
 
 statement ok
@@ -228,7 +215,7 @@ SET sdb_index_profile_nodes = true;
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') AND (body @@ 'city' OR body @@ 'town')
@@ -236,23 +223,22 @@ ORDER BY bm25(profile_idx.tableoid) DESC
 LIMIT 10;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=10, time=0.000000s) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-        And {Estimated Matches: 1,110; Total: 0µs; Time: 0µs}
-          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-          Or {Posting Lists: 2; Estimated Matches: 4,792; Postings: 5,429; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=10) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        And {Estimated Matches: 1,110}
+          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+          Or {Posting Lists: 2; Estimated Matches: 4,792; Postings: 5,429}
             Terms {Field: body(string); Values: 'city', 'town'}
-      Index Filter Execute: Total: 0µs; Rows: 3,143
-        top::Walk<lead::BooleanSparse> {Plans: 1; Calls: 1; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 3,143}
-          lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,144; Timed: 108; Time: 0µs; Rows: 3,143}
-          probe::Impl<probe::BooleanWindow> {Filter: Or; Plans: 1; Calls: 3,143; Timed: 108; Time: 0µs; Rows: 3,143}
+      Index Filter Execute: Rows: 3,143
+        top::Walk<lead::BooleanSparse> {Plans: 1; Calls: 1; Rows: 3,143}
+          lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,144; Timed: 108; Rows: 3,143}
+          probe::Impl<probe::BooleanWindow> {Filter: Or; Plans: 1; Calls: 3,143; Timed: 108; Rows: 3,143}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') OR body @@ ts_phrase('york city')
@@ -260,22 +246,21 @@ ORDER BY bm25(profile_idx.tableoid) DESC
 LIMIT 10;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=10, time=0.000000s) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-        Or {Estimated Matches: 4,420; Total: 0µs; Time: 0µs}
-          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-          Phrase {Field: body(string); Parts: "Term:york(0, 0); Term:city(1, 1);"; Posting Lists: 2; Estimated Matches: 2,738; Postings: 9,144; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 5,429
-        top::BooleanWindow {Plans: 1; Calls: 1; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 5,429}
-          fill::Impl<fill::WalkScored> {Filter: Phrase; Plans: 1; Calls: 3; Time: 0µs; Rows: 1,714}
-          fill::Impl<fill::WalkScored> {Filter: Phrase; Plans: 1; Calls: 3; Time: 0µs; Rows: 3,715}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=10) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Or {Estimated Matches: 4,420}
+          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+          Phrase {Field: body(string); Parts: "Term:york(0, 0); Term:city(1, 1);"; Posting Lists: 2; Estimated Matches: 2,738; Postings: 9,144}
+      Index Filter Execute: Rows: 5,429
+        top::BooleanWindow {Plans: 1; Calls: 1; Rows: 5,429}
+          fill::Impl<fill::WalkScored> {Filter: Phrase; Plans: 1; Calls: 3; Rows: 1,714}
+          fill::Impl<fill::WalkScored> {Filter: Phrase; Plans: 1; Calls: 3; Rows: 3,715}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') AND body @@ ts_phrase('york city')
@@ -283,100 +268,95 @@ ORDER BY bm25(profile_idx.tableoid) DESC
 LIMIT 10;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=10, time=0.000000s) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-        And {Estimated Matches: 634; Total: 0µs; Time: 0µs}
-          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-          Phrase {Field: body(string); Parts: "Term:york(0, 0); Term:city(1, 1);"; Posting Lists: 2; Estimated Matches: 2,738; Postings: 9,144; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 1,429
-        top::Walk<lead::BooleanSparse> {Plans: 1; Calls: 1; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 1,429}
-          lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,144; Timed: 108; Time: 0µs; Rows: 3,143}
-          probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,143; Timed: 108; Time: 0µs; Rows: 1,429}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=10) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        And {Estimated Matches: 634}
+          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+          Phrase {Field: body(string); Parts: "Term:york(0, 0); Term:city(1, 1);"; Posting Lists: 2; Estimated Matches: 2,738; Postings: 9,144}
+      Index Filter Execute: Rows: 1,429
+        top::Walk<lead::BooleanSparse> {Plans: 1; Calls: 1; Rows: 1,429}
+          lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,144; Timed: 108; Rows: 3,143}
+          probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,143; Timed: 108; Rows: 1,429}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') AND body @@ 'city';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=2000, rows=1429, time=0.000000s) Index: profile_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=2000, rows=1429) Index: profile_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 1 of 1
+          And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715}
             Terms {Field: body(string); Values: 'city'}
-            Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 1,429
-          count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 1,429}
-            fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 3; Time: 0µs; Rows: 3,143}
+            Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+        Index Filter Execute: Rows: 1,429
+          count::BooleanWindow {Plans: 1; Calls: 3; Rows: 1,429}
+            fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 3; Rows: 3,143}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') OR body @@ 'city';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=5429, time=0.000000s) Index: profile_idx; Lookup: search; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Or {Posting Lists: 1; Estimated Matches: 5,171; Postings: 3,715; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=5429) Index: profile_idx; Lookup: search; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Or {Posting Lists: 1; Estimated Matches: 5,171; Postings: 3,715}
           Terms {Field: body(string); Values: 'city'}
-          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 5,429
-        docs::BooleanWindow {Plans: 1; Calls: 5; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 5,429}
-          fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 3; Time: 0µs; Rows: 1,714}
+          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+      Index Filter Execute: Rows: 5,429
+        docs::BooleanWindow {Plans: 1; Calls: 5; Rows: 5,429}
+          fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 3; Rows: 1,714}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id, bm25(profile_idx.tableoid) AS score
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') AND body @@ 'city';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=2000, rows=1429, time=0.000000s) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-        And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=2000, rows=1429) Index: profile_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter Prepare: Segments: 1 of 1
+        And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715}
           Terms {Field: body(string); Values: 'city'}
-          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 1,429
-        hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 5; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 1,429}
-          lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,144; Timed: 108; Time: 0µs; Rows: 3,143}
+          Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+      Index Filter Execute: Rows: 1,429
+        hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 5; Rows: 1,429}
+          lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,144; Timed: 108; Rows: 3,143}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT unnest(ts_dict_agg(body)) AS term
 FROM profile_idx
 WHERE body @@ ts_phrase('new york') AND body @@ 'city';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    HASH_GROUP_BY (est=3, rows=3, time=0.000000s) Groups: #0
-      TABLE_SCAN (est=7, rows=3, time=0.000000s) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    HASH_GROUP_BY (est=3, rows=3) Groups: #0
+      TABLE_SCAN (est=7, rows=3) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+        Index Filter Prepare: Segments: 1 of 1
+          And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715}
             Terms {Field: body(string); Values: 'city'}
-            Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 1,429
-          fill::Impl<fill::WalkDocs> {Plans: 1; Calls: 3; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 1,429}
-            lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,144; Timed: 108; Time: 0µs; Rows: 3,143}
+            Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
+        Index Filter Execute: Rows: 1,429
+          fill::Impl<fill::WalkDocs> {Plans: 1; Calls: 3; Rows: 1,429}
+            lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 3,144; Timed: 108; Rows: 3,143}
 
 
 query
@@ -447,17 +427,16 @@ SET tracked_metrics = ['operator.timing', 'operator.intermediate_rows', 'operato
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM profile_idx
 WHERE body @@ 'york';
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=2000, rows=5429, time=0.000000s) Index: profile_idx; Lookup: search; Output: row-count only
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=2000, rows=5429) Index: profile_idx; Lookup: search; Output: row-count only
         Index Filter:
           Term {Field: body(string); Value: york}
 
@@ -487,25 +466,24 @@ CREATE INDEX profile_ivf_idx ON profile_vectors USING inverted (id, label, emb i
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_hnsw_idx
 ORDER BY emb <-> [500.4, 3, 0, 0]::FLOAT[4]
 LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=1000, rows=3, time=0.000000s) Index: profile_hnsw_idx; Lookup: search; Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 4
-        ann::HnswHits {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 4}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=1000, rows=3) Index: profile_hnsw_idx; Lookup: search; Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000}
+      Index Filter Execute: Rows: 4
+        ann::HnswHits {Plans: 1; Calls: 1; Rows: 4}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_hnsw_idx
 WHERE label = 'even'
@@ -513,37 +491,35 @@ ORDER BY emb <-> [500.4, 3, 0, 0]::FLOAT[4]
 LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=200, rows=3, time=0.000000s) Index: profile_hnsw_idx; Lookup: search; Index or Column Filter: (label = 'even'); Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000; Total: 0µs; Time: 0µs}
-          Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 6
-        ann::HnswHits {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 6}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=200, rows=3) Index: profile_hnsw_idx; Lookup: search; Index or Column Filter: (label = 'even'); Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000}
+          Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500}
+      Index Filter Execute: Rows: 6
+        ann::HnswHits {Plans: 1; Calls: 1; Rows: 6}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_ivf_idx
 ORDER BY emb <-> [500.4, 3, 0, 0]::FLOAT[4]
 LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=1000, rows=3, time=0.000000s) Index: profile_ivf_idx; Lookup: search; Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 512
-        ann::VectorChain {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 512}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=1000, rows=3) Index: profile_ivf_idx; Lookup: search; Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000}
+      Index Filter Execute: Rows: 512
+        ann::IvfScanRoot {Plans: 1; Calls: 1; Rows: 512}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_ivf_idx
 WHERE label = 'even'
@@ -551,16 +527,15 @@ ORDER BY emb <-> [500.4, 3, 0, 0]::FLOAT[4]
 LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=200, rows=3, time=0.000000s) Index: profile_ivf_idx; Lookup: search; Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000; Total: 0µs; Time: 0µs}
-          Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 256
-        ann::VectorChain {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 256}
-      Column Filter: Rows: 512; Rows Removed: 256; Time: 0µs
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=200, rows=3) Index: profile_ivf_idx; Lookup: search; Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000}
+          Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500}
+      Index Filter Execute: Rows: 256
+        ann::IvfScanRoot {Plans: 1; Calls: 1; Rows: 256}
+      Column Filter: Rows: 512; Rows Removed: 256
         Column {Field: label; Check: label = 'even'}
 
 
@@ -569,7 +544,7 @@ SET sdb_index_profile_nodes = true;
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_hnsw_idx
 WHERE label = 'even'
@@ -577,21 +552,20 @@ ORDER BY emb <-> [500.4, 3, 0, 0]::FLOAT[4]
 LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=200, rows=3, time=0.000000s) Index: profile_hnsw_idx; Lookup: search; Index or Column Filter: (label = 'even'); Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000; Total: 0µs; Time: 0µs}
-          Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 6
-        ann::HnswHits {Plans: 1; Calls: 1; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 6}
-          fill::Impl<detail::PostingFill> {Filter: Term; Plans: 1; Calls: 0; Time: 0µs; Rows: 0}
-          docs::Posting {Filter: Term; Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 500}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=200, rows=3) Index: profile_hnsw_idx; Lookup: search; Index or Column Filter: (label = 'even'); Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000}
+          Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500}
+      Index Filter Execute: Rows: 6
+        ann::HnswHits {Plans: 1; Calls: 1; Rows: 6}
+          fill::Impl<detail::PostingFill> {Filter: Term; Plans: 1; Calls: 0; Rows: 0}
+          docs::Posting {Filter: Term; Plans: 1; Calls: 1; Rows: 500}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_ivf_idx
 WHERE label = 'even'
@@ -599,16 +573,15 @@ ORDER BY emb <-> [500.4, 3, 0, 0]::FLOAT[4]
 LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=200, rows=3, time=0.000000s) Index: profile_ivf_idx; Lookup: search; Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000; Total: 0µs; Time: 0µs}
-          Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 256
-        ann::VectorChain {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 256}
-      Column Filter: Rows: 512; Rows Removed: 256; Time: 0µs
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=200, rows=3) Index: profile_ivf_idx; Lookup: search; Score: l2_distance(emb, FLOAT[4]); Top: 3; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 3; Estimated Matches: 1,000}
+          Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500}
+      Index Filter Execute: Rows: 256
+        ann::IvfScanRoot {Plans: 1; Calls: 1; Rows: 256}
+      Column Filter: Rows: 512; Rows Removed: 256
         Column {Field: label; Check: label = 'even'}
 
 
@@ -643,7 +616,7 @@ CREATE INDEX profile_vector_lookup_idx ON profile_vector_lookup USING inverted (
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id
 FROM profile_vector_lookup_idx
 WHERE extra = 7
@@ -651,18 +624,17 @@ ORDER BY emb <-> [1500.4, 0, 0, 0]::FLOAT[4]
 LIMIT 5;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=600, rows=5, time=0.000000s) Index: profile_vector_lookup_idx; Score: l2_distance(emb, FLOAT[4]); Top: 5; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Vector Similarity {Field: emb; Metric: l2; Top: 5; Estimated Matches: 3,000; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 3,200
-        ann::ExactChain {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 3,000}
-        ann::HnswHits {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 200}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=600, rows=5) Index: profile_vector_lookup_idx; Score: l2_distance(emb, FLOAT[4]); Top: 5; Projections: id
+      Index Filter Prepare: Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 5; Estimated Matches: 3,000}
+      Index Filter Execute: Rows: 3,200
+        ann::ExactChain {Plans: 1; Calls: 1; Rows: 3,000}
+        ann::HnswHits {Plans: 1; Calls: 1; Rows: 200}
       Column Filter:
         Column {Field: extra; Check: extra = 7; Verify: lookup}
-      Lookup: Source: parquet; Rows: 1,000; Rows Removed: 990; Time: 0µs
+      Lookup: Source: parquet; Rows: 1,000; Rows Removed: 990
 
 
 query

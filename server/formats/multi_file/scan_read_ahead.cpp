@@ -16,13 +16,14 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/table_function.hpp"
 #include "server/session/log_types.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
-
-void ReadAheadJobCompletion::AddIOTask() { ++pending_io_tasks; }
 
 void ReadAheadJobCompletion::FinishIOTask() {
   const auto previous = pending_io_tasks.fetch_sub(1);
@@ -126,8 +127,6 @@ class FileOpenTask : public BaseExecutorTask {
   std::function<void()> cancel_fn;
 };
 
-ScanReadAheadJob::~ScanReadAheadJob() = default;
-
 ScanReadAhead::ScanReadAhead(
   ClientContext& context, idx_t read_ahead_depth_p, idx_t min_job_bytes_p,
   std::unique_ptr<ManagedAsyncMemoryGovernor> memory_governor_p)
@@ -147,8 +146,6 @@ ScanReadAhead::ScanReadAhead(
 }
 
 ScanReadAhead::~ScanReadAhead() { CancelAndDrain(); }
-
-void ScanReadAhead::CancelAndDrain() { executor->CancelAndDrain(); }
 
 std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext& context,
                                                      idx_t min_job_bytes) {
@@ -183,6 +180,7 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
   try {
     std::vector<std::unique_ptr<AsyncTask>> io_tasks;
     auto outcome = ScanReadAheadProduce::DONE;
+    const auto resumes_before_claim = resumes.load(std::memory_order_relaxed);
     auto job = claim_and_schedule(io_tasks, outcome);
     if (!job) {
       if (outcome == ScanReadAheadProduce::SKIPPED) {
@@ -191,26 +189,23 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
       // an async open that failed while we were claiming must fail the scan,
       // not quiet-finish it
       ThrowIfError();
-      SetDone();
+      SDB_PARK_ONCE_ON_FAILURE("pause_read_ahead_exhausted");
+      done_at_resumes.store(resumes_before_claim, std::memory_order_release);
       return false;
     }
     produced_ready = io_tasks.empty();
     PushJob(std::move(job), std::move(io_tasks));
     reservation.committed = true;
-  } catch (std::exception& ex) {
-    PushError(ErrorData(ex));
+  } catch (...) {
+    PushError(irs::pg::ToSqlError(std::current_exception()));
     throw;
-  } catch (...) {  // LCOV_EXCL_START
-    PushError(ErrorData("Unknown exception while producing a read-ahead job"));
-    throw;
-  }  // LCOV_EXCL_STOP
+  }
   return true;
 }
 
-bool ScanReadAhead::IsDone() const { return done.load(); }
-
-bool ScanReadAhead::HasActiveProducers() const {
-  return active_producers.load() > 0;
+bool ScanReadAhead::IsDone() const {
+  return done_at_resumes.load(std::memory_order_acquire) ==
+         resumes.load(std::memory_order_relaxed);
 }
 
 std::unique_ptr<ScanReadAheadJob> ScanReadAhead::ClaimJob(
@@ -257,9 +252,10 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(
         if (HasPendingJobs()) {
           // with no producers left the held-back jobs can never be admitted,
           // their rows would be lost
-          throw InternalException(
-            "Read-ahead exhausted with jobs still held back, "
-            "batch indexes must be gapless from 0");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Read-ahead exhausted with jobs still held back, batch "
+                    "indexes must be gapless from 0"));
         }
         return ScanReadAheadAcquire::EXHAUSTED;
       }
@@ -283,8 +279,6 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(
     return ScanReadAheadAcquire::ACQUIRED;
   }
 }
-
-void ScanReadAhead::SetDone() { done = true; }
 
 bool ScanReadAhead::TryReserveSlot() {
   const bool over_budget = pending_io_bytes.load() >= backlog_budget.load();
@@ -332,9 +326,9 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job,
   // order
   if (job->batch_index < next_batch_index ||
       !pending_jobs.emplace(job->batch_index, std::move(job)).second) {
-    throw InternalException(
-      "Read-ahead jobs must have unique batch indexes, assigned densely from "
-      "0");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Read-ahead jobs must have unique batch indexes, "
+                            "assigned densely from 0"));
   }
   AdmitPendingJobs();
 }
@@ -343,9 +337,9 @@ void ScanReadAhead::SkipBatch(idx_t batch_index) {
   absl::MutexLock guard(lock);
   if (batch_index < next_batch_index ||
       !pending_jobs.emplace(batch_index, nullptr).second) {
-    throw InternalException(
-      "Read-ahead jobs must have unique batch indexes, assigned densely from "
-      "0");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Read-ahead jobs must have unique batch indexes, "
+                            "assigned densely from 0"));
   }
   AdmitPendingJobs();
 }
@@ -361,18 +355,10 @@ void ScanReadAhead::AdmitPendingJobs() {
   }
 }
 
-void ScanReadAhead::PushError(ErrorData error) {
-  executor->PushError(std::move(error));
-}
-
 void ScanReadAhead::ScheduleFileOpen(std::function<void()> open_fn,
                                      std::function<void()> cancel_fn) {
   executor->ScheduleTask(std::make_unique<FileOpenTask>(
     *executor, std::move(open_fn), std::move(cancel_fn)));
-}
-
-bool ScanReadAhead::CanScheduleOpen(idx_t files_open_ahead) const {
-  return files_open_ahead < open_window;
 }
 
 bool ScanReadAhead::TryRunPendingTask() {

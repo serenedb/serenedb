@@ -22,14 +22,14 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
 #include <utility>
 
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "server/catalog/transaction.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/parser/sql_statement.hpp"
-#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement.hpp"
 
 namespace duckdb {
@@ -72,7 +72,22 @@ const Value* ArgumentOf(const PreparedStatementData& data,
   return FindUserVariable(data, context, name, variable) ? &variable : nullptr;
 }
 
+LogicalType WithoutFields(const LogicalType& type) {
+  return TypeVisitor::Replace(
+    type, [](const LogicalType& part) -> std::optional<LogicalType> {
+      if (!StructType::IsStruct(part)) {
+        return std::nullopt;
+      }
+      return LogicalType::STRUCT({}).WithOid(part.Oid(), part.Name(),
+                                             part.ArrayOid());
+    });
+}
+
 }  // namespace
+
+bool IsSameForClient(const LogicalType& before, const LogicalType& after) {
+  return before == after || WithoutFields(before) == WithoutFields(after);
+}
 
 PreparedStatementData::PreparedStatementData(StatementType type)
   : statement_type{type} {}
@@ -122,14 +137,18 @@ void PreparedStatementData::PopulateMissingParameterValues(
   }
 }
 
+bool PreparedStatementData::NeedsValues() const {
+  return properties.always_require_rebind ||
+         properties.executes_prepared_statement ||
+         !properties.bound_all_parameters;
+}
+
 bool PreparedStatementData::RequireRebind(
   ClientContext& context,
   const identifier_map_t<BoundParameterData>& values) const {
   D_ASSERT(unbound_statement);
   VerifyParameters(*this, context, values);
-  if (properties.always_require_rebind ||
-      properties.executes_prepared_statement ||
-      !properties.bound_all_parameters) {
+  if (NeedsValues()) {
     return true;
   }
   return absl::c_any_of(value_map, [&](const auto& entry) {
@@ -143,21 +162,6 @@ bool PreparedStatementData::RequireRebind(
 bool PreparedStatementData::IsCurrent(ClientContext& context) const {
   D_ASSERT(uses);
   return uses->Holds(context);
-}
-
-std::shared_ptr<PlanningReads> PreparedStatementData::TakeReads(
-  ClientContext& context) {
-  auto taken = std::move(reads);
-  if (!taken) {
-    return nullptr;
-  }
-  const auto& transaction = sdb::ConnectionContext::Get(context).Transaction();
-  const bool follows = taken->transaction == transaction.Id() &&
-                       taken->statement + 1 == transaction.Statements();
-  if (!follows || !IsCurrent(context)) {
-    return nullptr;
-  }
-  return taken;
 }
 
 void PreparedStatementData::Bind(

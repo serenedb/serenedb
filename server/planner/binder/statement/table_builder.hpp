@@ -51,10 +51,14 @@ class TableBuilder final {
 
   const sdb::catalog::Object& Table() const noexcept { return _table; }
   sdb::catalog::TableDefinition& Definition() noexcept { return *_definition; }
-  sdb::catalog::Oid NewOid() const;
+  sdb::catalog::Oid NewOid() const {
+    return _change.NewOid(sdb::catalog::IsSession(_table.header.oid));
+  }
 
   LogicalType BindType(const LogicalType& type, std::string_view column);
   void AddColumn(const ParsedColumn& column, sdb::catalog::Oid oid = 0);
+  void AddIdentity(sdb::catalog::Column& column,
+                   const ParsedIdentity& identity);
   void AddValues(std::span<const ParsedColumn> columns);
   void SetValue(sdb::catalog::Column& column, const ParsedExpression& value);
   void AddNotNull(sdb::catalog::Oid column, std::string name = {},
@@ -68,7 +72,8 @@ class TableBuilder final {
 
  private:
   void RequireNewName() const;
-  void AddSerial(sdb::catalog::Column& column);
+  void AddSequence(sdb::catalog::Column& column, const Identifier& name,
+                   SequenceOptions options);
   void AddCheck(const ParsedConstraint& constraint);
   void AddKey(const ParsedConstraint& constraint);
   void AddReference(const ParsedConstraint& constraint);

@@ -63,9 +63,10 @@
 #include "iresearch/search/scorers/bm25.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -668,7 +669,7 @@ std::unique_ptr<irs::BooleanFilter> Parse(
       if (!irs::ParseQuery(parser_ctx, query)) {
         return nullptr;
       }
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       return nullptr;
     }
   }
@@ -679,8 +680,7 @@ std::unique_ptr<irs::BooleanFilter> Parse(
 std::string Words(std::string_view text) {
   const auto ordered = Analyze(*DocsTokenizer(), text);
   auto terms = ordered;
-  absl::c_sort(terms);
-  terms.erase(std::unique(terms.begin(), terms.end()), terms.end());
+  irs::containers::SortUnique(terms);
   auto kept = terms;
   std::erase_if(kept, [](const std::string& word) {
     return word.size() < 2 || absl::c_linear_search(kStopwords, word);
@@ -1194,10 +1194,10 @@ std::vector<std::string> CompleteName(std::string_view prefix,
   return WithIndex([&](const DocsIndex& index) {
     const auto wanted = absl::StripAsciiWhitespace(kind);
     std::vector<std::string> names;
-    irs::containers::FlatHashSet<std::string> seen;
+    duckdb::case_insensitive_set_t seen;
     const auto offer = [&](std::string_view name) {
       if (absl::StartsWithIgnoreCase(name, prefix) &&
-          seen.insert(absl::AsciiStrToLower(name)).second) {
+          seen.emplace(name).second) {
         names.emplace_back(name);
       }
     };
@@ -1212,10 +1212,7 @@ std::vector<std::string> CompleteName(std::string_view prefix,
       absl::c_for_each(Aliases(object.aliases), offer);
     }
     absl::c_for_each(extra, offer);
-    absl::c_stable_sort(
-      names, [](const std::string& lhs, const std::string& rhs) {
-        return absl::AsciiStrToLower(lhs) < absl::AsciiStrToLower(rhs);
-      });
+    absl::c_sort(names, duckdb::CaseInsensitiveStringCompare{});
     if (names.size() > limit) {
       names.resize(limit);
     }

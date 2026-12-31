@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
 #include <span>
 #include <utility>
 
@@ -48,7 +46,8 @@ struct JSONScanData : public TableFunctionData {
   ~JSONScanData() override;
 
   void InitializeFormats();
-  void InitializeFormats(bool auto_detect);
+  void SetKeys(const std::vector<Identifier>& names,
+               const std::vector<LogicalType>& types);
 
  public:
   //! JSON reader options
@@ -61,7 +60,7 @@ struct JSONScanData : public TableFunctionData {
   std::vector<JSONFeatureColumn> feature_columns;
 
   //! The date format map
-  std::unique_ptr<DateFormatMap> date_format_map;
+  std::shared_ptr<const DateFormatMap> date_format_map;
   //! Options when transforming the JSON to columnar data
   JSONTransformOptions transform_options;
 
@@ -74,9 +73,14 @@ struct JSONScanData : public TableFunctionData {
   bool keep_structure = false;
   //! Whether "record_type" was auto-detected rather than specified by the user
   bool record_type_auto_detected = false;
+  //! Whether the scan reads files whose structure is not detected here
+  bool has_unseen_files = false;
+  //! Whether the structure describes every record of the files it comes from
+  bool saw_every_record = false;
+  bool names_differ_only_in_case = false;
   //! The detected structure - only set when "keep_structure" is set and the
   //! schema was auto-detected
-  std::unique_ptr<JSONStructureNode> structure;
+  std::shared_ptr<const JSONStructureNode> structure;
 };
 
 struct JSONScanInfo : public TableFunctionInfo {
@@ -125,10 +129,12 @@ struct JSONScan {
     ClientContext& context, JSONScanData& json_data,
     std::span<const OpenFileInfo> files,
     std::vector<std::shared_ptr<JsonSource>>& sampled_sources);
-  //! Derive the columns that are read from a detected JSON structure
+  //! Derive the columns that are read from a detected JSON structure. A key
+  //! that only had nulls can still get a value when the scan reads other
+  //! records than those the structure describes
   static void StructureToColumns(
     ClientContext& context, JSONReaderOptions& options,
-    const JSONStructureNode& node,
+    const JSONStructureNode& node, bool saw_every_record,
     std::vector<JSONFeatureColumn>& feature_columns,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names);
 

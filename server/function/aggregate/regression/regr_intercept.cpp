@@ -29,27 +29,20 @@ struct RegrInterceptState {
   RegrSlopeState slope;
 };
 
-struct RegrInterceptOperation {
-  static constexpr bool PLAIN_STATE = true;
-
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    state.count++;
-    state.sum_x += x;
-    state.sum_y += y;
-    RegrSlopeOperation::Operation<A_TYPE, B_TYPE, RegrSlopeState, OP>(
-      state.slope, y, x, idata);
+struct RegrInterceptOperation : public PairAggregate<RegrInterceptOperation> {
+  static PairMoments Moments(const RegrInterceptState& state) {
+    auto moments = RegrSlopeOperation::Moments(state.slope);
+    moments.sum_x = state.sum_x;
+    moments.sum_y = state.sum_y;
+    return moments;
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    target.count += source.count;
-    target.sum_x += source.sum_x;
-    target.sum_y += source.sum_y;
-    RegrSlopeOperation::Combine<RegrSlopeState, OP>(source.slope, target.slope,
-                                                    aggr_input_data);
+  static void SetMoments(RegrInterceptState& state,
+                         const PairMoments& moments) {
+    state.count = moments.count;
+    state.sum_x = moments.sum_x;
+    state.sum_y = moments.sum_y;
+    RegrSlopeOperation::SetMoments(state.slope, moments);
   }
 
   template<typename T, typename STATE>
@@ -65,20 +58,12 @@ struct RegrInterceptOperation {
     auto y_avg = state.sum_y / state.count;
     target = y_avg - target * x_avg;
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
 }  // namespace
 
 AggregateFunction RegrInterceptFun::GetFunction() {
-  auto fun =
-    AggregateFunction::BinaryAggregate<RegrInterceptState, double, double,
-                                       double, RegrInterceptOperation>(
-      LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrInterceptState, RegrInterceptOperation>();
 }
 
 }  // namespace duckdb

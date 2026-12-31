@@ -220,7 +220,7 @@ bool Has(const Seen& seen, std::string_view header) {
 }
 
 TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
-  ::tests::Environment env;
+  tests::Environment env;
   env.Unset("HF_ENDPOINT");
   Objects hub;
   hub.Add("/datasets/owner/repo/resolve/main/data/a.csv", "x\n1\n");
@@ -251,7 +251,7 @@ TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
 }
 
 TEST(HttpfsTest, HuggingFaceListingFollowsALinkWithTrailingSeparators) {
-  ::tests::Environment env;
+  tests::Environment env;
   env.Unset("HF_ENDPOINT");
   Objects hub;
   hub.Add("/api/datasets/owner/repo/tree/main/data",
@@ -273,7 +273,7 @@ TEST(HttpfsTest, HuggingFaceListingFollowsALinkWithTrailingSeparators) {
 }
 
 TEST(HttpfsTest, HuggingFaceGlobListsOnlyDirectoriesItCanMatch) {
-  ::tests::Environment env;
+  tests::Environment env;
   env.Unset("HF_ENDPOINT");
   Objects hub;
   constexpr std::string_view kTree = "/api/datasets/owner/repo/tree/main";
@@ -331,6 +331,44 @@ TEST(HttpfsTest, SignsGcssPathsForCloudStorage) {
     EXPECT_TRUE(seen.target.starts_with("/bucket/file.txt")) << seen.target;
     EXPECT_TRUE(
       absl::StrContains(seen.head, "Authorization: AWS4-HMAC-SHA256"));
+  }
+}
+
+TEST(HttpfsTest, AsksForTheTokenOfASecretOnce) {
+  tests::Environment env;
+  tests::Directory directory;
+  Server tokens{[](const std::string&, const std::string&) {
+    return Reply{
+      http::test::Ok(R"({"access_token": "ya29.once", "expires_in": 3599})")};
+  }};
+  env.Set(
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    directory.Write(
+      "adc.json", absl::StrCat(R"({"type": "authorized_user", "client_id": "c",
+                             "client_secret": "s", "refresh_token": "r",
+                             "token_uri": ")",
+                               tokens.Url("/token"), R"("})")));
+  Objects store;
+  auto connection = std::make_unique<duckdb::Connection>();
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_token (TYPE gcs, PROVIDER "
+                 "credential_chain, ENDPOINT '",
+                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
+  for (const auto* name : {"a", "b", "c"}) {
+    store.Add(absl::StrCat("/bucket/", name), name);
+    const auto output =
+      Execute(*connection, absl::StrCat("SELECT content || '!' FROM "
+                                        "read_text('gcss://bucket/",
+                                        name, "')"));
+    EXPECT_TRUE(absl::StrContains(output, absl::StrCat(name, "!"))) << output;
+  }
+  Execute(*connection, "DROP SECRET httpfs_token");
+  EXPECT_EQ(tokens.Requests(), 1);
+  const auto requests = store.Requests();
+  EXPECT_GE(requests.size(), 3);
+  for (const auto& seen : requests) {
+    EXPECT_TRUE(Has(seen, "Authorization: Bearer ya29.once")) << seen.head;
   }
 }
 
@@ -540,7 +578,7 @@ TEST(HttpfsTest, TakesUrlParametersOnlyWhenEnabled) {
 }
 
 TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
-  ::tests::Directory directory;
+  tests::Directory directory;
   auto connection = std::make_unique<duckdb::Connection>();
   const auto local = directory.Path("data.parquet");
   Execute(*connection,
@@ -780,8 +818,8 @@ TEST(HttpfsTest, SendsRequestsThroughTheProxy) {
 }
 
 TEST(HttpfsTest, AssumesRolesThroughTheProxyAndAsksTheContainerDirectly) {
-  ::tests::Environment env;
-  ::tests::Directory home;
+  tests::Environment env;
+  tests::Directory home;
   env.Set("AWS_CONFIG_FILE", home.Path("config"));
   env.Set("AWS_SHARED_CREDENTIALS_FILE", home.Path("credentials"));
   env.Set("AWS_EC2_METADATA_DISABLED", "true");

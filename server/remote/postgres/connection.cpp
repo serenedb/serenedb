@@ -40,6 +40,7 @@
 namespace sdb::remote {
 namespace {
 
+constexpr auto kResetLimit = std::chrono::seconds{5};
 struct Array {
   explicit Array(const duckdb::LogicalType& type) : element{&type} {
     for (; element->id() == duckdb::LogicalTypeId::LIST &&
@@ -148,8 +149,9 @@ bool PostgresConnection::Reset() noexcept {
     return false;
   }
   const duckdb::TaskScheduler::BlockingScope blocking;
+  _wire.SetDeadline(irs::network::Clock::now() + kResetLimit);
   const bool copying = _wire.InCopy();
-  if (copying && _copies_out) {
+  if (copying) {
     _wire.Cancel();
   }
   const auto status = _wire.TransactionStatus();
@@ -158,7 +160,9 @@ bool PostgresConnection::Reset() noexcept {
     return false;
   }
   irs::pg::Result result;
-  return _wire.Execute("DISCARD ALL", &result) && !result.HasRows();
+  const bool reset = _wire.Execute("DISCARD ALL", &result) && !result.HasRows();
+  _wire.SetDeadline(irs::pg::kForever);
+  return reset;
 }
 
 template<typename Statement>
@@ -219,7 +223,6 @@ irs::pg::Result PostgresConnection::Describe(std::string_view sql) {
 irs::pg::Result PostgresConnection::CopyOut(std::string_view sql,
                                             std::string_view select) {
   irs::pg::Result described;
-  _copies_out = true;
   Do(sql, [&](std::string_view sent) {
     return _wire.StartCopyOut(sql, {
                                      .before = SentBefore(sql, sent),
@@ -233,7 +236,6 @@ irs::pg::Result PostgresConnection::CopyOut(std::string_view sql,
 irs::pg::Result PostgresConnection::CopyIn(std::string_view sql,
                                            std::string_view select) {
   irs::pg::Result described;
-  _copies_out = false;
   Do(sql, [&](std::string_view sent) {
     return _wire.StartCopyIn(sql, {
                                     .before = SentBefore(sql, sent),
@@ -264,7 +266,7 @@ catalog::CommitResult PostgresConnection::Commit(bool wrote) {
   const bool done = _wire.Execute(kCommit, &result);
   LogQuery<PostgresQueryLog>(*_context, kCommit, start);
   if (done) {
-    if (result.CommandTag() == "ROLLBACK") {
+    if (wrote && result.CommandTag() == "ROLLBACK") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_TRANSACTION_ROLLBACK),
                       ERR_MSG("server \"", _server->header.name,
                               "\" rolled back the transaction"),
@@ -288,7 +290,7 @@ void PostgresConnection::Throw(std::string_view sql) const {
   error.cursorpos = -1;
   absl::StrAppend(&error.context, error.context.empty() ? "" : "\n",
                   "remote SQL command: ", sql);
-  THROW_SQL_ERROR_FROM_DATA(std::move(error));
+  irs::ThrowSqlError(std::move(error));
 }
 
 PostgresParameters::PostgresParameters(duckdb::ClientContext& context,

@@ -1,0 +1,121 @@
+# TSQUERY values given as parameters mean what the same constants mean in the query.
+statement ok
+CREATE TEXT SEARCH DICTIONARY tpo_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE tpo_t (a INTEGER PRIMARY KEY, b TEXT);
+
+
+statement ok
+CREATE INDEX tpo_i ON tpo_t USING inverted (a, b tpo_words);
+
+
+statement ok
+INSERT INTO tpo_t VALUES (1, 'quick fox'), (2, 'lazy dog'), (3, 'quick dog'), (4, '2024 10 05 dog');
+
+
+statement ok
+PREPARE tpo_and(tsquery, tsquery) AS SELECT a FROM tpo_i WHERE b @@ ($1 && $2) ORDER BY a;
+
+
+query
+EXECUTE tpo_and('quick', 'dog');
+----
+a
+3
+
+
+query
+EXECUTE tpo_and('quick'::tsquery ^ 2, 'dog'::tsquery ^ 3);
+----
+a
+3
+
+
+statement ok
+PREPARE tpo_or(tsquery, tsquery) AS SELECT a FROM tpo_i WHERE b @@ ($1 || $2) ORDER BY a;
+
+
+query
+EXECUTE tpo_or('fox', 'lazy');
+----
+a
+1
+2
+
+
+statement ok
+PREPARE tpo_nested(tsquery, tsquery, tsquery) AS SELECT a FROM tpo_i WHERE b @@ (($1 && $2) || $3) ORDER BY a;
+
+
+query
+EXECUTE tpo_nested('quick', 'dog', 'lazy');
+----
+a
+2
+3
+
+
+statement ok
+PREPARE tpo_compound(tsquery, tsquery, tsquery) AS SELECT a FROM tpo_i WHERE b @@ ts_compound($1, $2, $3) ORDER BY a;
+
+
+query
+EXECUTE tpo_compound('dog', 'lazy', NULL);
+----
+a
+3
+4
+
+
+query
+EXECUTE tpo_compound('dog', 'lazy', 'quick');
+----
+a
+3
+
+
+query
+SELECT a FROM tpo_i WHERE b @@ ts_compound('dog'::tsquery, 'lazy'::tsquery, 'quick'::tsquery) ORDER BY a;
+----
+a
+3
+
+
+# 2024-10-05 is a text of three words, not a subtraction.
+query
+EXECUTE tpo_and('2024-10-05', 'dog');
+----
+a
+4
+
+
+query
+SELECT a FROM tpo_i WHERE b @@ ts_compound(ARRAY['2024-10-05'::tsquery, 'dog'::tsquery], NULL, NULL) ORDER BY a;
+----
+a
+4
+
+
+query
+SELECT a FROM tpo_i WHERE b @@ '2024-10-05' ORDER BY a;
+----
+a
+4
+
+
+statement ok
+DROP TABLE tpo_t;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tpo_words;
+
+
+query
+SELECT factor, ('quick'::tsquery ^ factor) IS NULL AS is_null FROM (VALUES (2.0::DOUBLE PRECISION), (NULL)) f(factor) ORDER BY factor;
+----
+factor	is_null
+2	f
+NULL	t

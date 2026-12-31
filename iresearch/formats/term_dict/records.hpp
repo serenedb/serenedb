@@ -34,7 +34,9 @@
 #include "iresearch/formats/term_dict/format.hpp"
 #include "iresearch/index/features.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs::term_dict {
 
@@ -107,17 +109,8 @@ struct Sparse {
     if (keys.bits == 0) {
       return static_cast<uint32_t>(std::min<uint64_t>(key + 1, count));
     }
-    uint32_t lo = 0;
-    uint32_t hi = count;
-    while (lo < hi) {
-      const uint32_t mid = lo + (hi - lo) / 2;
-      if (keys.At(mid) <= key) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    return lo;
+    return static_cast<uint32_t>(
+      PartitionIndex(0, count, [&](uint32_t j) { return keys.At(j) <= key; }));
   }
 
   uint32_t LowerBound(uint64_t key) const noexcept {

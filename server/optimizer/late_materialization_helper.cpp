@@ -32,6 +32,10 @@ std::unique_ptr<LogicalGet> LateMaterializationHelper::CreateLHSGet(
   new_get->input_table_types = rhs.input_table_types;
   new_get->input_table_names = rhs.input_table_names;
   new_get->scope = rhs.scope;
+  if (new_get->function.set_scan_order) {
+    new_get->function.set_scan_order(binder.context, nullptr,
+                                     new_get->bind_data.get());
+  }
   auto& column_ids = rhs.GetColumnIds();
   for (auto& filter_entry : rhs.table_filters) {
     auto& expr_filter = downCast<ExpressionFilter>(filter_entry.Filter());
@@ -81,7 +85,7 @@ std::vector<ProjectionIndex> LateMaterializationHelper::GetOrInsertRowIds(
     }
     // row id is not yet projected - push it and return the new index
     row_id_index = ProjectionIndex(column_ids.size());
-    column_ids.push_back(ColumnIndex(row_id_column_id));
+    column_ids.emplace_back(row_id_column_id);
     if (!get.projection_ids.empty()) {
       get.projection_ids.push_back(row_id_index);
     }

@@ -26,7 +26,6 @@ insert into bignum_comparisons values
 ('-340282366920938463463374607431768211455987'::bignum);
 
 # Basic comparisons
-# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query rowsort
 select a::TEXT, a < '9223372036854775807'::bignum from bignum_comparisons
 ----
@@ -46,7 +45,6 @@ select a::TEXT, a < '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	f
 
-# as above
 query rowsort
 select a::TEXT, a <= '9223372036854775807'::bignum from bignum_comparisons
 ----
@@ -66,7 +64,6 @@ select a::TEXT, a <= '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	t
 
-# as above
 query rowsort
 select a::TEXT, a = '9223372036854775807'::bignum from bignum_comparisons
 ----
@@ -86,7 +83,6 @@ select a::TEXT, a = '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	t
 
-# as above
 query rowsort
 select a::TEXT, a > '9223372036854775807'::bignum from bignum_comparisons
 ----
@@ -106,7 +102,6 @@ select a::TEXT, a > '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	t
 9223372036854775807	f
 
-# as above
 query rowsort
 select a::TEXT, a >= '9223372036854775807'::bignum from bignum_comparisons
 ----
@@ -126,7 +121,6 @@ select a::TEXT, a >= '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	t
 9223372036854775807	t
 
-# as above
 query rowsort
 select a::TEXT, a != '9223372036854775807'::bignum from bignum_comparisons
 ----

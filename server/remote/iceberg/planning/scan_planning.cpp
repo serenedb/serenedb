@@ -34,13 +34,15 @@
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "server/remote/iceberg/logging.hpp"
@@ -402,6 +404,7 @@ class Planning final {
     if (_plan.empty()) {
       return;
     }
+    const TaskScheduler::InterruptScope held;
     try {
       const auto key = NewKey();
       _rest.Send(_call, {
@@ -413,7 +416,7 @@ class Planning final {
       DUCKDB_LOG(_call.session, IcebergLogType,
                  "Iceberg server-side scan planning failed to cancel plan "
                  "'%s' during cleanup: %s",
-                 _plan, ErrorData{error}.Message());
+                 _plan, irs::pg::FullMessage(irs::pg::ToSqlError(error)));
     }
   }
 

@@ -11,35 +11,11 @@
 
 #include "server/planner/operator/set_operation.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/optimizer/statistics_propagator.hpp"
 
 namespace duckdb {
-
-void StatisticsPropagator::AddCardinalities(
-  std::unique_ptr<NodeStatistics>& stats, NodeStatistics& new_stats) {
-  if (!stats) {
-    return;
-  }
-  if (!stats->has_estimated_cardinality ||
-      !new_stats.has_estimated_cardinality || !stats->has_max_cardinality ||
-      !new_stats.has_max_cardinality) {
-    stats = nullptr;
-    return;
-  }
-  stats->estimated_cardinality += new_stats.estimated_cardinality;
-  auto new_max = Hugeint::Add(NumericCast<int64_t>(stats->max_cardinality),
-                              NumericCast<int64_t>(new_stats.max_cardinality));
-  if (new_max < std::numeric_limits<int64_t>::max()) {
-    int64_t result;
-    if (!Hugeint::TryCast<int64_t>(new_max, result)) {
-      throw InternalException("Overflow in cast in statistics propagation");
-    }
-    D_ASSERT(result >= 0);
-    stats->max_cardinality = idx_t(result);
-  } else {
-    stats = nullptr;
-  }
-}
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateUnion(
   LogicalSetOperation& setop, std::unique_ptr<LogicalOperator>& node_ptr) {
@@ -129,7 +105,8 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
         new_stats = left_entry->second->ToUnique();
         break;
       default:
-        throw InternalException("Unsupported setop type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported setop type"));
     }
     ColumnBinding binding(setop.table_index, ProjectionIndex(i));
     statistics_map[binding] = std::move(new_stats);

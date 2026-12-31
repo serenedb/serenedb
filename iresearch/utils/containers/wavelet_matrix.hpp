@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,7 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
@@ -67,6 +69,10 @@ class RankBitVector {
       bits, std::memory_order_relaxed);
   }
 
+  void KeepInWord(size_t w, uint64_t bits) noexcept {
+    _lines[w / kLineWords].words[w % kLineWords] &= bits;
+  }
+
   void Finish() noexcept { FinishLines(0, _size + 1, 0); }
 
   void FinishLines(size_t begin, size_t end, uint64_t ones) noexcept {
@@ -86,6 +92,12 @@ class RankBitVector {
     }
   }
 
+  bool Contains(size_t i) const noexcept {
+    SDB_ASSERT(i < _size);
+    const auto bit = i % kLineBits;
+    return (_lines[i / kLineBits].words[bit / 64] >> (bit % 64)) & 1;
+  }
+
   size_t Rank1(size_t i) const noexcept {
     SDB_ASSERT(i <= _size);
     const auto& line = _lines[i / kLineBits];
@@ -100,7 +112,7 @@ class RankBitVector {
   static constexpr size_t kPrefixBits = 9;
   static constexpr uint64_t kPrefixMask = (uint64_t{1} << kPrefixBits) - 1;
 
-  struct alignas(64) Line {
+  struct ABSL_CACHELINE_ALIGNED Line {
     uint64_t ones;
     uint64_t prefix;
     uint64_t words[kLineWords];
@@ -181,9 +193,28 @@ class WaveletMatrix {
                                  std::array<uint64_t, M> ks) const noexcept {
     SDB_ASSERT(0 < count && count <= N);
     return Resolve<ByteAxis<N>>(static_cast<uint32_t>(count - 1),
-                                [&]<uint32_t Last>() IRS_FORCE_INLINE {
+                                [&]<uint32_t Last> IRS_FORCE_INLINE {
                                   return SelectIn<Last + 1>(ranges, ks);
                                 });
+  }
+
+  size_t CountLess(Range range, uint64_t value) const noexcept {
+    const auto levels = _levels.size();
+    if (static_cast<size_t>(std::bit_width(value)) > levels) {
+      return range.end - range.begin;
+    }
+    size_t less = 0;
+    for (size_t level = 0; level != levels; ++level) {
+      const auto& bits = _levels[level];
+      const Range ones{bits.Rank1(range.begin), bits.Rank1(range.end)};
+      const auto zeros = (range.end - range.begin) - (ones.end - ones.begin);
+      const bool right = (value >> (levels - 1 - level)) & 1;
+      less += right ? zeros : 0;
+      range.begin =
+        right ? _zeros[level] + ones.begin : range.begin - ones.begin;
+      range.end = right ? _zeros[level] + ones.end : range.end - ones.end;
+    }
+    return less;
   }
 
  private:

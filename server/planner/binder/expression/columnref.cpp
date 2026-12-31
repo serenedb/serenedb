@@ -75,12 +75,6 @@ std::unique_ptr<ColumnQualifier> ExpressionBinder::CreateColumnQualifier() {
   return std::make_unique<ColumnQualifier>(binder, lambda_bindings);
 }
 
-bool ExpressionBinder::MatchesGroup(ParsedExpression& expr) { return false; }
-
-bool ExpressionBinder::ClaimsAlias(ColumnRefExpression& colref) {
-  return false;
-}
-
 BindResult ExpressionBinder::BindExpression(LambdaRefExpression& lambda_ref,
                                             idx_t depth) {
   SDB_ASSERT(lambda_bindings &&
@@ -89,7 +83,7 @@ BindResult ExpressionBinder::BindExpression(LambdaRefExpression& lambda_ref,
 }
 
 std::unique_ptr<ParsedExpression> ExpressionBinder::QualifyColumnName(
-  ColumnRefExpression& col_ref, ErrorData& error) {
+  ColumnRefExpression& col_ref, ColumnError& error) {
   ColumnQualifier qualifier{binder, lambda_bindings};
   return qualifier.QualifyColumnName(col_ref, error);
 }
@@ -101,7 +95,7 @@ BindResult ExpressionBinder::BindExpression(
     return Bind(expr_ptr, depth, root_expression);
   }
 
-  ErrorData error;
+  ColumnError error;
   auto qualified = QualifyColumnName(written, error);
   if (!qualified) {
     if (IsPotentialAlias(written)) {
@@ -135,7 +129,7 @@ BindResult ExpressionBinder::BindExpression(
       return result;
     }
     return BindInEnclosingScope(written, depth, expr_ptr,
-                                std::move(result.error));
+                                {.error = std::move(result.error)});
   }
 
   auto& column = downCast<ColumnRefExpression>(*qualified);
@@ -147,7 +141,7 @@ BindResult ExpressionBinder::BindExpression(
   auto result = is_parameter ? binder.macro_binding->Bind(column, depth)
                              : binder.bind_context.BindColumn(column, depth);
   if (result.HasError()) {
-    result.error.AddQueryLocation(written);
+    SetLocation(*result.error, written);
     return result;
   }
   if (!is_parameter) {

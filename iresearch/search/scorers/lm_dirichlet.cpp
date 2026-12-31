@@ -28,7 +28,6 @@
 #include <span>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -36,11 +35,9 @@
 #include "iresearch/search/scorers/collectors.hpp"
 #include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/lm_similarity.hpp"
-#include "iresearch/search/scorers/options.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
@@ -91,11 +88,6 @@ LmDirTermsFormula LmDirTermsOf(score_t boost, score_t mu,
 
 }  // namespace
 
-void LMDirichlet::collect(byte_type* stats_buf, const FieldCollector* field,
-                          const TermCollector* term, StatsArena& arena) const {
-  CollectShare(*stats_cast(stats_buf), field, term, arena);
-}
-
 ScoreFunction LMDirichlet::PrepareScorer(const ScoreContext& ctx) const {
   if (_mu <= 0.f) {
     return ScoreFunction::Default();
@@ -122,31 +114,6 @@ void LMDirichlet::Explain(const ScoreContext& ctx,
       return LmDirOf(ctx.boost, _mu, share)(tf, dl);
     },
     out);
-}
-
-std::string LMDirichlet::ToString() const {
-  return absl::StrCat("lm_dirichlet(mu=", _mu, ")");
-}
-
-bool LMDirichlet::equals(const Scorer& other) const noexcept {
-  if (!Scorer::equals(other)) {
-    return false;
-  }
-  const auto& p = irs::utils::downCast<LMDirichlet>(other);
-  return p._mu == _mu;
-}
-
-ScoreBoundWriter::ptr LMDirichlet::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMinNorm>>();
-}
-
-ScoreBoundSource::ptr LMDirichlet::PrepareScoreBoundSource() const {
-  return std::make_unique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
-}
-
-bool LMDirichlet::Compatible(const ScorerOptions& persisted) const noexcept {
-  return irs::BoundTypeOf(persisted) == BoundTypeOf(Options{}) &&
-         !std::get_if<ScorerOptions::Bm25>(&persisted.params);
 }
 
 }  // namespace irs

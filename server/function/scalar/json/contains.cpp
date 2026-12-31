@@ -9,19 +9,26 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/scalar/json/executors.hpp"
 
 namespace duckdb {
 
-static bool JSONFuzzyEquals(const JSONNode& haystack, const JSONNode& needle) {
-  // Strict equality
-  if (JSONEquals(haystack, needle)) {
-    return true;
+static bool JSONFuzzyEquals(const JSONNode& haystack, const JSONNode& needle,
+                            JSONNodePair unequal = {}) {
+  if (needle.type != haystack.type &&
+      !(needle.IsInteger() && haystack.IsInteger())) {
+    return false;
   }
 
-  if (needle.type != haystack.type) {
-    return false;
+  // Strict equality
+  if (!unequal.Within(haystack, needle)) {
+    unequal = {};
+    if (JSONEquals(haystack, needle, unequal)) {
+      return true;
+    }
   }
 
   // Fuzzy equality (contained in)
@@ -31,7 +38,7 @@ static bool JSONFuzzyEquals(const JSONNode& haystack, const JSONNode& needle) {
       for (auto& needle_child : needle.Elements()) {
         bool found = false;
         for (auto& haystack_child : haystack.Elements()) {
-          if (JSONFuzzyEquals(haystack_child, needle_child)) {
+          if (JSONFuzzyEquals(haystack_child, needle_child, unequal)) {
             found = true;
             break;
           }
@@ -45,7 +52,8 @@ static bool JSONFuzzyEquals(const JSONNode& haystack, const JSONNode& needle) {
       StackDepth::Check();
       for (auto& key : needle.Keys()) {
         auto haystack_child = haystack.Get(key.GetString());
-        if (!haystack_child || !JSONFuzzyEquals(*haystack_child, *(&key + 1))) {
+        if (!haystack_child ||
+            !JSONFuzzyEquals(*haystack_child, *(&key + 1), unequal)) {
           return false;
         }
       }
@@ -92,8 +100,9 @@ static void JSONContainsFunction(DataChunk& args, ExpressionState& state,
 
   if (needles.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     if (ConstantVector::IsNull(needles)) {
-      throw InternalException(
-        "JSON Contains called with constant NULL needles");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("JSON Contains called with constant NULL needles"));
     }
     auto& needle_str = *ConstantVector::GetData<string_t>(needles);
     auto& needle =

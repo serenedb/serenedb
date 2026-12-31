@@ -1,0 +1,100 @@
+control substitution on
+
+statement ok
+CREATE TEMP TABLE big AS
+SELECT repeat('a', 100000000) AS a, repeat('ab', 30000000) AS ab, repeat('a,', 60000000) AS csv;
+
+statement ok
+CREATE TEMP TABLE timer AS SELECT clock_timestamp() AS started_at;
+
+statement ok
+UPDATE timer SET started_at = clock_timestamp();
+
+statement ok
+SET max_execution_time = 10 * ${SDB_SLOWDOWN};
+
+statement error
+SELECT len(list_resize([true], n)) FROM (VALUES (2000000000)) t(n);
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok retry 20 backoff 50ms
+RESET max_execution_time;
+
+query
+SELECT clock_timestamp() - started_at < interval '2 seconds' * ${SDB_SLOWDOWN} AS stopped_promptly FROM timer;
+----
+stopped_promptly
+t
+
+statement ok
+UPDATE timer SET started_at = clock_timestamp();
+
+statement ok
+SET max_execution_time = 10 * ${SDB_SLOWDOWN};
+
+statement error
+SELECT len(list_resize([true], 2000000000));
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok retry 20 backoff 50ms
+RESET max_execution_time;
+
+query
+SELECT clock_timestamp() - started_at < interval '2 seconds' * ${SDB_SLOWDOWN} AS stopped_promptly FROM timer;
+----
+stopped_promptly
+t
+
+foreach pad lpad rpad
+
+statement ok
+UPDATE timer SET started_at = clock_timestamp();
+
+statement ok
+SET max_execution_time = 10 * ${SDB_SLOWDOWN};
+
+statement error
+SELECT length(${pad}('x', 1000000000, 'y'));
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok retry 20 backoff 50ms
+RESET max_execution_time;
+
+query
+SELECT clock_timestamp() - started_at < interval '2 seconds' * ${SDB_SLOWDOWN} AS stopped_promptly FROM timer;
+----
+stopped_promptly
+t
+
+endloop
+
+foreach expression length(replace(a,'a','bb')) length(regexp_replace(a,'a','b','g')) len(regexp_extract_all(ab,'a')) len(string_split(csv,','))
+
+statement ok
+UPDATE timer SET started_at = clock_timestamp();
+
+statement ok
+SELECT set_config('max_execution_time', (100 * ${SDB_SLOWDOWN})::INTEGER::VARCHAR, false);
+
+statement error
+SELECT ${expression} FROM big;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok retry 20 backoff 50ms
+RESET max_execution_time;
+
+query
+SELECT clock_timestamp() - started_at < interval '2 seconds' * ${SDB_SLOWDOWN} AS stopped_promptly FROM timer;
+----
+stopped_promptly
+t
+
+endloop

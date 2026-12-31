@@ -17,8 +17,7 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 static constexpr double PI2 = std::numbers::pi * 2.0;
 static constexpr double DEGREES = std::numbers::pi / 180;
@@ -44,7 +43,7 @@ static constexpr double MOON_I = 5.145366 * DEGREES;
 
 //! Reduces an angle to a single turn
 static double Normalize(double value, double range) {
-  return value - range * FloorDiv::Divide(value, range);
+  return value - range * std::floor(value / range);
 }
 static double Norm2PI(double angle) { return Normalize(angle, PI2); }
 static double NormPI(double angle) {
@@ -173,5 +172,4 @@ double Astronomer::GetMoonTime(double desired, bool next) {
                      SYNODIC_MONTH, double(MILLIS_PER_MINUTE), next);
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

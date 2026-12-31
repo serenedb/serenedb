@@ -26,7 +26,8 @@ std::unique_ptr<BaseStatistics> CastStatistics::PropagateBounds(
   absl::FunctionRef<bool(BaseStatistics&)> cast_bounds) {
   const bool has_values = stats.CanHaveNoNull();
   if (stats.GetStatsType() != StatisticsType::NUMERIC_STATS ||
-      (has_values && !NumericStats::HasMinMax(stats))) {
+      (has_values && (!NumericStats::HasMinMax(stats) ||
+                      NumericStats::HoldsValuesBelowInfinity(stats)))) {
     return nullptr;
   }
   auto result = NumericStats::CreateEmpty(target);

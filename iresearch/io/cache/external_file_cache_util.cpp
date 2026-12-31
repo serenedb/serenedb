@@ -24,7 +24,8 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -77,19 +78,17 @@ void ExternalFileCacheUtil::ThrowChangedSinceIndexed(const std::string& path,
 
 void ExternalFileCacheUtil::ThrowIndexOutOfDate(const std::string& index,
                                                 std::string_view reason) {
-  throw IOException(
-    {{"sqlstate", "55000"},
-     {"hint", absl::StrCat("Run REINDEX INDEX \"", index, "\".")}},
-    absl::StrCat("index \"", index, "\" is out of date: ", reason));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                  ERR_MSG("index \"", index, "\" is out of date: ", reason),
+                  ERR_HINT("Run REINDEX INDEX \"", index, "\"."));
 }
 
 CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(
   const OpenFileInfo& info, optional_ptr<ClientContext> client_context) {
   // First check if explicitly set in OpenFileInfo options (per-file override).
   bool validate_cache;
-  if (info.extended_info != nullptr &&
-      info.extended_info->TryGetOption("validate_external_file_cache",
-                                       validate_cache)) {
+  if (info.extended_info && info.extended_info->TryGetOption(
+                              "validate_external_file_cache", validate_cache)) {
     return validate_cache ? CacheValidationMode::VALIDATE_ALL
                           : CacheValidationMode::NO_VALIDATION;
   }

@@ -25,15 +25,15 @@ PhysicalExecute::PhysicalExecute(
     plan(plan),
     prepared(std::move(prepared)),
     statement(statement),
-    custom_plan(custom_plan) {}
+    custom_plan(custom_plan) {
+  if (this->prepared->physical_plan) {
+    physical_plan.Include(*this->prepared->physical_plan);
+  }
+}
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalExecute::GetChildren() const {
   return {plan};
-}
-
-void PhysicalExecute::CountExecution() const {
-  statement.CountExecution(custom_plan);
 }
 
 void PhysicalExecute::BuildPipelines(Pipeline& current,

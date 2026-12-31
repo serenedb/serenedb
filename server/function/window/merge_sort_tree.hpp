@@ -35,7 +35,6 @@
 #include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/utils/typedefs.hpp"
-#include "server/function/aggregate/executor.hpp"
 
 namespace duckdb {
 
@@ -149,24 +148,14 @@ struct MergeSortTree {
 
   explicit MergeSortTree(const CMP& cmp = CMP()) : cmp(cmp) {}
 
-  inline Elements& LowestLevel() { return tree[0].first; }
+  Elements& LowestLevel() { return tree[0].first; }
 
-  inline const Elements& LowestLevel() const { return tree[0].first; }
+  const Elements& LowestLevel() const { return tree[0].first; }
 
   Elements& Allocate(idx_t count, idx_t threads);
 
-  void Build(ClientContext& context);
-
-  // {nth index, remainder}
-  std::pair<idx_t, idx_t> SelectNth(std::span<const FrameBounds> frames,
-                                    idx_t n) const;
-
-  inline ElementType NthElement(idx_t i) const {
-    if (tree.empty() || tree.front().first.empty()) {
-      return INVALID;
-    }
-    return tree.front().first[i];
-  }
+  template<typename L>
+  void Build(ClientContext& context, L&& fill_lowest);
 
   template<typename L>
   void AggregateLowerBound(const idx_t lower, const idx_t upper, const E needle,
@@ -185,25 +174,24 @@ struct MergeSortTree {
 
   using Bounds = std::array<std::pair<OffsetType, OffsetType>, F>;
 
-  void PrepareBuild(const idx_t step_count, const idx_t threads) {
+  void PrepareBuild(const idx_t row_count, const idx_t step_count,
+                    const idx_t threads) {
     static_assert(std::has_single_bit(F));
-    count = LowestLevel().size();
+    count = row_count;
     share = std::bit_floor(
       std::clamp(count / threads, LEAST_TASK_ROWS, MOST_TASK_ROWS));
     steps = std::make_unique<SharedSteps>(step_count);
   }
 
   template<bool CUTS_RUNS, typename V>
-  void VisitRuns(const idx_t first_level, V&& visit) {
+  void VisitRuns(V&& visit) {
     const auto levels = tree.size();
     const idx_t subtree_levels = share < SUBTREE_ROWS ? 2 : 3;
     const auto subtree_rows = std::min(share, SUBTREE_ROWS);
-    steps->Run(
-      0, irs::math::DivCeil64(count, subtree_rows), [&](const idx_t subtree) {
-        const auto begin = subtree * subtree_rows;
-        const auto end = std::min<idx_t>(begin + subtree_rows, count);
-        idx_t run_length = first_level ? FANOUT : 1;
-        for (auto level = first_level;
+    steps->RunRows(
+      0, count, subtree_rows, [&](const idx_t begin, const idx_t end) {
+        idx_t run_length = 1;
+        for (idx_t level = 0;
              level < std::min<idx_t>(levels, subtree_levels + 1); ++level) {
           visit(level, begin, end, run_length);
           run_length *= FANOUT;
@@ -213,12 +201,10 @@ struct MergeSortTree {
     for (idx_t level = subtree_levels + 1; level < levels; ++level) {
       run_length *= FANOUT;
       const auto rows = CUTS_RUNS ? std::min(run_length, share) : run_length;
-      steps->Run(level - subtree_levels, irs::math::DivCeil64(count, rows),
-                 [&](const idx_t part) {
-                   const auto begin = part * rows;
-                   visit(level, begin, std::min<idx_t>(begin + rows, count),
-                         run_length);
-                 });
+      steps->RunRows(level - subtree_levels, count, rows,
+                     [&](const idx_t begin, const idx_t end) {
+                       visit(level, begin, end, run_length);
+                     });
     }
   }
 
@@ -237,14 +223,16 @@ struct MergeSortTree {
   idx_t share = 0;
   std::unique_ptr<SharedSteps> steps;
 
-  static idx_t LowestCascadingLevel() {
-    idx_t level = 0;
-    idx_t level_width = 1;
-    while (level_width <= CASCADING) {
-      ++level;
-      level_width *= FANOUT;
+  static constexpr idx_t LevelsWithin(const idx_t rows) {
+    idx_t levels = 0;
+    for (idx_t level_width = 1; level_width <= rows; level_width *= FANOUT) {
+      ++levels;
     }
-    return level;
+    return levels;
+  }
+
+  static constexpr idx_t LowestCascadingLevel() {
+    return LevelsWithin(CASCADING);
   }
 
  public:
@@ -258,16 +246,14 @@ struct MergeSortTree {
       for (auto& e : level.first) {
         if (e) {
           idx_t digits = ceil(log10(fabs(e))) + (e < 0);
-          if (digits > number_width) {
-            number_width = digits;
-          }
+          number_width = std::max(number_width, digits);
         }
       }
     }
     for (auto& level : tree) {
       // Print the elements themself
       {
-        out += "d";
+        out += 'd';
         for (size_t i = 0; i < level.first.size(); ++i) {
           const auto digits = absl::StrCat(level.first[i]);
           absl::StrAppend(
@@ -277,7 +263,7 @@ struct MergeSortTree {
               ' '),
             digits);
         }
-        out += "\n";
+        out += '\n';
       }
       // Print the pointers
       if (!level.second.empty()) {
@@ -285,7 +271,7 @@ struct MergeSortTree {
         idx_t cascading_idcs_cnt =
           run_cnt * (2 + level_width / CASCADING) * FANOUT;
         for (idx_t child_nr = 0; child_nr < FANOUT; ++child_nr) {
-          out += " ";
+          out += ' ';
           for (idx_t idx = 0; idx < cascading_idcs_cnt; idx += FANOUT) {
             const auto digits = absl::StrCat(level.second[idx + child_nr]);
             absl::StrAppend(
@@ -298,7 +284,7 @@ struct MergeSortTree {
                 ' '),
               digits);
           }
-          out += "\n";
+          out += '\n';
         }
       }
       level_width *= FANOUT;
@@ -336,20 +322,26 @@ irs::ScratchVector<E>& MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count,
     child_run_length = run_length;
   }
 
-  PrepareBuild(tree.size(), threads);
+  PrepareBuild(count, tree.size(), threads);
 
   return LowestLevel();
 }
 
 template<typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-void MergeSortTree<E, O, CMP, F, C>::Build(ClientContext& context) {
+template<typename L>
+void MergeSortTree<E, O, CMP, F, C>::Build(ClientContext& context,
+                                           L&& fill_lowest) {
   // Fan in parent levels until we are at the top
   // Note that we don't build the top layer as that would just be all the data.
   SDB_PARK_ONCE_ON_FAILURE("pause_window_tree_build");
-  VisitRuns<true>(1, [&](const idx_t level_idx, const idx_t begin,
-                         const idx_t end, const idx_t run_length) {
+  VisitRuns<true>([&](const idx_t level_idx, const idx_t begin, const idx_t end,
+                      const idx_t run_length) {
     context.InterruptCheck();
-    BuildRuns(level_idx, begin, end, run_length);
+    if (level_idx == 0) {
+      fill_lowest(begin, end);
+    } else {
+      BuildRuns(level_idx, begin, end, run_length);
+    }
   });
 }
 
@@ -466,166 +458,6 @@ void MergeSortTree<E, O, CMP, F, C>::BuildPart(const idx_t level_idx,
       }
     }
   }
-}
-
-template<typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(
-  std::span<const FrameBounds> frames, idx_t n) const {
-  // Find Nth element in a top-down traversal
-  idx_t result = 0;
-
-  // Handle special case of a 0/1-element tree
-  if (tree.size() < 2) {
-    ++n;
-
-    // Zero element tree always fails
-    if (tree[0].first.empty()) {
-      return {result, n};
-    }
-
-    // Either the element is in the frame or it isn't
-    const auto* level_data = tree[0].first.data();
-    const auto v = level_data[result];
-    for (const auto& frame : frames) {
-      n -= (v >= frame.start) && (v < frame.end);
-    }
-
-    return {result, n};
-  }
-
-  // The first level contains a single run,
-  // so the only thing we need is any cascading pointers
-  auto level_no = tree.size() - 2;
-  idx_t level_width = 1;
-  for (idx_t i = 0; i < level_no; ++i) {
-    level_width *= FANOUT;
-  }
-
-  // First, handle levels with cascading pointers
-  const auto min_cascaded = LowestCascadingLevel();
-  if (level_no > min_cascaded) {
-    // Initialise the cascade indices from the previous level
-    using CascadeRange = std::pair<idx_t, idx_t>;
-    std::array<CascadeRange, 3> cascades;
-    const auto& level = tree[level_no + 1].first;
-    for (idx_t f = 0; f < frames.size(); ++f) {
-      const auto& frame = frames[f];
-      auto& cascade_idx = cascades[f];
-      const auto lower_idx = UnsafeNumericCast<idx_t>(
-        absl::c_lower_bound(level, frame.start) - level.begin());
-      cascade_idx.first = lower_idx / CASCADING * FANOUT;
-      const auto upper_idx = UnsafeNumericCast<idx_t>(
-        absl::c_lower_bound(level, frame.end) - level.begin());
-      cascade_idx.second = upper_idx / CASCADING * FANOUT;
-    }
-
-    // Walk the cascaded levels
-    for (; level_no >= min_cascaded; --level_no) {
-      // The cascade indices into this level are in the previous level
-      const auto& level_cascades = tree[level_no + 1].second;
-
-      // Go over all children until we found enough in range
-      const auto* level_data = tree[level_no].first.data();
-      const auto level_size = tree[level_no].first.size();
-      while (true) {
-        idx_t matched = 0;
-        std::array<CascadeRange, 3> matches;
-        for (idx_t f = 0; f < frames.size(); ++f) {
-          const auto& frame = frames[f];
-          auto& cascade_idx = cascades[f];
-          auto& match = matches[f];
-
-          const auto lower_begin =
-            level_data + level_cascades[cascade_idx.first];
-          const auto lower_end =
-            level_data + level_cascades[cascade_idx.first + FANOUT];
-          match.first = UnsafeNumericCast<idx_t>(
-            std::lower_bound(lower_begin, lower_end, frame.start) - level_data);
-
-          const auto upper_begin =
-            level_data + level_cascades[cascade_idx.second];
-          const auto upper_end =
-            level_data + level_cascades[cascade_idx.second + FANOUT];
-          match.second = UnsafeNumericCast<idx_t>(
-            std::lower_bound(upper_begin, upper_end, frame.end) - level_data);
-
-          matched += idx_t(match.second - match.first);
-        }
-        if (matched > n || (result + 1) * level_width >= level_size) {
-          // Too much in this level, so move down to leftmost child candidate
-          // within the cascade range
-          for (idx_t f = 0; f < frames.size(); ++f) {
-            auto& cascade_idx = cascades[f];
-            auto& match = matches[f];
-            cascade_idx.first = (match.first / CASCADING + 2 * result) * FANOUT;
-            cascade_idx.second =
-              (match.second / CASCADING + 2 * result) * FANOUT;
-          }
-          break;
-        }
-
-        // Not enough in this child, so move right
-        for (idx_t f = 0; f < frames.size(); ++f) {
-          auto& cascade_idx = cascades[f];
-          ++cascade_idx.first;
-          ++cascade_idx.second;
-        }
-        ++result;
-        n -= matched;
-      }
-      result *= FANOUT;
-      level_width /= FANOUT;
-    }
-  }
-
-  // Continue with the uncascaded levels (except the first)
-  for (; level_no > 0; --level_no) {
-    const auto& level = tree[level_no].first;
-    auto range_begin =
-      level.begin() + UnsafeNumericCast<int64_t>(result * level_width);
-    auto range_end = range_begin + UnsafeNumericCast<int64_t>(level_width);
-    while (range_end < level.end()) {
-      idx_t matched = 0;
-      for (idx_t f = 0; f < frames.size(); ++f) {
-        const auto& frame = frames[f];
-        const auto lower_match =
-          std::lower_bound(range_begin, range_end, frame.start);
-        const auto upper_match =
-          std::lower_bound(lower_match, range_end, frame.end);
-        matched += idx_t(upper_match - lower_match);
-      }
-      if (matched > n) {
-        // Too much in this level, so move down to leftmost child candidate
-        // Since we have no cascade pointers left, this is just the start of the
-        // next level.
-        break;
-      }
-      // Not enough in this child, so move right
-      range_begin = range_end;
-      range_end += UnsafeNumericCast<int64_t>(level_width);
-      ++result;
-      n -= matched;
-    }
-    result *= FANOUT;
-    level_width /= FANOUT;
-  }
-
-  // The last level
-  const auto* level_data = tree[level_no].first.data();
-  ++n;
-
-  for (const auto limit = std::min<idx_t>(result + FANOUT, count);
-       result < limit; ++result) {
-    const auto v = level_data[result];
-    for (const auto& frame : frames) {
-      n -= (v >= frame.start) && (v < frame.end);
-    }
-    if (!n) {
-      break;
-    }
-  }
-
-  return {result, n};
 }
 
 template<typename E, typename O, typename CMP, uint64_t F, uint64_t C>

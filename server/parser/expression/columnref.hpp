@@ -66,15 +66,17 @@ class ColumnRefExpression : public ParsedExpression {
 
   void DropParts(size_t count);
 
-  bool IsQualified() const;
+  bool IsQualified() const { return column_names.size() > 1; }
   const Identifier& GetColumnName() const;
   bool IsScalar() const final { return false; }
 
-  Identifier GetName() const final;
+  Identifier GetName() const final {
+    return !alias.empty() ? alias : column_names.back();
+  }
   std::string ToString() const final;
 
   bool Equals(const ParsedExpression& other) const final;
-  hash_t NodeHash() const final;
+  absl::HashState HashTo(absl::HashState state) const final;
   std::unique_ptr<ParsedExpression> Copy() const final;
 
   void Serialize(Serializer& serializer) const final;
@@ -84,9 +86,12 @@ class ColumnRefExpression : public ParsedExpression {
   sdb::catalog::Oid column = 0;
   uint32_t fields = 0;
   bool resolved = false;
+  bool asks_presence = false;
 
  private:
-  ColumnRefExpression();
+  ColumnRefExpression()
+    : ParsedExpression{ExpressionType::COLUMN_REF,
+                       ExpressionClass::COLUMN_REF} {}
 
   bool macro_argument = false;
   std::vector<Identifier> column_names;

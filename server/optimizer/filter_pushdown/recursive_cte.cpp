@@ -16,6 +16,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -34,21 +35,6 @@ struct ForwardedColumns {
   TableIndex cte_index;
   column_binding_map_t<ProjectionIndex> columns;
 };
-
-bool JoinOutputsInput(const LogicalJoin& join, idx_t child) {
-  switch (join.join_type) {
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-    case JoinType::LEFT:
-      return child == 0;
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-    case JoinType::RIGHT:
-      return child == 1;
-    default:
-      return true;
-  }
-}
 
 bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
   if (ClassifyLogicalOperatorRepeatability(op) !=
@@ -173,7 +159,7 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
     }
     if (result.cte_index.IsValid() ||
         (op.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
-         !JoinOutputsInput(downCast<LogicalJoin>(op), i))) {
+         !KeepsSide(downCast<LogicalJoin>(op).join_type, i))) {
       return false;
     }
     result = std::move(child);
@@ -222,12 +208,17 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownRecursiveCTE(
   auto seed_options = options;
   seed_options.projection_mode = ProjectionMode::PRESERVE_COMPUTED_EXPRESSIONS;
   FilterPushdown seed_pushdown(optimizer, seed_options);
+  if (cte.types.empty()) {
+    cte.ResolveOperatorTypes();
+  }
   std::vector<std::unique_ptr<Filter>> remaining;
   for (auto& filter : filters) {
     auto& expr = *filter->filter;
     bool can_push = !filter->bindings.empty() && !filter->has_barrier &&
                     !expr.CanThrow() &&
-                    !ExpressionFilter::IsOptionalExpression(expr);
+                    !ExpressionFilter::IsOptionalExpression(expr) &&
+                    (cte.union_all ||
+                     AgreesOnEqualValues(optimizer.context, expr, cte.types));
     ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
       expr, [&](const BoundColumnRefExpression& colref) {
         can_push = can_push && seed_columns.Find(colref.Binding());

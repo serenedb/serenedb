@@ -20,6 +20,8 @@
 
 #include "server/function/scalar/string/regexp/regexp_replace_constant.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/string.hpp"
 
@@ -34,18 +36,20 @@ void RegexpReplaceConstant::Execute(const Vector& strings, string_t replace,
   StringVector::AddHeapReference(result, strings);
   std::string buffer;
   re2::StringPiece vec[10];
+  auto& matcher = lstate.Matcher(nvec);
   UnaryExecutor::Execute<string_t, string_t>(
     strings, result, [&](const string_t& input) {
       if (!rewrite_checked) {
         std::string rewrite_error;
         if (!re.CheckRewriteString(rewrite, &rewrite_error)) {
-          throw InvalidInputException(
-            "Invalid replacement string for regexp_replace: %s", rewrite_error);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
+            ERR_MSG("Invalid replacement string for regexp_replace: ",
+                    rewrite_error));
         }
         rewrite_checked = true;
       }
-      const re2::StringPiece piece(input.GetData(), input.GetSize());
-      if (!re.Match(piece, 0, piece.size(), re2::RE2::UNANCHORED, vec, nvec)) {
+      if (!matcher.Match(regexp_util::CreateStringPiece(input), vec)) {
         return input;
       }
       const auto match_begin =
@@ -54,7 +58,7 @@ void RegexpReplaceConstant::Execute(const Vector& strings, string_t replace,
       buffer.assign(input.GetData(), match_begin);
       re.Rewrite(&buffer, rewrite, vec, nvec);
       buffer.append(input.GetData() + match_end, input.GetSize() - match_end);
-      regexp_util::VerifyUTF8Result(buffer.data(), buffer.size());
+      regexp_util::VerifyUTF8Result(re, buffer.data(), buffer.size());
       return StringVector::AddString(result, buffer);
     });
 }

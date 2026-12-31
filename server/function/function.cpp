@@ -24,11 +24,11 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -61,10 +61,6 @@ bool IsUnresolved(const Expression& argument) {
 
 }  // namespace
 
-std::unique_ptr<FunctionData> TableFunctionData::Copy() const {
-  return nullptr;
-}
-
 std::string FunctionParameter::ToString() const {
   const std::string_view prefix =
     _kind == FunctionParameterKind::VAR_POSITIONAL ? "*"
@@ -85,10 +81,9 @@ TypedKwargs TypedKwargs::Merge(const TypedKwargs& other) const {
 }
 
 const TypedKwarg* TypedKwargs::Find(std::string_view name) const noexcept {
-  const auto option = absl::c_find_if(_options, [&](const TypedKwarg& each) {
+  return irs::FindIf(_options, [&](const TypedKwarg& each) {
     return each.name == name || absl::c_linear_search(each.aliases, name);
   });
-  return option == _options.end() ? nullptr : &*option;
 }
 
 std::vector<std::string_view> TypedKwargs::GetNames() const {
@@ -118,10 +113,9 @@ FunctionSignature::FunctionSignature(std::vector<LogicalType> arguments,
 
 const FunctionParameter* FunctionSignature::Find(
   FunctionParameterKind kind) const noexcept {
-  const auto parameter = absl::c_find_if(
-    _parameters,
-    [&](const FunctionParameter& each) { return each.GetKind() == kind; });
-  return parameter == _parameters.end() ? nullptr : &*parameter;
+  return irs::FindIf(_parameters, [&](const FunctionParameter& each) {
+    return each.GetKind() == kind;
+  });
 }
 
 FunctionSignature& FunctionSignature::AddTypedKwargs(Identifier name,
@@ -202,7 +196,7 @@ std::string FunctionSignature::ToString() const {
   if (positional_only != 0 && positional_only == _parameters.size()) {
     result += ", /";
   }
-  result += ")";
+  result += ')';
   if (_return_type.IsValid()) {
     absl::StrAppend(&result, " -> ", _return_type.ToString());
   }
@@ -275,9 +269,7 @@ void FunctionSignature::FillNamedDefaults(
     return;
   }
   for (auto& [name, value] : named_parameters) {
-    if (!result.contains(name)) {
-      result.insert(name, std::move(value));
-    }
+    result.try_emplace(name, std::move(value));
   }
   named_parameters = std::move(result);
 }
@@ -343,10 +335,6 @@ SimpleFunction::SimpleFunction(Identifier name,
   }
 }
 
-std::string SimpleFunction::ToString() const {
-  return absl::StrCat(SQLIdentifier::ToString(name), signature.ToString());
-}
-
 BoundSimpleFunction::BoundSimpleFunction(const SimpleFunction& function)
   : name{function.GetName()},
     return_type{function.GetReturnType()},
@@ -365,14 +353,6 @@ BoundSimpleFunction::BoundSimpleFunction(const SimpleFunction& function)
 std::string BoundSimpleFunction::ToString() const {
   return absl::StrCat(Function::CallToString(name, arguments), " -> ",
                       return_type.ToString());
-}
-
-hash_t BoundSimpleFunction::Hash() const {
-  auto hash = return_type.Hash();
-  for (const auto& argument : arguments) {
-    hash = CombineHash(hash, argument.Hash());
-  }
-  return hash;
 }
 
 std::string_view BindFunctionInput::GetArgumentName(
@@ -408,20 +388,20 @@ std::unique_ptr<Expression> BindFunctionInput::CastToParameter(
 }
 
 Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   _requires_constant = true;
 #endif
   SDB_ENSURE(index < _arguments.size(), "function ", _function.GetName(),
              " has no argument ", index);
   const auto& argument = *_arguments[index];
   if (IsUnresolved(argument)) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (!argument.IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(ArgumentText(*this, _function.GetName(), index),
                             " must be a constant expression"),
-                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(argument.GetQueryLocation()));
   }
   const auto cast = CastToParameter(index);
   auto value =
@@ -430,7 +410,7 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG(ArgumentText(*this, _function.GetName(), index),
                             " must not be NULL"),
-                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(argument.GetQueryLocation()));
   }
   return value;
 }

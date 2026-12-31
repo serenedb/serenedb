@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE cdu_messages (
+    id int PRIMARY KEY,
+    body text,
+    visible bool NOT NULL,
+    CONSTRAINT cdu_positive CHECK (id > 0)
+);
+
+statement error
+INSERT INTO cdu_messages VALUES (-1, repeat('0123456789', 6) || '界é!', false);
+----
+db error: ERROR: new row for relation "cdu_messages" violates check constraint "cdu_positive"
+DETAIL: Failing row contains (-1, 012345678901234567890123456789012345678901234567890123456789界..., f).
+
+
+statement count 1
+INSERT INTO cdu_messages VALUES (1, repeat('0123456789', 6) || 'éé', true);
+
+statement error
+UPDATE cdu_messages SET visible = NULL WHERE id = 1;
+----
+db error: ERROR: null value in column "visible" of relation "cdu_messages" violates not-null constraint
+DETAIL: Failing row contains (1, 012345678901234567890123456789012345678901234567890123456789éé, null).
+
+
+statement error
+UPDATE cdu_messages SET body = repeat('0123456789', 6) || 'x界y', visible = NULL WHERE id = 1;
+----
+db error: ERROR: null value in column "visible" of relation "cdu_messages" violates not-null constraint
+DETAIL: Failing row contains (1, 012345678901234567890123456789012345678901234567890123456789x界..., null).
+
+
+query
+SELECT id, octet_length(body) AS bytes, right(body, 2) AS suffix, visible FROM cdu_messages;
+----
+id	bytes	suffix	visible
+1	64	éé	t
+
+statement ok
+DROP TABLE cdu_messages;

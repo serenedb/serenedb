@@ -201,4 +201,28 @@ db error: ERROR: relation "at_tt_test" does not support time travel
 
 
 statement ok
+PREPARE at_tt_untyped AS SELECT * FROM at_tt_test AT (VERSION => $1);
+
+query error
+EXECUTE at_tt_untyped(1);
+----
+db error: ERROR: relation "at_tt_test" does not support time travel
+
+
+statement ok
+PREPARE at_tt_typed(int) AS SELECT * FROM at_tt_test AT (VERSION => $1);
+
+query error
+EXECUTE at_tt_typed(1);
+----
+db error: ERROR: relation "at_tt_test" does not support time travel
+
+
+statement ok
+DEALLOCATE at_tt_untyped;
+
+statement ok
+DEALLOCATE at_tt_typed;
+
+statement ok
 DROP TABLE at_tt_test;

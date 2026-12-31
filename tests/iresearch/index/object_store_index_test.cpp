@@ -53,6 +53,7 @@
 #include "iresearch/search/leaf/enc_buf.hpp"
 #include "iresearch/search/queries/posting_heads.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -71,10 +72,7 @@
 
 namespace {
 
-void DropCachedBlocks(duckdb::ExternalFileCache& cache) {
-  cache.SetEnabled(false);
-  cache.SetEnabled(true);
-}
+using tests::DropCachedBlocks;
 
 std::string Root() {
   static std::atomic<uint64_t> count{0};
@@ -596,7 +594,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     writer.Commit(0);
     dir.Seal("seg", *writer.TakeReader());
   }
-  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
   const auto* plain = reader.Column(kPlain);
   ASSERT_NE(nullptr, plain);
   ASSERT_TRUE(plain->HasValidity());
@@ -695,7 +693,7 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   auto& store = tests::ObjectStore();
   const tests::IndexDir dir{Root()};
   WriteMixedColumn(dir, kPlain, kRgSize, kRows);
-  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kPlain);
   ASSERT_NE(nullptr, column);
   const auto blocks = column->DataBlocks();
@@ -773,7 +771,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
   tests::ObjectStore();
   const tests::IndexDir dir{Root()};
   WriteMixedColumn(dir, kPlain, kRgSize, kRows);
-  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kPlain);
   ASSERT_NE(nullptr, column);
   const auto blocks = column->DataBlocks();
@@ -837,7 +835,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
     writer.Commit(0);
     dir.Seal("seg", *writer.TakeReader());
   }
-  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kVariant);
   ASSERT_NE(nullptr, column);
 
@@ -874,10 +872,10 @@ TEST(ObjectStoreIndexTest, reads_past_the_end_are_refused) {
   const auto file = dir.Open("short", duckdb::MappedFileAccess::NORMAL);
   duckdb::InputFileReader in{*file};
   EXPECT_EQ(42, in.Read<int32_t>());
-  EXPECT_THROW(in.Read<irs::byte_type>(), duckdb::DataCorruptionException);
+  EXPECT_THROW(in.Read<irs::byte_type>(), irs::DataCorrupted);
   in.Seek(2);
   irs::byte_type buf[8];
-  EXPECT_THROW(in.ReadData(buf, sizeof(buf)), duckdb::DataCorruptionException);
+  EXPECT_THROW(in.ReadData(buf, sizeof(buf)), irs::DataCorrupted);
 }
 
 TEST(ObjectStoreIndexTest, a_listing_skips_nested_objects) {

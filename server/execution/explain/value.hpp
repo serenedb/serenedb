@@ -45,8 +45,7 @@ class ExplainValue {
   }
   explicit ExplainValue(ExplainNode node);
 
-  //! A duration, formatted like an operator's timing; deterministic renderers
-  //! print it as zero
+  //! A duration, formatted like an operator's timing
   static ExplainValue Timing(double seconds);
   static ExplainValue Section(ExplainNode node);
 
@@ -76,7 +75,7 @@ class ExplainValue {
 //! flat form from ExplainValue::ToString.
 struct ExplainNode {
   ExplainNode() = default;
-  explicit ExplainNode(std::string label_p);
+  explicit ExplainNode(std::string label_p) : label(std::move(label_p)) {}
 
   std::string label;
   InsertionOrderPreservingMap<ExplainValue> attributes;

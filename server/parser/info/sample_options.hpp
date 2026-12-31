@@ -60,6 +60,10 @@ class SampleOptions {
   std::unique_ptr<SampleOptions> Copy() const {
     return std::make_unique<SampleOptions>(*this);
   }
+  bool DrawsSeed() const {
+    return !repeatable &&
+           (method == SampleMethod::RESERVOIR_SAMPLE || !is_percentage);
+  }
   void SetSeed(uint64_t new_seed) { seed = new_seed; }
   int64_t GetSeed() const {
     return seed.IsValid() ? static_cast<int64_t>(seed.GetIndex()) : -1;
@@ -67,6 +71,7 @@ class SampleOptions {
 
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<SampleOptions> Deserialize(Deserializer& deserializer);
+  void VerifySize(const Deserializer& deserializer) const;
 
   Value sample_size{0};
   optional_idx seed;

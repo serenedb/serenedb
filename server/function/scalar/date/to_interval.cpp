@@ -9,12 +9,14 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/function/scalar/date/to_interval.hpp"
-
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/fixed_string.hpp"
 #include "server/function/scalar/date/functions.hpp"
+#include "server/function/set.hpp"
 
 namespace duckdb {
 
@@ -26,273 +28,124 @@ bool TryMultiplyOperator::Operation(double left, int64_t right,
 
 namespace {
 
-struct ToMillenniaOperator {
+template<auto FIELD, int64_t FACTOR, irs::utils::detail::FixedString UNIT>
+struct ToInterval {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
-    interval_t result;
-    result.days = 0;
-    result.micros = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_MILLENIUM, result.months)) {
-      throw OutOfRangeException("Interval value %s millennia out of range",
-                                NumericHelper::ToString(input));
+  static TR Operation(TA input) {
+    TR result{0, 0, 0};
+    if (!Multiply(input, result.*FIELD)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval value ", NumericHelper::ToString(input),
+                              " ", std::string_view{UNIT}, " out of range"));
     }
     return result;
   }
-};
 
-struct ToCenturiesOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
-    interval_t result;
-    result.days = 0;
-    result.micros = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_CENTURY, result.months)) {
-      throw OutOfRangeException("Interval value %s centuries out of range",
-                                NumericHelper::ToString(input));
-    }
-    return result;
+ private:
+  template<typename TA>
+  static bool Multiply(TA input, int32_t& result) {
+    int32_t value;
+    return TryCast::Operation<TA, int32_t>(input, value) &&
+           TryMultiplyOperator::Operation(value, static_cast<int32_t>(FACTOR),
+                                          result);
+  }
+
+  template<typename TA>
+  static bool Multiply(TA input, int64_t& result) {
+    return TryMultiplyOperator::Operation(input, FACTOR, result);
   }
 };
 
-struct ToDecadesOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
-    interval_t result;
-    result.days = 0;
-    result.micros = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_DECADE, result.months)) {
-      throw OutOfRangeException("Interval value %s decades out of range",
-                                NumericHelper::ToString(input));
-    }
-    return result;
-  }
-};
+template<typename T, typename OP>
+ScalarFunction IntervalFrom(std::string_view parameter, LogicalType type) {
+  ScalarFunction function({}, LogicalType::INTERVAL,
+                          ScalarFunction::UnaryFunction<T, interval_t, OP>);
+  function.GetSignature().AddParameter(parameter, std::move(type));
+  function.SetFallible();
+  return function;
+}
 
-struct ToYearsOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
-    interval_t result;
-    result.days = 0;
-    result.micros = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_YEAR, result.months)) {
-      throw OutOfRangeException("Interval value %d years out of range", input);
-    }
-    return result;
-  }
-};
-
-struct ToQuartersOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
-    interval_t result;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_QUARTER, result.months)) {
-      throw OutOfRangeException("Interval value %d quarters out of range",
-                                input);
-    }
-    result.days = 0;
-    result.micros = 0;
-    return result;
-  }
-};
-
-struct ToMonthsOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    interval_t result;
-    result.months = Cast::Operation<TA, int32_t>(input);
-    ;
-    result.days = 0;
-    result.micros = 0;
-    return result;
-  }
-};
-
-struct ToWeeksOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
-    interval_t result;
-    result.months = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::DAYS_PER_WEEK, result.days)) {
-      throw OutOfRangeException("Interval value %d weeks out of range", input);
-    }
-    result.micros = 0;
-    return result;
-  }
-};
-
-struct ToDaysOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    interval_t result;
-    result.months = 0;
-    result.days = Cast::Operation<TA, int32_t>(input);
-    result.micros = 0;
-    return result;
-  }
-};
-
-struct ToHoursOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    interval_t result;
-    result.months = 0;
-    result.days = 0;
-    if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(
-          input, Interval::MICROS_PER_HOUR, result.micros)) {
-      throw OutOfRangeException("Interval value %s hours out of range",
-                                NumericHelper::ToString(input));
-    }
-    return result;
-  }
-};
-
-struct ToMinutesOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    interval_t result;
-    result.months = 0;
-    result.days = 0;
-    if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(
-          input, Interval::MICROS_PER_MINUTE, result.micros)) {
-      throw OutOfRangeException("Interval value %s minutes out of range",
-                                NumericHelper::ToString(input));
-    }
-    return result;
-  }
-};
-
-struct ToMilliSecondsOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    interval_t result;
-    result.months = 0;
-    result.days = 0;
-    if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(
-          input, Interval::MICROS_PER_MSEC, result.micros)) {
-      throw OutOfRangeException("Interval value %s milliseconds out of range",
-                                NumericHelper::ToString(input));
-    }
-    return result;
-  }
-};
-
-struct ToMicroSecondsOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    interval_t result;
-    result.months = 0;
-    result.days = 0;
-    result.micros = input;
-    return result;
-  }
-};
-
-template<typename OP>
-ScalarFunctionSet GetIntegerIntervalFunctions() {
-  ScalarFunctionSet function_set;
-  ScalarFunction int32_fun(
-    {}, LogicalType::INTERVAL,
-    ScalarFunction::UnaryFunction<int32_t, interval_t, OP>);
-  int32_fun.GetSignature().AddParameter("integer", LogicalType::INTEGER);
-  function_set.AddFunction(int32_fun);
-  ScalarFunction int64_fun(
-    {}, LogicalType::INTERVAL,
-    ScalarFunction::UnaryFunction<int64_t, interval_t, OP>);
-  int64_fun.GetSignature().AddParameter("integer", LogicalType::BIGINT);
-  function_set.AddFunction(int64_fun);
-  function_set.SetFallible();
-  return function_set;
+template<auto FIELD, int64_t FACTOR, irs::utils::detail::FixedString UNIT>
+ScalarFunctionSet IntervalFromIntegers() {
+  using Operator = ToInterval<FIELD, FACTOR, UNIT>;
+  ScalarFunctionSet set;
+  set.AddFunction(
+    IntervalFrom<int32_t, Operator>("integer", LogicalType::INTEGER));
+  set.AddFunction(
+    IntervalFrom<int64_t, Operator>("integer", LogicalType::BIGINT));
+  return set;
 }
 
 }  // namespace
 
 ScalarFunctionSet ToMillenniaFun::GetFunctions() {
-  return GetIntegerIntervalFunctions<ToMillenniaOperator>();
+  return IntervalFromIntegers<&interval_t::months,
+                              Interval::MONTHS_PER_MILLENIUM, "millennia">();
 }
 
 ScalarFunctionSet ToCenturiesFun::GetFunctions() {
-  return GetIntegerIntervalFunctions<ToCenturiesOperator>();
+  return IntervalFromIntegers<&interval_t::months, Interval::MONTHS_PER_CENTURY,
+                              "centuries">();
 }
 
 ScalarFunctionSet ToDecadesFun::GetFunctions() {
-  return GetIntegerIntervalFunctions<ToDecadesOperator>();
+  return IntervalFromIntegers<&interval_t::months, Interval::MONTHS_PER_DECADE,
+                              "decades">();
 }
 
 ScalarFunctionSet ToYearsFun::GetFunctions() {
-  return GetIntegerIntervalFunctions<ToYearsOperator>();
+  return IntervalFromIntegers<&interval_t::months, Interval::MONTHS_PER_YEAR,
+                              "years">();
 }
 
 ScalarFunctionSet ToQuartersFun::GetFunctions() {
-  return GetIntegerIntervalFunctions<ToQuartersOperator>();
+  return IntervalFromIntegers<&interval_t::months, Interval::MONTHS_PER_QUARTER,
+                              "quarters">();
 }
 
 ScalarFunctionSet ToMonthsFun::GetFunctions() {
-  return GetIntegerIntervalFunctions<ToMonthsOperator>();
+  return IntervalFromIntegers<&interval_t::months, 1, "months">();
 }
 
 ScalarFunctionSet ToWeeksFun::GetFunctions() {
-  return GetIntegerIntervalFunctions<ToWeeksOperator>();
+  return IntervalFromIntegers<&interval_t::days, Interval::DAYS_PER_WEEK,
+                              "weeks">();
 }
 
 ScalarFunctionSet ToDaysFun::GetFunctions() {
-  return GetIntegerIntervalFunctions<ToDaysOperator>();
+  return IntervalFromIntegers<&interval_t::days, 1, "days">();
 }
 
 ScalarFunction ToHoursFun::GetFunction() {
-  ScalarFunction function(
-    {}, LogicalType::INTERVAL,
-    ScalarFunction::UnaryFunction<int64_t, interval_t, ToHoursOperator>);
-  function.GetSignature().AddParameter("integer", LogicalType::BIGINT);
-  function.SetFallible();
-  return function;
+  return IntervalFrom<int64_t, ToInterval<&interval_t::micros,
+                                          Interval::MICROS_PER_HOUR, "hours">>(
+    "integer", LogicalType::BIGINT);
 }
 
 ScalarFunction ToMinutesFun::GetFunction() {
-  ScalarFunction function(
-    {}, LogicalType::INTERVAL,
-    ScalarFunction::UnaryFunction<int64_t, interval_t, ToMinutesOperator>);
-  function.GetSignature().AddParameter("integer", LogicalType::BIGINT);
-  function.SetFallible();
-  return function;
+  return IntervalFrom<
+    int64_t,
+    ToInterval<&interval_t::micros, Interval::MICROS_PER_MINUTE, "minutes">>(
+    "integer", LogicalType::BIGINT);
 }
 
 ScalarFunction ToSecondsFun::GetFunction() {
-  ScalarFunction function(
-    {}, LogicalType::INTERVAL,
-    ScalarFunction::UnaryFunction<double, interval_t, ToSecondsOperator>);
-  function.GetSignature().AddParameter("double", LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
+  return IntervalFrom<double, ToInterval<&interval_t::micros,
+                                         Interval::MICROS_PER_SEC, "seconds">>(
+    "double", LogicalType::DOUBLE);
 }
 
 ScalarFunction ToMillisecondsFun::GetFunction() {
-  ScalarFunction function(
-    {}, LogicalType::INTERVAL,
-    ScalarFunction::UnaryFunction<double, interval_t, ToMilliSecondsOperator>);
-  function.GetSignature().AddParameter("double", LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
+  return IntervalFrom<
+    double,
+    ToInterval<&interval_t::micros, Interval::MICROS_PER_MSEC, "milliseconds">>(
+    "double", LogicalType::DOUBLE);
 }
 
 ScalarFunction ToMicrosecondsFun::GetFunction() {
-  ScalarFunction function(
-    {}, LogicalType::INTERVAL,
-    ScalarFunction::UnaryFunction<int64_t, interval_t, ToMicroSecondsOperator>);
-  function.GetSignature().AddParameter("integer", LogicalType::BIGINT);
-  function.SetFallible();
-  return function;
+  return IntervalFrom<int64_t,
+                      ToInterval<&interval_t::micros, 1, "microseconds">>(
+    "integer", LogicalType::BIGINT);
 }
 
 }  // namespace duckdb

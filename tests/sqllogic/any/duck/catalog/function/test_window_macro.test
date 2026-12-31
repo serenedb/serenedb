@@ -42,19 +42,19 @@ statement error Window function macro bodies must contain exactly one aggregate 
 select my_case(range) OVER () 
 from range(2);
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_lag(x) AS LAG(x);
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_lead(x) AS LEAD(x);
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_rn() AS ROW_NUMBER();
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_rank() AS RANK();
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_dense_rank() AS DENSE_RANK();
 
 statement ok
@@ -98,6 +98,39 @@ SELECT LIST(i ORDER BY i DESC) OVER (PARTITION BY i % 2) FROM range(6) t(i) ORDE
 statement ok
 CREATE MACRO my_list(x) AS LIST(x ORDER BY x DESC);
 
+statement ok
+CREATE MACRO plain_list(x) AS LIST(x);
+
+# Use the caller's argument order unless the macro body supplies its own.
+skipif duckdb
+query
+SELECT plain_list(i ORDER BY i DESC) OVER (), my_list(i ORDER BY i ASC) OVER ()
+FROM range(2) t(i);
+----
+{1,0}	{1,0}
+{1,0}	{1,0}
+
+# The enclosing parameter keeps its type even when the inner macro has the same name and parameter.
+statement ok
+CREATE SCHEMA inner_scope;
+
+statement ok
+CREATE SCHEMA outer_scope;
+
+statement ok
+CREATE MACRO inner_scope.collect(z) AS list(z ORDER BY z);
+
+skipif duckdb
+statement ok
+CREATE MACRO outer_scope.collect(z INTEGER) AS TABLE
+    SELECT inner_scope.collect(i::VARCHAR) FILTER (WHERE i < z + 1) OVER () AS r FROM range(3) t(i);
+
+skipif duckdb
+query
+SELECT DISTINCT r FROM outer_scope.collect(1);
+----
+{0,1}
+
 # Fails as window function:
 query
 SELECT my_list(i) OVER (PARTITION BY i % 2) FROM range(6) t(i) ORDER BY i;
@@ -109,17 +142,17 @@ SELECT my_list(i) OVER (PARTITION BY i % 2) FROM range(6) t(i) ORDER BY i;
 {4,2,0}
 {5,3,1}
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_lag(x) AS LAG(x);
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_lead(x) AS LEAD(x);
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_rn() AS ROW_NUMBER();
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_rank() AS RANK();
 
-statement error Window functions are not supported here
+statement error (Window functions are not supported here|window function \w+ requires an OVER clause)
 CREATE MACRO my_dense_rank() AS DENSE_RANK();

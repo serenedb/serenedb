@@ -11,49 +11,15 @@
 
 #include "iresearch/parallel/interrupt.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
-
-void InterruptListeners::Interrupt() {
-  absl::MutexLock guard(&lock);
-  interrupted = true;
-  for (auto* listener : listeners) {
-    listener->Interrupted();
-  }
-}
-
-void InterruptListeners::Clear() {
-  absl::MutexLock guard(&lock);
-  interrupted = false;
-}
-
-void InterruptListeners::Listen(InterruptListener& listener) {
-  absl::MutexLock guard(&lock);
-  listeners.push_back(&listener);
-  if (interrupted) {
-    listener.Interrupted();
-  }
-}
-
-void InterruptListeners::Unlisten(InterruptListener& listener) {
-  absl::MutexLock guard(&lock);
-  const auto it = absl::c_find(listeners, &listener);
-  *it = listeners.back();
-  listeners.pop_back();
-}
-
-bool InterruptListeners::Sleep(absl::Duration duration) {
-  absl::MutexLock guard(&lock);
-  lock.AwaitWithTimeout(absl::Condition(&interrupted), duration);
-  return !interrupted;
-}
 
 void InterruptState::Callback() const {
   if (mode == InterruptMode::TASK) {
@@ -75,8 +41,9 @@ void InterruptState::Callback() const {
     // Signal the caller, who is currently blocked
     signal_state_l->Signal();
   } else {
-    throw InternalException(
-      "Callback made on InterruptState without valid interrupt mode specified");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Callback made on InterruptState without valid "
+                            "interrupt mode specified"));
   }
 }
 

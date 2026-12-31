@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE mmr_rollback(hero TEXT, delta TINYINT);
+
+statement count 5
+INSERT INTO mmr_rollback VALUES ('Pudge', -127), ('Chinchopa', 127), ('Riki', NULL), ('Invoker', 0), ('Techies', -1);
+
+query
+SELECT hero, -delta AS refund FROM mmr_rollback
+WHERE '-128'::TINYINT <= -delta ORDER BY refund;
+----
+hero	refund
+Chinchopa	-127
+Invoker	0
+Techies	1
+Pudge	127
+
+query
+SELECT hero FROM mmr_rollback WHERE '-128'::TINYINT > -delta;
+----
+hero
+
+query
+SELECT hero FROM mmr_rollback WHERE '-128'::TINYINT >= -delta OR delta IS NULL;
+----
+hero
+Riki

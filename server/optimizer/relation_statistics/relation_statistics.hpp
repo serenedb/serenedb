@@ -28,7 +28,8 @@ enum class DistinctCountSource : uint8_t {
 
 struct DistinctCount {
  public:
-  DistinctCount(idx_t distinct_count, DistinctCountSource source);
+  DistinctCount(idx_t distinct_count, DistinctCountSource source)
+    : distinct_count(distinct_count), source(source) {}
 
  public:
   idx_t distinct_count;
@@ -38,7 +39,8 @@ struct DistinctCount {
 struct RelationColumnStats {
  public:
   RelationColumnStats(ColumnBinding binding, DistinctCount distinct_count,
-                      Identifier name);
+                      Identifier name)
+    : binding(binding), distinct_count(distinct_count), name(std::move(name)) {}
 
  public:
   ColumnBinding binding;
@@ -48,18 +50,20 @@ struct RelationColumnStats {
 
 struct RelationStats {
  public:
-  RelationStats();
+  RelationStats() {}
 
  public:
   optional_idx FindColumn(ColumnBinding binding) const;
   optional_ptr<const RelationColumnStats> GetColumnStats(
     ColumnBinding binding) const;
   bool MatchesBindings(const std::vector<ColumnBinding>& bindings) const;
-  void Verify(const std::vector<ColumnBinding>& bindings) const;
+  void Verify(const std::vector<ColumnBinding>& bindings) const {
+    D_ASSERT(!stats_initialized || MatchesBindings(bindings));
+  }
 
  public:
   std::vector<RelationColumnStats> columns;
-  idx_t cardinality;
+  idx_t cardinality{1};
   double filter_strength = 1;
   bool stats_initialized = false;
   Identifier table_name;

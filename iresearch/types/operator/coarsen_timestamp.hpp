@@ -20,24 +20,57 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "iresearch/types/timestamp_base.hpp"
 
 namespace duckdb {
 
 struct CoarsenTimestamp {
+  static constexpr std::string_view kOutOfRange = "timestamp out of range";
+
   template<typename SRC, typename DST>
-  static inline DST Operation(SRC input) {
+  static constexpr int64_t kFarthest = [] {
+    constexpr int64_t last = timestamp_t::infinity().value - 1;
+    if constexpr (SRC::PRECISION > timestamp_t::PRECISION) {
+      return last;
+    } else {
+      constexpr int64_t unit = SRC::PRECISION / DST::PRECISION;
+      return last / (timestamp_t::PRECISION / DST::PRECISION) * unit +
+             unit / 2 - 1;
+    }
+  }();
+
+  template<typename SRC, typename DST>
+  static DST Round(SRC input) {
     static_assert(SRC::PRECISION > DST::PRECISION,
                   "CoarsenTimestamp only coarsens");
-    if (!input.IsFinite()) {
-      return DST(input.value);
-    }
     // Round away from the epoch.
     // Scale first so we don't overflow.
     constexpr int64_t scaling = SRC::PRECISION / DST::PRECISION / 2;
     auto value = input.value / scaling;
     value += value < 0 ? -1 : 1;
     return DST(value / 2);
+  }
+
+  template<typename SRC, typename DST>
+  static bool Fits(SRC input) {
+    if constexpr (SRC::PRECISION > timestamp_t::PRECISION) {
+      return input.IsFinite();
+    } else {
+      constexpr auto farthest = kFarthest<SRC, DST>;
+      return input.value >= -farthest && input.value <= farthest;
+    }
+  }
+
+  template<typename SRC, typename DST>
+  static bool Operation(SRC input, DST& result) {
+    if (Fits<SRC, DST>(input)) [[likely]] {
+      result = Round<SRC, DST>(input);
+      return true;
+    }
+    result.value = input.value;
+    return !input.IsFinite();
   }
 };
 

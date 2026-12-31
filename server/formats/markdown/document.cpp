@@ -21,17 +21,20 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <memory>
+#include <optional>
 #include <span>
+#include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/scalar/markdown/block_functions.hpp"
 #include "server/function/scalar/markdown/block_vocabulary.hpp"
@@ -241,10 +244,7 @@ struct FrontmatterMatch {
 // skips it, so every cmark-backed extractor here was always immune; the linear
 // scanners in this file have to skip it explicitly or they disagree with cmark
 // on the very same document -- a BOM-prefixed post silently got no frontmatter
-// and no tags (#21). Returns the offset of the first content byte.
-static size_t SkipBOM(std::string_view s) {
-  return StringUtil::StartsWithBOM(s) ? 3 : 0;
-}
+// and no tags (#21): StringUtil::ByteOrderMarkSize.
 
 static bool IsCodeFenceLine(std::string_view line) {
   size_t p = 0;
@@ -333,7 +333,7 @@ static FrontmatterMatch FindFrontmatterDelimited(std::string_view s, char d) {
   m.delimiter = d;
 
   // Opening fence: an optional BOM, then a line that is exactly the fence.
-  const size_t b = SkipBOM(s);
+  const size_t b = StringUtil::ByteOrderMarkSize(s);
   const size_t open_eol = s.find('\n', b);
   if (open_eol == std::string::npos) {
     return m;  // a single unterminated line cannot open a block
@@ -615,6 +615,36 @@ class BodyKeepingLines {
   idx_t line_offset;
 };
 
+//! Calls visit for every node of a document, a parent before its children
+template<typename F>
+static void ForEachNode(cmark_node* root, F visit) {
+  cmark_iter* iter = cmark_iter_new(root);
+  for (auto event = cmark_iter_next(iter); event != CMARK_EVENT_DONE;
+       event = cmark_iter_next(iter)) {
+    if (event == CMARK_EVENT_ENTER) {
+      visit(cmark_iter_get_node(iter));
+    }
+  }
+}
+
+//! The same for what follows the frontmatter, with the line of every node in
+//! the whole document
+template<typename F>
+static void ForEachBodyNode(
+  const BodyKeepingLines& body, F visit,
+  std::span<cmark_syntax_extension* const> extensions = {}) {
+  if (body.View().empty()) {
+    return;
+  }
+  const CmarkArenaScope arena;
+  ForEachNode(ParseCmark(arena, body.View(), CMARK_OPT_DEFAULT, extensions),
+              [&](cmark_node* node) {
+                visit(node,
+                      static_cast<idx_t>(cmark_node_get_start_line(node)) +
+                        body.LineOffset());
+              });
+}
+
 // Structural counts taken from cmark's AST, for CalculateStats(...,
 // exact=true). Parsed with CMARK_OPT_DEFAULT and no extensions registered,
 // which is exactly what ExtractLinks and ExtractCodeBlocks do -- that is the
@@ -631,15 +661,8 @@ static void CountStructuralNodes(std::string_view markdown_str,
   }
 
   const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str);
-  cmark_iter* iter = cmark_iter_new(doc);
-
-  cmark_event_type ev_type;
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    if (ev_type != CMARK_EVENT_ENTER) {
-      continue;
-    }
-    switch (cmark_node_get_type(cmark_iter_get_node(iter))) {
+  ForEachNode(ParseCmark(arena, markdown_str), [&](cmark_node* node) {
+    switch (cmark_node_get_type(node)) {
       case CMARK_NODE_HEADING:
         stats.heading_count++;
         break;
@@ -654,7 +677,7 @@ static void CountStructuralNodes(std::string_view markdown_str,
       default:
         break;
     }
-  }
+  });
 }
 
 MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
@@ -663,7 +686,7 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
   // Skip a leading BOM before counting anything: it is an encoding marker,
   // not a character of the document, and cmark does not see it either (#21).
   const std::string_view after_bom =
-    markdown_str_in.substr(SkipBOM(markdown_str_in));
+    markdown_str_in.substr(StringUtil::ByteOrderMarkSize(markdown_str_in));
 
   // #58: frontmatter is document METADATA, not body prose. Counting it made
   // word_count/char_count/line_count -- and reading_time_minutes, derived from
@@ -832,24 +855,23 @@ static std::string SectionSlug(std::string_view heading_text) {
 std::string GenerateSectionId(std::string_view heading_text,
                               SectionIdCounts& id_counts) {
   auto id = SectionSlug(heading_text);
-  const auto it = id_counts.find(id);
-  if (it != id_counts.end()) {
+  if (const auto [it, is_new] = id_counts.try_emplace(id); !is_new) {
     const auto slug = absl::StrCat(id, "-");
     auto& suffix = it->second;
     do {
       id = absl::StrCat(slug, ++suffix);
-    } while (id_counts.count(id));
+    } while (!id_counts.try_emplace(id).second);
   }
-  id_counts.emplace(id, 0);
   return id;
 }
 
 void CheckContentMode(std::string_view content_mode) {
   if (content_mode != "minimal" && content_mode != "full" &&
       content_mode != "smart") {
-    throw InvalidInputException(
-      "content_mode must be 'minimal', 'full', or 'smart', got: %s",
-      content_mode);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("content_mode must be 'minimal', 'full', or 'smart', got: ",
+              content_mode));
   }
 }
 
@@ -887,50 +909,27 @@ static std::string_view FenceLanguage(std::string_view info) {
   return info.substr(0, info.find(' '));
 }
 
-std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str_in,
+std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str,
                                          const std::string& language_filter) {
   std::vector<CodeBlock> code_blocks;
-
-  if (markdown_str_in.empty()) {
-    return code_blocks;
-  }
-  // #58: frontmatter is document metadata, not body content. KeepLines offsets
-  // line_number by the removed region's lines so it still points at the
-  // original document rather than at the body's own numbering.
-  const BodyKeepingLines body(markdown_str_in);
-  const std::string_view markdown_str = body.View();
-
-  const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str);
-
-  // Walk the AST looking for code block nodes
-  cmark_iter* iter = cmark_iter_new(doc);
-  cmark_event_type ev_type;
-
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    cmark_node* cur = cmark_iter_get_node(iter);
-
-    if (ev_type == CMARK_EVENT_ENTER &&
-        cmark_node_get_type(cur) == CMARK_NODE_CODE_BLOCK) {
-      CodeBlock block;
-
-      // Get code block properties
-      const char* info = cmark_node_get_fence_info(cur);
-      const char* literal = cmark_node_get_literal(cur);
-
-      block.info_string = info ? info : "";
-      block.code = literal ? literal : "";
-      block.line_number = cmark_node_get_start_line(cur) + body.LineOffset();
-      block.language = FenceLanguage(block.info_string);
-
-      // Apply language filter if specified
-      if (language_filter.empty() ||
-          absl::EqualsIgnoreCase(block.language, language_filter)) {
-        code_blocks.push_back(std::move(block));
-      }
+  ForEachBodyNode(BodyKeepingLines(markdown_str), [&](cmark_node* node,
+                                                      idx_t line) {
+    if (cmark_node_get_type(node) != CMARK_NODE_CODE_BLOCK) {
+      return;
     }
-  }
-
+    const auto info = absl::NullSafeStringView(cmark_node_get_fence_info(node));
+    const auto language = FenceLanguage(info);
+    if (language_filter.empty() ||
+        absl::EqualsIgnoreCase(language, language_filter)) {
+      code_blocks.push_back({
+        .language = std::string(language),
+        .code =
+          std::string(absl::NullSafeStringView(cmark_node_get_literal(node))),
+        .line_number = line,
+        .info_string = std::string(info),
+      });
+    }
+  });
   return code_blocks;
 }
 
@@ -991,7 +990,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
   const CmarkArenaScope arena;
   cmark_node* doc = ParseCmark(arena, content);
   if (!doc) {
-    throw std::runtime_error("Failed to parse markdown document");
+    THROW_SQL_ERROR(ERR_MSG("Failed to parse markdown document"));
   }
 
   const std::vector<size_t> line_starts =
@@ -1095,9 +1094,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
     } else {
       // No next heading found -- extend to end of document
       idx_t doc_end = cmark_node_get_end_line(doc);
-      if (doc_end > section.end_line) {
-        section.end_line = doc_end;
-      }
+      section.end_line = std::max(section.end_line, doc_end);
     }
 
     if (include_content) {
@@ -1139,12 +1136,9 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
           smart_content = immediate_content;
         } else {
           // Truncate at max_length with indicator
-          auto cut = effective_max_length;
-          while (cut > 0 &&
-                 irs::utf8_utils::IsContinuation(content_text[cut])) {
-            cut--;
-          }
-          auto truncated = content_text.substr(0, cut);
+          auto truncated =
+            content_text.substr(0, irs::utf8_utils::CharacterStart(
+                                     content_text, effective_max_length));
           // Find last complete word/line
           size_t last_newline = truncated.rfind('\n');
           if (last_newline != std::string_view::npos &&
@@ -1192,7 +1186,7 @@ static std::string RenderNodeContent(cmark_node* node) {
     return "";
   }
   std::string result(text.get());
-  StringUtil::RTrim(result, "\r\n");
+  result.erase(result.find_last_not_of("\r\n") + 1);
   return result;
 }
 
@@ -1254,9 +1248,10 @@ enum class InlineText : uint8_t {
 // either way, and the form the source is usually written in.
 std::string GetInlineText(cmark_node* node, InlineText form, int depth = 0) {
   if (depth > MAX_INLINE_DEPTH) {
-    throw InvalidInputException(
-      "Markdown inline nesting exceeds maximum supported depth (%d)",
-      MAX_INLINE_DEPTH);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Markdown inline nesting exceeds maximum supported depth (",
+              MAX_INLINE_DEPTH, ")"));
   }
   std::string result;
   cmark_node* child = cmark_node_first_child(node);
@@ -1265,14 +1260,13 @@ std::string GetInlineText(cmark_node* node, InlineText form, int depth = 0) {
     if (type == CMARK_NODE_TEXT || type == CMARK_NODE_CODE) {
       const char* literal = cmark_node_get_literal(child);
       if (literal) {
-        result += form == InlineText::LinkLabel
-                    ? EscapeMarkdownText(literal, /*line_start=*/false)
-                    : literal;
+        result += form == InlineText::LinkLabel ? EscapeMarkdownLabel(literal)
+                                                : literal;
       }
     } else if (type == CMARK_NODE_SOFTBREAK) {
-      result += " ";
+      result += ' ';
     } else if (IsLineBreak(child)) {
-      result += "\n";
+      result += '\n';
     } else if (form != InlineText::Plain &&
                (type == CMARK_NODE_LINK || type == CMARK_NODE_IMAGE)) {
       const char* url_c = cmark_node_get_url(child);
@@ -1308,9 +1302,7 @@ MarkdownTable ReadGfmTable(
   table.num_columns =
     static_cast<idx_t>(cmark_gfm_extensions_get_table_columns(node));
 
-  // Column alignments: cmark reports 0 (none), 'l', 'c' or 'r'; unset
-  // columns are "left".
-  table.alignments.assign(table.num_columns, "left");
+  table.alignments.assign(table.num_columns, "none");
   uint8_t* align = cmark_gfm_extensions_get_table_alignments(node);
   if (align) {
     for (idx_t c = 0; c < table.num_columns; c++) {
@@ -1321,8 +1313,10 @@ MarkdownTable ReadGfmTable(
         case 'r':
           table.alignments[c] = "right";
           break;
-        default:
+        case 'l':
           table.alignments[c] = "left";
+          break;
+        default:
           break;
       }
     }
@@ -1354,7 +1348,7 @@ MarkdownTable ReadGfmTable(
     // short row is padded here as well so the invariant holds for any
     // input.
     while (cells.size() < table.num_columns) {
-      cells.push_back("");
+      cells.emplace_back("");
     }
 
     if (is_header && table.headers.empty()) {
@@ -1545,7 +1539,7 @@ void AppendLabelAndTarget(std::string& out, std::string_view label,
 void AppendLink(std::string& out, std::string_view label,
                 std::string_view address, std::string_view title) {
   if (title.empty() && label.size() >= address.size() && IsAutolink(address) &&
-      label == EscapeMarkdownText(address, /*line_start=*/false)) {
+      label == EscapeMarkdownLabel(address)) {
     absl::StrAppend(&out, "<", address, ">");
     return;
   }
@@ -1623,7 +1617,109 @@ bool IsPlainMarkdown(std::string_view text, bool line_start) {
          !(line_start && kLineStartMarkup.In(text.substr(0, 1)));
 }
 
-std::string EscapeMarkdownText(std::string_view text, bool line_start) {
+namespace {
+
+bool IsLinkedDomain(std::string_view text) {
+  const auto end = absl::c_find_if(text, [](char c) {
+    return absl::ascii_isspace(c) ||
+           (absl::ascii_ispunct(c) && c != '-' && c != '_' && c != '.');
+  });
+  auto domain = text.substr(0, end - text.begin());
+  if (domain.empty() || absl::ascii_ispunct(domain.front())) {
+    return false;
+  }
+  if (absl::c_count(domain, '.') > 10) {
+    return true;
+  }
+  const auto host = domain.rfind('.', domain.rfind('.') - 1);
+  return !domain.substr(host < domain.size() ? host : 0).contains('_');
+}
+
+class BareLinks {
+ public:
+  BareLinks(std::string_view text, bool reads_brackets)
+    : _text{text}, _reads_brackets{reads_brackets} {}
+
+  bool Contains(idx_t at) {
+    if (at >= _word_end) {
+      ReadWordAround(at);
+    }
+    return _link <= at;
+  }
+
+ private:
+  static bool EndsWord(char c) { return absl::ascii_isspace(c) || c == '<'; }
+
+  void ReadWordAround(idx_t at) {
+    _link = std::string_view::npos;
+    auto from = at;
+    while (from > _word_end && !EndsWord(_text[from - 1])) {
+      --from;
+    }
+    _word_end = at + 1;
+    if (EndsWord(_text[at])) {
+      return;
+    }
+    while (_word_end < _text.size() && !EndsWord(_text[_word_end])) {
+      ++_word_end;
+    }
+    const auto word = _text.substr(0, _word_end);
+    while (true) {
+      const auto www = word.find("www.", from);
+      const auto colon = word.find("://", from);
+      const auto found = std::min(www, colon);
+      if (found == std::string_view::npos) {
+        return;
+      }
+      auto link = found;
+      auto domain = found;
+      bool starts = false;
+      if (found == www) {
+        starts = found == 0 || absl::ascii_isspace(word[found - 1]) ||
+                 absl::StrContains("*_~(", word[found - 1]);
+      } else {
+        while (link > from && absl::ascii_isalpha(word[link - 1])) {
+          --link;
+        }
+        const auto scheme = word.substr(link, colon - link);
+        starts = absl::EqualsIgnoreCase(scheme, "https") ||
+                 absl::EqualsIgnoreCase(scheme, "http") ||
+                 absl::EqualsIgnoreCase(scheme, "ftp");
+        domain += 3;
+      }
+      if (starts && IsLinkedDomain(word.substr(domain)) &&
+          !IsInBrackets(link)) {
+        _link = link;
+        return;
+      }
+      from = found + 3;
+    }
+  }
+
+  bool IsInBrackets(idx_t at) {
+    if (!_reads_brackets) {
+      return false;
+    }
+    for (; _counted < at; ++_counted) {
+      if (_text[_counted] == '[') {
+        ++_open;
+      } else if (_text[_counted] == ']' && _open != 0) {
+        --_open;
+      }
+    }
+    return _open != 0;
+  }
+
+  const std::string_view _text;
+  const bool _reads_brackets;
+  idx_t _link = std::string_view::npos;
+  idx_t _word_end = 0;
+  idx_t _counted = 0;
+  idx_t _open = 0;
+};
+
+std::string EscapeMarkdown(std::string_view text, bool line_start,
+                           bool finds_links) {
   if (IsPlainMarkdown(text, line_start)) {
     return std::string(text);
   }
@@ -1635,13 +1731,15 @@ std::string EscapeMarkdownText(std::string_view text, bool line_start) {
     if (line_start) {
       text.remove_prefix(WriteLineStart(begin, text));
     }
+    BareLinks links{text, !brackets};
     const char* end =
       RewriteSpecials(begin, text, kTextMarkup, [&](char*& cursor, idx_t at) {
         if (text[at] == '\r' || text[at] == '\n') {
           const auto next = JoinLines(text, at, data, cursor, '\n');
           return next + WriteLineStart(cursor, text.substr(next));
         }
-        if (IsTextMarkup(text, at, brackets)) {
+        if (IsTextMarkup(text, at, brackets) &&
+            !(finds_links && links.Contains(at))) {
           *cursor++ = '\\';
         }
         *cursor++ = text[at];
@@ -1650,6 +1748,16 @@ std::string EscapeMarkdownText(std::string_view text, bool line_start) {
     return static_cast<size_t>(end - data);
   });
   return out;
+}
+
+}  // namespace
+
+std::string EscapeMarkdownText(std::string_view text, bool line_start) {
+  return EscapeMarkdown(text, line_start, true);
+}
+
+std::string EscapeMarkdownLabel(std::string_view text) {
+  return EscapeMarkdown(text, false, false);
 }
 
 static constexpr std::string_view TABLE_LINE_BREAK = "<br>";
@@ -1711,9 +1819,10 @@ void AppendTableSeparator(std::string& out, idx_t columns,
   out += '|';
   for (idx_t i = 0; i < columns; i++) {
     const std::string_view alignment =
-      i < alignments.size() ? std::string_view(alignments[i]) : "left";
+      i < alignments.size() ? std::string_view(alignments[i]) : "none";
     out += alignment == "right"    ? "---:|"
            : alignment == "center" ? ":---:|"
+           : alignment == "left"   ? ":---|"
                                    : "---|";
   }
   out += '\n';
@@ -1744,7 +1853,7 @@ static bool SingleTextChild(cmark_node* container, std::string& text,
     text.clear();
     return true;
   }
-  if (cmark_node_next(c) != nullptr) {
+  if (cmark_node_next(c)) {
     return false;
   }
   if (cmark_node_get_type(c) != CMARK_NODE_TEXT) {
@@ -1769,9 +1878,10 @@ static bool SingleTextChild(cmark_node* container, std::string& text,
 static void WalkInlines(cmark_node* container, int level, int32_t& order,
                         std::vector<MarkdownBlock>& out, int depth = 0) {
   if (depth > MAX_INLINE_DEPTH) {
-    throw InvalidInputException(
-      "Markdown inline nesting exceeds maximum supported depth (%d)",
-      MAX_INLINE_DEPTH);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Markdown inline nesting exceeds maximum supported depth (",
+              MAX_INLINE_DEPTH, ")"));
   }
   for (cmark_node* c = cmark_node_first_child(container); c;
        c = cmark_node_next(c)) {
@@ -1929,9 +2039,10 @@ static void EmitListStructural(cmark_node* list_node, int level, int32_t& order,
                                std::vector<MarkdownBlock>& out,
                                SectionIdCounts& id_counts, int depth) {
   if (depth > MAX_LIST_NESTING) {
-    throw InvalidInputException(
-      "Markdown list nesting exceeds maximum supported depth (%d)",
-      MAX_LIST_NESTING);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Markdown list nesting exceeds maximum supported depth (",
+              MAX_LIST_NESTING, ")"));
   }
 
   const bool is_ordered =
@@ -1982,7 +2093,7 @@ static void EmitListStructural(cmark_node* list_node, int level, int32_t& order,
     // only folded would collapse a nested tight list back onto loose -- the
     // same defect in a narrower case, and worse for looking fixed.
     cmark_node* only = cmark_node_first_child(item);
-    const bool lone_para = only && cmark_node_next(only) == nullptr &&
+    const bool lone_para = only && !cmark_node_next(only) &&
                            cmark_node_get_type(only) == CMARK_NODE_PARAGRAPH;
     std::string folded;
     if (is_tight && lone_para &&
@@ -2160,7 +2271,7 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
       b.block_type = "html";
       const char* literal = cmark_node_get_literal(c);
       b.content = literal ? literal : "";
-      StringUtil::RTrim(b.content, "\n");
+      b.content.erase(b.content.find_last_not_of('\n') + 1);
       break;
     }
     default: {
@@ -2178,16 +2289,21 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
         b.block_type = Vocab::TYPE_TABLE;
         b.encoding = Vocab::ENCODING_JSON;
         b.content = TableJson(table);
-        const bool is_aligned = absl::c_any_of(
-          table.alignments,
-          [](std::string_view alignment) { return alignment != "left"; });
-        if (is_aligned || has_markup) {
-          const auto formatted = has_markup ? ReadFormattedTable(c) : table;
-          if (is_aligned || formatted.headers != table.headers ||
+        if (has_markup) {
+          const auto formatted = ReadFormattedTable(c);
+          if (formatted.headers != table.headers ||
               formatted.rows != table.rows) {
             b.attributes[std::string(kTableMarkdown)] = TableToMarkdown(
               formatted.headers, formatted.rows, formatted.alignments);
+            break;
           }
+        }
+        const bool is_aligned = absl::c_any_of(
+          table.alignments,
+          [](std::string_view alignment) { return alignment != "none"; });
+        if (is_aligned) {
+          b.attributes[std::string(kTableAlignment)] =
+            absl::StrJoin(table.alignments, ",");
         }
         break;
       }
@@ -2213,9 +2329,10 @@ static void EmitBlockChildren(cmark_node* container, int level, int32_t& order,
                               SectionIdCounts& id_counts, int depth,
                               bool tight_runs) {
   if (depth > MAX_LIST_NESTING) {
-    throw InvalidInputException(
-      "Markdown block nesting exceeds maximum supported depth (%d)",
-      MAX_LIST_NESTING);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Markdown block nesting exceeds maximum supported depth (",
+              MAX_LIST_NESTING, ")"));
   }
   for (cmark_node* c = cmark_node_first_child(container); c;
        c = cmark_node_next(c)) {
@@ -2356,9 +2473,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
     size_t i = 0;
     size_t n = line.size();
     // ^\s*
-    while (i < n && std::isspace(static_cast<unsigned char>(line[i]))) {
-      i++;
-    }
+    i = irs::SkipSpaces(line, i);
     if (i >= n || line[i] != '[') {
       continue;
     }
@@ -2377,9 +2492,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
     i++;  // past ':'
     // \s+
     size_t ws_start = i;
-    while (i < n && std::isspace(static_cast<unsigned char>(line[i]))) {
-      i++;
-    }
+    i = irs::SkipSpaces(line, i);
     if (i == ws_start) {  // need at least one whitespace
       continue;
     }
@@ -2389,8 +2502,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
     }
     // ([^\s>]+)
     size_t url_start = i;
-    while (i < n && !std::isspace(static_cast<unsigned char>(line[i])) &&
-           line[i] != '>') {
+    while (i < n && !absl::ascii_isspace(line[i]) && line[i] != '>') {
       i++;
     }
     if (i == url_start) {  // empty URL
@@ -2399,125 +2511,41 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
     reference_urls.emplace(line.substr(url_start, i - url_start));
   }
 
-  const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str);
-
-  // Walk the AST looking for link nodes
-  cmark_iter* iter = cmark_iter_new(doc);
-  cmark_event_type ev_type;
-
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    cmark_node* cur = cmark_iter_get_node(iter);
-
-    if (ev_type == CMARK_EVENT_ENTER &&
-        cmark_node_get_type(cur) == CMARK_NODE_LINK) {
-      MarkdownLink link;
-
-      // Get link properties
-      const char* url = cmark_node_get_url(cur);
-      const char* title = cmark_node_get_title(cur);
-
-      link.url = url ? url : "";
-      link.title = title ? title : "";
-      link.line_number = cmark_node_get_start_line(cur) + body.LineOffset();
-
-      // Check if this URL matches a reference definition
-      link.is_reference = reference_urls.contains(link.url);
-
-      // Get link text from child text nodes
-      cmark_node* child = cmark_node_first_child(cur);
-      std::string text;
-      while (child) {
-        if (cmark_node_get_type(child) == CMARK_NODE_TEXT) {
-          const char* child_text = cmark_node_get_literal(child);
-          if (child_text) {
-            text += child_text;
-          }
-        } else if (cmark_node_get_type(child) == CMARK_NODE_CODE) {
-          // Handle inline code within links
-          const char* code_text = cmark_node_get_literal(child);
-          if (code_text) {
-            text += code_text;
-          }
-        }
-        child = cmark_node_next(child);
-      }
-      link.text = std::move(text);
-
-      links.push_back(std::move(link));
+  ForEachBodyNode(body, [&](cmark_node* node, idx_t line_number) {
+    if (cmark_node_get_type(node) == CMARK_NODE_LINK) {
+      const auto url = absl::NullSafeStringView(cmark_node_get_url(node));
+      links.push_back({
+        .text = GetInlineText(node, InlineText::Plain),
+        .url = std::string(url),
+        .title =
+          std::string(absl::NullSafeStringView(cmark_node_get_title(node))),
+        .is_reference = reference_urls.contains(url),
+        .line_number = line_number,
+      });
     }
-  }
-
+  });
   return links;
 }
 
-std::vector<MarkdownImage> ExtractImages(std::string_view markdown_str_in) {
+std::vector<MarkdownImage> ExtractImages(std::string_view markdown_str) {
   std::vector<MarkdownImage> images;
-
-  if (markdown_str_in.empty()) {
-    return images;
-  }
-  // #58: frontmatter is document metadata, not body content. KeepLines offsets
-  // line_number by the removed region's lines so it still points at the
-  // original document rather than at the body's own numbering.
-  const BodyKeepingLines body(markdown_str_in);
-  const std::string_view markdown_str = body.View();
-
-  const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str);
-
-  // Walk the AST looking for image nodes
-  cmark_iter* iter = cmark_iter_new(doc);
-  cmark_event_type ev_type;
-
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    cmark_node* cur = cmark_iter_get_node(iter);
-
-    if (ev_type == CMARK_EVENT_ENTER &&
-        cmark_node_get_type(cur) == CMARK_NODE_IMAGE) {
-      MarkdownImage image;
-
-      // Get image properties
-      const char* url = cmark_node_get_url(cur);
-      const char* title = cmark_node_get_title(cur);
-
-      image.url = url ? url : "";
-      image.title = title ? title : "";
-      image.line_number = cmark_node_get_start_line(cur) + body.LineOffset();
-
-      // Get alt text from child text nodes
-      cmark_node* child = cmark_node_first_child(cur);
-      std::string alt_text;
-      while (child) {
-        if (cmark_node_get_type(child) == CMARK_NODE_TEXT) {
-          const char* text = cmark_node_get_literal(child);
-          if (text) {
-            alt_text += text;
-          }
-        }
-        child = cmark_node_next(child);
-      }
-      image.alt_text = std::move(alt_text);
-
-      images.push_back(std::move(image));
+  ForEachBodyNode(BodyKeepingLines(markdown_str), [&](cmark_node* node,
+                                                      idx_t line) {
+    if (cmark_node_get_type(node) == CMARK_NODE_IMAGE) {
+      images.push_back({
+        .alt_text = GetInlineText(node, InlineText::Plain),
+        .url = std::string(absl::NullSafeStringView(cmark_node_get_url(node))),
+        .title =
+          std::string(absl::NullSafeStringView(cmark_node_get_title(node))),
+        .line_number = line,
+      });
     }
-  }
-
+  });
   return images;
 }
 
-std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str_in) {
+std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str) {
   std::vector<MarkdownTable> tables;
-
-  if (markdown_str_in.empty()) {
-    return tables;
-  }
-  // #58: frontmatter is document metadata, not body content. KeepLines offsets
-  // line_number by the removed region's lines so it still points at the
-  // original document rather than at the body's own numbering.
-  const BodyKeepingLines body(markdown_str_in);
-  const std::string_view markdown_str = body.View();
-
   // Tables come from cmark-gfm's GFM table extension -- the same parser
   // ParseBlocks uses (#21). There used to be a second, hand-rolled pipe-table
   // scanner here whose own comment called itself a fallback, so the same
@@ -2526,34 +2554,10 @@ std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str_in) {
   // blockquotes and list items, missed tables written without leading pipes,
   // split cells on escaped `\|`, and accepted header/delimiter rows whose cell
   // counts disagreed (not a GFM table). One parser now serves both.
-  //
-  // The document is parsed whole, without stripping frontmatter, so
-  // line_number is an absolute line in the input -- matching ExtractLinks and
-  // ExtractImages, which also use cmark's native line tracking.
-  const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str, CMARK_OPT_DEFAULT,
-                               GetCmarkExtensions().table);
-  if (!doc) {
-    return tables;
-  }
-
-  cmark_iter* iter = cmark_iter_new(doc);
-  if (!iter) {
-    return tables;
-  }
-
-  cmark_event_type ev_type;
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    if (ev_type != CMARK_EVENT_ENTER) {
-      continue;
+  const auto visit = [&](cmark_node* node, idx_t line) {
+    if (absl::NullSafeStringView(cmark_node_get_type_string(node)) != "table") {
+      return;
     }
-    cmark_node* node = cmark_iter_get_node(iter);
-    const char* type_string = cmark_node_get_type_string(node);
-    if (!type_string || strcmp(type_string, "table") != 0) {
-      continue;
-    }
-
-    MarkdownTable table = ReadGfmTable(node);
     // Exact except when the table interrupts a paragraph, where cmark reports
     // the paragraph's first line instead of the header row's (#21 item 4).
     // Not fixable cleanly: the table_header child carries the same wrong
@@ -2561,11 +2565,10 @@ std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str_in) {
     // as 0, and deriving the header line from the first body row is a
     // heuristic with no answer for a header-only table. Pinned in
     // tests/sqllogic/any/duck/markdown/markdown_tables_edge_cases.test.
-    table.line_number =
-      static_cast<idx_t>(cmark_node_get_start_line(node)) + body.LineOffset();
-    tables.push_back(std::move(table));
-  }
-
+    tables.emplace_back(ReadGfmTable(node)).line_number = line;
+  };
+  ForEachBodyNode(BodyKeepingLines(markdown_str), visit,
+                  GetCmarkExtensions().table);
   return tables;
 }
 
@@ -2600,7 +2603,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content,
   std::vector<std::string_view> titles;
   const MarkdownSection* current = it->second;
 
-  while (current != nullptr) {
+  while (current) {
     titles.push_back(current->title);
     if (current->parent_id.empty()) {
       break;
@@ -2729,46 +2732,75 @@ std::vector<MarkdownWikilink> ExtractWikilinks(
   return wikilinks;
 }
 
-// Blank out inline code spans (`...`) so '#' inside them doesn't produce tags.
-// Equivalent to std::regex_replace on `[^`]*` : each backtick-delimited span
-// becomes a single space.
-static void ScrubInlineCode(std::string_view line, std::string& scrubbed) {
-  scrubbed.clear();
-  size_t k = 0;
-  while (k < line.size()) {
-    const size_t open = line.find('`', k);
-    const size_t close =
-      open == std::string_view::npos ? open : line.find('`', open + 1);
-    if (close == std::string_view::npos) {
-      scrubbed += line.substr(k);
-      return;
-    }
-    scrubbed += line.substr(k, open - k);
-    scrubbed += ' ';  // replace `...` span with a single space
-    k = close + 1;
-  }
+static size_t EndOfRun(std::string_view text, size_t tick) {
+  return std::min(text.find_first_not_of('`', tick), text.size());
 }
 
-static bool IsTagCharacter(uint32_t c, bool first) {
+static size_t EndOfNextRun(std::string_view text, size_t at, size_t length) {
+  for (at = text.find('`', at); at != std::string_view::npos;
+       at = text.find('`', at)) {
+    const auto end = EndOfRun(text, at);
+    if (end - at == length) {
+      return end;
+    }
+    at = end;
+  }
+  return std::string_view::npos;
+}
+
+static bool IsEscaped(std::string_view before) {
+  return (before.size() - before.find_last_not_of('\\') - 1) % 2 != 0;
+}
+
+static size_t TagCharacterSize(std::string_view text, bool first) {
+  const auto c = static_cast<unsigned char>(text.front());
   if (c < 0x80) {
     return absl::ascii_isalpha(c) || c == '_' ||
            (!first && (absl::ascii_isdigit(c) || c == '/' || c == '-'));
   }
-  const char category = irs::utf8_utils::CharPrimaryCategory(c);
-  return category == 'L' || (!first && (category == 'M' || category == 'N'));
+  const auto* begin = reinterpret_cast<const irs::byte_type*>(text.data());
+  const auto* at = begin;
+  const char category = irs::utf8_utils::CharPrimaryCategory(
+    irs::utf8_utils::ToChar32(at, begin + text.size()));
+  const bool in_tag =
+    category == 'L' || (!first && (category == 'M' || category == 'N'));
+  return in_tag ? static_cast<size_t>(at - begin) : 0;
 }
 
 static size_t TagLength(std::string_view text) {
-  const auto* begin = reinterpret_cast<const irs::byte_type*>(text.data());
-  const auto* end = begin + text.size();
-  const auto* at = begin;
-  for (const auto* character = at; at != end; character = at) {
-    if (!IsTagCharacter(irs::utf8_utils::ToChar32(at, end),
-                        character == begin)) {
-      return static_cast<size_t>(character - begin);
+  size_t length = 0;
+  while (length < text.size()) {
+    const auto size = TagCharacterSize(text.substr(length), length == 0);
+    if (size == 0) {
+      break;
     }
+    length += size;
   }
-  return text.size();
+  return length;
+}
+
+static bool StartsTag(std::string_view text) {
+  return !text.empty() && TagCharacterSize(text, true) != 0;
+}
+
+static size_t FindTag(std::string_view text, size_t at = 0) {
+  at = text.find('#', at);
+  while (at != std::string_view::npos && !StartsTag(text.substr(at + 1))) {
+    at = text.find('#', at + 1);
+  }
+  return at;
+}
+
+static size_t FindLastTag(std::string_view text) {
+  auto at = text.rfind('#');
+  while (at != std::string_view::npos && !StartsTag(text.substr(at + 1))) {
+    at = text.substr(0, at).rfind('#');
+  }
+  return at;
+}
+
+static bool IsBlank(std::string_view line) {
+  return line.find_first_not_of(" \t") == std::string_view::npos;
 }
 
 struct LineRange {
@@ -2779,16 +2811,36 @@ struct LineRange {
 enum class LineKind : uint8_t {
   Text,
   Code,
+  MayBeCode,
   NeedsParser,
 };
 
+static std::string_view FenceRun(std::string_view text) {
+  if (!text.starts_with('`') && !text.starts_with('~')) {
+    return {};
+  }
+  return text.substr(0, text.find_first_not_of(text[0]));
+}
+
+static std::string_view BlockMargin(std::string_view line) {
+  return line.substr(0, line.find_first_not_of(" \t>-+*.)0123456789"));
+}
+
 class CodeLineScan {
  public:
+  CodeLineScan() = default;
+  CodeLineScan(bool in_list, bool in_html, bool lost)
+    : html{in_html ? Html::Open : Html::None}, in_list{in_list}, lost{lost} {}
+
+  bool InList() const { return in_list; }
+  bool InHtml() const { return html == Html::Open; }
+  bool IsLost() const { return lost; }
+
   LineKind Next(std::string_view line) {
     if (lost) {
       return LineKind::NeedsParser;
     }
-    const bool blank = line.find_first_not_of(" \t") == std::string_view::npos;
+    const bool blank = IsBlank(line);
     if (!fence.empty()) {
       return blank ? LineKind::Code : InFence(line);
     }
@@ -2840,8 +2892,12 @@ class CodeLineScan {
   }
 
   LineKind OutOfFence(std::string_view line) {
-    const auto margin =
-      line.substr(0, line.find_first_not_of(" \t>-+*.)0123456789"));
+    if (absl::ascii_isalpha(static_cast<unsigned char>(line.front()))) {
+      in_list = in_list && paragraph != Paragraph::Closed;
+      paragraph = html == Html::None ? Paragraph::Open : Paragraph::Unknown;
+      return LineKind::Text;
+    }
+    const auto margin = BlockMargin(line);
     const auto text = line.substr(margin.size());
     const auto indentation = margin.substr(0, margin.find_first_not_of(" \t"));
     const auto markers = margin.substr(indentation.size());
@@ -2875,14 +2931,7 @@ class CodeLineScan {
     paragraph = !may_be_code && html == Html::None && StartsParagraph(text)
                   ? Paragraph::Open
                   : Paragraph::Unknown;
-    return may_be_code ? LineKind::NeedsParser : LineKind::Text;
-  }
-
-  static std::string_view FenceRun(std::string_view text) {
-    if (!text.starts_with('`') && !text.starts_with('~')) {
-      return {};
-    }
-    return text.substr(0, text.find_first_not_of(text[0]));
+    return may_be_code ? LineKind::MayBeCode : LineKind::Text;
   }
 
   static bool HasCodeIndent(std::string_view margin) {
@@ -2899,8 +2948,7 @@ class CodeLineScan {
 
   static bool StartsParagraph(std::string_view text) {
     if (text.starts_with('#')) {
-      return text.size() > 1 &&
-             std::isalpha(static_cast<unsigned char>(text[1]));
+      return text.size() > 1 && absl::ascii_isalpha(text[1]);
     }
     return !text.empty() && text[0] != '=' && text[0] != '_';
   }
@@ -2913,16 +2961,43 @@ class CodeLineScan {
   bool lost = false;
 };
 
-static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {
+class CodeBlocks {
+ public:
+  explicit CodeBlocks(std::string_view markdown) : _markdown{markdown} {}
+
+  bool Contain(idx_t line, std::string_view text) {
+    if (!_blocks) {
+      _blocks = Parse(_markdown);
+    }
+    const auto behind = absl::c_upper_bound(
+      *_blocks, line,
+      [](idx_t line, const LineRange& block) { return line < block.begin; });
+    if (behind == _blocks->begin()) {
+      return false;
+    }
+    const auto end = std::prev(behind)->end;
+    return line < end || (line == end && IsFence(text));
+  }
+
+ private:
+  static bool IsFence(std::string_view line) {
+    const auto text = line.substr(BlockMargin(line).size());
+    const auto run = FenceRun(text);
+    return run.size() >= 3 && IsBlank(text.substr(run.size()));
+  }
+
+  static std::vector<LineRange> Parse(std::string_view markdown);
+
+  std::string_view _markdown;
+  std::optional<std::vector<LineRange>> _blocks;
+};
+
+std::vector<LineRange> CodeBlocks::Parse(std::string_view markdown) {
   std::vector<LineRange> blocks;
   const CmarkArenaScope arena;
-  cmark_iter* iter = cmark_iter_new(ParseCmark(arena, markdown_str));
-  for (auto event = cmark_iter_next(iter); event != CMARK_EVENT_DONE;
-       event = cmark_iter_next(iter)) {
-    cmark_node* node = cmark_iter_get_node(iter);
-    if (event != CMARK_EVENT_ENTER ||
-        cmark_node_get_type(node) != CMARK_NODE_CODE_BLOCK) {
-      continue;
+  ForEachNode(ParseCmark(arena, markdown), [&](cmark_node* node) {
+    if (cmark_node_get_type(node) != CMARK_NODE_CODE_BLOCK) {
+      return;
     }
     const auto begin = NumericCast<idx_t>(cmark_node_get_start_line(node));
     int length;
@@ -2937,8 +3012,129 @@ static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {
       end++;
     }
     blocks.push_back({begin, end});
-  }
+  });
   return blocks;
+}
+
+class BlockStarts {
+ public:
+  bool Next(std::string_view line, bool in_list) {
+    if (line.empty()) {
+      _quotes = 0;
+      _ended = true;
+      return true;
+    }
+    if (absl::ascii_isalpha(static_cast<unsigned char>(line.front()))) {
+      _quotes = _ended ? 0 : _quotes;
+      return std::exchange(_ended, false);
+    }
+    size_t quotes = 0;
+    auto begin = line.find_first_not_of(" \t");
+    while (begin < line.size() && line[begin] == '>') {
+      quotes++;
+      begin = line.find_first_not_of(" \t", begin + 1);
+    }
+    const auto text = line.substr(std::min(begin, line.size()));
+    const bool alone = StandsAlone(text);
+    const auto mark = ItemMark(text);
+    const bool is_item = mark > 0 && (in_list || EndsParagraph(text, mark));
+    const bool starts = _ended || alone || quotes > _quotes || is_item;
+    _ended = alone;
+    if (starts) {
+      _quotes = quotes;
+    }
+    return starts;
+  }
+
+  void End() { _ended = true; }
+
+ private:
+  static constexpr size_t LONGEST_HEADING_MARK = 6;
+  static constexpr size_t LONGEST_ITEM_NUMBER = 9;
+
+  static bool EndsMark(std::string_view text, size_t mark) {
+    return text.size() == mark || text[mark] == ' ' || text[mark] == '\t';
+  }
+
+  static bool StandsAlone(std::string_view text) {
+    if (text.starts_with('|') ||
+        text.find_first_not_of("-=*_ \t") == std::string_view::npos) {
+      return true;
+    }
+    const auto mark = std::min(text.find_first_not_of('#'), text.size());
+    return mark > 0 && mark <= LONGEST_HEADING_MARK && EndsMark(text, mark);
+  }
+
+  static bool EndsParagraph(std::string_view text, size_t mark) {
+    return (mark == 1 || text.substr(0, mark - 1) == "1") &&
+           !IsBlank(text.substr(mark));
+  }
+
+  static size_t ItemMark(std::string_view text) {
+    size_t mark = 0;
+    if (text.starts_with('-') || text.starts_with('+') ||
+        text.starts_with('*')) {
+      mark = 1;
+    } else if (const auto digits = text.find_first_not_of("0123456789");
+               digits > 0 && digits <= LONGEST_ITEM_NUMBER &&
+               (text[digits] == '.' || text[digits] == ')')) {
+      mark = digits + 1;
+    }
+    return mark > 0 && EndsMark(text, mark) ? mark : 0;
+  }
+
+  size_t _quotes = 0;
+  bool _ended = true;
+};
+
+struct LinesSinceBlank {
+  size_t begin = 0;
+  idx_t number = 0;
+  bool in_list = false;
+  bool in_html = false;
+  bool lost = false;
+};
+
+struct LaterTicks {
+  size_t paragraph_end = 0;
+  irs::containers::FlatHashMap<size_t, size_t> last_of_length;
+};
+
+static LaterTicks TicksBehind(std::string_view text, idx_t line_number,
+                              LinesSinceBlank lines, CodeBlocks& code_blocks) {
+  LaterTicks later{.paragraph_end = text.size()};
+  CodeLineScan scan{lines.in_list, lines.in_html, lines.lost};
+  BlockStarts starts;
+  std::string_view line;
+  for (auto begin = lines.begin; NextLine(text, lines.begin, line);
+       begin = lines.begin) {
+    ++lines.number;
+    const bool in_list = scan.InList();
+    const auto kind = scan.Next(line);
+    const bool is_code =
+      kind == LineKind::Code ||
+      ((kind == LineKind::NeedsParser ||
+        (kind == LineKind::MayBeCode &&
+         line.find_first_of("#`") != std::string_view::npos)) &&
+       code_blocks.Contain(lines.number, line));
+    if (is_code) {
+      starts.End();
+    }
+    const bool begins = is_code || starts.Next(line, in_list);
+    if (lines.number <= line_number) {
+      continue;
+    }
+    if (begins) {
+      later.paragraph_end = begin;
+      break;
+    }
+    for (auto tick = line.find('`'); tick < line.size();) {
+      const auto end = EndOfRun(line, tick);
+      later.last_of_length[end - tick] = begin + end;
+      tick = line.find('`', end);
+    }
+  }
+  return later;
 }
 
 std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
@@ -2955,7 +3151,7 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
   const BodyKeepingLines body(markdown_str_in);
   const std::string_view fm_stripped = body.View();
   const std::string_view markdown_str =
-    fm_stripped.substr(SkipBOM(fm_stripped));
+    fm_stripped.substr(StringUtil::ByteOrderMarkSize(fm_stripped));
 
   // Inline #tag / #nested/tag. v1 limitations (documented): tags inside link
   // URLs or wikilink targets are not suppressed; fenced code blocks and inline
@@ -2963,51 +3159,102 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
   // tag is '#' preceded by start-of-line or whitespace, then a letter/_ and tag
   // chars (allowing nested '/'), excluding pure-numeric (#123) to avoid
   // issue/anchor false positives.
+  auto end = FindLastTag(markdown_str);
+  if (end == std::string_view::npos) {
+    return tags;
+  }
   std::string_view line;
-  std::string scrubbed;
-  size_t line_position = 0;
-  idx_t line_number = body.LineOffset();
+  while (NextLine(markdown_str, end, line) && !IsBlank(line)) {
+  }
+  const auto text = markdown_str.substr(0, end);
   CodeLineScan scan;
-  size_t parsed_until = 0;
-  while (NextLine(markdown_str, line_position, line)) {
-    line_number++;
-    const auto kind = scan.Next(line);
-    if (kind == LineKind::Code || !absl::StrContains(line, '#')) {
+  CodeBlocks code_blocks{text};
+  LinesSinceBlank lines;
+  LaterTicks later;
+  idx_t line_number = 0;
+  size_t next_tag = FindTag(text);
+  size_t next_tick = text.find('`');
+  size_t span_end = 0;
+  size_t position = 0;
+  for (size_t begin = 0; NextLine(text, position, line); begin = position) {
+    ++line_number;
+    auto kind = scan.Next(line);
+    if (line.empty()) {
+      lines = {.begin = position,
+               .number = line_number,
+               .in_list = scan.InList(),
+               .in_html = scan.InHtml(),
+               .lost = scan.IsLost()};
       continue;
     }
-    const auto known_tags = tags.size();
-    ScrubInlineCode(line, scrubbed);
-    for (size_t k = scrubbed.find('#'); k < scrubbed.size();
-         k = scrubbed.find('#', k + 1)) {
-      // '#' must be at start-of-line or preceded by whitespace.
-      if (k > 0 && !std::isspace(static_cast<unsigned char>(scrubbed[k - 1]))) {
+    const auto line_end = begin + line.size();
+    const auto outside = std::max(begin, span_end);
+    if (kind == LineKind::Code || outside >= line_end) {
+      continue;
+    }
+    if (next_tag < outside) {
+      next_tag = FindTag(text, outside);
+    }
+    if (next_tick < outside) {
+      next_tick = text.find('`', outside);
+    }
+    const auto in_code_block = [&] {
+      if (kind != LineKind::Text && kind != LineKind::Code) {
+        kind = code_blocks.Contain(line_number, line) ? LineKind::Code
+                                                      : LineKind::Text;
+      }
+      return kind == LineKind::Code;
+    };
+    while (std::min(next_tag, next_tick) < line_end) {
+      if (next_tag < next_tick) {
+        if (in_code_block()) {
+          break;
+        }
+        // '#' must be at start-of-line or preceded by whitespace.
+        const bool starts_tag =
+          next_tag == begin || next_tag == span_end ||
+          absl::ascii_isspace(static_cast<unsigned char>(text[next_tag - 1]));
+        const auto length =
+          starts_tag ? TagLength(text.substr(0, line_end).substr(next_tag + 1))
+                     : 0;
+        if (starts_tag) {
+          tags.push_back({.tag = std::string{text.substr(next_tag + 1, length)},
+                          .line_number = body.LineOffset() + line_number});
+        }
+        next_tag = FindTag(text, next_tag + 1 + length);
         continue;
       }
-      const auto length = TagLength(std::string_view(scrubbed).substr(k + 1));
-      if (length == 0) {
-        continue;  // first tag char must be a letter or underscore
+      const auto run_end = EndOfRun(text, next_tick);
+      const auto before = std::max(begin, span_end);
+      const auto length =
+        run_end - next_tick -
+        (IsEscaped(text.substr(before, next_tick - before)) ? 1 : 0);
+      auto close = std::string_view::npos;
+      if (length > 0) {
+        close = EndOfNextRun(text.substr(0, line_end), run_end, length);
       }
-      MarkdownTag tag;
-      tag.tag = scrubbed.substr(k + 1, length);
-      tag.line_number = line_number;
-      tags.push_back(std::move(tag));
-      k += length;
-    }
-    if (kind == LineKind::NeedsParser && tags.size() > known_tags) {
-      parsed_until = line_position;
-    }
-  }
-  if (parsed_until > 0) {
-    const auto code_blocks =
-      CodeBlockLines(markdown_str.substr(0, parsed_until));
-    auto code = code_blocks.begin();
-    std::erase_if(tags, [&](const MarkdownTag& tag) {
-      const auto body_line = tag.line_number - body.LineOffset();
-      while (code != code_blocks.end() && code->end <= body_line) {
-        ++code;
+      if (length > 0 && close == std::string_view::npos) {
+        if (in_code_block()) {
+          break;
+        }
+        if (later.paragraph_end <= begin) {
+          later = TicksBehind(text, line_number, lines, code_blocks);
+        }
+        const auto last = later.last_of_length.find(length);
+        if (last != later.last_of_length.end() && last->second > run_end) {
+          close = EndOfNextRun(text, run_end, length);
+        }
       }
-      return code != code_blocks.end() && code->begin <= body_line;
-    });
+      if (close == std::string_view::npos) {
+        next_tick = text.find('`', run_end);
+        continue;
+      }
+      span_end = close;
+      next_tick = text.find('`', close);
+      if (next_tag < close) {
+        next_tag = FindTag(text, close);
+      }
+    }
   }
   return tags;
 }

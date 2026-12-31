@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
@@ -46,8 +47,8 @@ class MemoryFileSystem : public FileSystem {
   static constexpr const char* PREFIX = "memory://";
 
   explicit MemoryFileSystem(
-    MemoryFileBacking backing = MemoryFileBacking::HEAP);
-  ~MemoryFileSystem() override;
+    MemoryFileBacking backing_p = MemoryFileBacking::HEAP)
+    : backing(backing_p) {}
 
   //! Opens a file for reading
   std::unique_ptr<FileHandle> OpenFile(
@@ -63,21 +64,25 @@ class MemoryFileSystem : public FileSystem {
   int64_t Read(FileHandle& handle, void* buffer, int64_t nr_bytes) override;
   int64_t GetFileSize(FileHandle& handle) override;
   timestamp_t GetLastModifiedTime(FileHandle& handle) override;
-  FileType GetFileType(FileHandle& handle) override;
+  FileType GetFileType(FileHandle& handle) override {
+    return FileType::FILE_TYPE_REGULAR;
+  }
 
   FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,
-    optional_ptr<ErrorData> error = nullptr) override;
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   void CreateDirectory(const std::string& directory,
-                       optional_ptr<FileOpener> opener = nullptr) override;
+                       optional_ptr<FileOpener> opener = nullptr) override {}
   void RemoveDirectory(const std::string& directory,
                        optional_ptr<FileOpener> opener = nullptr) override;
   bool ListFiles(const std::string& directory,
-                 const std::function<void(const std::string&, bool)>& callback,
+                 absl::FunctionRef<void(const std::string&, bool)> callback,
                  FileOpener* opener = nullptr) override;
-  FileExistence TryFileExists(const std::string& filename,
-                              optional_ptr<FileOpener> opener = nullptr,
-                              optional_ptr<ErrorData> error = nullptr) override;
+  FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener = nullptr,
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override {
+    return Find(filename) ? FileExistence::EXISTS : FileExistence::MISSING;
+  }
   void RemoveFile(const std::string& filename,
                   optional_ptr<FileOpener> opener = nullptr) override;
   bool TryRemoveFile(const std::string& filename,
@@ -85,11 +90,13 @@ class MemoryFileSystem : public FileSystem {
 
   void Seek(FileHandle& handle, idx_t location) override;
   idx_t SeekPosition(FileHandle& handle) override;
-  bool CanSeek() override;
-  bool OnDiskFile(FileHandle& handle) override;
-  bool CanHandleFile(const std::string& fpath) override;
-  std::string GetName() const override;
-  std::string PathSeparator(const std::string& path) override;
+  bool CanSeek() override { return true; }
+  bool OnDiskFile(FileHandle& handle) override { return false; }
+  bool CanHandleFile(const std::string& fpath) override {
+    return absl::StartsWith(fpath, PREFIX);
+  }
+  std::string GetName() const override { return "MemoryFileSystem"; }
+  std::string PathSeparator(const std::string& path) override { return "/"; }
 
   //! Null for a heap or compacted file
   std::shared_ptr<InputFile> OpenBlockFile(

@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -71,8 +72,8 @@ duckdb::IcebergSnapshotScanInfo CurrentSnapshot(
 }
 
 int64_t RowsOf(const duckdb::IcebergManifestFile& manifest) {
-  return static_cast<int64_t>(*manifest.counts->added_rows_count +
-                              *manifest.counts->existing_rows_count);
+  return static_cast<int64_t>(*manifest.counts.added_rows_count +
+                              *manifest.counts.existing_rows_count);
 }
 
 bool Merges(duckdb::ClientContext& context,
@@ -164,7 +165,7 @@ IcebergManifestListEntry MergeBin(const IcebergWriter& writer, const Bin& bin) {
     }
     auto& entries = manifest->GetManifestEntries();
     irs::containers::ReserveMore(merged, entries.size());
-    std::move(entries.begin(), entries.end(), std::back_inserter(merged));
+    merged.append_range(std::views::as_rvalue(entries));
     entries.clear();
   }
   return RewriteManifest(writer,
@@ -232,7 +233,7 @@ IcebergManifests LoadManifests(duckdb::ClientContext& context,
                                                  manifests.entries);
   std::vector<IcebergManifestListEntry*> without_counts;
   for (auto& manifest : manifests.entries) {
-    if (!manifest.file.counts || !manifest.file.counts->Complete()) {
+    if (!manifest.file.counts.Complete()) {
       without_counts.push_back(&manifest);
     }
   }
@@ -332,7 +333,7 @@ void MergeManifests(const IcebergWriter& writer,
            manifest.GetManifestEntries().empty();
   });
   irs::containers::ReserveMore(manifests, merged.size());
-  std::move(merged.begin(), merged.end(), std::back_inserter(manifests));
+  manifests.append_range(std::views::as_rvalue(merged));
 }
 
 }  // namespace sdb::remote

@@ -22,25 +22,23 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/random/functions.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar/timestamptz/scalar_fast.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
 
-uint64_t UpperBits(hugeint_t uuid) {
-  return static_cast<uint64_t>(uuid.upper) ^ (uint64_t{1} << 63);
-}
-
 std::optional<uint32_t> VersionOf(hugeint_t uuid) {
   const bool standard = uuid.lower >> 62 == 0b10;
-  return standard
-           ? std::optional(static_cast<uint32_t>(UpperBits(uuid) >> 12 & 0xF))
-           : std::nullopt;
+  return standard ? std::optional(static_cast<uint32_t>(
+                      BaseUUID::UpperBits(uuid) >> 12 & 0xF))
+                  : std::nullopt;
 }
 
 std::optional<timestamp_t> TimestampOf(hugeint_t uuid) {
-  const auto bits = UpperBits(uuid);
+  const auto bits = BaseUUID::UpperBits(uuid);
   switch (VersionOf(uuid).value_or(0)) {
     case 1: {
       constexpr int64_t gregorian_to_unix_epoch =
@@ -59,13 +57,14 @@ std::optional<timestamp_t> TimestampOf(hugeint_t uuid) {
 }
 
 void ExtractVersionFunction(DataChunk& args, ExpressionState&, Vector& result) {
-  UnaryExecutor::Execute<hugeint_t, uint32_t>(args.data[0], result, VersionOf);
+  UnaryExecutor::Execute<hugeint_t, uint32_t>(
+    args.data[0], result, [](hugeint_t uuid) { return VersionOf(uuid); });
 }
 
 void ExtractTimestampFunction(DataChunk& args, ExpressionState&,
                               Vector& result) {
-  UnaryExecutor::Execute<hugeint_t, timestamp_t>(args.data[0], result,
-                                                 TimestampOf);
+  UnaryExecutor::Execute<hugeint_t, timestamp_t>(
+    args.data[0], result, [](hugeint_t uuid) { return TimestampOf(uuid); });
 }
 
 struct RandomLocalState : public FunctionLocalState {
@@ -82,10 +81,9 @@ void RandomFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<double>(result, args.size());
-  for (idx_t i = 0; i < args.size(); i++) {
-    result_data.WriteValue(lstate.random_engine.NextRandom());
-  }
+  FlatVector::SetSize(result, args.size());
+  lstate.random_engine.NextRandom(FlatVector::GetDataMutable<double>(result),
+                                  args.size());
 }
 
 template<typename T>
@@ -141,10 +139,10 @@ void GenerateUUIDv4Function(DataChunk& args, ExpressionState& state,
     downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
-  for (idx_t i = 0; i < args.size(); i++) {
-    result_data.WriteValue(UUIDv4::GenerateRandomUUID(lstate.random_engine));
-  }
+  FlatVector::SetSize(result, args.size());
+  UUIDv4::GenerateRandomUUIDs(lstate.random_engine,
+                              FlatVector::GetDataMutable<hugeint_t>(result),
+                              args.size());
 }
 
 void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,
@@ -155,8 +153,10 @@ void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
+  const auto millis = Timestamp::GetEpochMs(Timestamp::GetCurrentTimestamp());
   for (idx_t i = 0; i < args.size(); i++) {
-    result_data.WriteValue(UUIDv7::GenerateRandomUUID(lstate.random_engine));
+    result_data.WriteValue(
+      UUIDv7::GenerateRandomUUID(lstate.random_engine, millis));
   }
 }
 
@@ -165,18 +165,44 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
   auto& engine =
     downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state))
       .random_engine;
+  const auto& info = downCast<ICUDateFunc::BindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+  const timestamp_tz_t now{Timestamp::GetCurrentTimestamp()};
+  const auto moment =
+    info.lut ? ICUScalarFast::Moment::Of(*info.lut, now.value) : std::nullopt;
+  std::optional<TZCalendar> calendar;
   const auto shifts = args.data[0].Values<interval_t>();
   auto rows = FlatVector::Writer<hugeint_t>(result, args.size());
+  std::optional<interval_exact_t> added;
+  uint64_t millis = 0;
   for (idx_t row = 0; row < args.size(); row++) {
-    const auto shift = shifts[row];
-    if (!shift.IsValid()) {
+    const auto entry = shifts[row];
+    if (!entry.IsValid()) {
       rows.WriteNull();
       continue;
     }
-    const auto shifted =
-      Interval::Add(Timestamp::GetCurrentTimestamp(), shift.GetValue());
-    rows.WriteValue(
-      UUIDv7::GenerateRandomUUID(engine, Timestamp::GetEpochMs(shifted)));
+    const interval_exact_t shift{entry.GetValue()};
+    if (!added || *added != shift) {
+      timestamp_tz_t at;
+      if (!moment || (!moment->TryAddWithinPeriod(shift, at.value) &&
+                      !moment->TryAdd(*info.lut, shift, at.value))) {
+        if (!calendar) {
+          calendar.emplace(*info.calendar, info.cal_setting);
+        }
+        at = ICUDateFunc::Add(*calendar, now, shift);
+      }
+      millis = static_cast<uint64_t>(at.value) /
+               static_cast<uint64_t>(Interval::MICROS_PER_MSEC);
+      if (millis >= uint64_t{1} << 48) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+          ERR_MSG("timestamp out of range for UUID version 7"),
+          ERR_DETAIL("UUID version 7 supports timestamps from 1970-01-01 to "
+                     "approximately year 10889."));
+      }
+      added = shift;
+    }
+    rows.WriteValue(UUIDv7::GenerateRandomUUID(engine, millis));
   }
 }
 
@@ -223,6 +249,7 @@ ScalarFunctionSet UUIDv7Fun::GetFunctions() {
   auto shifted =
     VolatileFunction({}, LogicalType::UUID, GenerateShiftedUUIDv7Function);
   shifted.GetSignature().AddParameter("shift", LogicalType::INTERVAL);
+  shifted.SetBindCallback(ICUDateFunc::Bind);
   shifted.SetFallible();
   set.AddFunction(std::move(shifted));
   return set;

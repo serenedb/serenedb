@@ -1,0 +1,32 @@
+query
+SELECT json_transform('{"a":1}', NULL::VARCHAR) IS NULL AS no_shape,
+       from_json_strict('[1,2]'::JSON, NULL::VARCHAR) IS NULL AS strict_no_shape;
+----
+no_shape	strict_no_shape
+t	t
+
+statement error
+SELECT json_transform('{"a":1}', '{"a":');
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): Malformed JSON at byte 5 of input: unexpected end of data\.  Input: "\{"a":"\n$
+
+
+statement error
+SELECT json_transform_strict(doc, '{"a":["INTEGER"]}')
+FROM (VALUES ('{"a":[1]}'), (NULL), ('{"a":[1 2]}')) t(doc);
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): Malformed JSON at byte 8 of input: unexpected character\.  Input: "\{"a":\[1 2\]\}"\n$
+
+
+statement error
+SELECT json_transform_strict(doc, '{"a":["INTEGER"]}')
+FROM (VALUES ('{"a":false}'), (NULL), ('{"a":[1]}')) t(doc);
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): Expected ARRAY, but got BOOLEAN: false\n$
+
+
+statement error
+SELECT from_json_strict(doc, '"DATE[2]"')
+FROM (VALUES ('["2023-02-29","2023-03-01"]'), (NULL), ('["2024-02-29","2024-03-01"]')) t(doc);
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): date field value out of range: "2023-02-29"\n If this error occurred during read_json, line/object number information is approximate\n$

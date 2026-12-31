@@ -10,16 +10,25 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
+#include <algorithm>
 #include <bit>
 #include <optional>
 #include <span>
+#include <type_traits>
 
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/histogram_helpers.hpp"
@@ -31,30 +40,18 @@
 namespace duckdb {
 namespace {
 
-static constexpr int64_t MAX_APPROX_K = 1000000;
+constexpr int64_t MAX_APPROX_K = 1000000;
 
 struct ApproxTopKString {
-  ApproxTopKString() : str(UINT32_C(0)), hash(0) {}
-  ApproxTopKString(string_t str_p, hash_t hash_p) : str(str_p), hash(hash_p) {}
+  using absl_container_hash = irs::containers::KeptHash;
+
+  bool operator==(const ApproxTopKString& other) const {
+    return hash == other.hash && str == other.str;
+  }
 
   string_t str;
   hash_t hash;
 };
-
-struct ApproxTopKHash {
-  std::size_t operator()(const ApproxTopKString& k) const { return k.hash; }
-};
-
-struct ApproxTopKEquality {
-  bool operator()(const ApproxTopKString& a, const ApproxTopKString& b) const {
-    return Equals::Operation(a.str, b.str);
-  }
-};
-
-template<typename T>
-using approx_topk_map_t =
-  irs::containers::FlatHashMap<ApproxTopKString, T, ApproxTopKHash,
-                               ApproxTopKEquality>;
 
 // approx top k algorithm based on "A parallel space saving algorithm for
 // frequent items and the Hurwitz zeta distribution" arxiv link -
@@ -69,7 +66,7 @@ struct ApproxTopKValue {
   hash_t hash = 0;
   ArenaValue<string_t>* value = nullptr;
 
-  ApproxTopKString Key() const { return ApproxTopKString(key.value, hash); }
+  ApproxTopKString Key() const { return {key.value, hash}; }
   string_t Value() const {
     return value ? value->value : string_t(UINT32_C(0));
   }
@@ -93,11 +90,18 @@ struct InternalApproxTopKState {
   // a lookup map: string_t -> idx in "values" array
   std::unique_ptr<ApproxTopKValue[]> stored_values;
   std::vector<std::reference_wrapper<ApproxTopKValue>> values;
-  approx_topk_map_t<std::reference_wrapper<ApproxTopKValue>> lookup_map;
+  irs::containers::FlatHashMap<ApproxTopKString,
+                               std::reference_wrapper<ApproxTopKValue>>
+    lookup_map;
   std::vector<idx_t> filter;
   idx_t k = 0;
   idx_t capacity = 0;
   idx_t filter_mask;
+
+  template<typename Self>
+  auto& FilterSlot(this Self& self, hash_t hash) {
+    return self.filter[hash & self.filter_mask];
+  }
 
   void Initialize(idx_t kval) {
     static constexpr idx_t MONITORED_VALUES_RATIO = 3;
@@ -107,9 +111,10 @@ struct InternalApproxTopKState {
     D_ASSERT(lookup_map.empty());
     k = kval;
     if (k > MAX_APPROX_K) {
-      throw InvalidInputException(
-        "Requested 'k' (%d) is bigger than accepted max (%d)", kval,
-        MAX_APPROX_K);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Requested 'k' (", kval, ") is bigger than accepted max (",
+                MAX_APPROX_K, ")"));
     }
     capacity = kval * MONITORED_VALUES_RATIO;
     stored_values = std::make_unique_for_overwrite<ApproxTopKValue[]>(capacity);
@@ -130,35 +135,45 @@ struct InternalApproxTopKState {
       // we can always add this entry
       auto& val = stored_values[values.size()];
       val.index = values.size();
-      values.push_back(val);
+      values.emplace_back(val);
     }
     auto& value = values.back().get();
     if (value.count > 0) {
-      // the capacity is reached - we need to replace an entry
-
-      // we use the filter as an early out
-      // based on the hash - we find a slot in the filter
-      // instead of monitoring the value immediately, we add to the slot in the
-      // filter ONLY when the value in the filter exceeds the current min value,
-      // we start monitoring the value this speeds up the algorithm as switching
-      // monitor values means we need to erase/insert in the hash table
-      auto& filter_value = filter[key.hash & filter_mask];
-      if (filter_value + increment < value.count) {
-        // if the filter has a lower count than the current min count
-        // we can skip adding this entry (for now)
-        filter_value += increment;
-        return;
-      }
-      // the filter exceeds the min value - start monitoring this value
-      // erase the existing entry from the map
+      // the capacity is reached - replace the entry with the lowest count
+      // erase it from the map
       // and set the filter for the minimum value back to the current minimum
       // value
-      filter[value.hash & filter_mask] = value.count;
+      FilterSlot(value.hash) = value.count;
       lookup_map.erase(value.Key());
     }
     value.Assign(key, new_value, aggr_input.allocator);
     lookup_map.emplace(value.Key(), value);
     IncrementCount(value, increment);
+  }
+
+  bool IsFull() const { return values.size() == capacity; }
+
+  bool HasSparseFilter() const {
+    constexpr idx_t kSlotsPerValue = 4;
+    const auto used =
+      absl::c_count_if(filter, [](const idx_t count) { return count != 0; });
+    return static_cast<idx_t>(used) * kSlotsPerValue <= filter.size();
+  }
+
+  bool CountInFilter(const ApproxTopKString& key) {
+    if (!IsFull()) {
+      return false;
+    }
+    // instead of monitoring the value immediately, we add to its slot in the
+    // filter ONLY when the slot reaches the current min count, we start
+    // monitoring the value this speeds up the algorithm as switching monitor
+    // values means we need to erase/insert in the hash table
+    auto& filter_value = FilterSlot(key.hash);
+    if (filter_value + 1 < values.back().get().count) {
+      filter_value++;
+      return true;
+    }
+    return false;
   }
 
   void IncrementCount(ApproxTopKValue& value, idx_t increment = 1) {
@@ -212,15 +227,17 @@ struct ApproxTopKState {
 
   const InternalApproxTopKState& GetState() const {
     if (!state) {
-      throw InternalException("No state available");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No state available"));
     }
     return *state;
   }
 };
 
 struct ApproxTopKOperation {
-  static void Operation(ApproxTopKState& aggr_state, const string_t& key,
-                        const string_t& value, AggregateInputData& aggr_input,
+  static void Operation(ApproxTopKState& aggr_state,
+                        const ApproxTopKString& key, const string_t& value,
+                        AggregateInputData& aggr_input,
                         const Vector& top_k_vector, idx_t offset) {
     auto& state = aggr_state.GetState();
     if (state.values.empty()) {
@@ -229,29 +246,32 @@ struct ApproxTopKOperation {
       auto top_k_format = top_k_vector.Values<int64_t>();
       auto top_k_entry = top_k_format[offset];
       if (!top_k_entry.IsValid()) {
-        throw InvalidInputException(
-          "Invalid input for approx_top_k: k value cannot be NULL");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG("Invalid input for approx_top_k: k value cannot be NULL"));
       }
       auto kval = top_k_entry.GetValue();
       if (kval <= 0) {
-        throw InvalidInputException(
-          "Invalid input for approx_top_k: k value must be > 0");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid input for approx_top_k: k value must be > 0"));
       }
       if (kval >= MAX_APPROX_K) {
-        throw InvalidInputException(
-          "Invalid input for approx_top_k: k value must be < %d", MAX_APPROX_K);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid input for approx_top_k: k value must be < ",
+                  MAX_APPROX_K));
       }
       state.Initialize(UnsafeNumericCast<idx_t>(kval));
     }
-    ApproxTopKString topk_string(key, Hash(key));
-    auto entry = state.lookup_map.find(topk_string);
+    auto entry = state.lookup_map.find(key);
     if (entry != state.lookup_map.end()) {
       // the input is monitored - increment the count
       state.IncrementCount(entry->second.get());
-    } else {
+    } else if (!state.CountInFilter(key)) {
       // the input is not monitored - replace the first entry with the current
       // entry and increment
-      state.InsertOrReplaceEntry(topk_string, value, aggr_input);
+      state.InsertOrReplaceEntry(key, value, aggr_input);
     }
   }
 
@@ -269,75 +289,78 @@ struct ApproxTopKOperation {
       return;
     }
     source.Verify();
-    auto min_source = source.values.size() < source.capacity
-                        ? 0
-                        : source.values.back().get().count;
-    idx_t min_target;
     if (target.values.empty()) {
-      min_target = 0;
       target.Initialize(source.k);
-    } else {
-      if (source.k != target.k) {
-        throw NotImplementedException(
+    } else if (source.k != target.k) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
           "Approx Top K - cannot combine approx_top_K with different k values. "
-          "K values must be the same for all entries within the same group");
+          "K values must be the same for all entries within the same group"));
+    }
+    D_ASSERT(source.filter.size() == target.filter.size());
+    const bool one_is_exact = !source.IsFull() || !target.IsFull();
+    const bool source_filter_counts = one_is_exact || source.HasSparseFilter();
+    const bool target_filter_counts = one_is_exact || target.HasSparseFilter();
+    absl::InlinedVector<idx_t, 32> untracked_counts;
+    untracked_counts.reserve(source.values.size());
+    for (auto& source_entry : source.values) {
+      auto& val = source_entry.get();
+      idx_t merged_count = 0;
+      if (!target.lookup_map.contains(val.Key())) {
+        merged_count =
+          val.count + (target_filter_counts ? target.FilterSlot(val.hash) : 0);
       }
-      min_target = target.values.size() < target.capacity
-                     ? 0
-                     : target.values.back().get().count;
+      untracked_counts.push_back(merged_count);
     }
     // for all entries in target
     // check if they are tracked in source
     //     if they do - add the tracked count
-    //     if they do not - add the minimum count
+    //     if they do not - add what the filter of source has counted, unless
+    //     too many values share its slots
     for (idx_t target_idx = 0; target_idx < target.values.size();
          target_idx++) {
       auto& val = target.values[target_idx].get();
       auto source_entry = source.lookup_map.find(val.Key());
-      idx_t increment = min_source;
+      idx_t increment = 0;
       if (source_entry != source.lookup_map.end()) {
         increment = source_entry->second.get().count;
+      } else if (source_filter_counts) {
+        increment = source.FilterSlot(val.hash);
       }
       if (increment == 0) {
         continue;
       }
       target.IncrementCount(val, increment);
     }
-    // now for each entry in source, if it is not tracked by the target, at the
-    // target minimum
-    for (auto& source_entry : source.values) {
-      auto& source_val = source_entry.get();
-      auto target_entry = target.lookup_map.find(source_val.Key());
-      if (target_entry != target.lookup_map.end()) {
-        // already tracked - no need to add anything
-        continue;
-      }
-      auto new_count = source_val.count + min_target;
-      idx_t increment;
-      if (target.values.size() >= target.capacity) {
-        idx_t current_min =
-          target.values.empty() ? 0 : target.values.back().get().count;
-        D_ASSERT(target.values.size() == target.capacity);
-        // target already has capacity values
-        // check if we should insert this entry
-        if (new_count <= current_min) {
-          // if we do not we can skip this entry
-          continue;
-        }
-        increment = new_count - current_min;
-      } else {
-        // target does not have capacity entries yet
-        // just add this entry with the full count
-        increment = new_count;
-      }
-      target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(),
-                                  aggr_input, increment);
-    }
-    // copy over the filter
-    D_ASSERT(source.filter.size() == target.filter.size());
+    // copy over the filter before evicting, so that an evicted value sets its
+    // slot to its merged count
     for (idx_t filter_idx = 0; filter_idx < source.filter.size();
          filter_idx++) {
       target.filter[filter_idx] += source.filter[filter_idx];
+    }
+    // now for each entry in source, if it is not tracked by the target
+    for (idx_t source_idx = 0; source_idx < source.values.size();
+         source_idx++) {
+      const auto merged_count = untracked_counts[source_idx];
+      if (merged_count == 0) {
+        // already tracked - no need to add anything
+        continue;
+      }
+      auto& source_val = source.values[source_idx].get();
+      idx_t current_min = 0;
+      if (target.IsFull()) {
+        // target already has capacity values
+        // check if we should insert this entry
+        current_min = target.values.back().get().count;
+        if (merged_count <= current_min) {
+          // if we do not we can skip this entry
+          target.FilterSlot(source_val.hash) += source_val.count;
+          continue;
+        }
+      }
+      target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(),
+                                  aggr_input, merged_count - current_min);
     }
     target.Verify();
   }
@@ -352,7 +375,9 @@ struct ApproxTopKOperation {
 
 template<typename OP, bool HAS_KEY>
 struct ApproxTopKInput {
-  ApproxTopKInput(const Vector& value_vector, const Vector& key_vector) {
+  ApproxTopKInput(const Vector& value_vector, const Vector& key_vector,
+                  idx_t count)
+    : hash_state(LogicalType::HASH, std::max<idx_t>(count, 1)) {
     OP::PrepareData(value_vector, value_state, values);
     if constexpr (HAS_KEY) {
       auto& sort_keys = key_state.emplace(
@@ -361,32 +386,49 @@ struct ApproxTopKInput {
                                           sort_keys);
       sort_keys.ToUnifiedFormat(keys);
     }
+    VectorOperations::Hash(HashedVector(value_vector), hash_state, count);
+    hash_state.ToUnifiedFormat(hashes);
   }
 
   bool IsValid(idx_t row) const {
     return values.validity.RowIsValid(values.sel->get_index(row));
   }
-  string_t Key(idx_t row) const { return String(HAS_KEY ? keys : values, row); }
+  ApproxTopKString Key(idx_t row) const {
+    return {At<string_t>(HAS_KEY ? keys : values, row),
+            At<hash_t>(hashes, row)};
+  }
   string_t Value(idx_t row) const {
-    return HAS_KEY ? String(values, row) : string_t(UINT32_C(0));
+    return HAS_KEY ? At<string_t>(values, row) : string_t(UINT32_C(0));
   }
 
  private:
-  static string_t String(const UnifiedVectorFormat& format, idx_t row) {
-    return UnifiedVectorFormat::GetData<string_t>(
-      format)[format.sel->get_index(row)];
+  const Vector& HashedVector(const Vector& value_vector) const {
+    if constexpr (HAS_KEY) {
+      return *key_state;
+    } else if constexpr (std::is_same_v<decltype(value_state), Vector>) {
+      return value_state;
+    } else {
+      return value_vector;
+    }
+  }
+  template<typename T>
+  static T At(const UnifiedVectorFormat& format, idx_t row) {
+    return UnifiedVectorFormat::GetData<T>(format)[format.sel->get_index(row)];
   }
 
   decltype(OP::CreateExtraState()) value_state = OP::CreateExtraState();
   std::optional<Vector> key_state;
+  Vector hash_state;
   UnifiedVectorFormat values;
   UnifiedVectorFormat keys;
+  UnifiedVectorFormat hashes;
 };
 
 template<typename OP, bool HAS_KEY>
 void ApproxTopKUpdate(Vector inputs[], AggregateInputData& aggr_input,
                       idx_t input_count, Vector& state_vector, idx_t count) {
-  const ApproxTopKInput<OP, HAS_KEY> input(inputs[0], inputs[input_count - 1]);
+  const ApproxTopKInput<OP, HAS_KEY> input(inputs[0], inputs[input_count - 1],
+                                           count);
   auto states = state_vector.Values<ApproxTopKState*>();
   for (idx_t i = 0; i < count; i++) {
     if (input.IsValid(i)) {
@@ -582,8 +624,8 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
 
   // encode the values - this maps them to the same representation the state
   // stores (e.g. as sort keys)
-  const ApproxTopKInput<OP, HAS_KEY> values(value_fields[0],
-                                            value_fields.back());
+  const ApproxTopKInput<OP, HAS_KEY> values(
+    value_fields[0], value_fields.back(), ListVector::GetListSize(value_lists));
   auto count_data = FlatVector::GetData<uint64_t>(value_fields[1]);
   auto filter_data =
     FlatVector::GetData<uint64_t>(ListVector::GetChild(filter_lists));
@@ -601,9 +643,9 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
     target.Initialize(k_data[i]);
     if (value_entries[i].length > target.capacity ||
         filter_entries[i].length != target.filter.size()) {
-      throw InvalidInputException(
-        "Invalid approx_top_k state - "
-        "the values/filter sizes do not match the k value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid approx_top_k state - the values/filter "
+                              "sizes do not match the k value"));
     }
     // insert the values - these are ordered by descending count, keeping
     // "values" sorted
@@ -611,41 +653,43 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
          value_idx++) {
       const auto idx = value_entries[i].offset + value_idx;
       if (!values.IsValid(idx)) {
-        throw InvalidInputException(
-          "Invalid approx_top_k state - the state values cannot be NULL");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG(
+            "Invalid approx_top_k state - the state values cannot be NULL"));
       }
 
       auto& val = target.stored_values[target.values.size()];
       val.index = target.values.size();
-      target.values.push_back(val);
+      target.values.emplace_back(val);
 
-      const auto key = values.Key(idx);
-      val.Assign(ApproxTopKString(key, Hash(key)), values.Value(idx),
-                 allocator);
+      val.Assign(values.Key(idx), values.Value(idx), allocator);
       if (!target.lookup_map.emplace(val.Key(), val).second) {
-        throw InvalidInputException(
-          "Invalid approx_top_k state - the state values must be unique");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(
+            "Invalid approx_top_k state - the state values must be unique"));
       }
       val.count = count_data[idx];
       if (val.count == 0) {
-        throw InvalidInputException(
-          "Invalid approx_top_k state - the state values must have a count > "
-          "0");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid approx_top_k state - the state values "
+                                "must have a count > 0"));
       }
       if (value_idx > 0 &&
           val.count > target.values[value_idx - 1].get().count) {
-        throw InvalidInputException(
-          "Invalid approx_top_k state - the state values must be ordered by "
-          "descending count");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid approx_top_k state - the state values "
+                                "must be ordered by descending count"));
       }
     }
     const std::span filter(filter_data + filter_entries[i].offset,
                            filter_entries[i].length);
     if (target.values.size() < target.capacity &&
         absl::c_any_of(filter, [](const auto value) { return value != 0; })) {
-      throw InvalidInputException(
-        "Invalid approx_top_k state - the filter must be empty unless the "
-        "state holds 3 * k values");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid approx_top_k state - the filter must be "
+                              "empty unless the state holds 3 * k values"));
     }
     absl::c_copy(filter, target.filter.begin());
     target.Verify();
@@ -667,15 +711,17 @@ std::unique_ptr<FunctionData> ApproxTopKBind(
   auto& arguments = input.GetArguments();
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   // k must be constant
   auto k = input.GetConstant(1);
   const auto type = arguments[0]->GetReturnType();
   auto key = arguments[0]->Copy();
-  const bool has_key = ExpressionBinder::PushCollation(
-    input.GetClientContext(), key, type, CollationType::EQUALITY_COLLATIONS);
+  const bool has_key =
+    ExpressionBinder::PushCollation(input.GetClientContext(), key, type,
+                                    CollationType::EQUALITY_COLLATIONS) ||
+    TypeVisitor::Contains(type, LogicalTypeId::INTERVAL);
   irs::Resolve(has_key, [&]<bool HAS_KEY> {
     if (type.id() == LogicalTypeId::VARCHAR) {
       SetApproxTopKCallbacks<HistogramStringFunctor, HAS_KEY>(function);
@@ -723,6 +769,7 @@ AggregateFunction ApproxTopKFun::GetFunction() {
                               ApproxTopKExportState<VALUES, false>,
                               ApproxTopKImportState<VALUES, false>);
   fun.SetUnbindCallback(ApproxTopKUnbind);
+  fun.SetFallible();
   return fun;
 }
 

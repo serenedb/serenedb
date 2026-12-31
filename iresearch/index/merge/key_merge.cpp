@@ -123,9 +123,7 @@ class SegmentKeyReader final : public PresortedMergeReader {
       duckdb::Vector padded{column.type, count};
       duckdb::VectorOperations::Copy(batch, padded, stored, 0, 0);
       duckdb::FlatVector::SetSize(padded, count);
-      for (auto row = stored; row != count; ++row) {
-        duckdb::FlatVector::SetNull(padded, row, true);
-      }
+      duckdb::FlatVector::SetNulls(padded, stored, count);
       out.Reference(padded);
     }
     keys.SetCardinalityUnsafe(count);
@@ -607,7 +605,7 @@ void KeyOrder::Begin(size_t partitions) {
 std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
   const auto call = [](auto&& work) {
     return MakeFunctionItem(
-      [work = std::forward<decltype(work)>(work)]() mutable {
+      [work = std::forward<decltype(work)>(work)] mutable {
         work();
         return false;
       });
@@ -749,7 +747,7 @@ SortFootprint InputSortFootprint(const SegmentView& input,
   for (const auto* column : columns.Columns()) {
     footprint.widest_column =
       std::max(footprint.widest_column, columns.DecodedBytes(column->Id()));
-    null_row = std::max(null_row, NullRowBytes(column->Type()));
+    null_row = std::max(null_row, duckdb::VectorRowBytes(column->Type()));
   }
   footprint.widest_column =
     std::max(footprint.widest_column, footprint.rows * null_row);

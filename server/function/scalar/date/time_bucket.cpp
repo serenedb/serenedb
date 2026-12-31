@@ -11,15 +11,18 @@
 
 #include <absl/functional/overload.h>
 
+#include <array>
+#include <optional>
+#include <type_traits>
+
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
-#include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -27,414 +30,248 @@
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
-#include "server/function/scalar/timestamptz/zoned_date_functions.hpp"
+#include "server/function/scalar/timestamptz/bucket.hpp"
+#include "server/function/scalar/timestamptz/constant_args.hpp"
 
 namespace duckdb {
 namespace {
 
 template<typename T>
-timestamp_t ToBucketTimestamp(const T& t) {
-  return Cast::template Operation<T, timestamp_t>(t);
-}
-
-template<>
-timestamp_t ToBucketTimestamp(const dtime_t& t) {
-  return Timestamp::FromDatetime(date_t::epoch(), t);
-}
-
-template<typename T>
-bool TryToBucketTimestamp(const T& t, timestamp_t& result) {
-  return TryCast::Operation(t, result);
-}
-
-template<>
-bool TryToBucketTimestamp(const dtime_t& t, timestamp_t& result) {
-  result = timestamp_t(t.value);
-  return true;
+bool FitsBucketTimestamp(T t) {
+  if constexpr (std::is_same_v<T, date_t>) {
+    timestamp_t result;
+    return TryCast::Operation(t, result);
+  } else {
+    return true;
+  }
 }
 
 template<typename T>
-date_t ToBucketDate(const T& t) {
-  return Cast::template Operation<T, date_t>(t);
-}
-
-template<>
-date_t ToBucketDate(const dtime_t& t) {
-  return date_t::epoch();
-}
-
-template<typename T>
-T FromBucketTimestamp(const timestamp_t& t) {
-  return Cast::template Operation<timestamp_t, T>(t);
-}
-
-template<>
-dtime_t FromBucketTimestamp(const timestamp_t& t) {
-  return Timestamp::GetTime(t);
+timestamp_t ToBucketTimestamp(T t) {
+  if constexpr (std::is_same_v<T, date_t>) {
+    timestamp_t result;
+    if (!TryCast::Operation(t, result)) [[unlikely]] {
+      Timestamp::ThrowOutOfRange();
+    }
+    return result;
+  } else {
+    return timestamp_t(t.value);
+  }
 }
 
 template<typename T>
-T FromBucketDate(const date_t& t) {
-  return Cast::template Operation<date_t, T>(t);
+date_t ToBucketDate(T t) {
+  if constexpr (std::is_same_v<T, date_t>) {
+    return t;
+  } else {
+    return Timestamp::GetDate(ToBucketTimestamp(t));
+  }
 }
 
-template<>
-dtime_t FromBucketDate(const date_t& t) {
-  return dtime_t(0);
+template<typename T>
+T FromBucketTimestamp(timestamp_t t) {
+  if constexpr (std::is_same_v<T, date_t>) {
+    return Timestamp::GetDate(t);
+  } else if constexpr (std::is_same_v<T, dtime_t>) {
+    return Timestamp::GetTime(t);
+  } else {
+    return T(t);
+  }
+}
+
+template<typename T>
+T FromBucketDate(date_t t) {
+  if constexpr (std::is_same_v<T, date_t>) {
+    return t;
+  } else if constexpr (std::is_same_v<T, dtime_t>) {
+    return dtime_t(0);
+  } else {
+    return T(ToBucketTimestamp(t));
+  }
 }
 
 struct TimeBucket {
-  constexpr static const int64_t DEFAULT_ORIGIN_MICROS =
-    DateTrunc::BUCKET_ORIGIN_MICROS;
-  constexpr static const int32_t DEFAULT_ORIGIN_MONTHS =
-    DateTrunc::BUCKET_ORIGIN_MONTHS;
+  using Unit = DateTruncUnit::Unit;
 
-  enum struct BucketWidthType : uint8_t {
-    CONVERTIBLE_TO_MICROS,
-    CONVERTIBLE_TO_MONTHS,
-    UNCLASSIFIED,
-  };
-
-  static inline BucketWidthType ClassifyBucketWidth(
-    const interval_t bucket_width) {
-    if (bucket_width.months == 0 && Interval::GetMicro(bucket_width) > 0) {
-      return BucketWidthType::CONVERTIBLE_TO_MICROS;
-    } else if (bucket_width.months > 0 && bucket_width.days == 0 &&
-               bucket_width.micros == 0) {
-      return BucketWidthType::CONVERTIBLE_TO_MONTHS;
-    } else {
-      return BucketWidthType::UNCLASSIFIED;
-    }
-  }
-
-  static inline BucketWidthType ClassifyBucketWidthErrorThrow(
-    const interval_t bucket_width) {
-    if (bucket_width.months == 0) {
-      int64_t bucket_width_micros = Interval::GetMicro(bucket_width);
-      if (bucket_width_micros <= 0) {
-        throw NotImplementedException("Period must be greater than 0");
-      }
-      return BucketWidthType::CONVERTIBLE_TO_MICROS;
-    } else if (bucket_width.months != 0 && bucket_width.days == 0 &&
-               bucket_width.micros == 0) {
-      if (bucket_width.months < 0) {
-        throw NotImplementedException("Period must be greater than 0");
-      }
-      return BucketWidthType::CONVERTIBLE_TO_MONTHS;
-    } else {
-      throw NotImplementedException(
-        "Month intervals cannot have day or time component");
-    }
+  template<typename T>
+  static bool IsMixed(const interval_t& width) {
+    return std::is_same_v<T, timestamp_tz_t> && width.days != 0 &&
+           width.micros != 0;
   }
 
   template<typename T>
-  static inline int32_t EpochMonths(T ts) {
-    date_t ts_date = Cast::template Operation<T, date_t>(ts);
-    return (Date::ExtractYear(ts_date) - 1970) * 12 +
-           Date::ExtractMonth(ts_date) - 1;
+  static std::optional<DateTruncUnit> TryUnit(const interval_t& width) {
+    return IsMixed<T>(width) ? std::nullopt : DateTrunc::BucketUnit(width);
   }
 
-  static inline timestamp_t WidthConvertibleToMicrosCommon(
-    int64_t bucket_width_micros, int64_t ts_micros, int64_t origin_micros) {
-    int64_t past = DateTrunc::FloorMod(ts_micros, bucket_width_micros) -
-                   DateTrunc::FloorMod(origin_micros, bucket_width_micros);
-    if (past < 0) {
-      past += bucket_width_micros;
+  [[noreturn]] static void ThrowInvalidWidth(const interval_t& width,
+                                             bool mixed) {
+    if (width.months != 0 && (width.days != 0 || width.micros != 0)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Month intervals cannot have day or time component"));
     }
-    timestamp_t result;
-    if (!TrySubtractOperator::Operation(ts_micros, past, result.value) ||
-        !result.IsFinite()) {
-      DateTrunc::ThrowOutOfRange();
+    if (mixed) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Day intervals cannot have time component"));
     }
-    return result;
+    [[maybe_unused]] const auto period =
+      width.months != 0 ? width.months : Interval::GetMicro(width);
+    D_ASSERT(period <= 0);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Period must be greater than 0"));
   }
 
-  static inline date_t WidthConvertibleToMonthsCommon(
-    int32_t bucket_width_months, int32_t ts_months, int32_t origin_months) {
-    origin_months %= bucket_width_months;
-    ts_months =
-      SubtractOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-        ts_months, origin_months);
-
-    int32_t result_months =
-      (ts_months / bucket_width_months) * bucket_width_months;
-    if (ts_months < 0 && ts_months % bucket_width_months != 0) {
-      result_months =
-        SubtractOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-          result_months, bucket_width_months);
+  template<typename T>
+  static DateTruncUnit UnitOf(const interval_t& width) {
+    const auto unit = TryUnit<T>(width);
+    if (!unit) [[unlikely]] {
+      ThrowInvalidWidth(width, IsMixed<T>(width));
     }
-    result_months =
-      AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-        result_months, origin_months);
-
-    int32_t year = (result_months < 0 && result_months % 12 != 0)
-                     ? 1970 + result_months / 12 - 1
-                     : 1970 + result_months / 12;
-    int32_t month = (result_months < 0 && result_months % 12 != 0)
-                      ? result_months % 12 + 13
-                      : result_months % 12 + 1;
-
-    return Date::FromDate(year, month, 1);
+    return *unit;
   }
 
-  struct WidthConvertibleToMicrosBinaryOperator {
-    template<typename TA, typename TB, typename TR>
-    static inline TR Operation(TA bucket_width, TB ts) {
-      if (!Value::IsFinite(ts)) {
-        return Cast::template Operation<TB, TR>(ts);
-      }
-      int64_t bucket_width_micros = Interval::GetMicro(bucket_width);
-      int64_t ts_micros =
-        Timestamp::GetEpochMicroSeconds(ToBucketTimestamp<TB>(ts));
-      return FromBucketTimestamp<TR>(WidthConvertibleToMicrosCommon(
-        bucket_width_micros, ts_micros, DEFAULT_ORIGIN_MICROS));
-    }
-  };
+  template<typename T>
+  static int64_t MonthIndex(T ts) {
+    return DateTrunc::MonthIndex(int64_t{ToBucketDate(ts).days});
+  }
 
-  struct WidthConvertibleToMonthsBinaryOperator {
-    template<typename TA, typename TB, typename TR>
-    static inline TR Operation(TA bucket_width, TB ts) {
-      if (!Value::IsFinite(ts)) {
-        return Cast::template Operation<TB, TR>(ts);
-      }
-      int32_t ts_months = EpochMonths(ToBucketDate(ts));
-      return FromBucketDate<TR>(WidthConvertibleToMonthsCommon(
-        bucket_width.months, ts_months, DEFAULT_ORIGIN_MONTHS));
+  template<typename T>
+  static T Start(const DateTruncUnit& unit, T ts) {
+    if (!Value::IsFinite(ts)) {
+      return ts;
     }
-  };
+    if (unit.unit == Unit::MICROS) {
+      return FromBucketTimestamp<T>(DateTrunc::BucketStart(
+        ToBucketTimestamp(ts).value, unit.width, unit.anchor));
+    }
+    const auto months =
+      DateTrunc::FloorDiv(MonthIndex(ts) - unit.anchor, unit.width) *
+        unit.width +
+      unit.anchor;
+    const auto year =
+      DateTrunc::FloorDiv<int64_t>(months, Interval::MONTHS_PER_YEAR);
+    return FromBucketDate<T>(Date::FromDate(
+      static_cast<int32_t>(year),
+      static_cast<int32_t>(months - year * Interval::MONTHS_PER_YEAR + 1), 1));
+  }
 
-  struct BinaryOperator {
-    template<typename TA, typename TB, typename TR>
-    static inline TR Operation(TA bucket_width, TB ts) {
-      BucketWidthType bucket_width_type =
-        ClassifyBucketWidthErrorThrow(bucket_width);
-      switch (bucket_width_type) {
-        case BucketWidthType::CONVERTIBLE_TO_MICROS:
-          return WidthConvertibleToMicrosBinaryOperator::Operation<TA, TB, TR>(
-            bucket_width, ts);
-        case BucketWidthType::CONVERTIBLE_TO_MONTHS:
-          return WidthConvertibleToMonthsBinaryOperator::Operation<TA, TB, TR>(
-            bucket_width, ts);
-        default:
-          throw NotImplementedException(
-            "Bucket type not implemented for TIME_BUCKET");
-      }
-    }
-  };
+  template<typename T>
+  static void SetOrigin(DateTruncUnit& unit, T origin) {
+    unit.anchor = DateTrunc::FloorMod(unit.unit == Unit::MONTHS
+                                        ? MonthIndex(origin)
+                                        : ToBucketTimestamp(origin).value,
+                                      unit.width);
+  }
 
-  struct OffsetWidthConvertibleToMicrosTernaryOperator {
-    template<typename TA, typename TB, typename TC, typename TR>
-    static inline TR Operation(TA bucket_width, TB ts, TC offset) {
-      if (!Value::IsFinite(ts)) {
-        return Cast::template Operation<TB, TR>(ts);
-      }
-      int64_t bucket_width_micros = Interval::GetMicro(bucket_width);
-      int64_t ts_micros = Timestamp::GetEpochMicroSeconds(
-        Interval::Add(ToBucketTimestamp(ts), Interval::Invert(offset)));
-      return FromBucketTimestamp<TR>(
-        Interval::Add(WidthConvertibleToMicrosCommon(
-                        bucket_width_micros, ts_micros, DEFAULT_ORIGIN_MICROS),
-                      offset));
+  template<typename T>
+  static T WithOffset(const interval_t& width, T ts, const interval_t& offset) {
+    const auto unit = UnitOf<T>(width);
+    if (!Value::IsFinite(ts)) {
+      return ts;
     }
-  };
+    const auto shifted =
+      Interval::Add(ToBucketTimestamp(ts), Interval::Invert(offset));
+    return FromBucketTimestamp<T>(Interval::Add(Start(unit, shifted), offset));
+  }
 
-  struct OffsetWidthConvertibleToMonthsTernaryOperator {
-    template<typename TA, typename TB, typename TC, typename TR>
-    static inline TR Operation(TA bucket_width, TB ts, TC offset) {
-      if (!Value::IsFinite(ts)) {
-        return Cast::template Operation<TB, TR>(ts);
-      }
-      int32_t ts_months = EpochMonths(
-        Interval::Add(ToBucketTimestamp(ts), Interval::Invert(offset)));
-      return FromBucketTimestamp<TR>(
-        Interval::Add(ToBucketTimestamp(WidthConvertibleToMonthsCommon(
-                        bucket_width.months, ts_months, DEFAULT_ORIGIN_MONTHS)),
-                      offset));
+  template<typename T>
+  static std::optional<T> WithOrigin(const interval_t& width, T ts, T origin) {
+    if (!Value::IsFinite(origin)) {
+      return std::nullopt;
     }
-  };
+    auto unit = UnitOf<T>(width);
+    if (Value::IsFinite(ts)) {
+      SetOrigin(unit, origin);
+    }
+    return Start(unit, ts);
+  }
 
-  struct OffsetTernaryOperator {
-    template<typename TA, typename TB, typename TC, typename TR>
-    static inline TR Operation(TA bucket_width, TB ts, TC offset) {
-      BucketWidthType bucket_width_type =
-        ClassifyBucketWidthErrorThrow(bucket_width);
-      switch (bucket_width_type) {
-        case BucketWidthType::CONVERTIBLE_TO_MICROS:
-          return OffsetWidthConvertibleToMicrosTernaryOperator::Operation<
-            TA, TB, TC, TR>(bucket_width, ts, offset);
-        case BucketWidthType::CONVERTIBLE_TO_MONTHS:
-          return OffsetWidthConvertibleToMonthsTernaryOperator::Operation<
-            TA, TB, TC, TR>(bucket_width, ts, offset);
-        default:
-          throw NotImplementedException(
-            "Bucket type not implemented for TIME_BUCKET");
-      }
-    }
-  };
-
-  struct OriginWidthConvertibleToMicrosTernaryOperator {
-    template<typename TA, typename TB, typename TC, typename TR>
-    static inline TR Operation(TA bucket_width, TB ts, TC origin) {
-      if (!Value::IsFinite(ts)) {
-        return Cast::template Operation<TB, TR>(ts);
-      }
-      int64_t bucket_width_micros = Interval::GetMicro(bucket_width);
-      int64_t ts_micros =
-        Timestamp::GetEpochMicroSeconds(ToBucketTimestamp(ts));
-      int64_t origin_micros =
-        Timestamp::GetEpochMicroSeconds(ToBucketTimestamp(origin));
-      return FromBucketTimestamp<TR>(WidthConvertibleToMicrosCommon(
-        bucket_width_micros, ts_micros, origin_micros));
-    }
-  };
-
-  struct OriginWidthConvertibleToMonthsTernaryOperator {
-    template<typename TA, typename TB, typename TC, typename TR>
-    static inline TR Operation(TA bucket_width, TB ts, TC origin) {
-      if (!Value::IsFinite(ts)) {
-        return Cast::template Operation<TB, TR>(ts);
-      }
-      int32_t ts_months = EpochMonths(ToBucketDate(ts));
-      int32_t origin_months = EpochMonths(ToBucketDate(origin));
-      return FromBucketDate<TR>(WidthConvertibleToMonthsCommon(
-        bucket_width.months, ts_months, origin_months));
-    }
-  };
-
-  struct OriginTernaryOperator {
-    template<typename TA, typename TB, typename TC, typename TR>
-    static inline std::optional<TR> Operation(TA bucket_width, TB ts,
-                                              TC origin) {
-      if (!Value::IsFinite(origin)) {
-        return std::nullopt;
-      }
-      BucketWidthType bucket_width_type =
-        ClassifyBucketWidthErrorThrow(bucket_width);
-      switch (bucket_width_type) {
-        case BucketWidthType::CONVERTIBLE_TO_MICROS:
-          return OriginWidthConvertibleToMicrosTernaryOperator::Operation<
-            TA, TB, TC, TR>(bucket_width, ts, origin);
-        case BucketWidthType::CONVERTIBLE_TO_MONTHS:
-          return OriginWidthConvertibleToMonthsTernaryOperator::Operation<
-            TA, TB, TC, TR>(bucket_width, ts, origin);
-        default:
-          throw NotImplementedException(
-            "Bucket type not implemented for TIME_BUCKET");
-      }
-    }
-  };
+  template<typename T, typename FALLBACK>
+  static void Execute(DataChunk& args, Vector& result,
+                      const std::optional<DateTruncUnit>& unit,
+                      FALLBACK&& fallback) {
+    UnaryExecutor::Execute<T, T>(
+      args.data[1], result, args.size(),
+      absl::Overload{
+        [&](T ts) { return unit ? Start(*unit, ts) : fallback(ts); },
+        BucketStartBatch(unit),
+      });
+  }
 };
 
 template<typename T>
 void TimeBucketFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
   D_ASSERT(args.ColumnCount() == 2);
-
-  const auto& bucket_width_arg = args.data[0];
-  const auto& ts_arg = args.data[1];
-
-  if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    if (ConstantVector::IsNull(bucket_width_arg)) {
-      throw InternalException("DateSub called with constant NULL part");
-    }
-    const auto bucket_width =
-      *ConstantVector::GetData<interval_t>(bucket_width_arg);
-    const auto bucket = [&](T ts) {
-      return TimeBucket::BinaryOperator::Operation<interval_t, T, T>(
-        bucket_width, ts);
-    };
-    UnaryExecutor::Execute<T, T>(
-      ts_arg, result, args.size(),
-      absl::Overload{bucket,
-                     BucketStartBatch(DateTrunc::BucketUnit(bucket_width))});
-  } else {
-    BinaryExecutor::Execute<interval_t, T, T>(
-      bucket_width_arg, ts_arg, result,
-      TimeBucket::BinaryOperator::Operation<interval_t, T, T>);
+  const auto start = [](interval_t width, T ts) {
+    return TimeBucket::Start(TimeBucket::UnitOf<T>(width), ts);
+  };
+  interval_t width;
+  if (!ICUConstantArgs::TryGet(args.data[0], width)) {
+    BinaryExecutor::Execute<interval_t, T, T>(args.data[0], args.data[1],
+                                              result, start);
+    return;
   }
+  TimeBucket::Execute<T>(args, result, TimeBucket::TryUnit<T>(width),
+                         [&](T ts) { return start(width, ts); });
 }
 
 template<typename T>
 void TimeBucketOffsetFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
   D_ASSERT(args.ColumnCount() == 3);
-
-  const auto& bucket_width_arg = args.data[0];
-  const auto& ts_arg = args.data[1];
-  const auto& offset_arg = args.data[2];
-
-  const bool constant_width =
-    bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  if (constant_width && ConstantVector::IsNull(bucket_width_arg)) {
-    throw InternalException(
-      "TimeBucketOffset called with constant NULL bucket width");
-  }
-  if (constant_width &&
-      offset_arg.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      !ConstantVector::IsNull(offset_arg)) {
-    const auto bucket_width =
-      *ConstantVector::GetData<interval_t>(bucket_width_arg);
-    const auto offset = *ConstantVector::GetData<interval_t>(offset_arg);
-    auto unit = DateTrunc::BucketUnit(bucket_width);
-    if (unit && !DateTrunc::TryShift(*unit, offset)) {
-      unit.reset();
-    }
-    const auto bucket = [&](T ts) {
-      return TimeBucket::OffsetTernaryOperator::Operation<interval_t, T,
-                                                          interval_t, T>(
-        bucket_width, ts, offset);
-    };
-    UnaryExecutor::Execute<T, T>(
-      ts_arg, result, args.size(),
-      absl::Overload{bucket, BucketStartBatch(unit)});
-  } else {
+  interval_t width;
+  interval_t offset;
+  if (!ICUConstantArgs::TryGet(args.data[0], width) ||
+      !ICUConstantArgs::TryGet(args.data[2], offset)) {
     TernaryExecutor::Execute<interval_t, T, interval_t, T>(
-      bucket_width_arg, ts_arg, offset_arg, result,
-      TimeBucket::OffsetTernaryOperator::Operation<interval_t, T, interval_t,
-                                                   T>);
+      args.data[0], args.data[1], args.data[2], result,
+      [](interval_t width, T ts, interval_t offset) {
+        return TimeBucket::WithOffset(width, ts, offset);
+      });
+    return;
   }
+  auto unit = TimeBucket::TryUnit<T>(width);
+  if (unit && DateTrunc::TryShift(*unit, offset)) {
+    unit->anchor = DateTrunc::FloorMod(unit->anchor, unit->width);
+  } else {
+    unit.reset();
+  }
+  TimeBucket::Execute<T>(args, result, unit, [&](T ts) {
+    return TimeBucket::WithOffset(width, ts, offset);
+  });
 }
 
 template<typename T>
 void TimeBucketOriginFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
   D_ASSERT(args.ColumnCount() == 3);
-
-  const auto& bucket_width_arg = args.data[0];
-  const auto& ts_arg = args.data[1];
-  const auto& origin_arg = args.data[2];
-
-  if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      origin_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    if (ConstantVector::IsNull(bucket_width_arg) ||
-        ConstantVector::IsNull(origin_arg) ||
-        !Value::IsFinite(*ConstantVector::GetData<T>(origin_arg))) {
-      ConstantVector::SetNull(result, count_t(args.size()));
-    } else {
-      const auto bucket_width =
-        *ConstantVector::GetData<interval_t>(bucket_width_arg);
-      const auto origin = *ConstantVector::GetData<T>(origin_arg);
-      auto unit = DateTrunc::BucketUnit(bucket_width);
-      timestamp_t origin_ts;
-      if (unit && TryToBucketTimestamp(origin, origin_ts)) {
-        DateTrunc::SetOrigin(*unit, origin_ts);
-      } else {
-        unit.reset();
-      }
-      const auto bucket = [&](T ts) {
-        return *TimeBucket::OriginTernaryOperator::Operation<interval_t, T, T,
-                                                             T>(bucket_width,
-                                                                ts, origin);
-      };
-      UnaryExecutor::Execute<T, T>(
-        ts_arg, result, args.size(),
-        absl::Overload{bucket, BucketStartBatch(unit)});
-    }
-  } else {
+  interval_t width;
+  T origin;
+  if (!ICUConstantArgs::TryGet(args.data[0], width) ||
+      !ICUConstantArgs::TryGet(args.data[2], origin)) {
     TernaryExecutor::Execute<interval_t, T, T, T>(
-      bucket_width_arg, ts_arg, origin_arg, result,
-      TimeBucket::OriginTernaryOperator::Operation<interval_t, T, T, T>);
+      args.data[0], args.data[1], args.data[2], result,
+      [](interval_t width, T ts, T origin) {
+        return TimeBucket::WithOrigin(width, ts, origin);
+      });
+    return;
   }
+  if (!Value::IsFinite(origin)) {
+    ConstantVector::SetNull(result, count_t(args.size()));
+    return;
+  }
+  auto unit = TimeBucket::TryUnit<T>(width);
+  if (unit &&
+      (unit->unit == TimeBucket::Unit::MONTHS || FitsBucketTimestamp(origin))) {
+    TimeBucket::SetOrigin(*unit, origin);
+  } else {
+    unit.reset();
+  }
+  TimeBucket::Execute<T>(args, result, unit, [&](T ts) {
+    return *TimeBucket::WithOrigin(width, ts, origin);
+  });
 }
 
 std::unique_ptr<FunctionData> BindTimeBucketOffset(
@@ -445,87 +282,52 @@ std::unique_ptr<FunctionData> BindTimeBucketOffset(
 
 }  // namespace
 
-// Names the bucket_width/timestamp/[offset|origin] arguments shared by
-// time_bucket's per-type overloads.
-static ScalarFunction NameBucketWidthTimestampArguments(
-  ScalarFunction fun, const LogicalType& type) {
-  fun.GetSignature()
-    .AddParameter("bucket_width", LogicalType::INTERVAL)
-    .AddParameter("timestamp", type);
-  return fun;
-}
-
-static ScalarFunction NameBucketWidthTimestampOffsetArguments(
-  ScalarFunction fun, const LogicalType& type) {
-  fun.GetSignature()
-    .AddParameter("bucket_width", LogicalType::INTERVAL)
-    .AddParameter("timestamp", type)
-    .AddParameter("offset", LogicalType::INTERVAL);
-  return fun;
-}
-
-static ScalarFunction NameBucketWidthTimestampOriginArguments(
-  ScalarFunction fun, const LogicalType& type) {
-  fun.GetSignature()
-    .AddParameter("bucket_width", LogicalType::INTERVAL)
-    .AddParameter("timestamp", type)
-    .AddParameter("origin", type);
-  return fun;
-}
-
-timestamp_tz_t ZonedTimeBucket::FixedWidth(int64_t width,
-                                           timestamp_tz_t instant,
-                                           timestamp_tz_t origin) {
-  return timestamp_tz_t(TimeBucket::WidthConvertibleToMicrosCommon(
-    width, instant.value, origin.value));
+template<typename T>
+static std::array<ScalarFunction, 3> TimeBucketOverloads(
+  const LogicalType& type) {
+  const auto make = [&](scalar_function_t function) {
+    ScalarFunction result({}, type, std::move(function));
+    result.GetSignature()
+      .AddParameter("bucket_width", LogicalType::INTERVAL)
+      .AddParameter("timestamp", type);
+    return result;
+  };
+  std::array result{
+    make(TimeBucketFunction<T>),
+    make(TimeBucketOffsetFunction<T>),
+    make(TimeBucketOriginFunction<T>),
+  };
+  result[1].GetSignature().AddParameter("offset", LogicalType::INTERVAL);
+  result[2].GetSignature().AddParameter("origin", type);
+  return result;
 }
 
 ScalarFunctionSet TimeBucketFun::GetFunctions() {
   ScalarFunctionSet time_bucket;
-  time_bucket.AddFunction(NameBucketWidthTimestampArguments(
-    ScalarFunction({}, LogicalType::DATE, TimeBucketFunction<date_t>),
-    LogicalType::DATE));
-  time_bucket.AddFunction(NameBucketWidthTimestampOffsetArguments(
-    ScalarFunction({}, LogicalType::DATE, TimeBucketOffsetFunction<date_t>),
-    LogicalType::DATE));
-  time_bucket.AddFunction(NameBucketWidthTimestampOriginArguments(
-    ScalarFunction({}, LogicalType::DATE, TimeBucketOriginFunction<date_t>),
-    LogicalType::DATE));
-
-  time_bucket.AddFunction(NameBucketWidthTimestampArguments(
-    ScalarFunction({}, LogicalType::TIMESTAMP, TimeBucketFunction<timestamp_t>),
-    LogicalType::TIMESTAMP));
-  time_bucket.AddFunction(NameBucketWidthTimestampOffsetArguments(
-    ScalarFunction({}, LogicalType::TIMESTAMP,
-                   TimeBucketOffsetFunction<timestamp_t>),
-    LogicalType::TIMESTAMP));
-  time_bucket.AddFunction(NameBucketWidthTimestampOriginArguments(
-    ScalarFunction({}, LogicalType::TIMESTAMP,
-                   TimeBucketOriginFunction<timestamp_t>),
-    LogicalType::TIMESTAMP));
-
-  time_bucket.ApplyToFunctions([](ScalarFunction& func) {
-    const auto& signature = func.GetSignature();
-    if (signature.GetParameterCount() == 3 &&
-        signature.GetParameter(2).GetType() == LogicalType::INTERVAL) {
-      func.SetBindCallback(BindTimeBucketOffset);
+  const auto add = [&]<typename T>(std::type_identity<T>,
+                                   const LogicalType& type,
+                                   bucket_rewrite_t rewrite) {
+    auto overloads = TimeBucketOverloads<T>(type);
+    overloads[1].SetBindCallback(BindTimeBucketOffset);
+    for (auto& function : overloads) {
+      function.SetArgProperties(1, ArgProperties().NonDecreasing());
+      function.SetBucketRewriteCallback(rewrite);
+      time_bucket.AddFunction(function);
     }
-    func.SetArgProperties(1, ArgProperties().NonDecreasing());
-    func.SetBucketRewriteCallback(TimeBucketBucketRewrite);
-  });
+  };
+  add(std::type_identity<date_t>{}, LogicalType::DATE, TimeBucketBucketRewrite);
+  add(std::type_identity<timestamp_t>{}, LogicalType::TIMESTAMP,
+      TimeBucketBucketRewrite);
 
   // Not monotonic (wraps)
-  auto time_of_day = NameBucketWidthTimestampArguments(
-    ScalarFunction({}, LogicalType::TIME, TimeBucketFunction<dtime_t>),
-    LogicalType::TIME);
-  time_of_day.SetBucketRewriteCallback(TimeBucketBucketRewrite);
-  time_bucket.AddFunction(time_of_day);
-  time_bucket.AddFunction(NameBucketWidthTimestampOffsetArguments(
-    ScalarFunction({}, LogicalType::TIME, TimeBucketOffsetFunction<dtime_t>),
-    LogicalType::TIME));
-  time_bucket.AddFunction(NameBucketWidthTimestampOriginArguments(
-    ScalarFunction({}, LogicalType::TIME, TimeBucketOriginFunction<dtime_t>),
-    LogicalType::TIME));
+  auto times_of_day = TimeBucketOverloads<dtime_t>(LogicalType::TIME);
+  times_of_day[0].SetBucketRewriteCallback(TimeBucketBucketRewrite);
+  for (auto& function : times_of_day) {
+    time_bucket.AddFunction(function);
+  }
+
+  add(std::type_identity<timestamp_tz_t>{}, LogicalType::TIMESTAMP_TZ,
+      ICUTimeBucketBucketRewrite);
 
   time_bucket.SetFallible();
 

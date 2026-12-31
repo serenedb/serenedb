@@ -72,12 +72,14 @@
 #include "iresearch/index/features.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/locale_serde.hpp"
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "server/catalog/tokenizer/filter_tokens_tokenizer.hpp"
 #include "server/catalog/tokenizer/option_help.hpp"
@@ -100,12 +102,7 @@ void VisitValues(auto&& callback) {
 uint32_t ParseKeepMark(std::string_view item) {
   uint32_t mark = 0;
   if (item.size() > 2 && (item[0] == 'U' || item[0] == 'u') && item[1] == '+') {
-    const auto* begin = item.data() + 2;
-    const auto* end = item.data() + item.size();
-    const auto [ptr, ec] = fast_float::from_chars(begin, end, mark, 16);
-    if (ec != std::errc{} || ptr != end) {
-      mark = 0;
-    }
+    mark = irs::ParseNumber<uint32_t>(item.substr(2), 16).value_or(0);
   } else {
     std::vector<uint32_t> chars;
     irs::utf8_utils::DecodeReplacing(item, chars);
@@ -246,7 +243,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
       if constexpr (std::is_same_v<Field, std::string>) {
         f = std::move(s);
       } else {
-        f.assign(reinterpret_cast<const typename Field::value_type*>(s.data()),
+        f.assign(reinterpret_cast<const Field::value_type*>(s.data()),
                  s.size());
       }
     };
@@ -289,13 +286,13 @@ class CreateTSDictionaryOptions : public OptionsParser {
       auto raw = OptionsParser::EraseOptionOrDefault<Info>();
       auto parsed =
         magic_enum::enum_cast<Enum>(raw, magic_enum::case_insensitive);
-      SDB_ASSERT(parsed.has_value());
+      SDB_ASSERT(parsed);
       return *parsed;
     }
     auto default_view = Info.GetDefaultValue<std::string>();
     auto parsed =
       magic_enum::enum_cast<Enum>(default_view, magic_enum::case_insensitive);
-    SDB_ASSERT(parsed.has_value());
+    SDB_ASSERT(parsed);
     return *parsed;
   }
 
@@ -339,7 +336,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     } else {
       const auto parsed =
         magic_enum::enum_cast<irs::Case>(convert, magic_enum::case_insensitive);
-      SDB_ASSERT(parsed.has_value());
+      SDB_ASSERT(parsed);
       opts.case_convert = *parsed;
     }
     opts.accent = Value<tokenizer_options::kAccent>();
@@ -355,9 +352,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
         [&](std::string_view item) {
           opts.keep_marks.push_back(ParseKeepMark(item));
         });
-      absl::c_sort(opts.keep_marks);
-      opts.keep_marks.erase(std::ranges::unique(opts.keep_marks).begin(),
-                            opts.keep_marks.end());
+      irs::containers::SortUnique(opts.keep_marks);
     }
     return opts;
   }
@@ -441,61 +436,47 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return opts;
   }
 
+  template<const auto& Option, typename Opts>
+  void ResolveBreak(Opts& opts) {
+    using Accept = Opts::Accept;
+    using Separate = Opts::Separate;
+    if (!OptionsParser::HasOption(Option)) {
+      opts.accept = Accept::AlphaNumeric;
+      return;
+    }
+    const auto raw = OptionsParser::EraseOptionOrDefault<Option>();
+    if (const auto accept =
+          magic_enum::enum_cast<Accept>(raw, magic_enum::case_insensitive)) {
+      opts.accept = *accept;
+      return;
+    }
+    const auto separate =
+      magic_enum::enum_cast<Separate>(raw, magic_enum::case_insensitive);
+    if (!separate || *separate == Separate::Word) {
+      ThrowInvalidOptionValue(Option);
+    }
+    opts.separate = *separate;
+    opts.accept = Accept::Any;
+  }
+
   irs::analysis::TextTokenizer::Options BuildText() {
     using Opts = irs::analysis::TextTokenizer::Options;
     Opts opts;
-    if (OptionsParser::HasOption(tokenizer_options::kBreak)) {
-      auto raw =
-        OptionsParser::EraseOptionOrDefault<tokenizer_options::kBreak>();
-      const auto accept =
-        magic_enum::enum_cast<Opts::Accept>(raw, magic_enum::case_insensitive);
-      const auto separate = magic_enum::enum_cast<Opts::Separate>(
-        raw, magic_enum::case_insensitive);
-      if (accept) {
-        opts.accept = *accept;
-      } else if (separate && *separate != Opts::Separate::Word &&
-                 *separate != Opts::Separate::None) {
-        opts.separate = *separate;
-        opts.accept = *separate == Opts::Separate::Grapheme
-                        ? Opts::Accept::Graphic
-                        : Opts::Accept::Any;
-      } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("invalid value in \"break\" parameter"),
-                        ERR_HINT(tokenizer_options::kBreak.description));
-      }
-    } else {
-      opts.accept = Opts::Accept::AlphaNumeric;
+    ResolveBreak<tokenizer_options::kBreak>(opts);
+    if (opts.separate == Opts::Separate::None) {
+      ThrowInvalidOptionValue(tokenizer_options::kBreak);
     }
-
+    if (opts.separate == Opts::Separate::Grapheme) {
+      opts.accept = Opts::Accept::Graphic;
+    }
     opts.convert = ResolveEnum<tokenizer_options::kCase, irs::Case>();
     return opts;
   }
 
   irs::analysis::IcuTextTokenizer::Options BuildIcuText() {
-    using Opts = irs::analysis::IcuTextTokenizer::Options;
-    Opts opts;
+    irs::analysis::IcuTextTokenizer::Options opts;
     opts.locale = ResolveLocale<tokenizer_options::kIcuTextLocale>();
-    if (OptionsParser::HasOption(tokenizer_options::kIcuTextBreak)) {
-      auto raw =
-        OptionsParser::EraseOptionOrDefault<tokenizer_options::kIcuTextBreak>();
-      const auto accept =
-        magic_enum::enum_cast<Opts::Accept>(raw, magic_enum::case_insensitive);
-      const auto separate = magic_enum::enum_cast<Opts::Separate>(
-        raw, magic_enum::case_insensitive);
-      if (accept) {
-        opts.accept = *accept;
-      } else if (separate && *separate != Opts::Separate::Word) {
-        opts.separate = *separate;
-        opts.accept = Opts::Accept::Any;
-      } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("invalid value in \"break\" parameter"),
-                        ERR_HINT(tokenizer_options::kIcuTextBreak.description));
-      }
-    } else {
-      opts.accept = Opts::Accept::AlphaNumeric;
-    }
+    ResolveBreak<tokenizer_options::kIcuTextBreak>(opts);
     return opts;
   }
 
@@ -744,7 +725,7 @@ class FeatureOptions : public OptionsParser {
 
   search::Features Take(std::string_view type) && {
     _features.Validate(type);
-    return std::move(_features);
+    return _features;
   }
 
  private:
@@ -885,7 +866,7 @@ irs::analysis::BoundTokenizerOptions BindAnyInput(
                             duckdb::LogicalType::GEOMETRY()}) {
     try {
       return connector::BindOptions(context, irs::analysis::Clone(cfg), input);
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlError&) {
       if (!text_refusal) {
         text_refusal = std::current_exception();
       }
@@ -913,8 +894,7 @@ Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
   irs::analysis::dict::ForEachStopword(
     duckdb::StringValue::Get(path),
     [&](std::string_view word) { of_file.emplace_back(word); });
-  absl::c_sort(of_file);
-  of_file.erase(std::ranges::unique(of_file).begin(), of_file.end());
+  irs::containers::SortUnique(of_file);
   const bool encoded = !hex.IsNull() && hex.GetValue<bool>();
   const bool encode =
     encoded || !absl::c_all_of(of_file, [](const std::string& word) {
@@ -927,9 +907,7 @@ Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
   }
   std::vector<duckdb::Value> values;
   values.reserve(all.size() + of_file.size());
-  for (auto& word : all) {
-    values.emplace_back(std::move(word));
-  }
+  values.append_range(std::views::as_rvalue(all));
   for (auto& word : of_file) {
     values.emplace_back(encode ? absl::BytesToHexString(word)
                                : std::move(word));

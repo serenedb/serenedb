@@ -16,7 +16,6 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/files/compression_type.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -24,26 +23,14 @@
 #include "server/parser/expression/star.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/query_node/query_outputs.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/statement/copy_database.hpp"
+#include "server/parser/statement/visit_query.hpp"
 #include "server/parser/tableref/file_ref.hpp"
 
 namespace duckdb {
 namespace {
-
-std::string FormatOfPath(std::string_view path) {
-  auto name = absl::AsciiStrToLower(path);
-  for (const auto& compression :
-       {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
-    if (const auto extension = CompressionExtensionFromType(compression);
-        absl::EndsWith(name, extension)) {
-      name.resize(name.size() - extension.size());
-      break;
-    }
-  }
-  const auto dot = name.rfind('.');
-  return dot == std::string::npos ? std::string{} : name.substr(dot + 1);
-}
 
 void SetFormat(CopyInfo& info) {
   if (const auto it = info.options.find("format"); it != info.options.end()) {
@@ -67,25 +54,21 @@ void SetFormat(CopyInfo& info) {
 void SetOption(CopyInfo& info, const GenericCopyOption& option) {
   const auto name =
     option.name == "partitioned_by" ? Identifier{"partition_by"} : option.name;
-  if (info.parsed_options.contains(name) || info.options.contains(name)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("Unexpected duplicate option \"",
-                            name.GetIdentifierName(), "\""));
-  }
-  const auto expression = [&] {
-    return option.expression ? option.expression->Copy() : nullptr;
-  };
-  const auto value = [&] {
-    return option.children.empty()
-             ? nullptr
-             : ConstantExpression::FromValue(option.children[0]);
-  };
-  if (name == "partition_by" || name == "force_quote" ||
-      name == "force_not_null" || name == "force_null") {
-    if (option.expression) {
-      info.parsed_options[name] = expression();
-      return;
+  const auto add = [&](auto& options, const auto& other_options, auto value) {
+    if (other_options.contains(name) ||
+        !options.try_emplace(name, std::move(value)).second) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Unexpected duplicate option \"",
+                              name.GetIdentifierName(), "\""));
     }
+  };
+  const auto add_expression = [&](std::unique_ptr<ParsedExpression> value) {
+    add(info.parsed_options, info.options, std::move(value));
+  };
+  if (option.expression) {
+    add_expression(option.expression->Copy());
+  } else if (name == "partition_by" || name == "force_quote" ||
+             name == "force_not_null" || name == "force_null") {
     if (option.children.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("\"", name.GetIdentifierName(),
@@ -97,17 +80,15 @@ void SetOption(CopyInfo& info, const GenericCopyOption& option) {
       columns.push_back(std::make_unique<ColumnRefExpression>(
         Identifier{column.GetValue<std::string>()}));
     }
-    info.parsed_options[name] =
-      std::make_unique<FunctionExpression>("row", std::move(columns));
-  } else if (name == "header" || name == "escape") {
-    info.parsed_options[name] = option.expression ? expression() : value();
-  } else if (name == "null" || name == "nullstr") {
-    info.parsed_options[name] =
-      option.children.empty() ? expression() : value();
-  } else if (option.expression) {
-    info.parsed_options[name] = expression();
+    add_expression(
+      std::make_unique<FunctionExpression>("row", std::move(columns)));
+  } else if (name == "header" || name == "escape" || name == "null" ||
+             name == "nullstr") {
+    add_expression(option.children.empty()
+                     ? nullptr
+                     : ConstantExpression::FromValue(option.children[0]));
   } else {
-    info.options[name] = option.children;
+    add(info.options, info.parsed_options, option.children);
   }
 }
 
@@ -147,6 +128,28 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
   auto statement = std::make_unique<CopyStatement>();
   auto& info = *statement->info;
   info.select_statement = std::move(query->node);
+  SetFile(info, std::move(path), options);
+  return statement;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyChanges(
+  PEGTransformer& transformer, std::unique_ptr<SQLStatement> changes,
+  std::unique_ptr<ParsedExpression> path,
+  const std::optional<std::vector<GenericCopyOption>>& options) {
+  auto statement = std::make_unique<CopyStatement>();
+  auto& info = *statement->info;
+  VisitQuery(*changes,
+             [&](auto& node) { info.select_statement = std::move(node); });
+  if (!info.select_statement) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("COPY takes a SELECT, INSERT, UPDATE, DELETE or "
+                            "MERGE statement"));
+  }
+  if (const auto* rows = OutputsOf(*info.select_statement);
+      rows && rows->empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("COPY query must have a RETURNING clause"));
+  }
   SetFile(info, std::move(path), options);
   return statement;
 }
@@ -272,8 +275,7 @@ PEGTransformerFactory::TransformSpecializedOptionList(
     specialized_option_tail) {
   std::vector<GenericCopyOption> result{specialized_option};
   if (specialized_option_tail) {
-    result.insert(result.end(), specialized_option_tail->begin(),
-                  specialized_option_tail->end());
+    result.append_range(*specialized_option_tail);
   }
   return result;
 }
@@ -300,7 +302,7 @@ GenericCopyOption PEGTransformerFactory::TransformForceQuoteOption(
     return result;
   }
   for (auto& col : star_symbol_column_list) {
-    result.children.push_back(Value(col));
+    result.children.emplace_back(col);
   }
   return result;
 }
@@ -317,7 +319,7 @@ GenericCopyOption PEGTransformerFactory::TransformForceNullOption(
   auto result = GenericCopyOption();
   result.name = force_not_null ? "force_not_null" : "force_null";
   for (auto& col : column_list) {
-    result.children.push_back(Value(col));
+    result.children.emplace_back(col);
   }
   return result;
 }
@@ -332,7 +334,7 @@ GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(
     return result;
   }
   for (auto& col : partition_by_column_list) {
-    result.children.push_back(Value(col));
+    result.children.emplace_back(col);
   }
   return result;
 }

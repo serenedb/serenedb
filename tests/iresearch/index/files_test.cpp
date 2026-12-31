@@ -44,7 +44,8 @@
 #include "iresearch/io/files/memory_file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/search/filters/term.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/hook_file_system.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
@@ -59,7 +60,7 @@ namespace {
 
 using namespace irs;
 
-std::vector<std::string> SortedFiles(const ::tests::IndexDir& dir) {
+std::vector<std::string> SortedFiles(const tests::IndexDir& dir) {
   auto files = dir.Files();
   absl::c_sort(files);
   return files;
@@ -96,7 +97,7 @@ uint32_t Checksum(const duckdb::InputFileReader& from, uint64_t count) {
   return static_cast<uint32_t>(crc);
 }
 
-class DirectoryTestCase : public ::tests::DirectoryTestCaseBase {};
+class DirectoryTestCase : public tests::DirectoryTestCaseBase {};
 
 TEST_P(DirectoryTestCase, rename) {
   ASSERT_FALSE(_dir->Has("foo"));
@@ -115,8 +116,8 @@ TEST_P(DirectoryTestCase, rename) {
 
   ASSERT_TRUE(_dir->Has("foo"));
   ASSERT_TRUE(_dir->Has("bar"));
-  if (_dir->Kind() == ::tests::StorageKind::Memory) {
-    ASSERT_THROW(_dir->Rename("foo", "foo1"), duckdb::NotImplementedException);
+  if (_dir->Kind() == tests::StorageKind::Memory) {
+    ASSERT_THROW(_dir->Rename("foo", "foo1"), irs::FeatureNotSupported);
     return;
   }
 
@@ -143,7 +144,7 @@ TEST_P(DirectoryTestCase, rename) {
     ASSERT_EQ(2, stream1.Read<int32_t>());
   }
 
-  ASSERT_THROW(_dir->Rename("invalid", "foo1"), duckdb::IOException);
+  ASSERT_THROW(_dir->Rename("invalid", "foo1"), irs::UndefinedFile);
   _dir->Rename("bar1", "foo1");
 
   ASSERT_TRUE(_dir->Has("foo1"));
@@ -446,7 +447,7 @@ TEST_P(DirectoryTestCase, string_read_write) {
       out->WriteVarint<uint32_t>(strings.size());
       u32crc(crc, static_cast<uint32_t>(strings.size()));
       for (const auto& str : strings) {
-        ::tests::WriteStr(*out, str);
+        tests::WriteStr(*out, str);
         strcrc(crc, str);
       }
       ASSERT_EQ(static_cast<uint32_t>(crc), out->Checksum());
@@ -1980,7 +1981,7 @@ TEST_P(DirectoryTestCase, string_read_write) {
       out->WriteVarint<uint32_t>(strings.size());
       u32crc(crc, static_cast<uint32_t>(strings.size()));
       for (const auto& str : strings) {
-        ::tests::WriteStr(*out, str);
+        tests::WriteStr(*out, str);
         strcrc(crc, str);
       }
       ASSERT_EQ(static_cast<uint32_t>(crc), out->Checksum());
@@ -3613,7 +3614,7 @@ TEST_P(DirectoryTestCase, string_read_write) {
       out->WriteVarint<uint32_t>(strings.size());
       u32crc(crc, static_cast<uint32_t>(strings.size()));
       for (const auto& str : strings) {
-        ::tests::WriteStr(*out, str);
+        tests::WriteStr(*out, str);
         strcrc(crc, str);
       }
       ASSERT_EQ(static_cast<uint32_t>(crc), out->Checksum());
@@ -3748,7 +3749,7 @@ TEST_P(DirectoryTestCase, smoke_index_io) {
     out->WriteVarint<uint64_t>(23289LL);
     out->WriteVarint<uint64_t>(std::numeric_limits<uint64_t>::max());
 
-    ::tests::WriteStr(*out, str);
+    tests::WriteStr(*out, str);
     out->Close();
   }
 
@@ -4002,7 +4003,7 @@ TEST_P(DirectoryTestCase, smoke_store) {
       }
 
       // mmap direct buffer access
-      if (dir.Kind() == ::tests::StorageKind::Local) {
+      if (dir.Kind() == tests::StorageKind::Local) {
         const auto fp = file.Position();
         absl::Cleanup cleanup = [fp, &file] {
           try {
@@ -4075,7 +4076,7 @@ TEST_P(DirectoryTestCase, smoke_store) {
   try {
     dir.Open("invalid_file_name", duckdb::MappedFileAccess::NORMAL);
     FAIL() << "opening a missing file must throw";
-  } catch (const duckdb::IOException& e) {
+  } catch (const irs::UndefinedFile& e) {
     const std::string_view what = e.what();
     EXPECT_NE(std::string_view::npos, what.find("invalid_file_name")) << what;
     EXPECT_NE(std::string_view::npos, what.find("No such file or directory"))
@@ -4362,7 +4363,7 @@ TEST_P(DirectoryTestCase, input_type_follows_storage) {
     out->Close();
   }
 
-  const bool contiguous = _dir->Kind() == ::tests::StorageKind::Local;
+  const bool contiguous = _dir->Kind() == tests::StorageKind::Local;
 
   for (const auto access :
        {duckdb::MappedFileAccess::NORMAL, duckdb::MappedFileAccess::SEQUENTIAL,
@@ -4575,9 +4576,9 @@ TEST_P(DirectoryTestCase, write_whole) {
   const auto read = [&] {
     return irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
   };
-  if (_dir->Kind() == ::tests::StorageKind::Memory) {
+  if (_dir->Kind() == tests::StorageKind::Memory) {
     ASSERT_THROW(irs::WriteWhole(fs, path, "file", false),
-                 duckdb::NotImplementedException);
+                 irs::FeatureNotSupported);
     return;
   }
 
@@ -4631,8 +4632,8 @@ TEST_P(DirectoryTestCase, create_truncates_existing_file) {
 
 TEST_P(DirectoryTestCase, open_missing_file) {
   ASSERT_THROW(_dir->Open("missing", duckdb::MappedFileAccess::NORMAL),
-               duckdb::IOException);
-  ASSERT_THROW(_dir->ReadWhole("missing"), duckdb::IOException);
+               irs::UndefinedFile);
+  ASSERT_THROW(_dir->ReadWhole("missing"), irs::UndefinedFile);
 }
 
 TEST_P(DirectoryTestCase, remove_released) {
@@ -4688,14 +4689,14 @@ TEST_P(DirectoryTestCase, remove_released) {
 
 TEST_P(DirectoryTestCase, remove_released_keeps_open_segments) {
   auto& dir = this->dir();
-  ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
-                                &::tests::GenericJsonFieldFactory);
+  tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
+                              &tests::GenericJsonFieldFactory);
   {
     auto writer = dir.Session();
     for (size_t i = 0; i != 2; ++i) {
-      const ::tests::Document* doc = gen.next();
+      const tests::Document* doc = gen.next();
       ASSERT_TRUE(
-        ::tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+        tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
       dir.Commit(writer);
     }
     const auto sources = SegmentFilesOf(dir.Read());
@@ -4759,11 +4760,11 @@ TEST_P(DirectoryTestCase, file_tracker) {
 
 INSTANTIATE_TEST_SUITE_P(
   directory_test, DirectoryTestCase,
-  ::testing::Combine(::testing::ValuesIn(::tests::kDirParams)),
-  ::tests::DirectoryTestCaseBase::to_string);
+  ::testing::Combine(::testing::ValuesIn(tests::kDirParams)),
+  tests::DirectoryTestCaseBase::to_string);
 
 TEST(DirectoryTest, file_tracker_counts_files_closed_concurrently) {
-  const ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  const tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::FileTracker tracker{dir.Fs(), dir.Root(), "seg"};
   constexpr uint64_t kRounds = 100000;
   std::vector<std::thread> threads;
@@ -4791,14 +4792,14 @@ TEST(DirectoryTest, file_tracker_counts_files_closed_concurrently) {
 }
 
 TEST(DirectoryTest, memory_reader_reads_removed_files) {
-  const ::tests::IndexDir files{TestEnv::MemoryRoot()};
-  ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
-                                &::tests::GenericJsonFieldFactory);
-  const ::tests::Document* doc = gen.next();
+  const tests::IndexDir files{TestEnv::MemoryRoot()};
+  tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
+                              &tests::GenericJsonFieldFactory);
+  const tests::Document* doc = gen.next();
   {
     auto writer = files.Session();
     ASSERT_TRUE(
-      ::tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+      tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
     files.Commit(writer);
   }
   const auto reader = files.Read();
@@ -4808,10 +4809,10 @@ TEST(DirectoryTest, memory_reader_reads_removed_files) {
   ASSERT_TRUE(files.Files().empty());
 
   irs::ByTerm query;
-  *query.mutable_field_id() = ::tests::FieldIdFor("name");
+  *query.mutable_field_id() = tests::FieldIdFor("name");
   query.mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view{"A"});
-  const ::tests::PreparedFilter prepared{query, reader};
+  const tests::PreparedFilter prepared{query, reader};
   ASSERT_EQ(1, prepared.size());
   auto docs = prepared.Execute(0);
   ASSERT_FALSE(irs::doc_limits::eof(docs->Next()));
@@ -4820,7 +4821,7 @@ TEST(DirectoryTest, memory_reader_reads_removed_files) {
 
 TEST(DirectoryTest, compacted_memory_files_map_in_place) {
   constexpr uint64_t kBlock = duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE;
-  const ::tests::IndexDir files{TestEnv::MemoryRoot()};
+  const tests::IndexDir files{TestEnv::MemoryRoot()};
   std::vector<irs::byte_type> data(2 * kBlock + 17);
   for (uint64_t i = 0; i != data.size(); ++i) {
     data[i] = static_cast<irs::byte_type>(i * 31 + i / 251);
@@ -4854,7 +4855,7 @@ TEST(DirectoryTest, compacted_memory_files_map_in_place) {
   EXPECT_TRUE(files.Open("file", duckdb::MappedFileAccess::NORMAL)->IsMapped());
 }
 
-size_t MemoryFilesInBlocks(const ::tests::IndexDir& files) {
+size_t MemoryFilesInBlocks(const tests::IndexDir& files) {
   size_t count = 0;
   for (const auto& file : SegmentFilesOf(files.Read())) {
     count +=
@@ -4864,14 +4865,14 @@ size_t MemoryFilesInBlocks(const ::tests::IndexDir& files) {
 }
 
 TEST(DirectoryTest, memory_segments_are_compacted_when_written) {
-  const ::tests::IndexDir files{TestEnv::MemoryRoot()};
-  ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
-                                &::tests::GenericJsonFieldFactory);
+  const tests::IndexDir files{TestEnv::MemoryRoot()};
+  tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
+                              &tests::GenericJsonFieldFactory);
   auto writer = files.Session();
   for (size_t i = 0; i != 2; ++i) {
-    const ::tests::Document* doc = gen.next();
+    const tests::Document* doc = gen.next();
     ASSERT_TRUE(
-      ::tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+      tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
     files.Commit(writer);
   }
   ASSERT_EQ(2, files.Read().size());
@@ -4889,13 +4890,12 @@ TEST(DirectoryTest, memory_segments_without_memory_to_compact_stay_in_blocks) {
     GTEST_SKIP() << "built without fault injection";
   }
   absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
-  const ::tests::IndexDir files{TestEnv::MemoryRoot()};
-  ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
-                                &::tests::GenericJsonFieldFactory);
+  const tests::IndexDir files{TestEnv::MemoryRoot()};
+  tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
+                              &tests::GenericJsonFieldFactory);
   auto writer = files.Session();
-  const ::tests::Document* doc = gen.next();
-  ASSERT_TRUE(
-    ::tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+  const tests::Document* doc = gen.next();
+  ASSERT_TRUE(tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
   files.Commit(writer);
   ASSERT_EQ(1, files.Read().size());
   EXPECT_EQ(1, files.Read().LiveDocs());
@@ -4910,8 +4910,8 @@ TEST(DirectoryTest, memory_segments_without_memory_to_compact_stay_in_blocks) {
 
 TEST(DirectoryTest, private_memory) {
   duckdb::MemoryFileSystem fs;
-  const ::tests::IndexDir files{fs, TestEnv::MemoryRoot()};
-  ASSERT_EQ(::tests::StorageKind::Memory, files.Kind());
+  const tests::IndexDir files{fs, TestEnv::MemoryRoot()};
+  ASSERT_EQ(tests::StorageKind::Memory, files.Kind());
 
   constexpr std::string_view kData = "private memory bytes";
   const auto data = irs::ViewCast<irs::byte_type>(kData);
@@ -4943,8 +4943,7 @@ TEST(DirectoryTest, private_memory) {
   EXPECT_EQ(data, Bytes(other_stable));
   EXPECT_EQ(data, Bytes(stable));
 
-  ASSERT_THROW(files.Rename("file", "renamed"),
-               duckdb::NotImplementedException);
+  ASSERT_THROW(files.Rename("file", "renamed"), irs::FeatureNotSupported);
   ASSERT_TRUE(files.Remove("file"));
   ASSERT_FALSE(files.Has("file"));
   ASSERT_FALSE(files.Remove("file"));
@@ -4952,18 +4951,18 @@ TEST(DirectoryTest, private_memory) {
 
 TEST(DirectoryTest, private_memory_open_missing_file) {
   duckdb::MemoryFileSystem fs;
-  const ::tests::IndexDir files{fs, TestEnv::MemoryRoot()};
+  const tests::IndexDir files{fs, TestEnv::MemoryRoot()};
   ASSERT_THROW(files.Open("missing", duckdb::MappedFileAccess::NORMAL),
-               duckdb::IOException);
-  ASSERT_THROW(files.ReadWhole("missing"), duckdb::IOException);
+               irs::UndefinedFile);
+  ASSERT_THROW(files.ReadWhole("missing"), irs::UndefinedFile);
 }
 
 TEST(DirectoryTest, private_memory_roots_are_separate) {
   duckdb::MemoryFileSystem lhs_fs;
   duckdb::MemoryFileSystem rhs_fs;
-  const ::tests::IndexDir lhs{lhs_fs, TestEnv::MemoryRoot()};
-  const ::tests::IndexDir rhs{rhs_fs, TestEnv::MemoryRoot()};
-  const auto write = [](const ::tests::IndexDir& files, std::string_view name,
+  const tests::IndexDir lhs{lhs_fs, TestEnv::MemoryRoot()};
+  const tests::IndexDir rhs{rhs_fs, TestEnv::MemoryRoot()};
+  const auto write = [](const tests::IndexDir& files, std::string_view name,
                         uint32_t value) {
     auto out = files.Create(name);
     ASSERT_FALSE(!out);
@@ -4975,7 +4974,7 @@ TEST(DirectoryTest, private_memory_roots_are_separate) {
   write(rhs, "file", 2);
   write(rhs, "rhs", 2);
 
-  const auto list = [](const ::tests::IndexDir& files) {
+  const auto list = [](const tests::IndexDir& files) {
     auto names = files.Files();
     absl::c_sort(names);
     return names;
@@ -4997,8 +4996,8 @@ TEST(DirectoryTest, private_memory_roots_are_separate) {
 
 TEST(DirectoryTest, memory_files_written_through_windows_read_back) {
   duckdb::MemoryFileSystem heap;
-  const ::tests::IndexDir private_files{heap, TestEnv::MemoryRoot()};
-  const ::tests::IndexDir shared_files{TestEnv::MemoryRoot()};
+  const tests::IndexDir private_files{heap, TestEnv::MemoryRoot()};
+  const tests::IndexDir shared_files{TestEnv::MemoryRoot()};
   constexpr uint64_t kValues = 100000;
   constexpr uint64_t kChunkEvery = 25000;
   const irs::bstring chunk(70000, irs::byte_type{0x5A});
@@ -5047,32 +5046,32 @@ TEST(DirectoryTest, memory_files_written_through_windows_read_back) {
 class DirectoryHookTest : public TestBase {};
 
 TEST_F(DirectoryHookTest, file_tracker_failures) {
-  struct FailingFileSystem final : ::tests::HookFileSystem {
-    using ::tests::HookFileSystem::HookFileSystem;
+  struct FailingFileSystem final : tests::HookFileSystem {
+    using tests::HookFileSystem::HookFileSystem;
 
     void OnCreate(std::string_view) final {
-      throw duckdb::IOException("injected");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
     }
   } fs{irs::Runtime::Get().Files()};
 
-  auto local = ::tests::LocalDirectory(this);
+  auto local = tests::LocalDirectory(this);
   ASSERT_NE(nullptr, local);
   auto hooked = local->Over(fs);
 
   irs::FileTracker tracker{hooked.Fs(), hooked.Root(), "seg"};
   irs::IndexWriter idx{tracker};
-  ASSERT_THROW(idx.BlocksOut(), duckdb::IOException);
+  ASSERT_THROW(idx.BlocksOut(), irs::IoError);
   ASSERT_EQ(0, tracker.Kinds());
   ASSERT_EQ(0, tracker.Bytes());
 }
 
 TEST_F(DirectoryHookTest, remove_failures) {
-  struct FailingFileSystem final : ::tests::HookFileSystem {
-    using ::tests::HookFileSystem::HookFileSystem;
+  struct FailingFileSystem final : tests::HookFileSystem {
+    using tests::HookFileSystem::HookFileSystem;
 
     void OnRemove(std::string_view name) final {
       if (name == failing) {
-        throw duckdb::IOException("injected");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
       }
     }
 
@@ -5084,14 +5083,14 @@ TEST_F(DirectoryHookTest, remove_failures) {
   };
   fs.failing = file_of(1);
 
-  auto local = ::tests::LocalDirectory(this);
+  auto local = tests::LocalDirectory(this);
   ASSERT_NE(nullptr, local);
   for (const uint64_t id : {1, 2, 3}) {
     local->Create(file_of(id))->Close();
   }
   auto hooked = local->Over(fs);
 
-  ASSERT_THROW(hooked.Remove(fs.failing), duckdb::IOException);
+  ASSERT_THROW(hooked.Remove(fs.failing), irs::IoError);
   ASSERT_TRUE(local->Has(fs.failing));
 
   const auto& released = hooked.Released();
@@ -5115,11 +5114,11 @@ TEST_F(DirectoryHookTest, remove_failures) {
 }
 
 TEST_F(DirectoryHookTest, failed_close_aborts_the_write) {
-  struct FailingFileSystem final : ::tests::HookFileSystem {
-    using ::tests::HookFileSystem::HookFileSystem;
+  struct FailingFileSystem final : tests::HookFileSystem {
+    using tests::HookFileSystem::HookFileSystem;
 
     void OnClose(std::string_view) final {
-      throw duckdb::IOException("injected");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
     }
 
     void OnAbort(std::string_view) noexcept final { ++aborted; }
@@ -5127,19 +5126,19 @@ TEST_F(DirectoryHookTest, failed_close_aborts_the_write) {
     size_t aborted = 0;
   } fs{irs::Runtime::Get().Files()};
 
-  auto local = ::tests::LocalDirectory(this);
+  auto local = tests::LocalDirectory(this);
   ASSERT_NE(nullptr, local);
   auto hooked = local->Over(fs);
   {
     auto out = hooked.Create("abc");
     out->Write<uint32_t>(42);
-    EXPECT_THROW(out->Close(), duckdb::IOException);
+    EXPECT_THROW(out->Close(), irs::IoError);
   }
   EXPECT_EQ(1, fs.aborted);
 }
 
 TEST_F(DirectoryHookTest, abandoned_output_is_not_published) {
-  auto store = ::tests::ObjectStoreDirectory(this);
+  auto store = tests::ObjectStoreDirectory(this);
   ASSERT_NE(nullptr, store);
   {
     auto out = store->Create("abandoned");
@@ -5154,7 +5153,7 @@ TEST_F(DirectoryHookTest, abandoned_output_is_not_published) {
 }
 
 TEST_F(DirectoryHookTest, failed_object_removal_is_retried) {
-  auto store = ::tests::ObjectStoreDirectory(this);
+  auto store = tests::ObjectStoreDirectory(this);
   ASSERT_NE(nullptr, store);
   const auto segment = irs::FileName(1);
   const auto file = irs::SegmentFileNames(segment, irs::kColFile).front();

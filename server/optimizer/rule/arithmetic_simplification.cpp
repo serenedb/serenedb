@@ -11,7 +11,8 @@
 
 #include "server/optimizer/rule/arithmetic_simplification.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -27,7 +28,6 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
   auto& constant = downCast<BoundConstantExpression>(bindings[1].get());
   idx_t constant_child = root.GetChildren()[0].get() == &constant ? 0 : 1;
   D_ASSERT(root.GetChildren().size() == 2);
-  (void)root;
   // any arithmetic operator involving NULL is always NULL
   if (constant.GetValue().IsNull()) {
     return std::make_unique<BoundConstantExpression>(
@@ -87,8 +87,9 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
       }
     }
   } else {
-    throw InternalException(
-      "Unrecognized function name in ArithmeticSimplificationRule");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Unrecognized function name in ArithmeticSimplificationRule"));
   }
   return nullptr;
 }

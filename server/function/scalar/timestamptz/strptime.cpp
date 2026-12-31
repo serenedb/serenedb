@@ -20,6 +20,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -70,8 +72,9 @@ struct ICUStrptime : public ICUDateFunc {
     const auto error =
       StrTimeFormat::ParseFormatSpecifier(format.format_specifier, format);
     if (!error.empty()) {
-      throw InvalidInputException("Failed to parse format specifier %s: %s",
-                                  format.format_specifier, error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                      ERR_MSG("Failed to parse format specifier ",
+                              format.format_specifier, ": ", error));
     }
   }
 
@@ -90,14 +93,14 @@ struct ICUStrptime : public ICUDateFunc {
                   UnsafeNumericCast<int32_t>(fraction / fraction_per_msec));
 
     // This overrides the TZ setting, so only use it if an offset was parsed.
-    // Note that we don't bother/worry about the DST setting because the two
-    // just combine.
     if (format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET)) {
       calendar->Set(
         CAL_ZONE_OFFSET,
         UnsafeNumericCast<int32_t>(parsed.data[7] * Interval::MSECS_PER_SEC));
+      calendar->Set(CAL_DST_OFFSET, 0);
     } else {
       calendar->Clear(CAL_ZONE_OFFSET);
+      calendar->Clear(CAL_DST_OFFSET);
     }
     return fraction % fraction_per_msec;
   }
@@ -120,9 +123,36 @@ struct ICUStrptime : public ICUDateFunc {
                         result);
   }
 
+  static bool TryFromOffset(ParseResult& parsed, timestamp_tz_t& result) {
+    timestamp_t instant;
+    if (!parsed.TryTo(instant)) {
+      return false;
+    }
+    result.value = instant.value;
+    return true;
+  }
+
+  static bool TryFromOffset(ParseResult& parsed, timestamp_tz_ns_t& result) {
+    timestamp_ns_t instant;
+    if (!parsed.TryTo(instant)) {
+      return false;
+    }
+    result.value = instant.value;
+    return true;
+  }
+
+  template<typename T>
+  static bool TryGetWithoutCalendar(ParseResult& parsed,
+                                    const StrpTimeFormat& format,
+                                    bool gregorian, T& result) {
+    return gregorian && parsed.tz.empty() &&
+           format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET) &&
+           TryFromOffset(parsed, result);
+  }
+
   template<typename T>
   static T ParseOne(CalendarCacheState& cache, string_t input,
-                    std::span<const StrpTimeFormat> formats) {
+                    std::span<const StrpTimeFormat> formats, bool gregorian) {
     ParseResult parsed;
     for (auto& format : formats) {
       if (!format.Parse(input, parsed)) {
@@ -132,18 +162,25 @@ struct ICUStrptime : public ICUDateFunc {
         return T(parsed.ToTimestamp().value);
       }
       T result;
+      if (TryGetWithoutCalendar(parsed, format, gregorian, result)) {
+        return result;
+      }
       if (!TryGetInstant(parsed.tz.empty() ? cache.GetBaseCalendar()
                                            : cache.GetCalendar(parsed.tz),
                          parsed, format, result)) {
-        throw ConversionException(
-          "ICU date overflows %s range",
-          std::is_same_v<T, timestamp_tz_t> ? "timestamp" : "timestamp_ns");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+          ERR_MSG(
+            "ICU date overflows ",
+            std::is_same_v<T, timestamp_tz_t> ? "timestamp" : "timestamp_ns",
+            " range"));
       }
       return result;
     }
 
-    throw InvalidInputException(
-      parsed.FormatError(input, formats[0].format_specifier));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+      ERR_MSG(parsed.FormatError(input.AsView(), formats[0].format_specifier)));
   }
 
   template<typename T>
@@ -157,14 +194,16 @@ struct ICUStrptime : public ICUDateFunc {
       *ExecuteFunctionState::GetFunctionState(state));
 
     D_ASSERT(args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR);
+    const auto gregorian = info.IsGregorian();
     UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
-      return ParseOne<T>(cache, input, info.formats);
+      return ParseOne<T>(cache, input, info.formats, gregorian);
     });
   }
 
   template<typename T>
   static std::optional<T> TryParseOne(CalendarCacheState& cache, string_t input,
-                                      std::span<const StrpTimeFormat> formats) {
+                                      std::span<const StrpTimeFormat> formats,
+                                      bool gregorian) {
     ParseResult parsed;
     for (auto& format : formats) {
       if (!format.Parse(input, parsed)) {
@@ -173,9 +212,12 @@ struct ICUStrptime : public ICUDateFunc {
       if (parsed.is_special) {
         return T(parsed.ToTimestamp().value);
       }
+      T result;
+      if (TryGetWithoutCalendar(parsed, format, gregorian, result)) {
+        return result;
+      }
       auto calendar = parsed.tz.empty() ? cache.GetBaseCalendar()
                                         : cache.TryGetCalendar(parsed.tz);
-      T result;
       if (calendar && TryGetInstant(calendar, parsed, format, result)) {
         return result;
       }
@@ -200,8 +242,9 @@ struct ICUStrptime : public ICUDateFunc {
     if (ConstantVector::IsNull(fmt_arg)) {
       ConstantVector::SetNull(result, count_t(args.size()));
     } else {
+      const auto gregorian = info.IsGregorian();
       UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
-        return TryParseOne<T>(cache, input, info.formats);
+        return TryParseOne<T>(cache, input, info.formats, gregorian);
       });
     }
   }
@@ -229,8 +272,9 @@ struct ICUStrptime : public ICUDateFunc {
       std::string error =
         StrTimeFormat::ParseFormatSpecifier(format_string, format);
       if (!error.empty()) {
-        throw InvalidInputException("Failed to parse format specifier %s: %s",
-                                    format_string, error);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                        ERR_MSG("Failed to parse format specifier ",
+                                format_string, ": ", error));
       }
 
       // If we have a time zone, we should use ICU for parsing and return a TSTZ
@@ -252,7 +296,8 @@ struct ICUStrptime : public ICUDateFunc {
     } else if (format_value.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
       const auto& children = ListValue::GetChildren(format_value);
       if (children.empty()) {
-        throw InvalidInputException("strptime format list must not be empty");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("strptime format list must not be empty"));
       }
       std::vector<StrpTimeFormat> formats;
       formats.reserve(children.size());
@@ -262,8 +307,9 @@ struct ICUStrptime : public ICUDateFunc {
         std::string error =
           StrTimeFormat::ParseFormatSpecifier(format_string, format);
         if (!error.empty()) {
-          throw InvalidInputException("Failed to parse format specifier %s: %s",
-                                      format_string, error);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                          ERR_MSG("Failed to parse format specifier ",
+                                  format_string, ": ", error));
         }
         // If any format has UTC offsets or names, then we have to produce TSTZ
         has_tz = has_tz || format.HasFormatSpecifier(StrTimeSpecifier::TZ_NAME);
@@ -318,7 +364,8 @@ struct ICUStrptime : public ICUDateFunc {
       break;
     }
     if (!best_index.IsValid()) {
-      throw InternalException("ICU - Function for TailPatch not found");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("ICU - Function for TailPatch not found"));
     }
     // the overloads are immutable - swap in a patched copy
     auto patched =
@@ -346,25 +393,53 @@ struct ICUStrptime : public ICUDateFunc {
     auto success = Timestamp::TryConvertTimestampTZ(
       str, len, us, true, has_offset, tz, nanos, parameters.strict);
     if (success != TimestampCastResult::SUCCESS) {
-      HandleCastError::AssignError(success == TimestampCastResult::ERROR_RANGE
-                                     ? Timestamp::RangeError(input)
-                                     : Timestamp::FormatError(input),
-                                   parameters);
+      const bool out_of_range = success == TimestampCastResult::ERROR_RANGE;
+      HandleCastError::AssignError(
+        out_of_range ? Timestamp::RangeError(input.AsView())
+                     : Timestamp::FormatError(input.AsView()),
+        parameters,
+        out_of_range ? ERRCODE_DATETIME_FIELD_OVERFLOW
+                     : ERRCODE_INVALID_DATETIME_FORMAT);
       return std::nullopt;
     } else if (!has_offset) {
       // Convert parts to a TZ (default or parsed) if no offset was provided
       auto calendar =
         tz.GetSize() ? cache.TryGetCalendar(tz) : cache.GetBaseCalendar();
       if (!calendar) {
-        HandleCastError::AssignError(cache.GetError(tz), parameters);
+        HandleCastError::AssignError(cache.GetError(tz), parameters,
+                                     ERRCODE_INVALID_PARAMETER_VALUE);
         return std::nullopt;
       }
 
       // Now get the parts in the given time zone
-      return FromNaive(calendar, us);
+      timestamp_tz_t result;
+      std::string error_msg;
+      if (!TryFromNaive(calendar, us, result, error_msg)) {
+        HandleCastError::AssignError(error_msg, parameters,
+                                     ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+        return std::nullopt;
+      }
+      return result;
     }
 
     return timestamp_tz_t(us);
+  }
+
+  static std::optional<timestamp_tz_ns_t> VarcharToTimestampTZNS(
+    CalendarCacheState& cache, string_t input, CastParameters& parameters) {
+    int32_t nanos = 0;
+    const auto us = VarcharToTimestampTZUS(cache, input, parameters, &nanos);
+    if (!us) {
+      return std::nullopt;
+    }
+    timestamp_ns_t result;
+    if (!Timestamp::TryFromTimestampNanos(timestamp_t(us->value), nanos,
+                                          result)) {
+      HandleCastError::AssignError(Timestamp::RangeError(input.AsView()),
+                                   parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
+      return std::nullopt;
+    }
+    return timestamp_tz_ns_t(result);
   }
 
   static bool VarcharToTimestampTZ(Vector& source, Vector& result, idx_t count,
@@ -387,33 +462,17 @@ struct ICUStrptime : public ICUDateFunc {
 
     bool all_converted = true;
     UnaryExecutor::Execute<string_t, timestamp_tz_ns_t>(
-      source, result, count,
-      [&](string_t input) -> std::optional<timestamp_tz_ns_t> {
-        int32_t nanos = 0;
-        auto ts_us = VarcharToTimestampTZUS(cache, input, parameters, &nanos);
-        if (!ts_us) {
-          all_converted = false;
-          return std::nullopt;
-        }
-
-        timestamp_t us(ts_us->value);
-        timestamp_ns_t result;
-        if (!Timestamp::TryFromTimestampNanos(us, nanos, result)) {
-          HandleCastError::AssignError(Timestamp::RangeError(input),
-                                       parameters);
-          all_converted = false;
-          return std::nullopt;
-        }
-
-        return timestamp_tz_ns_t(result);
+      source, result, count, [&](string_t input) {
+        auto converted = VarcharToTimestampTZNS(cache, input, parameters);
+        all_converted = all_converted && converted;
+        return converted;
       });
     return all_converted;
   }
 
   static bool VarcharToTimeTZ(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-    auto& cast_data = downCast<CastData>(*parameters.cast_data);
-    auto& info = downCast<BindData>(*cast_data.info);
+    auto& info = GetInfo(*parameters.cast_data);
     auto& cache = downCast<CalendarCacheState>(*parameters.local_state);
     CalendarPtr cal(info.calendar->Copy());
     const auto& session_zone = cal->GetTimeZone();
@@ -431,8 +490,7 @@ struct ICUStrptime : public ICUDateFunc {
         idx_t pos = 0;
         if (!Time::TryConvertTimeTZ(str, len, pos, result, has_offset, zone,
                                     local, false)) {
-          HandleCastError::AssignError(Time::ConversionError(input),
-                                       parameters);
+          HandleCastError::AssignStringToTimeError(input, parameters);
           all_converted = false;
           return std::nullopt;
         }
@@ -446,14 +504,15 @@ struct ICUStrptime : public ICUDateFunc {
         int32_t offset;
         if (!tz || !TryGetTimeTZInputOffset(*tz, zone.AsView(), at,
                                             local.has_value(), offset)) {
-          HandleCastError::AssignError(Time::ConversionError(input),
-                                       parameters);
+          HandleCastError::AssignStringToTimeError(input, parameters);
           all_converted = false;
           return std::nullopt;
         }
         if (offset < dtime_tz_t::MIN_OFFSET ||
             offset > dtime_tz_t::MAX_OFFSET) {
-          HandleCastError::AssignError(TimeTZOffsetError(offset), parameters);
+          HandleCastError::AssignError(
+            TimeTZOffsetError(offset), parameters,
+            ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
           all_converted = false;
           return std::nullopt;
         }
@@ -466,8 +525,9 @@ struct ICUStrptime : public ICUDateFunc {
                                            const LogicalType& source,
                                            const LogicalType& target) {
     if (!input.context) {
-      throw InternalException(
-        "Missing context for VARCHAR to TIME/TIMESTAMPTZ cast.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Missing context for VARCHAR to TIME/TIMESTAMPTZ cast."));
     }
 
     auto cast_data =
@@ -484,8 +544,9 @@ struct ICUStrptime : public ICUDateFunc {
         return BoundCastInfo(VarcharToTimeTZ, std::move(cast_data),
                              InitCastCalendarCache);
       default:
-        throw InternalException(
-          "Unsupported type for VARCHAR to TIME/TIMESTAMPTZ cast.");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unsupported type for VARCHAR to TIME/TIMESTAMPTZ cast."));
     }
   }
 
@@ -501,6 +562,49 @@ struct ICUStrptime : public ICUDateFunc {
 
 bind_scalar_function_t ICUStrptime::bind_strptime = nullptr;  // NOLINT
 
+TimestampTzReader::TimestampTzReader(ClientContext& context)
+  : TimestampTzReader(ICUDateFunc::BindData(context)) {}
+
+namespace {
+
+template<typename T, typename Read>
+bool TryReadText(ICUDateFunc::CalendarCacheState& calendars, string_t text,
+                 const StrpTimeFormat& format, bool gregorian,
+                 CastParameters& parameters, T& result, Read&& read) {
+  std::optional<T> value;
+  if (!format.Empty()) {
+    value =
+      ICUStrptime::TryParseOne<T>(calendars, text, {&format, 1}, gregorian);
+  }
+  if (!value) {
+    value = read(calendars, text, parameters);
+  }
+  if (value) {
+    result = *value;
+  }
+  return value.has_value();
+}
+
+}  // namespace
+
+bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
+                                timestamp_tz_t& result) {
+  return TryReadText(
+    _calendars, text, format, _gregorian, _parameters, result,
+    [](auto& calendars, string_t input, CastParameters& parameters) {
+      return ICUStrptime::VarcharToTimestampTZUS(calendars, input, parameters);
+    });
+}
+
+bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
+                                timestamp_tz_ns_t& result) {
+  return TryReadText(
+    _calendars, text, format, _gregorian, _parameters, result,
+    [](auto& calendars, string_t input, CastParameters& parameters) {
+      return ICUStrptime::VarcharToTimestampTZNS(calendars, input, parameters);
+    });
+}
+
 struct ICUStrftime : public ICUDateFunc {
   static void ParseFormatSpecifier(const string_t& format_str,
                                    StrfTimeFormat& format) {
@@ -508,8 +612,9 @@ struct ICUStrftime : public ICUDateFunc {
     const auto error =
       StrTimeFormat::ParseFormatSpecifier(format_specifier, format);
     if (!error.empty()) {
-      throw InvalidInputException("Failed to parse format specifier %s: %s",
-                                  format_specifier, error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                      ERR_MSG("Failed to parse format specifier ",
+                              format_specifier, ": ", error));
     }
   }
 
@@ -587,12 +692,17 @@ struct ICUStrftime : public ICUDateFunc {
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<BindData>(*func_expr.BindInfo());
     CalendarPtr calendar(info.calendar->Copy());
-    const auto tz_name = info.tz_setting.c_str();
+    const auto offset = TimeZone::FixedOffset(info.tz_setting);
+    const auto zone = offset ? absl::StrCat("GMT", Time::UTCOffsetText(*offset))
+                             : info.tz_setting;
+    const auto tz_name = zone.c_str();
 
     if (fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       // Common case of constant part.
       if (ConstantVector::IsNull(fmt_arg)) {
-        throw InternalException("ICUStrfTime called with constant NULL format");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ICUStrfTime called with constant NULL format"));
       }
       StrfTimeFormat format;
       ParseFormatSpecifier(*ConstantVector::GetData<string_t>(fmt_arg), format);
@@ -671,8 +781,7 @@ struct ICUStrftime : public ICUDateFunc {
   template<typename T>
   static bool CastToVarchar(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    auto& cast_data = downCast<CastData>(*parameters.cast_data);
-    auto& info = downCast<BindData>(*cast_data.info);
+    auto& info = GetInfo(*parameters.cast_data);
     const auto zone = info.zone.get();
     UnaryExecutor::Execute<T, string_t>(source, result, count, [&](T input) {
       return CastOperation<T>(zone, input, result);
@@ -684,8 +793,9 @@ struct ICUStrftime : public ICUDateFunc {
                                          const LogicalType& source,
                                          const LogicalType& target) {
     if (!input.context) {
-      throw InternalException(
-        "Missing context for TIMESTAMPTZ to VARCHAR cast.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Missing context for TIMESTAMPTZ to VARCHAR cast."));
     }
 
     auto cast_data =
@@ -699,7 +809,9 @@ struct ICUStrftime : public ICUDateFunc {
         return BoundCastInfo(CastToVarchar<timestamp_tz_ns_t>,
                              std::move(cast_data));
       default:
-        throw InternalException("Unexpected TIMESTAMPTZ type to VARCHAR cast.");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unexpected TIMESTAMPTZ type to VARCHAR cast."));
     }
   }
 

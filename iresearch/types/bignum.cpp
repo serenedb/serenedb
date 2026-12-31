@@ -16,9 +16,13 @@
 
 #include <cmath>
 #include <span>
+#include <vector>
 
 #include "iresearch/types/bignum_t.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -26,14 +30,15 @@
 namespace duckdb {
 
 void Bignum::Verify(const bignum_t& input) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   // Size must be >= 4
   idx_t bignum_bytes = input.data.GetSize();
   if (bignum_bytes < 4) {
-    throw InternalException(
-      "Bignum number of bytes is invalid, current number of bytes is %d",
-      bignum_bytes);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Bignum number of bytes is invalid, current number of bytes is ",
+              bignum_bytes));
   }
   // Bytes in header must quantify the number of data bytes
   auto bignum_ptr = input.data.GetData();
@@ -42,8 +47,9 @@ void Bignum::Verify(const bignum_t& input) {
   if (bignum_bytes == 4 && is_negative) {
     // There is only one invalid value, which is -0
     if (bignum_ptr[3] == static_cast<char>(0xFF)) {
-      throw InternalException(
-        "Bignum value -0 is not allowed in the Bignum specification.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Bignum value -0 is not allowed in the Bignum specification."));
     }
   }
 
@@ -61,22 +67,26 @@ void Bignum::Verify(const bignum_t& input) {
     number_of_bytes |= static_cast<uint32_t>(bignum_ptr[2]) & 0xFF;
   }
   if (number_of_bytes != bignum_bytes - 3) {
-    throw InternalException(
-      "The number of bytes set in the Bignum header: %d bytes. Does not "
-      "match the number of bytes encountered as the bignum data: %d bytes.",
-      number_of_bytes, bignum_bytes - 3);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("The number of bytes set in the Bignum header: ", number_of_bytes,
+              " bytes. Does not match the number of bytes encountered as the "
+              "bignum data: ",
+              bignum_bytes - 3, " bytes."));
   }
   //  No bytes between 4 and end can be 0, unless total size == 4
   if (bignum_bytes > 4) {
     if (is_negative) {
       if (static_cast<data_t>(~bignum_ptr[3]) == 0) {
-        throw InternalException(
-          "Invalid top data bytes set to 0 for BIGNUM values");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Invalid top data bytes set to 0 for BIGNUM values"));
       }
     } else {
       if (bignum_ptr[3] == 0) {
-        throw InternalException(
-          "Invalid top data bytes set to 0 for BIGNUM values");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Invalid top data bytes set to 0 for BIGNUM values"));
       }
     }
   }
@@ -111,7 +121,7 @@ bignum_t Bignum::InitializeBignumZero(Vector& result) {
 std::string Bignum::InitializeBignumZero() {
   uint32_t blob_size = 1 + BIGNUM_HEADER_SIZE;
   std::string result(blob_size, '0');
-  SetHeader(&result[0], 1, false);
+  SetHeader(result.data(), 1, false);
   result[3] = 0;
   return result;
 }
@@ -294,57 +304,27 @@ std::string Bignum::EncodeBignum(const string_t& value, idx_t start_pos,
   const auto magnitude = std::span(result).subspan(BIGNUM_HEADER_SIZE);
   absl::c_reverse(magnitude);
   // Set header after we know the size of the bignum
-  SetHeader(&result[0], result.size() - BIGNUM_HEADER_SIZE, is_negative);
+  SetHeader(result.data(), result.size() - BIGNUM_HEADER_SIZE, is_negative);
   return result;
-}
-
-void Bignum::GetByteArray(std::vector<uint8_t>& byte_array, bool& is_negative,
-                          const string_t& blob) {
-  if (blob.GetSize() < 4) {
-    throw InvalidInputException("Invalid blob size.");
-  }
-  auto blob_ptr = blob.GetData();
-
-  // Determine if the number is negative
-  is_negative = (blob_ptr[0] & 0x80) == 0;
-  byte_array.reserve(blob.GetSize() - 3);
-  if (is_negative) {
-    for (idx_t i = 3; i < blob.GetSize(); i++) {
-      byte_array.push_back(static_cast<uint8_t>(~blob_ptr[i]));
-    }
-  } else {
-    for (idx_t i = 3; i < blob.GetSize(); i++) {
-      byte_array.push_back(static_cast<uint8_t>(blob_ptr[i]));
-    }
-  }
 }
 
 // typos:ignore-next-line
 // Following CPython and Knuth (TAOCP, Volume 2 (3rd edn), section 4.4, Method
 // 1b).
 std::string Bignum::BignumToVarchar(const bignum_t& blob) {
+  const BignumDigits number(blob);
+  const auto size = number.bytes.size();
   std::string decimal_string;
-  std::vector<uint8_t> byte_array;
-  bool is_negative;
-  GetByteArray(byte_array, is_negative, blob.data);
   std::vector<digit_t> digits;
-  // Rounding byte_array to digit_bytes multiple size, so that we can process
-  // every digit_bytes bytes at a time without if check in the for loop
-  idx_t padding_size = (-byte_array.size()) & (DIGIT_BYTES - 1);
-  byte_array.insert(byte_array.begin(), padding_size, 0);
-  for (idx_t i = 0; i < byte_array.size(); i += DIGIT_BYTES) {
-    digit_t hi = 0;
-    for (idx_t j = 0; j < DIGIT_BYTES; j++) {
-      hi |= UnsafeNumericCast<digit_t>(byte_array[i + j])
-            << (8 * (DIGIT_BYTES - j - 1));
-    }
+  for (size_t from = 0, end = (size - 1) % DIGIT_BYTES + 1; from < size;
+       from = end, end += DIGIT_BYTES) {
+    auto hi = static_cast<digit_t>(number.Read(from, end - from));
 
-    for (idx_t j = 0; j < digits.size(); j++) {
-      twodigit_t tmp =
-        UnsafeNumericCast<twodigit_t>(digits[j]) << DIGIT_BITS | hi;
+    for (auto& digit : digits) {
+      twodigit_t tmp = UnsafeNumericCast<twodigit_t>(digit) << DIGIT_BITS | hi;
       hi =
         static_cast<digit_t>(tmp / UnsafeNumericCast<twodigit_t>(DECIMAL_BASE));
-      digits[j] = static_cast<digit_t>(
+      digit = static_cast<digit_t>(
         tmp - UnsafeNumericCast<twodigit_t>(DECIMAL_BASE * hi));
     }
 
@@ -372,7 +352,7 @@ std::string Bignum::BignumToVarchar(const bignum_t& blob) {
     remain /= 10;
   } while (remain != 0);
 
-  if (is_negative) {
+  if (number.is_negative) {
     decimal_string += '-';
   }
   // Reverse the string to get the correct decimal representation
@@ -380,16 +360,77 @@ std::string Bignum::BignumToVarchar(const bignum_t& blob) {
   return decimal_string;
 }
 
-bool Bignum::TryVarcharToBignum(const string_t& value, std::string& result) {
+namespace {
+
+struct ScaledDigits {
+  std::string digits;
+  int64_t integral = 0;
+  bool negative = false;
+};
+
+struct ScaledDigitsScan {
+  template<typename S, bool NEGATIVE>
+  static bool HandleDigit(S& state, uint8_t digit) {
+    ++state.integral;
+    return HandleDecimal<S, NEGATIVE>(state, digit);
+  }
+
+  template<typename S, bool NEGATIVE>
+  static bool HandleDecimal(S& state, uint8_t digit) {
+    state.negative = NEGATIVE;
+    state.digits.push_back(static_cast<char>('0' + digit));
+    return true;
+  }
+
+  template<typename S, bool NEGATIVE>
+  static bool HandleExponent(S& state, int16_t exponent) {
+    state.integral += exponent;
+    return true;
+  }
+
+  template<typename S, bool NEGATIVE>
+  static bool Finalize(S&) {
+    return true;
+  }
+};
+
+bool EncodePlainBignum(const string_t& value, std::string& result) {
   idx_t start_pos, end_pos;
   bool is_negative, is_zero, should_round_up;
-  if (!VarcharFormatting(value, start_pos, end_pos, is_negative, is_zero,
-                         should_round_up)) {
+  if (!Bignum::VarcharFormatting(value, start_pos, end_pos, is_negative,
+                                 is_zero, should_round_up)) {
     return false;
   }
-  result = EncodeVarcharBignum(value, start_pos, end_pos, is_negative, is_zero,
-                               should_round_up);
+  result = Bignum::EncodeVarcharBignum(value, start_pos, end_pos, is_negative,
+                                       is_zero, should_round_up);
   return true;
+}
+
+}  // namespace
+
+bool Bignum::TryVarcharToBignum(const string_t& value, std::string& result) {
+  if (EncodePlainBignum(value, result)) {
+    return true;
+  }
+  ScaledDigits number;
+  if (!TextParse::ScanNumberText<ScaledDigitsScan>(
+        value.GetData(), value.GetSize(), '.', true, number)) {
+    return false;
+  }
+  auto& digits = number.digits;
+  if (number.integral < 0) {
+    digits.insert(0, -number.integral, '0');
+  }
+  const auto integral =
+    static_cast<size_t>(std::max<int64_t>(number.integral, 0));
+  if (digits.size() < integral) {
+    digits.resize(integral, '0');
+  }
+  digits.insert(integral, 1, '.');
+  if (number.negative) {
+    digits.insert(0, 1, '-');
+  }
+  return EncodePlainBignum(digits, result);
 }
 
 bool Bignum::TryVarcharToBignum(const string_t& value, Vector& result,
@@ -405,14 +446,16 @@ bool Bignum::TryVarcharToBignum(const string_t& value, Vector& result,
 std::string Bignum::VarcharToBignum(const string_t& value) {
   std::string result;
   if (!TryVarcharToBignum(value, result)) {
-    throw ConversionException("Could not convert string \'%s\' to Bignum",
-                              value.AsView());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Could not convert string '", value.AsView(), "' to Bignum"));
   }
   return result;
 }
 
 IRS_NO_INLINE void Bignum::ThrowInvalidSize() {
-  throw InvalidInputException("Invalid blob size.");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                  ERR_MSG("Invalid blob size."));
 }
 
 template<typename T>

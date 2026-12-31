@@ -24,6 +24,8 @@
 #include "iresearch/types/statistics/propagate_result.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -88,6 +90,7 @@ struct NumericStats {
                            double& max);
   static bool TryCastRange(const BaseStatistics& stats, hugeint_t& min,
                            hugeint_t& max);
+  static bool HoldsValuesBelowInfinity(const BaseStatistics& stats);
   //! Sets the min value of the statistics
   static void SetMin(BaseStatistics& stats, const Value& val);
   //! Sets the max value of the statistics
@@ -203,7 +206,7 @@ struct NumericStats {
     }
   }
   template<typename T>
-  static inline void Update(NumericStatsData& nstats, T new_value) {
+  static void Update(NumericStatsData& nstats, T new_value) {
     UpdateValue<T>(new_value, nstats.min.GetReferenceUnsafe<T>(),
                    nstats.max.GetReferenceUnsafe<T>());
   }
@@ -214,28 +217,30 @@ struct NumericStats {
   template<typename T>
   static T GetMin(const BaseStatistics& stats) {
     if (!HasMin(stats)) {
-      throw InternalException(
-        "GetMin() called on statistics that does not have min");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("GetMin() called on statistics that does not have min"));
     }
     return GetMinUnsafe<T>(stats);
   }
   template<typename T>
   static T GetMax(const BaseStatistics& stats) {
     if (!HasMax(stats)) {
-      throw InternalException(
-        "GetMax() called on statistics that does not have max");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("GetMax() called on statistics that does not have max"));
     }
     return GetMaxUnsafe<T>(stats);
   }
   template<typename T>
   static T GetMinUnsafe(const BaseStatistics& stats) {
     return Load<T>(const_data_ptr_cast(
-      &GetBoundUnsafe(stats, true, GetTypeId<T>(), sizeof(T)).value_));
+      GetBoundUnsafe(stats, true, GetTypeId<T>(), sizeof(T)).bytes));
   }
   template<typename T>
   static T GetMaxUnsafe(const BaseStatistics& stats) {
     return Load<T>(const_data_ptr_cast(
-      &GetBoundUnsafe(stats, false, GetTypeId<T>(), sizeof(T)).value_));
+      GetBoundUnsafe(stats, false, GetTypeId<T>(), sizeof(T)).bytes));
   }
 
  private:

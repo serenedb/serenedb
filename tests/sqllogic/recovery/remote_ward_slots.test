@@ -1,0 +1,44 @@
+statement ok
+SET VARIABLE ward_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('ward_dsn') AS spectator (TYPE POSTGRES);
+
+statement ok
+CREATE TABLE spectator.public.sentries (
+  id INTEGER PRIMARY KEY,
+  lane TEXT CONSTRAINT seen NOT NULL,
+  price INTEGER DEFAULT CASE WHEN 1 < 2 AND 3 IS NOT NULL THEN 50 ELSE 75 END,
+  slots INTEGER GENERATED ALWAYS AS (price / 25) STORED
+);
+
+statement ok
+CREATE UNIQUE INDEX lane_limit ON spectator.public.sentries (lane);
+
+statement count 1
+INSERT INTO sentries (id, lane) VALUES (322, 'mid');
+
+statement count 0
+INSERT INTO sentries (id, lane) VALUES (17, 'mid') ON CONFLICT (lane) DO NOTHING;
+
+query
+SELECT id, lane, price, slots FROM sentries;
+----
+id	lane	price	slots
+322	mid	50	2
+
+statement ok
+DROP INDEX spectator.public.lane_limit;
+
+statement ok
+CREATE INDEX sentry_price ON spectator.public.sentries ((price + 17) DESC NULLS LAST);
+
+statement count 1
+INSERT INTO sentries (id, lane, price) VALUES (17, 'mid', 75);
+
+query
+SELECT id, lane, price, slots FROM sentries ORDER BY id;
+----
+id	lane	price	slots
+17	mid	75	3
+322	mid	50	2

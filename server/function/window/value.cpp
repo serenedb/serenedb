@@ -9,11 +9,18 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
+#include <numeric>
+#include <optional>
+#include <type_traits>
+#include <vector>
 
 #include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/operator/interpolate.hpp"
@@ -21,39 +28,43 @@
 #include "server/function/window/collection.hpp"
 #include "server/function/window/executor.hpp"
 #include "server/function/window/functions.hpp"
-#include "server/function/window/index_tree.hpp"
+#include "server/function/window/order_index.hpp"
 #include "server/function/window/shared_expressions.hpp"
-#include "server/function/window/token_tree.hpp"
 #include "server/planner/expression/window.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
+
+static bool SkipsNulls(const BoundWindowExpression& wexpr) {
+  return wexpr.IgnoreNulls() ||
+         wexpr.GetExpressionType() == ExpressionType::WINDOW_FILL;
+}
 
 //===--------------------------------------------------------------------===//
 // WindowValueGlobalState
 //===--------------------------------------------------------------------===//
 class WindowValueGlobalState : public WindowExecutorGlobalState {
  public:
-  using WindowCollectionPtr = std::unique_ptr<WindowCollection>;
-  WindowValueGlobalState(ClientContext& client, const WindowExecutor& executor,
-                         const idx_t payload_count,
-                         const ValidityMask& partition_mask,
-                         const ValidityMask& order_mask)
+  WindowValueGlobalState(
+    ClientContext& client, const WindowExecutor& executor,
+    const idx_t payload_count, const ValidityMask& partition_mask,
+    const ValidityMask& order_mask,
+    const WindowOrderIndex::Use use = WindowOrderIndex::Use::SELECT_ROWS)
     : WindowExecutorGlobalState(client, executor, payload_count, partition_mask,
                                 order_mask),
       value_idx(executor.child_idx[0]) {
     if (!executor.arg_order_idx.empty()) {
-      value_tree = std::make_unique<WindowIndexTree>(
+      arg_order = std::make_unique<WindowOrderIndex>(
         client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
-        payload_count);
+        payload_count, use, SkipsNulls(executor.wexpr));
     }
   }
 
   //! The index of the value collection
   const column_t value_idx;
 
-  //! Merge sort tree to map unfiltered row number to value
-  std::unique_ptr<WindowIndexTree> value_tree;
+  //! The rows in the order of the ORDER BY arguments
+  std::unique_ptr<WindowOrderIndex> arg_order;
 };
 
 //===--------------------------------------------------------------------===//
@@ -72,11 +83,8 @@ class WindowValueLocalState : public WindowExecutorLocalState {
     WindowAggregatorLocalState::InitSubFrames(
       frames, gvstate.executor.wexpr.WindowExclude());
 
-    if (gvstate.value_tree) {
-      local_value.emplace(context, *gvstate.value_tree);
-      if (gvstate.executor.wexpr.IgnoreNulls()) {
-        sort_nulls.Initialize();
-      }
+    if (gvstate.arg_order) {
+      local_order.emplace(context, *gvstate.arg_order);
     }
   }
 
@@ -91,9 +99,7 @@ class WindowValueLocalState : public WindowExecutorLocalState {
   //! The corresponding global value state
   const WindowValueGlobalState& gvstate;
   //! The optional sorting state for secondary sorts
-  std::optional<WindowIndexSort::Local> local_value;
-  //! Reusable selection vector for NULLs
-  SelectionVector sort_nulls;
+  std::optional<WindowOrderIndex::Local> local_order;
   //! The frame boundaries, used for EXCLUDE
   SubFrames frames;
 
@@ -109,30 +115,13 @@ class WindowValueLocalState : public WindowExecutorLocalState {
 void WindowValueLocalState::Sinker(ExecutionContext& context,
                                    DataChunk& sink_chunk, DataChunk& coll_chunk,
                                    idx_t input_idx, OperatorSinkInput& sink) {
-  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
-  auto& local_value = lvstate.local_value;
-  if (local_value) {
+  auto& local_order =
+    downCast<WindowValueLocalState>(sink.local_state).local_order;
+  if (local_order) {
     const auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
-    idx_t filtered = 0;
-    optional_ptr<SelectionVector> filter_sel;
-
-    // If we need to IGNORE NULLS for the child, and there are NULLs,
-    // then build an SV to hold them
-    const auto coll_count = coll_chunk.size();
-    const auto& values = coll_chunk.data[gvstate.value_idx];
-    auto validity = values.Validity();
-    auto& sort_nulls = lvstate.sort_nulls;
-    if (gvstate.executor.wexpr.IgnoreNulls() && validity.CanHaveNull()) {
-      for (sel_t i = 0; i < coll_count; ++i) {
-        if (validity.IsValid(i)) {
-          sort_nulls[filtered++] = i;
-        }
-      }
-      filter_sel = &sort_nulls;
-    }
-
-    local_value->Sink(context, sink_chunk, input_idx, filter_sel, filtered,
-                      sink.interrupt_state);
+    local_order->SinkValues(context, sink_chunk,
+                            coll_chunk.data[gvstate.value_idx], input_idx,
+                            sink.interrupt_state);
   }
 }
 
@@ -144,12 +133,12 @@ void WindowValueLocalState::Finalizer(ExecutionContext& context,
   const auto& value_idx = gvstate.value_idx;
 
   auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
-  if (value_idx != DConstants::INVALID_INDEX && executor.wexpr.IgnoreNulls()) {
+  if (value_idx != DConstants::INVALID_INDEX && SkipsNulls(executor.wexpr)) {
     lvstate.ignore_nulls = &collection->validities[value_idx];
   }
 
-  if (gvstate.value_tree) {
-    gvstate.value_tree->Build(context, sink.interrupt_state);
+  if (gvstate.arg_order) {
+    gvstate.arg_order->Build(context, sink.interrupt_state);
   }
 
   // Prepare to scan
@@ -300,8 +289,7 @@ std::unique_ptr<LocalSinkState> WindowValueExecutor::GetLocal(
 // (step 3). Both algorithms are in O(𝑛 log𝑛), so the overall algorithm
 // for LEAD/LAG is also O(𝑛 log𝑛).
 //
-// 4.4: unique WindowTokenTree
-// 4.5: WindowIndexTree
+// 4.4 and 4.5: WindowOrderIndex
 
 class WindowLeadLagGlobalState : public WindowValueGlobalState {
  public:
@@ -311,8 +299,9 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
                            const ValidityMask& partition_mask,
                            const ValidityMask& order_mask)
     : WindowValueGlobalState(client, executor, payload_count, partition_mask,
-                             order_mask) {
-    if (value_tree) {
+                             order_mask,
+                             WindowOrderIndex::Use::RANK_AND_SELECT_ROWS) {
+    if (arg_order) {
       use_framing = true;
 
       // If the argument order is prefix of the partition ordering,
@@ -320,29 +309,15 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
       auto& wexpr = executor.wexpr;
       auto& arg_orders = executor.wexpr.ArgOrders();
       const auto optimize = Settings::Get<EnableOptimizerSetting>(client);
-      if (!optimize || BoundWindowExpression::GetSharedOrders(
-                         wexpr.OrderBy(), arg_orders) != arg_orders.size()) {
-        // "The ROW_NUMBER function can be computed by disambiguating duplicate
-        // elements based on their position in the input data, such that two
-        // elements never compare as equal." Note: If the user specifies an
-        // partial secondary sort, the disambiguation will use the partition's
-        // row numbers, not the secondary sort's row numbers.
-        row_tree = std::make_unique<WindowTokenTree>(
-          client, arg_orders, executor.arg_order_idx, payload_count, true);
-      } else {
-        // The value_tree is cheap to construct, so we just get rid of it if we
-        // now discover we don't need it.
-        value_tree.reset();
+      if (optimize && BoundWindowExpression::GetSharedOrders(
+                        wexpr.OrderBy(), arg_orders) == arg_orders.size()) {
+        arg_order.reset();
       }
     }
   }
 
-  //! Flag that we are using framing, even if we don't need the trees
+  //! Flag that we are using framing, even if we don't need the index
   bool use_framing = false;
-
-  //! Merge sort tree to map partition offset to row number (algorithm from
-  //! Section 4.5)
-  std::unique_ptr<WindowTokenTree> row_tree;
 };
 
 //===--------------------------------------------------------------------===//
@@ -352,11 +327,7 @@ class WindowLeadLagLocalState : public WindowValueLocalState {
  public:
   WindowLeadLagLocalState(ExecutionContext& context,
                           const WindowLeadLagGlobalState& gstate)
-    : WindowValueLocalState(context, gstate) {
-    if (gstate.row_tree) {
-      local_row.emplace(context, *gstate.row_tree);
-    }
-  }
+    : WindowValueLocalState(context, gstate) {}
 
   static void GetBounds(WindowBoundsSet& required,
                         const BoundWindowExpression& wexpr) {
@@ -369,45 +340,7 @@ class WindowLeadLagLocalState : public WindowValueLocalState {
       required.insert(FRAME_END);
     }
   }
-
-  //! Accumulate the secondary sort values
-  static void Sinker(ExecutionContext& context, DataChunk& sink_chunk,
-                     DataChunk& coll_chunk, idx_t input_idx,
-                     OperatorSinkInput& sink);
-  //! Finish the sinking and prepare to scan
-  static void Finalizer(ExecutionContext& context, CollectionPtr collection,
-                        OperatorSinkInput& sink);
-
-  //! The optional sorting state for the secondary sort row mapping
-  std::optional<WindowIndexSort::Local> local_row;
 };
-
-void WindowLeadLagLocalState::Sinker(ExecutionContext& context,
-                                     DataChunk& sink_chunk,
-                                     DataChunk& coll_chunk, idx_t input_idx,
-                                     OperatorSinkInput& sink) {
-  WindowValueLocalState::Sinker(context, sink_chunk, coll_chunk, input_idx,
-                                sink);
-
-  auto& local_row =
-    downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
-  if (local_row) {
-    local_row->Sink(context, sink_chunk, input_idx, nullptr, 0,
-                    sink.interrupt_state);
-  }
-}
-
-void WindowLeadLagLocalState::Finalizer(ExecutionContext& context,
-                                        CollectionPtr collection,
-                                        OperatorSinkInput& sink) {
-  WindowValueLocalState::Finalizer(context, collection, sink);
-
-  auto& row_tree =
-    downCast<WindowLeadLagGlobalState>(sink.global_state).row_tree;
-  if (row_tree) {
-    row_tree->Build(context, sink.interrupt_state);
-  }
-}
 
 //===--------------------------------------------------------------------===//
 // WindowLeadLagStreamingState
@@ -489,11 +422,9 @@ class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
   }
 
   void Execute(ExecutionContext& context, DataChunk& input, DataChunk& delayed,
-               idx_t delayed_capacity, Vector& result) {
+               Vector& result) {
     if (!curr_chunk.ColumnCount()) {
-      curr_chunk.Initialize(
-        context.client, {result.GetType()},
-        std::max<idx_t>(STANDARD_VECTOR_SIZE, delayed_capacity));
+      curr_chunk.Initialize(context.client, {result.GetType()});
     }
 
     if (offset >= 0) {
@@ -556,14 +487,17 @@ class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
     // Copy unified[unified_offset:] => result[pos:]
     idx_t unified_count = count + delayed.size();
     if (unified_offset < unified_count) {
-      curr_chunk.Reset();
-      executor.Execute(delayed, curr_chunk);
-      idx_t delayed_offset = unified_offset - count;
-      // Only copy as many values as we need
-      idx_t delayed_count =
+      const idx_t delayed_offset = unified_offset - count;
+      const idx_t delayed_end =
         std::min<idx_t>(delayed.size(), delayed_offset + (count - pos));
-      VectorOperations::Copy(curr, result, delayed_count, delayed_offset, pos);
-      pos += delayed_count - delayed_offset;
+      if (!needed.ColumnCount()) {
+        needed.InitializeEmpty(delayed.GetTypes());
+      }
+      needed.Slice(delayed, delayed_offset, delayed_end);
+      curr_chunk.Reset();
+      executor.Execute(needed, curr_chunk);
+      VectorOperations::Copy(curr, result, needed.size(), 0, pos);
+      pos += needed.size();
     }
     // Copy default[:count-pos] => result[pos:]
     if (pos < count) {
@@ -582,6 +516,7 @@ class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
   Value dflt;
   //! The current set of values
   DataChunk curr_chunk;
+  DataChunk needed;
   //! The previous set of values
   Vector prev;
   //! The copy buffer
@@ -637,10 +572,10 @@ struct WindowLeadLagExecutor : public WindowValueExecutor {
     return std::make_unique<WindowLeadLagStreamingState>(client, wexpr);
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state) {
-    downCast<WindowLeadLagStreamingState>(state).Execute(
-      context, input, delayed, delayed_capacity, result);
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state) {
+    downCast<WindowLeadLagStreamingState>(state).Execute(context, input,
+                                                         delayed, result);
   }
 };
 
@@ -754,11 +689,11 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
   auto frame_begin = FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
   auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
 
-  if (glstate.row_tree) {
-    // TODO: Handle subframes (SelectNth can handle it but Rank can't)
-    auto& frames = llstate.frames;
-    frames.resize(1);
-    auto& frame = frames[0];
+  if (glstate.arg_order) {
+    // TODO: Handle subframes
+    const auto& arg_order = *glstate.arg_order;
+    const bool is_lead =
+      wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD;
     for (idx_t i = 0; i < count; ++i, ++row_idx) {
       rows[i] = DConstants::INVALID_INDEX;
       int64_t offset = 1;
@@ -768,36 +703,21 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
           continue;
         }
         offset = leadlag_offset.GetCell<int64_t>(i);
+        if (offset == 0) {
+          rows[i] = row_idx;
+          continue;
+        }
       }
 
-      // (1) compute the ROW_NUMBER of the own row
-      frame =
-        FrameBounds(frame_begin[i], std::max(frame_end[i], frame_begin[i]));
-      const auto own_row =
-        glstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
-      // (2) adjust the row number by adding or subtracting an offset
-      auto val_idx = NumericCast<int64_t>(own_row);
-      if (wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD) {
-        val_idx =
-          AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
-            val_idx, offset);
-      } else {
-        val_idx =
+      if (!is_lead) {
+        offset =
           SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
-            val_idx, offset);
+            0, offset);
       }
-      const auto frame_width = NumericCast<int64_t>(frame.end - frame.start);
-      if (val_idx >= 0 && val_idx < frame_width) {
-        // (3) find the row at that offset
-        const auto n = NumericCast<idx_t>(val_idx);
-        const auto nth_index = glstate.value_tree->SelectNth(frames, n);
-        // (4) evaluate the expression provided to LEAD/LAG on this row.
-        if (nth_index.second) {
-          // Overflow
-          FlatVector::SetNull(result, i, true);
-        } else {
-          rows[i] = nth_index.first;
-        }
+      const auto found = arg_order.SelectFrom(
+        FrameBounds(frame_begin[i], frame_end[i]), row_idx, offset);
+      if (found) {
+        rows[i] = *found;
       } else if (has_default) {
         leadlag_default.CopyCell(result, i);
       } else {
@@ -857,12 +777,16 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
     if (val_idx < (int64_t)row_idx) {
       // Count backwards
       delta = idx_t(row_idx - idx_t(val_idx));
+      const auto end =
+        std::max(partition_begin[i], std::min(row_idx, partition_end[i]));
       val_idx = int64_t(WindowBoundariesState::FindPrevStart(
-        *ignore_nulls, partition_begin[i], row_idx, delta));
+        *ignore_nulls, partition_begin[i], end, delta));
     } else if (val_idx > (int64_t)row_idx) {
       delta = idx_t(idx_t(val_idx) - row_idx);
+      const auto begin =
+        std::min(std::max(row_idx + 1, partition_begin[i]), partition_end[i]);
       val_idx = int64_t(WindowBoundariesState::FindNextStart(
-        *ignore_nulls, row_idx + 1, partition_end[i], delta));
+        *ignore_nulls, begin, partition_end[i], delta));
     }
     // else offset is zero, so don't move.
 
@@ -894,10 +818,10 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
         i += width;
         row_idx += width;
       } else {
-        for (idx_t nulls = std::min(delta, target_limit); nulls--;
-             ++i, ++row_idx) {
-          FlatVector::SetNull(result, i, true);
-        }
+        const auto width = std::min(delta, target_limit);
+        FlatVector::SetNulls(result, i, i + width);
+        i += width;
+        row_idx += width;
       }
     } else {
       if (!delta) {
@@ -945,13 +869,12 @@ struct WindowFirstValueExecutor : public WindowValueExecutor {
             wexpr.WindowEnd() == WindowBoundary::UNBOUNDED_FOLLOWING);
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state);
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state);
 };
 
 void WindowFirstValueExecutor::StreamData(ExecutionContext& context,
                                           DataChunk& input, DataChunk& delayed,
-                                          idx_t delayed_capacity,
                                           Vector& result,
                                           WindowExecutorStreamingState& state) {
   auto& sstate = downCast<WindowValueStreamingState>(state);
@@ -1022,14 +945,14 @@ void WindowFirstValueExecutor::GetData(ExecutionContext& context,
   WindowAggregator::EvaluateSubFrames(
     bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
       rows[i] = DConstants::INVALID_INDEX;
-      if (gvstate.value_tree) {
+      if (gvstate.arg_order) {
         idx_t frame_width = 0;
         for (const auto& frame : frames) {
           frame_width += frame.end - frame.start;
         }
 
         if (frame_width) {
-          const auto first_idx = gvstate.value_tree->SelectNth(frames, 0);
+          const auto first_idx = gvstate.arg_order->SelectNth(frames, 0);
           if (!first_idx.second && first_idx.first < cursor.Count()) {
             rows[i] = first_idx.first;
             return;
@@ -1080,13 +1003,13 @@ struct WindowLastValueExecutor : public WindowValueExecutor {
            wexpr.WindowEnd() == WindowBoundary::CURRENT_ROW_ROWS;
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state);
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state);
 };
 
 void WindowLastValueExecutor::StreamData(ExecutionContext& context,
                                          DataChunk& input, DataChunk& delayed,
-                                         idx_t delayed_capacity, Vector& result,
+                                         Vector& result,
                                          WindowExecutorStreamingState& state) {
   // Evaluate the argument and copy the values
   auto& sstate = downCast<WindowValueStreamingState>(state);
@@ -1157,7 +1080,7 @@ void WindowLastValueExecutor::GetData(ExecutionContext& context,
   WindowAggregator::EvaluateSubFrames(
     bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
       rows[i] = DConstants::INVALID_INDEX;
-      if (gvstate.value_tree) {
+      if (gvstate.arg_order) {
         idx_t frame_width = 0;
         for (const auto& frame : frames) {
           frame_width += frame.end - frame.start;
@@ -1165,12 +1088,12 @@ void WindowLastValueExecutor::GetData(ExecutionContext& context,
 
         if (frame_width) {
           auto n = frame_width - 1;
-          auto last_idx = gvstate.value_tree->SelectNth(frames, n);
+          auto last_idx = gvstate.arg_order->SelectNth(frames, n);
           if (last_idx.second && last_idx.second <= n) {
             // Frame larger than data. Since we want last, we back off by the
             // overflow
             n -= last_idx.second;
-            last_idx = gvstate.value_tree->SelectNth(frames, n);
+            last_idx = gvstate.arg_order->SelectNth(frames, n);
           }
           if (!last_idx.second && last_idx.first < cursor.Count()) {
             rows[i] = last_idx.first;
@@ -1274,8 +1197,8 @@ struct WindowNthValueExecutor : public WindowValueExecutor {
     return std::make_unique<WindowNthValueStreamingState>(client, input, wexpr);
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state) {
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state) {
     downCast<WindowNthValueStreamingState>(state).StreamData(context, input,
                                                              result);
   }
@@ -1378,14 +1301,14 @@ void WindowNthValueExecutor::GetData(ExecutionContext& context,
       // Decrement as we go along.
       auto n = idx_t(n_param);
 
-      if (gvstate.value_tree) {
+      if (gvstate.arg_order) {
         idx_t frame_width = 0;
         for (const auto& frame : frames) {
           frame_width += frame.end - frame.start;
         }
 
         if (--n < frame_width) {
-          const auto nth_index = gvstate.value_tree->SelectNth(frames, n);
+          const auto nth_index = gvstate.arg_order->SelectNth(frames, n);
           if (!nth_index.second && nth_index.first < cursor.Count()) {
             rows[i] = nth_index.first;
             return;
@@ -1433,195 +1356,225 @@ struct WindowFillExecutor : public WindowValueExecutor {
                       OperatorSinkInput& sink);
 };
 
-template<typename TO, typename FROM>
-static TO LossyFillCast(FROM val) {
-  return LossyNumericCast<TO, FROM>(val);
-}
+using FillWide = unsigned __int128;
 
-template<>
-double LossyFillCast(hugeint_t val) {
-  double d;
-  (void)Hugeint::TryCast(val, d);
-  return d;
-}
-
-template<>
-double LossyFillCast(uhugeint_t val) {
-  double d;
-  (void)Hugeint::TryCast(val, d);
-  return d;
-}
-
-template<typename T>
-static double FillSlopeFunc(WindowCursor& cursor, idx_t row_idx,
-                            idx_t prev_valid, idx_t next_valid) {
-  // Cast everything to doubles immediately so we can interpolate backwards (x <
-  // x0)
-  const auto x = LossyFillCast<double>(cursor.GetCell<T>(0, row_idx));
-  const auto x0 = LossyFillCast<double>(cursor.GetCell<T>(0, prev_valid));
-  const auto x1 = LossyFillCast<double>(cursor.GetCell<T>(0, next_valid));
-
-  auto den = (x1 - x0);
-  if (den == 0) {
-    // Duplicate X values, so pick the first.
-    return 0;
-  }
-  auto num = x - x0;
-  if (!std::isfinite(den)) {
-    const auto scale = std::max(std::abs(x1), std::abs(x0));
-    num = x / scale - x0 / scale;
-    den = x1 / scale - x0 / scale;
-  }
-  return num / den;
-}
-
-typedef double (*fill_slope_t)(WindowCursor& cursor, idx_t row_idx,
-                               idx_t prev_valid, idx_t next_valid);
-
-static fill_slope_t GetFillSlopeFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillSlopeFunc<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillSlopeFunc<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillSlopeFunc<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillSlopeFunc<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillSlopeFunc<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillSlopeFunc<int8_t>;
-    case PhysicalType::INT16:
-      return FillSlopeFunc<int16_t>;
-    case PhysicalType::INT32:
-      return FillSlopeFunc<int32_t>;
-    case PhysicalType::INT64:
-      return FillSlopeFunc<int64_t>;
-    case PhysicalType::INT128:
-      return FillSlopeFunc<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillSlopeFunc<float>;
-    case PhysicalType::DOUBLE:
-      return FillSlopeFunc<double>;
-    default:
-      throw InternalException("Unsupported FILL slope type.");
-  }
-}
-
-struct TryExtrapolateOperator {
-  template<typename T>
-  static bool Operation(const T& lo, const double d, const T& hi, T& result) {
-    if (lo > hi) {
-      // Swap the endpoints to keep the offset positive.
-      // The slope in the exchanged frame is (1 - d), not (-d):
-      // lo + d*(hi - lo) == hi + (1 - d)*(lo - hi)
-      return Operation<T>(hi, 1 - d, lo, result);
-    }
-    const auto delta =
-      LossyNumericCast<double>(hi) - LossyNumericCast<double>(lo);
-    T offset;
-    if (d < 0) {
-      if (!TryCast::Operation(delta * (-d), offset)) {
-        return false;
-      }
-      return TrySubtractOperator::Operation(lo, offset, result);
-      ;
-    }
-
-    if (!TryCast::Operation(delta * d, offset)) {
-      return false;
-    }
-    return TryAddOperator::Operation(lo, offset, result);
-  }
+struct FillSlope {
+  double value = 0;
+  uint64_t numerator = 0;
+  FillWide denominator = 1;
+  bool exact = true;
 };
 
-template<>
-bool TryExtrapolateOperator::Operation(const double& lo, const double d,
-                                       const double& hi, double& result) {
-  result = InterpolateOperator::Operation<double>(lo, d, hi);
-  return true;
+template<typename T>
+static FillWide ToFillWide(const T value) {
+  if constexpr (std::is_integral_v<T>) {
+    return static_cast<__int128>(value);
+  } else {
+    return static_cast<FillWide>(value.ToUint128());
+  }
 }
-
-template<>
-bool TryExtrapolateOperator::Operation(const float& lo, const double d,
-                                       const float& hi, float& result) {
-  result = InterpolateOperator::Operation<float>(lo, d, hi);
-  return true;
-}
-
-template<>
-bool TryExtrapolateOperator::Operation(const hugeint_t& lo, const double d,
-                                       const hugeint_t& hi, hugeint_t& result) {
-  double temp;
-  return Operation(Hugeint::Cast<double>(lo), d, Hugeint::Cast<double>(hi),
-                   temp) &&
-         Hugeint::TryConvert(temp, result);
-}
-
-template<>
-bool TryExtrapolateOperator::Operation(const uhugeint_t& lo, const double d,
-                                       const uhugeint_t& hi,
-                                       uhugeint_t& result) {
-  double temp;
-  return Operation(Uhugeint::Cast<double>(lo), d, Uhugeint::Cast<double>(hi),
-                   temp) &&
-         Uhugeint::TryConvert(temp, result);
-}
-
-typedef void (*fill_interpolate_t)(Vector& result, idx_t i,
-                                   WindowCursor& cursor, idx_t lo, idx_t hi,
-                                   double slope);
 
 template<typename T>
-static void FillInterpolateFunc(Vector& result, idx_t i, WindowCursor& cursor,
-                                idx_t lo, idx_t hi, double slope) {
-  const auto y0 = cursor.GetCell<T>(0, lo);
-  const auto y1 = cursor.GetCell<T>(0, hi);
-  auto data = FlatVector::GetDataMutable<T>(result);
-  if (slope < 0 || slope > 1) {
-    if (TryExtrapolateOperator::Operation(y0, slope, y1, data[i])) {
-      FlatVector::SetNull(result, i, false);
-    }
-    return;
+static T FromFillWide(const FillWide value) {
+  if constexpr (std::is_integral_v<T>) {
+    return static_cast<T>(value);
+  } else {
+    return T::FromUint128(value);
   }
+}
 
-  FlatVector::SetNull(result, i, false);
-  data[i] = InterpolateOperator::Operation<T>(y0, slope, y1);
+template<typename T>
+static auto FillDistance(const T lhs, const T rhs) {
+  using Distance =
+    std::conditional_t<std::is_integral_v<T>, uint64_t, FillWide>;
+  return static_cast<Distance>(lhs < rhs ? ToFillWide(rhs) - ToFillWide(lhs)
+                                         : ToFillWide(lhs) - ToFillWide(rhs));
+}
+
+static FillSlope GetFillSlope(const double num, const double den) {
+  FillSlope slope{num / den};
+  const auto is_whole = [](double value) {
+    return std::trunc(value) == value && std::abs(value) < 0x1p64;
+  };
+  if (is_whole(num) && is_whole(den)) {
+    slope.numerator = static_cast<uint64_t>(std::abs(num));
+    slope.denominator = static_cast<uint64_t>(std::abs(den));
+    return slope;
+  }
+  slope.exact = false;
+  const auto magnitude = std::abs(slope.value);
+  if (!(magnitude < 0x1p64)) {
+    slope.numerator = 1;
+    slope.denominator = 0;
+  } else if (magnitude > 0x1p-65) {
+    constexpr int DIGITS = std::numeric_limits<double>::digits;
+    int exponent;
+    const auto mantissa = std::ldexp(std::frexp(magnitude, &exponent), DIGITS);
+    slope.numerator = static_cast<uint64_t>(mantissa)
+                      << std::max(0, exponent - DIGITS);
+    slope.denominator = FillWide(1) << std::max(0, DIGITS - exponent);
+  }
+  return slope;
+}
+
+template<typename T>
+static FillSlope GetFillSlope(const T x, const T x0, const T x1) {
+  if (x0 == x1) {
+    // Duplicate X values, so pick the first.
+    return {};
+  }
+  if constexpr (std::is_floating_point_v<T>) {
+    const double start = x0, end = x1;
+    if (std::isfinite(end - start)) {
+      return GetFillSlope(x - start, end - start);
+    }
+    const auto scale = std::max(std::abs(end), std::abs(start));
+    return GetFillSlope(x / scale - start / scale, end / scale - start / scale);
+  } else {
+    const auto fits = [](const auto distance) {
+      return static_cast<uint64_t>(distance) == distance;
+    };
+    auto part = FillDistance(x, x0), whole = FillDistance(x1, x0);
+    if (!fits(part) || !fits(whole)) {
+      const auto divisor = std::gcd(part, whole);
+      part /= divisor;
+      whole /= divisor;
+    }
+    const auto rounded = static_cast<double>(part);
+    const auto num = (x < x0) == (x1 < x0) ? rounded : -rounded;
+    const auto den = static_cast<double>(whole);
+    if (fits(part) && fits(whole)) {
+      return {num / den, static_cast<uint64_t>(part), whole};
+    }
+    return GetFillSlope(num, den);
+  }
+}
+
+struct FillGap {
+  idx_t row_idx;
+  idx_t count;
+  idx_t prev_valid;
+  idx_t next_valid;
+};
+
+using fill_slope_t = void (*)(WindowCursor& cursor, const FillGap& gap,
+                              FillSlope* slopes);
+
+template<typename T>
+static void FillSlopeFunc(WindowCursor& cursor, const FillGap& gap,
+                          FillSlope* slopes) {
+  const auto x0 = cursor.GetCell<T>(0, gap.prev_valid);
+  const auto x1 = cursor.GetCell<T>(0, gap.next_valid);
+  for (idx_t i = 0; i < gap.count; ++i) {
+    slopes[i] = GetFillSlope<T>(cursor.GetCell<T>(0, gap.row_idx + i), x0, x1);
+  }
+}
+
+static fill_slope_t GetFillSlopeFunction(const LogicalType& type) {
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillSlopeFunc<T>; });
+}
+
+template<typename T>
+static bool TryFill(const T y0, const T y1, const FillSlope& slope,
+                    const Value& least, const Value& greatest, T& result) {
+  if (y0 == y1) {
+    result = y0;
+    return std::isfinite(slope.value);
+  }
+  constexpr bool IS_NATIVE = std::is_integral_v<T>;
+  const bool falls = y1 < y0;
+  const bool negative = slope.value < 0;
+  const bool beyond = negative || slope.numerator > slope.denominator;
+  if constexpr (IS_NATIVE) {
+    if (!slope.exact && !beyond) {
+      result = InterpolateOperator::Operation<T>(y0, slope.value, y1);
+      return true;
+    }
+    if (slope.denominator == 0) {
+      return false;
+    }
+  }
+  const FillWide delta = FillDistance(y0, y1);
+  FillWide whole;
+  bool has_rest;
+  if (IS_NATIVE || slope.exact) {
+    FillWide left = delta, times = 0;
+    if (static_cast<uint64_t>(delta) != delta) {
+      times = delta / slope.denominator;
+      left = delta - times * slope.denominator;
+      if (__builtin_mul_overflow(times, slope.numerator, &times)) {
+        return false;
+      }
+    }
+    const auto product = left * slope.numerator;
+    whole = product / slope.denominator;
+    const auto rest = product - whole * slope.denominator;
+    has_rest = rest != 0;
+    if (__builtin_add_overflow(whole, times, &whole)) {
+      return false;
+    }
+    if (IS_NATIVE && beyond) {
+      const auto missing = slope.denominator - rest;
+      const bool is_odd = (whole ^ (falls ? delta : 0)) & 1;
+      whole += rest > missing || (rest == missing && is_odd);
+    }
+  } else {
+    const auto offset = static_cast<double>(delta) * std::abs(slope.value);
+    if (!(offset < 0x1p128)) {
+      return false;
+    }
+    whole = static_cast<FillWide>(offset);
+    has_rest = std::trunc(offset) != offset;
+    if (!beyond) {
+      whole = std::min(whole, delta);
+    }
+  }
+  const bool up = falls == negative;
+  const auto start = ToFillWide(y0);
+  if (beyond) {
+    const auto end = ToFillWide((up ? greatest : least).GetValueUnsafe<T>());
+    if (whole > (up ? end - start : start - end)) {
+      return false;
+    }
+  }
+  result = FromFillWide<T>(up ? start + whole : start - whole);
+  if (IS_NATIVE != beyond && has_rest && (up ? result < T(0) : result > T(0))) {
+    result = up ? result + T(1) : result - T(1);
+  }
+  return true;
+}
+
+using fill_interpolate_t = void (*)(Vector& result, idx_t offset,
+                                    WindowCursor& cursor, const FillGap& gap,
+                                    const FillSlope* slopes, const Value& least,
+                                    const Value& greatest);
+
+template<typename T>
+static void FillInterpolateFunc(Vector& result, idx_t offset,
+                                WindowCursor& cursor, const FillGap& gap,
+                                const FillSlope* slopes, const Value& least,
+                                const Value& greatest) {
+  const auto y0 = cursor.GetCell<T>(0, gap.prev_valid);
+  const auto y1 = cursor.GetCell<T>(0, gap.next_valid);
+  const auto filled = FlatVector::GetDataMutable<T>(result) + offset;
+  auto& validity = FlatVector::ValidityMutable(result);
+  for (idx_t i = 0; i < gap.count; ++i) {
+    if constexpr (std::is_floating_point_v<T>) {
+      filled[i] = InterpolateOperator::Operation<T>(y0, slopes[i].value, y1);
+    } else if (!TryFill(y0, y1, slopes[i], least, greatest, filled[i])) {
+      continue;
+    }
+    validity.SetValid(offset + i);
+  }
 }
 
 static fill_interpolate_t GetFillInterpolateFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillInterpolateFunc<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillInterpolateFunc<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillInterpolateFunc<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillInterpolateFunc<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillInterpolateFunc<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillInterpolateFunc<int8_t>;
-    case PhysicalType::INT16:
-      return FillInterpolateFunc<int16_t>;
-    case PhysicalType::INT32:
-      return FillInterpolateFunc<int32_t>;
-    case PhysicalType::INT64:
-      return FillInterpolateFunc<int64_t>;
-    case PhysicalType::INT128:
-      return FillInterpolateFunc<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillInterpolateFunc<float>;
-    case PhysicalType::DOUBLE:
-      return FillInterpolateFunc<double>;
-    default:
-      throw InternalException("Unsupported FILL interpolation type.");
-  }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillInterpolateFunc<T>; });
 }
 
-typedef bool (*fill_value_t)(idx_t i, WindowCursor& cursor);
+using fill_value_t = bool (*)(idx_t i, WindowCursor& cursor);
 
 template<typename T>
 static bool FillValueFunction(idx_t row_idx, WindowCursor& cursor) {
@@ -1631,48 +1584,14 @@ static bool FillValueFunction(idx_t row_idx, WindowCursor& cursor) {
 
 static fill_value_t GetFillValueFunction(const LogicalType& type) {
   // Special cases temporal values because they can have infinities
-  switch (type.id()) {
-    case LogicalTypeId::DATE:
-      return FillValueFunction<date_t>;
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return FillValueFunction<timestamp_t>;
-    default:
-      break;
+  if (type.id() == LogicalTypeId::DATE) {
+    return FillValueFunction<date_t>;
   }
-
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillValueFunction<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillValueFunction<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillValueFunction<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillValueFunction<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillValueFunction<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillValueFunction<int8_t>;
-    case PhysicalType::INT16:
-      return FillValueFunction<int16_t>;
-    case PhysicalType::INT32:
-      return FillValueFunction<int32_t>;
-    case PhysicalType::INT64:
-      return FillValueFunction<int64_t>;
-    case PhysicalType::INT128:
-      return FillValueFunction<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillValueFunction<float>;
-    case PhysicalType::DOUBLE:
-      return FillValueFunction<double>;
-    default:
-      throw InternalException("Unsupported FILL value type.");
+  if (type.IsTimestamp()) {
+    return FillValueFunction<timestamp_t>;
   }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillValueFunction<T>; });
 }
 
 static bool IsFillType(const LogicalType& type) {
@@ -1689,7 +1608,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   // Check FILL arguments support subtraction
   if (!IsFillType(arguments[0]->GetReturnType())) {
-    throw BinderException("FILL argument must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL argument must support subtraction"));
   }
 
   auto& order_types = input.GetOrderTypes();
@@ -1697,8 +1617,9 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   if (arg_order_types.size() > 1 ||
       (arg_order_types.empty() && order_types.size() != 1)) {
-    throw BinderException(
-      "FILL functions must have only one ORDER BY expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
+      ERR_MSG("FILL functions must have only one ORDER BY expression"));
   }
 
   LogicalType order_type;
@@ -1709,7 +1630,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
     order_type = arg_order_types[0];
   }
   if (!IsFillType(order_type)) {
-    throw BinderException("FILL ordering must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL ordering must support subtraction"));
   }
 
   return nullptr;
@@ -1720,10 +1642,9 @@ void WindowFillExecutor::GetSharing(WindowExecutor& executor,
   const auto& wexpr = executor.wexpr;
   D_ASSERT(!wexpr.GetChildren().empty());
 
-  //! Never ignore nulls (that's the point!)
   auto& child_idx = executor.child_idx;
   child_idx.emplace_back(
-    shared.RegisterCollection(wexpr.GetChildren()[0], false));
+    shared.RegisterCollection(wexpr.GetChildren()[0], true));
 
   // If the argument order is prefix of the partition ordering,
   // then we can just use the partition ordering.
@@ -1741,7 +1662,7 @@ void WindowFillExecutor::GetSharing(WindowExecutor& executor,
   if (arg_order_idx.empty()) {
     // We use the range ordering, even if it has not been defined
     if (executor.range_idx == DConstants::INVALID_INDEX) {
-      D_ASSERT(wexpr.OrderBy().size() == 1);
+      D_ASSERT(!wexpr.OrderBy().empty());
       // We don't need the validity mask because we have also requested the
       // valid range for the ordering.
       executor.range_idx =
@@ -1812,8 +1733,23 @@ class WindowFillLocalState : public WindowLeadLagLocalState {
   static void Finalizer(ExecutionContext& context, CollectionPtr collection,
                         OperatorSinkInput& sink);
 
+  std::optional<idx_t> FindValue(const FrameBounds& range, const idx_t row_idx,
+                                 const bool behind) const {
+    if (gvstate.arg_order) {
+      return gvstate.arg_order->SelectFrom(range, row_idx, behind ? 1 : -1);
+    }
+    idx_t missing = 1;
+    const auto found = behind
+                         ? WindowBoundariesState::FindNextStart(
+                             *ignore_nulls, row_idx + 1, range.end, missing)
+                         : WindowBoundariesState::FindPrevStart(
+                             *ignore_nulls, range.start, row_idx, missing);
+    return missing ? std::nullopt : std::optional(found);
+  }
+
   //! Cursor for the secondary sort values
   std::unique_ptr<WindowCursor> order_cursor;
+  std::vector<FillSlope> slopes;
 };
 
 void WindowFillLocalState::Finalizer(ExecutionContext& context,
@@ -1879,248 +1815,90 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
 
   // Missing values - linear interpolation
   auto& gfstate = downCast<WindowFillGlobalState>(sink.global_state);
-  auto partition_begin =
-    FlatVector::GetData<const idx_t>(bounds.data[PARTITION_BEGIN]);
-  auto partition_end =
-    FlatVector::GetData<const idx_t>(bounds.data[PARTITION_END]);
-
-  idx_t prev_valid = DConstants::INVALID_INDEX;
-  idx_t next_valid = DConstants::INVALID_INDEX;
+  const bool arg_order = gfstate.arg_order != nullptr;
+  const auto range_begin = FlatVector::GetData<const idx_t>(
+    bounds.data[arg_order ? PARTITION_BEGIN : VALID_BEGIN]);
+  const auto range_end = FlatVector::GetData<const idx_t>(
+    bounds.data[arg_order ? PARTITION_END : VALID_END]);
 
   const auto& wexpr = gfstate.executor.wexpr;
-  auto interpolate_func =
-    GetFillInterpolateFunction(wexpr.GetChildren()[0]->GetReturnType());
-  auto value_func =
-    GetFillValueFunction(wexpr.GetChildren()[0]->GetReturnType());
+  const auto& fill_type = wexpr.GetChildren()[0]->GetReturnType();
+  const auto& order_type = (arg_order ? wexpr.ArgOrders() : wexpr.OrderBy())[0]
+                             .expression->GetReturnType();
+  const auto interpolate_func = GetFillInterpolateFunction(fill_type);
+  const auto value_func = GetFillValueFunction(fill_type);
+  const auto slope_func = GetFillSlopeFunction(order_type);
+  const auto order_value_func = GetFillValueFunction(order_type);
+  const auto least = Value::MinimumValue(fill_type);
+  const auto greatest = Value::MaximumValue(fill_type);
 
-  // Secondary sort - use the MSTs
-  if (gfstate.value_tree) {
-    // Roughly what we need to do is find the previous and next non-null values
-    // with non-null ordering values. This is essentially LEAD/LAG(IGNORE NULLS)
-    auto slope_func =
-      GetFillSlopeFunction(wexpr.ArgOrders()[0].expression->GetReturnType());
-    auto order_value_func =
-      GetFillValueFunction(wexpr.ArgOrders()[0].expression->GetReturnType());
-    auto& frames = lfstate.frames;
-    frames.resize(1);
-    auto& frame = frames[0];
-    for (idx_t i = 0; i < count; ++i, ++row_idx) {
-      // If this value is valid, move on
-      if (validity.IsValid(i)) {
-        continue;
+  const auto find = [&](const FrameBounds& range, idx_t row,
+                        const bool behind) -> std::optional<idx_t> {
+    while (const auto found = lfstate.FindValue(range, row, behind)) {
+      row = *found;
+      if (!order_value_func(row, order_cursor)) {
+        break;
       }
-
-      // Frame is the entire partition
-      frame = {partition_begin[i], partition_end[i]};
-      const auto frame_width = frame.end - frame.start;
-      D_ASSERT(frame.end != frame.start);
-
-      // If we are outside the validity range of the sort column, we can't fix
-      // this value.
-      if (!order_value_func(row_idx, order_cursor)) {
-        continue;
+      if (value_func(row, cursor)) {
+        return row;
       }
-
-      // Find the own row number in the secondary sort
-      const auto own_row =
-        gfstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
-
-      // Find the previous valid value, scanning backwards from the current row
-      // Note that we can't reuse previous values as the scan order is not the
-      // sort order
-      prev_valid = DConstants::INVALID_INDEX;
-      idx_t prev_n = DConstants::INVALID_INDEX;
-      for (idx_t n = own_row; n-- > 0;) {
-        auto j = gfstate.value_tree->SelectNth(frames, n).first;
-        if (!order_value_func(j, order_cursor)) {
-          break;
-        }
-        if (value_func(j, cursor)) {
-          prev_valid = j;
-          prev_n = n;
-          break;
-        }
-      }
-
-      // If there is nothing being us (missing early value) then scan forward
-      if (prev_valid == DConstants::INVALID_INDEX) {
-        for (idx_t n = own_row + 1; n < frame_width; ++n) {
-          auto j = gfstate.value_tree->SelectNth(frames, n).first;
-          if (!order_value_func(j, order_cursor)) {
-            break;
-          }
-          if (value_func(j, cursor)) {
-            prev_valid = j;
-            prev_n = n;
-            break;
-          }
-        }
-      }
-
-      // No valid values!
-      if (prev_valid == DConstants::INVALID_INDEX) {
-        // Skip to the next partition
-        i += partition_end[i] - row_idx - 1;
-        if (i >= count) {
-          return;
-        }
-        row_idx = partition_end[i] - 1;
-        continue;
-      }
-
-      // Find the next valid value after the previous
-      next_valid = DConstants::INVALID_INDEX;
-      for (idx_t n = prev_n + 1; n < frame_width; ++n) {
-        auto j = gfstate.value_tree->SelectNth(frames, n).first;
-        if (!order_value_func(j, order_cursor)) {
-          break;
-        }
-        if (value_func(j, cursor)) {
-          next_valid = j;
-          break;
-        }
-      }
-
-      // Nothing after, so scan backwards from the previous
-      if (next_valid == DConstants::INVALID_INDEX && prev_n > 0) {
-        for (idx_t n = prev_n; n-- > 0;) {
-          auto j = gfstate.value_tree->SelectNth(frames, n).first;
-          if (!order_value_func(j, order_cursor)) {
-            break;
-          }
-          if (value_func(j, cursor)) {
-            next_valid = j;
-            // Restore ordering
-            std::swap(prev_valid, next_valid);
-            break;
-          }
-        }
-      }
-
-      // If we only have one value, then just copy it
-      if (next_valid == DConstants::INVALID_INDEX) {
-        cursor.CopyCell(0, prev_valid, result, i);
-        continue;
-      }
-
-      // Two values, so interpolate
-      // y = y0 + (y1 - y0) / (x1 - x0) * (x - x0)
-      const auto slope =
-        slope_func(order_cursor, row_idx, prev_valid, next_valid);
-      interpolate_func(result, i, cursor, prev_valid, next_valid, slope);
     }
-    return;
-  }
+    return std::nullopt;
+  };
 
-  auto valid_begin = FlatVector::GetData<const idx_t>(bounds.data[VALID_BEGIN]);
-  auto valid_end = FlatVector::GetData<const idx_t>(bounds.data[VALID_END]);
-  idx_t prev_partition = DConstants::INVALID_INDEX;
-  auto slope_func =
-    GetFillSlopeFunction(wexpr.OrderBy()[0].expression->GetReturnType());
-  auto order_value_func =
-    GetFillValueFunction(wexpr.OrderBy()[0].expression->GetReturnType());
-
-  for (idx_t i = 0; i < count; ++i, ++row_idx) {
-    // Did we change partitions?
-    if (prev_partition != partition_begin[i]) {
-      prev_partition = partition_begin[i];
-      prev_valid = DConstants::INVALID_INDEX;
-      next_valid = DConstants::INVALID_INDEX;
-    }
-
+  auto& slopes = lfstate.slopes;
+  std::optional<idx_t> prev, next;
+  for (idx_t i = 0; i < count;) {
     // If we are outside the validity range of the sort column, we can't fix
     // this value.
-    if (row_idx < valid_begin[i] || valid_end[i] <= row_idx ||
-        !order_value_func(row_idx, order_cursor)) {
+    const FrameBounds range(range_begin[i], range_end[i]);
+    const auto is_missing = [&](const idx_t offset) {
+      const auto row = row_idx + offset;
+      return !validity.IsValid(offset) && range.start <= row &&
+             row < range.end && order_value_func(row, order_cursor);
+    };
+    if (!is_missing(i)) {
+      ++i;
       continue;
     }
+    const auto offset = i++;
+    while (!arg_order && i < count && is_missing(i)) {
+      ++i;
+    }
 
-    // If this value is valid,
-    if (validity.IsValid(i)) {
-      // If it is usable, track it for the next gap.
-      if (value_func(row_idx, cursor)) {
-        prev_valid = row_idx;
+    const auto row = row_idx + offset;
+    const bool follows_gap =
+      !arg_order && next && *next + 1 == row && range.start <= *next;
+    prev = follows_gap ? next : find(range, row, false);
+    next = find(range, row, true);
+    if (prev && !next) {
+      if (const auto earlier = find(range, *prev, false)) {
+        next = prev;
+        prev = earlier;
       }
+    } else if (next && !prev) {
+      prev = next;
+      next = find(range, *prev, true);
+    }
+    if (!prev) {
       continue;
-    }
-
-    // Missing value, so look for interpolation values
-
-    // Find the previous valid value, scanning backwards from the current row
-    if (prev_valid == DConstants::INVALID_INDEX) {
-      for (idx_t j = row_idx; j-- > valid_begin[i];) {
-        if (!order_value_func(j, order_cursor)) {
-          break;
-        }
-        if (value_func(j, cursor)) {
-          prev_valid = j;
-          break;
-        }
-      }
-    }
-
-    // If there is nothing behind us (missing early value) then scan forward
-    if (prev_valid == DConstants::INVALID_INDEX) {
-      for (idx_t j = row_idx + 1; j < valid_end[i]; ++j) {
-        if (!order_value_func(j, order_cursor)) {
-          break;
-        }
-        if (value_func(j, cursor)) {
-          prev_valid = j;
-          break;
-        }
-      }
-    }
-
-    // No valid values!
-    if (prev_valid == DConstants::INVALID_INDEX) {
-      // Skip to the next partition
-      i += partition_end[i] - row_idx - 1;
-      if (i >= count) {
-        break;
-      }
-      row_idx = partition_end[i] - 1;
-      continue;
-    }
-
-    // Find the next valid value after the previous
-    next_valid = DConstants::INVALID_INDEX;
-    for (idx_t j = prev_valid + 1; j < valid_end[i]; ++j) {
-      if (!order_value_func(j, order_cursor)) {
-        break;
-      }
-      if (value_func(j, cursor)) {
-        next_valid = j;
-        break;
-      }
-    }
-
-    // Nothing after, so scan backwards
-    if (next_valid == DConstants::INVALID_INDEX) {
-      for (idx_t j = prev_valid; j-- > valid_begin[i];) {
-        if (!order_value_func(j, order_cursor)) {
-          break;
-        }
-        if (value_func(j, cursor)) {
-          next_valid = j;
-          // Restore ordering
-          std::swap(prev_valid, next_valid);
-          break;
-        }
-      }
     }
 
     // If we only have one value, then just copy it
-    if (next_valid == DConstants::INVALID_INDEX) {
-      cursor.CopyCell(0, prev_valid, result, i);
+    if (!next) {
+      for (auto j = offset; j < i; ++j) {
+        cursor.CopyCell(0, *prev, result, j);
+      }
       continue;
     }
 
     // Two values, so interpolate
     // y = y0 + (y1 - y0) / (x1 - x0) * (x - x0)
-    const auto slope =
-      slope_func(order_cursor, row_idx, prev_valid, next_valid);
-    interpolate_func(result, i, cursor, prev_valid, next_valid, slope);
+    const FillGap gap{row, i - offset, *prev, *next};
+    slopes.resize(std::max(slopes.size(), gap.count));
+    slope_func(order_cursor, gap, slopes.data());
+    interpolate_func(result, offset, cursor, gap, slopes.data(), least,
+                     greatest);
   }
 }
 

@@ -17,6 +17,8 @@
 #include <memory>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/sort/key_boundary.hpp"
@@ -25,23 +27,6 @@
 #include "server/execution/sort/top_n_rows.hpp"
 
 namespace duckdb {
-
-PhysicalTopN::PhysicalTopN(PhysicalPlan& physical_plan,
-                           std::vector<LogicalType> types,
-                           std::vector<BoundOrderByNode> orders, idx_t limit,
-                           idx_t offset,
-                           std::shared_ptr<DynamicFilterData> dynamic_filter_p,
-                           idx_t estimated_cardinality,
-                           std::vector<idx_t> projections_p)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::TOP_N,
-                     std::move(types), estimated_cardinality),
-    orders(std::move(orders)),
-    limit(limit),
-    offset(offset),
-    dynamic_filter(std::move(dynamic_filter_p)),
-    projections(std::move(projections_p)) {}
-
-PhysicalTopN::~PhysicalTopN() = default;
 
 class TopNGlobalSinkState : public GlobalSinkState {
  public:
@@ -164,11 +149,6 @@ std::unique_ptr<GlobalSourceState> PhysicalTopN::GetGlobalSourceState(
   return std::make_unique<TopNGlobalSourceState>();
 }
 
-ProgressData PhysicalTopN::GetProgress(ClientContext&,
-                                       GlobalSourceState&) const {
-  return ProgressData{1.0, 1.0, false};
-}
-
 SourceResultType PhysicalTopN::GetDataInternal(
   ExecutionContext&, DataChunk& chunk, OperatorSourceInput& input) const {
   auto& sink = downCast<TopNGlobalSinkState>(*sink_state);
@@ -191,8 +171,10 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(
   ExecutionContext&, DataChunk&, GlobalSourceState&, LocalSourceState&,
   const OperatorPartitionInfo& partition_info) const {
   if (partition_info.RequiresPartitionColumns()) {
-    throw InternalException(
-      "PhysicalTopN::GetPartitionData: partition columns not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "PhysicalTopN::GetPartitionData: partition columns not supported"));
   }
   return OperatorPartitionData(0);
 }

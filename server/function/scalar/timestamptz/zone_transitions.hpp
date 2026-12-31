@@ -22,25 +22,67 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
-#include "server/session/connection_context.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
+struct LocalTimes {
+  bool HaveGap() const { return gap != gap_end; }
+
+  int64_t begin = 0;
+  int64_t gap = 0;
+  int64_t gap_end = 0;
+};
+
 struct ICUZoneTransitions {
+  static std::optional<LocalTimes> NotBefore(ClientContext& context,
+                                             int64_t instant) {
+    const auto zone = SessionZone(context);
+    int64_t offset;
+    std::vector<int64_t> transitions;
+    if (!zone || !zone->TryOffset(instant, offset) ||
+        !Collect(zone, instant - Interval::MICROS_PER_DAY,
+                 instant + Interval::MICROS_PER_DAY, transitions) ||
+        transitions.size() > 1) {
+      return std::nullopt;
+    }
+    if (transitions.empty()) {
+      return LocalTimes{.begin = instant + offset};
+    }
+    const auto transition = transitions.front();
+    int64_t before;
+    int64_t after;
+    if (!zone->TryOffset(transition - 1, before) ||
+        !zone->TryOffset(transition, after)) {
+      return std::nullopt;
+    }
+    const auto first_after = transition + after;
+    if (instant <= transition) {
+      return LocalTimes{.begin = std::min(instant + before, first_after)};
+    }
+    if (instant + before >= first_after) {
+      return LocalTimes{.begin = instant + after};
+    }
+    return LocalTimes{
+      .begin = instant + before,
+      .gap = first_after,
+      .gap_end = instant + after,
+    };
+  }
+
   static bool Collect(ClientContext& context,
                       const std::vector<std::string>& zones, int64_t from,
                       int64_t to, std::vector<int64_t>& transitions) {
-    Value session_zone;
-    if (!sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-          "TimeZone", session_zone) ||
-        session_zone.IsNull()) {
-      return false;
-    }
-    std::string session_name = session_zone.ToString();
-    return Collect(ZoneLUT::Get(session_name), from, to, transitions) &&
+    return Collect(SessionZone(context), from, to, transitions) &&
            absl::c_all_of(zones, [&](const std::string& name) {
              const auto zone = ICUHelpers::TryGetInputTimeZone(name);
              return zone && Collect(ZoneLUT::Get(*zone), from, to, transitions);
@@ -48,6 +90,11 @@ struct ICUZoneTransitions {
   }
 
  private:
+  static std::shared_ptr<const ZoneLUT> SessionZone(ClientContext& context) {
+    auto name = Settings::Get<"TimeZone", std::string>(context);
+    return ZoneLUT::Get(name);
+  }
+
   static bool Collect(const std::shared_ptr<const ZoneLUT>& lut, int64_t from,
                       int64_t to, std::vector<int64_t>& transitions) {
     if (!lut) {

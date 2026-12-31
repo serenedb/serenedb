@@ -29,7 +29,7 @@
 
 namespace irs {
 
-class IndriDirichlet final : public irs::ScorerBase<IndriDirichlet, LMStats> {
+class IndriDirichlet final : public ShareScorer<IndriDirichlet> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "indri_dirichlet";
@@ -46,6 +46,7 @@ class IndriDirichlet final : public irs::ScorerBase<IndriDirichlet, LMStats> {
   static std::unique_ptr<IndriDirichlet> Make(const Options& opts) {
     if (opts.mu < 0.f || !std::isfinite(opts.mu)) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("indri_dirichlet: mu must be a non-negative finite value"));
     }
     return std::make_unique<IndriDirichlet>(opts.mu);
@@ -53,21 +54,16 @@ class IndriDirichlet final : public irs::ScorerBase<IndriDirichlet, LMStats> {
 
   explicit IndriDirichlet(score_t mu = MU()) noexcept : _mu{mu} {}
 
-  void collect(byte_type* stats_buf, const irs::FieldCollector* field,
-               const irs::TermCollector* term, StatsArena& arena) const final;
-
-  IndexFeatures GetIndexFeatures() const noexcept final {
-    return IndexFeatures::Freq | IndexFeatures::Norm;
-  }
-
   ScoreFunction PrepareScorer(const ScoreContext& ctx) const final;
 
   void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
                explain::Node& out) const final;
 
-  bool equals(const Scorer& other) const noexcept final;
+  std::string ToString() const final {
+    return absl::StrCat("indri_dirichlet(mu=", _mu, ")");
+  }
 
-  std::string ToString() const final;
+  Options GetOptions() const noexcept { return {.mu = _mu}; }
 
   score_t mu() const noexcept { return _mu; }
 

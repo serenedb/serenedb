@@ -14,6 +14,7 @@
 #include <absl/strings/ascii.h>
 
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
@@ -81,11 +82,9 @@ bool GlobMatchesBracket(uint32_t s, const char* pattern, idx_t plen,
       return false;
     }
     uint32_t last = first;
-    if (pattern[pos] == '-') {
+    if (pattern[pos] == '-' && pos + 1 < plen && pattern[pos + 1] != ']') {
       // range! find the next character in the range
-      if (++pos == plen) {
-        return false;
-      }
+      ++pos;
       GlobCharacter(pattern, plen, pos, last);
     }
     found_match |= s >= first && s <= last;

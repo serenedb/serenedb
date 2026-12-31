@@ -59,6 +59,7 @@ struct GuardMark {
   duckdb::Expression* node;
   duckdb::RewriteGuard guard;
   bool in_place = false;
+  size_t claim = 0;
 };
 
 class SearchClaims {
@@ -80,10 +81,18 @@ class SearchClaims {
     uint32_t claimed_parts = 0;
   };
 
+  using BoundCopy =
+    absl::FunctionRef<void(PlannedScan*, std::unique_ptr<duckdb::Expression>)>;
+
+  void VisitColumn(duckdb::ColumnBinding binding, duckdb::idx_t cte_ref,
+                   absl::FunctionRef<void(const ScanColumn&)> visit);
   void VisitColumns(const duckdb::Expression& expr, duckdb::idx_t cte_ref,
                     absl::FunctionRef<void(const ScanColumn&)> visit);
-  bool BindToScan(std::unique_ptr<duckdb::Expression>& expr,
-                  duckdb::idx_t cte_ref, ScanColumn& source);
+  bool Scored(const ScanColumn& column);
+  bool BindToSource(std::unique_ptr<duckdb::Expression>& expr,
+                    duckdb::idx_t cte_ref, ScanColumn& source);
+  void BindToScans(std::unique_ptr<duckdb::Expression> expr,
+                   duckdb::idx_t cte_ref, BoundCopy bound);
   bool OneScoredScan(const duckdb::Expression& conjunct);
   void ClaimEach(std::vector<std::unique_ptr<duckdb::Expression>> copies,
                  absl::FunctionRef<void(size_t)> claimed);

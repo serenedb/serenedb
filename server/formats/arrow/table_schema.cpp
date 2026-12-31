@@ -11,16 +11,23 @@
 
 #include "server/formats/arrow/table_schema.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/string_view.h>
 #include <fast_float/fast_float.h>
 
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/arrow/arrow.hpp"
-#include "server/formats/arrow/schema_metadata.hpp"
+#include "server/formats/arrow/extension.hpp"
+#include "server/formats/arrow/geoarrow.hpp"
+#include "server/formats/arrow/variant.hpp"
 
 namespace duckdb {
 namespace {
@@ -34,8 +41,9 @@ T ParseArrowFormatInteger(std::string_view text, std::string_view format) {
   if (fast_float::from_chars_advanced(text.data(), text.data() + text.size(),
                                       value, kStoSyntax)
         .ec != std::errc{}) {
-    throw InvalidInputException("Invalid number in Arrow format string: \"%s\"",
-                                format);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Invalid number in Arrow format string: \"", format, "\""));
   }
   return value;
 }
@@ -51,21 +59,13 @@ void ArrowTableSchema::AddColumn(idx_t index, std::shared_ptr<ArrowType> type,
   }
   types[index] = type->GetDuckType(true);
   column_names[index] = name;
-  arrow_convert_data.emplace(std::make_pair(index, std::move(type)));
+  arrow_convert_data.emplace(index, std::move(type));
 }
 
-const arrow_column_map_t& ArrowTableSchema::GetColumns() const {
-  return arrow_convert_data;
-}
-std::vector<LogicalType>& ArrowTableSchema::GetTypes() { return types; }
-
-std::vector<std::string>& ArrowTableSchema::GetNames() { return column_names; }
 void ArrowType::SetDictionary(std::unique_ptr<ArrowType> dictionary) {
   D_ASSERT(!this->dictionary_type);
   dictionary_type = std::move(dictionary);
 }
-
-bool ArrowType::HasDictionary() const { return dictionary_type != nullptr; }
 
 const ArrowType& ArrowType::GetDictionary() const {
   D_ASSERT(dictionary_type);
@@ -80,18 +80,15 @@ void ArrowType::SetRunEndEncoded() {
 
   auto actual_type = struct_info.GetChild(1).GetDuckType();
   // Override the duckdb type to the actual type
-  type = actual_type;
+  type = std::move(actual_type);
   run_end_encoded = true;
 }
 
-bool ArrowType::RunEndEncoded() const { return run_end_encoded; }
-
 void ArrowType::ThrowIfInvalid() const {
   if (type.id() == LogicalTypeId::INVALID) {
-    if (not_implemented) {
-      throw NotImplementedException(error_message);
-    }
-    throw InvalidInputException(error_message);
+    THROW_SQL_ERROR(ERR_CODE(not_implemented ? ERRCODE_FEATURE_NOT_SUPPORTED
+                                             : ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(error_message));
   }
 }
 
@@ -127,20 +124,22 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
       extra_info.pop_back();
     }
     if (extra_info.size() != 2) {
-      throw InvalidInputException(
-        "Decimal format of Arrow object is incomplete, it is missing the scale "
-        "and width. Current format: %s",
-        format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Decimal format of Arrow object is incomplete, it is missing "
+                "the scale and width. Current format: ",
+                format));
     }
     const std::vector<std::string_view> parameters =
       absl::StrSplit(extra_info[1], ',', absl::SkipEmpty());
     // Parameters must always be 2 or 3 values (i.e., width, scale and an
     // optional bit-width)
     if (parameters.size() != 2 && parameters.size() != 3) {
-      throw InvalidInputException(
-        "Decimal format of Arrow object is incomplete, it is missing the scale "
-        "or width. Current format: %s",
-        format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Decimal format of Arrow object is incomplete, it is missing "
+                "the scale or width. Current format: ",
+                format));
     }
     const auto width = ParseArrowFormatInteger<uint64_t>(parameters[0], format);
     const auto scale = ParseArrowFormatInteger<uint64_t>(parameters[1], format);
@@ -150,8 +149,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
       bitwidth = ParseArrowFormatInteger<uint64_t>(parameters[2], format);
     }
     if (width > 38 || bitwidth > 128) {
-      throw NotImplementedException(
-        "Unsupported Internal Arrow Type for Decimal %s", format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unsupported Internal Arrow Type for Decimal ", format));
     }
     switch (bitwidth) {
       case 32:
@@ -175,9 +175,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
                                NumericCast<uint8_t>(scale)),
           std::make_unique<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_256));
       default:
-        throw NotImplementedException(
-          "Unsupported bit-width value of %d  for Arrow Decimal type",
-          bitwidth);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Unsupported bit-width value of ", bitwidth,
+                                "  for Arrow Decimal type"));
     }
   } else if (format == "u") {
     return std::make_unique<ArrowType>(
@@ -267,8 +267,10 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
     // Arrow C Data Interface spec: fixed-size binary is "w:NN", colon always at
     // position 1
     if (format.size() <= 2 || format[1] != ':') {
-      throw InvalidInputException(
-        "Invalid Arrow fixed-size binary format string: \"%s\"", format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid Arrow fixed-size binary format string: \"", format,
+                "\""));
     }
     auto fixed_size = NumericCast<idx_t>(
       ParseArrowFormatInteger<int>(std::string_view(format).substr(2), format));
@@ -294,7 +296,8 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
       type_info =
         std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::SECONDS);
     } else {
-      throw NotImplementedException(" Timestamptz precision of not accepted");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(" Timestamptz precision of not accepted"));
     }
     return std::make_unique<ArrowType>(LogicalType::TIMESTAMP_TZ,
                                        std::move(type_info));
@@ -302,8 +305,7 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
   return nullptr;
 }
 
-std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
-                                                        ArrowSchema& schema,
+std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ArrowSchema& schema,
                                                         std::string& format) {
   auto type = GetTypeFromFormat(format);
 
@@ -311,27 +313,28 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
     return type;
   }
   if (format == "+l") {
-    return CreateListType(context, *schema.children[0],
-                          ArrowVariableSizeType::NORMAL, false);
+    return CreateListType(*schema.children[0], ArrowVariableSizeType::NORMAL,
+                          false);
   } else if (format == "+L") {
-    return CreateListType(context, *schema.children[0],
+    return CreateListType(*schema.children[0],
                           ArrowVariableSizeType::SUPER_SIZE, false);
   } else if (format == "+vl") {
-    return CreateListType(context, *schema.children[0],
-                          ArrowVariableSizeType::NORMAL, true);
+    return CreateListType(*schema.children[0], ArrowVariableSizeType::NORMAL,
+                          true);
   } else if (format == "+vL") {
-    return CreateListType(context, *schema.children[0],
+    return CreateListType(*schema.children[0],
                           ArrowVariableSizeType::SUPER_SIZE, true);
   } else if (format[0] == '+' && format[1] == 'w') {
     // Arrow C Data Interface spec: fixed-size list is "+w:NN", colon always at
     // position 2
     if (format.size() <= 3 || format[2] != ':') {
-      throw InvalidInputException(
-        "Invalid Arrow fixed-size list format string: \"%s\"", format);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid Arrow fixed-size list format string: \"",
+                              format, "\""));
     }
     auto fixed_size = NumericCast<idx_t>(
       ParseArrowFormatInteger<int>(std::string_view(format).substr(3), format));
-    auto child_type = GetArrowLogicalType(context, *schema.children[0]);
+    auto child_type = GetArrowLogicalType(*schema.children[0]);
 
     auto array_type = LogicalType::ARRAY(child_type->GetDuckType(), fixed_size);
     auto type_info =
@@ -342,8 +345,7 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
     std::vector<std::shared_ptr<ArrowType>> children;
     for (idx_t type_idx = 0; type_idx < static_cast<idx_t>(schema.n_children);
          type_idx++) {
-      children.emplace_back(
-        GetArrowLogicalType(context, *schema.children[type_idx]));
+      children.emplace_back(GetArrowLogicalType(*schema.children[type_idx]));
       child_types.emplace_back(
         absl::NullSafeStringView(schema.children[type_idx]->name),
         children.back()->GetDuckType());
@@ -354,25 +356,28 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
     return struct_type;
   } else if (format[0] == '+' && format[1] == 'u') {
     if (format[2] != 's') {
-      throw NotImplementedException(
-        "Unsupported Internal Arrow Type: \"%c\" Union", format[2]);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unsupported Internal Arrow Type: \"",
+                              std::string_view(&format[2], 1), "\" Union"));
     }
     if (format[3] != ':') {
-      throw InvalidInputException(
-        "Invalid Arrow sparse union format string: \"%s\"", format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid Arrow sparse union format string: \"", format, "\""));
     }
 
     child_list_t<LogicalType> members;
     std::vector<std::shared_ptr<ArrowType>> children;
     if (schema.n_children == 0) {
-      throw InvalidInputException(
-        "Attempted to convert a UNION with no fields, which is not supported");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Attempted to convert a UNION with no fields, "
+                              "which is not supported"));
     }
     for (idx_t type_idx = 0; type_idx < static_cast<idx_t>(schema.n_children);
          type_idx++) {
       auto type = schema.children[type_idx];
 
-      children.emplace_back(GetArrowLogicalType(context, *type));
+      children.emplace_back(GetArrowLogicalType(*type));
       members.emplace_back(absl::NullSafeStringView(type->name),
                            children.back()->GetDuckType());
     }
@@ -390,7 +395,7 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
     D_ASSERT(absl::NullSafeStringView(schema.children[1]->name) == "values");
     for (idx_t i = 0; i < n_children; i++) {
       auto type = schema.children[i];
-      children.emplace_back(GetArrowLogicalType(context, *type));
+      children.emplace_back(GetArrowLogicalType(*type));
       members.emplace_back(absl::NullSafeStringView(type->name),
                            children.back()->GetDuckType());
     }
@@ -403,13 +408,11 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
   } else if (format == "+m") {
     auto& arrow_struct_type = *schema.children[0];
     D_ASSERT(arrow_struct_type.n_children == 2);
-    auto key_type =
-      GetArrowLogicalType(context, *arrow_struct_type.children[0]);
-    auto value_type =
-      GetArrowLogicalType(context, *arrow_struct_type.children[1]);
+    auto key_type = GetArrowLogicalType(*arrow_struct_type.children[0]);
+    auto value_type = GetArrowLogicalType(*arrow_struct_type.children[1]);
     child_list_t<LogicalType> key_value;
-    key_value.emplace_back(std::make_pair("key", key_type->GetDuckType()));
-    key_value.emplace_back(std::make_pair("value", value_type->GetDuckType()));
+    key_value.emplace_back("key", key_type->GetDuckType());
+    key_value.emplace_back("value", value_type->GetDuckType());
 
     auto map_type =
       LogicalType::MAP(key_type->GetDuckType(), value_type->GetDuckType());
@@ -424,13 +427,13 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
                                              ArrowVariableSizeType::NORMAL);
     return std::make_unique<ArrowType>(map_type, std::move(map_type_info));
   }
-  throw NotImplementedException("Unsupported Internal Arrow Type %s", format);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Unsupported Internal Arrow Type ", format));
 }
 
 std::unique_ptr<ArrowType> ArrowType::CreateListType(
-  ClientContext& context, ArrowSchema& child, ArrowVariableSizeType size_type,
-  bool view) {
-  auto child_type = GetArrowLogicalType(context, child);
+  ArrowSchema& child, ArrowVariableSizeType size_type, bool view) {
+  auto child_type = GetArrowLogicalType(child);
 
   std::unique_ptr<ArrowTypeInfo> type_info;
   auto type = LogicalType::LIST(child_type->GetDuckType());
@@ -449,14 +452,6 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
   if (!use_dictionary) {
     return type;
   }
-  if (HasExtension()) {
-    // A registered extension type's type info describes the extension's STORAGE
-    // tree, which need not mirror the logical type's children -- reconstructing
-    // through it would produce a hybrid type. The logical type is authoritative
-    // here; any dictionaries inside the storage are handled by the storage-side
-    // conversion, not by the output type.
-    return type;
-  }
   // Dictionaries can exist in arbitrarily nested schemas
   // have to reconstruct the type
   auto id = type.id();
@@ -468,8 +463,7 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
       for (idx_t i = 0; i < struct_info.ChildCount(); i++) {
         auto& child = struct_info.GetChild(i);
         auto& child_name = StructType::GetChildName(type, i);
-        new_children.emplace_back(
-          std::make_pair(child_name, child.GetDuckType(true)));
+        new_children.emplace_back(child_name, child.GetDuckType(true));
       }
       if (id == LogicalTypeId::TUPLE) {
         return LogicalType::TUPLE(std::move(new_children));
@@ -480,6 +474,11 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
       auto& list_info = downCast<ArrowListInfo>(*type_info);
       auto& child = list_info.GetChild();
       return LogicalType::LIST(child.GetDuckType(true));
+    }
+    case LogicalTypeId::ARRAY: {
+      auto& array_info = downCast<ArrowArrayInfo>(*type_info);
+      return LogicalType::ARRAY(array_info.GetChild().GetDuckType(true),
+                                array_info.FixedSize());
     }
     case LogicalTypeId::MAP: {
       auto& list_info = downCast<ArrowListInfo>(*type_info);
@@ -494,8 +493,7 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
       for (idx_t i = 0; i < union_info.ChildCount(); i++) {
         auto& child = union_info.GetChild(i);
         auto& child_name = UnionType::GetMemberName(type, i);
-        new_children.emplace_back(
-          std::make_pair(child_name, child.GetDuckType(true)));
+        new_children.emplace_back(child_name, child.GetDuckType(true));
       }
       return LogicalType::UNION(std::move(new_children));
     }
@@ -505,17 +503,14 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
   }
 }
 
-std::unique_ptr<ArrowType> ArrowType::GetArrowLogicalType(
-  ClientContext& context, ArrowSchema& schema) {
-  auto arrow_type = ArrowType::GetTypeFromSchema(context, schema);
+std::unique_ptr<ArrowType> ArrowType::GetArrowLogicalType(ArrowSchema& schema) {
+  auto arrow_type = ArrowType::GetTypeFromSchema(schema);
   if (schema.dictionary) {
-    auto dictionary = GetArrowLogicalType(context, *schema.dictionary);
+    auto dictionary = GetArrowLogicalType(*schema.dictionary);
     arrow_type->SetDictionary(std::move(dictionary));
   }
   return arrow_type;
 }
-
-bool ArrowType::HasExtension() const { return extension_data.get() != nullptr; }
 
 ArrowArrayPhysicalType ArrowType::GetPhysicalType() const {
   if (HasDictionary()) {
@@ -527,51 +522,56 @@ ArrowArrayPhysicalType ArrowType::GetPhysicalType() const {
   return ArrowArrayPhysicalType::DEFAULT;
 }
 
-std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(ClientContext& context,
-                                                        ArrowSchema& schema) {
+std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(ArrowSchema& schema) {
   auto format = std::string(schema.format);
-  // Let's first figure out if this type is an extension type
-  ArrowSchemaMetadata schema_metadata(schema.metadata);
-  auto arrow_type = GetTypeFromFormat(context, schema, format);
-  if (schema_metadata.HasExtension()) {
-    auto extension_info = schema_metadata.GetExtensionInfo(std::string(format));
-    if (HasArrowExtension(extension_info)) {
-      auto extension = GetArrowExtension(extension_info);
-      arrow_type = extension.GetType(context, schema, schema_metadata);
-      if (!arrow_type->extension_data) {
-        // GetType may have attached per-column extension data (e.g. to record
-        // the incoming schema's field order); fall back to the registered
-        // instance otherwise
-        arrow_type->extension_data = extension.GetTypeExtension();
-      }
-    }
+  auto type = GetTypeFromFormat(schema, format);
+  std::string_view details;
+  if (const auto* extension = ArrowExtension::Read(schema.metadata, details)) {
+    type->SetExtension(*extension, format, details);
   }
-
-  return arrow_type;
+  return type;
 }
 
-LogicalType ArrowTypeExtensionData::GetInternalType() const {
-  return internal_type;
-}
-
-irs::containers::FlatHashMap<idx_t,
-                             const std::shared_ptr<ArrowTypeExtensionData>>
-ArrowTypeExtensionData::GetExtensionTypes(
-  ClientContext& context, std::span<const LogicalType> duckdb_types) {
-  irs::containers::FlatHashMap<idx_t,
-                               const std::shared_ptr<ArrowTypeExtensionData>>
-    extension_types;
-  for (idx_t i = 0; i < duckdb_types.size(); i++) {
-    if (HasArrowExtension(duckdb_types[i])) {
-      extension_types.insert(
-        {i, GetArrowExtension(duckdb_types[i]).GetTypeExtension()});
+void ArrowType::SetExtension(const ArrowExtension& extension,
+                             std::string_view format,
+                             std::string_view details) {
+  const auto held = [&] {
+    switch (extension.type) {
+      case LogicalTypeId::VARCHAR:
+        return LogicalTypeId::VARCHAR;
+      case LogicalTypeId::VARIANT:
+        return LogicalTypeId::STRUCT;
+      default:
+        return LogicalTypeId::BLOB;
     }
+  }();
+  if (extension.format.empty() ? type.id() != held
+                               : format != extension.format) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(extension.name, " column must have a ",
+              extension.format.empty()
+                ? absl::AsciiStrToLower(magic_enum::enum_name(held))
+                : extension.format,
+              " storage type, got format '", format, "'"));
   }
-  return extension_types;
-}
-
-LogicalType ArrowTypeExtensionData::GetDuckDBType() const {
-  return duckdb_type;
+  switch (extension.type) {
+    case LogicalTypeId::VARCHAR:
+      type = LogicalType::JSON();
+      break;
+    case LogicalTypeId::GEOMETRY:
+      type = GeoArrowType(details);
+      break;
+    case LogicalTypeId::VARIANT:
+      storage = ArrowVariant::StorageOf(GetDuckType(true));
+      type = LogicalType::VARIANT();
+      break;
+    case LogicalTypeId::BOOLEAN:
+      storage = ArrowStorage::BOOLEAN_BYTES;
+      [[fallthrough]];
+    default:
+      type = extension.type;
+  }
 }
 
 }  // namespace duckdb

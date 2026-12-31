@@ -103,7 +103,7 @@ class LoserScoreCollector {
 
   void Restart(score_t seed) noexcept {
     _size = 0;
-    *_score_threshold = seed;
+    _score_threshold->store(seed, std::memory_order_relaxed);
   }
 
   void Seed(score_t threshold) noexcept {
@@ -364,7 +364,7 @@ struct PostingRows {
  private:
   template<bool WithPositions, typename OnDoc, typename OnPositions>
   void Visit(OnDoc&& on_doc, OnPositions&& on_positions) const {
-    if (span.docs != nullptr) {
+    if (span.docs) {
       size_t i = 0;
       while (i < span.count) {
         const doc_id_t doc = span.docs[i];

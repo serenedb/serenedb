@@ -1,0 +1,53 @@
+query
+WITH source AS (
+    SELECT i, CASE WHEN i < 64 THEN NULL
+                   WHEN i < 128 THEN [i]
+                   WHEN i = 128 THEN [1, 2, 3, 4]
+                   WHEN i = 129 THEN [7, 8]
+                   ELSE [9, NULL, 10] END AS items
+    FROM range(131) r(i)
+), reduced AS (
+    SELECT i, list_reduce(items, lambda acc, x, pos: acc + coalesce(x, 0) + pos) AS total
+    FROM source
+)
+SELECT count(total) AS present,
+       sum(total) FILTER (WHERE i < 128) AS singletons,
+       max(total) FILTER (WHERE i = 128) AS longest,
+       max(total) FILTER (WHERE i = 129) AS shortest,
+       max(total) FILTER (WHERE i = 130) AS nullable
+FROM reduced;
+----
+present	singletons	longest	shortest	nullable
+67	6112	19	17	24
+
+query
+SELECT id, typeof(total) AS result_type, total
+FROM (
+    SELECT id, list_reduce(items, lambda acc, x: (acc % 100 + x)::SMALLINT, 100000::BIGINT) AS total
+    FROM (VALUES (1, []::INTEGER[]), (2, [5]), (3, [5, 6]), (4, NULL)) AS vals(id, items)
+) reductions
+ORDER BY id;
+----
+id	result_type	total
+1	BIGINT	100000
+2	BIGINT	5
+3	BIGINT	11
+4	BIGINT	NULL
+
+query
+SELECT typeof(total) AS result_type, total
+FROM (SELECT list_reduce([100001::BIGINT, 2, 3], lambda acc, x: (acc % 100 + x)::SMALLINT) AS total) reductions;
+----
+result_type	total
+BIGINT	6
+
+statement error
+SELECT list_reduce([1, 2], lambda acc, x: x::VARCHAR, 0);
+----
+<REGEX>:^(db error: ERROR|Binder Error): No common super type between initial value type INTEGER and lambda return type VARCHAR\n$
+
+
+statement error
+SELECT list_reduce([1, 2], lambda acc, x, i, extra: acc + x + i + extra);
+----
+<REGEX>:^(db error: ERROR|Binder Error): This lambda function only supports up to three lambda parameters!\n$

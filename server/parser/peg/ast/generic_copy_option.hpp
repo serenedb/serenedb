@@ -15,6 +15,9 @@
 
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/formats/values/postgres_bool.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/parsed_expression.hpp"
 
@@ -51,12 +54,22 @@ struct GenericCopyOption {
   GenericCopyOption(GenericCopyOption&& other) noexcept = default;
   GenericCopyOption& operator=(GenericCopyOption&& other) noexcept = default;
 
+  bool IsOn() const {
+    const auto& option = name.GetIdentifierName();
+    if (expression) {
+      const Value value{expression->ToString()};
+      return ParsePostgresBoolOption({&value, 1}, option);
+    }
+    return ParsePostgresBoolOption(children, option);
+  }
+
   std::unique_ptr<ParsedExpression> GetFirstChildOrExpression() const {
     if (!children.empty()) {
       return ConstantExpression::FromValue(children[0]);
     }
     if (!expression) {
-      throw InvalidInputException("No expression in GenericCopyOption");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("No expression in GenericCopyOption"));
     }
     return expression->Copy();
   }

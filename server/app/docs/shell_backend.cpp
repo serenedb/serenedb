@@ -46,7 +46,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/docs/index_data.hpp"
 #include "server/app/docs/search.hpp"
@@ -324,7 +323,7 @@ std::vector<Choice> NamedPlaces(std::string_view name) {
         places.push_back(std::move(page));
       }
     });
-  absl::c_move(directories, std::back_inserter(places));
+  places.append_range(std::views::as_rvalue(directories));
   return places;
 }
 
@@ -695,7 +694,7 @@ class Session {
         auto under = ListDirectory(choice.path);
         parts.push_back(Render(
           request, Listing(UnderHeading(choice.path), under, listed.size())));
-        absl::c_move(under, std::back_inserter(listed));
+        listed.append_range(std::views::as_rvalue(under));
       } else if (auto rendered = RenderChoice(request, choice, nullptr)) {
         parts.push_back(std::move(*rendered));
       }
@@ -814,8 +813,8 @@ void RegisterShellDocsBackend() {
          try {
            return session->Run(request, out);
          } catch (const std::exception& e) {
-           out = absl::StrCat("Could not read the documentation: ",
-                              duckdb::ErrorData{e}.RawMessage(), "\n");
+           out =
+             absl::StrCat("Could not read the documentation: ", e.what(), "\n");
            return false;
          }
        },

@@ -38,19 +38,14 @@ namespace duckdb {
 
 struct TableFunctionMultiFileSettings;
 class ClientContext;
-class ExecutionContext;
-enum class FileExpandResult : uint8_t;
 struct LogicalType;
-struct MultiFileBindData;
-struct MultiFileGlobalState;
-struct MultiFileOptions;
 
 struct ParquetReadGlobalState : public GlobalTableFunctionState {
   explicit ParquetReadGlobalState(optional_ptr<const PhysicalOperator> op_p)
-    : row_group_index(0), op(op_p) {}
+    : op(op_p) {}
   //! Index of row group within file currently up for scanning - into
   //! row_group_order when the file has one
-  idx_t row_group_index;
+  idx_t row_group_index{0};
   //! (Optional) The only row groups of the file that are read, in this order
   std::unique_ptr<std::vector<idx_t>> row_group_order;
   //! (Optional) pointer to physical operator performing the scan
@@ -67,13 +62,10 @@ struct ParquetReadLocalState : public LocalTableFunctionState {
 };
 
 struct ParquetLookupCursor : LookupTaskOutput {
-  ParquetLookupCursor(ClientContext& context, ParquetReader& reader,
+  ParquetLookupCursor(ClientContext& context,
                       const std::vector<LogicalType>& scan_types,
                       std::vector<idx_t> output_to_scan_col);
 
-  //! row_group_starts[i] = global row index of the first row in group i;
-  //! row_group_starts[num_groups] = total rows.
-  std::vector<idx_t> row_group_starts;
   std::vector<LogicalType> scan_types;
   std::vector<idx_t> output_to_scan_col;
   DataChunk scan_chunk;
@@ -107,8 +99,6 @@ class ParquetScanFunction {
   //! The multi-file parquet reader, built by wrapping the single-file reader
   //! above
   static TableFunction GetMultiFileFunction(Identifier name);
-  //! Push strlen/octet_length on a column into the multi-file parquet reader of
-  //! a single file
   static bool ProjectionExpressionPushdown(
     ClientContext& context,
     const TableFunctionProjectionExpressionInput& input);

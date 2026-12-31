@@ -25,6 +25,7 @@
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::hits {
 namespace {
@@ -79,11 +80,7 @@ class ExactHits : public Root {
 }  // namespace
 
 Root::ptr Family::Make(const ExactVectorQuery& query, const Context& ctx) {
-  const auto record = query.Stats(ScoredOf(ctx));
-  const irs::detail::ScoreArgs args{.scorer = record.scorer,
-                                    .stats = record.stats,
-                                    .fetcher = &ctx.fetcher,
-                                    .boost = query.Boost()};
+  const auto args = irs::detail::ArgsOf(query, ScoredOf(ctx));
   return std::make_unique<ExactHits>(query, ctx, args);
 }
 

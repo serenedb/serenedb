@@ -8,6 +8,7 @@ target_sources(
         dml/table_rewrite.cpp
         dml/table_write.cpp
         dml/update.cpp
+        group_runs.cpp
         index/build_index.cpp
         index/reindex.cpp
         index/reindex_removes.cpp
@@ -15,6 +16,7 @@ target_sources(
         index/sink_writer.cpp
         index_scan/ahead.cpp
         index_scan/ann.cpp
+        index_scan/ann_join.cpp
         index_scan/barrier.cpp
         index_scan/bind.cpp
         index_scan/claim.cpp
@@ -36,6 +38,7 @@ target_sources(
         index_scan/profile.cpp
         index_scan/pushdown.cpp
         index_scan/score_explanation.cpp
+        index_scan/small_batches.cpp
         index_scan/source/external_lookup.cpp
         index_scan/source/factory.cpp
         index_scan/source/native.cpp
@@ -258,6 +261,7 @@ sdb_unity_sources(
     plan/secure_view.cpp
     plan/set.cpp
     plan/set_operation.cpp
+    plan/spatial_join.cpp
     plan/top_n.cpp
     plan/unnest.cpp
     plan/window.cpp
@@ -287,7 +291,6 @@ sdb_unity_sources(
     execution_scan
     scan/column_data_scan.cpp
     scan/dummy_scan.cpp
-    scan/empty_result.cpp
     scan/expression_scan.cpp
     scan/positional_scan.cpp
     scan/row_group_reorderer.cpp

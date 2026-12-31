@@ -39,7 +39,6 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
@@ -114,12 +113,6 @@ IndriTermsFormula IndriTermsOf(score_t boost, score_t mu,
 
 }  // namespace
 
-void IndriDirichlet::collect(byte_type* stats_buf, const FieldCollector* field,
-                             const TermCollector* term,
-                             StatsArena& arena) const {
-  CollectShare(*stats_cast(stats_buf), field, term, arena);
-}
-
 ScoreFunction IndriDirichlet::PrepareScorer(const ScoreContext& ctx) const {
   if (_mu <= 0.f) {
     return ScoreFunction::Default();
@@ -146,18 +139,6 @@ void IndriDirichlet::Explain(const ScoreContext& ctx,
       return IndriOf(ctx.boost, _mu, share)(tf, dl);
     },
     out);
-}
-
-std::string IndriDirichlet::ToString() const {
-  return absl::StrCat("indri_dirichlet(mu=", _mu, ")");
-}
-
-bool IndriDirichlet::equals(const Scorer& other) const noexcept {
-  if (!Scorer::equals(other)) {
-    return false;
-  }
-  const auto& p = irs::utils::downCast<IndriDirichlet>(other);
-  return p._mu == _mu;
 }
 
 }  // namespace irs

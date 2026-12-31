@@ -23,7 +23,10 @@ class BoundRefWrapper : public TableRef {
     TableReferenceType::BOUND_TABLE_REF;
 
  public:
-  BoundRefWrapper(BoundStatement bound_ref_p, std::shared_ptr<Binder> binder_p);
+  BoundRefWrapper(BoundStatement bound_ref_p, std::shared_ptr<Binder> binder_p)
+    : TableRef(TableReferenceType::BOUND_TABLE_REF),
+      bound_ref(std::move(bound_ref_p)),
+      binder(std::move(binder_p)) {}
 
   //! The bound reference object
   BoundStatement bound_ref;

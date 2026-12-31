@@ -21,6 +21,9 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/tokenizers/solr_synonyms.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
@@ -35,6 +38,7 @@
 #include "iresearch/search/queries/phrase.hpp"
 #include "iresearch/search/queries/term.hpp"
 #include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/search/filters/test_case_base.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -51,7 +55,7 @@ auto StoreName() {
     const auto* name =
       dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kName));
     if (name) {
-      irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), *name);
+      tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), *name);
     }
   };
 }
@@ -170,6 +174,42 @@ TEST(ExpandedSlotsCollectorTest, CollectsExpandedTermsInTermOrder) {
   EXPECT_EQ(expected, scorer.docs_with_term);
 }
 
+TEST(MultiTermCollectorTest, CollectsEachTermOnce) {
+  constexpr size_t kTerms = 64;
+  constexpr uint32_t kThreads = 3;
+  for (const uint32_t collecting : {1U, 2U, 3U}) {
+    SCOPED_TRACE(collecting);
+    TermOrderScorer scorer;
+    TermOrderScorer blended_scorer;
+    irs::StatsArena arena{duckdb::Allocator::DefaultAllocator()};
+    irs::MultiTermCollector collector{&scorer, arena, kThreads};
+    irs::BlendedTermsCollector blended{&blended_scorer, arena, kThreads};
+    std::vector<uint64_t> expected;
+    for (size_t i = 0; i != kTerms; ++i) {
+      const auto text = absl::StrCat("term", i);
+      const auto term = irs::ViewCast<irs::byte_type>(std::string_view{text});
+      irs::PostingMeta meta;
+      meta.docs_count = static_cast<uint32_t>(i + 1);
+      for (uint32_t thread = kThreads - collecting; thread != kThreads;
+           ++thread) {
+        collector.Collect(thread, term, meta);
+        blended.Collect(thread, term, meta);
+      }
+      expected.push_back((i + 1) * collecting);
+    }
+    size_t slots = 0;
+    collector.VisitTerms([&](irs::bytes_view, const irs::TermCollector&,
+                             const irs::byte_type*) { ++slots; });
+    EXPECT_EQ(slots, kTerms * collecting);
+    collector.Finish(arena);
+    absl::c_sort(scorer.docs_with_term);
+    EXPECT_EQ(expected, scorer.docs_with_term);
+    blended.Finish(arena);
+    EXPECT_EQ(blended_scorer.docs_with_term,
+              std::vector<uint64_t>{expected.back()});
+  }
+}
+
 }  // namespace
 namespace tests {
 
@@ -249,7 +289,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -257,48 +297,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -316,7 +356,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -324,78 +364,78 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "D", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("D",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "Y", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("Y",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -414,7 +454,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -422,78 +462,78 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "D", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("D",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "Y", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("Y",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -512,7 +552,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -520,48 +560,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -580,7 +620,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -588,48 +628,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -648,7 +688,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -656,48 +696,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -716,7 +756,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -724,48 +764,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -784,7 +824,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -792,48 +832,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -852,7 +892,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -860,48 +900,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -920,7 +960,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -928,48 +968,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -987,7 +1027,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -995,48 +1035,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1055,7 +1095,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1063,58 +1103,58 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "B", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("B",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "D", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("D",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1135,7 +1175,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1143,13 +1183,13 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X0", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X0",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1170,7 +1210,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     // Unstarted, as any stream is before its first `Next`.
@@ -1196,7 +1236,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     // Unstarted, as any stream is before its first `Next`.
@@ -1222,7 +1262,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     // Unstarted, as any stream is before its first `Next`.
@@ -1248,7 +1288,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1256,33 +1296,33 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X0", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X0",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X1", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X1",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X2", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X2",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X3", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X3",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X5", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X5",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1303,7 +1343,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1311,28 +1351,28 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X1", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X1",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X2", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X2",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X3", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X3",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X5", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X5",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1353,7 +1393,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1361,23 +1401,23 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X0", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X0",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X1", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X1",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X3", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X3",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1398,7 +1438,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1406,18 +1446,18 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X1", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X1",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X3", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X3",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1438,7 +1478,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1446,8 +1486,8 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1473,7 +1513,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1481,18 +1521,18 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1517,7 +1557,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1525,18 +1565,18 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1561,7 +1601,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1569,18 +1609,18 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1606,7 +1646,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1614,8 +1654,8 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1642,7 +1682,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1650,13 +1690,13 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X0", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X0",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X1", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X1",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1679,7 +1719,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1687,48 +1727,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1753,7 +1793,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1761,78 +1801,78 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "D", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("D",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "Y", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("Y",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1858,7 +1898,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1866,78 +1906,78 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "D", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("D",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "Y", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("Y",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -1963,7 +2003,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -1971,48 +2011,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2038,7 +2078,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2046,48 +2086,48 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2115,7 +2155,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2123,23 +2163,23 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X0", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X0",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X1", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X1",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X3", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X3",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2173,7 +2213,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2181,18 +2221,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2215,7 +2255,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2223,23 +2263,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2263,7 +2303,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2271,23 +2311,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2311,7 +2351,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2319,18 +2359,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2354,7 +2394,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2362,18 +2402,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2397,7 +2437,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2405,18 +2445,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2442,7 +2482,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2450,8 +2490,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2473,7 +2513,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2481,23 +2521,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2521,7 +2561,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2529,23 +2569,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2569,7 +2609,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2577,18 +2617,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2612,7 +2652,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2620,18 +2660,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2657,7 +2697,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2665,8 +2705,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2688,7 +2728,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2696,23 +2736,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2736,7 +2776,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2744,23 +2784,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2784,7 +2824,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2792,18 +2832,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2828,7 +2868,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2836,18 +2876,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2873,7 +2913,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2881,8 +2921,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2904,7 +2944,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2912,33 +2952,33 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -2963,7 +3003,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -2971,33 +3011,33 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3022,7 +3062,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3030,23 +3070,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3071,7 +3111,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3079,23 +3119,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3124,7 +3164,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3132,8 +3172,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3155,7 +3195,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3163,33 +3203,33 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3214,7 +3254,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3222,33 +3262,33 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3273,7 +3313,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3281,23 +3321,23 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3326,7 +3366,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3334,8 +3374,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3360,7 +3400,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3368,18 +3408,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3402,7 +3442,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3410,33 +3450,33 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3461,7 +3501,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3469,33 +3509,33 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3520,7 +3560,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3528,33 +3568,33 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3583,7 +3623,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3591,8 +3631,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3614,7 +3654,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3622,53 +3662,53 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "Y", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("Y",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3726,7 +3766,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     {
       tests::PreparedFilter unscored{*Lower(make_q()), rdr};
@@ -3749,8 +3789,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3758,8 +3798,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3767,8 +3807,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3776,8 +3816,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3785,8 +3825,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3794,8 +3834,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3803,8 +3843,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3812,8 +3852,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3821,8 +3861,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "X", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3830,8 +3870,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "Y", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("Y",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -3860,7 +3900,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3868,18 +3908,18 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3906,7 +3946,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3914,33 +3954,33 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -3972,7 +4012,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -3980,8 +4020,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4036,7 +4076,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -4053,8 +4093,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4062,8 +4102,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4071,8 +4111,8 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4108,20 +4148,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4143,22 +4183,22 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4181,20 +4221,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4217,20 +4257,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4252,20 +4292,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4288,20 +4328,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4323,20 +4363,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4360,20 +4400,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4397,20 +4437,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -4440,7 +4480,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -4460,8 +4500,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
     ASSERT_FLOAT_EQ(std::min(0.5f, 0.75f), scale->value[0]);
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4471,8 +4511,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     docs->FetchScoreArgs(0);
     ASSERT_EQ(2, freq->value[0]);
     ASSERT_FLOAT_EQ(std::min(0.5f, 0.75f), scale->value[0]);
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4502,7 +4542,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -4519,8 +4559,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4528,8 +4568,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "B", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("B",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4537,8 +4577,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "D", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("D",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4546,8 +4586,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4555,8 +4595,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4564,8 +4604,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4573,8 +4613,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4582,8 +4622,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(4, freq->value[0]);
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4591,8 +4631,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4600,8 +4640,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4609,8 +4649,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4638,7 +4678,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -4654,8 +4694,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4663,8 +4703,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(2, freq->value[0]);
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4699,7 +4739,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -4716,8 +4756,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4725,8 +4765,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(2, freq->value[0]);
-    ASSERT_EQ(
-      "O", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("O",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4734,8 +4774,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(4, freq->value[0]);
-    ASSERT_EQ(
-      "P", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("P",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4743,8 +4783,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(3, freq->value[0]);
-    ASSERT_EQ(
-      "Q", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("Q",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4752,8 +4792,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(2, freq->value[0]);
-    ASSERT_EQ(
-      "R", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("R",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4781,7 +4821,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -4797,8 +4837,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4806,8 +4846,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "B", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("B",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4815,8 +4855,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "D", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("D",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4824,8 +4864,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4833,8 +4873,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4842,8 +4882,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4851,8 +4891,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4860,8 +4900,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(4, freq->value[0]);
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4869,8 +4909,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4878,8 +4918,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4887,8 +4927,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4923,7 +4963,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -4939,8 +4979,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "Z", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("Z",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -4968,20 +5008,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5006,15 +5046,15 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5038,15 +5078,15 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5070,20 +5110,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5108,20 +5148,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5146,20 +5186,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5185,20 +5225,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5222,20 +5262,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5261,20 +5301,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5300,20 +5340,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5405,15 +5445,15 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "C", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("C",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5446,15 +5486,15 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5493,15 +5533,15 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5545,7 +5585,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     it = docs.get();
@@ -5565,8 +5605,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     score.Score(&score_value, 1);
     ASSERT_EQ(docs->Value(), score_value);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -5613,7 +5653,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     it = docs.get();
@@ -5633,8 +5673,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     score.Score(&score_value, 1);
     ASSERT_EQ(docs->Value(), score_value);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -5658,15 +5698,15 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     // Check repeatable seek to the same document given frequency of the phrase
     // within the document = 2
     auto v = docs->Value();
@@ -5703,7 +5743,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -5720,8 +5760,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(2, freq->value[0]);
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -5743,7 +5783,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -5751,8 +5791,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ("PHW0", irs::tests::ReadStoredStr<std::string_view>(
-                        values, docs->Value()));
+    ASSERT_EQ("PHW0",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5771,7 +5811,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -5779,8 +5819,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ("PHW1", irs::tests::ReadStoredStr<std::string_view>(
-                        values, docs->Value()));
+    ASSERT_EQ("PHW1",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5799,7 +5839,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -5807,8 +5847,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ("PHW2", irs::tests::ReadStoredStr<std::string_view>(
-                        values, docs->Value()));
+    ASSERT_EQ("PHW2",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5829,7 +5869,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -5837,8 +5877,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ("PHW3", irs::tests::ReadStoredStr<std::string_view>(
-                        values, docs->Value()));
+    ASSERT_EQ("PHW3",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5859,7 +5899,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -5867,8 +5907,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ("PHW4", irs::tests::ReadStoredStr<std::string_view>(
-                        values, docs->Value()));
+    ASSERT_EQ("PHW4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5889,7 +5929,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -5897,8 +5937,8 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ("PHW5", irs::tests::ReadStoredStr<std::string_view>(
-                        values, docs->Value()));
+    ASSERT_EQ("PHW5",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5931,35 +5971,35 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "B", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("B",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "C", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("C",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "F", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("F",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -5983,30 +6023,30 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "E", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("E",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "F", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("F",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -6054,15 +6094,15 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -6108,7 +6148,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     tests::PreparedFilter prepared{q, rdr, &capture};
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
@@ -6134,8 +6174,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -6148,8 +6188,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(2, freq->value[0]);
-    ASSERT_EQ(
-      "B", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("B",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -6162,8 +6202,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(2, freq->value[0]);
-    ASSERT_EQ(
-      "C", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("C",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -6176,8 +6216,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
-    ASSERT_EQ(
-      "D", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("D",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -6190,8 +6230,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
     ASSERT_EQ(4, freq->value[0]);
-    ASSERT_EQ(
-      "E", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("E",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -6211,7 +6251,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto check_freq = [&](const irs::ByPhrase& q, std::string_view name,
                           uint32_t expected) {
@@ -6239,8 +6279,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
       irs::score_t score_val;
       score.Score(&score_val, 1);
       ASSERT_DOUBLE_EQ(expected, score_val);
-      ASSERT_EQ(name, irs::tests::ReadStoredStr<std::string_view>(
-                        values, docs->Value()));
+      ASSERT_EQ(name,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
       ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
       docs_seek->FetchScoreArgs(0);
       ASSERT_EQ(freq->value[0], seek_attrs.freq->value[0]);
@@ -6356,8 +6396,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
       tests::PreparedFilter prepared{q, rdr};
       auto docs = prepared.Execute(0);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ("R", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs->Value()));
+      ASSERT_EQ("R",
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
       ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
     }
 
@@ -6389,8 +6429,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
       docs->FetchScoreArgs(0);
       ASSERT_EQ(2, freq->value[0]);
       ASSERT_DOUBLE_EQ(irs::kNoBoost, scale->value[0]);
-      ASSERT_EQ("S", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs->Value()));
+      ASSERT_EQ("S",
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
       ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
     }
 
@@ -6435,8 +6475,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
       tests::PreparedFilter prepared{q, rdr};
       auto docs = prepared.Execute(0);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ("O", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs->Value()));
+      ASSERT_EQ("O",
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
       ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
     }
   }
@@ -6463,15 +6503,15 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     auto docs_seek = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -6491,7 +6531,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
@@ -6499,33 +6539,33 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "B", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("B",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "E", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("E",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "F", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("F",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -6582,7 +6622,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -6604,8 +6644,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     irs::score_t score_val;
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "E", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("E",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(1, freq_seek->value[0]);
@@ -6616,8 +6656,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_DOUBLE_EQ(score_val, freq_seek->value[0]);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "F", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("F",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(6, freq_seek->value[0]);
@@ -6628,8 +6668,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_DOUBLE_EQ(score_val, freq_seek->value[0]);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(11, freq_seek->value[0]);
@@ -6640,8 +6680,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_DOUBLE_EQ(score_val, freq_seek->value[0]);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(2, freq_seek->value[0]);
@@ -6702,7 +6742,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -6724,8 +6764,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     irs::score_t score_val;
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "E", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("E",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(1, freq_seek->value[0]);
@@ -6736,8 +6776,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_DOUBLE_EQ(score_val, freq_seek->value[0]);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "F", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("F",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(3, freq_seek->value[0]);
@@ -6748,8 +6788,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_DOUBLE_EQ(score_val, freq_seek->value[0]);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(5, freq_seek->value[0]);
@@ -6760,8 +6800,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     ASSERT_DOUBLE_EQ(score_val, freq_seek->value[0]);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "H", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("H",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(3, freq_seek->value[0]);
@@ -6822,7 +6862,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
     irs::ColumnArgsFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -6844,8 +6884,8 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     irs::score_t score_val;
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "K", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("K",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(docs->Value(), docs_seek->Seek(docs->Value()));
     docs_seek->FetchScoreArgs(0);
     ASSERT_EQ(3, freq_seek->value[0]);
@@ -6884,7 +6924,7 @@ TEST_P(PhraseFilterTestCase, fuzzy_slot_scale_varies_by_term) {
   auto sub = rdr.begin();
   const auto* column = sub->Column(kName);
   ASSERT_NE(nullptr, column);
-  irs::tests::BlobPointReader values{*sub, *column};
+  tests::BlobPointReader values{*sub, *column};
   irs::ColumnArgsFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
@@ -6904,8 +6944,8 @@ TEST_P(PhraseFilterTestCase, fuzzy_slot_scale_varies_by_term) {
     docs->FetchScoreArgs(0);
     ASSERT_EQ(1, freq->value[0]);
     ASSERT_FLOAT_EQ(boost, scale->value[0]);
-    ASSERT_EQ(
-      name, irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ(name,
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
   }
   ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
 }
@@ -7493,30 +7533,30 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7535,14 +7575,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "L", "N", "S", "T"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7561,14 +7601,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"I", "S", "T", "U", "W", "X"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7587,17 +7627,17 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7632,13 +7672,13 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7673,13 +7713,13 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7698,13 +7738,13 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7723,13 +7763,13 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7758,14 +7798,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_reversal) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "L", "S", "T"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7784,17 +7824,17 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_reversal) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7813,17 +7853,17 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_reversal) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "L", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("L",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7854,14 +7894,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "S"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7882,13 +7922,13 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7909,14 +7949,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"I", "S", "T"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7955,14 +7995,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -7983,14 +8023,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "L", "S", "T"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8011,14 +8051,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "L", "T"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8051,13 +8091,13 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_four_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8080,17 +8120,17 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_four_terms) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8120,14 +8160,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_prefix_and_wildcard) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "N", "S", "T", "V"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8148,15 +8188,15 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_prefix_and_wildcard) {
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected :
          {"A", "G", "I", "L", "S", "T", "U", "V", "W", "X", "Y"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8187,14 +8227,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic) {
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "N", "T"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8214,14 +8254,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic) {
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "N", "S", "T", "V"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8260,17 +8300,17 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X3", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X3",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "X4", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("X4",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8299,14 +8339,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "U"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8324,14 +8364,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     for (auto expected : {"A", "G", "I", "K", "L", "N", "S", "T", "V"}) {
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(expected, irs::tests::ReadStoredStr<std::string_view>(
-                            values, docs->Value()));
+      ASSERT_EQ(expected,
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     }
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8432,14 +8472,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_explicit_gap) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8458,17 +8498,17 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_explicit_gap) {
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "W", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("W",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
@@ -8566,35 +8606,35 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_seek_interleave) {
     auto sub = rdr.begin();
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     auto docs = prepared.Execute(0);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     auto docs_seek = prepared.Execute(0);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     auto sought = docs_seek->Seek(docs->Value());
     ASSERT_EQ(docs->Value(), sought);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "U", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("U",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
     ASSERT_TRUE(irs::doc_limits::eof(docs_seek->Seek(irs::doc_limits::kEOF)));
 
@@ -8664,13 +8704,13 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_segments) {
     for (auto sub = rdr.begin(); sub != rdr.end(); ++sub) {
       const auto* column = sub->Column(kName);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{*sub, *column};
+      tests::BlobPointReader values{*sub, *column};
 
       auto docs = prepared.Execute(0);
 
       while (!irs::doc_limits::eof(docs->Next())) {
         auto name =
-          irs::tests::ReadStoredStr<std::string_view>(values, docs->Value());
+          tests::ReadStoredStr<std::string_view>(values, docs->Value());
         ASSERT_TRUE(name == "A" || name == "G" || name == "I" || name == "S")
           << "unexpected doc: " << name;
         ++total;
@@ -8717,55 +8757,55 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_scoring) {
 
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     // A: qui*=1(quick), fox=3, d=1, freq=1
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(1, freq->value[0]);
 
     // G: qui*=5(quick), fox=7, d=1, freq=1
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(1, freq->value[0]);
 
     // I: qui*=1(quick), fox=3, d=1, freq=1
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
-    ASSERT_EQ(
-      "I", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("I",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(1, freq->value[0]);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(1, freq->value[0]);
 
     // S: qui*=[1,2](quick,quilt), fox=[4].
     // quilt=2,fox=4 d=1. quick=1,fox=4 d=2>1. freq=1.
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(1, freq->value[0]);
 
     // T: qui*=1(quick), fox=3, d=1, freq=1
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
-    ASSERT_EQ(
-      "T", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("T",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(1, freq->value[0]);
 
     // V: qui*=1(quilt), fox=3, d=1, freq=1
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
     docs->FetchScoreArgs(0);
-    ASSERT_EQ(
-      "V", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("V",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_EQ(1, freq->value[0]);
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
@@ -8784,7 +8824,7 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
   auto sub = rdr.begin();
   const auto* column = sub->Column(kName);
   ASSERT_NE(nullptr, column);
-  irs::tests::BlobPointReader values{*sub, *column};
+  tests::BlobPointReader values{*sub, *column};
 
   enum class Part {
     kTerm,
@@ -8804,6 +8844,7 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     Entry entry;
     uint32_t freq;
     bool scale;
+    size_t widest = 3;
   };
 
   static constexpr Case kCases[] = {
@@ -8813,6 +8854,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     {"fixed interval match", Part::kTerm, true, Entry::kMatch, 0, false},
     {"fixed interval score", Part::kTerm, true, Entry::kScore, 2, false},
     {"fixed interval offsets", Part::kTerm, true, Entry::kOffsets, 0, false},
+    {"fixed open gap offsets", Part::kTerm, true, Entry::kOffsets, 0, false,
+     irs::pos_limits::kOpenGap},
     {"variadic match", Part::kPrefix, false, Entry::kMatch, 0, false},
     {"variadic score", Part::kPrefix, false, Entry::kScore, 1, false},
     {"variadic offsets", Part::kPrefix, false, Entry::kOffsets, 0, false},
@@ -8820,6 +8863,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     {"variadic interval score", Part::kPrefix, true, Entry::kScore, 2, false},
     {"variadic interval offsets", Part::kPrefix, true, Entry::kOffsets, 0,
      false},
+    {"variadic open gap offsets", Part::kPrefix, true, Entry::kOffsets, 0,
+     false, irs::pos_limits::kOpenGap},
     {"editdist match", Part::kEditDistance, false, Entry::kMatch, 0, false},
     {"editdist score", Part::kEditDistance, false, Entry::kScore, 1, true},
     {"editdist offsets", Part::kEditDistance, false, Entry::kOffsets, 0, false},
@@ -8837,9 +8882,9 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     auto q = std::make_unique<irs::ByPhrase>();
     *q->mutable_field_id() = kPhraseAnl;
     auto& opts = *q->mutable_options();
-    const size_t max1 = c.intervals ? 3 : 2;
+    const size_t max1 = c.intervals ? c.widest : 2;
     const size_t min2 = c.intervals ? 1 : 2;
-    const size_t max2 = c.intervals ? 3 : 2;
+    const size_t max2 = c.intervals ? c.widest : 2;
     switch (c.part) {
       case Part::kTerm:
         opts.push_back<irs::ByTermOptions>().term =
@@ -8893,8 +8938,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
       auto docs = prepared.Execute(0);
       ASSERT_NE(nullptr, docs);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ("S", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs->Value()));
+      ASSERT_EQ("S",
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
       std::array<irs::offsets::Range, 8> ranges;
       const auto n = offs->Run(docs->Value(), ranges);
@@ -8918,8 +8963,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
       ASSERT_EQ(c.scale, scale != nullptr);
 
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ("S", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs->Value()));
+      ASSERT_EQ("S",
+                tests::ReadStoredStr<std::string_view>(values, docs->Value()));
 
       docs->FetchScoreArgs(0);
       fetcher.Fetch(docs->Value());
@@ -8935,8 +8980,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "S", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("S",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
   }
 }
@@ -8973,11 +9018,11 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
 
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "M", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("M",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     const auto ranges = ReadOffsets(*offs, docs->Value());
     ASSERT_EQ(1, ranges.size());
     ASSERT_EQ(4, ranges[0].start);
@@ -9010,11 +9055,11 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
 
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "O", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("O",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     const auto ranges = ReadOffsets(*offs, docs->Value());
     ASSERT_EQ(1, ranges.size());
     ASSERT_EQ(0, ranges[0].start);
@@ -9056,12 +9101,12 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_execute_with_offsets) {
 
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     // A
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     auto ranges = ReadOffsets(*offs, docs->Value());
     ASSERT_EQ(1, ranges.size());
     ASSERT_EQ(0, ranges[0].start);
@@ -9069,8 +9114,8 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_execute_with_offsets) {
 
     // G
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ranges = ReadOffsets(*offs, docs->Value());
     ASSERT_EQ(1, ranges.size());
     ASSERT_GT(ranges[0].end, ranges[0].start);
@@ -9082,8 +9127,8 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_execute_with_offsets) {
     ASSERT_GT(ranges[0].end, ranges[0].start);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "N", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("N",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ranges = ReadOffsets(*offs, docs->Value());
     ASSERT_EQ(1, ranges.size());
     ASSERT_GT(ranges[0].end, ranges[0].start);
@@ -9132,12 +9177,12 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_execute_with_offsets) {
 
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
+    tests::BlobPointReader values{*sub, *column};
 
     // A: "quick brown fox ..." -> start=0 (quick), end=15 (fox)
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("A",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     auto ranges = ReadOffsets(*offs, docs->Value());
     ASSERT_EQ(1, ranges.size());
     ASSERT_EQ(0, ranges[0].start);
@@ -9145,8 +9190,8 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_execute_with_offsets) {
 
     // G
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-    ASSERT_EQ(
-      "G", irs::tests::ReadStoredStr<std::string_view>(values, docs->Value()));
+    ASSERT_EQ("G",
+              tests::ReadStoredStr<std::string_view>(values, docs->Value()));
     ranges = ReadOffsets(*offs, docs->Value());
     ASSERT_EQ(1, ranges.size());
     ASSERT_GT(ranges[0].end, ranges[0].start);

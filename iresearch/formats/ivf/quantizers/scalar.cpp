@@ -21,10 +21,11 @@
 #include <absl/algorithm/container.h>
 
 #include <limits>
-#include <optional>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -51,19 +52,11 @@ struct Sq8LevelRows {
 constexpr size_t kSq8LevelRows = 64;
 constexpr size_t kSq8LevelRowsAhead = 8;
 
-void Sq8FetchLines(const void* from, size_t bytes) noexcept {
-  const auto first = reinterpret_cast<uintptr_t>(from) & ~uintptr_t{63};
-  const auto last = reinterpret_cast<uintptr_t>(from) + bytes - 1;
-  for (auto line = first; line <= last; line += 64) {
-    __builtin_prefetch(reinterpret_cast<const void*>(line), 0, 3);
-  }
-}
-
 void Sq8FetchLevel(const Sq8Levels& lv, const uint8_t* code,
                    uint32_t k) noexcept {
   const uint32_t b = k * lv.width;
   if (b < lv.d) {
-    Sq8FetchLines(code + b, std::min(lv.d, b + lv.width) - b);
+    PrefetchLines(code + b, std::min(lv.d - b, lv.width));
   }
 }
 
@@ -71,7 +64,7 @@ void Sq8FetchRow(const Sq8Levels& lv, const Sq8LevelRows& rows,
                  size_t i) noexcept {
   Sq8FetchLevel(lv, rows.codes[i], 0);
   Sq8FetchLevel(lv, rows.codes[i], 1);
-  Sq8FetchLines(rows.tails[i], rows.tail_stride * sizeof(float));
+  PrefetchLines(rows.tails[i], rows.tail_stride * sizeof(float));
 }
 
 template<typename F>
@@ -251,7 +244,7 @@ class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
   ScalarQuantizerCodeBound(const ScalarCodec& sq, std::span<const float> query,
                            VectorMetric metric)
     : _l2{metric == VectorMetric::L2Sqr} {
-    TrainSq8(sq, query.data(), _l2, false, _weights);
+    TrainScalar(sq, query.data(), _l2, false, _weights);
     const size_t d = sq.d;
     const bool uniform = sq.quant == VectorQuantization::USQ8;
     const float* vmin = sq.trained.data();
@@ -289,12 +282,10 @@ class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
 
   void Score(const byte_type* base, uint32_t record_size,
              std::span<const uint32_t> ids, score_t* out) const final {
-    ScoreSq8(
-      _weights,
-      [&](size_t j) {
-        return base + static_cast<size_t>(ids[j]) * record_size;
-      },
-      ids.size(), out);
+    const auto* weights = &_weights;
+    ScoreScalar({&weights, 1},
+                {.base = base, .stride = record_size, .ids = ids.data()},
+                ids.size(), out, ids.size());
   }
 
   void Bounds(std::span<const score_t> scores, score_t* lower,
@@ -337,7 +328,7 @@ class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
                           std::numeric_limits<score_t>::infinity());
   }
 
-  Sq8Weights _weights;
+  ScalarWeights _weights;
   double _margin = 0;
   double _round = 0;
   double _radius = 0;
@@ -405,13 +396,8 @@ template<VectorMetric M>
 class ScalarQuantizerReader final : public QuantizerReader {
  public:
   ScalarQuantizerReader(std::shared_ptr<const ScalarQuantizerCodebook<M>> cb)
-    : _cb{std::move(cb)} {
-    PrepareFast(_cb->Query(), /*integer=*/true);
-    if (!_fast) {
-      _dc.emplace(_cb->Sq(), M == VectorMetric::L2Sqr);
-      _dc->SetQuery(_cb->Query().data());
-    }
-    _query = _cb->Query();
+    : _cb{std::move(cb)}, _query{_cb->Query()} {
+    Train(/*integer=*/true);
     PrepareErrors();
   }
 
@@ -422,48 +408,35 @@ class ScalarQuantizerReader final : public QuantizerReader {
 
   void StartCluster(const float* /*centroid*/) final {}
 
+  void StartBlocks(std::span<QuantizerReader* const> readers) final {
+    _peers.clear();
+    for (const auto* reader : readers) {
+      _peers.push_back(
+        &static_cast<const ScalarQuantizerReader&>(*reader)._weights);
+    }
+  }
+
+  void ComputeBlocks(std::span<QuantizerReader* const> readers,
+                     std::span<const byte_type> block,
+                     std::span<const score_t> /*thresholds*/, score_t* out,
+                     size_t stride) final {
+    SDB_ASSERT(readers.size() == _peers.size());
+    ScoreRows(_peers, block, out, stride);
+  }
+
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,
                     score_t* out) final {
-    const size_t cs = _cb->Sq().code_size;
-    SDB_ASSERT(block.size() % cs == 0);
-    const size_t n = block.size() / cs;
-    const byte_type* c = block.data();
-    if (_fast) {
-      ScoreSq8(_weights, [&](size_t j) { return c + j * cs; }, n, out);
-      return;
-    }
-    SDB_ASSERT(_dc);
-    _dc->Score({.base = c, .stride = cs}, n, out);
-    if constexpr (M == VectorMetric::L2Sqr) {
-      for (size_t i = 0; i < n; ++i) {
-        out[i] = -out[i];
-      }
-    }
+    const auto* weights = &_weights;
+    ScoreRows({&weights, 1}, block, out, block.size());
   }
 
   void ComputeGathered(const byte_type* base, uint32_t record_size,
                        std::span<const uint32_t> ids, score_t /*threshold*/,
                        score_t* out) final {
-    const auto row = [&](size_t j) {
-      return base + static_cast<size_t>(ids[j]) * record_size;
-    };
-    const size_t n = ids.size();
-    if (_fast) {
-      ScoreSq8(_weights, row, n, out);
-      return;
-    }
-    SDB_ASSERT(_dc);
-    for (size_t j = 0; j < n; ++j) {
-      __builtin_prefetch(row(j), 0, 3);
-      __builtin_prefetch(row(j) + record_size - 1, 0, 3);
-    }
-    _dc->Score({.base = base, .stride = record_size, .ids = ids.data()}, n,
-               out);
-    if constexpr (M == VectorMetric::L2Sqr) {
-      for (size_t i = 0; i < n; ++i) {
-        out[i] = -out[i];
-      }
-    }
+    const auto* weights = &_weights;
+    ScoreScalar({&weights, 1},
+                {.base = base, .stride = record_size, .ids = ids.data()},
+                ids.size(), out, ids.size());
   }
 
   bool ComputeGatheredBounded(const byte_type* base, uint32_t record_size,
@@ -474,8 +447,8 @@ class ScalarQuantizerReader final : public QuantizerReader {
       return false;
     }
     const auto& sq = _cb->Sq();
-    if (!_fast || _weights.l2 || sq.quant != VectorQuantization::SQ8 ||
-        bound.width == 0 || bound.width % 32 != 0 || bound.query_step == 0 ||
+    if (sq.quant != VectorQuantization::SQ8 || bound.width == 0 ||
+        bound.width % 32 != 0 || bound.query_step == 0 ||
         bound.width % bound.query_step != 0 || !bound.rows) {
       return false;
     }
@@ -553,10 +526,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
     SDB_ASSERT(query.size() == _cb->Sq().d);
     _own_query.assign(query.begin(), query.end());
     _query = _own_query;
-    PrepareFast(_query, false);
-    if (_dc) {
-      _dc->SetQuery(_own_query.data());
-    }
+    Train(/*integer=*/false);
     _level_bias.clear();
     PrepareErrors();
     return true;
@@ -618,43 +588,47 @@ class ScalarQuantizerReader final : public QuantizerReader {
     if constexpr (M == VectorMetric::L2Sqr) {
       _error_unit = static_cast<float>(steps / (3.0 * static_cast<double>(d)));
       return;
-    }
-    double var = weighted / 12.0;
-    if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
-        _fast && IntIp(_weights) && unit > 0) {
-      const double t = _weights.int_dot_scale / unit;
-      const double mid = _weights.int_sum_scale / unit;
-      double rounding = 0;
-      for (size_t j = 0; j < d; ++j) {
-        const double src = uniform ? double{_query[j]} : double{_weights.a[j]};
-        const double e = _weights.uq[j] * t + mid - src;
-        rounding += e * e;
+    } else {
+      double var = weighted / 12.0;
+      if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
+          IntIp(_weights) && unit > 0) {
+        const double t = _weights.int_dot_scale / unit;
+        const double mid = _weights.int_sum_scale / unit;
+        double rounding = 0;
+        for (size_t j = 0; j < d; ++j) {
+          const double src =
+            uniform ? double{_query[j]} : double{_weights.a[j]};
+          const double e = _weights.uq[j] * t + mid - src;
+          rounding += e * e;
+        }
+        var += unit * unit * (255.0 * 255.0 / 3.0) * rounding;
       }
-      var += unit * unit * (255.0 * 255.0 / 3.0) * rounding;
+      _error_unit = static_cast<float>(std::sqrt(var));
     }
-    _error_unit = static_cast<float>(std::sqrt(var));
   }
 
-  void PrepareFast(std::span<const float> query, bool integer) {
-    const auto quant = _cb->Sq().quant;
-    _fast =
-      (quant == VectorQuantization::SQ8 || quant == VectorQuantization::USQ8) &&
-      _cb->Sq().code_size == _cb->Sq().d;
-    if (_fast) {
-      TrainSq8(_cb->Sq(), query.data(), M == VectorMetric::L2Sqr, integer,
-               _weights);
-    }
+  void Train(bool integer) {
+    TrainScalar(_cb->Sq(), _query.data(), M == VectorMetric::L2Sqr, integer,
+                _weights);
+  }
+
+  void ScoreRows(std::span<const ScalarWeights* const> queries,
+                 std::span<const byte_type> block, score_t* out,
+                 size_t stride) const {
+    const size_t cs = _cb->Sq().code_size;
+    SDB_ASSERT(block.size() % cs == 0);
+    ScoreScalar(queries, {.base = block.data(), .stride = cs},
+                block.size() / cs, out, stride);
   }
 
   std::shared_ptr<const ScalarQuantizerCodebook<M>> _cb;
-  std::optional<ScalarDistance> _dc;
-  Sq8Weights _weights;
+  ScalarWeights _weights;
+  std::vector<const ScalarWeights*> _peers;
   std::vector<float> _own_query;
   std::span<const float> _query;
   std::vector<float> _level_bias;
   std::vector<float> _decoded;
   float _error_unit = 0.f;
-  bool _fast = false;
 };
 
 template<VectorMetric M>

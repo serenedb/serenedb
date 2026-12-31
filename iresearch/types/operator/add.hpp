@@ -20,7 +20,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -66,10 +67,11 @@ struct AddOperatorOverflowCheck {
 
   template<typename TA, typename TB>
   [[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
-    throw OutOfRangeException("Overflow in addition of %s (%s + %s)!",
-                              magic_enum::enum_name(GetTypeId<TA>()),
-                              NumericHelper::ToString(left),
-                              NumericHelper::ToString(right));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in addition of ",
+                            magic_enum::enum_name(GetTypeId<TA>()), " (",
+                            NumericHelper::ToString(left), " + ",
+                            NumericHelper::ToString(right), ")!"));
   }
 };
 
@@ -86,19 +88,33 @@ inline bool TryAddOperator::Operation(date_t left, int32_t right,
 
 struct AddOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return left + right;
+  }
+
+  template<typename T>
+  static timestamp_t DateAndTime(date_t date, T time) {
+    if (!date.IsFinite()) {
+      return Timestamp::FromInfinity(date);
+    }
+    timestamp_t result;
+    if (!Timestamp::TryFromDatetime(date, time, result)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG(std::is_same_v<T, dtime_tz_t>
+                                ? "Timestamp with time zone out of range"
+                                : "Timestamp out of range"));
+    }
+    return result;
   }
 };
 
 template<>
 inline interval_t AddOperator::Operation(interval_t left, interval_t right) {
-  left.months = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-    left.months, right.months);
-  left.days = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-    left.days, right.days);
-  left.micros = AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
-    left.micros, right.micros);
+  if (!TryAddOperator::Operation(left.months, right.months, left.months) ||
+      !TryAddOperator::Operation(left.days, right.days, left.days) ||
+      !TryAddOperator::Operation(left.micros, right.micros, left.micros)) {
+    Interval::ThrowOutOfRange();
+  }
   return left;
 }
 
@@ -106,7 +122,8 @@ template<>
 inline date_t AddOperator::Operation(date_t left, int32_t right) {
   date_t result;
   if (!TryAddOperator::Operation(left, right, result)) {
-    ThrowOutOfRange("Date out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range"));
   }
   return result;
 }
@@ -118,51 +135,28 @@ inline date_t AddOperator::Operation(int32_t left, date_t right) {
 
 template<>
 inline timestamp_t AddOperator::Operation(date_t left, dtime_t right) {
-  if (left == date_t::infinity()) {
-    return timestamp_t::infinity();
-  }
-  if (left == date_t::ninfinity()) {
-    return timestamp_t::ninfinity();
-  }
-  timestamp_t result;
-  if (!Timestamp::TryFromDatetime(left, right, result)) {
-    ThrowOutOfRange("Timestamp out of range");
-  }
-  return result;
+  return DateAndTime(left, right);
 }
 
 template<>
 inline timestamp_t AddOperator::Operation(date_t left, dtime_tz_t right) {
-  if (left == date_t::infinity()) {
-    return timestamp_t::infinity();
-  }
-  if (left == date_t::ninfinity()) {
-    return timestamp_t::ninfinity();
-  }
-  timestamp_t result;
-  if (!Timestamp::TryFromDatetime(left, right, result)) {
-    ThrowOutOfRange("Timestamp with time zone out of range");
-  }
-  return result;
+  return DateAndTime(left, right);
 }
 
 template<>
 inline timestamp_t AddOperator::Operation(dtime_t left, date_t right) {
-  return AddOperator::Operation<date_t, dtime_t, timestamp_t>(right, left);
+  return DateAndTime(right, left);
 }
 
 template<>
 inline timestamp_t AddOperator::Operation(dtime_tz_t left, date_t right) {
-  return AddOperator::Operation<date_t, dtime_tz_t, timestamp_t>(right, left);
+  return DateAndTime(right, left);
 }
 
 template<>
 inline timestamp_t AddOperator::Operation(date_t left, interval_t right) {
-  if (left == date_t::infinity()) {
-    return timestamp_t::infinity();
-  }
-  if (left == date_t::ninfinity()) {
-    return timestamp_t::ninfinity();
+  if (!left.IsFinite()) {
+    return Timestamp::FromInfinity(left);
   }
   return Interval::Add(Timestamp::FromDatetime(left, dtime_t(0)), right);
 }
@@ -187,7 +181,8 @@ template<>
 inline timestamp_t AddOperator::Operation(timestamp_t left, double right) {
   timestamp_t result;
   if (!TryAddOperator::Operation(left.value, int64_t(right), result.value)) {
-    ThrowOutOfRange("Overflow in timestamp addition");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in timestamp addition"));
   }
   return result;
 }
@@ -195,7 +190,8 @@ inline timestamp_t AddOperator::Operation(timestamp_t left, double right) {
 struct TryDecimalAdd {
   template<typename TA, typename TB, typename TR>
   static inline bool Operation(TA left, TB right, TR& result) {
-    throw InternalException("Unimplemented type for TryDecimalAdd");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for TryDecimalAdd"));
   }
 };
 
@@ -238,8 +234,8 @@ template<>
 inline bool TryDecimalAdd::Operation(hugeint_t left, hugeint_t right,
                                      hugeint_t& result) {
   return TryAddOperator::Operation(left, right, result) &&
-         result > -Hugeint::POWERS_OF_TEN[38] &&
-         result < Hugeint::POWERS_OF_TEN[38];
+         result > -kPowersOfTen<hugeint_t>[38] &&
+         result < kPowersOfTen<hugeint_t>[38];
 }
 
 struct DecimalAddOverflowCheck {
@@ -247,15 +243,13 @@ struct DecimalAddOverflowCheck {
   static inline TR Operation(TA left, TB right) {
     TR result;
     if (!TryDecimalAdd::Operation<TA, TB, TR>(left, right, result)) {
-      throw OutOfRangeException(
-        "Overflow in addition of DECIMAL(18) (%d + %d). You might want to add "
-        "an "
-        "explicit cast to a bigger decimal.",
-        left, right);
+      ThrowOverflow(static_cast<int64_t>(left), static_cast<int64_t>(right));
     }
     return result;
   }
 
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
+    int64_t left, int64_t right);
   [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
     hugeint_t left, hugeint_t right);
 };
@@ -272,32 +266,14 @@ inline hugeint_t DecimalAddOverflowCheck::Operation(hugeint_t left,
 
 struct AddTimeOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right);
+  static TR Operation(TA left, TB right) {
+    if constexpr (std::is_same_v<TA, interval_t>) {
+      return Operation<TB, TA, TR>(right, left);
+    } else {
+      date_t date(0);
+      return Interval::Add(left, right, date);
+    }
+  }
 };
-
-template<>
-inline dtime_t AddTimeOperator::Operation(dtime_t left, interval_t right) {
-  date_t date(0);
-  return Interval::Add(left, right, date);
-}
-
-template<>
-inline dtime_t AddTimeOperator::Operation(interval_t left, dtime_t right) {
-  return AddTimeOperator::Operation<dtime_t, interval_t, dtime_t>(right, left);
-}
-
-template<>
-inline dtime_tz_t AddTimeOperator::Operation(dtime_tz_t left,
-                                             interval_t right) {
-  date_t date(0);
-  return Interval::Add(left, right, date);
-}
-
-template<>
-inline dtime_tz_t AddTimeOperator::Operation(interval_t left,
-                                             dtime_tz_t right) {
-  return AddTimeOperator::Operation<dtime_tz_t, interval_t, dtime_tz_t>(right,
-                                                                        left);
-}
 
 }  // namespace duckdb

@@ -39,7 +39,7 @@
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/avro/binary.hpp"
@@ -222,6 +222,41 @@ TEST_F(RowStreamTest, RejectedCsvRowsKeepBlankLinesAcrossRangeStarts) {
           std::array{Value::BIGINT(0)}));
       }
     }
+  }
+}
+
+TEST_F(RowStreamTest, RejectedCsvRowsKeepBlankLinesThatArriveAlone) {
+  const auto path = WriteFile("blank_lines_alone.csv", "");
+  constexpr std::string_view kPieces[] = {"0,1\n", "\n", "\n", "\n1,bad\n"};
+  for (const auto threads : {4, 1}) {
+    SCOPED_TRACE(threads);
+    _connection.Query(absl::StrCat("SET SESSION threads = ", threads))
+      ->ThrowIfError();
+    auto live = std::make_shared<LiveRowStream>(true);
+    Register(path, live);
+    absl::Cleanup remove = [&] { _connection.context->row_stream = {}; };
+    auto writer = std::async(std::launch::async, [&] {
+      absl::Cleanup close = [&] { live->Close(); };
+      for (const auto piece : kPieces) {
+        if (!live->AwaitReader()) {
+          ADD_FAILURE() << "Reader stopped requesting data";
+          return;
+        }
+        live->Append(piece);
+      }
+      EXPECT_TRUE(live->AwaitReader());
+    });
+    const auto table = absl::StrCat("alone_", threads);
+    ASSERT_NO_FATAL_FAILURE(CheckQuery(absl::StrCat(
+      "SELECT * FROM read_csv(", Value{path}.ToSQLString(),
+      ", columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, "
+      "auto_detect = false, store_rejects = true, buffer_size = 16, "
+      "rejects_table = '",
+      table, "', rejects_scan = '", table, "_scans')")));
+    writer.get();
+    ASSERT_NO_FATAL_FAILURE(
+      CheckQuery(absl::StrCat("SELECT line::INTEGER, csv_line FROM ", table),
+                 std::array{Value::INTEGER(5), Value{"\n\n\n1,bad"}}));
   }
 }
 
@@ -498,11 +533,10 @@ TEST_F(RowStreamTest, HostStreamRowWindowCountsAgainstTheMemoryLimit) {
   _connection.Query("SET SESSION threads = 1")->ThrowIfError();
   _connection.Query("SET memory_limit = '10MiB'")->ThrowIfError();
   {
-    // Only the retained result exposes the error type for the failed scan.
     auto result = _connection.Submit(sql);
     result->Complete();
     ASSERT_TRUE(result->HasError());
-    ASSERT_EQ(result->GetErrorType(), duckdb::ExceptionType::OUT_OF_MEMORY)
+    ASSERT_EQ(result->GetErrorObject().errcode, ERRCODE_OUT_OF_MEMORY)
       << result->GetError();
   }
   _connection.Query("RESET memory_limit")->ThrowIfError();

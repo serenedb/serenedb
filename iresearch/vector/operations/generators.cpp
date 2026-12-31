@@ -14,7 +14,10 @@
 #include <utility>
 
 #include "iresearch/types/limits.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -27,7 +30,8 @@ static void TemplatedGenerateSequence(Vector& result, idx_t count,
   D_ASSERT(result.GetType().IsNumeric());
   if (std::cmp_greater(start, NumericLimits<T>::Maximum()) ||
       std::cmp_greater(increment, NumericLimits<T>::Maximum())) {
-    throw InternalException("Sequence start or increment out of type range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Sequence start or increment out of type range"));
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<T>(result, count);
@@ -43,31 +47,15 @@ void VectorOperations::GenerateSequence(Vector& result, idx_t count,
                                         const SelectionVector& sel,
                                         int64_t start, int64_t increment) {
   if (!result.GetType().IsNumeric()) {
-    throw InvalidTypeException(
-      result.GetType(), "Can only generate sequences for numeric values!");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Invalid Type [", result.GetType().ToString(),
+              "]: Can only generate sequences for numeric values!"));
   }
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::INT8:
-      TemplatedGenerateSequence<int8_t>(result, count, sel, start, increment);
-      break;
-    case PhysicalType::INT16:
-      TemplatedGenerateSequence<int16_t>(result, count, sel, start, increment);
-      break;
-    case PhysicalType::INT32:
-      TemplatedGenerateSequence<int32_t>(result, count, sel, start, increment);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedGenerateSequence<uint32_t>(result, count, sel, start, increment);
-      break;
-    case PhysicalType::INT64:
-      TemplatedGenerateSequence<int64_t>(result, count, sel, start, increment);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedGenerateSequence<uint64_t>(result, count, sel, start, increment);
-      break;
-    default:
-      throw NotImplementedException("Unimplemented type for generate sequence");
-  }
+  irs::Resolve<IntegerTypes>(
+    result.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedGenerateSequence<T>(result, count, sel, start, increment);
+    });
 }
 
 }  // namespace duckdb

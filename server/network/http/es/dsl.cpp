@@ -28,11 +28,13 @@
 #include <simdjson.h>
 
 #include <optional>
+#include <ranges>
 #include <string_view>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "server/function/table/es.hpp"
 #include "server/network/http/common.hpp"
 #include "server/network/http/es/common.hpp"
@@ -154,7 +156,8 @@ Operand ExactOperand(std::string literal) {
 Operand JsonOperand(std::string_view json, const Field& field) {
   const bool as_text =
     field.kind == FieldKind::Text || field.kind == FieldKind::Keyword;
-  return ExactOperand(as_text ? SqlLiteral(json) : std::string{json});
+  return ExactOperand(as_text ? duckdb::SQLString::ToString(json)
+                              : std::string{json});
 }
 
 Operand DateOperand(const std::optional<connector::EsDate>& date,
@@ -164,8 +167,8 @@ Operand DateOperand(const std::optional<connector::EsDate>& date,
          "parsing_exception");
   }
   const auto literal = [](duckdb::timestamp_t value) {
-    return absl::StrCat("TIMESTAMP ",
-                        SqlLiteral(duckdb::Timestamp::ToString(value)));
+    return absl::StrCat("TIMESTAMP ", duckdb::SQLString::ToString(
+                                        duckdb::Timestamp::ToString(value)));
   };
   return {literal(date->first), literal(date->last)};
 }
@@ -180,7 +183,7 @@ Operand TextOperand(std::string_view text, const Field& field) {
       return ExactOperand(std::string{number});
     }
   }
-  return ExactOperand(SqlLiteral(text));
+  return ExactOperand(duckdb::SQLString::ToString(text));
 }
 
 Operand NumberOperand(JsonValue value, const Field& field) {
@@ -241,14 +244,16 @@ Clause FieldClause(const Scope& scope, const Field& field, std::string sql,
     return {std::string{kMatchNone}, false};
   }
   if (scope.negated) {
-    absl::StrAppend(&sql, " AND ", SqlIdentifier(field.name), " IS NOT NULL");
+    absl::StrAppend(&sql, " AND ",
+                    duckdb::SQLQuotedIdentifier::ToString(field.name),
+                    " IS NOT NULL");
   }
   return {std::move(sql), uses_match};
 }
 
 Clause EqualityClause(const Scope& scope, const Field& field,
                       const Operand& value, std::string_view ts_query) {
-  const auto name = SqlIdentifier(field.name);
+  const auto name = duckdb::SQLQuotedIdentifier::ToString(field.name);
   if (field.kind == FieldKind::Text) {
     return FieldClause(
       scope, field, absl::StrCat(name, " @@ ", ts_query, "(", value.first, ")"),
@@ -363,7 +368,7 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
       Fail("[range] supports exactly one field");
     }
     field = FindField(scope.fields, Key(entry));
-    const auto name = SqlIdentifier(field.name);
+    const auto name = duckdb::SQLQuotedIdentifier::ToString(field.name);
     for (auto param : Object(Value(entry), "range")) {
       const auto key = Key(param);
       std::string_view op;
@@ -430,13 +435,11 @@ Clause TranslateBool(JsonValue value, const Scope& scope) {
     const auto key = Key(entry);
     if (key == "must" || key == "filter") {
       auto group = TranslateGroup(Value(entry), scope, key);
-      must.insert(must.end(), std::make_move_iterator(group.begin()),
-                  std::make_move_iterator(group.end()));
+      must.append_range(std::views::as_rvalue(group));
     } else if (key == "must_not") {
       auto group = TranslateGroup(Value(entry),
                                   Scope{scope.fields, /*negated=*/true}, key);
-      must_not.insert(must_not.end(), std::make_move_iterator(group.begin()),
-                      std::make_move_iterator(group.end()));
+      must_not.append_range(std::views::as_rvalue(group));
     } else if (key == "should") {
       should = TranslateGroup(Value(entry), scope, key);
     } else if (key == "minimum_should_match") {
@@ -530,8 +533,8 @@ void TranslateSort(JsonValue value, SearchRequest& out) {
       Fail(absl::StrCat("unknown sort order [", order, "]"));
     }
     absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ",
-                    SqlIdentifier(field), order == "desc" ? " DESC" : " ASC",
-                    " NULLS LAST");
+                    duckdb::SQLQuotedIdentifier::ToString(field),
+                    order == "desc" ? " DESC" : " ASC", " NULLS LAST");
     out.sort_fields.emplace_back(field);
   };
   auto add_entry = [&](JsonValue entry) {
@@ -655,8 +658,12 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value) {
         agg.interval = TruncUnit(String(Value(param), "calendar_interval"));
       } else if (param_key == "size" && agg.kind == Aggregation::Kind::kTerms) {
         agg.size = Int(Value(param), "size");
-        if (agg.size < 0 || agg.size > 10000) {
-          Fail("[size] must be between 0 and 10000");
+        if (agg.size < 1) {
+          Fail(absl::StrCat("[size] must be greater than 0. Found [", agg.size,
+                            "] in [", name, "]"));
+        }
+        if (agg.size > 10000) {
+          Fail("[size] must be at most 10000");
         }
       } else {
         Fail(absl::StrCat("[", key, "] parameter [", param_key,
@@ -694,8 +701,9 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   } catch (const DslError& e) {
     WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
     return false;
-  } catch (const std::exception& e) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
+  } catch (const irs::SqlError& e) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               e.Message());
     return false;
   }
 }
@@ -780,7 +788,7 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
         }
       }
     }
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   return true;
@@ -882,8 +890,9 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
   } catch (const DslError& e) {
     WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
     return false;
-  } catch (const std::exception& e) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
+  } catch (const irs::SqlError& e) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               e.Message());
     return false;
   }
 }

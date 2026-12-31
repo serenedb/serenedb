@@ -11,24 +11,21 @@
 
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
 
-#include <absl/strings/match.h>
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <optional>
+#include <ranges>
 
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/string/util.hpp"
-#include "iresearch/vector/struct.hpp"
-#include "re2/re2.h"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/expression/transform.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
-#include "server/remote/iceberg/file_writer.hpp"
 #include "server/remote/iceberg/metadata/avro_codec.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
-#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "server/remote/iceberg/metadata/pending_manifest.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
@@ -46,7 +43,8 @@ std::string_view IcebergManifestContentTypeToString(
     case IcebergManifestContentType::DELETE:
       return "DELETE";
     default:
-      throw InvalidConfigurationException("Invalid Manifest Content Type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Invalid Manifest Content Type"));
   }
 }
 
@@ -61,67 +59,54 @@ IcebergManifestMetadata IcebergManifestMetadata::FromTableMetadata(
     NumericCast<int32_t>(table_metadata.iceberg_version), content);
 }
 
-irs::containers::FlatHashMap<std::string, std::string> GetManifestMetadataMap(
+child_list_t<Value> GetManifestMetadata(
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata) {
-  irs::containers::FlatHashMap<std::string, std::string> result;
-  result.reserve(6);
-  auto schema_id = manifest_metadata.schema_id;
-  auto partition_spec_id = manifest_metadata.partition_spec_id;
-  auto format_version = manifest_metadata.format_version;
-  auto content = manifest_metadata.content;
+  const auto schema_id = manifest_metadata.schema_id;
+  const auto partition_spec_id = manifest_metadata.partition_spec_id;
 
   JSONWriter writer;
   writer.SetRoot(
     table_metadata.GetSchemaFromId(schema_id).ToRESTObject().ToJSON(writer));
-  result.emplace("schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN));
-  result.emplace("schema-id", absl::StrCat(schema_id));
 
   auto partition_spec = table_metadata.FindPartitionSpecById(partition_spec_id);
   if (!partition_spec) {
-    throw InvalidConfigurationException(
-      absl::StrCat("Cannot find partition spec with id ", partition_spec_id));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Cannot find partition spec with id ", partition_spec_id));
   }
-  result.emplace("partition-spec", partition_spec->FieldsToJSONString());
-  result.emplace("partition-spec-id", absl::StrCat(partition_spec_id));
-  result.emplace("format-version", absl::StrCat(format_version));
-  result.emplace("content", content == IcebergManifestContentType::DATA
-                              ? "data"
-                              : "deletes");
-  return result;
-}
-
-IcebergManifestCounts IcebergManifestCounts::Zero() {
-  IcebergManifestCounts result;
-  result.added_files_count = 0;
-  result.existing_files_count = 0;
-  result.deleted_files_count = 0;
-  result.added_rows_count = 0;
-  result.existing_rows_count = 0;
-  result.deleted_rows_count = 0;
-  return result;
+  return {
+    {"schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN)},
+    {"schema-id", absl::StrCat(schema_id)},
+    {"partition-spec", partition_spec->FieldsToJSONString()},
+    {"partition-spec-id", absl::StrCat(partition_spec_id)},
+    {"format-version", absl::StrCat(manifest_metadata.format_version)},
+    {"content", manifest_metadata.content == IcebergManifestContentType::DATA
+                  ? "data"
+                  : "deletes"},
+  };
 }
 
 void IcebergManifestFile::SetCountsFromEntries(
   std::span<const IcebergManifestEntry> entries) {
   counts = IcebergManifestCounts::Zero();
-  auto& manifest_counts = *counts;
   for (const auto& entry : entries) {
     switch (entry.status) {
       case IcebergManifestEntryStatusType::ADDED:
-        (*manifest_counts.added_files_count)++;
-        *manifest_counts.added_rows_count += entry.data_file.record_count;
+        (*counts.added_files_count)++;
+        *counts.added_rows_count += entry.data_file.record_count;
         break;
       case IcebergManifestEntryStatusType::EXISTING:
-        (*manifest_counts.existing_files_count)++;
-        *manifest_counts.existing_rows_count += entry.data_file.record_count;
+        (*counts.existing_files_count)++;
+        *counts.existing_rows_count += entry.data_file.record_count;
         break;
       case IcebergManifestEntryStatusType::DELETED:
-        (*manifest_counts.deleted_files_count)++;
-        *manifest_counts.deleted_rows_count += entry.data_file.record_count;
+        (*counts.deleted_files_count)++;
+        *counts.deleted_rows_count += entry.data_file.record_count;
         break;
       default:
-        throw InvalidConfigurationException("Invalid manifest entry status");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Invalid manifest entry status"));
     }
   }
 }
@@ -137,7 +122,7 @@ struct IcebergManifestEntryMetrics {
                               int64_t& equality_delete_files,
                               int64_t& delete_files, int64_t& data_files,
                               int64_t& records, int64_t& files_size,
-                              idx_t& files_count, idx_t& rows_count)
+                              uint32_t& files_count, idx_t& rows_count)
     : position_deletes(position_deletes),
       deletion_vectors(deletion_vectors),
       equality_deletes(equality_deletes),
@@ -161,16 +146,16 @@ struct IcebergManifestEntryMetrics {
   int64_t& records;                //! added|deleted-records
   int64_t& files_size;             //! added|removed-files-size
 
-  idx_t& files_count;
+  uint32_t& files_count;
   idx_t& rows_count;
 };
 
-static IcebergManifestEntryMetrics GetManifestEntryMetrics(
+IcebergManifestEntryMetrics GetManifestEntryMetrics(
   IcebergManifestMetrics& metrics, IcebergManifestFile& manifest_file,
   IcebergManifestEntryStatusType direction) {
   D_ASSERT(direction != IcebergManifestEntryStatusType::EXISTING);
-  D_ASSERT(manifest_file.counts && manifest_file.counts->Complete());
-  auto& counts = *manifest_file.counts;
+  auto& counts = manifest_file.counts;
+  D_ASSERT(counts.Complete());
   if (direction == IcebergManifestEntryStatusType::ADDED) {
     return IcebergManifestEntryMetrics(
       metrics.added_position_deletes, metrics.added_deletion_vectors,
@@ -214,8 +199,9 @@ static void CollectDeleteManifestMetrics(
       break;
     }
     case IcebergManifestEntryContentType::DATA: {
-      throw InvalidConfigurationException(
-        "Encountered data_file.content == DATA in DELETE manifest");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Encountered data_file.content == DATA in DELETE manifest"));
     }
   }
 }
@@ -225,8 +211,9 @@ static void CollectDataManifestMetrics(
   IcebergManifestEntryMetrics& metrics) {
   auto& data_file = manifest_entry.data_file;
   if (data_file.content != IcebergManifestEntryContentType::DATA) {
-    throw InvalidConfigurationException(
-      "Encountered data_file.content != DATA in DATA manifest");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Encountered data_file.content != DATA in DATA manifest"));
   }
   metrics.files_count++;
   metrics.rows_count += data_file.record_count;
@@ -240,12 +227,11 @@ static IcebergManifestListEntry CreateManifestListEntry(
   const IcebergManifestMetadata& manifest_metadata,
   std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id,
   bool assign_row_ids) {
-  IcebergManifestListEntry manifest_list_entry(IcebergManifestFile{""},
+  IcebergManifestListEntry manifest_list_entry(IcebergManifestFile{},
                                                manifest_metadata);
   auto manifest_content = manifest_metadata.content;
   auto manifest_partition_spec_id = manifest_metadata.partition_spec_id;
   auto& manifest_file = manifest_list_entry.file;
-  manifest_file.manifest_length = 0;
   if (assign_row_ids && manifest_content == IcebergManifestContentType::DATA) {
     //! 'first_row_id' is only assigned to data manifests (row lineage), deletes
     //! manifests leave it null
@@ -270,7 +256,7 @@ static IcebergManifestListEntry CreateManifestListEntry(
 
     do {
       if (manifest_entry.status == IcebergManifestEntryStatusType::EXISTING) {
-        auto& counts = *manifest_file.counts;
+        auto& counts = manifest_file.counts;
         (*counts.existing_files_count)++;
         *counts.existing_rows_count += data_file.record_count;
         break;
@@ -305,21 +291,20 @@ static IcebergManifestListEntry CreateManifestListEntry(
   auto partition_spec_it =
     table_metadata.partition_specs.find(manifest_partition_spec_id);
   if (partition_spec_it == table_metadata.partition_specs.end()) {
-    throw InvalidConfigurationException(absl::StrCat(
-      "Cannot find partition spec with id ", manifest_partition_spec_id));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Cannot find partition spec with id ",
+                            manifest_partition_spec_id));
   }
   auto& partition_spec = partition_spec_it->second;
   if (partition_spec.IsPartitioned()) {
     auto& target_schema =
       table_metadata.GetSchemaFromId(manifest_metadata.schema_id);
-    manifest_file.partitions.Create(table_metadata, target_schema,
-                                    partition_spec, manifest_entries);
+    manifest_file.SetPartitionsFromEntries(table_metadata, target_schema,
+                                           partition_spec, manifest_entries);
   }
 
   auto& stored_entries = manifest_list_entry.GetOrCreateManifestEntries();
-  stored_entries.insert(stored_entries.end(),
-                        std::make_move_iterator(manifest_entries.begin()),
-                        std::make_move_iterator(manifest_entries.end()));
+  stored_entries.append_range(std::views::as_rvalue(manifest_entries));
   return manifest_list_entry;
 }
 
@@ -347,7 +332,7 @@ IcebergManifestListEntry IcebergPendingManifest::CreateScanEntry(
                                  metadata.format_version >= 3);
 }
 
-void ManifestPartitions::Create(
+void IcebergManifestFile::SetPartitionsFromEntries(
   const IcebergTableMetadata& metadata, const IcebergTableSchema& target_schema,
   const IcebergPartitionSpec& partition_spec,
   std::span<const IcebergManifestEntry> manifest_entries) {
@@ -358,484 +343,76 @@ void ManifestPartitions::Create(
   // Check if any entry has partition info
   for (auto& entry : manifest_entries) {
     if (entry.data_file.partition_info.empty()) {
-      throw InvalidInputException(
-        "Manifest file contains entries without partition info even though "
-        "there is a partition spec");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Manifest file contains entries without partition info even "
+                "though there is a partition spec"));
     }
   }
 
-  has_partitions = true;
-
-  auto num_fields = partition_spec.fields.size();
-  field_summary.resize(num_fields);
-  std::vector<Value> min_values(num_fields);
-  std::vector<Value> max_values(num_fields);
-  std::vector<bool> initialized(num_fields, false);
-
-  for (auto& entry : manifest_entries) {
-    auto& data_file = entry.data_file;
-    auto data_extended_partition_info =
-      data_file.GetExtendedPartitionInfo(metadata, target_schema);
-    for (idx_t i = 0; i < num_fields; i++) {
-      auto& spec_field = partition_spec.fields[i];
-
-      // Find the partition info entry matching this field's partition_field_id
-      IcebergExtendedPartitionInfo extended_partition_info;
-      bool partition_info_exists = false;
-      for (auto& pi : data_extended_partition_info) {
-        if (pi.field_id == spec_field.partition_field_id) {
-          extended_partition_info = pi;
-          partition_info_exists = true;
-          break;
-        }
-      }
-
-      if (!partition_info_exists || extended_partition_info.value.IsNull()) {
-        field_summary[i].contains_null = true;
+  partitions.assign(partition_spec.fields.size(), {.contains_nan = false});
+  for (idx_t i = 0; i < partition_spec.fields.size(); i++) {
+    const auto& field = partition_spec.fields[i];
+    auto& summary = partitions[i];
+    const auto type = field.transform.GetSerializedType(
+      IcebergPartitionConstants::GetSourceType(field, target_schema, metadata));
+    Value min_value;
+    Value max_value;
+    for (const auto& entry : manifest_entries) {
+      const auto* value = FindPartitionValue(entry.data_file.partition_info,
+                                             field.partition_field_id);
+      if (!value || value->IsNull()) {
+        summary.contains_null = true;
         continue;
       }
-
-      // Get them serialized type from the DataFilePartitionInfo's transform and
-      // source_type
-      auto serialized_type =
-        extended_partition_info.transform.GetSerializedType(
-          extended_partition_info.source_type);
-
-      // Cast the partition value (stored as VARCHAR) to the correct serialized
-      // type so we can compare typed values
-      auto typed_value =
-        extended_partition_info.value.DefaultCastAs(serialized_type);
-
-      if (!initialized[i]) {
-        min_values[i] = typed_value;
-        max_values[i] = typed_value;
-        initialized[i] = true;
-      } else {
-        if (typed_value < min_values[i]) {
-          min_values[i] = typed_value;
-        }
-        if (typed_value > max_values[i]) {
-          max_values[i] = typed_value;
-        }
+      auto typed_value = value->DefaultCastAs(type);
+      if (min_value.IsNull() || typed_value < min_value) {
+        min_value = typed_value;
+      }
+      if (max_value.IsNull() || typed_value > max_value) {
+        max_value = std::move(typed_value);
       }
     }
+    const auto serialize = [&](const Value& value, SerializeBound bound) {
+      if (!value.IsNull()) {
+        const auto result = IcebergValue::SerializeValue(value, type, bound);
+        if (result.HasValue()) {
+          return result.GetValue();
+        }
+      }
+      return Value(LogicalType::BLOB);
+    };
+    summary.lower_bound = serialize(min_value, SerializeBound::LOWER_BOUND);
+    summary.upper_bound = serialize(max_value, SerializeBound::UPPER_BOUND);
   }
-
-  // Serialize the min/max values as bounds
-  for (idx_t i = 0; i < num_fields; i++) {
-    if (!initialized[i]) {
-      // All values for this field are null - set bounds to null BLOBs
-      field_summary[i].lower_bound = Value(LogicalType::BLOB);
-      field_summary[i].upper_bound = Value(LogicalType::BLOB);
-      continue;
-    }
-    auto& spec_field = partition_spec.fields[i];
-    // Find one IcebergPartitionInfo entry to get the type info
-    IcebergExtendedPartitionInfo extended_partition_info;
-    bool have_extended_partition_info = false;
-    for (auto& entry : manifest_entries) {
-      auto& data_file = entry.data_file;
-      auto data_extended_partition_info =
-        data_file.GetExtendedPartitionInfo(metadata, target_schema);
-      for (auto& pi : data_extended_partition_info) {
-        if (pi.field_id == spec_field.partition_field_id &&
-            !pi.value.IsNull()) {
-          extended_partition_info = pi;
-          have_extended_partition_info = true;
-          break;
-        }
-      }
-      if (have_extended_partition_info) {
-        break;
-      }
-    }
-    D_ASSERT(have_extended_partition_info);
-    auto serialized_type = extended_partition_info.transform.GetSerializedType(
-      extended_partition_info.source_type);
-    // min/max_values already in their partition result value types. We cast
-    // those to varchar to serialize them again unless they are blob, in which
-    // case we do not cast and serialize
-    SerializeResult lower_result =
-      SerializeResult(min_values[i].type(), min_values[i]);
-    SerializeResult upper_result =
-      SerializeResult(max_values[i].type(), max_values[i]);
-    if (min_values[i].type() != LogicalType::BLOB &&
-        max_values[i].type() != LogicalType::BLOB) {
-      lower_result = IcebergValue::SerializeValue(
-        min_values[i].DefaultCastAs(LogicalType::VARCHAR), min_values[i].type(),
-        SerializeBound::LOWER_BOUND);
-      upper_result = IcebergValue::SerializeValue(
-        max_values[i].DefaultCastAs(LogicalType::VARCHAR), max_values[i].type(),
-        SerializeBound::UPPER_BOUND);
-    }
-
-    if (lower_result.HasValue()) {
-      field_summary[i].lower_bound = lower_result.GetValue();
-    } else {
-      field_summary[i].lower_bound = Value(LogicalType::BLOB);
-    }
-    if (upper_result.HasValue()) {
-      field_summary[i].upper_bound = upper_result.GetValue();
-    } else {
-      field_summary[i].upper_bound = Value(LogicalType::BLOB);
-    }
-  }
-}
-
-const std::vector<IcebergManifestListEntry>&
-IcebergManifestList::GetManifestFilesConst() const {
-  return manifest_entries;
-}
-
-std::vector<IcebergManifestListEntry>
-IcebergManifestList::GetManifestListEntries() {
-  return std::move(manifest_entries);
-}
-
-LogicalType IcebergManifestList::FieldSummaryType() {
-  child_list_t<LogicalType> children;
-  children.emplace_back("contains_null", LogicalType::BOOLEAN);
-  children.emplace_back("contains_nan", LogicalType::BOOLEAN);
-  children.emplace_back("lower_bound", LogicalType::BLOB);
-  children.emplace_back("upper_bound", LogicalType::BLOB);
-  auto field_summary = LogicalType::STRUCT(children);
-
-  return LogicalType::LIST(field_summary);
 }
 
 namespace manifest_list {
-namespace {
-
-struct AvroBindSchemaMetadata {
-  child_list_t<Value> field_ids;
-  std::vector<Identifier> names;
-  std::vector<LogicalType> types;
-};
-
-using FieldSummaryListWriter = VectorWriter<
-  VectorListType<VectorStructType<bool, bool, string_t, string_t>>>;
-
-static Value CreateFieldID(int32_t field_id, bool nullable) {
-  child_list_t<Value> fields;
-  fields.emplace_back("__duckdb_field_id", Value::INTEGER(field_id));
-  fields.emplace_back("__duckdb_nullable", Value::BOOLEAN(nullable));
-  return Value::STRUCT(fields);
-}
-
-static void AddSimpleColumn(AvroBindSchemaMetadata& metadata,
-                            const std::string& name, const LogicalType& type,
-                            int32_t field_id, bool nullable) {
-  metadata.names.push_back(Identifier(name));
-  metadata.types.push_back(type);
-  metadata.field_ids.emplace_back(name, CreateFieldID(field_id, nullable));
-}
-
-template<typename WRITER>
-static void WriteBlobField(WRITER& writer, const Value& value) {
-  if (value.IsNull()) {
-    writer.WriteNull();
-    return;
-  }
-  writer.WriteValue(value.GetValueUnsafe<string_t>());
-}
-
-static void WritePartitions(FieldSummaryListWriter& writer,
-                            const ManifestPartitions& partitions) {
-  if (!partitions.has_partitions) {
-    writer.WriteNull();
-    return;
-  }
-  auto summaries = writer.WriteList(partitions.field_summary.size());
-  auto it = partitions.field_summary.begin();
-  for (auto& summary_writer : summaries) {
-    auto& summary = *it++;
-    summary_writer.WriteValue(
-      [&](auto& contains_null_writer, auto& contains_nan_writer,
-          auto& lower_bound_writer, auto& upper_bound_writer) {
-        contains_null_writer.WriteValue(summary.contains_null);
-        if (summary.contains_nan) {
-          contains_nan_writer.WriteValue(*summary.contains_nan);
-        } else {
-          contains_nan_writer.WriteNull();
-        }
-        WriteBlobField(lower_bound_writer, summary.lower_bound);
-        WriteBlobField(upper_bound_writer, summary.upper_bound);
-      });
-  }
-}
-
-template<typename T>
-static void WriteManifestCount(VectorWriter<T>& writer,
-                               const std::optional<idx_t>& count, bool required,
-                               const char* name) {
-  if (!count) {
-    if (required) {
-      throw InvalidConfigurationException("manifest_file.%s is not set", name);
-    }
-    writer.WriteNull();
-    return;
-  }
-  writer.WriteValue(static_cast<T>(*count));
-}
-
-struct ManifestListVectorWriters {
-  explicit ManifestListVectorWriters(DataChunk& data, idx_t row_count,
-                                     bool counts_required_p)
-    : manifest_path(data.data[MANIFEST_PATH_INDEX], row_count, 0),
-      manifest_length(data.data[MANIFEST_LENGTH_INDEX], row_count, 0),
-      partition_spec_id(data.data[PARTITION_SPEC_ID_INDEX], row_count, 0),
-      added_snapshot_id(data.data[ADDED_SNAPSHOT_ID_INDEX], row_count, 0),
-      added_files_count(data.data[ADDED_FILES_COUNT_INDEX], row_count, 0),
-      existing_files_count(data.data[EXISTING_FILES_COUNT_INDEX], row_count, 0),
-      deleted_files_count(data.data[DELETED_FILES_COUNT_INDEX], row_count, 0),
-      added_rows_count(data.data[ADDED_ROWS_COUNT_INDEX], row_count, 0),
-      existing_rows_count(data.data[EXISTING_ROWS_COUNT_INDEX], row_count, 0),
-      deleted_rows_count(data.data[DELETED_ROWS_COUNT_INDEX], row_count, 0),
-      partitions(data.data[PARTITIONS_INDEX], row_count, 0),
-      counts_required(counts_required_p) {
-    if (data.ColumnCount() > CONTENT_INDEX) {
-      content.emplace(data.data[CONTENT_INDEX], row_count, 0);
-      sequence_number.emplace(data.data[SEQUENCE_NUMBER_INDEX], row_count, 0);
-      min_sequence_number.emplace(data.data[MIN_SEQUENCE_NUMBER_INDEX],
-                                  row_count, 0);
-    }
-    if (data.ColumnCount() > FIRST_ROW_ID_INDEX) {
-      first_row_id.emplace(data.data[FIRST_ROW_ID_INDEX], row_count, 0);
-    }
-  }
-
-  void WriteRow(const IcebergManifestFile& manifest,
-                idx_t* next_row_id = nullptr) {
-    manifest_path.WriteValue(string_t(manifest.manifest_path));
-    manifest_length.WriteValue(manifest.manifest_length);
-    partition_spec_id.WriteValue(manifest.partition_spec_id);
-    if (!manifest.added_snapshot_id) {
-      throw InvalidConfigurationException(
-        "manifest_file.added_snapshot_id is not set");
-    }
-    added_snapshot_id.WriteValue(*manifest.added_snapshot_id);
-    IcebergManifestCounts empty_counts;
-    auto& counts = manifest.counts ? *manifest.counts : empty_counts;
-    WriteManifestCount(added_files_count, counts.added_files_count,
-                       counts_required, "added_files_count");
-    WriteManifestCount(existing_files_count, counts.existing_files_count,
-                       counts_required, "existing_files_count");
-    WriteManifestCount(deleted_files_count, counts.deleted_files_count,
-                       counts_required, "deleted_files_count");
-    WriteManifestCount(added_rows_count, counts.added_rows_count,
-                       counts_required, "added_rows_count");
-    WriteManifestCount(existing_rows_count, counts.existing_rows_count,
-                       counts_required, "existing_rows_count");
-    WriteManifestCount(deleted_rows_count, counts.deleted_rows_count,
-                       counts_required, "deleted_rows_count");
-    WritePartitions(partitions, manifest.partitions);
-
-    if (content) {
-      content->WriteValue(static_cast<int32_t>(manifest.content));
-      if (!manifest.sequence_number) {
-        throw InvalidConfigurationException(
-          "manifest_file.sequence_number is not set");
-      }
-      sequence_number->WriteValue(*manifest.sequence_number);
-      if (!manifest.min_sequence_number) {
-        min_sequence_number->WriteValue(int64_t(-1));
-      } else {
-        min_sequence_number->WriteValue(*manifest.min_sequence_number);
-      }
-    }
-
-    if (!first_row_id) {
-      return;
-    }
-    auto row_id = manifest.first_row_id;
-    if (!row_id && manifest.content == IcebergManifestContentType::DATA) {
-      D_ASSERT(next_row_id);
-      if (!manifest.counts || !manifest.counts->added_rows_count ||
-          !manifest.counts->existing_rows_count) {
-        throw InvalidConfigurationException(
-          "manifest_file row counts are not set");
-      }
-      row_id = static_cast<int64_t>(*next_row_id);
-      *next_row_id += *manifest.counts->added_rows_count;
-      *next_row_id += *manifest.counts->existing_rows_count;
-    }
-    if (row_id) {
-      first_row_id->WriteValue(*row_id);
-    } else {
-      first_row_id->WriteNull();
-    }
-  }
-
- private:
-  static constexpr idx_t MANIFEST_PATH_INDEX = 0;
-  static constexpr idx_t MANIFEST_LENGTH_INDEX = 1;
-  static constexpr idx_t PARTITION_SPEC_ID_INDEX = 2;
-  static constexpr idx_t ADDED_SNAPSHOT_ID_INDEX = 3;
-  static constexpr idx_t ADDED_FILES_COUNT_INDEX = 4;
-  static constexpr idx_t EXISTING_FILES_COUNT_INDEX = 5;
-  static constexpr idx_t DELETED_FILES_COUNT_INDEX = 6;
-  static constexpr idx_t ADDED_ROWS_COUNT_INDEX = 7;
-  static constexpr idx_t EXISTING_ROWS_COUNT_INDEX = 8;
-  static constexpr idx_t DELETED_ROWS_COUNT_INDEX = 9;
-  static constexpr idx_t PARTITIONS_INDEX = 10;
-  static constexpr idx_t CONTENT_INDEX = 11;
-  static constexpr idx_t SEQUENCE_NUMBER_INDEX = 12;
-  static constexpr idx_t MIN_SEQUENCE_NUMBER_INDEX = 13;
-  static constexpr idx_t FIRST_ROW_ID_INDEX = 14;
-
-  VectorWriter<string_t> manifest_path;
-  VectorWriter<int64_t> manifest_length;
-  VectorWriter<int32_t> partition_spec_id;
-  VectorWriter<int64_t> added_snapshot_id;
-  VectorWriter<int32_t> added_files_count;
-  VectorWriter<int32_t> existing_files_count;
-  VectorWriter<int32_t> deleted_files_count;
-  VectorWriter<int64_t> added_rows_count;
-  VectorWriter<int64_t> existing_rows_count;
-  VectorWriter<int64_t> deleted_rows_count;
-  FieldSummaryListWriter partitions;
-  std::optional<VectorWriter<int32_t>> content;
-  std::optional<VectorWriter<int64_t>> sequence_number;
-  std::optional<VectorWriter<int64_t>> min_sequence_number;
-  std::optional<VectorWriter<int64_t>> first_row_id;
-  bool counts_required;
-};
-
-}  // namespace
-
-static Value FieldSummaryFieldIds() {
-  child_list_t<Value> children;
-  children.emplace_back("contains_null",
-                        CreateFieldID(FIELD_SUMMARY_CONTAINS_NULL, false));
-  children.emplace_back("contains_nan",
-                        CreateFieldID(FIELD_SUMMARY_CONTAINS_NAN, true));
-  children.emplace_back("lower_bound",
-                        CreateFieldID(FIELD_SUMMARY_LOWER_BOUND, true));
-  children.emplace_back("upper_bound",
-                        CreateFieldID(FIELD_SUMMARY_UPPER_BOUND, true));
-  children.emplace_back("__duckdb_field_id",
-                        Value::INTEGER(PARTITIONS_ELEMENT));
-  children.emplace_back("__duckdb_nullable", Value::BOOLEAN(false));
-  auto field_summary = Value::STRUCT(children);
-
-  child_list_t<Value> list_children;
-  list_children.emplace_back("list", field_summary);
-  list_children.emplace_back("__duckdb_field_id", Value::INTEGER(PARTITIONS));
-  return Value::STRUCT(list_children);
-}
 
 void WriteToFile(const IcebergTableMetadata& table_metadata,
                  const IcebergManifestList& manifest_list,
                  ClientContext& context) {
-  //! Create the types for the DataChunk
-
-  AvroBindSchemaMetadata metadata;
-
-  // manifest_path: string - 500
-  AddSimpleColumn(metadata, "manifest_path", LogicalType::VARCHAR,
-                  MANIFEST_PATH, false);
-
-  // manifest_length: long - 501
-  AddSimpleColumn(metadata, "manifest_length", LogicalType::BIGINT,
-                  MANIFEST_LENGTH, false);
-
-  // partition_spec_id: long - 502
-  AddSimpleColumn(metadata, "partition_spec_id", LogicalType::INTEGER,
-                  PARTITION_SPEC_ID, false);
-
-  // added_snapshot_id: long - 503
-  AddSimpleColumn(metadata, "added_snapshot_id", LogicalType::BIGINT,
-                  ADDED_SNAPSHOT_ID, false);
-
-  const bool counts_nullable = table_metadata.iceberg_version == 1;
-
-  // added_files_count: int - 504
-  AddSimpleColumn(metadata, "added_files_count", LogicalType::INTEGER,
-                  ADDED_FILES_COUNT, counts_nullable);
-
-  // existing_files_count: int - 505
-  AddSimpleColumn(metadata, "existing_files_count", LogicalType::INTEGER,
-                  EXISTING_FILES_COUNT, counts_nullable);
-
-  // deleted_files_count: int - 506
-  AddSimpleColumn(metadata, "deleted_files_count", LogicalType::INTEGER,
-                  DELETED_FILES_COUNT, counts_nullable);
-
-  // added_rows_count: long - 512
-  AddSimpleColumn(metadata, "added_rows_count", LogicalType::BIGINT,
-                  ADDED_ROWS_COUNT, counts_nullable);
-
-  // existing_rows_count: long - 513
-  AddSimpleColumn(metadata, "existing_rows_count", LogicalType::BIGINT,
-                  EXISTING_ROWS_COUNT, counts_nullable);
-
-  // deleted_rows_count: long - 514
-  AddSimpleColumn(metadata, "deleted_rows_count", LogicalType::BIGINT,
-                  DELETED_ROWS_COUNT, counts_nullable);
-
-  // partitions: list<508: field_summary> - 507
-  metadata.names.push_back("partitions");
-  metadata.types.push_back(IcebergManifestList::FieldSummaryType());
-  metadata.field_ids.emplace_back("partitions", FieldSummaryFieldIds());
-
-  if (table_metadata.iceberg_version >= 2) {
-    // content: int - 517
-    AddSimpleColumn(metadata, "content", LogicalType::INTEGER, CONTENT, false);
-
-    // sequence_number: long - 515
-    AddSimpleColumn(metadata, "sequence_number", LogicalType::BIGINT,
-                    SEQUENCE_NUMBER, false);
-
-    // min_sequence_number: long - 516
-    AddSimpleColumn(metadata, "min_sequence_number", LogicalType::BIGINT,
-                    MIN_SEQUENCE_NUMBER, false);
-  }
-
-  if (table_metadata.iceberg_version >= 3) {
-    //! first_row_id: long - 520
-    AddSimpleColumn(metadata, "first_row_id", LogicalType::BIGINT, FIRST_ROW_ID,
-                    true);
-  }
-
-  //! Populate the DataChunk with the manifests
-  auto& manifest_files = manifest_list.GetManifestFilesConst();
-  DataChunk data;
-  data.Initialize(context, metadata.types, STANDARD_VECTOR_SIZE);
-
-  idx_t next_row_id;
-  if (table_metadata.next_row_id) {
-    next_row_id = *table_metadata.next_row_id;
-  } else {
-    next_row_id = 0;
-  }
-
-  IcebergFileWriter file(context,
-                         iceberg_avro_codec::AvroFile(
-                           table_metadata, manifest_list.GetPath(),
-                           "manifest_file", std::move(metadata.field_ids)),
-                         metadata.names, metadata.types);
-
-  for (idx_t offset = 0; offset < manifest_files.size();
-       offset += STANDARD_VECTOR_SIZE) {
-    const auto chunk_count =
-      std::min<idx_t>(STANDARD_VECTOR_SIZE, manifest_files.size() - offset);
-    if (offset > 0) {
-      data.Reset();
-    }
-
-    ManifestListVectorWriters writers(data, chunk_count,
-                                      table_metadata.iceberg_version >= 2);
-    for (idx_t i = 0; i < chunk_count; i++) {
-      const auto& manifest_entry = manifest_files[offset + i];
-      const auto& manifest = manifest_entry.file;
-      writers.WriteRow(
-        manifest, table_metadata.iceberg_version >= 3 ? &next_row_id : nullptr);
-    }
-
-    data.SetChildCardinality(chunk_count);
-    file.Write(data);
-  }
-  file.Close();
+  const auto version = table_metadata.iceberg_version;
+  const std::span<const IcebergManifestListEntry> manifests{
+    manifest_list.GetManifestFilesConst()};
+  D_ASSERT(version < 3 || absl::c_all_of(
+                            manifests,
+                            [](const auto& manifest) {
+                              return manifest.file.first_row_id ||
+                                     manifest.file.content ==
+                                       IcebergManifestContentType::DELETE;
+                            }));
+  iceberg_avro_codec::WriteAvroFile(
+    context, table_metadata, manifest_list.GetPath(), "manifest_file",
+    sdb::remote::SchemaOf<IcebergManifestFile>(version), {}, manifests.size(),
+    [&](DataChunk& chunk, idx_t offset, idx_t count) {
+      sdb::remote::ForEachColumn<IcebergManifestFile>(
+        version, [&](const auto& column, size_t i) {
+          sdb::remote::WriteColumn(column, chunk.data[i],
+                                   manifests.subspan(offset, count),
+                                   &IcebergManifestListEntry::file);
+        });
+    });
 }
 
 }  // namespace manifest_list
@@ -848,20 +425,20 @@ void IcebergManifestList::LoadManifestFiles(
   if (!snapshot.manifests.empty()) {
     irs::containers::ReserveMore(result, snapshot.manifests.size());
     for (auto& manifest_path : snapshot.manifests) {
-      IcebergManifestFile manifest_file(manifest_path);
-      manifest_file.manifest_length = 0;
-      manifest_file.partition_spec_id = metadata.default_spec_id;
-      manifest_file.content = IcebergManifestContentType::DATA;
-      manifest_file.sequence_number = 0;
-      manifest_file.min_sequence_number = 0;
-      manifest_file.added_snapshot_id = snapshot.snapshot_id;
-      result.emplace_back(std::move(manifest_file));
+      result.emplace_back(IcebergManifestFile{
+        .manifest_path = manifest_path,
+        .partition_spec_id = metadata.default_spec_id,
+        .sequence_number = 0,
+        .min_sequence_number = 0,
+        .added_snapshot_id = snapshot.snapshot_id,
+      });
     }
     return;
   }
   if (snapshot.manifest_list.empty()) {
-    throw InvalidConfigurationException(
-      "Snapshot must contain either 'manifest-list' or 'manifests'");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Snapshot must contain either 'manifest-list' or 'manifests'"));
   }
 
   auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context,
@@ -879,10 +456,12 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(
   const IcebergOptions& options) {
   auto& snapshot = *snapshot_info.snapshot;
   if (!snapshot.snapshot_id) {
-    throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("snapshot.snapshot_id is not set"));
   }
   if (!snapshot.sequence_number) {
-    throw InvalidConfigurationException("snapshot.sequence_number is not set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("snapshot.sequence_number is not set"));
   }
   auto ret = std::make_unique<IcebergManifestList>(
     *snapshot.snapshot_id, *snapshot.sequence_number, snapshot.manifest_list);

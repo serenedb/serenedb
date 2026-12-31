@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <span>
 
 #include "server/execution/aggregate/object.hpp"
@@ -25,6 +26,10 @@ struct WindowSharedExpressions;
 class WindowAggregator {
  public:
   using CollectionPtr = optional_ptr<WindowCollection>;
+
+  static idx_t WidestFrame(const FrameStats& stats, const idx_t rows) {
+    return std::clamp<int64_t>(stats[1].end - stats[0].begin + 1, 0, rows);
+  }
 
   template<typename OP>
   static void EvaluateSubFrames(const DataChunk& bounds,
@@ -96,10 +101,14 @@ class WindowAggregator {
     }
   }
 
-  explicit WindowAggregator(const BoundWindowExpression& wexpr);
   WindowAggregator(const BoundWindowExpression& wexpr,
-                   WindowSharedExpressions& shared);
-  virtual ~WindowAggregator();
+                   WindowSharedExpressions& shared,
+                   bool arguments_in_sink = false);
+  virtual ~WindowAggregator() = default;
+
+  DataChunk& Arguments(DataChunk& sink_chunk, DataChunk& coll_chunk) const {
+    return arguments_in_sink ? sink_chunk : coll_chunk;
+  }
 
   // Threading states
   virtual std::unique_ptr<GlobalSinkState> GetGlobalState(
@@ -113,6 +122,8 @@ class WindowAggregator {
                     DataChunk& coll_chunk, idx_t input_idx,
                     optional_ptr<SelectionVector> filter_sel, idx_t filtered,
                     OperatorSinkInput& sink);
+  virtual void KeepMasked(GlobalSinkState& gstate, idx_t begin,
+                          idx_t end) const {}
   virtual void Finalize(ExecutionContext& context, CollectionPtr collection,
                         const FrameStats& stats, OperatorSinkInput& sink);
 
@@ -133,7 +144,8 @@ class WindowAggregator {
   const idx_t state_size;
   //! The window exclusion clause
   const WindowExcludeMode exclude_mode;
-  //! Partition collection column indices
+  const bool arguments_in_sink;
+  //! The column indices of the arguments
   std::vector<column_t> child_idx;
 };
 
@@ -175,7 +187,7 @@ class WindowAggregatorLocalState : public LocalSinkState {
   explicit WindowAggregatorLocalState(ExecutionContext& context);
 
   void Sink(ExecutionContext& context, WindowAggregatorGlobalState& gastate,
-            DataChunk& sink_chunk, DataChunk& coll_chunk, idx_t row_idx);
+            DataChunk& sink_chunk, DataChunk& coll_chunk, idx_t input_idx) {}
   virtual void Finalize(ExecutionContext& context,
                         WindowAggregatorGlobalState& gastate,
                         CollectionPtr collection);

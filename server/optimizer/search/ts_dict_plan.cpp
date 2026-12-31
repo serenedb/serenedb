@@ -64,6 +64,7 @@
 #include "server/function/search/search.hpp"
 #include "server/function/search/ts_query_codec.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
 #include "server/optimizer/search/plan.hpp"
 #include "server/optimizer/search/plan_common.hpp"
@@ -234,11 +235,11 @@ std::unique_ptr<duckdb::Expression> BuildTsDictAggregate(
     std::pair<duckdb::Identifier, std::unique_ptr<duckdb::Expression>>>
     args;
   args.emplace_back(duckdb::Identifier{}, std::move(child));
-  duckdb::ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto result = duckdb::FunctionBinder{context}.BindAggregateFunction(
     function, std::move(args), error);
   if (!result) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return result;
 }
@@ -313,7 +314,7 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
   const duckdb::LogicalGet* source, duckdb::ClientContext& context) {
   const auto& fn = agg.Function().GetName().GetIdentifierName();
   const auto fn_info = TsDictFnFor(fn);
-  SDB_ASSERT(fn_info.has_value());
+  SDB_ASSERT(fn_info);
   const auto* col_ref = SingleColumnRefChild(agg);
   if (!col_ref) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -357,23 +358,25 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
                                ", which ts_dict_raw_agg returns"));
     }
   }
+  const auto field = index->TermField(col_id);
+  scan.Bind().ts_dict.For(field).lifts_fuzzy_cap = true;
   return MakeTsDictAggregate(
-    plan, context, scan, index->TermField(col_id),
+    plan, context, scan, field,
     connector::term_dict::LayoutOf(col_type, info->HasJsonLeafFields()), bytes,
     col_id, kind, agg_name, col_ref->Binding(), agg.GetAlias());
 }
 
-void CollectTsDictScans(duckdb::LogicalOperator& op,
+void CollectTsDictScans(duckdb::LogicalOperator& plan,
                         std::vector<const connector::ScanBindData*>& out) {
-  if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    if (const auto* bind = SearchBindOf(op); bind && bind->ts_dict.Active()) {
-      out.push_back(bind);
-    }
-    return;
-  }
-  for (auto& child : op.children) {
-    CollectTsDictScans(*child, out);
-  }
+  duckdb::LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](duckdb::LogicalOperator& op) {
+      if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
+        if (const auto* bind = SearchBindOf(op);
+            bind && bind->ts_dict.Active()) {
+          out.push_back(bind);
+        }
+      }
+    });
 }
 
 bool IsTermGroup(TsDictColumn kind) {
@@ -531,12 +534,8 @@ bool AnyExpressionOutside(
   if (&op == &skip) {
     return false;
   }
-  bool found = false;
-  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<duckdb::Expression>* expr) {
-      found = found || matches(**expr);
-    });
-  return found || absl::c_any_of(op.children, [&](const auto& child) {
+  return duckdb::LogicalOperatorVisitor::AnyExpression(op, matches) ||
+         absl::c_any_of(op.children, [&](const auto& child) {
            return AnyExpressionOutside(*child, skip, matches);
          });
 }
@@ -798,21 +797,21 @@ void LimitByScore(duckdb::LogicalLimit& limit,
   req.having_filter = std::move(capped);
 }
 
-void LimitTsDictEnumerations(duckdb::LogicalOperator& op,
+void LimitTsDictEnumerations(duckdb::LogicalOperator& root,
                              absl::FunctionRef<const PlanIndex&()> plan) {
-  if (op.type == duckdb::LogicalOperatorType::LOGICAL_LIMIT) {
-    LimitByScore(irs::utils::downCast<duckdb::LogicalLimit>(op), plan);
-  }
-  for (auto& child : op.children) {
-    LimitTsDictEnumerations(*child, plan);
-  }
+  duckdb::LogicalOperatorVisitor::EnumerateOperators(
+    root, [&](duckdb::LogicalOperator& op) {
+      if (op.type == duckdb::LogicalOperatorType::LOGICAL_LIMIT) {
+        LimitByScore(irs::utils::downCast<duckdb::LogicalLimit>(op), plan);
+      }
+    });
 }
 
 }  // namespace
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& plan) {
   std::optional<PlanIndex> index;
-  LimitTsDictEnumerations(plan, [&]() -> const PlanIndex& {
+  LimitTsDictEnumerations(plan, [&] -> const PlanIndex& {
     if (!index) {
       index.emplace(plan);
     }
@@ -903,10 +902,7 @@ connector::ColumnId ColumnFilterTarget(const duckdb::Expression& expr,
         type == T::CONJUNCTION_OR) {
       return false;
     }
-    bool ok = true;
-    duckdb::ExpressionIterator::EnumerateChildren(
-      e, [&](const duckdb::Expression& child) { ok = ok && self(child); });
-    return ok;
+    return duckdb::ExpressionIterator::AllChild(e, self);
   };
   return walk(expr) ? col : connector::kInvalidColumnId;
 }
@@ -924,10 +920,7 @@ const duckdb::BoundColumnRefExpression* OnlyColumn(
       column = &ref;
       return true;
     }
-    bool one = true;
-    duckdb::ExpressionIterator::EnumerateChildren(
-      e, [&](const duckdb::Expression& child) { one = one && self(child); });
-    return one;
+    return duckdb::ExpressionIterator::AllChild(e, self);
   };
   return walk(expr) ? column : nullptr;
 }
@@ -959,12 +952,7 @@ bool ComputesOverColumn(const duckdb::Expression& expr) {
   if (!plain_comparison) {
     return !expr.IsFoldable();
   }
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || ComputesOverColumn(child);
-    });
-  return found;
+  return duckdb::ExpressionIterator::AnyChild(expr, ComputesOverColumn);
 }
 
 struct TsDictFacetKey {
@@ -1058,12 +1046,7 @@ bool ContainsTSQueryExpr(const duckdb::Expression& expr) {
   if (irs::pg::IsTsquery(expr.GetReturnType())) {
     return true;
   }
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || ContainsTSQueryExpr(child);
-    });
-  return found;
+  return duckdb::ExpressionIterator::AnyChild(expr, ContainsTSQueryExpr);
 }
 
 std::unique_ptr<duckdb::Expression> NotNullOf(
@@ -1089,22 +1072,13 @@ std::unique_ptr<duckdb::Expression> NotNullOf(
 // the enumerated field (the ts_dict claim then turns it into a term acceptor
 // or a term post-filter). Anything else between the aggregate and the scan
 // consumes document rows, which the term-dict scan no longer produces.
-bool IsConstantTrue(const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& value =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
-  return value.type().id() == duckdb::LogicalTypeId::BOOLEAN &&
-         !value.IsNull() && duckdb::BooleanValue::Get(value);
-}
-
 bool IsAlwaysTrueFilter(const duckdb::LogicalFilter& filter) {
   if (filter.expressions.empty()) {
     return false;
   }
   for (const auto& expr : filter.expressions) {
-    if (!IsConstantTrue(*expr)) {
+    if (!duckdb::BoundConstantExpression::TryGetBoolean(*expr).value_or(
+          false)) {
       return false;
     }
   }
@@ -1112,7 +1086,7 @@ bool IsAlwaysTrueFilter(const duckdb::LogicalFilter& filter) {
 }
 
 std::pair<duckdb::LogicalGet*, duckdb::LogicalFilter*> ImplicitTsDictTarget(
-  duckdb::LogicalOperator& aggr) {
+  duckdb::LogicalOperator& aggr, duckdb::ClientContext& context) {
   auto* node = &aggr;
   duckdb::LogicalFilter* filter = nullptr;
   while (node->children.size() == 1) {
@@ -1123,7 +1097,8 @@ std::pair<duckdb::LogicalGet*, duckdb::LogicalFilter*> ImplicitTsDictTarget(
     if (child->type == duckdb::LogicalOperatorType::LOGICAL_FILTER) {
       auto& child_filter = irs::utils::downCast<duckdb::LogicalFilter>(*child);
       if (!IsAlwaysTrueFilter(child_filter)) {
-        if (filter) {
+        if (filter || duckdb::Optimizer::OptimizerDisabled(
+                        context, duckdb::OptimizerType::FILTER_PUSHDOWN)) {
           return {nullptr, nullptr};
         }
         filter = &child_filter;
@@ -1657,7 +1632,7 @@ bool TrySplitMixedTsDictAggregates(
     aggr.types.push_back(e->GetReturnType());
   }
   ts_dict_calls.resize(aggr.expressions.size());
-  std::iota(ts_dict_calls.begin(), ts_dict_calls.end(), size_t{0});
+  absl::c_iota(ts_dict_calls, 0);
 
   auto doc_agg = std::make_unique<duckdb::LogicalAggregate>(
     binder.GenerateTableIndex(), binder.GenerateTableIndex(),
@@ -1761,7 +1736,8 @@ void PushdownTsDictAggregates(
   std::vector<size_t> ts_dict_calls;
   std::vector<std::pair<size_t, KeywordDictAgg>> keyword_aggs;
   bool other = false;
-  const auto [implicit_target, implicit_filter] = ImplicitTsDictTarget(aggr);
+  const auto [implicit_target, implicit_filter] =
+    ImplicitTsDictTarget(aggr, context);
   if (!aggr.groups.empty() && implicit_target &&
       TryPushdownTsDictFacet(plan, parent, root, index, *implicit_target,
                              implicit_filter, binder, context)) {
@@ -1785,7 +1761,7 @@ void PushdownTsDictAggregates(
     }
     if (aggr.groups.empty() && target_scan) {
       if (auto match = ClassifyKeywordDictAgg(agg, index, *target_scan)) {
-        keyword_aggs.push_back({i, *match});
+        keyword_aggs.emplace_back(i, *match);
         continue;
       }
     }
@@ -1999,18 +1975,35 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   return one;
 }
 
+bool IsCappedFuzzy(const irs::Filter& filter) {
+  return filter.type() == irs::Type<irs::LevenshteinAutomatonFilter>::id() &&
+         irs::utils::downCast<irs::LevenshteinAutomatonFilter>(filter)
+             .options()
+             .max_terms != 0;
+}
+
+bool CompilesOverTerms(irs::Filter& filter) {
+  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
+    return IsCappedFuzzy(filter) || filter.CompileTermPredicate();
+  }
+  bool compiles = true;
+  filter.VisitChildren([&](irs::Filter::ptr& child, bool) {
+    compiles = compiles && CompilesOverTerms(*child);
+  });
+  return compiles;
+}
+
 bool IsCompilableAcceptorOn(irs::Filter& filter, irs::field_id field) {
-  return IsAcceptorTreeOn(filter, field) && filter.CompileTermPredicate();
+  return IsAcceptorTreeOn(filter, field) && CompilesOverTerms(filter);
 }
 
 bool TsDictFacetPushdown::OverProjection(
   const duckdb::Expression& conjunct) const {
-  bool found = false;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
-      found |= _plan_index.Projection(ref.Binding().table_index) != nullptr;
+  return duckdb::ExpressionIterator::AnyExpression<
+    duckdb::BoundColumnRefExpression>(
+    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) -> bool {
+      return _plan_index.Projection(ref.Binding().table_index);
     });
-  return found;
 }
 
 // Dry-runs every WHERE conjunct: it must reference the scan, claim into
@@ -2103,7 +2096,6 @@ bool TsDictFacetPushdown::AnswersConditionsAbove() const {
           auto info = getter(expr);
           if (info) {
             info->nullable = false;
-            info->levenshtein_max_terms = 0;
           }
           return info;
         };
@@ -2230,7 +2222,12 @@ class TsDictFilterClaim {
   auto Uncapping(const Getter& getter) const {
     return [this, &getter](const auto& expr) {
       auto info = getter(expr);
-      if (info && Enumerated(info->field_id)) {
+      if (!info) {
+        return info;
+      }
+      if (const auto it = _key_by_field.find(info->field_id);
+          it != _key_by_field.end() &&
+          _bind_data.ts_dict.requests[it->second].lifts_fuzzy_cap) {
         info->levenshtein_max_terms = 0;
       }
       return info;
@@ -2281,13 +2278,10 @@ class TsDictFilterClaim {
       source_ref = true;
       return true;
     }
-    bool term_level = true;
-    duckdb::ExpressionIterator::EnumerateChildren(
+    return duckdb::ExpressionIterator::AllChild(
       expr, [&](const duckdb::Expression& child) {
-        term_level = term_level && RefsTermLevel(child, source_analyzed,
-                                                 multi_tok, source_ref);
+        return RefsTermLevel(child, source_analyzed, multi_tok, source_ref);
       });
-    return term_level;
   }
 
   std::optional<connector::SearchColumnInfo> RawTerms(
@@ -2449,11 +2443,10 @@ class TsDictFilterClaim {
         auto& children = irs::utils::downCast<irs::BooleanFilter>(*fused)
                            .Bucket(irs::Occur::Must)
                            .filters;
-        std::stable_sort(children.begin(), children.end(),
-                         [](const auto& lhs, const auto& rhs) {
-                           return irs::optimizer::AcceptorRank(*lhs) <
-                                  irs::optimizer::AcceptorRank(*rhs);
-                         });
+        absl::c_stable_sort(children, [](const auto& lhs, const auto& rhs) {
+          return irs::optimizer::AcceptorRank(*lhs) <
+                 irs::optimizer::AcceptorRank(*rhs);
+        });
       }
       _bind_data.ts_dict.requests[f].having_filter = std::move(fused);
     }

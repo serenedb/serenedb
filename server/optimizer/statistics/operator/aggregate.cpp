@@ -295,7 +295,7 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,
   }
   const auto projection_idx = ProjectionIndex(group_idx);
   for (const auto& grouping_set : aggr.grouping_sets) {
-    if (grouping_set.find(projection_idx) == grouping_set.end()) {
+    if (!grouping_set.contains(projection_idx)) {
       return true;
     }
   }
@@ -592,7 +592,7 @@ void StatisticsPropagator::TryExecuteAggregates(
     // Partial precomputation: some partitions need scanning
     // Insert a LogicalProjection above the aggregate that combines pre-computed
     // constants with scan results
-    if (!get.function.set_partitions_to_scan) {
+    if (!get.function.set_partitions_to_scan || optimizer.BecomesSQL()) {
       // scan does not support partition filtering - or cannot promise that the
       // partitions it scans at execution are those it listed here, so that a
       // skipped partition would be scanned (and counted) again
@@ -628,9 +628,8 @@ void StatisticsPropagator::TryExecuteAggregates(
           fun_name == "min" ? "least" : "greatest", pre_val_expr->Copy(),
           std::move(agg_col_ref));
         auto coalesce = std::make_unique<BoundOperatorExpression>(
-          ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType());
-        coalesce->GetChildrenMutable().push_back(std::move(merged));
-        coalesce->GetChildrenMutable().push_back(pre_val_expr->Copy());
+          ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType(),
+          std::move(merged), pre_val_expr->Copy());
         coalesce->SetAlias(aggr.expressions[i]->GetAlias());
         proj_expressions.push_back(std::move(coalesce));
       }
@@ -642,8 +641,7 @@ void StatisticsPropagator::TryExecuteAggregates(
 
     // Create LogicalProjection above the aggregate
     auto projection = std::make_unique<LogicalProjection>(
-      proj_index, std::move(proj_expressions));
-    projection->children.push_back(std::move(node_ptr));
+      proj_index, std::move(proj_expressions), std::move(node_ptr));
 
     ColumnBindingReplacer replacer;
     for (idx_t i = 0; i < aggr.expressions.size(); i++) {

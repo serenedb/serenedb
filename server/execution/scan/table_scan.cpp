@@ -18,9 +18,13 @@
 #include <utility>
 
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/execution/plan/generator.hpp"
 #include "server/execution/scan/execution_strategy.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -34,7 +38,7 @@ PhysicalTableScan::PhysicalTableScan(
   std::vector<ColumnIndex> column_ids_p, std::vector<idx_t> projection_ids_p,
   std::vector<std::string> names_p,
   std::unique_ptr<TableFilterSet> table_filters_p, idx_t estimated_cardinality,
-  ExtraOperatorInfo extra_info, std::vector<Value> parameters_p,
+  ExtraOperatorInfo extra_info_p, std::vector<Value> parameters_p,
   virtual_column_map_t virtual_columns_p)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::TABLE_SCAN,
                      std::move(types), estimated_cardinality),
@@ -46,9 +50,13 @@ PhysicalTableScan::PhysicalTableScan(
     projection_ids(std::move(projection_ids_p)),
     names(std::move(names_p)),
     table_filters(std::move(table_filters_p)),
-    extra_info(std::move(extra_info)),
+    extra_info(std::move(extra_info_p)),
     parameters(std::move(parameters_p)),
-    virtual_columns(std::move(virtual_columns_p)) {}
+    virtual_columns(std::move(virtual_columns_p)) {
+  if (extra_info.sample_options) {
+    physical_plan.AddSample(*extra_info.sample_options);
+  }
+}
 
 class TableScanGlobalSourceState : public GlobalSourceState {
  public:
@@ -185,48 +193,52 @@ static void ValidateAsyncStrategyResult(
   auto execution_mode_pre_computed =
     AsyncResult::ConvertToAsyncResultExecutionMode(strategy);
   if (execution_mode_pre_computed != execution_mode_pre) {
-    throw InternalException(
-      "ValidateAsyncStrategyResult: invalid conversion "
-      "PhysicalTableScanExecutionStrategy to "
-      "AsyncResultsExecutionMode, from '%s', to '%s'",
-      magic_enum::enum_name(strategy),
-      magic_enum::enum_name(execution_mode_pre));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ValidateAsyncStrategyResult: invalid conversion "
+                            "PhysicalTableScanExecutionStrategy to "
+                            "AsyncResultsExecutionMode, from '",
+                            magic_enum::enum_name(strategy), "', to '",
+                            magic_enum::enum_name(execution_mode_pre), "'"));
   }
 
   if (execution_mode_pre != execution_mode_post) {
-    throw InternalException(
-      "ValidateAsyncStrategyResult: results_execution_mode changed within "
-      "table API's "
-      "`function` call, before '%s', after '%s'",
-      magic_enum::enum_name(execution_mode_pre),
-      magic_enum::enum_name(execution_mode_post));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ValidateAsyncStrategyResult: results_execution_mode changed "
+              "within table API's `function` call, before '",
+              magic_enum::enum_name(execution_mode_pre), "', after '",
+              magic_enum::enum_name(execution_mode_post), "'"));
   }
   if (result_pre != AsyncResultType::IMPLICIT) {
-    throw InternalException(
-      "ValidateAsyncStrategyResult: async_result is supposed to be IMPLICIT, "
-      "was '%s', "
-      "before table API's `function` call",
-      magic_enum::enum_name(result_pre));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ValidateAsyncStrategyResult: async_result is "
+                            "supposed to be IMPLICIT, was '",
+                            magic_enum::enum_name(result_pre),
+                            "', before table API's `function` call"));
   }
   switch (strategy) {
     case PhysicalTableScanExecutionStrategy::SYNCHRONOUS:
       switch (result_post) {
         case AsyncResultType::INVALID:
-          throw InternalException("ValidateAsyncStrategyResult: found INVALID");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("ValidateAsyncStrategyResult: found INVALID"));
         case AsyncResultType::BLOCKED:
-          throw InternalException("ValidateAsyncStrategyResult: found BLOCKED");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("ValidateAsyncStrategyResult: found BLOCKED"));
         case AsyncResultType::FINISHED:
           if (output_chunk_size > 0) {
-            throw InternalException(
-              "ValidateAsyncStrategyResult: found FINISHED with non-empty "
-              "chunk");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("ValidateAsyncStrategyResult: found "
+                                    "FINISHED with non-empty chunk"));
           }
           break;
         case AsyncResultType::HAVE_MORE_OUTPUT:
           if (output_chunk_size == 0) {
-            throw InternalException(
-              "ValidateAsyncStrategyResult: found HAVE_MORE_OUTPUT with empty "
-              "chunk");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("ValidateAsyncStrategyResult: found "
+                                    "HAVE_MORE_OUTPUT with empty chunk"));
           }
           break;
         case AsyncResultType::IMPLICIT:
@@ -236,8 +248,9 @@ static void ValidateAsyncStrategyResult(
     default:
       if (result_post == AsyncResultType::BLOCKED) {
         if (output_chunk_size > 0) {
-          throw InternalException(
-            "ValidateAsyncStrategyResult: found BLOCKED with non-empty chunk");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("ValidateAsyncStrategyResult: found BLOCKED "
+                                  "with non-empty chunk"));
         }
       }
       break;
@@ -327,23 +340,18 @@ SourceResultType PhysicalTableScan::GetDataInternal(
 ProgressData PhysicalTableScan::GetProgress(ClientContext& context,
                                             GlobalSourceState& gstate_p) const {
   auto& gstate = downCast<TableScanGlobalSourceState>(gstate_p);
-  ProgressData res;
-  if (function.table_scan_progress) {
-    double table_progress = function.table_scan_progress(
-      context, bind_data.get(), gstate.global_state.get());
-    if (table_progress < 0.0) {
-      res.SetInvalid();
-    } else {
-      res.done = table_progress;
-      res.total = 100.0;
-      // Assume cardinality is always 1e3
-      res.Normalize(1e3);
-    }
-  } else {
-    // if table_scan_progress is not implemented we don't support this function
-    // yet in the progress bar
-    res.SetInvalid();
+  // a function without progress isn't supported in the progress bar yet
+  const double percent =
+    function.table_scan_progress
+      ? function.table_scan_progress(context, bind_data.get(),
+                                     gstate.global_state.get())
+      : -1;
+  if (percent < 0) {
+    return ProgressData::Unknown();
   }
+  // Assume cardinality is always 1e3
+  ProgressData res{.done = percent, .total = 100.0};
+  res.Normalize(1e3);
   return res;
 }
 
@@ -368,10 +376,6 @@ OperatorPartitionData PhysicalTableScan::GetPartitionData(
                                        gstate.global_state.get(),
                                        partition_info);
   return function.get_partition_data(context.client, input);
-}
-
-std::string PhysicalTableScan::GetName() const {
-  return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }
 
 void AddProjectionNames(const ColumnIndex& index, const std::string& name,
@@ -408,8 +412,9 @@ void AddProjectionNames(const ColumnIndex& index, const std::string& name,
                          field_type, result);
     }
   } else {
-    throw InternalException("Unexpected type (%s) in AddProjectionNames",
-                            type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Unexpected type (", type.ToString(), ") in AddProjectionNames"));
   }
 }
 
@@ -426,7 +431,8 @@ std::string PhysicalTableScan::GetFilterInfo(
       if (IsVirtualColumn(col_id)) {
         auto entry = virtual_columns.find(col_id);
         if (entry == virtual_columns.end()) {
-          throw InternalException("Virtual column not found");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Virtual column not found"));
         }
         absl::StrAppend(
           &filters_info, first_item ? "" : "\n",
@@ -444,21 +450,24 @@ std::string PhysicalTableScan::GetFilterInfo(
 
 template<typename MAP>
 void PhysicalTableScan::AddScanParams(MAP& result) const {
-  if (function.projection_pushdown && !result.contains("Projections")) {
-    std::string projections;
-    idx_t projected_column_count =
-      function.filter_prune ? projection_ids.size() : column_ids.size();
-    for (idx_t i = 0; i < projected_column_count; i++) {
-      auto base_index = function.filter_prune ? projection_ids[i] : i;
-      auto& column_index = column_ids[base_index];
-      auto column_id = column_index.GetPrimaryIndex();
-      if (column_id >= names.size()) {
-        continue;
+  if (function.projection_pushdown) {
+    const auto [entry, is_new] = result.try_emplace("Projections");
+    if (is_new) {
+      std::string projections;
+      idx_t projected_column_count =
+        function.filter_prune ? projection_ids.size() : column_ids.size();
+      for (idx_t i = 0; i < projected_column_count; i++) {
+        auto base_index = function.filter_prune ? projection_ids[i] : i;
+        auto& column_index = column_ids[base_index];
+        auto column_id = column_index.GetPrimaryIndex();
+        if (column_id >= names.size()) {
+          continue;
+        }
+        AddProjectionNames(column_index, names[column_id],
+                           returned_types[column_id], projections);
       }
-      AddProjectionNames(column_index, names[column_id],
-                         returned_types[column_id], projections);
+      entry->second = std::move(projections);
     }
-    result["Projections"] = std::move(projections);
   }
   std::string column_filter;
   std::string dynamic_column_filter;
@@ -496,21 +505,7 @@ void PhysicalTableScan::AddScanParams(MAP& result) const {
     }
   }
 
-  if (extra_info.sample_options) {
-    result["Sample Method"] = absl::StrCat(
-      "System: ", extra_info.sample_options->sample_size.ToString(),
-      extra_info.sample_options->is_percentage ? "%" : " rows");
-  }
-  if (!extra_info.file_filters.empty()) {
-    result["File Filters"] = extra_info.file_filters;
-    if (extra_info.filtered_files.IsValid() &&
-        extra_info.total_files.IsValid()) {
-      result["Scanning Files"] =
-        absl::StrCat(extra_info.filtered_files.GetIndex(), "/",
-                     extra_info.total_files.GetIndex());
-    }
-  }
-
+  extra_info.AddParams(result);
   SetEstimatedCardinality(result, estimated_cardinality);
 }
 
@@ -568,14 +563,6 @@ bool PhysicalTableScan::Equals(const PhysicalOperator& other_p) const {
     return false;
   }
   return true;
-}
-
-bool PhysicalTableScan::ParallelSource() const {
-  return function.function || function.get_partition_data;
-}
-
-TableFunctionParallelism PhysicalTableScan::SourceParallelism() const {
-  return function.parallelism;
 }
 
 void PhysicalTableScan::GetMetrics(ClientContext& context,

@@ -28,13 +28,16 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/ranges.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/list.hpp"
@@ -52,18 +55,6 @@ namespace duckdb {
 namespace ondemand = simdjson::ondemand;
 
 namespace {
-
-void InvalidateRows(ValidityMask& validity, idx_t from, idx_t capacity) {
-  const idx_t aligned =
-    std::min(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(from), capacity);
-  for (idx_t row = from; row < aligned; row++) {
-    validity.SetInvalid(row);
-  }
-  if (aligned < capacity) {
-    validity.SetRangeInvalid(capacity, aligned / ValidityMask::BITS_PER_VALUE,
-                             ValidityMask::EntryCount(capacity));
-  }
-}
 
 JsonDirectFast DirectFast(JsonDirectKind kind, LogicalTypeId id) {
   if (kind == JsonDirectKind::STRING ||
@@ -83,6 +74,7 @@ JsonDirectFast DirectFast(JsonDirectKind kind, LogicalTypeId id) {
 }
 
 void DropReferences(std::span<JsonDirectNode> nodes, idx_t id) {
+  StackDepth::Check();
   if (nodes[id].fast == JsonDirectFast::STRING) {
     nodes[id].fast = JsonDirectFast::NONE;
   }
@@ -122,6 +114,19 @@ idx_t RowOfElement(const list_entry_t* entries, const ValidityMask& validity,
   return 0;
 }
 
+void NullMapsWithNullKeys(const list_entry_t* entries, const ValidityMask& keys,
+                          idx_t key_count, ValidityMask& maps, idx_t count) {
+  if (keys.CheckAllValid(key_count)) {
+    return;
+  }
+  for (idx_t row = 0; row < count; row++) {
+    const auto& [offset, length] = entries[row];
+    if (maps.RowIsValid(row) && !keys.CheckAllValid(offset + length, offset)) {
+      maps.SetInvalid(row);
+    }
+  }
+}
+
 idx_t WrapScalarInto(std::vector<char>& buffer, const char* json, idx_t len) {
   if (buffer.size() < len + 2 + JSONTreeParser::PADDING) {
     buffer.resize(len + 2 + JSONTreeParser::PADDING);
@@ -146,29 +151,40 @@ std::string JsonObjectErrorMessage(JsonObjectError error,
   }
 }
 
-void JsonKeyMap::Add(const std::string& name, idx_t column) {
+void JsonKeyMap::Add(const std::string& name, idx_t position, idx_t column) {
   keys.emplace(name, column);
-  folded_keys.emplace(name, column);
+  const Folded added{position, column};
+  auto& first = folded_keys.try_emplace(name, added).first->second;
+  if (position < first.position) {
+    first = added;
+  }
+}
+
+void JsonKeyMap::AddUnread(const std::string& name, idx_t position) {
+  if (folded_keys.contains(name)) {
+    Add(name, position, DConstants::INVALID_INDEX);
+  }
 }
 
 void JsonKeyMap::Classify(std::string_view key, JsonKeyHint& hint) const {
   hint.column = DConstants::INVALID_INDEX;
-  hint.strength = 3;
+  hint.strength = UNKNOWN;
   auto exact = keys.find(key);
   if (exact != keys.end()) {
     hint.column = exact->second;
-    hint.strength = 2;
+    hint.strength = EXACT;
     return;
   }
   auto folded = folded_keys.find(key);
   if (folded != folded_keys.end()) {
-    hint.column = folded->second;
-    hint.strength = 1;
+    hint.column = folded->second.column;
+    hint.strength = FOLDED;
   }
 }
 
 optional_ptr<const JsonKeyHint> JsonKeyMap::Learn(
-  std::vector<JsonKeyHint>& hints, idx_t position, std::string_view key) const {
+  std::vector<JsonKeyHint>& hints, idx_t position, std::string_view key,
+  const JSONKeyImage& image) const {
   if (position == hints.size()) {
     hints.emplace_back();
   }
@@ -177,8 +193,7 @@ optional_ptr<const JsonKeyHint> JsonKeyMap::Learn(
     return nullptr;
   }
   hint.key.assign(key.data(), key.size());
-  hint.size = key.size();
-  KeyWords(key, hint.words);
+  hint.image = image;
   Classify(key, hint);
   return hint;
 }
@@ -191,9 +206,11 @@ const JsonKeyHint& JsonKeyMap::Find(std::string_view key,
 
 idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
                    optional_ptr<const ColumnIndex> index,
-                   const JsonPlanOptions& plan) {
+                   const JsonPlanOptions& plan,
+                   optional_ptr<const JSONStructureNode> sampled) {
+  StackDepth::Check();
   if (type.HasBase() && !type.IsDomain()) {
-    return PlanJsonNode(nodes, type.Base(), index, plan);
+    return PlanJsonNode(nodes, type.Base(), index, plan, sampled);
   }
   if (index && index->ChildIndexCount() == 0) {
     index = nullptr;
@@ -202,6 +219,9 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
   const auto id = type.id();
   if (JSONTransform::UsesDateFormats(type, plan.date_format_map)) {
     node.kind = JsonDirectKind::STRING;
+    if (sampled) {
+      node.fitting_formats = sampled->FittingFormats();
+    }
   } else if (type.IsJSONType() && !type.IsDomain()) {
     node.kind = JsonDirectKind::JSON;
   } else if ((plan.rendering && id != LogicalTypeId::VARCHAR &&
@@ -259,14 +279,20 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
           kept[slot] = true;
           node.slots.push_back(slot);
           node.names.push_back(name);
-          node.keys.Add(name, i);
+          node.keys.Add(name, slot, i);
           node.children.push_back(
             PlanJsonNode(nodes, StructType::GetChildType(type, slot),
-                         index ? &index->GetChildIndex(i) : nullptr, plan));
+                         index ? &index->GetChildIndex(i) : nullptr, plan,
+                         sampled ? sampled->Member(name) : nullptr));
         }
         for (idx_t slot = 0; slot < child_count; slot++) {
-          if (!kept[slot]) {
-            node.unprojected.push_back(slot);
+          if (kept[slot]) {
+            continue;
+          }
+          node.unprojected.push_back(slot);
+          if (plan.names_differ_only_in_case) {
+            node.keys.AddUnread(
+              StructType::GetChildName(type, slot).GetIdentifierName(), slot);
           }
         }
         node.unknown_key_error = projected == child_count;
@@ -281,8 +307,8 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
         break;
       case LogicalTypeId::LIST:
         node.kind = JsonDirectKind::LIST;
-        node.child =
-          PlanJsonNode(nodes, ListType::GetChildType(type), nullptr, plan);
+        node.child = PlanJsonNode(nodes, ListType::GetChildType(type), nullptr,
+                                  plan, sampled ? sampled->Element() : nullptr);
         break;
       case LogicalTypeId::ARRAY:
         node.kind = JsonDirectKind::ARRAY;
@@ -297,8 +323,9 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
           node.key = PlanJsonNode(nodes, key_type, nullptr, plan);
           DropReferences(nodes, node.key);
         }
+        const auto any = sampled ? sampled->AnyMember() : JSONStructureNode{};
         node.child =
-          PlanJsonNode(nodes, MapType::ValueType(type), nullptr, plan);
+          PlanJsonNode(nodes, MapType::ValueType(type), nullptr, plan, any);
         break;
       }
       case LogicalTypeId::UNION:
@@ -338,9 +365,8 @@ JsonDirectDecoder::JsonDirectDecoder(const std::vector<JsonDirectNode>& nodes_p,
     writer(writer_p),
     states(nodes_p.size()) {}
 
-JsonDirectDecoder::~JsonDirectDecoder() = default;
-
 void JsonDirectDecoder::Bind(idx_t id, Vector& vector, idx_t capacity) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   state.target = &vector;
@@ -421,8 +447,8 @@ void JsonDirectDecoder::Own(idx_t id, idx_t from, idx_t capacity) {
       break;
     case JsonDirectKind::GEOMETRY:
       state.strings->Reserve(capacity);
-      InvalidateRows(FlatVector::ValidityMutable(*state.strings), from,
-                     capacity);
+      FlatVector::ValidityMutable(*state.strings)
+        .SetInvalidRange(from, capacity);
       state.data = FlatVector::GetDataMutable(*state.target);
       state.validity = &FlatVector::ValidityMutable(*state.target);
       break;
@@ -438,7 +464,7 @@ void JsonDirectDecoder::Own(idx_t id, idx_t from, idx_t capacity) {
       state.data = FlatVector::GetDataMutable(tags);
       state.tags = &FlatVector::ValidityMutable(tags);
       state.validity = &FlatVector::ValidityMutable(*state.target);
-      InvalidateRows(*state.tags, from, capacity);
+      state.tags->SetInvalidRange(from, capacity);
       break;
     }
     case JsonDirectKind::MAP:
@@ -454,10 +480,11 @@ void JsonDirectDecoder::Own(idx_t id, idx_t from, idx_t capacity) {
       state.validity = &FlatVector::ValidityMutable(*state.target);
       break;
   }
-  InvalidateRows(*state.validity, from, capacity);
+  state.validity->SetInvalidRange(from, capacity);
 }
 
 void JsonDirectDecoder::Refresh(idx_t id, idx_t from, idx_t capacity) {
+  StackDepth::Check();
   auto& node = nodes[id];
   Own(id, from, capacity);
   switch (node.kind) {
@@ -729,7 +756,9 @@ optional_ptr<const JsonKeyHint> JsonDirectDecoder::UnescapedHint(
   return &keys.Find(key, key_scratch);
 }
 
+template<bool SPELLINGS_KNOWN>
 bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -757,7 +786,10 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
   }
   state.validity->SetValid(row);
   auto found = state.found.Data();
-  memset(found, 0, state.found.Size());
+  if constexpr (!SPELLINGS_KNOWN) {
+    memset(found, 0, state.found.Size());
+  }
+  const bool failed_before = failed;
   JsonObjectError pending = JsonObjectError::NONE;
   std::string_view pending_key;
   const bool unknown_error =
@@ -770,12 +802,16 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
       auto child = std::move(field).value();
       return Accepts(child);
     },
+    [&](idx_t column) { return Forget(node.children[column], row); },
     [&](idx_t column, ondemand::field& field) {
       auto child = std::move(field).value();
       return Decode(node.children[column], child, row);
     });
   if (end != JsonFieldsEnd::DONE) {
-    return false;
+    return !SPELLINGS_KNOWN &&
+           (end == JsonFieldsEnd::TWO_SPELLINGS || conversion) &&
+           StructOfTwoSpellings(id, value.raw_json_token().data(), row,
+                                failed_before);
   }
   if (pending == JsonObjectError::NONE && options.error_missing_key) {
     for (idx_t i = 0; i < node.children.size(); i++) {
@@ -793,7 +829,39 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
   return true;
 }
 
+template bool JsonDirectDecoder::Struct<false>(idx_t, ondemand::value&, idx_t);
+
+bool JsonDirectDecoder::StructOfTwoSpellings(idx_t id, const char* json,
+                                             idx_t row, bool failed_before) {
+  auto& state = states[id];
+  const auto size =
+    JsonContainerEnd(json, NumericCast<idx_t>(document_end - json));
+  ondemand::parser object_parser;
+  ondemand::document document;
+  ondemand::object object;
+  ondemand::value value;
+  if (size == DConstants::INVALID_INDEX ||
+      ReserveJSONParser(object_parser, size) ||
+      object_parser.iterate(json, size, NumericCast<idx_t>(readable_end - json))
+        .get(document) ||
+      document.get_object().get(object) ||
+      !FindTwoSpellings(object, nodes[id].keys, state.found.Data(),
+                        state.found.Size(),
+                        [](ondemand::field&) { return false; })) {
+    return false;
+  }
+  document.rewind();
+  if (document.get_value().get(value)) {
+    return false;
+  }
+  conversion = false;
+  failed = failed_before;
+  Null(id, row);
+  return Struct<true>(id, value, row);
+}
+
 bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -808,7 +876,8 @@ bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {
     return false;
   }
   state.validity->SetValid(row);
-  const idx_t offset = state.list_size;
+  auto& entry = reinterpret_cast<list_entry_t*>(state.data)[row];
+  entry.offset = state.list_size;
   for (auto element_result : array) {
     ondemand::value element;
     if (std::move(element_result).get(element)) {
@@ -822,13 +891,12 @@ bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {
     }
     state.list_size++;
   }
-  auto& entry = reinterpret_cast<list_entry_t*>(state.data)[row];
-  entry.offset = offset;
-  entry.length = state.list_size - offset;
+  entry.length = state.list_size - entry.offset;
   return true;
 }
 
 bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -843,7 +911,8 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
     return false;
   }
   state.validity->SetValid(row);
-  const idx_t offset = state.list_size;
+  auto& entry = reinterpret_cast<list_entry_t*>(state.data)[row];
+  entry.offset = state.list_size;
   for (auto field_result : object) {
     ondemand::field field;
     if (std::move(field_result).get(field)) {
@@ -870,17 +939,10 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
       }
     } else {
       const auto token = TrimJSONToken(field.key_raw_json_token());
-      const bool going = keep_going;
-      keep_going = false;
       const auto status = DecodeKey(node.key, field, token, state.list_size);
-      keep_going = going;
-      if (status == JsonDecodeStatus::SYNTAX) {
+      if (status != JsonDecodeStatus::DECODED) {
+        conversion = status == JsonDecodeStatus::CONVERSION;
         return false;
-      }
-      if (status == JsonDecodeStatus::CONVERSION) {
-        throw ConversionException(absl::StrCat(
-          options.error_message,
-          ". Cannot default to NULL, because map keys cannot be NULL"));
       }
     }
     auto child = std::move(field).value();
@@ -889,13 +951,12 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
     }
     state.list_size++;
   }
-  auto& entry = reinterpret_cast<list_entry_t*>(state.data)[row];
-  entry.offset = offset;
-  entry.length = state.list_size - offset;
+  entry.length = state.list_size - entry.offset;
   return true;
 }
 
 bool JsonDirectDecoder::Tuple(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -929,6 +990,7 @@ bool JsonDirectDecoder::Tuple(idx_t id, ondemand::value& value, idx_t row) {
 }
 
 bool JsonDirectDecoder::Array(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -985,6 +1047,7 @@ bool JsonDirectDecoder::Array(idx_t id, ondemand::value& value, idx_t row) {
 }
 
 bool JsonDirectDecoder::Union(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   ondemand::json_type type;
@@ -1111,6 +1174,7 @@ bool JsonDirectDecoder::GeometryValue(idx_t id, ondemand::value& value,
 }
 
 bool JsonDirectDecoder::Alias(idx_t id, ondemand::value& value, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   JsonShape shape;
@@ -1340,29 +1404,17 @@ bool JsonDirectDecoder::CastScalar(const LogicalType& column_type,
       const auto width = DecimalType::GetWidth(column_type);
       const auto scale = DecimalType::GetScale(column_type);
       auto& parameters = options.parameters;
-      switch (column_type.InternalType()) {
-        case PhysicalType::INT16:
-          return JsonScalarDecimal<int16_t>(
-            scalar, parameters, width, scale,
-            reinterpret_cast<int16_t*>(data)[row]);
-        case PhysicalType::INT32:
-          return JsonScalarDecimal<int32_t>(
-            scalar, parameters, width, scale,
-            reinterpret_cast<int32_t*>(data)[row]);
-        case PhysicalType::INT64:
-          return JsonScalarDecimal<int64_t>(
-            scalar, parameters, width, scale,
-            reinterpret_cast<int64_t*>(data)[row]);
-        default:
-          return JsonScalarDecimal<hugeint_t>(
-            scalar, parameters, width, scale,
-            reinterpret_cast<hugeint_t*>(data)[row]);
-      }
+      return irs::Resolve<DecimalTypes>(
+        column_type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return JsonScalarDecimal<T>(scalar, parameters, width, scale,
+                                      reinterpret_cast<T*>(data)[row]);
+        });
     }
     default:
-      throw InternalException(
-        "JSON value decoder reached a type it does not decode: %s",
-        column_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("JSON value decoder reached a type it does not decode: ",
+                column_type.ToString()));
   }
 }
 
@@ -1461,6 +1513,7 @@ JsonDecodeStatus JsonDirectDecoder::DecodeKey(idx_t id, ondemand::field& field,
 }
 
 void JsonDirectDecoder::Null(idx_t id, idx_t row) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   switch (node.kind) {
@@ -1482,6 +1535,28 @@ void JsonDirectDecoder::Null(idx_t id, idx_t row) {
     case JsonDirectKind::GEOMETRY:
       state.validity->SetInvalid(row);
       FlatVector::ValidityMutable(*state.strings).SetInvalid(row);
+      return;
+    case JsonDirectKind::ARRAY:
+      state.validity->SetInvalid(row);
+      for (idx_t i = 0; i < node.size; i++) {
+        Null(node.child, row * node.size + i);
+      }
+      return;
+    case JsonDirectKind::LIST:
+    case JsonDirectKind::MAP:
+      if (state.validity->RowIsValid(row)) {
+        const auto first =
+          reinterpret_cast<const list_entry_t*>(state.data)[row].offset;
+        const auto end = std::min(state.list_size + 1, state.list_capacity);
+        for (auto element = first; element < end; element++) {
+          Null(node.child, element);
+          if (node.key != DConstants::INVALID_INDEX) {
+            Null(node.key, element);
+          }
+        }
+        state.list_size = first;
+        state.validity->SetInvalid(row);
+      }
       return;
     default:
       state.validity->SetInvalid(row);
@@ -1557,12 +1632,13 @@ bool JsonDirectDecoder::FinishAlias(idx_t id, idx_t count) {
 }
 
 bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
+  StackDepth::Check();
   auto& node = nodes[id];
   auto& state = states[id];
   switch (node.kind) {
     case JsonDirectKind::STRING:
-      return JSONTransform::TransformStrings(*state.strings, *state.target,
-                                             count, options);
+      return JSONTransform::TransformStrings(
+        *state.strings, *state.target, count, node.fitting_formats, options);
     case JsonDirectKind::TEXT:
       return JSONTransform::CastValues(*state.strings, *state.target, count,
                                        options, true);
@@ -1571,9 +1647,10 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
     case JsonDirectKind::NAMED:
       return FinishAlias(id, count);
     case JsonDirectKind::UNSUPPORTED:
-      throw NotImplementedException(
-        "Cannot read a value of type %s from a json file",
-        state.target->GetType().ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Cannot read a value of type ",
+                state.target->GetType().ToString(), " from a json file"));
     case JsonDirectKind::STRUCT: {
       auto& entries = StructVector::GetEntries(*state.target);
       for (auto slot : node.unprojected) {
@@ -1594,21 +1671,26 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
       return success;
     }
     case JsonDirectKind::LIST:
-    case JsonDirectKind::MAP:
+    case JsonDirectKind::MAP: {
       ListVector::SetListSize(*state.target, state.list_size);
-      if (node.key != DConstants::INVALID_INDEX &&
-          !Finish(node.key, state.list_size)) {
-        throw ConversionException(absl::StrCat(
-          options.error_message,
-          ". Cannot default to NULL, because map keys cannot be NULL"));
+      const bool has_key = node.key != DConstants::INVALID_INDEX;
+      bool success = Finish(node.child, state.list_size);
+      if (has_key) {
+        success = Finish(node.key, state.list_size) && success;
       }
-      if (Finish(node.child, state.list_size)) {
-        return true;
+      const auto* const entries =
+        reinterpret_cast<const list_entry_t*>(state.data);
+      if (!success) {
+        options.object_index =
+          RowOfElement(entries, *state.validity, count, options.object_index);
       }
-      options.object_index =
-        RowOfElement(reinterpret_cast<const list_entry_t*>(state.data),
-                     *state.validity, count, options.object_index);
-      return false;
+      if (has_key) {
+        const auto& keys = MapVector::GetKeys(*state.target);
+        NullMapsWithNullKeys(entries, FlatVector::Validity(keys),
+                             state.list_size, *state.validity, count);
+      }
+      return success;
+    }
     case JsonDirectKind::ARRAY:
       if (Finish(node.child, count * node.size)) {
         return true;

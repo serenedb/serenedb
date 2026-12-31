@@ -1,0 +1,61 @@
+# A quiet table whose rows another write is already moving out of memory does
+# not wait for that write to settle: it gives its merge slot back at once and
+# settles at a later check.
+
+statement ok
+CREATE TABLE swo (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO swo SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+statement ok
+SET sdb_faults = 'pause_search_write_out';
+
+connection flush
+statement async ok
+VACUUM (FLUSH_TABLE) swo;
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_write_out:parked';
+
+statement ok
+SET sdb_faults = 'pause_settle_gave_up';
+
+connection alter
+statement async ok
+ALTER TABLE swo SET (compaction_interval = 10);
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_settle_gave_up:parked';
+
+statement ok
+SET sdb_faults = 'pause_settle_gave_up:release';
+
+query ok retry 40 backoff 250ms
+SELECT value AS active FROM sdb_metrics
+WHERE relation_id IS NULL AND metric = 'compaction_active';
+----
+active
+0
+
+statement ok
+SET sdb_faults = 'pause_search_write_out:release';
+
+wait
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units FROM swo;
+----
+units
+1
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM swo;
+----
+rows	ids
+2000	1999000

@@ -23,10 +23,12 @@ class SubqueryExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::SUBQUERY;
 
  public:
-  SubqueryExpression();
+  SubqueryExpression()
+    : ParsedExpression(ExpressionType::SUBQUERY, ExpressionClass::SUBQUERY) {}
 
   static std::unique_ptr<SubqueryExpression> Scalar(
     std::unique_ptr<QueryNode> node);
+  std::unique_ptr<SubqueryExpression> ArrayAsScalar() const;
 
  public:
   const std::unique_ptr<SelectStatement>& Subquery() const { return subquery; }
@@ -51,7 +53,7 @@ class SubqueryExpression : public ParsedExpression {
   std::string ToString() const override;
 
   bool Equals(const ParsedExpression& other) const override;
-  hash_t NodeHash() const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -63,10 +65,10 @@ class SubqueryExpression : public ParsedExpression {
   void VerifyChild(const Deserializer& deserializer) const;
 
   //! The subquery type
-  SubqueryType subquery_type;
+  SubqueryType subquery_type{SubqueryType::INVALID};
   //! The comparison type of the child expression with the subquery (in case of
   //! ANY, ALL operators), empty otherwise
-  ExpressionType comparison_type;
+  ExpressionType comparison_type{ExpressionType::INVALID};
   bool per_call = false;
   bool of_body = false;
   //! The actual subquery

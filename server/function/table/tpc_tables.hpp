@@ -92,13 +92,16 @@ class TpcRows final {
   sdb::connector::SearchSinkRows _rows;
 };
 
+idx_t ThreadsForRowsOf(ClientContext& context,
+                       std::span<const std::optional<TpcTable>> tables);
+
 TpcOptions BindTpcOptions(ClientContext& context,
                           const TableFunctionBindInput& input);
 
 std::unique_ptr<CreateTableInfo> NewTpcTable(
   QualifiedName name, std::span<const char* const> columns,
   std::span<const LogicalType> types, OnCreateConflict on_conflict);
-void CreateTpcTable(ClientContext& context,
+void CreateTpcTable(ClientContext& context, std::string_view benchmark,
                     std::unique_ptr<CreateTableInfo> table);
 const sdb::catalog::Object& TpcTableNamed(ClientContext& context,
                                           const QualifiedName& name);

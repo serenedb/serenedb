@@ -12,6 +12,8 @@
 #include "server/execution/pipeline/schedule.hpp"
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
 #include "server/execution/scan/table_scan.hpp"
@@ -37,10 +39,6 @@ struct PipelineScheduleStageStack {
 
 using pipeline_schedule_stage_map_t =
   reference_map_t<Pipeline, PipelineScheduleStageStack>;
-
-PipelineScheduleStage::PipelineScheduleStage(
-  PipelineScheduleStageType type_p, std::shared_ptr<Pipeline> pipeline_p)
-  : type(type_p), pipeline(std::move(pipeline_p)) {}
 
 static idx_t AddStage(PipelineSchedule& result, PipelineScheduleStageType type,
                       const std::shared_ptr<Pipeline>& pipeline) {
@@ -148,10 +146,6 @@ std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle(
   return {};
 }
 
-bool PipelineSchedule::HasCycle(PipelineScheduleGraph graph) const {
-  return !GetCycle(graph).empty();
-}
-
 static PipelineScheduleStageStack AddBasePipeline(
   PipelineSchedule& result, const std::shared_ptr<Pipeline>& pipeline) {
   auto initialize =
@@ -245,7 +239,7 @@ static void AddMetaPipeline(PipelineSchedule& result,
       // Certain functions must be eagerly initialized during scheduling. Record
       // them here so the schedule consumer initializes the function before it
       // starts scheduling events.
-      result.initialize_on_schedule_pipelines.push_back(*pipeline);
+      result.initialize_on_schedule_pipelines.emplace_back(*pipeline);
     }
   }
 }
@@ -295,8 +289,9 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(
       auto dependency_entry = stage_map.find(*dep);
       if (dependency_entry == stage_map.end()) {
         if (!allow_missing_meta_pipelines) {
-          throw InternalException(
-            "Missing dependency pipeline in meta-pipeline dependency");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Missing dependency pipeline in meta-pipeline dependency"));
         }
         continue;
       }
@@ -328,7 +323,8 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(
       auto child1_entry = stage_map.find(*child1->GetBasePipeline());
       if (child1_entry == stage_map.end()) {
         if (!allow_missing_meta_pipelines) {
-          throw InternalException("Missing sibling join-build pipeline");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Missing sibling join-build pipeline"));
         }
         continue;
       }
@@ -344,8 +340,9 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(
         auto child2_entry = stage_map.find(*child2->GetBasePipeline());
         if (child2_entry == stage_map.end()) {
           if (!allow_missing_meta_pipelines) {
-            throw InternalException(
-              "Missing sibling join-build dependency pipeline");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Missing sibling join-build dependency pipeline"));
           }
           continue;
         }
@@ -377,7 +374,8 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(
       auto producer_entry = stage_map.find(*producer);
       if (producer_entry == stage_map.end()) {
         if (!allow_missing_meta_pipelines) {
-          throw InternalException("Missing external input producer pipeline");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Missing external input producer pipeline"));
         }
         continue;
       }

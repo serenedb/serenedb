@@ -16,7 +16,8 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/dml/row_checks.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
 #include "server/remote/iceberg/metadata/table_schema.hpp"
@@ -27,8 +28,8 @@
 namespace duckdb {
 namespace {
 
-static bool HasMapParent(std::span<const std::string> column_names,
-                         const IcebergTableSchema& table_schema) {
+bool HasMapParent(std::span<const std::string> column_names,
+                  const IcebergTableSchema& table_schema) {
   std::vector<Identifier> path;
   for (idx_t i = 0; i + 1 < column_names.size(); i++) {
     path.emplace_back(column_names[i]);
@@ -40,15 +41,15 @@ static bool HasMapParent(std::span<const std::string> column_names,
   return false;
 }
 
-static std::string GetColumnNameBySourceId(const IcebergTableSchema& schema,
-                                           idx_t source_id) {
+std::string GetColumnNameBySourceId(const IcebergTableSchema& schema,
+                                    idx_t source_id) {
   return schema.GetColumnByFieldId(source_id).name;
 }
 
-static std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
+std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
   if (pos >= input.size() || input[pos] != '"') {
-    throw InvalidInputException(
-      "Failed to parse quoted value - expected a quote");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Failed to parse quoted value - expected a quote"));
   }
   std::string result;
   pos++;
@@ -63,12 +64,12 @@ static std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
     }
     result += input[pos];
   }
-  throw InvalidInputException(
-    "Failed to parse quoted value - unterminated quote");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Failed to parse quoted value - unterminated quote"));
 }
 
-static std::vector<std::string> ParseQuotedList(const std::string& input,
-                                                char list_separator) {
+std::vector<std::string> ParseQuotedList(const std::string& input,
+                                         char list_separator) {
   std::vector<std::string> result;
   if (input.empty()) {
     return result;
@@ -80,8 +81,9 @@ static std::vector<std::string> ParseQuotedList(const std::string& input,
       break;
     }
     if (input[pos] != list_separator) {
-      throw InvalidInputException("Failed to parse list - expected a %s",
-                                  std::string_view(&list_separator, 1));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to parse list - expected a ",
+                              std::string_view(&list_separator, 1)));
     }
     pos++;
   }
@@ -107,8 +109,8 @@ void IcebergDataFileStats::PopulateFromReturnStats(
   irs::containers::FlatHashMap<int32_t, IcebergVariantBounds> variant_bounds;
   auto default_metrics = GetDefaultMetricsConfig(table_metadata);
 
-  for (idx_t col_idx = 0; col_idx < map_children.size(); col_idx++) {
-    auto& struct_children = StructValue::GetChildren(map_children[col_idx]);
+  for (const auto& child : map_children) {
+    auto& struct_children = StructValue::GetChildren(child);
     auto& col_name = StringValue::Get(struct_children[0]);
     auto& col_stats = MapValue::GetChildren(struct_children[1]);
     auto column_names = ParseQuotedList(col_name, '.');
@@ -121,10 +123,11 @@ void IcebergDataFileStats::PopulateFromReturnStats(
       ic_schema.GetFromPath(StringsToIdentifiers(column_names), &name_offset);
     if (!column_info_p) {
       auto normalized_col_name = absl::StrJoin(column_names, ".");
-      throw InternalException(
-        "Column '%s' can not be found in the schema, but returned by "
-        "RETURN_STATS",
-        normalized_col_name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Column '", normalized_col_name,
+          "' can not be found in the schema, but returned by RETURN_STATS"));
     }
     if (name_offset.IsValid()) {
       variant_bounds[column_info_p->id].AddStatsEntry(
@@ -158,7 +161,8 @@ void IcebergDataFileStats::PopulateFromReturnStats(
       auto serialized_value = IcebergValue::SerializeValue(
         *stats.min, column_info.type, SerializeBound::LOWER_BOUND, metrics);
       if (serialized_value.HasError()) {
-        throw InvalidConfigurationException(serialized_value.GetError());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG(serialized_value.GetError()));
       } else if (serialized_value.HasValue()) {
         data_file.lower_bounds[column_info.id] = serialized_value.GetValue();
       }
@@ -167,7 +171,8 @@ void IcebergDataFileStats::PopulateFromReturnStats(
       auto serialized_value = IcebergValue::SerializeValue(
         *stats.max, column_info.type, SerializeBound::UPPER_BOUND, metrics);
       if (serialized_value.HasError()) {
-        throw InvalidConfigurationException(serialized_value.GetError());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG(serialized_value.GetError()));
       } else if (serialized_value.HasValue()) {
         data_file.upper_bounds[column_info.id] = serialized_value.GetValue();
       }

@@ -13,6 +13,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -195,7 +197,8 @@ struct ICUDateTrunc : public ICUDateFunc {
     return info;
   }
 
-  static void AddFunction(const Identifier& name, BuiltinFunctions& loader) {
+  static void AddFunction(const Identifier& name, BuiltinFunctions& loader,
+                          std::string_view alias_of = {}) {
     ScalarFunction fun({}, LogicalType::TIMESTAMP_TZ, DateTruncFunction,
                        BindDateTrunc);
     fun.GetSignature()
@@ -208,7 +211,7 @@ struct ICUDateTrunc : public ICUDateFunc {
     // timestamp range
     set.SetFallible();
     set.SetArgProperties(1, ArgProperties().NonDecreasing());
-    loader.AddFunction(set);
+    loader.AddFunction(set, alias_of);
   }
 };
 
@@ -268,7 +271,8 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(
     case DatePartSpecifier::ISOYEAR:
       return ICUDateTrunc::TruncISOYear;
     default:
-      throw InternalException("Unsupported ICU truncation part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported ICU truncation part"));
   }
 }
 
@@ -283,7 +287,7 @@ timestamp_tz_t ICUDateFunc::CurrentMidnight(Calendar* calendar,
 
 void RegisterICUDateTruncFunctions(BuiltinFunctions& loader) {
   ICUDateTrunc::AddFunction("date_trunc", loader);
-  ICUDateTrunc::AddFunction("datetrunc", loader);
+  ICUDateTrunc::AddFunction("datetrunc", loader, "date_trunc");
   RegisterICUBucketFunctions(loader);
 }
 

@@ -1,0 +1,81 @@
+control substitution on
+
+statement ok
+CREATE ROLE btc_pudge SUPERUSER;
+
+
+statement ok
+CREATE ROLE btc_chinchopa;
+
+
+statement ok
+SET ROLE btc_pudge;
+
+
+statement ok
+CREATE PERSISTENT SECRET btc_ward_shop (TYPE s3, SCOPE 's3://radiant/dust/');
+
+
+statement ok
+CREATE TABLESPACE btc_stash LOCATION '${__TEST_DIR__}/btc_stash';
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+ALTER ROLE btc_pudge NOSUPERUSER;
+
+
+statement ok
+GRANT btc_chinchopa TO btc_pudge WITH INHERIT FALSE, SET TRUE;
+
+
+statement ok
+SET ROLE btc_pudge;
+
+
+statement ok
+REASSIGN OWNED BY btc_pudge TO btc_chinchopa;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP ROLE btc_pudge;
+
+
+query
+SELECT spcowner::regrole::TEXT AS owner FROM pg_tablespace WHERE spcname = 'btc_stash';
+----
+owner
+btc_chinchopa
+
+
+query
+SELECT name FROM which_secret('s3://radiant/dust/ward', 's3');
+----
+name
+btc_ward_shop
+
+
+statement ok
+DROP TABLESPACE btc_stash;
+
+
+statement error
+DROP ROLE btc_chinchopa;
+----
+db error: ERROR: role "btc_chinchopa" cannot be dropped because some objects depend on it
+DETAIL: owner of secret btc_ward_shop
+
+
+statement ok
+DROP PERSISTENT SECRET btc_ward_shop;
+
+
+statement ok
+DROP ROLE btc_chinchopa;

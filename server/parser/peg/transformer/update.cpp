@@ -13,14 +13,39 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
+#include <ranges>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/function.hpp"
+#include "server/parser/expression/subquery.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/statement/select.hpp"
 #include "server/parser/statement/update.hpp"
 
 namespace duckdb {
+namespace {
+
+bool MaySelectSeveralColumns(const ParsedExpression& value) {
+  if (value.GetExpressionClass() != ExpressionClass::SUBQUERY) {
+    return false;
+  }
+  const auto& subquery = downCast<SubqueryExpression>(value);
+  if (subquery.GetSubqueryType() != SubqueryType::SCALAR) {
+    return false;
+  }
+  const auto& node = *subquery.Subquery()->node;
+  if (node.type != QueryNodeType::SELECT_NODE) {
+    return true;
+  }
+  const auto& items = downCast<SelectNode>(node).select_list;
+  return items.size() != 1 ||
+         items.front()->GetExpressionClass() == ExpressionClass::STAR;
+}
+
+}  // namespace
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUpdateStatement(
   PEGTransformer& transformer,
@@ -75,6 +100,11 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
   std::unique_ptr<ParsedExpression> expression) {
   auto result = std::make_unique<UpdateSetInfo>();
   result->columns = column_name;
+  if (result->columns.size() > 1 && MaySelectSeveralColumns(*expression)) {
+    expression = UpdateSetInfo::RowOf(
+      result->columns.front(),
+      std::move(downCast<SubqueryExpression>(*expression).SubqueryMutable()));
+  }
 
   bool is_row_assignment = false;
   if (expression->GetExpressionClass() == ExpressionClass::FUNCTION) {
@@ -88,9 +118,10 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
   if (is_row_assignment) {
     auto& func_expr = downCast<FunctionExpression>(*expression);
     if (func_expr.GetArguments().size() != result->columns.size()) {
-      throw ParserException(
-        "Could not perform assignment, expected %d values, got %d",
-        result->columns.size(), func_expr.GetArguments().size());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Could not perform assignment, expected ",
+                              result->columns.size(), " values, got ",
+                              func_expr.GetArguments().size()));
     }
     for (auto& arg : func_expr.GetArgumentsMutable()) {
       result->expressions.push_back(std::move(arg.GetExpressionMutable()));
@@ -117,8 +148,8 @@ PEGTransformerFactory::TransformUpdateSetClauseList(
   result->expressions.reserve(count);
   for (idx_t i = 1; i < update_set_clause.size(); i++) {
     auto& info = *update_set_clause[i];
-    absl::c_move(info.columns, std::back_inserter(result->columns));
-    absl::c_move(info.expressions, std::back_inserter(result->expressions));
+    result->columns.append_range(std::views::as_rvalue(info.columns));
+    result->expressions.append_range(std::views::as_rvalue(info.expressions));
   }
   return std::move(result);
 }
@@ -136,8 +167,9 @@ std::string PEGTransformerFactory::TransformUpdateSetColumnTarget(
   PEGTransformer& transformer, const Identifier& column_name,
   const std::optional<std::vector<Identifier>>& dot_identifier) {
   if (dot_identifier) {
-    throw ParserException(
-      "Qualified column names in UPDATE .. SET not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Qualified column names in UPDATE .. SET not supported"));
   }
   return column_name.GetIdentifierName();
 }

@@ -31,6 +31,8 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/presorted_merge.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -95,7 +97,7 @@ class FailingInput final : public irs::PresortedMergeInput {
   class Reader final : public irs::PresortedMergeReader {
    public:
     void Read(idx_t, idx_t, duckdb::DataChunk&) override {
-      throw duckdb::IOException("unreadable input");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("unreadable input"));
     }
   };
 };
@@ -489,6 +491,20 @@ TEST_F(PresortedMergeTest, LongRunsAreNotReadRowByRow) {
   EXPECT_EQ(Expected(keys, inputs), Expand(runs));
   EXPECT_GE(9, runs.size());
   EXPECT_GT(20000, sources[0]->RowsRead() + sources[1]->RowsRead());
+}
+
+TEST_F(PresortedMergeTest, RunEndingEarlyInItsProbedRangeStopsAtTheRival) {
+  const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
+  std::vector<std::vector<Row>> inputs(2);
+  for (int64_t r = 0; r != 10000; ++r) {
+    inputs[0].push_back({duckdb::Value::BIGINT(r)});
+  }
+  inputs[1].push_back({duckdb::Value::BIGINT(5000)});
+  const auto merge = MakeMerge(keys, inputs);
+  Partition(*merge, inputs.size(), 1);
+  const auto runs = MergeAll(*merge);
+  EXPECT_EQ(Expected(keys, inputs), Expand(runs));
+  EXPECT_EQ(3, runs.size());
 }
 
 TEST_F(PresortedMergeTest, StretchesLongerThanARead) {

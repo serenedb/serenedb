@@ -74,7 +74,9 @@ class BoundWindowExpression : public Expression {
   WindowBoundary& WindowEndMutable() { return end; }
   WindowExcludeMode WindowExclude() const { return exclude_clause; }
   WindowExcludeMode& WindowExcludeMutable() { return exclude_clause; }
+  bool FramesStartWithPartitions() const;
   bool FramesArePartitions() const;
+  bool ArgumentsDecide(const std::vector<BoundOrderByNode>& keys) const;
   const std::unique_ptr<Expression>& StartExpr() const { return start_expr; }
   std::unique_ptr<Expression>& StartExprMutable() { return start_expr; }
   const std::unique_ptr<Expression>& EndExpr() const { return end_expr; }
@@ -123,25 +125,23 @@ class BoundWindowExpression : public Expression {
   }
 
   bool IsWindow() const override { return true; }
-  bool IsFoldable() const override { return false; }
-  using Expression::IsVolatile;
+  bool IsNodeVolatile() const override;
   std::string ToString() const override;
 
   //! The number of ordering clauses the functions share
   static idx_t GetSharedOrders(const std::vector<BoundOrderByNode>& lhs,
                                const std::vector<BoundOrderByNode>& rhs);
-  idx_t GetSharedOrders(const BoundWindowExpression& other) const;
+  idx_t GetSharedOrders(const BoundWindowExpression& other) const {
+    return GetSharedOrders(orders, other.orders);
+  }
 
   bool PartitionsAreEquivalent(const BoundWindowExpression& other) const;
-  bool KeysAreCompatible(const BoundWindowExpression& other) const;
   bool Equals(const BaseExpression& other) const override;
+  void HashNode(absl::Hasher& hasher) const override;
 
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
-
- protected:
-  bool IsNodeVolatile() const override;
 
  private:
   //! The bound aggregate function
@@ -161,10 +161,10 @@ class BoundWindowExpression : public Expression {
   //! Expression representing a filter, only used for aggregates
   std::unique_ptr<Expression> filter_expr;
   //! True to ignore NULL values
-  bool ignore_nulls;
+  bool ignore_nulls{false};
   //! Whether or not the aggregate function is distinct, only used for
   //! aggregates
-  bool distinct;
+  bool distinct{false};
   //! The window boundaries
   WindowBoundary start = WindowBoundary::INVALID;
   WindowBoundary end = WindowBoundary::INVALID;

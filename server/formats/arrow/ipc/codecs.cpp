@@ -24,14 +24,11 @@
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/copy/options.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 ArrowIpcCompressionOptions FromCompression(const CopyCompression& compression) {
@@ -116,5 +113,4 @@ void ArrowIpcBodyCompressor::Compress(BlockCompressor& compressor,
   memcpy(dst.data.get(), &prefix, sizeof(prefix));
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

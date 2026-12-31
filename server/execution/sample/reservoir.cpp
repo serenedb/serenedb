@@ -11,7 +11,10 @@
 
 #include "server/execution/sample/reservoir.hpp"
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include <absl/numeric/int128.h>
+
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -27,10 +30,6 @@ std::pair<double, idx_t> BlockingSample::PopFromWeightQueue() {
   base_reservoir_sample->UpdateMinWeightThreshold();
   D_ASSERT(base_reservoir_sample->min_weight_threshold > 0);
   return ret;
-}
-
-idx_t BlockingSample::GetPriorityQueueSize() {
-  return base_reservoir_sample->reservoir_weights.size();
 }
 
 ReservoirSample::ReservoirSample(Allocator& allocator, idx_t sample_count,
@@ -63,12 +62,9 @@ idx_t ReservoirSample::GetActiveSampleCount() const {
     case SamplingState::RESERVOIR:
       return base_reservoir_sample->reservoir_weights.size();
     default:
-      throw InternalException("Sampling State is INVALID");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Sampling State is INVALID"));
   }
-}
-
-idx_t ReservoirSample::GetTuplesSeen() const {
-  return base_reservoir_sample->num_entries_seen_total;
 }
 
 std::unique_ptr<DataChunk> ReservoirSample::GetChunk() {
@@ -141,11 +137,7 @@ void ReservoirSample::ConvertToReservoirSample() {
 
 std::vector<uint32_t> ReservoirSample::GetRandomizedVector(
   uint32_t range, uint32_t size) const {
-  std::vector<uint32_t> ret;
-  ret.reserve(range);
-  for (uint32_t i = 0; i < range; i++) {
-    ret.push_back(i);
-  }
+  auto ret = irs::Indexes<uint32_t>(range);
   for (uint32_t i = 0; i < size; i++) {
     uint32_t random_shuffle =
       base_reservoir_sample->random.NextRandomInteger32(i, range);
@@ -173,9 +165,9 @@ idx_t ReservoirSample::FillReservoir(DataChunk& chunk) {
   idx_t ingested_count = 0;
   if (!reservoir_chunk) {
     if (chunk.size() > FIXED_SAMPLE_SIZE) {
-      throw InternalException(
-        "Creating sample with DataChunk that is larger than the fixed sample "
-        "size");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Creating sample with DataChunk that is larger "
+                              "than the fixed sample size"));
     }
     reservoir_chunk = CreateNewSampleChunk(chunk.GetTypes());
   }
@@ -222,8 +214,13 @@ SelectionVectorHelper ReservoirSample::GetReplacementIndexesFast(
   auto weight_tuples_other =
     static_cast<double>(chunk_length) /
     static_cast<double>(GetTuplesSeen() + chunk_length);
-  auto num_to_pop = static_cast<uint32_t>(
-    round(weight_tuples_other * static_cast<double>(sample_count)));
+  const auto expected_to_pop =
+    weight_tuples_other * static_cast<double>(sample_count);
+  auto num_to_pop = static_cast<uint32_t>(expected_to_pop);
+  if (base_reservoir_sample->random.NextRandom() <
+      expected_to_pop - static_cast<double>(num_to_pop)) {
+    ++num_to_pop;
+  }
   D_ASSERT(num_to_pop <= sample_count);
   D_ASSERT(num_to_pop <= sel_size);
   SelectionVectorHelper ret;
@@ -283,17 +280,14 @@ SelectionVectorHelper ReservoirSample::GetReplacementIndexesSlow(
     base_reservoir_sample->ReplaceElementWithIndex(index, r2, false);
 
     sample_chunk_index += 1;
-    // shift the chunk forward
-    remaining -= offset;
-    base_offset += offset;
+    remaining -= offset + 1;
+    base_offset += offset + 1;
   }
 
   D_ASSERT(sel_size == sample_count);
   return {.sel = std::move(ret_sel),
           .size = static_cast<uint32_t>(sample_chunk_index)};
 }
-
-void ReservoirSample::Finalize() {}
 
 void ReservoirSample::UpdateSampleAppend(DataChunk& this_, DataChunk& other,
                                          SelectionVector& other_sel,
@@ -365,7 +359,7 @@ void ReservoirSample::AddToReservoir(DataChunk& chunk) {
   UpdateSampleAppend(*reservoir_chunk, chunk, chunk_sel.sel, size);
 
   base_reservoir_sample->num_entries_seen_total += chunk.size();
-  D_ASSERT(base_reservoir_sample->reservoir_weights.size() == 0 ||
+  D_ASSERT(base_reservoir_sample->reservoir_weights.empty() ||
            base_reservoir_sample->reservoir_weights.size() == sample_count);
 
   Verify();
@@ -381,8 +375,17 @@ void ReservoirSample::AddToReservoir(DataChunk& chunk) {
   }
 }
 
+void ReservoirSample::LimitTo(idx_t count) {
+  D_ASSERT(GetSamplingState() == SamplingState::RANDOM);
+  while (sel_size > count) {
+    const auto dropped = base_reservoir_sample->random.NextRandomInteger32(
+      0, static_cast<uint32_t>(sel_size));
+    sel.set_index(dropped, sel.get_index(--sel_size));
+  }
+}
+
 void ReservoirSample::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (GetPriorityQueueSize() == 0) {
     D_ASSERT(GetActiveSampleCount() <= sample_count);
@@ -398,16 +401,13 @@ void ReservoirSample::Verify() {
     D_ASSERT(NumSamplesCollected() >= GetPriorityQueueSize());
   }
   auto base_reservoir_copy = base_reservoir_sample->Copy();
-  irs::containers::FlatHashMap<idx_t, idx_t> index_count;
-  while (!base_reservoir_copy->reservoir_weights.empty()) {
-    auto& pair = base_reservoir_copy->reservoir_weights.top();
-    if (index_count.find(pair.second) == index_count.end()) {
-      index_count[pair.second] = 1;
-      base_reservoir_copy->reservoir_weights.pop();
-    } else {
-      index_count[pair.second] += 1;
-      base_reservoir_copy->reservoir_weights.pop();
-      throw InternalException("Duplicate selection index in reservoir weights");
+  irs::containers::FlatHashSet<idx_t> indexes;
+  auto& weights = base_reservoir_copy->reservoir_weights;
+  for (; !weights.empty(); weights.pop()) {
+    if (!indexes.insert(weights.top().second).second) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Duplicate selection index in reservoir weights"));
     }
   }
   // TODO: Verify the Sel as well. No duplicate indices.
@@ -424,9 +424,10 @@ ReservoirSamplePercentage::ReservoirSamplePercentage(Allocator& allocator,
   : BlockingSample(seed),
     is_finalized(false),
     allocator(allocator),
-    sample_percentage(percentage / 100.0),
-    current_count(0) {
-  reservoir_sample_size = (idx_t)(sample_percentage * RESERVOIR_THRESHOLD);
+    sample_percentage(percentage / 100.0) {
+  reservoir_sample_size = std::min(
+    static_cast<idx_t>(sample_percentage * RESERVOIR_THRESHOLD) + SPARE_ROWS,
+    RESERVOIR_THRESHOLD);
   current_sample = std::make_unique<ReservoirSample>(
     allocator, reservoir_sample_size, base_reservoir_sample->random());
   type = SampleType::RESERVOIR_PERCENTAGE_SAMPLE;
@@ -514,39 +515,24 @@ idx_t ReservoirSamplePercentage::GetActiveSampleCount() const {
 }
 
 void ReservoirSamplePercentage::Finalize() {
-  // need to finalize the current sample, if any
-  // we are finalizing, so we are starting to return chunks. Our last chunk has
-  // sample_percentage * RESERVOIR_THRESHOLD entries that hold samples.
-  // if our current count is less than the sample_percentage *
-  // RESERVOIR_THRESHOLD then we have sampled too much for the current_sample
-  // and we need to redo the sample otherwise we can just push the current
-  // sample back Imagine sampling 70% of 100 rows (so 70 rows). We allocate
-  // sample_percentage * RESERVOIR_THRESHOLD
-  // -----------------------------------------
-  auto sampled_more_than_required = static_cast<double>(current_count) >
-                                      sample_percentage * RESERVOIR_THRESHOLD ||
-                                    finished_samples.empty();
-  if (current_count > 0 && sampled_more_than_required) {
-    // create a new sample
-    auto new_sample_size = static_cast<idx_t>(
-      round(sample_percentage * static_cast<double>(current_count)));
-    auto new_sample = std::make_unique<ReservoirSample>(
-      allocator, new_sample_size, base_reservoir_sample->random());
-    while (true) {
-      auto chunk = current_sample->GetChunk();
-      if (!chunk || chunk->size() == 0) {
-        break;
-      }
-      new_sample->AddToReservoir(*chunk);
-    }
-    finished_samples.push_back(std::move(new_sample));
-  } else {
-    finished_samples.push_back(std::move(current_sample));
-  }
-  // when finalizing, current_sample is null. All samples are now in finished
-  // samples.
-  current_sample = nullptr;
   is_finalized = true;
+  finished_samples.push_back(std::move(current_sample));
+  const auto rows = base_reservoir_sample->num_entries_seen_total;
+  if (rows == 0) {
+    return;
+  }
+  const auto wanted = static_cast<idx_t>(
+    std::round(sample_percentage * static_cast<double>(rows)));
+  const auto start = base_reservoir_sample->random.NextRandomInteger64() % rows;
+  idx_t seen = 0;
+  idx_t kept = 0;
+  for (auto& sample : finished_samples) {
+    seen += sample->GetTuplesSeen();
+    const auto end =
+      static_cast<idx_t>((absl::uint128{seen} * wanted + start) / rows);
+    sample->LimitTo(end - kept);
+    kept = end;
+  }
 }
 
 }  // namespace duckdb

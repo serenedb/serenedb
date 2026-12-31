@@ -18,6 +18,7 @@
 #include <type_traits>
 
 #include "iresearch/types/date.hpp"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/operator/subtract.hpp"
@@ -25,7 +26,8 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -37,17 +39,28 @@ class IcebergHash {
   static int32_t Murmur3Hash32(const uint8_t* data, idx_t len,
                                uint32_t seed = 0);
 
+  //! Hash int32 value
+  //! Iceberg spec: BucketUtil.hash(int) calls Guava's MURMUR3.hashLong(value),
+  //! which sign-extends the int to a long (8 bytes) before hashing.
+  //! So we must hash the int as a sign-extended int64 (8 bytes), not 4 bytes.
   //! Hash functions for different types (Iceberg spec compliant)
-  static int32_t HashInt32(int32_t value);
+  static int32_t HashInt32(int32_t value) {
+    return HashInt64(static_cast<int64_t>(value));
+  }
   static int32_t HashInt64(int64_t value);
   static int32_t HashString(const string_t& value);
-  static int32_t HashDate(date_t date);
-  static int32_t HashDecimal(const Value& value);
-  //! Hash raw unscaled decimal values (for vector execution without boxing to
-  //! Value)
-  static int32_t HashDecimalInt64(int64_t unscaled);
-  static int32_t HashDecimalHugeInt(hugeint_t unscaled);
-  static int32_t HashTime(dtime_t t);
+  //! Hash date (Iceberg spec: days since epoch as int32, hashed as int64)
+  static int32_t HashDate(date_t date) { return HashInt32(date.days); }
+  //! Iceberg spec: hash the minimum number of bytes required to hold the
+  //! unscaled value as a two's complement big-endian signed integer
+  template<typename T>
+  static int32_t HashDecimal(T unscaled) {
+    data_t bytes[sizeof(hugeint_t)];
+    const auto size = Decimal::EncodeShortest(unscaled, bytes);
+    return Murmur3Hash32(bytes, size, SEED);
+  }
+  //! Hash time value (Iceberg spec: int64 microseconds from midnight)
+  static int32_t HashTime(dtime_t t) { return HashInt64(t.value); }
   static int32_t HashTimestampNs(timestamp_ns_t t);
   static int32_t HashTimestampTzNs(timestamp_tz_ns_t t);
   static int32_t HashUUID(hugeint_t uuid);
@@ -62,14 +75,12 @@ class IcebergHash {
   //! TruncateValue: returns the truncated Value preserving type; throws for
   //! unsupported types
   static Value TruncateValue(const Value& v, idx_t width);
-  //! Byte length of the first `width` Unicode code points of a UTF-8 string
-  //! (Iceberg truncate[L] on strings)
-  static idx_t TruncatedStringLength(const char* data, idx_t size, idx_t width);
-
   static int32_t TruncateWidth(int64_t width) {
     if (width <= 0 || width > std::numeric_limits<int32_t>::max()) {
-      throw InvalidInputException(
-        "iceberg_truncate: width must be a positive integer, got %d", width);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("iceberg_truncate: width must be a positive integer, got ",
+                width));
     }
     return static_cast<int32_t>(width);
   }
@@ -91,9 +102,10 @@ class IcebergHash {
     int64_t result;
     if (!TrySubtractOperator::Operation(v, ((v % w) + w) % w, result) ||
         result < NumericLimits<T>::Minimum()) {
-      throw OutOfRangeException(
-        "iceberg_truncate: %d truncated to a multiple of %d is out of range", v,
-        w);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("iceberg_truncate: ", v, " truncated to a multiple of ", w,
+                " is out of range"));
     }
     return static_cast<T>(result);
   }
@@ -102,9 +114,10 @@ class IcebergHash {
     const hugeint_t w(TruncateWidth(width));
     hugeint_t result;
     if (!TrySubtractOperator::Operation(value, ((value % w) + w) % w, result)) {
-      throw OutOfRangeException(
-        "iceberg_truncate: %s truncated to a multiple of %d is out of range",
-        value.ToString(), width);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("iceberg_truncate: ", value.ToString(),
+                " truncated to a multiple of ", width, " is out of range"));
     }
     return result;
   }

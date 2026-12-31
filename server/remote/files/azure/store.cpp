@@ -31,10 +31,11 @@
 #include <absl/time/time.h>
 
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/secret.hpp"
-#include "server/remote/cloud/aws/sigv4.hpp"
 #include "server/remote/cloud/xml_reader.hpp"
 
 namespace irs::httpfs::azure {
@@ -112,18 +113,6 @@ uint64_t BodySize(Body body) {
   return size;
 }
 
-struct EtagSink {
-  std::string& etag;
-  char scratch[256];
-
-  bool OnHead(const http::Head& head) {
-    etag = head.headers.Find("ETag").value_or("");
-    return true;
-  }
-  std::span<char> Body(uint64_t) { return scratch; }
-  void Commit(size_t) {}
-};
-
 }  // namespace
 
 AzureStore::AzureStore(Config config, Service service, Url url,
@@ -146,10 +135,6 @@ AzureStore::AzureStore(Config config, Service service, Url url,
 std::shared_ptr<const Config> AzureStore::Settings() const {
   absl::MutexLock lock{&_mutex};
   return _config;
-}
-
-std::string AzureStore::Display(std::string_view key) const {
-  return absl::StrCat(_root, key);
 }
 
 std::string_view AzureStore::Verb(Op op) const {
@@ -180,19 +165,14 @@ void AzureStore::Prepare(const Call& call, std::string& url,
                      ? std::string_view{}
                      : std::string_view{config->base}.substr(slash)};
   path += '/';
-  aws::AppendUriEncoded(path, _url.container, false);
+  url::AppendEncoded(path, _url.container, url::kPathBytes);
   if (call.op != Op::List && call.op != Op::DeleteMany) {
     path += '/';
-    aws::AppendUriEncoded(path, call.key, false);
+    url::AppendEncoded(path, call.key, url::kPathBytes);
   }
   std::string query;
   for (const auto& [name, value] : call.query) {
-    if (!query.empty()) {
-      query += '&';
-    }
-    aws::AppendUriEncoded(query, name, true);
-    query += '=';
-    aws::AppendUriEncoded(query, value, true);
+    url::AppendParameter(query, name, value);
   }
   if (config->auth == AuthKind::Sas) {
     if (!query.empty()) {
@@ -311,27 +291,13 @@ std::string AzureStore::Explain(const Call& call,
                                 const Failure& failure) const {
   std::string code{failure.Header("x-ms-error-code").value_or("")};
   std::string message;
-  bool xml_error = false;
-  std::string xml_code;
-  const bool xml = cloud::ReadXml(
-    failure.body,
-    [&](int depth, std::string_view name) {
-      if (depth == 0) {
-        xml_error = name == "Error";
-      }
-    },
-    [&](int depth, std::string_view name, std::string_view text) {
-      if (depth == 1 && xml_error && name == "Code") {
-        xml_code = text;
-      } else if (depth == 1 && xml_error && name == "Message") {
-        message = text;
-      }
-    });
-  if (xml && xml_error) {
+  if (auto root = cloud::ParseXmlRoot(failure.body, {});
+      root && root->name == "Error") {
     if (code.empty()) {
-      code = std::move(xml_code);
+      code = std::move(root->code);
     }
-  } else if (message.clear(); auto json = cloud::Json::Parse(failure.body)) {
+    message = std::move(root->message);
+  } else if (auto json = cloud::Json::Parse(failure.body)) {
     const auto* error = cloud::Json::Member(json->Root(), "error");
     if (code.empty()) {
       code = cloud::Json::Text(error, "code");
@@ -350,30 +316,6 @@ std::string AzureStore::Explain(const Call& call,
     result += _unused_secret;
   }
   return result + Store::Explain(call, failure);
-}
-
-std::string AzureStore::Send(Call& call, Failure& failure, bool& ok) {
-  std::string body;
-  ok = Execute(call, body, failure);
-  return body;
-}
-
-std::string AzureStore::Must(Call& call) {
-  Failure failure;
-  bool ok = false;
-  auto body = Send(call, failure, ok);
-  if (!ok) {
-    Throw(call, failure);
-  }
-  return body;
-}
-
-void AzureStore::Exclusive(const Call& call, const Failure& failure) const {
-  if (failure.status == 409 || failure.status == 412) {
-    throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                              Display(call.key));
-  }
-  Throw(call, failure);
 }
 
 void AzureStore::List(std::string_view prefix, bool delimited,
@@ -454,9 +396,9 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
           object.key = std::move(name);
           if (properties) {
             if (!absl::SimpleAtoi(length, &object.size)) {
-              throw duckdb::IOException(
-                "Malformed Azure list response for \"%s\"",
-                Display(object.key));
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                              ERR_MSG("Malformed Azure list response for \"",
+                                      Display(object.key), "\""));
             }
             ParseHttpDate(modified, object.last_modified);
             object.etag = Quoted(etag);
@@ -476,8 +418,9 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
       }
     });
   if (!parsed || !results) {
-    throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                              Display(prefix));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   page = std::move(result);
 }
@@ -527,8 +470,9 @@ void AzureStore::ListPaths(std::string_view prefix, bool delimited,
   const auto* paths =
     json ? cloud::Json::Member(json->Root(), "paths") : nullptr;
   if (!paths || paths->type != duckdb::JSONValueType::ARRAY) {
-    throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                              Display(prefix));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   for (const auto& entry : paths->Elements()) {
     const auto name = cloud::Json::Text(&entry, "name");
@@ -562,64 +506,23 @@ void AzureStore::Delete(std::string_view key) {
   Must(call);
 }
 
-bool AzureStore::DeleteTree(std::string_view key) {
+bool AzureStore::TryDelete(std::string_view key, bool recursive) {
   Call call{.method = http::Method::Delete, .op = Op::Delete, .key = key};
-  call.query.emplace_back("recursive", "true");
-  Failure failure;
-  bool ok = false;
-  Send(call, failure, ok);
-  if (!ok && failure.status != 404) {
-    Throw(call, failure);
+  if (recursive) {
+    call.query.emplace_back("recursive", "true");
   }
-  return ok;
+  return Try(call, 404);
 }
 
 bool AzureStore::MakeDirectory(std::string_view key) {
+  Call call{.method = http::Method::Put, .op = Op::Put, .key = key};
   if (_service == Service::Dfs) {
-    Call call{.method = http::Method::Put, .op = Op::Put, .key = key};
     call.query.emplace_back("resource", "directory");
     call.headers.Set("If-None-Match", "*");
-    Failure failure;
-    bool ok = false;
-    Send(call, failure, ok);
-    if (!ok && failure.status != 409) {
-      Throw(call, failure);
-    }
-    return ok;
+    return Try(call, 409);
   }
-  const auto create_id =
-    duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID());
-  Call call{.method = http::Method::Put, .op = Op::Put, .key = key};
   call.headers.Set("x-ms-blob-type", "BlockBlob");
-  call.headers.Set("If-None-Match", "*");
-  call.headers.Set(kCreateId, create_id);
-  Failure failure;
-  bool ok = false;
-  Send(call, failure, ok);
-  if (ok) {
-    return true;
-  }
-  if (failure.status != 409 && failure.status != 412) {
-    Throw(call, failure);
-  }
-  struct Sink {
-    std::string id;
-    char scratch[64];
-    bool OnHead(const http::Head& head) {
-      id = head.headers.Find(kCreateId).value_or("");
-      return true;
-    }
-    std::span<char> Body(uint64_t) { return scratch; }
-    void Commit(size_t) {}
-  } sink;
-  Call head{.method = http::Method::Head, .op = Op::Head, .key = key};
-  if (Execute(head, sink, failure)) {
-    return sink.id == create_id;
-  }
-  if (failure.status == 404) {
-    return false;
-  }
-  Throw(head, failure);
+  return CreateMarker(call, kCreateId);
 }
 
 UploadPolicy AzureStore::Policy() const {
@@ -642,13 +545,7 @@ std::string AzureStore::Create(std::string_view key, bool exclusive) {
   if (exclusive) {
     call.headers.Set("If-None-Match", "*");
   }
-  std::string etag;
-  EtagSink sink{etag};
-  Failure failure;
-  if (!Execute(call, sink, failure)) {
-    Exclusive(call, failure);
-  }
-  return etag;
+  return MustReturn(call, "ETag", exclusive);
 }
 
 std::string AzureStore::UploadBegin(std::string_view key, bool,
@@ -694,13 +591,7 @@ std::string AzureStore::Flush(std::string_view key, uint64_t size, bool close) {
   if (close) {
     call.query.emplace_back("close", "true");
   }
-  std::string etag;
-  EtagSink sink{etag};
-  Failure failure;
-  if (!Execute(call, sink, failure)) {
-    Throw(call, failure);
-  }
-  return etag;
+  return MustReturn(call, "ETag", false);
 }
 
 std::string AzureStore::UploadComplete(std::string_view key, std::string_view,
@@ -722,13 +613,7 @@ std::string AzureStore::UploadComplete(std::string_view key, std::string_view,
             .body = {&piece, 1}};
   call.query.emplace_back("comp", "blocklist");
   call.headers.Set("Content-Type", "application/xml");
-  std::string etag;
-  EtagSink sink{etag};
-  Failure failure;
-  if (!Execute(call, sink, failure)) {
-    Throw(call, failure);
-  }
-  return etag;
+  return MustReturn(call, "ETag", false);
 }
 
 void AzureStore::UploadAbort(std::string_view key, std::string_view upload) {
@@ -736,12 +621,7 @@ void AzureStore::UploadAbort(std::string_view key, std::string_view upload) {
     return;
   }
   Call call{.method = http::Method::Delete, .op = Op::Abort, .key = key};
-  Failure failure;
-  bool ok = false;
-  Send(call, failure, ok);
-  if (!ok && failure.status != 404) {
-    Throw(call, failure);
-  }
+  Try(call, 404);
 }
 
 std::string AzureStore::Put(std::string_view key, Body body, uint32_t, bool,
@@ -760,16 +640,7 @@ std::string AzureStore::Put(std::string_view key, Body body, uint32_t, bool,
   if (exclusive) {
     call.headers.Set("If-None-Match", "*");
   }
-  std::string etag;
-  EtagSink sink{etag};
-  Failure failure;
-  if (!Execute(call, sink, failure)) {
-    if (exclusive) {
-      Exclusive(call, failure);
-    }
-    Throw(call, failure);
-  }
-  return etag;
+  return MustReturn(call, "ETag", exclusive);
 }
 
 }  // namespace irs::httpfs::azure

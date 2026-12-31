@@ -26,7 +26,6 @@ struct IcebergMultiFileList : public MultiFileList {
  public:
   IcebergMultiFileList(ClientContext& context,
                        std::shared_ptr<const IcebergScanInfo> scan_info);
-  ~IcebergMultiFileList() override;
 
   std::unique_ptr<MultiFileList> DynamicFilterPushdown(
     MultiFileDynamicPushdownInfo& pushdown_info) const;
@@ -34,22 +33,30 @@ struct IcebergMultiFileList : public MultiFileList {
     ClientContext& context, MultiFilePushdownInfo& info,
     std::span<const std::unique_ptr<Expression>> filters) const;
   std::vector<OpenFileInfo> GetAllFiles() const override;
-  FileExpandResult GetExpandResult() const override;
-  idx_t GetTotalFileCount() const override;
+  FileExpandResult GetExpandResult() const override {
+    return FileExpandResult::MULTIPLE_FILES;
+  }
+  idx_t GetTotalFileCount() const override {
+    return planner->GetTotalFileCount();
+  }
   OpenFileInfo GetFile(idx_t i) const override;
 
   void Bind(std::vector<LogicalType>& return_types,
             std::vector<Identifier>& names) const;
   std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(
-    std::string_view file_path) const;
+    std::string_view file_path) const {
+    return delete_execution->GetExistingPositionalDeleteData(file_path);
+  }
   IcebergDeletePlan ProcessDeletes(const IcebergFileScanTask& task) const;
-  IcebergScanPlanner& GetScanPlanner();
-  const IcebergScanPlanner& GetScanPlanner() const;
+  IcebergScanPlanner& GetScanPlanner() { return *planner; }
+  const IcebergScanPlanner& GetScanPlanner() const { return *planner; }
 
  private:
   IcebergMultiFileList(
-    std::unique_ptr<IcebergScanPlanner> planner,
-    std::shared_ptr<IcebergDeleteExecutionState> delete_execution);
+    std::unique_ptr<IcebergScanPlanner> planner_p,
+    std::shared_ptr<IcebergDeleteExecutionState> delete_execution_p)
+    : planner(std::move(planner_p)),
+      delete_execution(std::move(delete_execution_p)) {}
   std::unique_ptr<IcebergMultiFileList> PushdownInternal(
     TableFilterSet& new_filters,
     std::span<const ColumnIndex> column_indexes) const;

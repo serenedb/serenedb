@@ -21,6 +21,7 @@
 #include "server/network/pg/client.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/random/random.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -36,9 +37,11 @@
 #include <limits>
 #include <span>
 
+#include "iresearch/parallel/task_scheduler_token.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/system/posix.hpp"
+#include "iresearch/utils/system/user.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/network/pg/protocol.hpp"
 #include "server/network/pg/wire.hpp"
@@ -127,16 +130,15 @@ class CopyRows {
   bool _row;
 };
 
+std::string UserName(uint32_t uid) {
+  auto name = UserNameOf(uid);
+  return name.empty() ? absl::StrCat(uid) : name;
+}
+
 bool IsNumericHost(std::string_view host) {
   asio_ns::error_code ec;
   asio_ns::ip::make_address(host, ec);
   return !ec;
-}
-
-std::string UserName(uint32_t uid) {
-  const auto* entry = ::getpwuid(uid);
-  return entry && entry->pw_name ? std::string{entry->pw_name}
-                                 : absl::StrCat(uid);
 }
 
 std::string RemoteAddress(network::Stream::Socket& socket) {
@@ -150,25 +152,6 @@ std::string RemoteAddress(network::Stream::Socket& socket) {
   std::memcpy(address.data(), endpoint.data(), endpoint.size());
   address.resize(endpoint.size());
   return address.address().to_string();
-}
-
-std::optional<uint32_t> PeerUid(network::Stream::Socket& socket) {
-#ifdef SO_PEERCRED
-  ucred credentials{};
-  socklen_t size = sizeof(credentials);
-  if (::getsockopt(socket.native_handle(), SOL_SOCKET, SO_PEERCRED,
-                   &credentials, &size) != 0) {
-    return std::nullopt;
-  }
-  return credentials.uid;
-#else
-  uid_t uid = 0;
-  gid_t gid = 0;
-  if (::getpeereid(socket.native_handle(), &uid, &gid) != 0) {
-    return std::nullopt;
-  }
-  return uid;
-#endif
 }
 
 bool IsResolveError(const asio_ns::error_code& ec) {
@@ -275,29 +258,23 @@ Connection::Connection() : _stream{AsyncRuntime::Get().IoPool().Next()} {}
 
 Connection::~Connection() { Close(); }
 
-bool Connection::IsOpen() const noexcept {
-  return _stream.IsOpen() && !_broken;
-}
-
 void Connection::Interrupt() noexcept {
   _interrupted.store(true, std::memory_order_release);
+  _stream.Interrupt();
   absl::MutexLock lock{&_socket_mutex};
   if (_socket >= 0) {
     ::shutdown(_socket, SHUT_RDWR);
   }
 }
 
-void Connection::Wake() noexcept { _stream.Wake(); }
-
 void Connection::ResetError() noexcept {
   _error = {};
   _text.clear();
 }
 
-void Connection::ClientError(int errcode, std::string message) {
+void Connection::ClientError(int errcode, std::string_view message) {
   if (_error.errmsg.empty()) {
-    _error.errcode = errcode;
-    _error.errmsg = message;
+    _error = {.errcode = errcode, .errmsg = std::string{message}};
   }
   absl::StrAppend(&_text, message, "\n");
 }
@@ -309,8 +286,8 @@ void Connection::ServerError(std::string_view body, std::string_view query) {
   _text += FormatDiagnostic(body, query);
 }
 
-void Connection::ConnectFailed(std::string_view identity, std::string message,
-                               int errcode) {
+void Connection::ConnectFailed(std::string_view identity,
+                               std::string_view message, int errcode) {
   _error = {};
   _error.errcode = errcode;
   _error.errmsg = absl::StrCat(identity, ": ", message);
@@ -322,7 +299,7 @@ bool Connection::Lost(bool sending) {
   _transaction = 0;
   const auto& ec = _stream.ErrorCode();
   if (!ec || IsClosedError(ec)) {
-    ClientError(ERRCODE_CONNECTION_FAILURE, std::string{kServerClosed});
+    ClientError(ERRCODE_CONNECTION_FAILURE, kServerClosed);
   } else {
     ClientError(ERRCODE_CONNECTION_FAILURE,
                 absl::StrCat(sending ? "could not send data to server: "
@@ -571,8 +548,8 @@ bool Connection::NegotiateTls(const ConnInfo& conninfo, const ConnHost& host,
   TlsSettings settings;
   try {
     settings = MakeTlsSettings(conninfo);
-  } catch (const SqlException& ex) {
-    ConnectFailed(identity, ex.message(), ERRCODE_CONNECTION_FAILURE);
+  } catch (const irs::SqlError& ex) {
+    ConnectFailed(identity, ex.Message(), ERRCODE_CONNECTION_FAILURE);
     return false;
   }
   if (conninfo.sslnegotiation == SslNegotiation::Postgres) {
@@ -756,7 +733,7 @@ Outcome Connection::Reach(const ConnInfo& conninfo, const ConnHost& host,
   if (!host.IsUnixSocket()) {
     Configure(conninfo);
   } else if (!conninfo.requirepeer.empty()) {
-    const auto uid = PeerUid(_stream.Lowest());
+    const auto uid = PeerUid(_stream.Lowest().native_handle());
     const auto peer = uid ? UserName(*uid) : std::string{};
     if (peer != conninfo.requirepeer) {
       ConnectFailed(
@@ -808,6 +785,15 @@ bool Connection::Connect(const ConnInfo& conninfo,
     ClientError(ERRCODE_CONNECTION_FAILURE, std::string{problem});
     return false;
   }
+  const auto account = _watched ? _watched->GetSchedulerAccount() : nullptr;
+  if (account) {
+    account->interrupts.Listen(*this);
+  }
+  const absl::Cleanup unlisten = [&] {
+    if (account) {
+      account->interrupts.Unlisten(*this);
+    }
+  };
   const bool connected = ConnectHosts(
     *_conninfo, absl::Uniform<uint64_t>(absl::BitGen{}),
     [&](const ConnInfo& arranged, const ConnHost& host, Encryption encryption) {

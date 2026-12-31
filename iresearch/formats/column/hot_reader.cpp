@@ -30,8 +30,10 @@
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -112,7 +114,7 @@ duckdb::BaseStatistics FlatChunkStatistics(const duckdb::LogicalType& type,
   auto stats = ChunkStatistics(type, chunk.data, chunk.count);
   if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS &&
       duckdb::BaseStatistics::CanHaveSum(type)) {
-    duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
+    irs::Resolve<duckdb::FixedWidthTypes>(type.InternalType(), [&]<typename T> {
       if constexpr (duckdb::SUMMABLE<T>) {
         stats.SetSum(duckdb::SumOfValues(
           duckdb::FlatVector::GetData<T>(chunk.data),
@@ -131,7 +133,7 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
   const ChunkView chunk{data, count};
   auto stats = duckdb::BaseStatistics::CreateEmpty(type);
   if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
-    duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
+    irs::Resolve<duckdb::FixedWidthTypes>(type.InternalType(), [&]<typename T> {
       CollectNumeric<T>(stats, chunk);
     });
     return stats;
@@ -153,19 +155,19 @@ duckdb::BaseStatistics HotChunkStats::Get(const duckdb::LogicalType& type,
   if (chunk.count != STANDARD_VECTOR_SIZE) {
     return FlatChunkStatistics(type, chunk);
   }
-  const auto [it, fresh] =
-    _full.try_emplace(chunk.data.GetBufferRef().get(),
-                      duckdb::BaseStatistics::CreateUnknown(type));
-  if (fresh) {
-    it->second = FlatChunkStatistics(type, chunk);
+  auto& full = _full[chunk.data.GetBufferRef().get()];
+  if (!full) {
+    full = FlatChunkStatistics(type, chunk);
   }
-  return it->second.Copy();
+  return full->Copy();
 }
 
 void HotChunkStats::Seed(const WriteChunk& chunk,
                          const duckdb::BaseStatistics& stats) {
   SDB_ASSERT(chunk.count == STANDARD_VECTOR_SIZE);
-  _full.try_emplace(chunk.data.GetBufferRef().get(), stats.Copy());
+  if (auto& full = _full[chunk.data.GetBufferRef().get()]; !full) {
+    full = stats.Copy();
+  }
 }
 
 void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
@@ -174,12 +176,12 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
     UpdateDistinct(out, mode, chunk.data, chunk.count, _hashes);
     return;
   }
-  auto& full = _full_distinct[chunk.data.GetBufferRef().get()];
-  if (!full) {
-    full = std::make_unique<duckdb::DistinctStatistics>();
-    UpdateDistinct(*full, mode, chunk.data, chunk.count, _hashes);
+  const auto [full, added] =
+    _full_distinct.try_emplace(chunk.data.GetBufferRef().get());
+  if (added) {
+    UpdateDistinct(full->second, mode, chunk.data, chunk.count, _hashes);
   }
-  out.Merge(*full);
+  out.Merge(full->second);
 }
 
 std::unique_ptr<ColumnReader> HotColumnReader::Make(StagedColumn&& column,
@@ -230,9 +232,8 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
         duckdb::VectorOperations::Copy(*source, chunk.data, from + take, from,
                                        chunk.count);
       } else {
-        for (duckdb::idx_t i = 0; i < take; ++i) {
-          duckdb::FlatVector::SetNull(chunk.data, chunk.count + i, true);
-        }
+        duckdb::FlatVector::SetNulls(chunk.data, chunk.count,
+                                     chunk.count + take);
       }
       chunk.count += take;
       from += take;
@@ -380,6 +381,12 @@ HotColumnReader::HotColumnReader(
   _row_count = rows;
   if (DataBlocks().empty()) {
     _stats = duckdb::BaseStatistics::CreateUnknown(_type).ToUnique();
+    if (_stats->GetStatsType() == duckdb::StatisticsType::STRUCT_STATS) {
+      for (size_t i = 0; i < _children.size(); ++i) {
+        duckdb::StructStats::SetChildStats(*_stats, i,
+                                           _children[i]->MergedStatistics());
+      }
+    }
   }
 }
 
@@ -399,12 +406,11 @@ size_t HotColumnReader::ChunkOf(uint64_t row) const noexcept {
 
 void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
                                duckdb::Vector& out, duckdb::idx_t out_offset,
-                               bool share_strings) const {
+                               bool share_strings,
+                               const ScanColumn& column) const {
   while (count != 0) {
     if (row >= _row_count) {
-      for (duckdb::idx_t i = 0; i < count; ++i) {
-        duckdb::FlatVector::SetNull(out, out_offset + i, true);
-      }
+      duckdb::FlatVector::SetNulls(out, out_offset, out_offset + count);
       return;
     }
     const auto chunk = ChunkOf(row);
@@ -412,9 +418,14 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
     const auto take =
       std::min<duckdb::idx_t>(count, _chunks[chunk].count - in_chunk);
     const auto& source = _chunks[chunk].data;
-    if (share_strings &&
-        source.GetType().InternalType() == duckdb::PhysicalType::VARCHAR &&
-        source.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
+    if (column.Derived()) {
+      column.Derive(
+        source, take, [&](duckdb::idx_t i) { return in_chunk + i; }, out,
+        [&](duckdb::idx_t i) { return out_offset + i; });
+    } else if (share_strings &&
+               source.GetType().InternalType() ==
+                 duckdb::PhysicalType::VARCHAR &&
+               source.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
       std::copy_n(
         duckdb::FlatVector::GetData<duckdb::string_t>(source) + in_chunk, take,
         duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out) + out_offset);
@@ -439,14 +450,14 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
   }
 }
 
-bool HotColumnReader::FetchPoint(PointReader&, uint64_t row,
+bool HotColumnReader::FetchPoint(PointReader& reader, uint64_t row,
                                  duckdb::Vector& out,
                                  duckdb::idx_t out_offset) const {
   if (row >= _row_count) {
     duckdb::FlatVector::SetNull(out, out_offset, true);
     return false;
   }
-  CopyRows(row, 1, out, out_offset, true);
+  CopyRows(row, 1, out, out_offset, true, reader.Column());
   return duckdb::FlatVector::Validity(out).RowIsValid(out_offset);
 }
 
@@ -478,7 +489,7 @@ duckdb::idx_t HotColumnReader::Scan(ScanState& s, duckdb::Vector& result,
 duckdb::idx_t HotColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
                                          duckdb::idx_t count,
                                          duckdb::idx_t result_offset) const {
-  CopyRows(s.st.offset_in_column, count, result, result_offset, true);
+  CopyRows(s.st.offset_in_column, count, result, result_offset, true, s.column);
   s.st.offset_in_column += count;
   return count;
 }
@@ -492,7 +503,7 @@ duckdb::idx_t HotColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE, "GatherFilter decodes one vector");
   s.st.offset_in_column = anchor + span;
-  if (anchor < _row_count) {
+  if (anchor < _row_count && !s.column.Derived()) {
     const auto chunk = ChunkOf(anchor);
     const auto in_chunk = static_cast<duckdb::idx_t>(anchor - _starts[chunk]);
     const auto& source = _chunks[chunk].data;
@@ -505,7 +516,7 @@ duckdb::idx_t HotColumnReader::GatherFilter(
   }
   scratch.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::FlatVector::ValidityMutable(scratch).SetAllValid(span);
-  CopyRows(anchor, span, scratch, 0, false);
+  CopyRows(anchor, span, scratch, 0, false, s.column);
   return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
 }
 

@@ -216,6 +216,13 @@ s	mn	mx	c
 $3.00	-$0.30	$2.20	3
 
 
+query
+SELECT any_value(x) AS a, any_value(x ORDER BY i DESC) AS l FROM (VALUES (1, NULL), (2, '2.20'::money), (3, NULL)) t(i, x);
+----
+a	l
+$2.20	$2.20
+
+
 statement error
 SELECT sum(x) FROM (VALUES ('92233720368547758.07'::money), ('0.01'::money)) t(x);
 ----

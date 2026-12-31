@@ -17,8 +17,9 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -38,17 +39,8 @@ ChildFieldIDs ChildFieldIDs::Copy() const {
 }
 
 optional_ptr<const FieldID> ChildFieldIDs::Find(const Identifier& name) const {
-  auto it = ids->find(name);
-  if (it == ids->end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return irs::FindIn(*ids, name);
 }
-
-FieldID::FieldID() : set(false) {}
-
-FieldID::FieldID(int32_t field_id_p, bool nullable_p)
-  : set(true), nullable(nullable_p), field_id(field_id_p) {}
 
 FieldID FieldID::Copy() const {
   FieldID result;
@@ -111,10 +103,10 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
   }
   const auto& struct_type = field_ids_value.type();
   if (struct_type.id() != LogicalTypeId::STRUCT) {
-    throw BinderException(
-      "Expected FIELD_IDS to be a STRUCT, e.g., {col1: 42, col2: {%s: 43, "
-      "nested_col: 44}, col3: 44}",
-      FieldID::DUCKDB_FIELD_ID);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Expected FIELD_IDS to be a STRUCT, e.g., {col1: 42, col2: {",
+              FieldID::DUCKDB_FIELD_ID, ": 43, nested_col: 44}, col3: 44}"));
   }
   const auto& struct_children = StructValue::GetChildren(field_ids_value);
   D_ASSERT(StructType::GetChildTypes(struct_type).size() ==
@@ -130,21 +122,24 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
     if (!found) {
       const auto first_named = absl::c_find_if(
         columns, [](const auto& entry) { return !entry.first.empty(); });
-      throw BinderException(
-        "Column name \"%s\" specified in FIELD_IDS not found. Consider using "
-        "WRITE_PARTITION_COLUMNS if this "
-        "column is a partition column. Available column names: [%s]",
-        written.GetIdentifierName(),
-        absl::StrJoin(first_named, columns.end(), ", ",
-                      [](std::string* out, const auto& entry) {
-                        absl::StrAppend(out, entry.first);
-                      }));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("Column name \"", written.GetIdentifierName(),
+                "\" specified in FIELD_IDS not found. Consider using "
+                "WRITE_PARTITION_COLUMNS if this column is a partition column. "
+                "Available column names: [",
+                absl::StrJoin(first_named, columns.end(), ", ",
+                              [](std::string* out, const auto& entry) {
+                                absl::StrAppend(out, entry.first);
+                              }),
+                "]"));
     }
     const auto& [col_name, col_type] = columns[found.position];
-    if (field_ids.ids->contains(col_name)) {
-      throw BinderException(
-        "Column \"%s\" specified more than once in FIELD_IDS",
-        col_name.GetIdentifierName());
+    const auto [entry, is_new] = field_ids.ids->try_emplace(col_name);
+    if (!is_new) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                      ERR_MSG("Column \"", col_name.GetIdentifierName(),
+                              "\" specified more than once in FIELD_IDS"));
     }
 
     const auto& child_value = struct_children[i];
@@ -171,14 +166,15 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
       field_id_value = &child_value;
     }
 
-    FieldID field_id;
+    auto& field_id = entry->second;
     if (field_id_value) {
       const auto integer_value =
         field_id_value->DefaultCastAs(LogicalType::INTEGER);
       const uint32_t field_id_int = IntegerValue::Get(integer_value);
       if (!unique_field_ids.insert(field_id_int).second) {
-        throw BinderException("Duplicate field_id %s found in FIELD_IDS",
-                              integer_value.ToString());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Duplicate field_id ", integer_value.ToString(),
+                                " found in FIELD_IDS"));
       }
       field_id = FieldID(UnsafeNumericCast<int32_t>(field_id_int));
     }
@@ -186,19 +182,18 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
       field_id.nullable =
         BooleanValue::Get(nullable_value->DefaultCastAs(LogicalType::BOOLEAN));
     }
-    auto inserted = field_ids.ids->emplace(col_name, std::move(field_id));
-    D_ASSERT(inserted.second);
 
     if (child_field_ids_value) {
       if (!HasNamedChildren(col_type)) {
-        throw BinderException(
-          "Column \"%s\" with type \"%s\" cannot have a nested FIELD_IDS "
-          "specification",
-          col_name.GetIdentifierName(), magic_enum::enum_name(col_type.id()));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Column \"", col_name.GetIdentifierName(), "\" with type \"",
+                  magic_enum::enum_name(col_type.id()),
+                  "\" cannot have a nested FIELD_IDS specification"));
       }
-      ParseFieldIDs(*child_field_ids_value,
-                    inserted.first->second.child_field_ids, unique_field_ids,
-                    NamedChildTypes(col_type, element), element);
+      ParseFieldIDs(*child_field_ids_value, field_id.child_field_ids,
+                    unique_field_ids, NamedChildTypes(col_type, element),
+                    element);
     }
   }
 }

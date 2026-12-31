@@ -20,6 +20,7 @@
 
 #include "server/function/scalar/comparison/row_comparison.hpp"
 
+#include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -27,6 +28,8 @@
 #include <bit>
 
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -111,8 +114,8 @@ struct RowComparisonState final : public FunctionLocalState {
     const auto& children = expr.GetChildren();
     const auto width = children.size() / 2;
     for (idx_t pair = 0; pair < width; pair++) {
-      dense.push_back(pair == 0 || (EvaluatesForFree(*children[pair]) &&
-                                    EvaluatesForFree(*children[width + pair])));
+      dense.push_back(EvaluatesForFree(*children[pair]) &&
+                      EvaluatesForFree(*children[width + pair]));
     }
   }
 
@@ -209,10 +212,10 @@ void CompareRows(DataChunk& args, ExpressionState& state, uint64_t* holds,
   auto& lstate = downCast<RowComparisonState>(
     *ExecuteFunctionState::GetFunctionState(state));
   auto& executor = *state.root.executor;
-  alignas(64) uint64_t tied[ROW_MASK_WORDS];
-  alignas(64) uint64_t ordered[ROW_MASK_WORDS];
-  alignas(64) uint64_t equal[ROW_MASK_WORDS];
-  alignas(64) uint64_t valid[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t tied[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t ordered[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t equal[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t valid[ROW_MASK_WORDS];
   std::fill_n(tied, words, ~uint64_t(0));
   if (count % 64 != 0) {
     tied[words - 1] = (uint64_t(1) << (count % 64)) - 1;
@@ -222,7 +225,7 @@ void CompareRows(DataChunk& args, ExpressionState& state, uint64_t* holds,
     auto& left = args.data[pair];
     auto& right = args.data[width + pair];
     uint64_t any_tied = 0;
-    if (lstate.dense[pair]) {
+    if (pair == 0 || (!executor.lazy_columns && lstate.dense[pair])) {
       executor.ExecuteArgument(state, pair, nullptr, count, left);
       executor.ExecuteArgument(state, width + pair, nullptr, count, right);
       ComparePair(lstate, last ? lstate.type : lstate.strict, left, right,
@@ -333,11 +336,11 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
     validity.SetInvalid(row);
     tied[row] = 0;
   };
-  alignas(64) uint64_t tied_mask[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t tied_mask[ROW_MASK_WORDS];
   while (any_tied) {
     pair++;
     const auto last = pair + 1 == width;
-    const auto lazy = !lstate.dense[pair];
+    const auto lazy = executor.lazy_columns || !lstate.dense[pair];
     auto& left = args.data[pair];
     auto& right = args.data[width + pair];
     auto rows = count;
@@ -396,8 +399,8 @@ idx_t RowComparisonSelect(DataChunk& args, ExpressionState& state,
                           optional_ptr<SelectionVector> true_sel,
                           optional_ptr<SelectionVector> false_sel) {
   D_ASSERT(true_sel);
-  alignas(64) uint64_t holds[ROW_MASK_WORDS]{};
-  alignas(64) uint64_t nulls[ROW_MASK_WORDS]{};
+  ABSL_CACHELINE_ALIGNED uint64_t holds[ROW_MASK_WORDS]{};
+  ABSL_CACHELINE_ALIGNED uint64_t nulls[ROW_MASK_WORDS]{};
   CompareRows(args, state, holds, nulls);
   return SplitSelection(holds, args.size(), sel, *true_sel, false_sel);
 }
@@ -432,7 +435,8 @@ std::string RowComparisonToString(FunctionToStringInput& input) {
 
 std::unique_ptr<FunctionData> RowComparisonBind(
   BindScalarFunctionInput& input) {
-  throw BinderException("%s is for internal use only", RowCompareFun::Name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(RowCompareFun::Name, " is for internal use only"));
 }
 
 void RowComparisonSerialize(Serializer& serializer,
@@ -483,14 +487,10 @@ std::unique_ptr<Expression> RowComparison::Create(
       comparisons.push_back(BoundComparisonExpression::Create(
         type, std::move(left[i]), std::move(right[i])));
     }
-    if (comparisons.size() == 1) {
-      return std::move(comparisons[0]);
-    }
-    auto conjunction = std::make_unique<BoundConjunctionExpression>(
+    return BoundConjunctionExpression::Create(
       type == ExpressionType::COMPARE_EQUAL ? ExpressionType::CONJUNCTION_AND
-                                            : ExpressionType::CONJUNCTION_OR);
-    conjunction->GetChildrenMutable() = std::move(comparisons);
-    return std::move(conjunction);
+                                            : ExpressionType::CONJUNCTION_OR,
+      std::move(comparisons));
   }
   std::vector<LogicalType> arguments;
   std::vector<std::unique_ptr<Expression>> children;

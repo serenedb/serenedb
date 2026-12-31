@@ -39,6 +39,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -56,6 +57,7 @@
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/parameter.hpp"
+#include "server/parser/expression/positional_reference.hpp"
 #include "server/parser/expression/subquery.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/parser/keyword_reference.hpp"
@@ -83,7 +85,6 @@ using sdb::catalog::CatalogView;
 using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::LocalRelation;
-using sdb::catalog::NameSet;
 using sdb::catalog::Object;
 using sdb::catalog::TreeReader;
 using sdb::catalog::TypeDefinition;
@@ -149,12 +150,9 @@ std::optional<BoundStatement> BindIfTyped(Binder& binder,
                                           RoutineBody body) {
   try {
     return binder.BindBody(function, std::move(body));
-  } catch (const Exception& error) {
-    if (ErrorData{error}.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
-      throw;
-    }
+  } catch (const irs::ParameterNotResolved&) {
+    return std::nullopt;
   }
-  return std::nullopt;
 }
 
 const Expression& InconsistentPart(const Expression& expression) {
@@ -314,6 +312,7 @@ class Creation final {
     const auto copy = tree->Copy();
     if (in.place == StoredPlace::ViewQuery) {
       binder->AddBoundView(in.holder);
+      binder->LeaveTextBodies();
       TakeColumns(binder->Bind(*copy), result);
       return;
     }
@@ -333,7 +332,8 @@ class Creation final {
     switch (in.place) {
       case StoredPlace::ColumnDefault:
       case StoredPlace::DomainDefault: {
-        ConstantBinder constant{*binder, binder->context, "DEFAULT value"};
+        ConstantBinder constant{*binder, binder->context, "DEFAULT value",
+                                ERRCODE_FEATURE_NOT_SUPPORTED};
         const auto bound = Bind(constant, copy);
         if (in.place == StoredPlace::DomainDefault && bound->IsFoldable()) {
           ExpressionExecutor::EvaluateScalar(binder->context, *bound);
@@ -359,11 +359,24 @@ class Creation final {
       case StoredPlace::TableCheck:
         return RequireCondition(*BindOwnRow(RowBinder::kCheck, copy));
       default: {
-        const auto bound =
-          BindRow(view.Get(in.holder.header.parent), RowBinder::kIndex, copy);
+        const auto bound = BindRow(*RowSource(), RowBinder::kIndex, copy);
         RequireImmutableKey(*bound);
         return ExpressionBinder::GetExpressionReturnType(*bound);
       }
+    }
+  }
+
+  const Object* RowSource() const {
+    switch (in.place) {
+      case StoredPlace::StoredColumn:
+      case StoredPlace::VirtualColumn:
+      case StoredPlace::TableCheck:
+        return &in.holder;
+      case StoredPlace::IndexKey:
+      case StoredPlace::IndexPredicate:
+        return &view.Get(in.holder.header.parent);
+      default:
+        return nullptr;
     }
   }
 
@@ -562,6 +575,43 @@ class Creation final {
   }
 };
 
+std::string_view ColumnAt(const Object& relation, idx_t position) {
+  const auto name_in = [&](const auto& columns) {
+    return position != 0 && position <= columns.size()
+             ? std::string_view{columns[position - 1].name}
+             : std::string_view{};
+  };
+  const auto* table = relation.If<sdb::catalog::TableDefinition>();
+  return table ? name_in(table->columns)
+               : name_in(relation.As<sdb::catalog::ViewDefinition>().columns);
+}
+
+void NamePositions(const Object& relation,
+                   std::unique_ptr<ParsedExpression>& tree) {
+  switch (tree->GetExpressionClass()) {
+    case ExpressionClass::SUBQUERY:
+      return;
+    case ExpressionClass::POSITIONAL_REFERENCE: {
+      const auto name = ColumnAt(
+        relation, downCast<PositionalReferenceExpression>(*tree).Index());
+      if (name.empty()) {
+        return;
+      }
+      auto column = std::make_unique<ColumnRefExpression>(
+        Identifier{name}, Identifier{relation.header.name});
+      column->SetAlias(tree->GetAlias());
+      column->SetQueryLocation(tree->GetQueryLocation());
+      tree = std::move(column);
+      return;
+    }
+    default:
+      ParsedExpressionIterator::EnumerateChildren(
+        *tree, [&](std::unique_ptr<ParsedExpression>& child) {
+          NamePositions(relation, child);
+        });
+  }
+}
+
 template<typename Result, typename Tree>
 Result Written(Creation& creation, std::shared_ptr<Tree> tree, Result result) {
   creation.recorder.Write(*tree);
@@ -589,6 +639,9 @@ StoredExpressionTree Store(Binder& binder, const StoredIn& in,
   CheckStorable(parsed, in.place == StoredPlace::FunctionBody);
   Creation creation{binder, in};
   auto tree = parsed.Copy();
+  if (const auto* relation = creation.RowSource()) {
+    NamePositions(*relation, tree);
+  }
   creation.recorder.Number(*tree);
   StoredExpressionTree result;
   if (in.place == StoredPlace::FunctionBody) {

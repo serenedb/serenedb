@@ -96,7 +96,7 @@ The table below shows the available mathematical functions.
 | [`factorial(x)`](#factorialx)                                          | See the `!` operator. Computes the product of the current integer and all integers below it.                                                                                                   |
 | [`fdiv(x, y)`](#fdivx-y)                                               | Performs integer division (`x // y`) but returns a `DOUBLE` value.                                                                                                                             |
 | [`floor(x)`](#floorx)                                                  | Rounds the number down.                                                                                                                                                                        |
-| [`fmod(x, y)`](#fmodx-y)                                               | Calculates the modulo value. Always returns a `DOUBLE` value.                                                                                                                                  |
+| [`fmod(x, y)`](#fmodx-y)                                               | Calculates the remainder of the floored division of `x` by `y`, which has the sign of `y`.                                                                                                     |
 | [`gamma(x)`](#gammax)                                                  | Interpolation of the factorial of `x - 1`. Fractional inputs are allowed.                                                                                                                      |
 | [`gcd(x, y)`](#gcdx-y)                                                 | Computes the greatest common divisor of `x` and `y`.                                                                                                                                           |
 | [`greatest_common_divisor(x, y)`](#greatest_common_divisorx-y)         | Computes the greatest common divisor of `x` and `y`.                                                                                                                                           |
@@ -343,7 +343,7 @@ Rounds the number down.
 
 #### `fmod(x, y)`
 
-Calculates the modulo value. Always returns a `DOUBLE` value.
+Calculates the remainder of the floored division of `x` by `y`, which has the sign of `y`: `fmod(-10, 3)` is `2`. The `%` operator truncates the division instead, so that `-10 % 3` is `-1`. Returns a `DOUBLE`, or a `FLOAT` for `FLOAT` arguments.
 
 <SqlLogicTest id="reference/sql/functions/numeric/fmod" />
 
@@ -516,7 +516,7 @@ Alias of `round_even(v, s)`. Round to `s` decimal places using the [_rounding ha
 
 #### `round(v NUMERIC, s INTEGER)`
 
-Round to `s` decimal places. Values `s < 0` are allowed.
+Round to `s` decimal places. Values `s < 0` are allowed. A `DECIMAL` is padded with zeros to `s` decimal places, up to 18: `round(0.1, 3)` is `0.100`.
 
 <SqlLogicTest id="reference/sql/functions/numeric/round" />
 
@@ -616,7 +616,7 @@ Truncates the number.
 
 #### `trunc(x, n)`
 
-Truncates the number to `n` decimal places. Values `n < 0` are allowed: `trunc(1.2345, 2)` is `1.23`, and `trunc(1234.5, -2)` is `1200`.
+Truncates the number to `n` decimal places. Values `n < 0` are allowed: `trunc(1.2345, 2)` is `1.23`, and `trunc(1234.5, -2)` is `1200`. A `DECIMAL` is padded with zeros as by `round`.
 
 #### `width_bucket(x, low, high, count)`
 

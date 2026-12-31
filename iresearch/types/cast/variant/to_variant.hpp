@@ -11,17 +11,15 @@
 
 #pragma once
 
-#include "iresearch/types/cast/variant/array_to_variant.hpp"
 #include "iresearch/types/cast/variant/json_to_variant.hpp"
-#include "iresearch/types/cast/variant/list_to_variant.hpp"
+#include "iresearch/types/cast/variant/nested_to_variant.hpp"
 #include "iresearch/types/cast/variant/primitive_to_variant.hpp"
-#include "iresearch/types/cast/variant/struct_to_variant.hpp"
-#include "iresearch/types/cast/variant/tuple_to_variant.hpp"
 #include "iresearch/types/cast/variant/union_to_variant.hpp"
 #include "iresearch/types/cast/variant/variant_to_variant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 //! * @param source The Vector of arbitrary type to process
 //! * @param result The result Vector to write the variant data to
@@ -39,52 +37,39 @@ bool ConvertToVariant(ToVariantSourceData& source,
                       optional_ptr<const SelectionVector> values_index_selvec,
                       const bool is_root) {
   auto& type = source.vec.GetType();
-
-  auto logical_type = type.id();
-  if (type.IsNested()) {
-    switch (logical_type) {
-      case LogicalTypeId::MAP:
-      case LogicalTypeId::LIST:
-        return ConvertListToVariant<WRITE_DATA, IGNORE_NULLS>(
-          source, result, count, selvec, values_index_selvec, is_root);
-      case LogicalTypeId::ARRAY:
-        return ConvertArrayToVariant<WRITE_DATA, IGNORE_NULLS>(
-          source, result, count, selvec,
-
-          values_index_selvec, is_root);
-      case LogicalTypeId::STRUCT:
-        return ConvertStructToVariant<WRITE_DATA, IGNORE_NULLS>(
-          source, result, count, selvec,
-
-          values_index_selvec, is_root);
-      case LogicalTypeId::TUPLE:
-        return ConvertTupleToVariant<WRITE_DATA, IGNORE_NULLS>(
-          source, result, count, selvec, values_index_selvec, is_root);
-      case LogicalTypeId::UNION:
-        return ConvertUnionToVariant<WRITE_DATA, IGNORE_NULLS>(
-          source, result, count, selvec,
-
-          values_index_selvec, is_root);
-      case LogicalTypeId::VARIANT:
-        return ConvertVariantToVariant<WRITE_DATA, IGNORE_NULLS>(
-          source, result, count, selvec, values_index_selvec, is_root);
-      default:
-        throw NotImplementedException("Can't convert nested type '%s'",
-                                      magic_enum::enum_name(logical_type));
-    };
-  } else {
-    if (type.IsJSONType()) {
-      return ConvertJSONToVariant<WRITE_DATA, IGNORE_NULLS>(
-        source, result, count, selvec,
-
-        values_index_selvec, is_root);
-    } else {
-      return ConvertPrimitiveToVariant<WRITE_DATA, IGNORE_NULLS>(
-        source, result, count, selvec, values_index_selvec, is_root);
+  const auto convert = [&](auto&& function, auto&&... args) {
+    return function(source, result, count, selvec, values_index_selvec, is_root,
+                    args...);
+  };
+  switch (type.id()) {
+    case LogicalTypeId::MAP:
+    case LogicalTypeId::LIST: {
+      const auto entries = source.source_format.GetData<list_entry_t>();
+      return ConvertElementsToVariant<WRITE_DATA, IGNORE_NULLS>(
+        source, result, count, selvec, values_index_selvec, is_root,
+        ListVector::GetChildMutable(source.vec),
+        [&](idx_t row) { return entries[row]; });
     }
+    case LogicalTypeId::ARRAY:
+      return ConvertElementsToVariant<WRITE_DATA, IGNORE_NULLS>(
+        source, result, count, selvec, values_index_selvec, is_root,
+        ArrayVector::GetChildMutable(source.vec),
+        [size = ArrayType::GetSize(type)](idx_t row) {
+          return list_entry_t{row * size, size};
+        });
+    case LogicalTypeId::STRUCT:
+      return convert(ConvertFieldsToVariant<WRITE_DATA, IGNORE_NULLS, true>);
+    case LogicalTypeId::TUPLE:
+      return convert(ConvertFieldsToVariant<WRITE_DATA, IGNORE_NULLS, false>);
+    case LogicalTypeId::UNION:
+      return convert(ConvertUnionToVariant<WRITE_DATA, IGNORE_NULLS>);
+    case LogicalTypeId::VARIANT:
+      return convert(ConvertVariantToVariant<WRITE_DATA, IGNORE_NULLS>);
+    default:
+      return type.IsJSONType()
+               ? convert(ConvertJSONToVariant<WRITE_DATA, IGNORE_NULLS>)
+               : convert(ConvertPrimitiveToVariant<WRITE_DATA, IGNORE_NULLS>);
   }
-  return true;
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

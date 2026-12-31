@@ -44,6 +44,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/search/ann/collector.hpp"
+#include "iresearch/search/ann/maxsim.hpp"
 #include "iresearch/search/ann/root.hpp"
 #include "iresearch/search/ann/shared_floor.hpp"
 #include "iresearch/search/bitset/fold_reach.hpp"
@@ -66,6 +67,7 @@
 #include "server/execution/index_scan/offsets_collector.hpp"
 #include "server/execution/index_scan/plan.hpp"
 #include "server/execution/index_scan/profile.hpp"
+#include "server/execution/index_scan/small_batches.hpp"
 #include "server/execution/index_scan/source/index_source.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
@@ -441,7 +443,7 @@ class ScanBarrier {
 
   void Release(duckdb::TableFunctionInput& input);
 
-  void Abandon() noexcept;
+  void Abandon() noexcept { Finish(State::Failed); }
 
   bool Park(duckdb::TableFunctionInput& input);
 
@@ -544,6 +546,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
     duckdb::LogicalType type;
     std::unique_ptr<duckdb::TableFilter> not_null;
+    std::optional<irs::ScanFilter> split;
     std::vector<std::string_view> extract_path;
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
@@ -794,6 +797,7 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   bool started = false;
   uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
+  std::unique_ptr<SmallBatches> small;
 
   void ReleasePlans() final { root = nullptr; }
 };
@@ -822,14 +826,21 @@ struct TopKLocalState final : public RankedLocalState {
   void ReleasePlans() final { root = nullptr; }
 };
 
-struct AnnLocalState final : public RankedLocalState {
+struct VectorScanLocalState : public RankedLocalState {
+  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
+  irs::ann::MaxSimCandidates maxsim;
+
+  irs::detail::RawVectorReader* Rescorer(const ScanGlobalState& g,
+                                         uint32_t seg);
+};
+
+struct AnnLocalState final : public VectorScanLocalState {
   std::optional<irs::ann::SharedFloor> segment_floor;
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
   uint32_t pool_seg = std::numeric_limits<uint32_t>::max();
   std::vector<irs::ScoreDoc> pending;
   std::vector<irs::ScoreDoc> rescored;
-  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
   std::vector<irs::doc_id_t> rescore_docs;
   std::vector<irs::score_t> rescore_scores;
   ColFilterVerify column_verify;
@@ -838,8 +849,6 @@ struct AnnLocalState final : public RankedLocalState {
 
   void ReleasePlans() final { root = nullptr; }
 };
-
-struct TsDictLocalState;
 
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
@@ -963,6 +972,9 @@ void InitTopKLocal(ScanGlobalState& g, TopKLocalState& l);
 void RunAnnScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, AnnLocalState& l,
                 duckdb::DataChunk& output);
+VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
+                                         duckdb::ClientContext& context,
+                                         const VectorScorerOptions& planned);
 void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& context);
 void InitAnnLocal(ScanGlobalState& g, AnnLocalState& l);
 

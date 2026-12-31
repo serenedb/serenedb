@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -29,6 +31,7 @@ class DictionaryEntry {
   //! lifetime (stable id, no flat fall-through), making it a global dictionary.
   //! Set only via CreateReusableGlobalDictionary.
   bool global_dictionary = false;
+  bool sorted = false;
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
@@ -39,19 +42,24 @@ class DictionaryEntry {
 //! DictionaryEntry
 class DictionaryBuffer : public VectorBuffer {
  public:
-  explicit DictionaryBuffer(const SelectionVector& sel, idx_t sel_count,
-                            std::shared_ptr<DictionaryEntry> entry_p);
+  explicit DictionaryBuffer(const SelectionVector& sel, idx_t sel_count_p,
+                            std::shared_ptr<DictionaryEntry> entry_p)
+    : VectorBuffer(VectorType::DICTIONARY_VECTOR,
+                   VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
+      sel_vector(sel),
+      entry(std::move(entry_p)) {}
   explicit DictionaryBuffer(std::shared_ptr<SelectionData> data,
-                            idx_t sel_count,
-                            std::shared_ptr<DictionaryEntry> entry_p);
+                            idx_t sel_count_p,
+                            std::shared_ptr<DictionaryEntry> entry_p)
+    : VectorBuffer(VectorType::DICTIONARY_VECTOR,
+                   VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
+      sel_vector(std::move(data)),
+      entry(std::move(entry_p)) {}
 
  public:
   idx_t Capacity() const override { return Size(); }
   const SelectionVector& GetSelVector() const { return sel_vector; }
   SelectionVector& GetSelVector() { return sel_vector; }
-  void SetSelVector(const SelectionVector& vector) {
-    this->sel_vector.Initialize(vector);
-  }
   optional_idx GetDictionarySize() const {
     if (entry->data.size() == 0) {
       // FIXME: we should be directly returning entry->data.size(), this should
@@ -60,7 +68,6 @@ class DictionaryBuffer : public VectorBuffer {
     }
     return entry->data.size();
   }
-  void SetDictionaryId(std::string id) { entry->id = std::move(id); }
   const std::string& GetDictionaryId() const { return entry->id; }
 
   DictionaryEntry& GetEntry() { return *entry; }
@@ -114,46 +121,42 @@ class SelectionDataHolder : public AuxiliaryDataHolder {
 
 struct DictionaryVector {
   static void VerifyDictionary(const Vector& vector) {
-#ifdef DUCKDB_DEBUG_NO_SAFETY
-    D_ASSERT(vector.GetVectorType() == VectorType::DICTIONARY_VECTOR);
-#else
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      throw InternalException(
-        "Operation requires a dictionary vector but a non-dictionary vector "
-        "was encountered");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operation requires a dictionary vector but a "
+                              "non-dictionary vector was encountered"));
     }
-#endif
   }
-  static inline const SelectionVector& SelVector(const Vector& vector) {
+  static const SelectionVector& SelVector(const Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.Buffer()).GetSelVector();
   }
-  static inline SelectionVector& SelVector(Vector& vector) {
+  static SelectionVector& SelVector(Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.BufferMutable()).GetSelVector();
   }
-  static inline const Vector& Child(const Vector& vector) {
+  static const Vector& Child(const Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().data;
   }
-  static inline Vector& Child(Vector& vector) {
+  static Vector& Child(Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.BufferMutable()).GetEntry().data;
   }
-  static inline optional_idx DictionarySize(const Vector& vector) {
+  static optional_idx DictionarySize(const Vector& vector) {
     VerifyDictionary(vector);
     const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionarySize();
   }
-  static inline const std::string& DictionaryId(const Vector& vector) {
+  static const std::string& DictionaryId(const Vector& vector) {
     VerifyDictionary(vector);
     const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionaryId();
   }
-  static inline bool CanCacheHashes(const LogicalType& type) {
+  static bool CanCacheHashes(const LogicalType& type) {
     return type.InternalType() == PhysicalType::VARCHAR;
   }
-  static inline bool CanCacheHashes(const Vector& vector) {
+  static bool CanCacheHashes(const Vector& vector) {
     return DictionarySize(vector).IsValid() && !DictionaryId(vector).empty() &&
            CanCacheHashes(vector.GetType());
   }
@@ -171,6 +174,10 @@ struct DictionaryVector {
     return downCast<DictionaryBuffer>(vector.Buffer())
       .GetEntry()
       .global_dictionary;
+  }
+  static bool IsSorted(const Vector& vector) {
+    return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+           downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
   static const Vector& GetCachedHashes(const Vector& input);
 };

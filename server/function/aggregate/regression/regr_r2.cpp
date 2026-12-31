@@ -33,27 +33,15 @@ struct RegrR2State {
   StddevState var_pop_y;
 };
 
-struct RegrR2Operation {
-  static constexpr bool PLAIN_STATE = true;
-
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    CorrOperation::Operation<A_TYPE, B_TYPE, CorrState, OP>(state.corr, y, x,
-                                                            idata);
-    STDDevBaseOperation::Execute<A_TYPE, StddevState>(state.var_pop_x, x);
-    STDDevBaseOperation::Execute<A_TYPE, StddevState>(state.var_pop_y, y);
+struct RegrR2Operation : public PairAggregate<RegrR2Operation> {
+  static PairMoments Moments(const RegrR2State& state) {
+    return CorrOperation::Moments(state.corr);
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    CorrOperation::Combine<CorrState, OP>(source.corr, target.corr,
-                                          aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.var_pop_x, target.var_pop_x, aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.var_pop_y, target.var_pop_y, aggr_input_data);
+  static void SetMoments(RegrR2State& state, const PairMoments& moments) {
+    CorrOperation::SetMoments(state.corr, moments);
+    state.var_pop_x = state.corr.dev_pop_x;
+    state.var_pop_y = state.corr.dev_pop_y;
   }
 
   template<typename T, typename STATE>
@@ -70,19 +58,12 @@ struct RegrR2Operation {
     CorrOperation::Finalize<T, CorrState>(state.corr, target, finalize_data);
     target = pow(target, 2);
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
 }  // namespace
 
 AggregateFunction RegrR2Fun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrR2State, double, double,
-                                                double, RegrR2Operation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrR2State, RegrR2Operation>();
 }
 
 }  // namespace duckdb

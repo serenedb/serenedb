@@ -20,6 +20,7 @@
 
 #include "server/storage/maintenance/merge_executor.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
@@ -135,15 +136,9 @@ std::unique_ptr<duckdb::QueryResult> SubmitMerge(duckdb::ClientContext& context,
 MergeStatement::MergeStatement(duckdb::ClientContext& context, MergePlan& plan)
   : _result{SubmitMerge(context, plan)} {}
 
-void MergeStatement::OnFinished(std::function<void()> callback) {
-  _result->OnFinished(std::move(callback));
-}
-
 void MergeStatement::Finish() {
   _result->Complete();
-  if (_result->HasError()) {
-    _result->ThrowError();
-  }
+  _result->ThrowIfError();
 }
 
 RunningMerge::RunningMerge(duckdb::ClientContext& context,
@@ -152,12 +147,24 @@ RunningMerge::RunningMerge(duckdb::ClientContext& context,
                            const SegmentWriterOptions& options,
                            const MergeProgress& progress, bool presorted)
   : _merge{std::move(directory), id, doc_map, options, progress, presorted},
+    _threads{MergeThreads(context, _merge.Plan())},
     _statement{context, _merge.Plan()} {}
 
 RunningMerge::~RunningMerge() { _merge.Plan().Abort(); }
 
-void RunningMerge::OnFinished(std::function<void()> callback) {
-  _statement.OnFinished(std::move(callback));
+MergeStatus RunningMerge::Status() const noexcept {
+  const auto& plan = _merge.Plan();
+  const auto parts = plan.Parts().Counts();
+  const auto& memory = plan.Memory();
+  // Relaxed loads of two counters: the peak may read stale after the
+  // usage it follows, so clamp to keep memory <= peak.
+  const auto used = memory.Used();
+  return {
+    .parts_done = parts.done,
+    .parts_planned = parts.planned,
+    .memory = used,
+    .peak_memory = std::max(memory.Peak(), used),
+  };
 }
 
 std::optional<WrittenSegment> RunningMerge::Finish() {

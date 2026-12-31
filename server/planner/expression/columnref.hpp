@@ -34,7 +34,6 @@ class BoundColumnRefExpression : public Expression {
 
  public:
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
 
   const ColumnBinding& Binding() const { return binding; }
   ColumnBinding& BindingMutable() { return binding; }
@@ -42,17 +41,13 @@ class BoundColumnRefExpression : public Expression {
   idx_t& DepthMutable() { return depth; }
 
   std::string ToString() const override;
-  Identifier GetName() const override;
 
   bool Equals(const BaseExpression& other) const override;
-  using Expression::Hash;
+  void HashNode(absl::Hasher& hasher) const override;
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
-
- protected:
-  hash_t NodeHash() const override;
 
  private:
   //! Column index set by the binder, used to generate the final
@@ -63,5 +58,14 @@ class BoundColumnRefExpression : public Expression {
   //! expressions inside subqueries.
   idx_t depth;
 };
+
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      TableIndex index, std::span<const LogicalType> types);
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      TableIndex index,
+                      std::span<const std::unique_ptr<Expression>> sources);
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      std::span<const ColumnBinding> bindings,
+                      std::span<const LogicalType> types);
 
 }  // namespace duckdb

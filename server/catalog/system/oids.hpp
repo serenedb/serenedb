@@ -35,8 +35,8 @@ inline constexpr int32_t kLatin1Encoding = 8;
 
 #include "server/catalog/system/generated/catalog_oids.gen.inc"
 
-inline constexpr duckdb::idx_t kPgAmInverted = irs::pg::kMinSystem + 300;
-inline constexpr duckdb::idx_t kPgAmIResearch = irs::pg::kMinSystem + 301;
+inline constexpr duckdb::idx_t kPgAmInverted = irs::pg::kMinFork + 300;
+inline constexpr duckdb::idx_t kPgAmIResearch = irs::pg::kMinFork + 301;
 
 inline constexpr duckdb::idx_t kPgOpclassIvf = irs::pg::kMinSystem + 200;
 inline constexpr duckdb::idx_t kPgOpclassIncluded = irs::pg::kMinSystem + 201;
@@ -52,6 +52,9 @@ inline constexpr duckdb::idx_t kSdbContributorsTable =
   irs::pg::kMinSystem + 405;
 inline constexpr duckdb::idx_t kPgStatProgressCreateTableAsRule =
   irs::pg::kMinSystem + 406;
+inline constexpr duckdb::idx_t kSdbMergesTable = irs::pg::kMinSystem + 407;
+inline constexpr duckdb::idx_t kSdbMergesHistoryTable =
+  irs::pg::kMinSystem + 408;
 
 inline constexpr std::array kForeignDataWrappers{
   irs::pg::SystemObject{irs::pg::kMinSystem + 500, "clickhouse_fdw"},

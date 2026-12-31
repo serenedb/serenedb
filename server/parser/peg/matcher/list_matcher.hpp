@@ -46,7 +46,7 @@ class ListMatcher : public Matcher {
       absl::StrAppend(&result, result.size() > 1 ? " " : "",
                       matcher.get().GetName());
     }
-    result += ")";
+    result += ')';
     return result;
   }
 

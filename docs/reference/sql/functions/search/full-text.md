@@ -73,7 +73,7 @@ A column's terms are bytes when the column is `BYTEA`, unless its dictionary tur
 | [`ts_all(list)`](#ts_all) | AND over a list. |
 | [`ts_compound(must, must_not, should[, min_should_match])`](#ts_compound) | Boolean query (the [`bool`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-bool-query.html) analog). |
 
-#### `ts_phrase(text[, gap, text, ...][, slop := N])` {#ts_phrase}
+#### `ts_phrase(text[, gap, text, ...][, slop := N][, maxwidth := W])` {#ts_phrase}
 
 Match a run of tokens in their indexed order, optionally separated by token gaps.
 
@@ -83,6 +83,7 @@ Match a run of tokens in their indexed order, optionally separated by token gaps
 | `gap` | `INTEGER` or `INTEGER[]` | `0` between successive segments | Number of tokens allowed *between* the two surrounding segments. An integer `N` means exactly `N` tokens between; a two-element array `[min, max]` allows a range, and `[min, NULL]` has no upper bound. `0` means adjacent. |
 | `text, ...` | `VARCHAR`/`BLOB` | — | Further segments, each preceded by its own `gap`. |
 | `slop` | `INTEGER` (named) | `0` | Budget of position moves allowed when lining the query up with the document. Must be between `0` and `65535`; incompatible with `[min, max]` and `[min, NULL]` interval gaps (`slop is incompatible with interval gaps ([min, max])`). |
+| `maxwidth` | `INTEGER` (named) | none | Most positions a match may span, from its first token to its last. Must be between `1` and `2147483647` and at least the narrowest span the phrase allows; cannot be combined with `slop`. |
 
 **How it works.** `ts_phrase` needs `position` on the column's dictionary, or the column's text in the index, as in a table or a column also listed in `INCLUDE`; both return the same rows, and [Phrases without positions](../../../../search/full-text-search.md#phrases-without-positions) describes what the second costs. A [`generate_shingles`](./tokenizers/generate-shingles.md#phrase-search) dictionary without `position` answers a phrase that one of its shingles covers without the column's text. The tokens of each `text` segment must appear adjacent and in order. A dictionary can put several tokens at one position — the synonyms of [`expand_solr_synonyms`](./tokenizers/expand-solr-synonyms.md), or the n-grams of [`generate_ngrams`](./tokenizers/generate-ngrams.md) that start at the same character — and any one of them matches that position: with the synonyms `car, automobile`, `ts_phrase('red car')` also matches `red automobile`. The optional `gap` arguments control how far apart consecutive segments may sit. The gap counts the tokens *between* the two segments — `0` is immediate adjacency, `2` means exactly two intervening tokens. A `[min, max]` array accepts any gap in that inclusive range, and `[min, NULL]` any gap of at least `min` tokens, however far; `[0, NULL]` matches the second segment anywhere after the first, adjacent included. A `NULL` minimum is an error. Without `slop`, order is always preserved: `ts_phrase('a', 0, 'b')` does not match `b a`. A column value holds at most `2147483647` token positions, so a gap is at most `2147483646` and one phrase spans at most `2147483647` positions from its first token to its last; a wider phrase is an error. An open gap counts as its minimum.
 
@@ -104,6 +105,16 @@ The gap form expresses proximity directly. To require `quick` within three token
 <SqlLogicTest id="sql/functions/full_text_search/ts_phrase_open_gap" />
 
 Positions are counted after analysis, so a token the dictionary removes, such as a stop word, leaves no gap. The values of an array column are contiguous, so an open gap can match across elements. With an open gap, every minimal occurrence counts toward the score, weighted by `1 / (1 + extra)`, where `extra` is how many more positions the occurrence spans than the narrowest the phrase allows, so a closer occurrence scores higher than a distant one in an equally long document. Open gaps need `position` or the column's text, like any gap, and cannot be combined with `slop`.
+
+**Width.** `maxwidth := W` bounds the phrase as a whole, where a gap bounds one pair of segments: a match counts only when its first and last tokens lie within `W` positions, gaps included. `quick` to `over` spans five positions in both rows, so `maxwidth := 5` finds them:
+
+<SqlLogicTest id="sql/functions/full_text_search/ts_phrase_max_width" />
+
+With `maxwidth := 4`, neither row matches:
+
+<SqlLogicTest id="sql/functions/full_text_search/ts_phrase_max_width_narrow" />
+
+Positions are counted after analysis: a token the dictionary removes takes none, and a segment the dictionary splits into several tokens takes one per token. A width narrower than the phrase's narrowest match is an error (`maxwidth 2 is narrower than the phrase, which spans at least 3 positions`). Every minimal occurrence that fits counts toward the score with the open-gap weight `1 / (1 + extra)`, so a tighter match scores higher; a width equal to the narrowest match leaves every gap at its minimum, and the phrase matches and scores as one with exact gaps. `maxwidth` cannot be combined with `slop`, and a [`##` part](../../../../search/full-text-search.md#phrase-parts) cannot carry it (`## part must not carry maxwidth`).
 
 **Slop.** `slop := N` spends a budget of `N` position moves to line the query up with the document, shared across the whole phrase: `ts_phrase('quick fox', slop := 1)` matches `quick brown fox`, because shifting `fox` one position costs one unit. An intervening token costs 1 per token and a transposed adjacent pair costs 2, so `slop := 2` also matches `fox quick`. `slop := 0` is an exact phrase.
 
@@ -666,6 +677,7 @@ Parse a single Lucene-style query string into a `TSQUERY`.
 | `"a N-M b"` | Phrase gap: `b` at a distance of `N` to `M` from `a` (`1` is adjacent, `0` the same position). |
 | `"a N-* b"` | Open phrase gap: `b` at least `N` positions after `a`, at any distance. |
 | `fn:ordered(a b c)` | The words in this order, at any distance. |
+| `fn:maxwidth(W fn:ordered(a b c))` | The words in this order, the whole match within `W` positions. |
 | `(a b)` | Grouping. |
 | `a^N` | Boost `a`'s relevance contribution by factor `N`. |
 
@@ -721,6 +733,10 @@ Inside the quotes, digits, a dash and then digits or a star are always read as a
 <SqlLogicTest id="sql/functions/full_text_search/to_tsquery_open_gap" />
 
 <SqlLogicTest id="sql/functions/full_text_search/to_tsquery_ordered" />
+
+`fn:maxwidth(W fn:ordered(...))` is [`ts_phrase`](#ts_phrase)'s `maxwidth := W` over those words: the whole match within `W` positions. A `W` narrower than the words is an error (`maxwidth 2 is narrower than the phrase, which spans at least 3 positions`).
+
+<SqlLogicTest id="sql/functions/full_text_search/to_tsquery_max_width" />
 
 Open gaps have the semantics and scoring described under [`ts_phrase`](#ts_phrase): a repeated word, as in `fn:ordered(a a)`, needs two occurrences, and a closer occurrence scores higher. An open gap cannot be combined with `~N`: `"a 1-* b"~2` is an error (`slop is incompatible with interval gaps (min-max)`); use exact gaps such as `"quick 2-2 fox"~N`, or drop the slop.
 
@@ -970,7 +986,7 @@ Reduce a list of tokens to a [MinHash](./tokenizers/minhash.md) signature and re
 | `tokens` | `LIST(VARCHAR)` or `LIST(BLOB)` | — | The token set to summarize. A `NULL` list yields `NULL`; `NULL` elements are skipped. |
 | `num_hashes` | `INTEGER` | — | Signature width: a constant of at least `1`, or the query fails. |
 
-Every element is hashed to a 64-bit value and the `num_hashes` smallest distinct hashes are kept, each returned as 8 bytes. The result depends only on which distinct tokens the input holds, not on their order or their frequency, and it is shorter than `num_hashes` when the input holds fewer distinct tokens. The components are opaque hashes, so match whole signatures — index the signature as an expression, or build it in the `expression` of a [`sql`](../../statements/create-text-search-dictionary/sql.md) dictionary, and compare with [`ts_any`](#ts_any) where `min_match` is the similarity threshold. The [`minhash` page](./tokenizers/minhash.md) works both shapes through.
+Every element is hashed to a 64-bit value, the same on every server of one SereneDB version, and the `num_hashes` smallest distinct hashes are kept, each returned as 8 bytes. The result depends only on which distinct tokens the input holds, not on their order or their frequency, and it is shorter than `num_hashes` when the input holds fewer distinct tokens. The components are opaque hashes, so match whole signatures — index the signature as an expression, or build it in the `expression` of a [`sql`](../../statements/create-text-search-dictionary/sql.md) dictionary, and compare with [`ts_any`](#ts_any) where `min_match` is the similarity threshold. The [`minhash` page](./tokenizers/minhash.md) works both shapes through.
 
 ## Coming from Elasticsearch {#mapping}
 
@@ -1016,3 +1032,4 @@ Elasticsearch features without a direct SereneDB equivalent, and what to use ins
 - [Inverted Index](../../../../search/index.md) · [Full-Text Search](../../../../search/full-text-search.md)
 - [`tsquery` data type](../../types/tsquery.md)
 - [CREATE TEXT SEARCH DICTIONARY](../../statements/create-text-search-dictionary/index.md)
+- [A text search dictionary is an SQL expression](https://serenedb.com/blog/text-search-dictionary-expressions) — every stage of a dictionary is also a function you can run with `ts_lexize` or in a `SELECT`

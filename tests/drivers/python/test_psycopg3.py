@@ -15,6 +15,7 @@ not on whether psycopg3 happened to materialise a `datetime.date`.
 from __future__ import annotations
 
 import hashlib
+import http.server
 import os
 import re
 import struct
@@ -519,6 +520,61 @@ def test_custom_parameter_and_object_sqlstates():
         c.close()
 
 
+@pytest.mark.parametrize("sql, sqlstate", [
+    ("SELECT a < b FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT a BETWEEN b AND b FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT a IN (SELECT b) FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT coalesce(a, b) FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42804"),
+    ("SELECT CASE WHEN a THEN a ELSE b END FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42804"),
+    ("SELECT (1, 2) = (1, 2, 3)", "42601"),
+    ("SELECT ROW() = ROW()", "0A000"),
+    ("SELECT list_transform([1], x -> nosuch)", "42601"),
+    ("SELECT a FROM (VALUES (1)) v(a) GROUP BY a HAVING b > 1", "42803"),
+    ("SELECT a, b FROM (VALUES (1, 2)) v(a, b) GROUP BY a", "42803"),
+    ("SELECT a FROM (VALUES (1)) v(a), (VALUES (1)) w(a)", "42702"),
+    ("SELECT 'ab' LIKE 'a#' ESCAPE '#'", "22025"),
+    ("SELECT 'a' LIKE 'a' ESCAPE 'xy'", "22025"),
+    ("SELECT 'a' ~ '('", "2201B"),
+    ("SELECT 1 / 0", "22012"),
+    ("CREATE TEMP TABLE computed (x int, y int GENERATED ALWAYS AS (1 / x) VIRTUAL); INSERT INTO computed VALUES (0)",
+     "22012"),
+    ("SELECT 'NaN'::float8::numeric(5, 2)", "0A000"),
+    ("SELECT 1e10::numeric(5, 2)", "22003"),
+    ("SELECT '9999999999 years'::interval", "22015"),
+    ("COPY (SELECT 1) TO '/nosuch/dir/a.csv'", "58P01"),
+])
+def test_sqlstate_names_the_condition(sql, sqlstate):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        with pytest.raises(psycopg.Error) as ei:
+            c.execute(sql)
+    assert ei.value.sqlstate == sqlstate, ei.value
+
+
+@pytest.mark.parametrize("status, sqlstate", [
+    (401, "28000"), (403, "42501"), (404, "58P01"), (412, "40001"), (500, "HV000"),
+])
+def test_sqlstate_of_a_refused_remote_file(status, sqlstate):
+    class Refusal(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_HEAD = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Refusal) as files:
+        threading.Thread(target=files.serve_forever, daemon=True).start()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+            c.execute("SET http_retries = 0")
+            with pytest.raises(psycopg.Error) as ei:
+                c.execute(f"SELECT * FROM read_text('http://127.0.0.1:{files.server_port}/a.txt')")
+        files.shutdown()
+    assert ei.value.sqlstate == sqlstate, ei.value
+
+
 def test_damaged_serialized_statement_sqlstate():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     try:
@@ -817,8 +873,8 @@ def test_execute_job_prepared_rebinds():
 
 def test_file_error_sqlstates():
     """A failed file operation reports the SQLSTATE PostgreSQL gives its cause
-    (undefined_file for a missing directory), and an I/O error without one is
-    io_error (58030), never connection_exception (08000).
+    (undefined_file for a missing file or directory), never
+    connection_exception (08000).
     """
     missing = f"/serenedb_missing_{os.getpid()}/x.csv"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -826,7 +882,7 @@ def test_file_error_sqlstates():
         with c.cursor() as cur:
             cases = [
                 (f"COPY (SELECT 1) TO '{missing}'", "58P01"),
-                (f"SELECT * FROM read_csv('{missing}')", "58030"),
+                (f"SELECT * FROM read_csv('{missing}')", "58P01"),
             ]
             for sql, code in cases:
                 with pytest.raises(psycopg.Error) as ei:
@@ -867,6 +923,23 @@ def test_array_csv_roundtrip():
         with c.cursor() as cur:
             cur.execute(f'DROP TABLE IF EXISTS "{src}"')
             cur.execute(f'DROP TABLE IF EXISTS "{dst}"')
+        c.close()
+
+
+def test_array_parameter_into_declared_size():
+    table = f"rfq_sized_{os.getpid()}"
+    values = [["'a'", "b"], ["it's", "b"], ["", None], ["a, b", "{}"]]
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'CREATE TABLE "{table}" (id int, v text[2])')
+            for i, value in enumerate(values):
+                cur.execute(f'INSERT INTO "{table}" VALUES (%s, %s)', (i, value))
+            cur.execute(f'SELECT v FROM "{table}" ORDER BY id')
+            assert [row[0] for row in cur.fetchall()] == values
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{table}"')
         c.close()
 
 
@@ -1900,6 +1973,53 @@ def test_prepared_multi_statement_command_runs_every_execute():
         finally:
             c.execute(f'DROP TABLE IF EXISTS "{a}"')
             c.execute(f'DROP TABLE IF EXISTS "{b}"')
+
+
+@pytest.mark.parametrize("binary", [False, True])
+def test_a_bignum_is_received_as_a_numeric(binary):
+    values = [0, -1, 9999, 10000, 100010000, 2**127, -(10**60) + 7, int("9" * 1000)]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor(binary=binary) as cur:
+        for value in values:
+            cur.execute(f"SELECT '{value}'::BIGNUM, ARRAY['{value}'::BIGNUM, NULL]")
+            assert [column.type_code for column in cur.description] == [1700, 1231]
+            assert cur.fetchone() == (Decimal(value), [Decimal(value), None]), value
+        if binary:
+            with pytest.raises(psycopg.errors.NumericValueOutOfRange):
+                cur.execute("SELECT repeat('9', 131069)::BIGNUM")
+        else:
+            cur.execute("SELECT repeat('9', 131069)::BIGNUM")
+            assert cur.fetchone() == (Decimal("9" * 131069),)
+
+
+@pytest.mark.parametrize("fmt", ["%s", "%t", "%b"])
+def test_a_numeric_of_any_length_is_sent_to_a_bignum(fmt):
+    values = [
+        Decimal(value)
+        for value in (12, -1, 10**60 + 7, -(10**45), int("9" * 1000), "1.2E+100", "-7E+40")
+    ]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE numerics (id INT, v BIGNUM)")
+        for i, value in enumerate(values):
+            cur.execute(f"INSERT INTO numerics VALUES ({i}, {fmt})", [value])
+            cur.execute(f"SELECT id, v FROM numerics WHERE v = {fmt}", [value])
+            assert cur.fetchall() == [(i, value)]
+        cur.execute(f"SELECT count(*) FROM numerics WHERE v = ANY({fmt}::BIGNUM[])", [values])
+        assert cur.fetchone() == (len(values),)
+
+
+def test_a_bignum_is_copied_in_binary():
+    rows = [(1, Decimal(10**60 + 7)), (2, None), (3, Decimal(-5)), (4, Decimal(0))]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE copied (id INT, v BIGNUM)")
+        with cur.copy("COPY copied FROM STDIN (FORMAT binary)") as copy:
+            copy.set_types(["int4", "numeric"])
+            for row in rows:
+                copy.write_row(row)
+        cur.execute("SELECT id, v FROM copied ORDER BY id")
+        assert cur.fetchall() == rows
+        with cur.copy("COPY (SELECT * FROM copied ORDER BY id) TO STDOUT (FORMAT binary)") as copy:
+            copy.set_types(["int4", "numeric"])
+            assert list(copy.rows()) == rows
 
 
 @pytest.mark.parametrize("fmt", ["%s", "%b"])

@@ -61,9 +61,8 @@ struct RuntimeOptions {
   idx_t external_file_cache_min_memory = DConstants::INVALID_INDEX;
   idx_t allocator_bulk_deallocation_flush_threshold =
     kBulkDeallocationFlushThreshold;
-  irs::containers::FlatHashSet<uint32_t> allowed_configs;
+  irs::containers::FlatHashMap<uint32_t, uint32_t> allowed_configs;
 
-  inline static bool debug_print_bindings = false;
   inline static DebugVerificationMode global_verification_mode =
     DebugVerificationMode::NONE;
 };
@@ -99,13 +98,16 @@ struct RuntimeConfig {
   static idx_t GetSystemMaxAsyncThreads();
   static idx_t GetSystemAvailableMemory();
   static idx_t DefaultMaxMemory();
+  static idx_t DefaultMaxMemory(idx_t available, idx_t machine);
   std::string UserAgent() const;
 
   std::vector<CompressionType> GetDisabledCompressionMethods() const;
   void SetDisabledCompressionMethods(std::vector<CompressionType> methods);
 
   bool CanAccessFile(const std::string& path, FileType type) const;
-  std::string SanitizeAllowedPath(const std::string& path) const;
+  std::string SanitizeAllowedPath(const std::string& path) const {
+    return file_system->CanonicalizePath(path);
+  }
   void SetAllowedDirectories(std::span<const Value> directories);
   void AddAllowedDirectory(const std::string& path);
   void SetAllowedPaths(std::span<const Value> paths);

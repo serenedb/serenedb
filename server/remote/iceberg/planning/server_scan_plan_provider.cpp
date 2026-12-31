@@ -9,18 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/planning/scan_plan_provider.hpp"
 
 namespace duckdb {
-
-ServerSideScanPlanProvider::ServerSideScanPlanProvider(
-  IcebergServerSideScanPlan plan_p)
-  : plan(std::move(plan_p)) {}
-
-void ServerSideScanPlanProvider::LoadManifestList() {}
-
-void ServerSideScanPlanProvider::ReadDeleteManifests(
-  std::span<const idx_t> manifest_indexes, idx_t filter_count) {}
 
 void ServerSideScanPlanProvider::StartDataManifestScan(
   const std::vector<bool>& matching_manifests, idx_t filter_count) {
@@ -41,9 +34,9 @@ ServerSideScanPlanProvider::GetDeleteFiles(
   std::vector<IcebergDeleteFileReference> result;
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= plan.delete_manifests.size()) {
-      throw InternalException(
-        "Selected server-side delete manifest index %llu is out of bounds",
-        manifest_idx);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Selected server-side delete manifest index ",
+                              manifest_idx, " is out of bounds"));
     }
     auto& manifest_list_entry = plan.delete_manifests[manifest_idx];
     auto& manifest_entries = manifest_list_entry.GetManifestEntries();
@@ -58,29 +51,12 @@ ServerSideScanPlanProvider::GetDeleteFiles(
   return result;
 }
 
-bool ServerSideScanPlanProvider::TryGetNextBatch(
-  IcebergDataViewCursor& cursor) {
-  return cursor.has_current_batch || read_state.TryReadBatch(cursor);
-}
-
-void ServerSideScanPlanProvider::FinishScanTasks() {}
-
 bool ServerSideScanPlanProvider::DeleteFileAppliesToDataFile(
   const std::string& data_file_path,
   const IcebergFileIdentity& delete_file) const {
   auto refs = plan.delete_files_by_data_file.find(data_file_path);
   return refs != plan.delete_files_by_data_file.end() &&
          refs->second.count(delete_file);
-}
-
-const std::vector<IcebergManifestListEntry>&
-ServerSideScanPlanProvider::DataManifests() {
-  return plan.data_manifests;
-}
-
-const std::vector<IcebergManifestListEntry>&
-ServerSideScanPlanProvider::DeleteManifests() {
-  return plan.delete_manifests;
 }
 
 }  // namespace duckdb

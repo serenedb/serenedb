@@ -15,11 +15,14 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/temporal_cast.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -102,7 +105,7 @@ string_t StringCast::Operation(interval_t input, StringHeap& heap) {
 
 template<>
 duckdb::string_t StringCast::Operation(uhugeint_t input, StringHeap& heap) {
-  return UhugeintToStringCast::Format(input, heap);
+  return NumericHelper::FormatSigned(input, heap);
 }
 
 idx_t DateToStringCast::Write(date_t input, char* data) {
@@ -143,56 +146,30 @@ duckdb::string_t StringCast::Operation(date_t input, StringHeap& heap) {
     [&](char* data) { return DateToStringCast::Write(input, data); });
 }
 
-template<typename T>
-static idx_t WriteTime(const T input, char* data) {
-  int32_t picos = 0;
-  dtime_t micros(input.value);
-  if (micros.PRECISION < input.PRECISION) {
-    const int64_t scaling = input.PRECISION / micros.PRECISION;
-    picos = UnsafeNumericCast<int32_t>(input.value % scaling);
-    picos *= scaling;
-    micros.value /= scaling;
-  } else {
-    const int64_t scaling = micros.PRECISION / input.PRECISION;
-    micros.value *= scaling;
+template<uint32_t FRACTION_DIGITS>
+static idx_t WriteTime(int64_t value, int64_t units_per_hour, char* data) {
+  const auto time = static_cast<uint64_t>(value);
+  if (time >= 100 * static_cast<uint64_t>(units_per_hour)) [[unlikely]] {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Time ", value, " is out of range"));
   }
-  int32_t time[4];
-  Time::Convert(micros, time[0], time[1], time[2], time[3]);
+  return WriteCivilTime<FRACTION_DIGITS>(data, time);
+}
 
-  char micro_buffer[10] = {};
-  char nano_buffer[6] = {};
-  idx_t time_length = TimeToStringCast::Length(time, micro_buffer);
-  idx_t nano_length = 0;
-  if (picos) {
-    // If there are ps, we need all the µs
-    if (!time[3]) {
-      TimeToStringCast::FormatMicros(time[3], micro_buffer);
-    }
-    time_length = 15;
-    nano_length = 6;
-    nano_length -=
-      NumericCast<idx_t>(TimeToStringCast::FormatMicros(picos, nano_buffer));
-  }
-  D_ASSERT(time_length + nano_length <= TimeToStringCast::MAX_LENGTH);
+idx_t TimeToStringCast::Write(dtime_t time, char* data) {
+  return WriteTime<6>(time.value, Interval::MICROS_PER_HOUR, data);
+}
 
-  TimeToStringCast::Format(data, time_length, time, micro_buffer);
-  memcpy(data + time_length, nano_buffer, nano_length);
-  return time_length + nano_length;
+idx_t TimeToStringCast::Write(dtime_ns_t time, char* data) {
+  return WriteTime<9>(
+    time.value, Interval::MICROS_PER_HOUR * Interval::NANOS_PER_MICRO, data);
 }
 
 template<typename T>
 duckdb::string_t StringAsTime(const T input, StringHeap& heap) {
   return StringVector::WriteToHeap(
     heap.GetAllocator(), TimeToStringCast::MAX_LENGTH,
-    [&](char* data) { return WriteTime(input, data); });
-}
-
-idx_t TimeToStringCast::Write(dtime_t time, char* data) {
-  return WriteTime(time, data);
-}
-
-idx_t TimeToStringCast::Write(dtime_ns_t time, char* data) {
-  return WriteTime(time, data);
+    [&](char* data) { return TimeToStringCast::Write(input, data); });
 }
 
 template<>
@@ -213,70 +190,26 @@ static idx_t WriteTimestamp(const T& input, char* data) {
     return text.size();
   }
 
-  if constexpr (!T::TIMEZONED) {
-    if (T::PRECISION == timestamp_ns_t::PRECISION) {
-      if (const auto size = FormatCivilInstant<CIVIL_NANOS_PER_DAY>(
-            data, Cast::Operation<T, timestamp_ns_t>(input).value)) {
-        return size;
-      }
-    } else {
-      if (const auto size = FormatCivilInstant<CIVIL_MICROS_PER_DAY>(
-            data, Cast::Operation<T, timestamp_us_t>(input).value)) {
-        return size;
-      }
-    }
+  constexpr bool NANOS = T::PRECISION == timestamp_ns_t::PRECISION;
+  constexpr int64_t PER_DAY =
+    NANOS ? CIVIL_NANOS_PER_DAY : CIVIL_MICROS_PER_DAY;
+  using Instant = std::conditional_t<NANOS, timestamp_ns_t, timestamp_us_t>;
+  const auto instant = Cast::Operation<T, Instant>(input).value;
+  auto size = FormatCivilInstant<PER_DAY>(data, instant);
+  if (size == 0) [[unlikely]] {
+    int64_t days;
+    int64_t time;
+    SplitCivilDays<PER_DAY>(instant, days, time);
+    size = DateToStringCast::Write(date_t(static_cast<int32_t>(days)), data);
+    data[size++] = ' ';
+    size +=
+      WriteCivilTime<NANOS ? 9 : 6>(data + size, static_cast<uint64_t>(time));
   }
-  date_t date_entry;
-  dtime_t time_entry;
-  int32_t picos = 0;
-  if (T::PRECISION == timestamp_ns_t::PRECISION) {
-    auto ns = Cast::Operation<T, timestamp_ns_t>(input);
-    Timestamp::Convert(ns, date_entry, time_entry, picos);
-    // Use picoseconds so we have 6 digits
-    picos *= 1000;
-  } else {
-    auto us = Cast::Operation<T, timestamp_us_t>(input);
-    Timestamp::Convert(us, date_entry, time_entry);
+  if constexpr (T::TIMEZONED) {
+    memcpy(data + size, "+00", 3);
+    size += 3;
   }
-
-  int32_t date[3], time[4];
-  Date::Convert(date_entry, date[0], date[1], date[2]);
-  Time::Convert(time_entry, time[0], time[1], time[2], time[3]);
-
-  // format for timestamp is DATE TIME (separated by space)
-  char micro_buffer[6] = {};
-  char nano_buffer[6] = {};
-  const idx_t date_length =
-    DateToStringCast::WriteFields(date[0], date[1], date[2], data);
-  idx_t time_length = TimeToStringCast::Length(time, micro_buffer);
-  idx_t nano_length = 0;
-  if (picos) {
-    // If there are ps, we need all the µs
-    if (!time[3]) {
-      TimeToStringCast::FormatMicros(time[3], micro_buffer);
-    }
-    time_length = 15;
-    nano_length = 6;
-    nano_length -=
-      NumericCast<idx_t>(TimeToStringCast::FormatMicros(picos, nano_buffer));
-  }
-  const idx_t tz_length = T::TIMEZONED ? 3 : 0;
-  const idx_t length = date_length + 1 + time_length + nano_length + tz_length;
-  D_ASSERT(length <= TimestampToStringCast::MAX_LENGTH);
-
-  data += date_length;
-  *data++ = ' ';
-  TimeToStringCast::Format(data, time_length, time, micro_buffer);
-  data += time_length;
-  memcpy(data, nano_buffer, nano_length);
-  data += nano_length;
-
-  if (T::TIMEZONED) {
-    *data++ = '+';
-    *data++ = '0';
-    *data++ = '0';
-  }
-  return length;
+  return size;
 }
 
 template<typename T>
@@ -297,6 +230,17 @@ idx_t TimestampToStringCast::Write(timestamp_ns_t timestamp, char* data) {
 template<>
 duckdb::string_t StringCast::Operation(timestamp_t input, StringHeap& heap) {
   return StringFromTimestamp<timestamp_t>(input, heap);
+}
+
+template<>
+duckdb::string_t StringCast::Operation(timestamp_sec_t input,
+                                       StringHeap& heap) {
+  return Operation(TemporalCast::FromTimestamp<timestamp_t>(input), heap);
+}
+
+template<>
+duckdb::string_t StringCast::Operation(timestamp_ms_t input, StringHeap& heap) {
+  return Operation(TemporalCast::FromTimestamp<timestamp_t>(input), heap);
 }
 
 template<>

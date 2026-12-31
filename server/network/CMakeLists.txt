@@ -33,7 +33,7 @@ target_sources(
         http/router.cpp
         http/routes.cpp
         http/session.cpp
-        http/status_code.cpp
+        http/status.cpp
         http/test/handlers.cpp
         io/thread_pool.cpp
         listen_protocol.cpp
@@ -41,6 +41,7 @@ target_sources(
         pg/bind_decoder.cpp
         pg/client.cpp
         pg/command_tag.cpp
+        pg/cursor.cpp
         pg/conninfo.cpp
         pg/handshake.cpp
         pg/scram_messages.cpp
@@ -66,3 +67,4 @@ add_library(
     pg/listen.cpp
 )
 target_link_libraries(serene_listeners PRIVATE sereneserver)
+sdb_precompile_headers(serene_listeners REUSE_FROM sereneserver)

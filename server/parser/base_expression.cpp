@@ -11,7 +11,6 @@
 
 #include "server/parser/base_expression.hpp"
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -125,19 +124,26 @@ static int FigureColnameInternal(const BaseExpression& expr,
           return 2;
         case SubqueryType::SCALAR:
           // PG: EXPR_SUBLINK -- get column name of the subquery's single target
-          if (subquery.Subquery() && subquery.Subquery()->node &&
+          name = subquery.GetAlias().GetIdentifierName();
+          if (name.empty() && subquery.Subquery() &&
+              subquery.Subquery()->node &&
               subquery.Subquery()->node->type == QueryNodeType::SELECT_NODE) {
             auto& select = downCast<SelectNode>(*subquery.Subquery()->node);
             if (select.select_list.size() == 1) {
               auto& target = *select.select_list[0];
-              if (!target.GetAlias().empty()) {
-                name = target.GetAlias().GetIdentifierName();
-                return 2;
+              name = target.GetAlias().GetIdentifierName();
+              if (name.empty()) {
+                FigureColnameInternal(target, name);
               }
-              return FigureColnameInternal(target, name);
             }
           }
-          return 0;
+          if (name.empty()) {
+            name = BaseExpression::ANONYMOUS_COLUMN_NAME;
+          }
+          return 2;
+        case SubqueryType::ARRAY:
+          name = "array";
+          return 2;
         // As with other operator-like nodes, these have no names
         default:
           return 0;
@@ -200,11 +206,6 @@ static int FigureColnameInternal(const BaseExpression& expr,
 }
 
 Identifier BaseExpression::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return Identifier(ToString());
-  }
-#endif
   return !alias.empty() ? alias : Identifier(ToString());
 }
 
@@ -227,7 +228,5 @@ bool BaseExpression::Equals(const BaseExpression& other) const {
   }
   return true;
 }
-
-void BaseExpression::Verify() const {}
 
 }  // namespace duckdb

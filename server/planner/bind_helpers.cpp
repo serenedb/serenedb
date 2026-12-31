@@ -19,10 +19,11 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/table_function.hpp"
@@ -146,24 +147,29 @@ void ParseColumnsParameter(ClientContext& context, const Value& value,
                            std::vector<LogicalType>& types) {
   auto& type = value.type();
   if (type.id() != LogicalTypeId::STRUCT) {
-    throw BinderException(
-      "%s \"columns\" requires a struct of column names and type names",
-      function);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function,
+              " \"columns\" requires a struct of column names and type names"));
   }
   auto& children = StructValue::GetChildren(value);
   for (idx_t i = 0; i < children.size(); i++) {
     auto& name = StructType::GetChildName(type, i);
     auto column_type = TypeOfOption(context, children[i]);
     if (!column_type) {
-      throw BinderException(
-        "%s requires a type specification as string for column \"%s\"",
-        function, name.GetIdentifierName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(function,
+                " requires a type specification as string for column \"",
+                name.GetIdentifierName(), "\""));
     }
     names.emplace_back(name);
     types.push_back(std::move(*column_type));
   }
   if (names.empty()) {
-    throw BinderException("%s \"columns\" needs at least one column", function);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function, " \"columns\" needs at least one column"));
   }
 }
 
@@ -171,8 +177,9 @@ std::vector<idx_t> ParseColumnsOrdered(std::span<const Value> set,
                                        std::span<const Identifier> names,
                                        const Identifier& option_name) {
   if (set.empty()) {
-    throw BinderException("%s expects a column list or * as parameter",
-                          option_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(option_name),
+                            " expects a column list or * as parameter"));
   }
   const NameIndex known{names};
   std::vector<idx_t> columns;
@@ -182,13 +189,16 @@ std::vector<idx_t> ParseColumnsOrdered(std::span<const Value> set,
     const auto written = value.ToString();
     const auto column = known.FindListed(written);
     if (!column) {
-      throw BinderException(
-        "%s expected to find %s, but it was not found in the table",
-        option_name, written);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG(SQLQuotedIdentifier::ToString(option_name),
+                              " expected to find ", written,
+                              ", but it was not found in the table"));
     }
     if (is_listed[column.position]) {
-      throw BinderException("%s does now allow duplicate columns (found: %s)",
-                            option_name, written);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+        ERR_MSG(SQLQuotedIdentifier::ToString(option_name),
+                " does now allow duplicate columns (found: ", written, ")"));
     }
     is_listed[column.position] = true;
     columns.push_back(column.position);
@@ -210,8 +220,9 @@ std::vector<idx_t> ParseColumnsOrdered(const Value& value,
       absl::c_iota(result, 0);
       return result;
     }
-    throw BinderException("%s expects a column list or * as parameter",
-                          option_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(option_name),
+                            " expects a column list or * as parameter"));
   }
   auto& children = ListValue::GetChildren(value);
   // accept '*' as single argument

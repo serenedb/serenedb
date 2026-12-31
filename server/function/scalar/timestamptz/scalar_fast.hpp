@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/add.hpp"
@@ -28,8 +30,8 @@
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
@@ -52,7 +54,7 @@ struct ICUScalarFast {
     return true;
   }
 
-  static inline bool Usable(const ICUDateFunc::BindData& info) {
+  static bool Usable(const ICUDateFunc::BindData& info) {
     return info.lut && info.lut->IsValid();
   }
 
@@ -161,6 +163,83 @@ struct ICUScalarFast {
     return true;
   }
 
+  class Moment final {
+   public:
+    static std::optional<Moment> Of(const ZoneLUT& lut, int64_t micros) {
+      const auto period = lut.PeriodAround(micros);
+      if (!period) {
+        return std::nullopt;
+      }
+      Moment moment;
+      moment._micros = micros;
+      moment._period = *period;
+      int64_t days = 0;
+      SplitCivilDays<CIVIL_MICROS_PER_DAY>(micros + period->offset, days,
+                                           moment._time);
+      int32_t year = 0;
+      int32_t month = 0;
+      Date::Convert(date_t(static_cast<int32_t>(days)), year, month,
+                    moment._day);
+      moment._month = int64_t{year} * 12 + month - 1;
+      return moment;
+    }
+
+    [[gnu::always_inline]] bool TryAddWithinPeriod(interval_t interval,
+                                                   int64_t& result) const {
+      if (interval.months != 0 || !AddsFewDays(interval)) {
+        return false;
+      }
+      const auto after = [&](int64_t micros) {
+        return static_cast<int64_t>(static_cast<uint64_t>(micros) +
+                                    static_cast<uint64_t>(interval.micros));
+      };
+      const auto by_days =
+        _micros + int64_t{interval.days} * Interval::MICROS_PER_DAY;
+      result = after(by_days);
+      return _period.Contains(by_days) && _period.Contains(after(_micros)) &&
+             _period.Contains(result);
+    }
+
+    bool TryAdd(const ZoneLUT& lut, interval_t interval,
+                int64_t& result) const {
+      const bool adds_time_last =
+        interval.micros == 0 ||
+        (interval.months >= 0 && interval.days >= 0 && interval.micros > 0);
+      if (!adds_time_last || !AddsFewDays(interval) ||
+          (interval.months != 0 && interval.days != 0)) {
+        return TryAddInterval(lut, timestamp_tz_t{_micros}, interval, result);
+      }
+      if (interval.months == 0) {
+        return ICUTimeBucketFast::TryCalendarAddDays(
+                 lut, _micros, _period.offset, _time, interval.days, result) &&
+               TryAddOperator::Operation(result, interval.micros, result);
+      }
+      const int64_t index = _month + interval.months;
+      const auto year = DateTrunc::FloorDiv<int64_t>(index, 12);
+      if (year < 1 || year > 9999) {
+        return false;
+      }
+      const auto month = static_cast<int32_t>(index - year * 12) + 1;
+      const auto day =
+        std::min(_day, Date::MonthDays(static_cast<int32_t>(year), month));
+      const auto date = Date::FromDate(static_cast<int32_t>(year), month, day);
+      return lut.TryResolve(
+               int64_t{date.days} * Interval::MICROS_PER_DAY + _time, result) &&
+             TryAddOperator::Operation(result, interval.micros, result);
+    }
+
+   private:
+    static bool AddsFewDays(interval_t interval) noexcept {
+      return interval.days >= -MAX_DAYS && interval.days <= MAX_DAYS;
+    }
+
+    int64_t _micros = 0;
+    int64_t _time = 0;
+    int64_t _month = 0;
+    int32_t _day = 0;
+    ZonePeriod _period;
+  };
+
   enum class Operation : uint8_t {
     ADD,
     SUBTRACT,
@@ -217,16 +296,15 @@ struct ICUScalarFast {
     return true;
   }
 
-  static inline void Components(date_t date, dtime_t time, int64_t offset,
-                                int32_t (&data)[8]) {
+  static void Components(date_t date, dtime_t time, int64_t offset,
+                         int32_t (&data)[8]) {
     Date::Convert(date, data[0], data[1], data[2]);
     Time::Convert(time, data[3], data[4], data[5], data[6]);
     data[7] = int32_t(offset / Interval::MICROS_PER_SEC);
   }
 
   template<typename WRITE>
-  static inline void Emit(Vector& result, idx_t length, string_t& out,
-                          WRITE&& write) {
+  static void Emit(Vector& result, idx_t length, string_t& out, WRITE&& write) {
     out = StringVector::EmptyString(result, length);
     write(out.GetDataWriteable());
     out.Finalize();
@@ -274,7 +352,7 @@ struct ICUScalarFast {
 
   template<typename T>
   static bool ZonedSource(const Vector& source) {
-    const auto expected = std::is_same<T, timestamp_tz_ns_t>::value
+    const auto expected = std::is_same_v<T, timestamp_tz_ns_t>
                             ? LogicalTypeId::TIMESTAMP_TZ_NS
                             : LogicalTypeId::TIMESTAMP_TZ;
     return source.GetType().id() == expected;
@@ -305,8 +383,7 @@ struct ICUScalarFast {
       return false;
     }
     const auto& lut = *info.lut;
-    irs::containers::FlatHashMap<std::string, std::unique_ptr<StrfTimeFormat>>
-      cache;
+    irs::containers::NodeHashMap<std::string, StrfTimeFormat> cache;
     string_t last_spec;
     optional_ptr<StrfTimeFormat> last_format;
     BinaryExecutor::Execute<T, string_t, string_t>(
@@ -315,17 +392,15 @@ struct ICUScalarFast {
           return StringVector::AddString(result, Date::ToInfinity(input));
         }
         if (!last_format || spec != last_spec) {
-          auto entry = cache.find(spec.AsView());
-          if (entry == cache.end()) {
-            auto key = spec.GetString();
-            auto format = std::make_unique<StrfTimeFormat>();
-            if (!StrTimeFormat::ParseFormatSpecifier(key, *format).empty()) {
-              return fallback(input, spec);
-            }
-            entry = cache.emplace(std::move(key), std::move(format)).first;
+          const auto [entry, added] = cache.try_emplace(spec.AsView());
+          if (added &&
+              !StrTimeFormat::ParseFormatSpecifier(entry->first, entry->second)
+                 .empty()) {
+            cache.erase(entry);
+            return fallback(input, spec);
           }
           last_spec = spec;
-          last_format = entry->second.get();
+          last_format = &entry->second;
         }
         return FormatOrFallback(lut, input, *last_format, tz_name, result,
                                 [&] { return fallback(input, spec); });

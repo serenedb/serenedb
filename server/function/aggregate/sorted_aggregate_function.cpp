@@ -23,6 +23,10 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -102,15 +106,9 @@ struct SortedAggregateBindData : public FunctionData {
     std::vector<SortedAggregateStateOrder> order_spec;
     buffered_types = MapSortedColumns(children, order_bys, order_spec);
     const idx_t argument_count = children.size();
-    // the arguments are the leading buffered columns (referencing their input
-    // slot); appended sort keys follow
-    buffered_cols.resize(buffered_types.size());
-    for (idx_t i = 0; i < argument_count; i++) {
-      buffered_cols[i] = i;
-    }
     for (idx_t o = 0; o < order_spec.size(); o++) {
-      if (order_spec[o].column >= argument_count) {
-        buffered_cols[order_spec[o].column] = argument_count + o;
+      if (order_spec[o].column == children.size()) {
+        children.emplace_back(std::move(order_bys[o].expression));
       }
     }
     SetOrder(order_spec, argument_count);
@@ -141,7 +139,6 @@ struct SortedAggregateBindData : public FunctionData {
       bind_info(std::move(inner_bind_info)),
       threshold(Settings::Get<OrderedAggregateThresholdSetting>(context)) {
     for (auto& child : StructType::GetChildTypes(buffer_struct)) {
-      buffered_cols.emplace_back(buffered_cols.size());
       buffered_types.emplace_back(child.second);
     }
     SetOrder(order_spec, argument_count);
@@ -150,7 +147,6 @@ struct SortedAggregateBindData : public FunctionData {
   void SetOrder(std::vector<SortedAggregateStateOrder> order_spec,
                 idx_t argument_count_p) {
     argument_count = argument_count_p;
-    sorted_on_args = buffered_types.size() == argument_count;
     orders = std::move(order_spec);
     buffered_struct_type = BufferStructType(buffered_types);
     GetSegmentDataFunctions(buffered_funcs, buffered_struct_type);
@@ -162,11 +158,9 @@ struct SortedAggregateBindData : public FunctionData {
       function(other.function),
       orders(other.orders),
       argument_count(other.argument_count),
-      buffered_cols(other.buffered_cols),
       buffered_types(other.buffered_types),
       buffered_struct_type(other.buffered_struct_type),
       buffered_funcs(other.buffered_funcs),
-      sorted_on_args(other.sorted_on_args),
       threshold(other.threshold) {
     if (other.bind_info) {
       bind_info = other.bind_info->Copy();
@@ -204,16 +198,12 @@ struct SortedAggregateBindData : public FunctionData {
   std::vector<SortedAggregateStateOrder> orders;
   idx_t argument_count = 0;
 
-  //! The mapping from inputs to buffered columns
-  std::vector<column_t> buffered_cols;
   //! The schema of the buffered data
   std::vector<LogicalType> buffered_types;
   //! The struct type holding one buffered row
   LogicalType buffered_struct_type;
   //! The linked list functions for the buffered rows
   ListSegmentFunctions buffered_funcs;
-  //! Can we just use the inputs for sorting?
-  bool sorted_on_args = true;
 
   const idx_t threshold;
 };
@@ -396,13 +386,11 @@ struct SortedAggregateFunction {
     // through the list update
     const auto& order_bind =
       downCast<SortedAggregateBindData>(*aggr_input_data.bind_data);
-    const auto& buffered_cols = order_bind.buffered_cols;
-    D_ASSERT(buffered_cols.size() ==
+    D_ASSERT(input_count ==
              StructType::GetChildCount(order_bind.buffered_struct_type));
     std::vector<Vector> entries;
-    entries.reserve(buffered_cols.size());
-    for (const auto col : buffered_cols) {
-      D_ASSERT(col < input_count);
+    entries.reserve(input_count);
+    for (idx_t col = 0; col < input_count; col++) {
       entries.emplace_back(Vector::Ref(inputs[col]));
     }
     Vector packed(order_bind.buffered_struct_type,
@@ -709,18 +697,23 @@ ResolvedFunction<AggregateFunction> FunctionBinder::BindSortedAggregateState(
   auto& inner_arguments = inner_function.GetArguments();
   if (argument_count != inner_arguments.size() ||
       argument_count > buffer_columns.size()) {
-    throw BinderException(
-      "Aggregate state for %s has %llu state columns, expected at least %llu",
-      inner_function.GetName(), (uint64_t)buffer_columns.size(),
-      (uint64_t)inner_arguments.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Aggregate state for ",
+              SQLQuotedIdentifier::ToString(inner_function.GetName()), " has ",
+              buffer_columns.size(), " state columns, expected at least ",
+              inner_arguments.size()));
   }
   for (idx_t i = 0; i < argument_count; i++) {
     if (inner_arguments[i].IsComplete() &&
         buffer_columns[i].second != inner_arguments[i]) {
-      throw BinderException(
-        "Aggregate state for %s has state column %llu of type %s, expected %s",
-        inner_function.GetName(), (uint64_t)i,
-        buffer_columns[i].second.ToString(), inner_arguments[i].ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Aggregate state for ",
+                SQLQuotedIdentifier::ToString(inner_function.GetName()),
+                " has state column ", i, " of type ",
+                buffer_columns[i].second.ToString(), ", expected ",
+                inner_arguments[i].ToString()));
     }
   }
   const auto null_handling = inner_function.GetNullHandling();
@@ -759,44 +752,39 @@ void FunctionBinder::BindSortedAggregate(
   }
   auto& bound_function = expr.Function();
   auto& children = expr.GetChildrenMutable();
-  auto& order_bys = *expr.GetOrderBysMutable();
 
+  std::unique_ptr<SortedAggregateBindData> sorted_bind;
   if (state_export) {
+    auto& orders = expr.GetOrderBysMutable()->orders;
+    const auto& buffer = ListType::GetChildType(expr.GetReturnType());
+    const auto& fields = StructType::GetChildTypes(buffer);
+    const auto keys =
+      ExportAggregateFunction::GetSortedStateOrders(expr.GetReturnType());
+    const auto argument_count = children.size();
+    SDB_ENSURE(argument_count <= fields.size() && keys.size() == orders.size(),
+               "the state of an ordered aggregate doesn't match its ORDER BY");
+    children.resize(fields.size());
+    for (size_t i = 0; i < keys.size(); ++i) {
+      if (keys[i].column >= argument_count) {
+        children[keys[i].column] = std::move(orders[i].expression);
+      }
+    }
     // the statistics optimizer may have narrowed the buffered column types
     // since the exported type was fixed at bind time (e.g. a small-range group
     // column INTEGER->TINYINT) - cast them back so the buffer matches its
-    // declared type. The widening preserves sort order; casting reused columns
-    // to the same type keeps matching.
-    LogicalType plan_struct;
-    std::vector<SortedAggregateStateOrder> order_columns;
-    idx_t argument_count;
-    GetSortedAggregateStateLayout(expr, plan_struct, order_columns,
-                                  argument_count);
-    auto& logical_fields =
-      StructType::GetChildTypes(ListType::GetChildType(expr.GetReturnType()));
-    auto cast_to = [&](std::unique_ptr<Expression>& e,
-                       const LogicalType& type) {
-      if (e->GetReturnType() != type) {
-        e = BoundCastExpression::AddCastToType(context, std::move(e), type);
+    // declared type. The widening preserves sort order.
+    for (size_t i = 0; i < children.size(); ++i) {
+      const auto& type = fields[i].second;
+      if (children[i]->GetReturnType() != type) {
+        children[i] = BoundCastExpression::AddCastToType(
+          context, std::move(children[i]), type);
       }
-    };
-    for (idx_t i = 0; i < children.size() && i < logical_fields.size(); i++) {
-      cast_to(children[i], logical_fields[i].second);
     }
-    for (idx_t o = 0; o < order_bys.orders.size() && o < order_columns.size();
-         o++) {
-      cast_to(order_bys.orders[o].expression,
-              logical_fields[order_columns[o].column].second);
-    }
-  }
-
-  auto sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
-
-  if (!sorted_bind->sorted_on_args) {
-    // The arguments are the children plus the sort columns.
-    for (auto& order : order_bys.orders) {
-      children.emplace_back(std::move(order.expression));
-    }
+    sorted_bind = std::make_unique<SortedAggregateBindData>(
+      context, bound_function, std::move(expr.BindInfoMutable()), buffer, keys,
+      argument_count);
+  } else {
+    sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
   }
 
   std::vector<LogicalType> arguments;
@@ -850,15 +838,7 @@ void FunctionBinder::BindSortedAggregate(ClientContext& context,
     }
   }
   auto& children = expr.GetChildrenMutable();
-  auto& arg_orders = expr.ArgOrdersMutable();
   auto sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
-
-  if (!sorted_bind->sorted_on_args) {
-    // The arguments are the children plus the sort columns.
-    for (auto& order : arg_orders) {
-      children.emplace_back(std::move(order.expression));
-    }
-  }
 
   std::vector<LogicalType> arguments;
   arguments.reserve(children.size());
@@ -867,17 +847,9 @@ void FunctionBinder::BindSortedAggregate(ClientContext& context,
   }
 
   // Replace the aggregate with the wrapper
-  AggregateFunction ordered_aggregate(
+  aggregate.ReplaceImplementation(CreateSortedAggregateWrapper(
     aggregate.GetName(), arguments, aggregate.GetReturnType(),
-    AggregateFunction::StateSize<SortedAggregateState>,
-    AggregateFunction::StateInitialize<SortedAggregateState, ListFunction>,
-    SortedAggregateFunction::ScatterUpdate,
-    ListCombineFunction<SortedAggregateFunction>,
-    SortedAggregateFunction::Finalize, aggregate.GetNullHandling());
-  ordered_aggregate.SetInitLocalStateFinalizeCallback(
-    SortedAggregateFinalizeState::Init);
-
-  aggregate.ReplaceImplementation(ordered_aggregate);
+    aggregate.GetNullHandling()));
   expr.BindInfoMutable() = std::move(sorted_bind);
   expr.ArgOrdersMutable().clear();
 }

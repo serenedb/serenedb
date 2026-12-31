@@ -42,13 +42,16 @@ class LambdaExpression : public ParsedExpression {
     const Identifier& written);
   static bool IsLambdaParameter(
     const std::vector<identifier_set_t>& lambda_params,
-    const Identifier& column_name);
+    const Identifier& parameter_name) {
+    return FindParameter(lambda_params, parameter_name) != nullptr;
+  }
   static bool IsLambdaParameter(
     const std::vector<identifier_set_t>& lambda_params,
     const ColumnRefExpression& column);
 
   std::string ToString() const override;
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
   std::unique_ptr<ParsedExpression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
@@ -60,7 +63,8 @@ class LambdaExpression : public ParsedExpression {
   std::unique_ptr<ParsedExpression> expr;
 
  private:
-  LambdaExpression();
+  LambdaExpression()
+    : ParsedExpression(ExpressionType::LAMBDA, ExpressionClass::LAMBDA) {}
 };
 
 }  // namespace duckdb

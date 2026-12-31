@@ -15,7 +15,11 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
@@ -63,7 +67,7 @@ static idx_t TemplatedMatchLoop(const TupleDataVectorFormat& lhs_format,
                               .GetValidityEntryUnsafe(entry_idx),
                             idx_in_entry))) {
       sel.set_index(match_count++, idx);
-    } else if (NO_MATCH_SEL) {
+    } else if constexpr (NO_MATCH_SEL) {
       no_match_sel->set_index(no_match_count++, idx);
     }
   }
@@ -78,27 +82,14 @@ static idx_t TemplatedMatch(Vector&, const TupleDataVectorFormat& lhs_format,
                             std::span<const MatchFunction>,
                             SelectionVector* no_match_sel,
                             idx_t& no_match_count) {
-  if (lhs_format.unified.validity.CannotHaveNull()) {
-    if (rhs_layout.CannotHaveNull()) {
-      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, true, true>(
+  return irs::ResolveFlags(
+    {lhs_format.unified.validity.CannotHaveNull(), rhs_layout.CannotHaveNull()},
+    [&]<bool LHS_ALL_VALID, bool RHS_ALL_VALID> IRS_FORCE_INLINE {
+      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, LHS_ALL_VALID,
+                                RHS_ALL_VALID>(
         lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
         no_match_sel, no_match_count);
-    } else {
-      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, true, false>(
-        lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
-        no_match_sel, no_match_count);
-    }
-  } else {
-    if (rhs_layout.CannotHaveNull()) {
-      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, false, true>(
-        lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
-        no_match_sel, no_match_count);
-    } else {
-      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, false, false>(
-        lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
-        no_match_sel, no_match_count);
-    }
-  }
+    });
 }
 
 template<bool NO_MATCH_SEL, typename OP>
@@ -145,7 +136,7 @@ static idx_t StructMatchEquality(Vector& lhs_vector,
                                     COMPARISON_OP::template Operation<uint32_t>(
                                       0, 0, lhs_null, rhs_null))) {
       sel.set_index(match_count++, idx);
-    } else if (NO_MATCH_SEL) {
+    } else if constexpr (NO_MATCH_SEL) {
       no_match_sel->set_index(no_match_count++, idx);
     }
   }
@@ -184,8 +175,10 @@ template<typename OP>
 static idx_t SelectComparison(const Vector&, const Vector&,
                               const SelectionVector&, idx_t, SelectionVector*,
                               SelectionVector*) {
-  throw NotImplementedException(
-    "Unsupported list comparison operand for RowMatcher::GetMatchFunction");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG(
+      "Unsupported list comparison operand for RowMatcher::GetMatchFunction"));
 }
 
 template<>
@@ -229,16 +222,16 @@ idx_t SelectComparison<GreaterThan>(const Vector& left, const Vector& right,
                                     const SelectionVector& sel, idx_t count,
                                     SelectionVector* true_sel,
                                     SelectionVector* false_sel) {
-  return VectorOperations::DistinctGreaterThan(left, right, &sel, count,
-                                               true_sel, false_sel);
+  return VectorOperations::GreaterThan(left, right, &sel, count, true_sel,
+                                       false_sel);
 }
 
 template<>
 idx_t SelectComparison<GreaterThanEquals>(
   const Vector& left, const Vector& right, const SelectionVector& sel,
   idx_t count, SelectionVector* true_sel, SelectionVector* false_sel) {
-  return VectorOperations::DistinctGreaterThanEquals(left, right, &sel, count,
-                                                     true_sel, false_sel);
+  return VectorOperations::GreaterThanEquals(left, right, &sel, count, true_sel,
+                                             false_sel);
 }
 
 template<>
@@ -246,8 +239,8 @@ idx_t SelectComparison<LessThan>(const Vector& left, const Vector& right,
                                  const SelectionVector& sel, idx_t count,
                                  SelectionVector* true_sel,
                                  SelectionVector* false_sel) {
-  return VectorOperations::DistinctLessThan(left, right, &sel, count, true_sel,
-                                            false_sel);
+  return VectorOperations::LessThan(left, right, &sel, count, true_sel,
+                                    false_sel);
 }
 
 template<>
@@ -255,8 +248,8 @@ idx_t SelectComparison<LessThanEquals>(const Vector& left, const Vector& right,
                                        const SelectionVector& sel, idx_t count,
                                        SelectionVector* true_sel,
                                        SelectionVector* false_sel) {
-  return VectorOperations::DistinctLessThanEquals(left, right, &sel, count,
-                                                  true_sel, false_sel);
+  return VectorOperations::LessThanEquals(left, right, &sel, count, true_sel,
+                                          false_sel);
 }
 
 template<bool NO_MATCH_SEL, typename OP>
@@ -281,7 +274,7 @@ static idx_t GenericNestedMatch(Vector& lhs_vector,
   // Densify the input column
   Vector sliced(lhs_vector, sel, count);
 
-  if (NO_MATCH_SEL) {
+  if constexpr (NO_MATCH_SEL) {
     SelectionVector no_match_sel_offset(
       no_match_sel->data() + no_match_count,
       no_match_sel->Capacity() - no_match_count);
@@ -289,8 +282,9 @@ static idx_t GenericNestedMatch(Vector& lhs_vector,
       SelectComparison<OP>(sliced, key, sel, count, &sel, &no_match_sel_offset);
     no_match_count += count - match_count;
     return match_count;
+  } else {
+    return SelectComparison<OP>(sliced, key, sel, count, &sel, nullptr);
   }
-  return SelectComparison<OP>(sliced, key, sel, count, &sel, nullptr);
 }
 
 void RowMatcher::Initialize(const bool no_match_sel,
@@ -363,49 +357,26 @@ MatchFunction RowMatcher::GetMatchFunction(const bool no_match_sel,
 template<bool NO_MATCH_SEL>
 MatchFunction RowMatcher::GetMatchFunction(const LogicalType& type,
                                            const ExpressionType predicate) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return GetMatchFunction<NO_MATCH_SEL, bool>(predicate);
-    case PhysicalType::INT8:
-      return GetMatchFunction<NO_MATCH_SEL, int8_t>(predicate);
-    case PhysicalType::INT16:
-      return GetMatchFunction<NO_MATCH_SEL, int16_t>(predicate);
-    case PhysicalType::INT32:
-      return GetMatchFunction<NO_MATCH_SEL, int32_t>(predicate);
-    case PhysicalType::INT64:
-      return GetMatchFunction<NO_MATCH_SEL, int64_t>(predicate);
-    case PhysicalType::INT128:
-      return GetMatchFunction<NO_MATCH_SEL, hugeint_t>(predicate);
-    case PhysicalType::UINT8:
-      return GetMatchFunction<NO_MATCH_SEL, uint8_t>(predicate);
-    case PhysicalType::UINT16:
-      return GetMatchFunction<NO_MATCH_SEL, uint16_t>(predicate);
-    case PhysicalType::UINT32:
-      return GetMatchFunction<NO_MATCH_SEL, uint32_t>(predicate);
-    case PhysicalType::UINT64:
-      return GetMatchFunction<NO_MATCH_SEL, uint64_t>(predicate);
-    case PhysicalType::UINT128:
-      return GetMatchFunction<NO_MATCH_SEL, uhugeint_t>(predicate);
-    case PhysicalType::FLOAT:
-      return GetMatchFunction<NO_MATCH_SEL, float>(predicate);
-    case PhysicalType::DOUBLE:
-      return GetMatchFunction<NO_MATCH_SEL, double>(predicate);
-    case PhysicalType::INTERVAL:
-      return GetMatchFunction<NO_MATCH_SEL, interval_t>(predicate);
-    case PhysicalType::VARCHAR:
-      return GetMatchFunction<NO_MATCH_SEL, string_t>(predicate);
-    case PhysicalType::STRUCT:
-      return GetStructMatchFunction<NO_MATCH_SEL>(type, predicate);
-    case PhysicalType::LIST:
-      return GetListMatchFunction<NO_MATCH_SEL>(predicate);
-    case PhysicalType::ARRAY:
-      // Same logic as for lists
-      return GetListMatchFunction<NO_MATCH_SEL>(predicate);
-    default:
-      throw InternalException(
-        "Unsupported PhysicalType for RowMatcher::GetMatchFunction: %s",
-        magic_enum::enum_name(type.InternalType()));
-  }
+  return irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(),
+    [&]<typename T> { return GetMatchFunction<NO_MATCH_SEL, T>(predicate); },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT:
+          return GetStructMatchFunction<NO_MATCH_SEL>(type, predicate);
+        case PhysicalType::LIST:
+          return GetListMatchFunction<NO_MATCH_SEL>(predicate);
+        case PhysicalType::ARRAY:
+          // Same logic as for lists
+          return GetListMatchFunction<NO_MATCH_SEL>(predicate);
+        default:
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unsupported PhysicalType for RowMatcher::GetMatchFunction: ",
+              magic_enum::enum_name(type.InternalType())));
+      }
+    });
 }
 
 template<bool NO_MATCH_SEL, typename T>
@@ -437,9 +408,10 @@ MatchFunction RowMatcher::GetMatchFunction(const ExpressionType predicate) {
       result.function = TemplatedMatch<NO_MATCH_SEL, T, LessThanEquals>;
       break;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported ExpressionType for RowMatcher::GetMatchFunction: ",
+                magic_enum::enum_name(predicate)));
   }
   return result;
 }
@@ -490,9 +462,11 @@ MatchFunction RowMatcher::GetStructMatchFunction(
       result.function = GenericNestedMatch<NO_MATCH_SEL, LessThanEquals>;
       return result;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetStructMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unsupported ExpressionType for RowMatcher::GetStructMatchFunction: ",
+          magic_enum::enum_name(predicate)));
   }
 
   result.child_functions.reserve(StructType::GetChildCount(type));
@@ -533,9 +507,11 @@ MatchFunction RowMatcher::GetListMatchFunction(const ExpressionType predicate) {
       result.function = GenericNestedMatch<NO_MATCH_SEL, LessThanEquals>;
       break;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetListMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unsupported ExpressionType for RowMatcher::GetListMatchFunction: ",
+          magic_enum::enum_name(predicate)));
   }
   return result;
 }

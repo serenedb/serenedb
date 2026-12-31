@@ -29,6 +29,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -164,22 +165,15 @@ bool ParameterShapesConjunction(const duckdb::Expression& expr) {
       if (!operand->HasParameter()) {
         continue;
       }
-      bool reads_column = false;
-      duckdb::ExpressionIterator::VisitExpression<
-        duckdb::BoundColumnRefExpression>(
-        *operand,
-        [&](const duckdb::BoundColumnRefExpression&) { reads_column = true; });
-      if (!reads_column) {
+      if (!duckdb::ExpressionIterator::AnyExpression<
+            duckdb::BoundColumnRefExpression>(
+            *operand,
+            [](const duckdb::BoundColumnRefExpression&) { return true; })) {
         return true;
       }
     }
   }
-  bool shapes = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      shapes = shapes || ParameterShapesConjunction(child);
-    });
-  return shapes;
+  return duckdb::ExpressionIterator::AnyChild(expr, ParameterShapesConjunction);
 }
 
 bool TryClaimIResearchConjunctImpl(
@@ -212,7 +206,7 @@ bool TryClaimIResearchConjunctImpl(
         deferred->declined_parameter = true;
         return false;
       }
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       deferred->declined_parameter = true;
       return false;
     }
@@ -425,49 +419,6 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
   return fn(SearchGetters{getter, expr_getter, analyzed_fields, column_id});
 }
 
-namespace {
-
-bool TryFoldExpression(duckdb::ClientContext& context, duckdb::Expression& expr,
-                       duckdb::Value& out) {
-  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-    out =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
-    return !out.IsNull();
-  }
-  if (!expr.IsFoldable()) {
-    return false;
-  }
-  if (!duckdb::ExpressionExecutor::TryEvaluateFoldable(
-        context, expr, out, std::numeric_limits<duckdb::idx_t>::max())) {
-    return false;
-  }
-  return !out.IsNull();
-}
-
-bool TryFoldQueryVector(duckdb::ClientContext& context,
-                        duckdb::Expression& expr, size_t dim,
-                        std::vector<float>& out) {
-  duckdb::Value folded;
-  if (!TryFoldExpression(context, expr, folded)) {
-    return false;
-  }
-  const auto& type = folded.type();
-  SDB_ASSERT(irs::analysis::ElementType(type).id() ==
-             duckdb::LogicalTypeId::FLOAT);
-  const auto& children = duckdb::ListOrArrayChildren(folded);
-  if (children.size() != dim) {
-    return false;
-  }
-  out.reserve(dim);
-  for (const auto& child : children) {
-    if (child.IsNull()) {
-      return false;
-    }
-    out.push_back(child.GetValue<float>());
-  }
-  return true;
-}
-
 irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
                                       PlannedScan& scan,
                                       duckdb::ClientContext& client_context) {
@@ -492,26 +443,6 @@ irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
     connector::NormalizedExpression(col_arg, scan.Ids(), client_context));
 }
 
-bool IsScorerFunctionName(std::string_view name) {
-  using S = irs::ScorerOptions;
-  static const irs::containers::FlatHashSet<std::string_view> kScorerNames{
-    S::Bm25::Owner::type_name(),           S::Tfidf::Owner::type_name(),
-    S::LmJm::Owner::type_name(),           S::LmDirichlet::Owner::type_name(),
-    S::IndriDirichlet::Owner::type_name(), S::Dfi::Owner::type_name(),
-    S::RawBoost::Owner::type_name(),       S::RawTf::Owner::type_name(),
-    S::RawDL::Owner::type_name(),          S::Idf::Owner::type_name(),
-    S::Constant::Owner::type_name(),
-  };
-  return kScorerNames.contains(name);
-}
-
-struct AnnFunctionInfo {
-  irs::VectorMetric metric;
-  duckdb::OrderType order;
-  bool is_norm;
-  connector::ScoreEmit score_emit;
-};
-
 std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
   const duckdb::BoundFunctionExpression& func) {
   using enum irs::VectorMetric;
@@ -528,6 +459,8 @@ std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
   constexpr AnnFunctionInfo kNegativeIPInfo{InnerProduct, kAsc, false, Negate};
   constexpr AnnFunctionInfo kL1NormInfo{L1, kAsc, true, ZeroMinus};
   constexpr AnnFunctionInfo kL2NormInfo{L2Sqr, kAsc, true, SqrtNeg};
+  constexpr AnnFunctionInfo kMaxSimInfo{InnerProduct, kDesc, false, Identity,
+                                        true};
   static const irs::containers::FlatHashMap<std::string_view, AnnFunctionInfo>
     kFunctions{
       {connector::kL2Distance, kL2Info},
@@ -558,6 +491,7 @@ std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
       {connector::kL1Norm, kL1NormInfo},
       {connector::kL2Norm, kL2NormInfo},
       {"vector_norm", kL2NormInfo},
+      {connector::kMaxSim, kMaxSimInfo},
   };
   const auto it =
     kFunctions.find(func.Function().GetName().GetIdentifierName());
@@ -571,6 +505,107 @@ std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
     }
   }
   return it->second;
+}
+
+connector::VectorScorerOptions MakeVectorScorer(
+  irs::field_id field_id, const AnnFunctionInfo& info, const irs::AnnInfo& ann,
+  duckdb::ClientContext& context) {
+  connector::VectorScorerOptions vs{
+    .field_id = field_id,
+    .dims = static_cast<uint32_t>(ann.d),
+    .metric = info.metric,
+    .score_emit = info.score_emit,
+    .natural_order = info.order,
+    .quant = ann.quant.kind,
+    .ann_id = ann.index_id,
+    .nb_bits = ann.quant.nb_bits,
+    .kind = ann.kind,
+    .ef_construction = ann.ef_construction,
+    .posting_size = ann.posting_size,
+    .maxsim = info.maxsim,
+  };
+  connector::RefreshVectorKnobs(vs, context);
+  return vs;
+}
+
+const duckdb::Expression& PeelArrayToListCast(const duckdb::Expression& expr) {
+  return duckdb::BoundCastExpression::BelowCasts(
+    expr, [](const auto& cast, const auto& child) {
+      const auto& from = child.GetReturnType();
+      const auto& to = cast.GetReturnType();
+      return from.id() == duckdb::LogicalTypeId::ARRAY &&
+             to.id() == duckdb::LogicalTypeId::LIST &&
+             duckdb::ArrayType::GetChildType(from) ==
+               duckdb::ListType::GetChildType(to);
+    });
+}
+
+namespace {
+
+bool TryFoldExpression(duckdb::ClientContext& context, duckdb::Expression& expr,
+                       duckdb::Value& out) {
+  if (const auto* value = duckdb::BoundConstantExpression::TryGet(expr)) {
+    out = *value;
+    return !out.IsNull();
+  }
+  if (!expr.IsFoldable()) {
+    return false;
+  }
+  if (!duckdb::ExpressionExecutor::TryEvaluateFoldable(
+        context, expr, out, std::numeric_limits<duckdb::idx_t>::max())) {
+    return false;
+  }
+  return !out.IsNull();
+}
+
+bool TryFoldQueryVector(duckdb::ClientContext& context,
+                        duckdb::Expression& expr, uint32_t dim, bool maxsim,
+                        std::vector<float>& out) {
+  duckdb::Value folded;
+  if (!TryFoldExpression(context, expr, folded)) {
+    return false;
+  }
+  const auto append = [&](const duckdb::Value& vector) {
+    if (vector.IsNull()) {
+      return false;
+    }
+    const auto& children = duckdb::ListOrArrayChildren(vector);
+    if (children.size() != dim) {
+      return false;
+    }
+    for (const auto& child : children) {
+      if (child.IsNull()) {
+        return false;
+      }
+      out.push_back(child.GetValue<float>());
+    }
+    return true;
+  };
+  if (!maxsim) {
+    out.reserve(dim);
+    return append(folded);
+  }
+  const auto casted =
+    folded.DefaultTryCastAs(connector::VectorQueryType(dim, true));
+  if (!casted || casted->IsNull()) {
+    return false;
+  }
+  const auto& vectors = duckdb::ListValue::GetChildren(*casted);
+  out.reserve(vectors.size() * dim);
+  return !vectors.empty() && absl::c_all_of(vectors, append);
+}
+
+bool IsScorerFunctionName(std::string_view name) {
+  using S = irs::ScorerOptions;
+  static const irs::containers::FlatHashSet<std::string_view> kScorerNames{
+    S::Bm25::Owner::type_name(),           S::Tfidf::Owner::type_name(),
+    S::LmJm::Owner::type_name(),           S::LmDirichlet::Owner::type_name(),
+    S::IndriDirichlet::Owner::type_name(), S::Dfi::Owner::type_name(),
+    S::RawBoost::Owner::type_name(),       S::RawTf::Owner::type_name(),
+    S::RawDL::Owner::type_name(),          S::Idf::Owner::type_name(),
+    S::Constant::Owner::type_name(),
+  };
+  return kScorerNames.contains(name);
 }
 
 bool IsScoreColumn(const ScanColumn& column) {
@@ -590,11 +625,8 @@ bool StrictOverNull(const duckdb::Expression& expr) {
   return absl::c_any_of(
     irs::utils::downCast<duckdb::BoundFunctionExpression>(expr).GetChildren(),
     [](const auto& child) {
-      return child->GetExpressionClass() ==
-               duckdb::ExpressionClass::BOUND_CONSTANT &&
-             irs::utils::downCast<duckdb::BoundConstantExpression>(*child)
-               .GetValue()
-               .IsNull();
+      const auto* value = duckdb::BoundConstantExpression::TryGet(*child);
+      return value && value->IsNull();
     });
 }
 
@@ -606,7 +638,7 @@ bool TrySetScorer(std::optional<irs::ScorerOptions>& scorer,
     return false;
   }
   if (!scorer) {
-    scorer = std::move(*extracted);
+    scorer = *extracted;
     return true;
   }
   if (*scorer == *extracted) {
@@ -698,23 +730,6 @@ std::unique_ptr<duckdb::Expression> PushdownExplainCall(
   return ref;
 }
 
-const duckdb::Expression& PeelArrayToListCast(const duckdb::Expression& expr) {
-  if (!duckdb::BoundCastExpression::IsCast(expr)) {
-    return expr;
-  }
-  const auto& child = duckdb::BoundCastExpression::Child(
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
-  const auto& from = child.GetReturnType();
-  const auto& to = expr.GetReturnType();
-  if (from.id() != duckdb::LogicalTypeId::ARRAY ||
-      to.id() != duckdb::LogicalTypeId::LIST ||
-      duckdb::ArrayType::GetChildType(from) !=
-        duckdb::ListType::GetChildType(to)) {
-    return expr;
-  }
-  return child;
-}
-
 std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
   duckdb::BoundFunctionExpression& func, const AnnFunctionInfo& info,
   CallRewrite& rewrite) {
@@ -744,6 +759,10 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     return nullptr;
   }
   const auto& column = PeelArrayToListCast(*col_arg);
+  if (info.maxsim != connector::IsMultiVector(column.GetReturnType()) ||
+      (info.maxsim && col_arg != func.GetChildren()[0].get())) {
+    return nullptr;
+  }
 
   const auto anchor_ti = SingleReferencedTableIndex(column);
   if (!anchor_ti) {
@@ -774,7 +793,8 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
   std::shared_ptr<const duckdb::Expression> call_qexpr;
   if (info.is_norm) {
     call_qvec.assign(ann_info->d, 0.0f);
-  } else if (!TryFoldQueryVector(context, *value_arg, ann_info->d, call_qvec)) {
+  } else if (!TryFoldQueryVector(context, *value_arg, ann_info->d, info.maxsim,
+                                 call_qvec)) {
     if (!value_arg->HasParameter()) {
       return nullptr;
     }
@@ -782,22 +802,9 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
   }
 
   if (!ss.score.vector) {
-    ss.score.vector = connector::VectorScorerOptions{
-      .field_id = call_field_id,
-      .query_vector = std::move(call_qvec),
-      .query_expr = std::move(call_qexpr),
-      .dims = static_cast<uint32_t>(ann_info->d),
-      .metric = info.metric,
-      .score_emit = info.score_emit,
-      .natural_order = info.order,
-      .quant = ann_info->quant.kind,
-      .ann_id = ann_info->index_id,
-      .nb_bits = ann_info->quant.nb_bits,
-      .kind = ann_info->kind,
-      .ef_construction = ann_info->ef_construction,
-      .posting_size = ann_info->posting_size,
-    };
-    connector::RefreshVectorKnobs(*ss.score.vector, context);
+    ss.score.vector = MakeVectorScorer(call_field_id, info, *ann_info, context);
+    ss.score.vector->query_vector = std::move(call_qvec);
+    ss.score.vector->query_expr = std::move(call_qexpr);
     ss.score.order = info.order;
   } else {
     const auto& vs = *ss.score.vector;
@@ -843,15 +850,14 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
     if (func.GetChildren().size() != 2) {
       return kDefaultOffsetsLimit;
     }
-    auto& arg1 = *func.GetChildren()[1];
-    if (arg1.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+    const auto* value =
+      duckdb::BoundConstantExpression::TryGet(*func.GetChildren()[1]);
+    if (!value) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_offsets() second argument must be an integer literal"));
     }
-    const auto raw = irs::utils::downCast<duckdb::BoundConstantExpression>(arg1)
-                       .GetValue()
-                       .GetValue<int32_t>();
+    const auto raw = value->GetValue<int32_t>();
     if (raw < 0) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1004,7 +1010,7 @@ bool MarkTextCalls(const duckdb::Expression& expr, PlanIndex& index) {
     const bool offsets = name == connector::kOffsets;
     const bool scores = IsScorerFunctionName(name);
     marked = offsets || scores || name == connector::kExplain ||
-             GetAnnFunctionInfo(func).has_value();
+             GetAnnFunctionInfo(func);
     const auto* anchor = offsets || scores ? AnchorOf(func) : nullptr;
     if (auto* scan = anchor ? index.Column(anchor->Binding()).scan : nullptr) {
       offsets ? scan->MarkOffsets() : scan->MarkScored();
@@ -1189,30 +1195,20 @@ void RewriteSearchCalls(std::unique_ptr<duckdb::LogicalOperator>& plan,
 // cast and an optional unary negation (`-(col)`). `negated` reports whether the
 // negation was present -- the caller folds it into the comparison.
 std::optional<duckdb::ColumnBinding> ScoreSideBinding(
-  const duckdb::Expression* e, bool& negated) {
+  const duckdb::Expression& side, bool& negated) {
+  using duckdb::BoundCastExpression;
   negated = false;
-  const auto strip_casts = [](const duckdb::Expression* x) {
-    while (x && duckdb::BoundCastExpression::IsCast(*x)) {
-      const auto& child = duckdb::BoundCastExpression::Child(
-        irs::utils::downCast<duckdb::BoundFunctionExpression>(*x));
-      if (x->GetReturnType().id() != duckdb::LogicalTypeId::DOUBLE ||
-          child.GetReturnType().id() != duckdb::LogicalTypeId::FLOAT) {
-        break;
-      }
-      x = &child;
-    }
-    return x;
-  };
-  e = strip_casts(e);
-  if (e && e->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
+  const auto* e =
+    &BoundCastExpression::BelowCasts(side, BoundCastExpression::WidensFloat);
+  if (e->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
     const auto& fn = irs::utils::downCast<duckdb::BoundFunctionExpression>(*e);
     if (fn.Function().GetName() == "-" && fn.GetChildren().size() == 1) {
       negated = true;
-      e = strip_casts(fn.GetChildren()[0].get());
+      e = &BoundCastExpression::BelowCasts(*fn.GetChildren()[0],
+                                           BoundCastExpression::WidensFloat);
     }
   }
-  if (!e ||
-      e->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+  if (e->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
     return std::nullopt;
   }
   return irs::utils::downCast<duckdb::BoundColumnRefExpression>(*e).Binding();
@@ -1264,11 +1260,11 @@ bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
     bool negated = false;
     bool score_on_left = true;
     duckdb::Expression* const_side = cmp_right.get();
-    auto binding = ScoreSideBinding(cmp_left.get(), negated);
+    auto binding = ScoreSideBinding(*cmp_left, negated);
     if (!is_score(binding)) {
       score_on_left = false;
       const_side = cmp_left.get();
-      binding = ScoreSideBinding(cmp_right.get(), negated);
+      binding = ScoreSideBinding(*cmp_right, negated);
       if (!is_score(binding)) {
         continue;
       }
@@ -1319,7 +1315,7 @@ bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
 bool ClaimSearchConjuncts(
   std::vector<std::unique_ptr<duckdb::Expression>>& filters,
   connector::ScanBindData& scan, const SearchGetters& getters,
-  duckdb::ClientContext& context) {
+  duckdb::ClientContext& context, bool keep_column_forms) {
   auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
 
   auto root_and = std::make_unique<irs::BooleanFilter>();
@@ -1371,10 +1367,7 @@ bool ClaimSearchConjuncts(
     return false;
   }
   if (deferring && !deferred.used_expr_getter) {
-    irs::containers::ReserveMore(deferred.claim.conjuncts, claimed.size());
-    for (auto& c : claimed) {
-      deferred.claim.conjuncts.push_back(std::move(c));
-    }
+    deferred.claim.conjuncts.append_range(std::views::as_rvalue(claimed));
     deferred.claim.columns = std::make_shared<
       const std::map<connector::BindingKey, connector::DeferredColumn>>(
       std::move(deferred.columns));
@@ -1382,7 +1375,7 @@ bool ClaimSearchConjuncts(
                                           analyzed_fields.end());
     scan.plan_cache.deferred = std::move(deferred.claim);
   }
-  if (!deferring && (scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments())) {
+  if (!deferring && keep_column_forms) {
     std::vector<connector::RowFilter> duals;
     std::vector<std::unique_ptr<duckdb::Expression>> index_only;
     for (auto& c : claimed) {
@@ -1431,14 +1424,6 @@ bool ClaimSearchConjuncts(
 
   scan.search.filter_scorers = std::move(filter_scorers);
   return true;
-}
-
-bool TryClaimSearchFilter(
-  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
-  duckdb::ClientContext& context) {
-  return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
-    return ClaimSearchConjuncts(filters, scan.Bind(), getters, context);
-  });
 }
 
 void RewriteSearchCallsToColumnRefs(
@@ -1563,12 +1548,13 @@ bool CallsSearchStub(const duckdb::Expression& expr) {
 bool ColumnEvaluable(const duckdb::LogicalGet& get,
                      const connector::ScanBindData& bind_data,
                      const duckdb::Expression& expr) {
-  bool stored = true;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-      stored = stored && StoredColumn(get, bind_data, ref.Binding());
-    });
-  return stored && !CallsSearchStub(expr);
+  return duckdb::ExpressionIterator::AllExpression<
+           duckdb::BoundColumnRefExpression>(
+           expr,
+           [&](const duckdb::BoundColumnRefExpression& ref) {
+             return StoredColumn(get, bind_data, ref.Binding());
+           }) &&
+         !CallsSearchStub(expr);
 }
 
 std::vector<duckdb::ColumnBinding> DistinctColumns(
@@ -1723,7 +1709,7 @@ bool Claimed(const std::unique_ptr<duckdb::Expression>& conjunct,
     return TryClaimIResearchConjunctImpl(root, conjunct, getters.getter,
                                          getters.expr_getter, context, &scorers,
                                          &deferred);
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 }
@@ -1748,27 +1734,33 @@ SearchClaims::SearchClaims(duckdb::LogicalOperator& plan,
   }
 }
 
+void SearchClaims::VisitColumn(
+  duckdb::ColumnBinding binding, duckdb::idx_t cte_ref,
+  absl::FunctionRef<void(const ScanColumn&)> visit) {
+  const auto column = _index.Column(binding, cte_ref);
+  if (column.computed) {
+    VisitColumns(*column.computed, column.cte_ref, visit);
+  } else {
+    visit(column);
+  }
+}
+
 void SearchClaims::VisitColumns(
   const duckdb::Expression& expr, duckdb::idx_t cte_ref,
   absl::FunctionRef<void(const ScanColumn&)> visit) {
   duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
     expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-      const auto column = _index.Column(ref.Binding(), cte_ref);
-      if (column.computed) {
-        VisitColumns(*column.computed, column.cte_ref, visit);
-      } else {
-        visit(column);
-      }
+      VisitColumn(ref.Binding(), cte_ref, visit);
     });
 }
 
-bool SearchClaims::BindToScan(std::unique_ptr<duckdb::Expression>& expr,
-                              duckdb::idx_t cte_ref, ScanColumn& source) {
+bool SearchClaims::BindToSource(std::unique_ptr<duckdb::Expression>& expr,
+                                duckdb::idx_t cte_ref, ScanColumn& source) {
   if (expr->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
     bool bound = true;
     duckdb::ExpressionIterator::EnumerateChildren(
       *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
-        bound = bound && BindToScan(child, cte_ref, source);
+        bound = bound && BindToSource(child, cte_ref, source);
       });
     return bound;
   }
@@ -1776,9 +1768,11 @@ bool SearchClaims::BindToScan(std::unique_ptr<duckdb::Expression>& expr,
   const auto column = _index.Column(ref.Binding(), cte_ref);
   if (column.computed) {
     expr = column.computed->Copy();
-    return BindToScan(expr, column.cte_ref, source);
+    return BindToSource(expr, column.cte_ref, source);
   }
-  if (!column || (source && !SameSource(source, column))) {
+  const bool first = !source && !source.set_operation;
+  if ((!column && !column.set_operation) ||
+      (!first && !SameSource(source, column))) {
     return false;
   }
   source = column;
@@ -1786,15 +1780,54 @@ bool SearchClaims::BindToScan(std::unique_ptr<duckdb::Expression>& expr,
   return true;
 }
 
+void SearchClaims::BindToScans(std::unique_ptr<duckdb::Expression> expr,
+                               duckdb::idx_t cte_ref, BoundCopy bound) {
+  ScanColumn source;
+  if (!BindToSource(expr, cte_ref, source)) {
+    bound(nullptr, nullptr);
+    return;
+  }
+  if (!source.set_operation) {
+    bound(source.scan, std::move(expr));
+    return;
+  }
+  for (const auto& branch : source.set_operation->children) {
+    const auto bindings = branch->GetColumnBindings();
+    auto copy = expr->Copy();
+    duckdb::ExpressionIterator::VisitExpressionMutable<
+      duckdb::BoundColumnRefExpression>(
+      copy, [&](duckdb::BoundColumnRefExpression& ref,
+                std::unique_ptr<duckdb::Expression>&) {
+        ref.BindingMutable() = bindings[ref.Binding().column_index.GetIndex()];
+      });
+    BindToScans(std::move(copy), source.cte_ref, bound);
+  }
+}
+
+bool SearchClaims::Scored(const ScanColumn& column) {
+  if (!column.set_operation) {
+    return _scored.contains(column.scan);
+  }
+  const auto index = column.binding.column_index.GetIndex();
+  return absl::c_any_of(
+    column.set_operation->children, [&](const auto& branch) {
+      bool scored = true;
+      VisitColumn(branch->GetColumnBindings()[index], column.cte_ref,
+                  [&](const ScanColumn& in_branch) {
+                    scored = scored && Scored(in_branch);
+                  });
+      return scored;
+    });
+}
+
 bool SearchClaims::Scored(const duckdb::Expression& predicate) {
   if (_scored.empty()) {
     return false;
   }
   bool scored = true;
-  VisitColumns(predicate, duckdb::DConstants::INVALID_INDEX,
-               [&](const ScanColumn& column) {
-                 scored = scored && _scored.contains(column.scan);
-               });
+  VisitColumns(
+    predicate, duckdb::DConstants::INVALID_INDEX,
+    [&](const ScanColumn& column) { scored = scored && Scored(column); });
   return scored;
 }
 
@@ -1811,21 +1844,27 @@ void SearchClaims::ClaimEach(
     std::vector<size_t> ids;
   };
   irs::containers::FlatHashMap<PlannedScan*, Claims> claims_by_scan;
+  std::vector<size_t> unanswered(copies.size());
   for (size_t id = 0; id != copies.size(); ++id) {
-    ScanColumn source;
-    if (BindToScan(copies[id], duckdb::DConstants::INVALID_INDEX, source) &&
-        source) {
-      auto& claims = claims_by_scan[source.scan];
-      claims.copies.push_back(std::move(copies[id]));
-      claims.ids.push_back(id);
-    }
+    BindToScans(
+      std::move(copies[id]), duckdb::DConstants::INVALID_INDEX,
+      [&](PlannedScan* scan, std::unique_ptr<duckdb::Expression> copy) {
+        ++unanswered[id];
+        if (scan) {
+          auto& claims = claims_by_scan[scan];
+          claims.copies.push_back(std::move(copy));
+          claims.ids.push_back(id);
+        }
+      });
   }
   for (auto& [scan, claims] : claims_by_scan) {
     duckdb::Optimizer::OptimizeExpressions(_context, claims.copies);
     WithSearchGetters(*scan, _context, [&](const SearchGetters& getters) {
       for (size_t i = 0; i < claims.copies.size(); ++i) {
-        if (Claimed(claims.copies[i], getters, _context)) {
-          claimed(claims.ids[i]);
+        const auto id = claims.ids[i];
+        if (Claimed(claims.copies[i], getters, _context) &&
+            --unanswered[id] == 0) {
+          claimed(id);
         }
       }
       return true;
@@ -1852,25 +1891,26 @@ bool SearchClaims::OneScoredScan(const duckdb::Expression& conjunct) {
 
 void SearchClaims::MarkAnswered() {
   std::vector<std::unique_ptr<duckdb::Expression>> copies;
-  std::vector<const duckdb::Expression*> in_place;
-  duckdb::expression_map_t<bool> answered;
-  for (const auto& asked : _asked) {
-    for (const auto& mark : asked.marks) {
-      if (mark.in_place && answered.try_emplace(*mark.node, false).second) {
+  duckdb::expression_map_t<size_t> claims;
+  for (auto& asked : _asked) {
+    for (auto& mark : asked.marks) {
+      if (!mark.in_place) {
+        continue;
+      }
+      const auto [claim, inserted] =
+        claims.try_emplace(duckdb::ExpressionKey(*mark.node), copies.size());
+      mark.claim = claim->second;
+      if (inserted) {
         auto copy = mark.node->Copy();
         copy->SetRewriteGuard(duckdb::RewriteGuard::SCORED);
         copies.push_back(std::move(copy));
-        in_place.push_back(mark.node);
       }
     }
   }
-  ClaimEach(std::move(copies),
-            [&](size_t id) { answered.find(*in_place[id])->second = true; });
-  const auto answers = [&](const GuardMark& mark) {
-    return mark.in_place && answered.find(*mark.node)->second;
-  };
+  std::vector<bool> answered(copies.size());
+  ClaimEach(std::move(copies), [&](size_t id) { answered[id] = true; });
   const auto guards = [&](const GuardMark& mark) {
-    return !mark.in_place || answers(mark);
+    return !mark.in_place || answered[mark.claim];
   };
   std::vector<std::unique_ptr<duckdb::Expression>> guarded;
   std::vector<Asked*> simulated;
@@ -1927,6 +1967,15 @@ void SearchClaims::MarkAnswered() {
   }
 }
 
+bool TryClaimSearchFilter(
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
+  duckdb::ClientContext& context, bool keep_column_forms) {
+  return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
+    return ClaimSearchConjuncts(filters, scan.Bind(), getters, context,
+                                keep_column_forms);
+  });
+}
+
 void IResearchPushdownComplexFilter(
   duckdb::ClientContext& context, duckdb::LogicalGet& get,
   duckdb::FunctionData* bind_data_ptr,
@@ -1952,7 +2001,9 @@ void IResearchPushdownComplexFilter(
   if (!bind_data.search.filter) {
     TryClaimAnnRange(filters, scan, context);
     if (!filters.empty()) {
-      TryClaimSearchFilter(filters, scan, context);
+      TryClaimSearchFilter(
+        filters, scan, context,
+        bind_data.KeepsColumnForms() || bind_data.ReadsRowsOnlySegments());
     }
     if (bind_data.score.vector) {
       TakeColumnConjuncts(scan, filters, context);
@@ -1995,19 +2046,7 @@ duckdb::Value ShapeValue(const duckdb::LogicalType& type) {
 }
 
 bool IsPlainInteger(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::TINYINT:
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::UTINYINT:
-    case duckdb::LogicalTypeId::USMALLINT:
-    case duckdb::LogicalTypeId::UINTEGER:
-    case duckdb::LogicalTypeId::UBIGINT:
-      return true;
-    default:
-      return false;
-  }
+  return type.IsIntegral() && !duckdb::LogicalType::Is128Bit(type.id());
 }
 
 const duckdb::BoundColumnRefExpression* CastOfIntegerColumn(
@@ -2069,8 +2108,7 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
   if (duckdb::BoundComparisonExpression::IsComparison(*expr)) {
     const auto& cmp =
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*expr);
-    auto op = cmp.GetExpressionType();
-    switch (op) {
+    switch (cmp.GetExpressionType()) {
       case ExpressionType::COMPARE_EQUAL:
       case ExpressionType::COMPARE_NOTEQUAL:
       case ExpressionType::COMPARE_LESSTHAN:
@@ -2081,26 +2119,14 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
       default:
         return expr;
     }
-    const auto& left = duckdb::BoundComparisonExpression::Left(cmp);
-    const auto& right = duckdb::BoundComparisonExpression::Right(cmp);
+    const auto [left, right, type] =
+      duckdb::BoundComparisonExpression::ConstantOnTheRight(cmp);
     const auto* col = CastOfIntegerColumn(left);
-    const auto* constant = &right;
-    if (!col) {
-      col = CastOfIntegerColumn(right);
-      constant = &left;
-      op = duckdb::FlipComparisonExpression(op);
-    }
-    if (!col || constant->GetExpressionClass() !=
-                  duckdb::ExpressionClass::BOUND_CONSTANT) {
+    const auto* value = duckdb::BoundConstantExpression::TryGetNotNull(right);
+    if (!col || !value || !IsPlainInteger(value->type())) {
       return expr;
     }
-    const auto& value =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(*constant)
-        .GetValue();
-    if (value.IsNull() || !IsPlainInteger(value.type())) {
-      return expr;
-    }
-    return CompareIntegerColumn(*col, op, value);
+    return CompareIntegerColumn(*col, type, *value);
   }
   if (expr->GetExpressionType() == ExpressionType::COMPARE_BETWEEN &&
       expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
@@ -2108,24 +2134,17 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*expr);
     const auto* col =
       CastOfIntegerColumn(duckdb::BoundBetweenExpression::Input(between));
-    const auto& lower = duckdb::BoundBetweenExpression::LowerBound(between);
-    const auto& upper = duckdb::BoundBetweenExpression::UpperBound(between);
-    if (!col ||
-        lower.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT ||
-        upper.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-      return expr;
-    }
-    const auto& lo =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(lower).GetValue();
-    const auto& hi =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(upper).GetValue();
-    if ((!lo.IsNull() && !IsPlainInteger(lo.type())) ||
-        (!hi.IsNull() && !IsPlainInteger(hi.type()))) {
+    const auto* lo = duckdb::BoundConstantExpression::TryGet(
+      duckdb::BoundBetweenExpression::LowerBound(between));
+    const auto* hi = duckdb::BoundConstantExpression::TryGet(
+      duckdb::BoundBetweenExpression::UpperBound(between));
+    if (!col || !lo || !hi || (!lo->IsNull() && !IsPlainInteger(lo->type())) ||
+        (!hi->IsNull() && !IsPlainInteger(hi->type()))) {
       return expr;
     }
     const auto& type = col->GetReturnType();
-    auto lo_fitted = lo.DefaultTryCastAs(type);
-    auto hi_fitted = hi.DefaultTryCastAs(type);
+    auto lo_fitted = lo->DefaultTryCastAs(type);
+    auto hi_fitted = hi->DefaultTryCastAs(type);
     if (lo_fitted && hi_fitted && !lo_fitted->IsNull() &&
         !hi_fitted->IsNull()) {
       return duckdb::BoundBetweenExpression::Create(
@@ -2140,10 +2159,11 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
     return std::make_unique<duckdb::BoundConjunctionExpression>(
       ExpressionType::CONJUNCTION_AND,
       CompareIntegerColumn(
-        *col, duckdb::BoundBetweenExpression::LowerComparisonType(between), lo),
+        *col, duckdb::BoundBetweenExpression::LowerComparisonType(between),
+        *lo),
       CompareIntegerColumn(
         *col, duckdb::BoundBetweenExpression::UpperComparisonType(between),
-        hi));
+        *hi));
   }
   return expr;
 }
@@ -2192,9 +2212,7 @@ std::unique_ptr<duckdb::Expression> MinMatchRowsOf(
   children.reserve(branches.size() + 1);
   children.push_back(std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value::UINTEGER(needed)));
-  for (auto& branch : branches) {
-    children.push_back(std::move(branch));
-  }
+  children.append_range(std::views::as_rvalue(branches));
   return std::make_unique<duckdb::BoundFunctionExpression>(
     duckdb::BoundScalarFunction(fn), std::move(children), nullptr);
 }

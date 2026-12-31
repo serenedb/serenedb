@@ -15,6 +15,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/cte/recursive.hpp"
 #include "server/execution/join/blockwise_nl_join.hpp"
@@ -197,8 +199,9 @@ CreateRecursiveKeyProbeNormalizers(
     if (normalized != state_scan.key_requires_normalization[state_key_idx] ||
         normalizer->GetReturnType() !=
           state_scan.hash_key_types[state_key_idx]) {
-      throw InternalException(
-        "Inconsistent USING KEY probe collation normalization");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Inconsistent USING KEY probe collation normalization"));
     }
     requires_normalization = requires_normalization || normalized;
     normalizers.push_back(std::move(normalizer));
@@ -258,6 +261,7 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   if (op.conditions.empty()) {
     // no conditions: insert a cross product
     return Make<PhysicalCrossProduct>(op.types, left, right,
+                                      OrderPreservationType::NO_ORDER,
                                       op.estimated_cardinality);
   }
 
@@ -268,8 +272,12 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   switch (op.join_type) {
     case JoinType::SEMI:
     case JoinType::ANTI:
-    case JoinType::MARK:
       can_merge = can_merge && op.conditions.size() == 1;
+      break;
+    case JoinType::MARK:
+      can_merge =
+        can_merge && op.conditions.size() == 1 &&
+        op.conditions[0].GetLHS().GetReturnType().id() != LogicalTypeId::UNION;
       break;
     case JoinType::RIGHT_ANTI:
     case JoinType::RIGHT_SEMI:
@@ -380,11 +388,8 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   PrunedJoinProjection info;
   const auto left_width = left.GetTypes().size();
   const auto right_width = right.GetTypes().size();
-  const bool emits_left = op.join_type != JoinType::RIGHT_SEMI &&
-                          op.join_type != JoinType::RIGHT_ANTI;
-  const bool emits_right = op.join_type != JoinType::SEMI &&
-                           op.join_type != JoinType::ANTI &&
-                           op.join_type != JoinType::MARK;
+  const bool emits_left = OutputsSide(op.join_type, 0);
+  const bool emits_right = OutputsSide(op.join_type, 1);
   info.expanded_left = expand_left && emits_left &&
                        IsPruningMap(op.left_projection_map, left_width);
   info.expanded_right = expand_right && emits_right &&
@@ -418,7 +423,7 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   if (emits_left) {
     if (info.expanded_left) {
       auto& left_types = left.GetTypes();
-      emitted.insert(emitted.end(), left_types.begin(), left_types.end());
+      emitted.append_range(left_types);
       original_pos += info.left_map.size();
     } else {
       idx_t count = op.left_projection_map.empty()
@@ -436,7 +441,7 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   if (emits_right) {
     if (info.expanded_right) {
       auto& right_types = right.GetTypes();
-      emitted.insert(emitted.end(), right_types.begin(), right_types.end());
+      emitted.append_range(right_types);
     } else {
       emitted.insert(
         emitted.end(),
@@ -454,11 +459,8 @@ PhysicalOperator& PhysicalPlanGenerator::RestorePrunedJoinProjection(
     return join;
   }
   auto& emitted_types = join.GetTypes();
-  const bool emits_left = op.join_type != JoinType::RIGHT_SEMI &&
-                          op.join_type != JoinType::RIGHT_ANTI;
-  const bool emits_right = op.join_type != JoinType::SEMI &&
-                           op.join_type != JoinType::ANTI &&
-                           op.join_type != JoinType::MARK;
+  const bool emits_left = OutputsSide(op.join_type, 0);
+  const bool emits_right = OutputsSide(op.join_type, 1);
   std::vector<std::unique_ptr<Expression>> select_list;
   select_list.reserve(info.original_types.size());
   idx_t emitted_pos = 0;
@@ -517,8 +519,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalComparisonJoin& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       return PlanComparisonJoin(op);
     default:
-      throw InternalException(
-        "Unrecognized operator type for LogicalComparisonJoin");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unrecognized operator type for LogicalComparisonJoin"));
   }
 }
 

@@ -1,0 +1,62 @@
+control substitution on
+
+statement ok
+CREATE TABLE items (id INTEGER, payload TEXT);
+
+statement ok
+SET sdb_faults = 'search_log_plain';
+
+foreach generation,first,n,total early,0,100,4950 late,400,200,49900
+
+onlyif generation=late
+statement count 1
+UPDATE items SET payload = repeat('x', 16 * 1024 * 1024) WHERE id = 0;
+
+onlyif generation=late
+statement count 1
+UPDATE items SET payload = NULL WHERE id = 0;
+
+statement ok
+SELECT pg_backup_start('wal_${generation}');
+
+statement count 100
+INSERT INTO items (id) SELECT i + ${first} FROM range(100) AS r(i);
+
+system ok
+cd "$SDB_DATADIR" && mkdir "$__TEST_DIR__/$generation" &&
+cp -r snapshot wal segments PG_VERSION "$__TEST_DIR__/$generation/"
+
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement ok
+CREATE SERVER copy_${generation} FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/${generation}', database '${__DATABASE__}');
+
+query
+SELECT count(*) = ${n} AS rows_ok, sum(id) = ${total} AS sum_ok
+FROM copy_${generation}.public.items;
+----
+rows_ok	sum_ok
+t	t
+
+statement ok
+DROP SERVER copy_${generation};
+
+endloop
+
+system ok
+cd "$__TEST_DIR__" && mv early/wal saved && mv late/wal early/ && mv saved late/wal
+
+statement error
+CREATE SERVER newer_wal FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/early', database '${__DATABASE__}');
+----
+db error: ERROR: WAL '<slt:ignore>/early/wal' is damaged: the snapshot continues in WAL file 0, which is missing: the commits after LSN <slt:ignore> are not here
+
+
+statement error
+CREATE SERVER older_wal FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/late', database '${__DATABASE__}');
+----
+db error: ERROR: WAL '<slt:ignore>/late/wal' is damaged: the snapshot continues in WAL file 2, which is missing: the commits after LSN <slt:ignore> are not here

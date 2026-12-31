@@ -8,6 +8,22 @@
         "type": "scalar_function"
     },
     {
+        "name": "__internal_error",
+        "struct": "ErrorWithCodeFun",
+        "parameters": "message,sqlstate",
+        "description": "Throws the given error message with the given SQLSTATE",
+        "example": "__internal_error('duplicate key', '22030')",
+        "type": "scalar_function"
+    },
+    {
+        "name": "__internal_of_row",
+        "struct": "OfRowFun",
+        "parameters": "value,row",
+        "description": "Returns value, or NULL where row, the id of the row the value belongs to, is NULL because an outer join found no row",
+        "example": "__internal_of_row(coalesce(t.a, 0), t.rowid)",
+        "type": "scalar_function"
+    },
+    {
         "name": "alias",
         "parameters": "expr",
         "description": "Returns the name of a given expression",
@@ -64,7 +80,7 @@
         "type": "scalar_function",
         "extra_functions": [
             "static bool IsError(const BoundScalarFunction &function);",
-            "static void SetSubtype(class BoundFunctionExpression &error, std::string subtype);"
+            "static void SetErrcode(class BoundFunctionExpression &error, int errcode);"
         ]
     },
     {

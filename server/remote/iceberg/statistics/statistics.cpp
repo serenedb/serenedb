@@ -15,6 +15,8 @@
 #include <fast_float/fast_float.h>
 
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/printer.hpp"
 
 namespace duckdb {
@@ -29,7 +31,8 @@ double ParseBoundingBoxValue(const Value& value) {
                                   fast_float::chars_format::allow_leading_plus |
                                   fast_float::chars_format::skip_white_space})
         .ec != std::errc{}) {
-    throw InternalException("Could not parse '%s' as a double", text);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Could not parse '", text, "' as a double"));
   }
   return result;
 }
@@ -40,8 +43,8 @@ IcebergColumnStats IcebergColumnStats::ParseColumnStats(
   const LogicalType& type, std::span<const Value> col_stats,
   ClientContext& context) {
   IcebergColumnStats column_stats(type);
-  for (idx_t stats_idx = 0; stats_idx < col_stats.size(); stats_idx++) {
-    auto& stats_children = StructValue::GetChildren(col_stats[stats_idx]);
+  for (const auto& col_stat : col_stats) {
+    auto& stats_children = StructValue::GetChildren(col_stat);
     auto& stats_name = StringValue::Get(stats_children[0]);
     if (stats_name == "min") {
       D_ASSERT(!column_stats.min);

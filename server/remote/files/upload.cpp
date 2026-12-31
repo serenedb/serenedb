@@ -23,6 +23,7 @@
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
 
 #include <cstring>
 
@@ -30,7 +31,10 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -73,33 +77,38 @@ UploadConfig UploadConfig::Create(const UploadPolicy& policy,
                                   uint64_t max_file_size, uint64_t max_parts) {
   if (policy.min_part == 0 || policy.max_part < policy.min_part ||
       policy.max_parts == 0) {
-    throw duckdb::InvalidConfigurationException(
-      "Invalid multipart upload policy");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid multipart upload policy"));
   }
   if (policy.adaptive &&
       (policy.min_part % kBlock != 0 || policy.max_part % kBlock != 0)) {
-    throw duckdb::InvalidConfigurationException(
-      "Adaptive multipart upload part sizes must be block aligned");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Adaptive multipart upload part sizes must be block aligned"));
   }
   if (max_file_size == 0) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize must be greater than zero");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("s3_uploader_max_filesize must be greater than zero"));
   }
   if (max_parts == 0 || max_parts > policy.max_parts) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_parts_per_file must be between 1 and %llu",
-      static_cast<unsigned long long>(policy.max_parts));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("s3_uploader_max_parts_per_file must be between 1 and ",
+              policy.max_parts));
   }
   const auto required =
     max_file_size / max_parts + (max_file_size % max_parts != 0);
   if (required > policy.max_part) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize exceeds the size supported by "
-      "s3_uploader_max_parts_per_file");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("s3_uploader_max_filesize exceeds the size "
+                            "supported by s3_uploader_max_parts_per_file"));
   }
   if (policy.max_object != 0 && max_file_size > policy.max_object) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize exceeds the provider's maximum object size");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "s3_uploader_max_filesize exceeds the provider's maximum object size"));
   }
   UploadConfig result{
     .max_file_size = max_file_size,
@@ -119,18 +128,13 @@ UploadConfig UploadConfig::Create(const UploadPolicy& policy,
   }
   result.growth_interval =
     result.max_parts / kTiers + (result.max_parts % kTiers != 0);
-  auto lower = policy.min_part / kBlock;
-  auto upper = policy.max_part / kBlock;
-  while (lower < upper) {
-    const auto middle = lower + (upper - lower) / 2;
-    if (Covers(middle * kBlock, max_file_size, result.max_parts,
-               result.growth_interval, policy.max_part)) {
-      upper = middle;
-    } else {
-      lower = middle + 1;
-    }
-  }
-  result.initial_part_size = lower * kBlock;
+  result.initial_part_size =
+    kBlock *
+    irs::PartitionIndex(
+      policy.min_part / kBlock, policy.max_part / kBlock, [&](size_t blocks) {
+        return !Covers(blocks * kBlock, max_file_size, result.max_parts,
+                       result.growth_interval, policy.max_part);
+      });
   return result;
 }
 
@@ -159,10 +163,11 @@ class Upload::PartTask final : public duckdb::BaseExecutorTask {
 
   void Cancel() final {
     try {
-      _upload.Latch(duckdb::ErrorData{duckdb::IOException(
-                      "Upload of part %llu of \"%s\" was dropped before it ran",
-                      static_cast<unsigned long long>(_part.number),
-                      _upload._store->Display(_upload._key))},
+      _upload.Latch(MakeSqlError(SQL_ERROR_DATA(
+                      ERR_CODE(ERRCODE_QUERY_CANCELED),
+                      ERR_MSG("Upload of part ", _part.number, " of \"",
+                              _upload._store->Display(_upload._key),
+                              "\" was dropped before it ran"))),
                     false);
     } catch (...) {
     }
@@ -191,15 +196,6 @@ void Upload::Claim::Finish() {
   }
 }
 
-Upload::Upload(std::shared_ptr<Store> store, std::string key,
-               duckdb::BufferManager& buffers, UploadConfig config)
-  : _store{std::move(store)},
-    _key{std::move(key)},
-    _buffers{buffers},
-    _config{config} {}
-
-Upload::~Upload() = default;
-
 std::string Upload::EncodeChecksum(absl::crc32c_t crc) {
   const auto value = static_cast<uint32_t>(crc);
   char bytes[sizeof(value)];
@@ -208,12 +204,12 @@ std::string Upload::EncodeChecksum(absl::crc32c_t crc) {
 }
 
 void Upload::Throw(const Failure& failure) {
-  if (!failure.abort) {
-    failure.primary->Throw();
+  if (failure.abort.empty()) {
+    std::rethrow_exception(failure.primary);
   }
-  throw duckdb::Exception(failure.primary->ExtraInfo(), failure.primary->Type(),
-                          failure.primary->RawMessage() + "\n\nAdditionally, " +
-                            failure.abort->RawMessage());
+  auto error = pg::ToSqlError(failure.primary);
+  absl::StrAppend(&error.errmsg, "\n\nAdditionally, ", failure.abort);
+  ThrowSqlError(std::move(error));
 }
 
 void Upload::AwaitFailed() noexcept {
@@ -232,13 +228,10 @@ void Upload::BeginWrite() {
   const char* message = nullptr;
   {
     absl::MutexLock lock{&_mutex};
-    auto settled = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+    auto settled = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return !_failure.primary || _cleanup == Cleanup::Done;
     };
-    if (!settled()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&settled});
-    }
+    duckdb::TaskScheduler::Await(_mutex, settled);
     if (_failure.primary) {
       failure = _failure;
     } else if (_lifecycle == Lifecycle::Aborting ||
@@ -256,7 +249,7 @@ void Upload::BeginWrite() {
     Throw(failure);
   }
   if (message) {
-    throw duckdb::IOException(message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(message));
   }
 }
 
@@ -268,13 +261,10 @@ std::unique_ptr<Upload::Buffered> Upload::BeginFinalize(bool& done) {
   std::unique_ptr<Buffered> result;
   {
     absl::MutexLock lock{&_mutex};
-    auto settled = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+    auto settled = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return !_failure.primary || _cleanup == Cleanup::Done;
     };
-    if (!settled()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&settled});
-    }
+    duckdb::TaskScheduler::Await(_mutex, settled);
     if (_failure.primary) {
       failure = _failure;
     } else if (_lifecycle == Lifecycle::Aborting ||
@@ -294,13 +284,12 @@ std::unique_ptr<Upload::Buffered> Upload::BeginFinalize(bool& done) {
     Throw(failure);
   }
   if (message) {
-    throw duckdb::IOException(message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(message));
   }
   return result;
 }
 
-void Upload::LatchLocked(std::shared_ptr<const duckdb::ErrorData> error,
-                         bool ambiguous) {
+void Upload::LatchLocked(std::exception_ptr error, bool ambiguous) {
   if (!_failure.primary) {
     _failure.primary = std::move(error);
     _ambiguous = ambiguous;
@@ -313,10 +302,9 @@ void Upload::LatchLocked(std::shared_ptr<const duckdb::ErrorData> error,
   }
 }
 
-void Upload::Latch(duckdb::ErrorData error, bool ambiguous) {
-  auto stored = std::make_shared<const duckdb::ErrorData>(std::move(error));
+void Upload::Latch(std::exception_ptr error, bool ambiguous) {
   absl::MutexLock lock{&_mutex};
-  LatchLocked(std::move(stored), ambiguous);
+  LatchLocked(std::move(error), ambiguous);
 }
 
 std::string Upload::ClaimCleanup() {
@@ -333,19 +321,17 @@ std::string Upload::ClaimCleanup() {
 }
 
 void Upload::RunCleanup(const std::string& upload) noexcept {
-  std::shared_ptr<const duckdb::ErrorData> error;
+  std::string error;
   try {
     duckdb::TaskScheduler::InterruptScope held;
     _store->UploadAbort(_key, upload);
-  } catch (std::exception& ex) {
-    duckdb::ErrorData data{ex};
-    error = std::make_shared<const duckdb::ErrorData>(
-      data.Type(), "Failed to abort the multipart upload of \"" +
-                     _store->Display(_key) + "\": " + data.RawMessage());
+  } catch (const std::exception& ex) {
+    error = absl::StrCat("Failed to abort the multipart upload of \"",
+                         _store->Display(_key), "\": ", ex.what());
   } catch (...) {
   }
   absl::MutexLock lock{&_mutex};
-  if (error && !_failure.abort) {
+  if (_failure.abort.empty()) {
     _failure.abort = std::move(error);
   }
   _cleanup = Cleanup::Done;
@@ -366,13 +352,10 @@ void Upload::Release() {
     absl::MutexLock lock{&_mutex};
     --_operations;
     upload = ClaimCleanup();
-    auto cleaned = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+    auto cleaned = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return !upload.empty() || _cleanup == Cleanup::Done;
     };
-    if (!cleaned()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&cleaned});
-    }
+    duckdb::TaskScheduler::Await(_mutex, cleaned);
     failure = _failure;
   }
   if (!upload.empty()) {
@@ -383,10 +366,11 @@ void Upload::Release() {
   Throw(failure);
 }
 
-void Upload::Fail(duckdb::ErrorData error, bool ambiguous) {
+void Upload::Fail(std::exception_ptr error, bool ambiguous) {
   Latch(std::move(error), ambiguous);
   Release();
-  throw duckdb::InternalException("A failed upload did not rethrow its error");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("A failed upload did not rethrow its error"));
 }
 
 void Upload::ThrowIfFailed() {
@@ -431,9 +415,9 @@ uint64_t Upload::Append(Buffered& buffered, duckdb::const_data_ptr_t data,
 void Upload::Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
                      uint64_t size) {
   if (_parts.size() >= _config.max_parts) {
-    throw duckdb::IOException(
-      "Upload exceeds the configured maximum of %llu multipart parts",
-      static_cast<unsigned long long>(_config.max_parts));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("Upload exceeds the configured maximum of ",
+                            _config.max_parts, " multipart parts"));
   }
   absl::crc32c_t crc{0};
   if (_config.checksum) {
@@ -453,9 +437,9 @@ void Upload::Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
 void Upload::Reserve(std::vector<Part>& parts,
                      std::unique_ptr<Buffered> buffered) {
   if (_parts.size() >= _config.max_parts) {
-    throw duckdb::IOException(
-      "Upload exceeds the configured maximum of %llu multipart parts",
-      static_cast<unsigned long long>(_config.max_parts));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("Upload exceeds the configured maximum of ",
+                            _config.max_parts, " multipart parts"));
   }
   if (_config.checksum) {
     _crc = absl::ConcatCrc32c(_crc, buffered->crc, buffered->size);
@@ -483,24 +467,21 @@ std::vector<Upload::Part> Upload::Prepare(
   Failure failure;
   {
     absl::MutexLock lock{&_mutex};
-    auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+    auto ready = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return location <= _next_offset || _failure.primary;
     };
-    if (!ready()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&ready});
-    }
+    duckdb::TaskScheduler::Await(_mutex, ready);
     if (_failure.primary) {
       failure = _failure;
-    } else if (location != _next_offset) {
-      throw duckdb::IOException(
-        "Writes must be sequential: expected offset %llu, got %llu",
-        static_cast<unsigned long long>(_next_offset),
-        static_cast<unsigned long long>(location));
+    } else if (const auto expected = _next_offset; location != expected) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Writes must be sequential: expected offset ",
+                              expected, ", got ", location));
     } else if (size > _config.max_file_size - _next_offset) {
-      throw duckdb::IOException(
-        "Upload exceeds the configured maximum file size of %llu bytes",
-        static_cast<unsigned long long>(_config.max_file_size));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("Upload exceeds the configured maximum file size of ",
+                _config.max_file_size, " bytes"));
     } else if (hold && (!_buffered || _buffered->Held())) {
       if (size != 0) {
         if (_buffered &&
@@ -566,13 +547,10 @@ std::string Upload::EnsureStarted() {
   Failure failure;
   {
     absl::MutexLock lock{&_mutex};
-    auto started = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+    auto started = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return _start != Start::Running || _failure.primary;
     };
-    if (!started()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&started});
-    }
+    duckdb::TaskScheduler::Await(_mutex, started);
     if (_failure.primary) {
       failure = _failure;
     } else if (_start == Start::Started) {
@@ -589,15 +567,15 @@ std::string Upload::EnsureStarted() {
   std::string upload;
   try {
     upload = _store->UploadBegin(_key, _config.checksum, _config.exclusive);
-  } catch (AmbiguousUpload& ex) {
+  } catch (const TransactionResolutionUnknown&) {
     absl::MutexLock lock{&_mutex};
     _start = Start::Failed;
-    LatchLocked(std::make_shared<const duckdb::ErrorData>(ex), true);
+    LatchLocked(std::current_exception(), true);
     throw;
-  } catch (std::exception& ex) {
+  } catch (const std::exception&) {
     absl::MutexLock lock{&_mutex};
     _start = Start::Failed;
-    LatchLocked(std::make_shared<const duckdb::ErrorData>(ex), false);
+    LatchLocked(std::current_exception(), false);
     throw;
   }
   absl::MutexLock lock{&_mutex};
@@ -647,7 +625,8 @@ std::string Upload::Complete(bool last) {
     absl::MutexLock lock{&_mutex};
     for (const auto& part : _parts) {
       if (part.id.empty()) {
-        throw duckdb::IOException("The multipart upload is missing a part");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("The multipart upload is missing a part"));
       }
     }
     upload = _upload;
@@ -702,10 +681,10 @@ void Upload::SendInBackground(Part& part) noexcept {
   try {
     try {
       Send(part);
-    } catch (AmbiguousUpload& ex) {
-      Latch(duckdb::ErrorData{ex}, true);
-    } catch (std::exception& ex) {
-      Latch(duckdb::ErrorData{ex}, false);
+    } catch (const TransactionResolutionUnknown&) {
+      Latch(std::current_exception(), true);
+    } catch (const std::exception&) {
+      Latch(std::current_exception(), false);
     }
   } catch (...) {
   }
@@ -764,12 +743,12 @@ Upload::Claim Upload::Write(duckdb::const_data_ptr_t data, uint64_t size,
       }
     }
     return claim;
-  } catch (AmbiguousUpload& ex) {
+  } catch (const TransactionResolutionUnknown&) {
     claim._upload = nullptr;
-    Fail(duckdb::ErrorData{ex}, true);
-  } catch (std::exception& ex) {
+    Fail(std::current_exception(), true);
+  } catch (const std::exception&) {
     claim._upload = nullptr;
-    Fail(duckdb::ErrorData{ex}, false);
+    Fail(std::current_exception(), false);
   }
 }
 
@@ -804,12 +783,12 @@ std::string Upload::Commit() {
     }
     claim.Finish();
     return etag;
-  } catch (AmbiguousUpload& ex) {
+  } catch (const TransactionResolutionUnknown&) {
     claim._upload = nullptr;
-    Fail(duckdb::ErrorData{ex}, true);
-  } catch (std::exception& ex) {
+    Fail(std::current_exception(), true);
+  } catch (const std::exception&) {
     claim._upload = nullptr;
-    Fail(duckdb::ErrorData{ex}, false);
+    Fail(std::current_exception(), false);
   }
 }
 
@@ -849,10 +828,10 @@ std::string Upload::Finalize() {
     --_operations;
     _lifecycle = Lifecycle::Finalized;
     return etag;
-  } catch (AmbiguousUpload& ex) {
-    Fail(duckdb::ErrorData{ex}, true);
-  } catch (std::exception& ex) {
-    Fail(duckdb::ErrorData{ex}, false);
+  } catch (const TransactionResolutionUnknown&) {
+    Fail(std::current_exception(), true);
+  } catch (const std::exception&) {
+    Fail(std::current_exception(), false);
   }
 }
 
@@ -863,14 +842,11 @@ bool Upload::Abort() {
   bool owner = false;
   {
     absl::MutexLock lock{&_mutex};
-    auto settled = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+    auto settled = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return _lifecycle != Lifecycle::Finalizing &&
              _lifecycle != Lifecycle::Aborting;
     };
-    if (!settled()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&settled});
-    }
+    duckdb::TaskScheduler::Await(_mutex, settled);
     if (_lifecycle == Lifecycle::Finalized) {
       return false;
     }
@@ -878,26 +854,20 @@ bool Upload::Abort() {
       return true;
     }
     _lifecycle = Lifecycle::Aborting;
-    auto idle = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+    auto idle = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
       return _operations == 0;
     };
-    if (!idle()) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition{&idle});
-    }
+    duckdb::TaskScheduler::Await(_mutex, idle);
   }
   AwaitBackground();
   {
     absl::MutexLock lock{&_mutex};
     discarded = std::move(_buffered);
     if (_failure.primary) {
-      auto cleaned = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+      auto cleaned = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
         return _cleanup == Cleanup::Done;
       };
-      if (!cleaned()) {
-        duckdb::TaskScheduler::BlockingScope blocking;
-        _mutex.Await(absl::Condition{&cleaned});
-      }
+      duckdb::TaskScheduler::Await(_mutex, cleaned);
       failure = _failure;
     } else if (!_upload.empty() && !_abort_suppressed) {
       _cleanup = Cleanup::Running;
@@ -911,13 +881,13 @@ bool Upload::Abort() {
     }
   }
   discarded.reset();
-  std::shared_ptr<const duckdb::ErrorData> abort_error;
+  std::exception_ptr abort_error;
   if (owner) {
     try {
       duckdb::TaskScheduler::InterruptScope held;
       _store->UploadAbort(_key, upload);
-    } catch (std::exception& ex) {
-      abort_error = std::make_shared<const duckdb::ErrorData>(ex);
+    } catch (const std::exception&) {
+      abort_error = std::current_exception();
     }
     absl::MutexLock lock{&_mutex};
     _cleanup = Cleanup::Done;
@@ -927,7 +897,7 @@ bool Upload::Abort() {
     Throw(failure);
   }
   if (abort_error) {
-    abort_error->Throw();
+    std::rethrow_exception(abort_error);
   }
   return true;
 }

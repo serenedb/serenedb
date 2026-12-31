@@ -28,6 +28,7 @@
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/join.hpp"
+#include "server/planner/operator/unnest.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/operator/window.hpp"
 
@@ -160,14 +161,21 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(
       op->children[1] = Rewrite(std::move(op->children[1]));
       return op;
     }
-    case LogicalOperatorType::LOGICAL_GET:
+    case LogicalOperatorType::LOGICAL_GET: {
+      auto& get = downCast<LogicalGet>(*op);
+      if (get.ProjectsAllInput() && !get.ordinality_idx.IsValid()) {
+        return PushdownExpansion(std::move(op), get.table_index);
+      }
       return PushdownGet(std::move(op));
+    }
     case LogicalOperatorType::LOGICAL_LIMIT:
       return PushdownLimit(std::move(op));
     case LogicalOperatorType::LOGICAL_WINDOW:
       return PushdownWindow(std::move(op));
-    case LogicalOperatorType::LOGICAL_UNNEST:
-      return PushdownUnnest(std::move(op));
+    case LogicalOperatorType::LOGICAL_UNNEST: {
+      const auto generated = downCast<LogicalUnnest>(*op).unnest_index;
+      return PushdownExpansion(std::move(op), generated);
+    }
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
       return PushdownSecureView(std::move(op));
     default:
@@ -303,27 +311,25 @@ std::unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(
                            [](const std::unique_ptr<Expression>& expr) {
                              return !ExpressionBarrier::Contains(*expr);
                            });
-  auto filter = std::make_unique<LogicalFilter>();
-  if (op->has_estimated_cardinality) {
-    // set the filter's estimated cardinality as the child op's.
-    // if the filter is created during the filter pushdown optimization, the
-    // estimated cardinality will be later overridden during the join order
-    // optimization to a more accurate one. if the filter is created during the
-    // statistics propagation, the estimated cardinality won't be set unless set
-    // here. assuming the filters introduced during the statistics propagation
-    // have little effect in reducing the cardinality, we adopt the the
-    // cardinality of the child. this could be improved by MinMax info from the
-    // statistics propagation
-    filter->SetEstimatedCardinality(op->estimated_cardinality);
-  }
-  filter->expressions = std::move(expressions);
-  filter->children.push_back(std::move(op));
+  auto filter =
+    std::make_unique<LogicalFilter>(std::move(expressions), std::move(op));
+  // set the filter's estimated cardinality as the child op's.
+  // if the filter is created during the filter pushdown optimization, the
+  // estimated cardinality will be later overridden during the join order
+  // optimization to a more accurate one. if the filter is created during the
+  // statistics propagation, the estimated cardinality won't be set unless set
+  // here. assuming the filters introduced during the statistics propagation
+  // have little effect in reducing the cardinality, we adopt the the
+  // cardinality of the child. this could be improved by MinMax info from the
+  // statistics propagation
+  filter->CopyEstimateFrom(*filter->children[0]);
   return std::move(filter);
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushFinalFilters(
   std::unique_ptr<LogicalOperator> op) {
   std::vector<std::unique_ptr<Expression>> expressions;
+  expressions.reserve(filters.size());
   for (auto& f : filters) {
     expressions.push_back(std::move(f->filter));
   }

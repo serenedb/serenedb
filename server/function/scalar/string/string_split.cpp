@@ -9,7 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -214,17 +214,18 @@ void StringSplitExecutor(DataChunk& args, ExpressionState& state,
       write(input.GetData(), input.GetSize());
       continue;
     }
+    auto* data = get_data(delim);
     auto emit = [&](const char* split_data, idx_t split_size) {
-      if (OP::VERIFY_UTF8) {
-        regexp_util::VerifyUTF8Result(split_data, split_size);
+      if constexpr (OP::VERIFY_UTF8) {
+        regexp_util::VerifyUTF8Result(*static_cast<const re2::RE2*>(data),
+                                      split_data, split_size);
       }
       write(split_data, split_size);
     };
     if constexpr (OP::IS_REGEX) {
-      StringSplitter::SplitIgnoringDegenerate<OP>(input, delim, get_data(delim),
-                                                  emit);
+      StringSplitter::SplitIgnoringDegenerate<OP>(input, delim, data, emit);
     } else {
-      StringSplitter::Split<OP>(input, delim, get_data(delim), emit);
+      StringSplitter::Split<OP>(input, delim, data, emit);
     }
   }
 

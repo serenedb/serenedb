@@ -11,52 +11,26 @@
 
 #include "server/planner/operator/join.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 
-LogicalJoin::LogicalJoin(JoinType join_type, LogicalOperatorType logical_type)
-  : LogicalOperator(logical_type), join_type(join_type) {}
-
-std::vector<ColumnBinding> LogicalJoin::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalJoin::GetBindingChild() {
-  if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
-    return children[1].get();
-  }
-  return children[0].get();
-}
-
 void LogicalJoin::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
-  if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
-    if (!right_projection_map.empty()) {
-      bindings = MapBindings(bindings, right_projection_map);
-    }
-    return;
-  }
-  if (!left_projection_map.empty()) {
-    bindings = MapBindings(bindings, left_projection_map);
-  }
-  if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
-    // for SEMI and ANTI join we only project the left hand side
-    return;
+  const auto outputs_left = OutputsSide(join_type, 0);
+  const auto& projection_map =
+    outputs_left ? left_projection_map : right_projection_map;
+  if (!projection_map.empty()) {
+    bindings = MapBindings(bindings, projection_map);
   }
   if (join_type == JoinType::MARK) {
     // for MARK join we project the left hand side plus the MARK column
     bindings.emplace_back(mark_index, ProjectionIndex(0));
-    return;
+  } else if (outputs_left && OutputsSide(join_type, 1)) {
+    bindings.append_range(
+      MapBindings(children[1]->GetColumnBindings(), right_projection_map));
   }
-  // for other join types we project both the LHS and the RHS
-  auto right_bindings =
-    MapBindings(children[1]->GetColumnBindings(), right_projection_map);
-  bindings.insert(bindings.end(), right_bindings.begin(), right_bindings.end());
 }
 
 std::vector<TableIndex> LogicalJoin::GetTableIndex() const {
@@ -67,34 +41,18 @@ std::vector<TableIndex> LogicalJoin::GetTableIndex() const {
   return result;
 }
 
-std::string LogicalJoin::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings && join_type == JoinType::MARK) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", mark_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
-}
-
 void LogicalJoin::ResolveTypes() {
-  types = MapTypes(children[0]->types, left_projection_map);
-  if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
-    // for SEMI and ANTI join we only project the left hand side
-    return;
+  types.clear();
+  if (OutputsSide(join_type, 0)) {
+    types = MapTypes(children[0]->types, left_projection_map);
   }
   if (join_type == JoinType::MARK) {
     // for MARK join we project the left hand side, plus a BOOLEAN column
     // indicating the MARK
     types.emplace_back(LogicalType::BOOLEAN);
-    return;
+  } else if (OutputsSide(join_type, 1)) {
+    types.append_range(MapTypes(children[1]->types, right_projection_map));
   }
-  // for any other join we project both sides
-  auto right_types = MapTypes(children[1]->types, right_projection_map);
-  if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
-    types = right_types;
-    return;
-  }
-  types.insert(types.end(), right_types.begin(), right_types.end());
 }
 
 void LogicalJoin::GetTableReferences(
@@ -120,9 +78,7 @@ void LogicalJoin::MoveJoinState(LogicalJoin& source, LogicalJoin& target) {
   target.mark_index = source.mark_index;
   target.left_projection_map = std::move(source.left_projection_map);
   target.right_projection_map = std::move(source.right_projection_map);
-  if (source.has_estimated_cardinality) {
-    target.SetEstimatedCardinality(source.estimated_cardinality);
-  }
+  target.CopyEstimateFrom(source);
 }
 
 }  // namespace duckdb

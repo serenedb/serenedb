@@ -25,13 +25,14 @@
 #include <cmath>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/key_image.hpp"
 #include "iresearch/utils/json/parser_buffers.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "server/formats/values/parsers.hpp"
 #include "server/function/scalar/json/scalar.hpp"
+#include "server/function/scalar/json/structure.hpp"
 #include "server/function/scalar/json/transform.hpp"
 #include "simdjson.h"
 
@@ -88,18 +89,10 @@ std::string JsonObjectErrorMessage(JsonObjectError error,
                                    std::string_view key);
 
 struct JsonKeyHint {
-  uint64_t words[2] = {};
-  idx_t size = 0;
+  JSONKeyImage image;
   idx_t column = DConstants::INVALID_INDEX;
   uint8_t strength = 0;
   std::string key;
-};
-
-enum class JsonKeyUse : uint8_t {
-  TAKE,
-  SKIP,
-  UNKNOWN,
-  DUPLICATE,
 };
 
 enum class JsonFieldsEnd : uint8_t {
@@ -107,6 +100,7 @@ enum class JsonFieldsEnd : uint8_t {
   STOPPED,
   SYNTAX,
   RETRY,
+  TWO_SPELLINGS,
 };
 
 enum class JsonFieldIntercept : uint8_t {
@@ -117,34 +111,31 @@ enum class JsonFieldIntercept : uint8_t {
 
 class JsonKeyMap {
  public:
-  void Add(const std::string& name, idx_t column);
+  static constexpr uint8_t FOLDED = 1;
+  static constexpr uint8_t EXACT_EXPECTED = 2;
+  static constexpr uint8_t EXACT = 4;
+  static constexpr uint8_t UNKNOWN = 8;
+
+  void Add(const std::string& name, idx_t position, idx_t column);
+  void AddUnread(const std::string& name, idx_t position);
   [[gnu::always_inline]] optional_ptr<const JsonKeyHint> Match(
     std::vector<JsonKeyHint>& hints, idx_t position,
     std::string_view key) const;
   const JsonKeyHint& Find(std::string_view key, JsonKeyHint& hint) const;
-  static JsonKeyUse Use(const JsonKeyHint& hint, uint8_t* found) {
-    if (hint.column == DConstants::INVALID_INDEX) {
-      return JsonKeyUse::UNKNOWN;
-    }
-    auto& strength = found[hint.column];
-    if (strength == hint.strength) {
-      return JsonKeyUse::DUPLICATE;
-    }
-    if (strength > hint.strength) {
-      return JsonKeyUse::SKIP;
-    }
-    strength = hint.strength;
-    return JsonKeyUse::TAKE;
-  }
 
  private:
   optional_ptr<const JsonKeyHint> Learn(std::vector<JsonKeyHint>& hints,
-                                        idx_t position,
-                                        std::string_view key) const;
+                                        idx_t position, std::string_view key,
+                                        const JSONKeyImage& image) const;
   void Classify(std::string_view key, JsonKeyHint& hint) const;
 
+  struct Folded {
+    idx_t position;
+    idx_t column;
+  };
+
   irs::containers::FlatHashMap<std::string, idx_t> keys;
-  case_insensitive_map_t<idx_t> folded_keys;
+  case_insensitive_map_t<Folded> folded_keys;
 };
 
 struct JsonDirectNode {
@@ -159,6 +150,7 @@ struct JsonDirectNode {
   idx_t child = DConstants::INVALID_INDEX;
   idx_t key = DConstants::INVALID_INDEX;
   idx_t size = 0;
+  uint32_t fitting_formats = JSONStructureDescription::EVERY_FORMAT;
 };
 
 class JsonFlags {
@@ -194,6 +186,7 @@ struct JsonDirectNodeState {
 
 struct JsonPlanOptions {
   bool rendering = false;
+  bool names_differ_only_in_case = false;
   bool postgres_blobs = false;
   optional_ptr<const DateFormatMap> date_format_map;
 };
@@ -204,43 +197,24 @@ struct JsonPlanOptions {
     memory->ThrowIfFailed(code);
   }
 }
-[[gnu::always_inline]] inline void KeyWords(std::string_view key,
-                                            uint64_t words[2]) {
-  memcpy(words, key.data(), 2 * sizeof(uint64_t));
-  const idx_t size = key.size();
-  words[0] &= size >= 8 ? ~uint64_t(0) : (uint64_t(1) << (8 * size)) - 1;
-  words[1] &= size >= 16  ? ~uint64_t(0)
-              : size <= 8 ? 0
-                          : (uint64_t(1) << (8 * (size - 8))) - 1;
-}
-
-[[gnu::always_inline]] inline bool SameKey(const JsonKeyHint& hint,
-                                           std::string_view key) {
-  if (hint.size != key.size()) {
-    return false;
-  }
-  if (key.size() > 16) {
-    return memcmp(hint.key.data(), key.data(), key.size()) == 0;
-  }
-  uint64_t words[2];
-  KeyWords(key, words);
-  return words[0] == hint.words[0] && words[1] == hint.words[1];
-}
 
 [[gnu::always_inline]] inline optional_ptr<const JsonKeyHint> JsonKeyMap::Match(
   std::vector<JsonKeyHint>& hints, idx_t position, std::string_view key) const {
+  const JSONKeyImage image(key);
   if (position < hints.size()) {
     auto& hint = hints[position];
-    if (hint.strength != 0 && SameKey(hint, key)) {
+    if (hint.strength != 0 && hint.image == image &&
+        (image.ShowsWholeKey() || hint.key == key)) {
       return hint;
     }
   }
-  return Learn(hints, position, key);
+  return Learn(hints, position, key, image);
 }
 
 idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
                    optional_ptr<const ColumnIndex> index,
-                   const JsonPlanOptions& plan);
+                   const JsonPlanOptions& plan,
+                   optional_ptr<const JSONStructureNode> sampled = nullptr);
 
 [[gnu::always_inline]] inline bool DecodeFastJson(
   JsonDirectFast fast, simdjson::ondemand::value& value, data_ptr_t data,
@@ -289,7 +263,6 @@ class JsonDirectDecoder {
   JsonDirectDecoder(const std::vector<JsonDirectNode>& nodes,
                     JSONTransformOptions& options, JSONTreeParser& parser,
                     JSONStringWriter& writer);
-  ~JsonDirectDecoder();
 
   void Bind(idx_t id, Vector& vector, idx_t capacity);
   [[gnu::always_inline]] bool Decode(idx_t id, simdjson::ondemand::value& value,
@@ -373,29 +346,25 @@ class JsonDirectDecoder {
   JsonDecodeStatus Failure();
   [[gnu::noinline]] optional_ptr<const JsonKeyHint> UnescapedHint(
     const JsonKeyMap& keys, simdjson::ondemand::field& field);
-  [[gnu::always_inline]] JsonKeyUse NoteKey(
-    const JsonKeyHint& hint, uint8_t* found, std::string_view escaped,
-    bool unknown_error, bool duplicate_error, JsonObjectError& pending,
-    std::string_view& pending_key) {
-    const auto use = JsonKeyMap::Use(hint, found);
-    if (pending == JsonObjectError::NONE &&
-        ((use == JsonKeyUse::UNKNOWN && unknown_error) ||
-         (use == JsonKeyUse::DUPLICATE && duplicate_error))) {
-      pending = use == JsonKeyUse::UNKNOWN ? JsonObjectError::UNKNOWN
-                                           : JsonObjectError::DUPLICATE;
+  [[gnu::noinline]] void NoteError(JsonObjectError error,
+                                   const JsonKeyHint& hint,
+                                   std::string_view escaped,
+                                   JsonObjectError& pending,
+                                   std::string_view& pending_key) {
+    if (pending == JsonObjectError::NONE) {
+      pending = error;
       pending_key =
         &hint == &key_scratch ? std::string_view(hint.key) : escaped;
     }
-    return use;
   }
   template<bool UNESCAPE, bool RETRY_ON_PENDING, typename INTERCEPT,
-           typename SKIP, typename TAKE>
+           typename SKIP, typename FORGET, typename TAKE>
   [[gnu::always_inline]] JsonFieldsEnd Fields(
     simdjson::ondemand::object& object, const JsonKeyMap& keys,
     std::vector<JsonKeyHint>& hints, uint8_t* found, bool unknown_error,
     bool duplicate_error, JsonObjectError& pending,
     std::string_view& pending_key, INTERCEPT&& intercept, SKIP&& skip,
-    TAKE&& take) {
+    FORGET&& forget, TAKE&& take) {
     idx_t position = 0;
     for (auto field_result : object) {
       simdjson::ondemand::field field;
@@ -422,25 +391,77 @@ class JsonDirectDecoder {
           }
         }
       }
-      if (NoteKey(*hint, found, escaped, unknown_error, duplicate_error,
-                  pending, pending_key) != JsonKeyUse::TAKE) {
-        if constexpr (RETRY_ON_PENDING) {
-          if (pending != JsonObjectError::NONE) {
+      const auto column = hint->column;
+      const bool known = column != DConstants::INVALID_INDEX;
+      if (!known || ABSL_PREDICT_FALSE(found[column] != 0)) {
+        if (ABSL_PREDICT_FALSE(known ? duplicate_error &&
+                                         found[column] == hint->strength
+                                     : unknown_error)) {
+          if constexpr (RETRY_ON_PENDING) {
             return JsonFieldsEnd::RETRY;
+          } else {
+            NoteError(
+              known ? JsonObjectError::DUPLICATE : JsonObjectError::UNKNOWN,
+              *hint, escaped, pending, pending_key);
           }
         }
-        if (!skip(field)) {
-          return JsonFieldsEnd::STOPPED;
+        if (!known || found[column] >= hint->strength) {
+          if (!skip(field)) {
+            return JsonFieldsEnd::STOPPED;
+          }
+          continue;
         }
-        continue;
+        if (found[column] == JsonKeyMap::FOLDED && !forget(column)) {
+          return JsonFieldsEnd::TWO_SPELLINGS;
+        }
       }
-      if (!take(hint->column, field)) {
+      found[column] = hint->strength;
+      if (!take(column, field)) {
         return JsonFieldsEnd::STOPPED;
       }
     }
     return JsonFieldsEnd::DONE;
   }
+  template<typename INTERCEPT>
+  bool FindTwoSpellings(simdjson::ondemand::object& object,
+                        const JsonKeyMap& keys, uint8_t* found, idx_t count,
+                        INTERCEPT&& intercept) {
+    memset(found, 0, count);
+    NoteSpellings(object, keys, found, intercept);
+    bool two = false;
+    for (idx_t column = 0; column < count; column++) {
+      const bool both =
+        found[column] == (JsonKeyMap::FOLDED | JsonKeyMap::EXACT);
+      found[column] = both ? JsonKeyMap::EXACT_EXPECTED : 0;
+      two = two || both;
+    }
+    return two;
+  }
+  template<typename INTERCEPT>
+  void NoteSpellings(simdjson::ondemand::object& object, const JsonKeyMap& keys,
+                     uint8_t* found, INTERCEPT&& intercept) {
+    for (auto field_result : object) {
+      simdjson::ondemand::field field;
+      if (std::move(field_result).get(field)) {
+        return;
+      }
+      if (intercept(field)) {
+        continue;
+      }
+      const auto hint = UnescapedHint(keys, field);
+      if (hint && hint->column != DConstants::INVALID_INDEX) {
+        found[hint->column] |= hint->strength;
+      }
+    }
+  }
   void Null(idx_t id, idx_t row);
+  bool Forget(idx_t id, idx_t row) {
+    if (failed && first_error_row == current_row) {
+      return false;
+    }
+    Null(id, row);
+    return true;
+  }
   bool Finish(idx_t id, idx_t count);
   Vector& Target(idx_t id) { return *states[id].target; }
   [[gnu::always_inline]] bool Shape(simdjson::ondemand::value& value,
@@ -482,7 +503,6 @@ class JsonDirectDecoder {
   const JSONNode* ErrorNode(simdjson::ondemand::value& value);
   std::string ErrorValue(simdjson::ondemand::value& value);
   std::string ErrorText(std::string_view text);
-  void KeepGoing() { keep_going = true; }
   void Reset(bool keep_going_p) {
     conversion = false;
     keep_going = keep_going_p;
@@ -503,7 +523,10 @@ class JsonDirectDecoder {
 
  private:
   void Refresh(idx_t id, idx_t from, idx_t capacity);
+  template<bool SPELLINGS_KNOWN = false>
   bool Struct(idx_t id, simdjson::ondemand::value& value, idx_t row);
+  [[gnu::noinline]] bool StructOfTwoSpellings(idx_t id, const char* json,
+                                              idx_t row, bool failed_before);
   bool List(idx_t id, simdjson::ondemand::value& value, idx_t row);
   bool Map(idx_t id, simdjson::ondemand::value& value, idx_t row);
   bool Other(idx_t id, simdjson::ondemand::value& value, idx_t row);

@@ -74,7 +74,9 @@ class FieldTexts {
 
   size_t TextSize() const noexcept { return _frame.size(); }
 
-  void Read(size_t first, size_t count, char* out);
+  size_t BeginningFor(size_t bytes) noexcept;
+
+  void Read(size_t first, size_t count, size_t beginning, char* out);
 
   void ReadOne(size_t text, char* out);
 

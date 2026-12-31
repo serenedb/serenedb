@@ -470,20 +470,32 @@ void FieldTexts::Open(PartCursor& in, size_t texts) {
   }
 }
 
-void FieldTexts::Read(size_t first, size_t count, char* out) {
+size_t FieldTexts::BeginningFor(size_t bytes) noexcept {
+  size_t end = std::min(bytes, _frame.size());
+  ForEachColumn([&](const auto& column) {
+    const size_t begin = column.field.begin;
+    const size_t behind = begin + column.field.width;
+    end = begin < bytes && behind > end ? behind : end;
+  });
+  return end;
+}
+
+void FieldTexts::Read(size_t first, size_t count, size_t beginning,
+                      char* out) {
   SDB_ASSERT(count <= kPageTexts);
-  const size_t size = _frame.size();
   if (_framed) {
     for (size_t i = 0; i != count; ++i) {
-      for (size_t at = 0; at < size; at += kFrameStep) {
-        std::memcpy(out + i * size + at, _frame.data() + at, kFrameStep);
+      for (size_t at = 0; at < beginning; at += kFrameStep) {
+        std::memcpy(out + i * beginning + at, _frame.data() + at, kFrameStep);
       }
     }
   }
   ForEachColumn([&](auto& column) {
-    const auto* const from =
-      column.values.Block(first / kBlockRows) + first % kBlockRows;
-    PutColumn(column.field, from, count, size, out);
+    if (column.field.begin < beginning) {
+      const auto* const from =
+        column.values.Block(first / kBlockRows) + first % kBlockRows;
+      PutColumn(column.field, from, count, beginning, out);
+    }
   });
 }
 

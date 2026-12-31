@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <span>
 
@@ -41,11 +42,12 @@ void Copy(const char* from, size_t size, char* to) noexcept {
   }
 }
 
-void EndsOf(std::span<const uint32_t> sizes, uint32_t* ends) noexcept {
+void EndsOf(std::span<const uint32_t> sizes, uint32_t* ends,
+            uint32_t most = std::numeric_limits<uint32_t>::max()) noexcept {
   uint32_t end = 0;
   ends[0] = 0;
   for (size_t i = 0; i != sizes.size(); ++i) {
-    end += sizes[i];
+    end += std::min(sizes[i], most);
     ends[i + 1] = end;
   }
 }
@@ -130,29 +132,31 @@ void Texts::OpenFields(PartCursor& in, const PoolView& pool) {
   }
 }
 
-void Texts::ReadFields(size_t page, char* out, uint32_t* ends) {
+void Texts::ReadFields(size_t page, char* out, uint32_t* ends, size_t bytes) {
   const std::span sizes{Sizes(page), TextsIn(page)};
-  EndsOf(sizes, ends);
+  const size_t size = _fields.BeginningFor(bytes);
+  EndsOf(sizes, ends,
+         static_cast<uint32_t>(std::min<size_t>(
+           std::max(size, bytes), std::numeric_limits<uint32_t>::max())));
   const size_t first = page * kPageTexts;
-  const size_t size = _fields.TextSize();
   const auto others = _others ? _others->In(first / kBlockRows)
                               : std::span<const uint16_t>{};
   const size_t from = first % kBlockRows;
   auto other = std::lower_bound(others.begin(), others.end(), from);
   const auto end = std::lower_bound(other, others.end(), from + sizes.size());
   if (other == end) {
-    _fields.Read(first, sizes.size(), out);
+    _fields.Read(first, sizes.size(), size, out);
     return;
   }
   auto* const flat = RoomFor(_one, sizes.size() * size + 2 * kCopyStep);
-  _fields.Read(first, sizes.size(), flat);
+  _fields.Read(first, sizes.size(), size, flat);
   size_t next = _others->before + static_cast<size_t>(other - others.begin());
   size_t done = 0;
   for (; other != end; ++other) {
     const size_t at = *other - from;
     Copy(flat + done * size, (at - done) * size, out + ends[done]);
     const auto text = _others->Read(next++);
-    Copy(text.data(), text.size(), out + ends[at]);
+    Copy(text.data(), ends[at + 1] - ends[at], out + ends[at]);
     done = at + 1;
   }
   Copy(flat + done * size, (sizes.size() - done) * size, out + ends[done]);
@@ -189,9 +193,17 @@ const PieceTable& Texts::Table() {
   return *_table;
 }
 
-void Texts::Read(size_t page, char* out, uint32_t* ends) {
+const char* Texts::Stored(size_t page, uint32_t* ends) {
+  if (_form != TextForm::Raw) {
+    return nullptr;
+  }
+  EndsOf({Sizes(page), TextsIn(page)}, ends);
+  return reinterpret_cast<const char*>(_data) + _bytes[page];
+}
+
+void Texts::Read(size_t page, char* out, uint32_t* ends, size_t bytes) {
   if (_form == TextForm::Fields) {
-    ReadFields(page, out, ends);
+    ReadFields(page, out, ends, bytes);
     return;
   }
   const std::span sizes{Sizes(page), TextsIn(page)};

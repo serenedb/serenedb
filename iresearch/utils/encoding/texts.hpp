@@ -74,7 +74,11 @@ class Texts {
     return _bytes[page + 1] - _bytes[page];
   }
 
-  void Read(size_t page, char* out, uint32_t* ends);
+  static constexpr size_t kWhole = ~size_t{0};
+
+  void Read(size_t page, char* out, uint32_t* ends, size_t bytes = kWhole);
+
+  const char* Stored(size_t page, uint32_t* ends);
 
   std::string_view ReadOne(size_t text);
 
@@ -87,7 +91,7 @@ class Texts {
 
   const PieceTable& Table();
   void OpenFields(PartCursor& in, const PoolView& pool);
-  void ReadFields(size_t page, char* out, uint32_t* ends);
+  void ReadFields(size_t page, char* out, uint32_t* ends, size_t bytes);
   std::string_view ReadField(size_t text);
 
   TextForm _form = TextForm::Raw;

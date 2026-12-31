@@ -258,7 +258,8 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
             ++expected[text];
           }
         }
-        for (const duckdb::idx_t window : {STANDARD_VECTOR_SIZE, 1000}) {
+        for (const duckdb::idx_t window :
+             {duckdb::idx_t{STANDARD_VECTOR_SIZE}, duckdb::idx_t{1000}}) {
           SCOPED_TRACE(absl::StrCat(name, ", ",
                                     magic_enum::enum_name(compression), ", ",
                                     tested, ", ", window, " rows at once"));

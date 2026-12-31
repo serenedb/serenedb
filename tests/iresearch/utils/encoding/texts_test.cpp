@@ -128,6 +128,18 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
       for (size_t i = 32; i != 64; ++i) {
         ASSERT_EQ(0x5A, read[bytes + i]) << "written behind page " << page;
       }
+      for (const size_t wanted :
+           {size_t{0}, size_t{1}, 1 + gen() % 40, bytes / 128 + 1}) {
+        texts.Read(page, read.data(), ends.data(), wanted);
+        for (size_t i = 0; i != texts.TextsIn(page); ++i) {
+          const auto& text = group[page * kPageTexts + i];
+          const std::string_view beginning{read.data() + ends[i],
+                                           ends[i + 1] - ends[i]};
+          ASSERT_LE(std::min(wanted, text.size()), beginning.size());
+          ASSERT_TRUE(text.starts_with(beginning)) << text;
+        }
+      }
+      texts.Read(page, read.data(), ends.data());
       const auto* const sizes = texts.Sizes(page);
       for (size_t i = 0; i != texts.TextsIn(page); ++i) {
         const auto& text = group[page * kPageTexts + i];

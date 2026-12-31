@@ -269,7 +269,10 @@ class PageDecoder {
   using Value = OutputValue<O>;
   using Page = std::array<Value, kPageTexts>;
 
-  explicit PageDecoder(OutputArgs args) noexcept : _args{args} {}
+  explicit PageDecoder(const ScanColumn& column) noexcept
+    : _args{column.Args()},
+      _wanted{O == ColumnOutput::Substring ? column.TextBytes()
+                                           : encoding::Texts::kWhole} {}
 
   OutputArgs Args() const noexcept { return _args; }
 
@@ -285,22 +288,26 @@ class PageDecoder {
       return 0;
     } else {
       const size_t bytes = texts.BytesIn(page);
-      auto* const at = kTexts<O> ? duckdb::char_ptr_cast(
-                                     duckdb::StringVector::GetStringAllocator(
-                                       heap)
-                                       .Allocate(bytes + kTextRoom))
-                                 : RoomFor(_scratch, bytes + kTextRoom);
-      texts.Read(page, at, _ends.data());
       if constexpr (O == ColumnOutput::Values) {
+        auto* const at = HeapRoom(heap, bytes);
+        texts.Read(page, at, _ends.data());
         TextsAt(at, _ends.data(), count, at, out);
-      } else {
-        for (size_t i = 0; i != count; ++i) {
-          const auto* const from = at + _ends[i];
-          out[i] =
-            OutputOf<O>(TextAt(from, _ends[i + 1] - _ends[i], from), _args);
-        }
+        return bytes;
       }
-      return bytes;
+      const bool own = kTexts<O> && _wanted > string_t::INLINE_LENGTH;
+      const char* at = own ? nullptr : texts.Stored(page, _ends.data());
+      if (!at) {
+        auto* const to =
+          own ? HeapRoom(heap, bytes) : RoomFor(_scratch, bytes + kTextRoom);
+        texts.Read(page, to, _ends.data(), _wanted);
+        at = to;
+      }
+      for (size_t i = 0; i != count; ++i) {
+        const auto* const from = at + _ends[i];
+        out[i] =
+          OutputOf<O>(TextAt(from, _ends[i + 1] - _ends[i], from), _args);
+      }
+      return own ? bytes : 0;
     }
   }
 
@@ -317,7 +324,14 @@ class PageDecoder {
   }
 
  private:
+  static char* HeapRoom(duckdb::Vector& heap, size_t bytes) {
+    return duckdb::char_ptr_cast(
+      duckdb::StringVector::GetStringAllocator(heap).Allocate(bytes +
+                                                              kTextRoom));
+  }
+
   OutputArgs _args;
+  size_t _wanted;
   ScratchVector<char> _scratch;
   std::array<uint32_t, kPageTexts + 1> _ends;
 };
@@ -352,7 +366,7 @@ class Entries {
     : _part{part},
       _type{segment.column.Type(segment.type)},
       _slot{segment.cache_slot},
-      _decoder{segment.column.Args()},
+      _decoder{segment.column},
       _left{part.Texts().Pages()} {}
 
   size_t Size() const noexcept { return _part.Entries() + kFirstEntry; }
@@ -641,7 +655,7 @@ class TextScan final : public SegmentScanState {
   explicit TextScan(const ColumnSegment& segment)
     : _part{segment},
       _entries{_part, segment},
-      _decoder{segment.column.Args()} {
+      _decoder{segment.column} {
     if constexpr (!kMeasured<O>) {
       _part.OpenTexts(PoolOf(segment));
     }

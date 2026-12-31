@@ -68,7 +68,7 @@ SET memory_limit = '300MB';
 
 connection groups
 query
-SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM ctsb GROUP BY i, t);
+SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM ctsb GROUP BY i, t HAVING count(*) < 100);
 ----
 groups	rows	len
 737280	737280	73728000

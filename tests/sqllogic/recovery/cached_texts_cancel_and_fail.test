@@ -28,7 +28,7 @@ CHECKPOINT;
 statement ok
 CREATE VIEW ccf_groups AS
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> 'a text that is too long to stay in its row, number ' || (k * 7919) % 30011) AS wrong
-FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM ccf GROUP BY t);
+FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM ccf GROUP BY t HAVING sum(i) >= 0);
 
 
 statement ok
@@ -66,13 +66,13 @@ SELECT set_config('statement_timeout', CASE '${how}' WHEN 'sleeps' THEN (200 * $
 
 
 statement error
-SELECT t, count(CASE WHEN i = 200000 THEN ccf_stop('${how}') END) FROM ccf GROUP BY t;
+SELECT t, count(CASE WHEN i = 200000 THEN ccf_stop('${how}') END) FROM ccf GROUP BY t HAVING sum(i) >= 0;
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 statement error
-SELECT t, last, CASE WHEN ends_with(t, 'number 7') THEN ccf_stop('${how}') END FROM (SELECT t, max(i) AS last FROM ccf GROUP BY t);
+SELECT t, last, CASE WHEN ends_with(t, 'number 7') THEN ccf_stop('${how}') END FROM (SELECT t, max(i) AS last FROM ccf GROUP BY t HAVING sum(i) >= 0);
 ----
 db error: ERROR: canceling statement due to statement timeout
 
@@ -127,7 +127,7 @@ CREATE SEQUENCE ccf_reached;
 
 connection holder
 statement async error
-SELECT t, last, CASE WHEN row_number() OVER () = 1 THEN (nextval('ccf_reached'), pg_sleep(600)) END FROM (SELECT t, max(i) AS last FROM ccf GROUP BY t);
+SELECT t, last, CASE WHEN row_number() OVER () = 1 THEN (nextval('ccf_reached'), pg_sleep(600)) END FROM (SELECT t, max(i) AS last FROM ccf GROUP BY t HAVING sum(i) >= 0);
 ----
 db error: ERROR: canceling statement due to user request
 

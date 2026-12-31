@@ -171,7 +171,7 @@ loop run 0 3
 
 query
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> 'a text that is too long to stay in its row, number ' || lpad(k::TEXT, 7, '0')) AS wrong
-FROM (SELECT t, count(*) AS c, min(i % 125000) AS k FROM (SELECT i % 125000 AS i, t FROM csl WHERE i < 125000 UNION ALL SELECT i, t FROM csl WHERE i < 125000) GROUP BY t);
+FROM (SELECT t, count(*) AS c, min(i % 125000) AS k FROM (SELECT i % 125000 AS i, t FROM csl WHERE i < 125000 UNION ALL SELECT i, t FROM csl WHERE i < 125000) GROUP BY t HAVING sum(i) >= 0);
 ----
 groups	rows	wrong
 125000	250000	0
@@ -193,7 +193,7 @@ SET memory_limit = '100MB';
 loop run 0 3
 
 query
-SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> repeat('x', CASE WHEN i < 250000 THEN 15 ELSE 300 END) || lpad(i::TEXT, 7, '0')) AS wrong FROM (SELECT i, t, count(*) AS c FROM csl_growing GROUP BY i, t);
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> repeat('x', CASE WHEN i < 250000 THEN 15 ELSE 300 END) || lpad(i::TEXT, 7, '0')) AS wrong FROM (SELECT i, t, count(*) AS c FROM csl_growing GROUP BY i, t HAVING count(*) < 2);
 ----
 groups	rows	wrong
 500000	500000	0

@@ -28,6 +28,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -605,20 +606,46 @@ struct WindowQuantileState {
     }
     prevs = frames;
   }
+};
+
+template<typename INPUT_TYPE>
+struct QuantileWindowFrame {
+  const QuantileSortTree<INPUT_TYPE>* tree;
+  const QuantileWindowValues<INPUT_TYPE>& values;
+  WindowColumnCursor<INPUT_TYPE>& data;
+  const WindowIncludedRows<INPUT_TYPE>& included;
+  bool desc;
+  std::span<const FrameBounds> bounds{};
+  QuantileSortTree<INPUT_TYPE>::Ranges ranges{};
+  idx_t count = 0;
+
+  template<size_t M>
+  IRS_FORCE_INLINE std::array<INPUT_TYPE, M> Select(
+    const std::array<idx_t, M>& ranks) const {
+    if (tree) {
+      return tree->SelectValues(data, ranges, bounds.size(), ranks);
+    }
+    std::array<INPUT_TYPE, M> selected;
+    for (idx_t m = 0; m < M; ++m) {
+      selected[m] = values.Select(ranks[m]);
+    }
+    return selected;
+  }
 
   template<typename RESULT_TYPE, bool DISCRETE>
-  RESULT_TYPE WindowScalar(const idx_t n, Vector& result,
-                           const QuantileValue& q, const bool desc) const {
-    D_ASSERT(n > 0);
-    D_ASSERT(n == values.Size());
-    QuantileInterpolator<DISCRETE> interp(q, n);
-    const auto select = [&](idx_t index) {
-      return values.Select(desc ? n - 1 - index : index);
+  RESULT_TYPE Percentile(const QuantileValue& quantile, Vector& result) const {
+    D_ASSERT(count > 0);
+    const QuantileInterpolator<DISCRETE> interp(quantile, count);
+    const auto rank = [&](const idx_t index) {
+      return desc && !tree ? count - 1 - index : index;
     };
-    std::array<INPUT_TYPE, 2> dest;
-    dest[0] = select(interp.FRN);
-    dest[1] = interp.CRN == interp.FRN ? dest[0] : select(interp.CRN);
-    return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(dest.data(),
+    std::array<INPUT_TYPE, 2> selected;
+    if (interp.CRN == interp.FRN) {
+      selected[0] = Select(std::array{rank(interp.FRN)})[0];
+    } else {
+      selected = Select(std::array{rank(interp.FRN), rank(interp.CRN)});
+    }
+    return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(selected.data(),
                                                             result);
   }
 };
@@ -668,6 +695,48 @@ struct QuantileState : ListAggState {
     return *window_cursor;
   }
 };
+
+template<typename STATE, typename WRITE>
+void ForEachQuantileFrame(AggregateInputData& aggr_input_data,
+                          const WindowPartitionInput& partition,
+                          const_data_ptr_t g_state, data_ptr_t l_state,
+                          const SubFrames* subframes_per_row, const idx_t count,
+                          const idx_t selects, Vector& result, WRITE write) {
+  auto& state = *reinterpret_cast<STATE*>(l_state);
+  const auto gstate = reinterpret_cast<const STATE*>(g_state);
+
+  auto& data = state.GetOrCreateWindowCursor(partition);
+  WindowIncludedRows<typename STATE::InputType> included{partition.filter_mask,
+                                                         data};
+
+  D_ASSERT(aggr_input_data.bind_data);
+  auto& window_state = state.GetOrCreateWindowState();
+  D_ASSERT(gstate && gstate->window_tree);
+  QuantileWindowFrame<typename STATE::InputType> frame{
+    .tree = gstate->window_tree->ForBatch(aggr_input_data, partition,
+                                          subframes_per_row, count, selects,
+                                          window_state.prevs),
+    .values = window_state.values,
+    .data = data,
+    .included = included,
+    .desc = downCast<QuantileBindData>(*aggr_input_data.bind_data).desc,
+  };
+  auto& validity = FlatVector::ValidityMutable(result);
+  for (idx_t row = 0; row < count; ++row) {
+    const auto& frames = subframes_per_row[row];
+    if (!frame.tree) {
+      window_state.UpdateFrames(partition, data, included, frames);
+    }
+    frame.bounds = frames;
+    frame.count = frame.tree ? frame.tree->FrameRanges(frames, frame.ranges)
+                             : window_state.values.Size();
+    if (!frame.count) {
+      validity.Set(row, false);
+      continue;
+    }
+    write(row, frame);
+  }
+}
 
 //===--------------------------------------------------------------------===//
 // Quantile State Export

@@ -290,19 +290,10 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
                      Vector& result, idx_t row_idx) {
     using MAD = MadAccessor<INPUT_TYPE, RESULT_TYPE, MEDIAN_TYPE>;
 
-    auto& state = *reinterpret_cast<STATE*>(l_state);
-    auto gstate = reinterpret_cast<const STATE*>(g_state);
-
-    auto& data = state.GetOrCreateWindowCursor(partition);
-    const auto& fmask = partition.filter_mask;
-
-    auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
-    auto& rmask = FlatVector::ValidityMutable(result);
-
-    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
     D_ASSERT(!partition.all_valid.empty());
     // Paged chunks do not track this but it is really necessary for performance
-    const bool all_included = fmask.CannotHaveNull() && partition.all_valid[0];
+    const bool all_included =
+      partition.filter_mask.CannotHaveNull() && partition.all_valid[0];
 
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
@@ -310,97 +301,72 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto& quantile = bind_data.quantiles[0];
 
-    auto& window_state = state.GetOrCreateWindowState();
-    D_ASSERT(gstate && gstate->window_tree);
-    const auto tree = gstate->window_tree->ForBatch(
-      aggr_input_data, partition, subframes_per_row, count, kDeviationSelects,
-      window_state.prevs);
+    auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
     std::vector<RESULT_TYPE> deviations;
-    MEDIAN_TYPE med;
     int64_t hint = 0;
-    typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
 
-    for (idx_t ridx = 0; ridx < count; ++ridx) {
-      const auto& frames = subframes_per_row[ridx];
-      if (!tree) {
-        window_state.UpdateFrames(partition, data, included, frames);
-      }
-      const auto n =
-        tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
-      if (!n) {
-        rmask.Set(ridx, false);
-        continue;
-      }
+    ForEachQuantileFrame<STATE>(
+      aggr_input_data, partition, g_state, l_state, subframes_per_row, count,
+      kDeviationSelects, result, [&](const idx_t ridx, const auto& frame) {
+        const auto n = frame.count;
+        const auto med =
+          frame.template Percentile<MEDIAN_TYPE, false>(quantile, result);
 
-      med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(
-                     data, ranges, frames.size(), n, result, quantile)
-                 : window_state.template WindowScalar<MEDIAN_TYPE, false>(
-                     n, result, quantile, bind_data.desc);
+        const QuantileInterpolator<false> interp(quantile, n);
+        const MAD mad(med);
 
-      QuantileInterpolator<false> interp(quantile, n);
-      MAD mad(med);
+        if ((frame.tree && n <= kMaxScannedDeviations) ||
+            !Value::IsFinite(med)) {
+          deviations.clear();
+          deviations.reserve(n);
 
-      if ((tree && n <= kMaxScannedDeviations) || !Value::IsFinite(med)) {
-        deviations.clear();
-        deviations.reserve(n);
-
-        if (all_included) {
-          for (const auto& frame : frames) {
-            for (auto i = frame.start; i < frame.end; ++i) {
-              deviations.push_back(mad(data[i]));
+          if (all_included) {
+            for (const auto& bounds : frame.bounds) {
+              for (auto i = bounds.start; i < bounds.end; ++i) {
+                deviations.push_back(mad(frame.data[i]));
+              }
             }
-          }
-        } else {
-          for (const auto& frame : frames) {
-            for (auto i = frame.start; i < frame.end; ++i) {
-              if (included(i)) {
-                deviations.push_back(mad(data[i]));
+          } else {
+            for (const auto& bounds : frame.bounds) {
+              for (auto i = bounds.start; i < bounds.end; ++i) {
+                if (frame.included(i)) {
+                  deviations.push_back(mad(frame.data[i]));
+                }
               }
             }
           }
+
+          D_ASSERT(deviations.size() == n);
+          rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
+            SelectInPlace(deviations.data(), 0, n, interp, false), result);
+          CheckDeviation(med, rdata[ridx]);
+        } else {
+          // The median lies between the two halves of the sorted frame values.
+          // Absolute deviations decrease as values in the lower half approach
+          // the median and increase as values in the upper half move away from
+          // the median. Reading the lower half in reverse therefore produces
+          // two non-decreasing deviation ranges without materializing or
+          // sorting those ranges.
+          const auto left_count = (n + 1) / 2;
+          const auto right_count = n - left_count;
+          const auto k = interp.FRN;
+          auto pair = [&](idx_t i) {
+            const auto values = frame.Select(
+              std::array{left_count - i - 1, left_count + k - i});
+            return std::array{mad(values[0]), mad(values[1])};
+          };
+          auto left = [&](idx_t i) {
+            return mad(frame.Select(std::array{left_count - i - 1})[0]);
+          };
+
+          std::array<RESULT_TYPE, 2> dest;
+          SelectUnionNth<RESULT_TYPE>(left_count, right_count, k,
+                                      interp.CRN != interp.FRN, pair, left,
+                                      dest.data(), hint);
+          rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
+            dest.data(), result);
         }
-
-        D_ASSERT(deviations.size() == n);
-        rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
-          SelectInPlace(deviations.data(), 0, n, interp, false), result);
-        CheckDeviation(med, rdata[ridx]);
-      } else {
-        // The median lies between the two halves of the sorted frame values.
-        // Absolute deviations decrease as values in the lower half approach the
-        // median and increase as values in the upper half move away from the
-        // median. Reading the lower half in reverse therefore produces two
-        // non-decreasing deviation ranges without materializing or sorting
-        // those ranges.
-        const auto select = [&](auto ranks) {
-          if (tree) {
-            return tree->SelectValues(data, ranges, frames.size(), ranks);
-          }
-          std::array<INPUT_TYPE, std::tuple_size_v<decltype(ranks)>> values;
-          for (idx_t r = 0; r < values.size(); ++r) {
-            values[r] = window_state.values.Select(ranks[r]);
-          }
-          return values;
-        };
-        const auto left_count = (n + 1) / 2;
-        const auto right_count = n - left_count;
-        const auto k = interp.FRN;
-        auto pair = [&](idx_t i) {
-          const auto values =
-            select(std::array{left_count - i - 1, left_count + k - i});
-          return std::array{mad(values[0]), mad(values[1])};
-        };
-        auto left = [&](idx_t i) {
-          return mad(select(std::array{left_count - i - 1})[0]);
-        };
-
-        std::array<RESULT_TYPE, 2> dest;
-        SelectUnionNth<RESULT_TYPE>(left_count, right_count, k,
-                                    interp.CRN != interp.FRN, pair, left,
-                                    dest.data(), hint);
-        rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
-          dest.data(), result);
-      }
-    }
+      });
   }
 };
 

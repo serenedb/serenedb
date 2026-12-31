@@ -188,45 +188,17 @@ struct QuantileScalarOperation : public QuantileOperation {
                      const_data_ptr_t g_state, data_ptr_t l_state,
                      const SubFrames* subframes_per_row, idx_t count,
                      Vector& result, idx_t row_idx) {
-    auto& state = *reinterpret_cast<STATE*>(l_state);
-    auto gstate = reinterpret_cast<const STATE*>(g_state);
-
-    auto& data = state.GetOrCreateWindowCursor(partition);
-    const auto& fmask = partition.filter_mask;
-
-    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
-
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
-
-    auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
-    auto& rmask = FlatVector::ValidityMutable(result);
-
     const auto& quantile = bind_data.quantiles[0];
-    auto& window_state = state.GetOrCreateWindowState();
-    D_ASSERT(gstate && gstate->window_tree);
-    const auto tree = gstate->window_tree->ForBatch(
-      aggr_input_data, partition, subframes_per_row, count, DISCRETE ? 1 : 2,
-      window_state.prevs);
-    typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
-    for (idx_t ridx = 0; ridx < count; ++ridx) {
-      const auto& frames = subframes_per_row[ridx];
-      if (!tree) {
-        window_state.UpdateFrames(partition, data, included, frames);
-      }
-      const auto n =
-        tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
-      if (!n) {
-        rmask.Set(ridx, false);
-        continue;
-      }
+    auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
 
-      rdata[ridx] =
-        tree ? tree->template WindowScalar<RESULT_TYPE, DISCRETE>(
-                 data, ranges, frames.size(), n, result, quantile)
-             : window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(
-                 n, result, quantile, bind_data.desc);
-    }
+    ForEachQuantileFrame<STATE>(
+      aggr_input_data, partition, g_state, l_state, subframes_per_row, count,
+      DISCRETE ? 1 : 2, result, [&](const idx_t ridx, const auto& frame) {
+        rdata[ridx] =
+          frame.template Percentile<RESULT_TYPE, DISCRETE>(quantile, result);
+      });
   }
 };
 
@@ -363,48 +335,20 @@ struct QuantileListOperation : QuantileOperation {
                      const_data_ptr_t g_state, data_ptr_t l_state,
                      const SubFrames* subframes_per_row, idx_t count,
                      Vector& list, idx_t row_idx) {
-    auto& state = *reinterpret_cast<STATE*>(l_state);
-    auto gstate = reinterpret_cast<const STATE*>(g_state);
-
-    auto& data = state.GetOrCreateWindowCursor(partition);
-    const auto& fmask = partition.filter_mask;
-
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
 
-    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
-
-    // Result is a constant LIST<RESULT_TYPE> with a fixed length
-    auto& lmask = FlatVector::ValidityMutable(list);
-
-    auto& window_state = state.GetOrCreateWindowState();
-    D_ASSERT(gstate && gstate->window_tree);
-    const auto tree = gstate->window_tree->ForBatch(
-      aggr_input_data, partition, subframes_per_row, count,
-      bind_data.quantiles.size() * (DISCRETE ? 1 : 2), window_state.prevs);
-    typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
-    for (idx_t lidx = 0; lidx < count; ++lidx) {
-      const auto& frames = subframes_per_row[lidx];
-      if (!tree) {
-        window_state.UpdateFrames(partition, data, included, frames);
-      }
-      const auto n =
-        tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
-      if (!n) {
-        lmask.Set(lidx, false);
-        continue;
-      }
-
-      WriteQuantileList<CHILD_TYPE>(
-        list, lidx, bind_data,
-        [&](const QuantileValue& quantile, Vector& result) {
-          return tree
-                   ? tree->template WindowScalar<CHILD_TYPE, DISCRETE>(
-                       data, ranges, frames.size(), n, result, quantile)
-                   : window_state.template WindowScalar<CHILD_TYPE, DISCRETE>(
-                       n, result, quantile, bind_data.desc);
-        });
-    }
+    ForEachQuantileFrame<STATE>(
+      aggr_input_data, partition, g_state, l_state, subframes_per_row, count,
+      bind_data.quantiles.size() * (DISCRETE ? 1 : 2), list,
+      [&](const idx_t lidx, const auto& frame) {
+        WriteQuantileList<CHILD_TYPE>(
+          list, lidx, bind_data,
+          [&](const QuantileValue& quantile, Vector& result) {
+            return frame.template Percentile<CHILD_TYPE, DISCRETE>(quantile,
+                                                                   result);
+          });
+      });
   }
 };
 

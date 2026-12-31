@@ -243,17 +243,8 @@ bool IsColumnReferenceExpression(const Expression& expr) {
 
 std::unique_ptr<FilterExecutor> TryCreateComparisonExecutor(
   const BoundFunctionExpression& func) {
-  auto comparison_type = func.GetExpressionType();
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_NOTEQUAL:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      break;
-    default:
-      return nullptr;
+  if (!IsPlainComparison(func.GetExpressionType())) {
+    return nullptr;
   }
 
   const auto [column, constant, type] =

@@ -157,19 +157,9 @@ ExpressionFilter::GetColumnFunction(const Expression& expr) {
 
 std::optional<ExpressionFilter::LengthComparison>
 ExpressionFilter::GetLengthComparison(const Expression& expr) {
-  if (!BoundComparisonExpression::IsComparison(expr)) {
+  if (!BoundComparisonExpression::IsComparison(expr) ||
+      !IsPlainComparison(expr.GetExpressionType())) {
     return std::nullopt;
-  }
-  switch (expr.GetExpressionType()) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_NOTEQUAL:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      break;
-    default:
-      return std::nullopt;
   }
   auto [input, right, comparison] =
     BoundComparisonExpression::ConstantOnTheRight(
@@ -600,16 +590,8 @@ static bool CanDeriveExpressionStatistics(const Expression& expr) {
 
 static bool CanPropagateExpressionStatisticsInternal(const Expression& expr) {
   if (BoundComparisonExpression::IsComparison(expr)) {
-    switch (expr.GetExpressionType()) {
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        break;
-      default:
-        return false;
+    if (!IsPlainComparison(expr.GetExpressionType())) {
+      return false;
     }
     const auto& comparison = downCast<BoundFunctionExpression>(expr);
     return CanDeriveExpressionStatistics(

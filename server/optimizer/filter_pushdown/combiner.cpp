@@ -452,20 +452,6 @@ bool FilterCombiner::IsDenseRange(std::vector<Value>& in_list) {
   return true;
 }
 
-static bool SupportedFilterComparison(ExpressionType expression_type) {
-  switch (expression_type) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static bool TypeSupportsConstantFilter(const LogicalType& type) {
   if (TypeIsNumeric(type.InternalType())) {
     return true;
@@ -490,7 +476,7 @@ FilterPushdownResult FilterCombiner::TryPushdownConstantFilter(
     // not supported
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  if (!SupportedFilterComparison(constant_info.comparison_type)) {
+  if (!IsPlainComparison(constant_info.comparison_type)) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   //! Here we check if these filters are column references
@@ -1135,7 +1121,7 @@ FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   auto& comp = downCast<BoundFunctionExpression>(expr);
-  if (!SupportedFilterComparison(comp.GetExpressionType())) {
+  if (!IsPlainComparison(comp.GetExpressionType())) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   if (comp.GetExpressionType() == ExpressionType::COMPARE_NOTEQUAL) {
@@ -1307,7 +1293,7 @@ void FilterCombiner::GenerateTableScanFilters(
 
 FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {
   auto& comparison = downCast<BoundFunctionExpression>(expr);
-  if (!SupportedFilterComparison(comparison.GetExpressionType())) {
+  if (!IsPlainComparison(comparison.GetExpressionType())) {
     // only support [>, >=, <, <=, ==, !=] expressions
     return FilterResult::UNSUPPORTED;
   }

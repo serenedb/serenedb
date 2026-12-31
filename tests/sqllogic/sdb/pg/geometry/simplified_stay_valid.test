@@ -18,7 +18,7 @@ query
 SELECT count(*) AS shapes, count(*) FILTER (WHERE ST_NumGeometries(shape) > 1) AS with_parts, count(*) FILTER (WHERE ST_NRings(shape) > ST_NumGeometries(shape)) AS with_holes, bool_and(ST_IsValid(shape)) AS are_valid FROM repaired;
 ----
 shapes	with_parts	with_holes	are_valid
-20000	19660	8821	t
+20000	19588	9351	t
 
 
 query

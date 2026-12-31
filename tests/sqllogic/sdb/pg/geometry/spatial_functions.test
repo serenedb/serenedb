@@ -109,3 +109,13 @@ SELECT ST_Hilbert('BOX(0 0,2 2)'::BOX2D, 'BOX(0 0,4 4)'::BOX2D) AS at_1_1, ST_Hi
 ----
 at_1_1	at_its_centre	missing
 178956970	t	NULL
+
+
+# A value that many features have is in the tile once, NaN too.
+query
+SELECT octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 'nan'::DOUBLE}::STRUCT(geom GEOMETRY, half DOUBLE), 'layer')) - octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 1.5::DOUBLE}::STRUCT(geom GEOMETRY, half DOUBLE), 'layer')) AS doubles,
+       octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 'nan'::FLOAT}::STRUCT(geom GEOMETRY, half FLOAT), 'layer')) - octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 1.5::FLOAT}::STRUCT(geom GEOMETRY, half FLOAT), 'layer')) AS floats
+FROM range(1000) r(i);
+----
+doubles	floats
+0	0

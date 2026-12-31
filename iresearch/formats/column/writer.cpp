@@ -21,7 +21,7 @@
 #include "iresearch/formats/column/writer.hpp"
 
 #include <absl/algorithm/container.h>
-#include <common/xxhash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <bit>
@@ -45,6 +45,7 @@
 #include "iresearch/types/variant/shredding_stats.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -279,13 +280,14 @@ bool RepeatsShapes(const WriteRows& rows) {
   constexpr auto kMinRepeat = codecs::text::Values::kMinRepeat;
   const auto one_in =
     std::bit_ceil(math::DivCeil64(rows.count, STANDARD_VECTOR_SIZE));
-  containers::FlatHashSet<duckdb::hash_t> sample;
+  containers::FlatHashSet<containers::HashKey, containers::KeptHash> sample;
   sample.reserve(STANDARD_VECTOR_SIZE);
   duckdb::Vector hashes{duckdb::LogicalType::HASH};
   uint64_t seen = 0;
   const auto add = [&](duckdb::hash_t hash) {
-    if ((hash & (one_in - 1)) == 0) {
-      sample.insert(hash);
+    constexpr int kUnusedByTable = 32;
+    if ((hash >> kUnusedByTable & (one_in - 1)) == 0) {
+      sample.insert({hash});
     }
   };
   for (size_t pass = 0; pass != kPasses; ++pass) {
@@ -300,9 +302,8 @@ bool RepeatsShapes(const WriteRows& rows) {
           add);
       } else {
         for (const auto blob : chunk.data.Values<duckdb::string_t>()) {
-          const auto wkb = blob.IsValid() ? blob.GetValueUnsafe().AsView()
-                                          : std::string_view{};
-          add(XXH64(wkb.data(), wkb.size(), 0));
+          add(absl::StableHash(blob.IsValid() ? blob.GetValueUnsafe().AsView()
+                                              : std::string_view{}));
         }
       }
       seen += chunk.count;

@@ -122,6 +122,12 @@ class CoordinateReferenceSystem {
            (type == other.type && definition == other.definition);
   }
 
+  template<typename H>
+  friend H AbslHashValue(H state, const CoordinateReferenceSystem& crs) {
+    return H::combine(std::move(state),
+                      crs.has_code ? crs.identifier : crs.definition);
+  }
+
   bool SharesCoordinates(const CoordinateReferenceSystem& other) const;
 
   //! Serialize this CRS to a binary format

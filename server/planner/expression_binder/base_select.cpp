@@ -118,15 +118,14 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression& expr) {
   }
   // no alias reference found
   // check the list of group columns for a match
-  auto& group_map = node.bind_state.group_map;
-  auto entry = group_map.find(expr);
-  if (entry == group_map.end()) {
+  const auto group = node.bind_state.group_map.Find(expr);
+  if (!group) {
     return ProjectionIndex();
   }
   if (auto recorder = binder.GetRecorder()) {
-    recorder->SameAs(expr, entry->first.get());
+    recorder->SameAs(expr, group->first.Get());
   }
-  return entry->second;
+  return group->second;
 }
 
 BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,

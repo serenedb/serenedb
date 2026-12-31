@@ -585,23 +585,12 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
 
 static JoinCondition MaybeInvertConditions(
   std::unique_ptr<Expression> condition, bool invert) {
-  auto& comparison = downCast<BoundFunctionExpression>(*condition);
-  auto& left_ref = BoundComparisonExpression::LeftMutable(comparison);
-  auto& right_ref = BoundComparisonExpression::RightMutable(comparison);
-  std::unique_ptr<Expression> left, right;
-  if (!invert) {
-    left = std::move(left_ref);
-    right = std::move(right_ref);
-  } else {
-    left = std::move(right_ref);
-    right = std::move(left_ref);
-  }
-  auto comp_type = condition->GetExpressionType();
+  auto result = JoinCondition::FromComparison(*condition);
   if (invert) {
     // reverse comparison expression if we reverse the order of the children
-    comp_type = FlipComparisonExpression(comp_type);
+    result.Swap();
   }
-  return JoinCondition(std::move(left), std::move(right), comp_type);
+  return result;
 }
 
 static bool ShouldInvertJoinCondition(const GenerateJoinRelation& left,

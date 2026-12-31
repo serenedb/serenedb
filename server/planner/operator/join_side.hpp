@@ -228,6 +228,7 @@ struct JoinCondition {
   static std::unique_ptr<Expression> CreateExpression(JoinCondition cond);
   static std::unique_ptr<Expression> CreateExpression(
     std::vector<JoinCondition> conditions);
+  static JoinCondition FromComparison(Expression& comparison);
 
   void Serialize(Serializer& serializer) const;
 

@@ -121,16 +121,11 @@ static bool CreateJoinCondition(Expression& expr, const JoinTables& tables,
     (right_side == JoinSide::LEFT || right_side == JoinSide::NONE);
   if (normal || reversed) {
     // join condition can be divided in a left/right side
-    auto comp_type = expr.GetExpressionType();
-    auto left = std::move(BoundComparisonExpression::LeftMutable(comparison));
-    auto right = std::move(BoundComparisonExpression::RightMutable(comparison));
+    auto& condition =
+      conditions.emplace_back(JoinCondition::FromComparison(expr));
     if (!normal) {
-      // left = right, right = left, flip the comparison symbol and reverse
-      // sides
-      std::swap(left, right);
-      comp_type = FlipComparisonExpression(comp_type);
+      condition.Swap();
     }
-    conditions.emplace_back(std::move(left), std::move(right), comp_type);
     return true;
   }
   return false;

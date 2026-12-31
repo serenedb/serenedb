@@ -16,6 +16,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/subquery.hpp"
 
@@ -64,6 +65,14 @@ std::unique_ptr<Expression> JoinCondition::CreateExpression(
   }
   return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
                                             std::move(expressions));
+}
+
+JoinCondition JoinCondition::FromComparison(Expression& comparison) {
+  D_ASSERT(BoundComparisonExpression::IsComparison(comparison));
+  auto& function = downCast<BoundFunctionExpression>(comparison);
+  return {std::move(BoundComparisonExpression::LeftMutable(function)),
+          std::move(BoundComparisonExpression::RightMutable(function)),
+          comparison.GetExpressionType()};
 }
 
 JoinSide JoinSide::CombineJoinSide(JoinSide left, JoinSide right) {

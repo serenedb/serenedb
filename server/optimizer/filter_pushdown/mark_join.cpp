@@ -38,9 +38,9 @@ void FilterPushdown::SimplifyNullSafeSemiJoinConditions(
         !analyzer.IsNotNull(*join.children[1], cond.GetRHS())) {
       continue;
     }
-    cond =
-      JoinCondition(cond.LeftReference()->Copy(), cond.RightReference()->Copy(),
-                    ExpressionType::COMPARE_EQUAL);
+    cond = JoinCondition(std::move(cond.LeftReference()),
+                         std::move(cond.RightReference()),
+                         ExpressionType::COMPARE_EQUAL);
   }
 }
 

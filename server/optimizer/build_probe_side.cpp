@@ -80,13 +80,7 @@ static void FlipChildren(LogicalOperator& op) {
       join.join_type = InverseJoinType(join.join_type);
       for (auto& cond : join.conditions) {
         if (cond.IsComparison()) {
-          auto left_expr = cond.RightReference()->Copy();
-          auto right_expr = cond.LeftReference()->Copy();
-          auto flipped_comparison =
-            FlipComparisonExpression(cond.GetComparisonType());
-
-          cond = JoinCondition(std::move(left_expr), std::move(right_expr),
-                               flipped_comparison);
+          cond.Swap();
         }
       }
       std::swap(join.left_projection_map, join.right_projection_map);

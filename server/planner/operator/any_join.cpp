@@ -47,17 +47,11 @@ void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
         tables.right);
       if ((left_side == JoinSide::LEFT && right_side == JoinSide::RIGHT) ||
           (left_side == JoinSide::RIGHT && right_side == JoinSide::LEFT)) {
-        auto comparison_type = expression->GetExpressionType();
-        auto left =
-          std::move(BoundComparisonExpression::LeftMutable(comparison));
-        auto right =
-          std::move(BoundComparisonExpression::RightMutable(comparison));
+        auto& condition = conditions.emplace_back(
+          JoinCondition::FromComparison(*expression));
         if (left_side == JoinSide::RIGHT) {
-          std::swap(left, right);
-          comparison_type = FlipComparisonExpression(comparison_type);
+          condition.Swap();
         }
-        conditions.emplace_back(std::move(left), std::move(right),
-                                comparison_type);
         comparison_count++;
         continue;
       }

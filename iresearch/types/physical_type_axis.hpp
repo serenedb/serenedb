@@ -169,4 +169,9 @@ using NumericTypes = IntegralTypes::With<float, double>;
 using FixedWidthTypes = NumericTypes::With<bool, interval_t>;
 using PrimitiveTypes = FixedWidthTypes::With<string_t>;
 
+struct ValueSizeAxis
+  : irs::Axis<idx_t{8}, idx_t{16}, idx_t{4}, idx_t{1}, idx_t{2}> {
+  static constexpr idx_t Of(idx_t size) noexcept { return size; }
+};
+
 }  // namespace duckdb

@@ -279,7 +279,7 @@ bool IPCFileStreamReader::TryIndexStream() {
       return false;
     }
     std::memcpy(&prefix, view(offset, sizeof(prefix)), sizeof(prefix));
-    return prefix.continuation_token == kContinuationToken &&
+    return prefix.continuation_token == ARROW_IPC_CONTINUATION &&
            prefix.metadata_size >= 0;
   };
   const_data_ptr_t header = nullptr;
@@ -895,7 +895,7 @@ void IPCFileStreamReader::ReadInPlace(idx_t location, idx_t size) {
 bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock& block,
                                             const FetchedBlock& fetched) {
   std::memcpy(&message_prefix, fetched.ptr, sizeof(message_prefix));
-  if (message_prefix.continuation_token != kContinuationToken) {
+  if (message_prefix.continuation_token != ARROW_IPC_CONTINUATION) {
     ThrowUnexpectedToken(message_prefix.continuation_token);
   }
   const auto header_size = DecodeMetadata();
@@ -1100,13 +1100,13 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
       uint32_t token;
       do {
         SequentialRead(reinterpret_cast<data_ptr_t>(&token), sizeof(token));
-      } while (token != kContinuationToken);
+      } while (token != ARROW_IPC_CONTINUATION);
       // Read the metadata size
-      message_prefix.continuation_token = kContinuationToken;
+      message_prefix.continuation_token = ARROW_IPC_CONTINUATION;
       SequentialRead(
         reinterpret_cast<data_ptr_t>(&message_prefix.metadata_size),
         sizeof(message_prefix.metadata_size));
-    } else if (message_prefix.continuation_token != kContinuationToken) {
+    } else if (message_prefix.continuation_token != ARROW_IPC_CONTINUATION) {
       ThrowUnexpectedToken(message_prefix.continuation_token);
     }
   } catch (const irs::DataCorrupted&) {

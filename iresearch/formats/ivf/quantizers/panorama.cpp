@@ -78,19 +78,10 @@ PanoramaLayout MakePanorama(uint32_t d, size_t batch_size) {
   return {d, PanoramaLevels(d), batch_size};
 }
 
-template<typename Offset>
-void CumulativeNorms(const PanoramaLayout& p, const float* vector, float* out,
-                     Offset&& offset) {
-  float sum = 0.0f;
-  for (int level = static_cast<int>(p.n_levels) - 1; level >= 0; level--) {
-    const size_t start = level * p.level_width_floats;
-    const size_t end = std::min((level + 1) * p.level_width_floats, p.d);
-    for (size_t j = start; j < end; j++) {
-      sum += vector[j] * vector[j];
-    }
-    out[offset(level)] = std::sqrt(sum);
-  }
-  out[offset(p.n_levels)] = 0.0f;
+void CumulativeNorms(const PanoramaLayout& p, const float* vector,
+                     size_t stride, float* out) {
+  SuffixNorms(vector, p.d, p.level_width_floats, 0, stride, out);
+  out[p.n_levels * stride] = 0.0f;
 }
 
 void PanoramaCumulativeSums(const PanoramaLayout& p, float* cums, size_t n,
@@ -99,9 +90,7 @@ void PanoramaCumulativeSums(const PanoramaLayout& p, float* cums, size_t n,
     const size_t batch_no = entry / p.batch_size;
     const size_t pos = entry % p.batch_size;
     const size_t base = batch_no * p.batch_size * (p.n_levels + 1);
-    CumulativeNorms(p, vectors + entry * p.d, cums, [&](size_t level) {
-      return base + level * p.batch_size + pos;
-    });
+    CumulativeNorms(p, vectors + entry * p.d, p.batch_size, cums + base + pos);
   }
 }
 
@@ -431,8 +420,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
                    query.data(), _query.data(), d);
       _pano = MakePanorama(d, kPanoramaBatch);
       _cums.resize(_levels + 1);
-      CumulativeNorms(*_pano, _query.data(), _cums.data(),
-                      [](size_t level) { return level; });
+      CumulativeNorms(*_pano, _query.data(), 1, _cums.data());
     }
   }
 

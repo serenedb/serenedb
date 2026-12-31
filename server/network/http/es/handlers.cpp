@@ -43,7 +43,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/builder.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/function/table/es.hpp"
 #include "server/function/types/float.hpp"

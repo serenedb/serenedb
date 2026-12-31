@@ -24,11 +24,6 @@ class RleBpEncoder {
     : bit_width(bit_width_p), byte_width((bit_width + 7) / 8) {}
 
  public:
-  void BeginWrite() {
-    rle_count = 0;
-    bp_block_count = 0;
-  }
-
   void WriteValue(WriteStream& writer, const uint32_t& value) {
     if (bp_block_count != 0) {
       // We already committed to a BP run
@@ -103,7 +98,7 @@ class RleBpEncoder {
   //! RLE stuff
   static constexpr idx_t MINIMUM_RLE_COUNT = 4;
   uint32_t rle_value;
-  idx_t rle_count;
+  idx_t rle_count = 0;
 
   //! BP stuff
   static constexpr idx_t BP_BLOCK_SIZE = 256;
@@ -111,8 +106,8 @@ class RleBpEncoder {
     BP_BLOCK_SIZE % BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE == 0,
     "BP_BLOCK_SIZE must be divisible by BITPACKING_ALGORITHM_GROUP_SIZE");
   uint32_t bp_block[BP_BLOCK_SIZE] = {0};
-  uint32_t bp_block_packed[BP_BLOCK_SIZE] = {0};
-  idx_t bp_block_count;
+  uint32_t bp_block_packed[BP_BLOCK_SIZE];
+  idx_t bp_block_count = 0;
 
  private:
   void WriteRun(WriteStream& writer) {

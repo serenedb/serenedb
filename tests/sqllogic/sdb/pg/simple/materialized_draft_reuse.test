@@ -1,0 +1,76 @@
+statement ok
+CREATE TABLE draft (game int, slot int, stolen_slot int, hero text);
+
+statement ok
+INSERT INTO draft VALUES (1, 1, 2, 'Pudge'), (1, 1, 2, 'Rubick'), (1, 2, 1, 'Chinchopa'), (2, 1, 2, 'Riki');
+
+statement ok
+CREATE TABLE hooks (game int, slot int, damage int, gold int);
+
+statement ok
+INSERT INTO hooks VALUES (1, 1, 80, 5), (1, 1, 40, 7), (1, 2, 30, 2), (2, 1, NULL, 0), (2, 2, 322, 1);
+
+statement ok
+SET disabled_optimizers = 'projection_pullup,join_order,common_subplan,cte_filter_pusher';
+
+query
+WITH variants(reason, projected_slot, payload, pairing, condition) AS (VALUES
+    ('exact', 'd.slot', 'h.damage', 'JOIN', 'd.slot = h.slot'),
+    ('missing damage', 'd.slot', 'h.gold', 'JOIN', 'd.slot = h.slot'),
+    ('outer join', 'd.slot', 'h.damage', 'LEFT JOIN', 'd.slot = h.slot'),
+    ('shifted domain', 'd.stolen_slot', 'h.damage', 'JOIN', 'd.slot = h.slot'),
+    ('single key', 'd.slot', 'h.damage', 'JOIN', 'true'),
+    ('unequal keys', 'd.slot', 'h.damage', 'JOIN', 'd.slot <> h.slot'),
+    ('volatile', 'd.slot', 'random()', 'JOIN', 'd.slot = h.slot')
+), plans AS (
+    SELECT reason, json_serialize_plan(format('
+        WITH picks AS MATERIALIZED (
+            SELECT d.game, %s AS slot, %s AS points
+            FROM draft d %s hooks h ON d.game = h.game AND %s
+        )
+        SELECT game, slot, min(crit), max(crit)
+        FROM (
+            SELECT h.game, h.slot, h.damage * 2 AS crit FROM hooks h
+            SEMI JOIN (SELECT game, slot FROM picks) p ON h.game = p.game AND h.slot = p.slot
+        ) scores GROUP BY game, slot', projected_slot, payload, pairing, condition),
+        optimize := true)::text AS plan FROM variants
+)
+SELECT reason, len(regexp_extract_all(plan, 'LOGICAL_GET')) AS scans
+FROM plans ORDER BY reason;
+----
+reason	scans
+exact	2
+missing damage	3
+outer join	3
+shifted domain	3
+single key	3
+unequal keys	3
+volatile	3
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT d.game, d.slot, h.damage FROM draft d JOIN hooks h ON d.game = h.game AND d.slot = h.slot
+)
+SELECT game, slot, min(crit) AS weakest, max(crit) AS strongest
+FROM (
+    SELECT h.game, h.slot, h.damage * 2 AS crit FROM hooks h
+    SEMI JOIN (SELECT game, slot FROM picks) p ON h.game = p.game AND h.slot = p.slot
+) scores GROUP BY game, slot ORDER BY game, slot;
+----
+game	slot	weakest	strongest
+1	1	80	160
+1	2	60	60
+2	1	NULL	NULL
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT d.game, d.stolen_slot AS slot, h.damage FROM draft d JOIN hooks h ON d.game = h.game AND d.slot = h.slot
+)
+SELECT h.game, h.slot, min(h.damage) AS weakest
+FROM hooks h SEMI JOIN picks p ON h.game = p.game AND h.slot = p.slot
+WHERE h.slot IS NOT DISTINCT FROM 2
+GROUP BY h.game, h.slot ORDER BY h.game;
+----
+game	slot	weakest
+1	2	30
+2	2	322

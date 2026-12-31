@@ -67,8 +67,7 @@ inline HtmlCharRef ParseHtmlNumericRef(const char* p,
   if (p == digits) {
     return {};
   }
-  if (cp == 0 || cp > utf8_utils::kMaxChar32 ||
-      (cp >= 0xD800 && cp <= 0xDFFF)) {
+  if (cp == 0 || cp > utf8_utils::kMaxChar32 || utf8_utils::IsSurrogate(cp)) {
     cp = utf8_utils::kReplacementChar32;
   } else if (cp >= 0x80 && cp <= 0x9F) {
     cp = HtmlCharRef::kWindows1252[cp - 0x80];

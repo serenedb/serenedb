@@ -182,7 +182,8 @@ TEST(GeoDistanceFilterTest, equal) {
     q1.mutable_options()->range.max_type = irs::BoundType::Inclusive;
     *q1.mutable_field_id() = kFieldFieldId;
 
-    ASSERT_EQ(q, q1);
+    ASSERT_NE(q, q1);
+    ASSERT_TRUE(q.SameClause(q1));
   }
 
   {

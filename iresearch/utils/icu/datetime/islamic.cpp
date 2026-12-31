@@ -28,13 +28,13 @@ static bool IsCivilLeapYear(int32_t year) { return (14 + 11 * year) % 30 < 11; }
 
 int64_t IslamicCivilCalendar::YearStart(int32_t year) const {
   return 354 * (int64_t(year) - 1) +
-         FloorDiv::Divide(3 + 11 * int64_t(year), int64_t(30));
+         DateTrunc::FloorDiv(3 + 11 * int64_t(year), int64_t(30));
 }
 
 int64_t IslamicCivilCalendar::MonthStart(int32_t year, int32_t month) const {
   // the months alternate between 30 and 29 days, which averages to 29.5
   return int64_t(std::ceil(29.5 * month)) + 354 * (int64_t(year) - 1) +
-         FloorDiv::Divide(11 * int64_t(year) + 3, int64_t(30));
+         DateTrunc::FloorDiv(11 * int64_t(year) + 3, int64_t(30));
 }
 
 int64_t IslamicCivilCalendar::HandleComputeMonthStart(int32_t eyear,
@@ -71,7 +71,7 @@ void IslamicCivilCalendar::SetDay(int64_t days, int32_t year, int32_t month) {
 
 void IslamicCivilCalendar::HandleComputeFields(int32_t julian_day) {
   const auto days = int64_t(julian_day) - GetEpoch();
-  const auto year = FloorDiv::Divide(30 * days + 10646, int64_t(10631));
+  const auto year = DateTrunc::FloorDiv(30 * days + 10646, int64_t(10631));
   auto month = int32_t(
     std::ceil((double(days) - 29 - double(YearStart(int32_t(year)))) / 29.5));
   month = std::min(month, 11);
@@ -141,8 +141,8 @@ static int64_t ComputeTrueMonthStart(int32_t month) {
       age = MoonAge(origin);
     } while (age < 0);
   }
-  return FloorDiv::Divide(int64_t(origin) - int64_t(HIJRA_MILLIS),
-                          int64_t(MILLIS_PER_DAY)) +
+  return DateTrunc::FloorDiv(int64_t(origin) - int64_t(HIJRA_MILLIS),
+                             int64_t(MILLIS_PER_DAY)) +
          1;
 }
 

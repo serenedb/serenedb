@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -46,7 +48,8 @@ inline constexpr size_t kSegmentBytes = 16;
 inline constexpr int64_t kMicrosPerSecond = 1'000'000;
 
 template<typename T, size_t kRows = kMaxRows>
-struct alignas(kRows == 1 ? alignof(T) : 64) Column : std::array<T, kRows> {};
+struct alignas(kRows == 1 ? alignof(T) : ABSL_CACHELINE_SIZE) Column
+  : std::array<T, kRows> {};
 
 using Words = Column<uint32_t>;
 

@@ -1,0 +1,122 @@
+statement ok
+CREATE ROLE wcc_support;
+
+statement ok
+CREATE TEMP TABLE backpack(slot INT PRIMARY KEY, item TEXT);
+
+statement ok
+CREATE TABLE wards(id INT PRIMARY KEY, lane TEXT) WITH (compaction_interval = 0);
+
+statement count 1
+INSERT INTO backpack VALUES (1, 'Dust of Appearance');
+
+statement count 1
+INSERT INTO wards VALUES (1, 'mid');
+
+statement ok
+VACUUM (FLUSH_INDEX) wards_pkey;
+
+statement count 1
+INSERT INTO wards VALUES (2, 'offlane');
+
+statement ok
+VACUUM (FLUSH_INDEX) wards_pkey;
+
+statement error
+VACUUM (PARALLEL) wards;
+----
+db error: ERROR: parallel workers for vacuum must be between 0 and 1024
+
+
+statement error
+VACUUM (PARALLEL 0.5) wards;
+----
+db error: ERROR: parallel workers for vacuum must be between 0 and 1024
+
+
+statement error
+VACUUM (BUFFER_USAGE_LIMIT 128 * 0.5) wards;
+----
+db error: ERROR: BUFFER_USAGE_LIMIT option must be 0 or between 128 kB and 16777216 kB
+
+
+statement error
+SELECT * FROM pragma_storage_info('wards', include_segment_info := NULL);
+----
+db error: ERROR: Cannot use NULL as argument for include_segment_info
+
+
+query
+SELECT count(*) AS stored_columns FROM pragma_storage_info('pg_catalog.pg_class');
+----
+stored_columns
+0
+
+statement ok
+GRANT SELECT ON backpack, wards TO wcc_support;
+
+statement ok
+SET ROLE wcc_support;
+
+query
+SELECT has_table_privilege('backpack', 'MAINTAIN') AS may_pack,
+       has_table_privilege('wards', 'MAINTAIN') AS may_compact;
+----
+may_pack	may_compact
+f	f
+
+statement ok
+VACUUM (PACK_TABLE) backpack;
+
+statement ok
+VACUUM (COMPACT_INDEX) wards_pkey;
+
+statement ok
+RESET ROLE;
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('wards') WHERE column_name = 'id';
+----
+segments
+2
+
+statement ok
+GRANT MAINTAIN ON backpack, wards TO wcc_support;
+
+statement ok
+SET ROLE wcc_support;
+
+query
+SELECT has_table_privilege('backpack', 'MAINTAIN') AS may_pack,
+       has_table_privilege('wards', 'MAINTAIN') AS may_compact;
+----
+may_pack	may_compact
+t	t
+
+statement ok
+VACUUM (PACK_TABLE) backpack;
+
+statement ok
+VACUUM (COMPACT_INDEX) wards_pkey;
+
+query
+SELECT item, lane FROM backpack CROSS JOIN wards ORDER BY lane;
+----
+item	lane
+Dust of Appearance	mid
+Dust of Appearance	offlane
+
+statement ok
+RESET ROLE;
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('wards') WHERE column_name = 'id';
+----
+segments
+1
+
+statement ok
+DROP TABLE backpack, wards;
+
+statement ok
+DROP ROLE wcc_support;

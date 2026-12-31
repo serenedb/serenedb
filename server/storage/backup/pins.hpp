@@ -57,6 +57,9 @@ class Pins final {
   std::vector<std::string> Names() const;
 
  private:
+  // Whether no other pin holds the segment
+  bool Release(uint64_t segment) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+
   mutable absl::Mutex _mutex;
   irs::containers::FlatHashMap<std::string, std::vector<uint64_t>> _pins
     ABSL_GUARDED_BY(_mutex);

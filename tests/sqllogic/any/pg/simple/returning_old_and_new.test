@@ -161,6 +161,53 @@ statement error (42P01)
 UPDATE ron_t SET a = old.a;
 
 
+# A version that doesn't exist is NULL as a whole, not a row of NULLs
+
+statement ok
+CREATE TABLE ron_w (id INT PRIMARY KEY, a INT);
+
+
+query
+INSERT INTO ron_w VALUES (1, 1) RETURNING old IS NULL AS no_old, new IS NULL AS no_new, num_nulls(old.id, old.a) AS nulls;
+----
+no_old	no_new	nulls
+t	f	2
+
+
+query
+INSERT INTO ron_w VALUES (1, 5), (2, 2) ON CONFLICT (id) DO UPDATE SET a = excluded.a RETURNING id, old IS NULL AS no_old, new IS NULL AS no_new;
+----
+id	no_old	no_new
+1	f	f
+2	t	f
+
+
+query
+WITH merged AS (MERGE INTO ron_w USING (VALUES (2), (3)) AS s(k) ON ron_w.id = s.k WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (s.k, 0) RETURNING s.k, merge_action() AS done, old IS NULL AS no_old, new IS NULL AS no_new, new.id) SELECT * FROM merged ORDER BY k;
+----
+k	done	no_old	no_new	id
+2	DELETE	f	t	NULL
+3	INSERT	t	f	3
+
+
+query
+UPDATE ron_w SET a = 7 WHERE id = 1 RETURNING old IS NULL AS no_old, new IS NULL AS no_new;
+----
+no_old	no_new
+f	f
+
+
+query
+DELETE FROM ron_w WHERE id = 1 RETURNING old IS NULL AS no_old, new IS NULL AS no_new;
+----
+no_old	no_new
+f	t
+
+
+statement ok
+DROP TABLE ron_w;
+
+
 statement ok
 CREATE FUNCTION ron_double(wanted INT) RETURNS TABLE (before INT, after INT) LANGUAGE sql AS $$ UPDATE ron_t SET a = a * 2 WHERE id = wanted RETURNING WITH (OLD AS o) o.a, new.a $$;
 

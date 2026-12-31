@@ -386,6 +386,14 @@ std::vector<std::unique_ptr<Expression>> TakeShared(
 
 using RowIndexes = IndexVector<idx_t, PhysicalIndex>;
 
+//! Which row a name in RETURNING stands for
+enum class RowVersion : uint8_t {
+  Written,
+  Scanned,
+  WrittenUnlessDeleted,
+  Missing,
+};
+
 struct ReturnedRows {
   const QueryNode& node;
   const WriteTarget& target;
@@ -1078,7 +1086,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<TableBinding> WrittenRows(const QueryNode& node,
                                             const WriteTarget& target,
                                             TableIndex index,
-                                            std::vector<ColumnIndex>& columns);
+                                            std::vector<ColumnIndex>& columns,
+                                            RowVersion version);
   BoundStatement BindReturning(ReturningClause returning,
                                const ReturnedRows& rows);
   void ReturnFrom(std::unique_ptr<LogicalOperator> write,

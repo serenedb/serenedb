@@ -127,7 +127,11 @@ bool IsEvaluatedOnce(const Expression& value) {
 }
 
 virtual_column_map_t VirtualReturned(const QueryNode& node,
-                                     const WriteTarget& target) {
+                                     const WriteTarget& target,
+                                     RowVersion version) {
+  if (version == RowVersion::Missing) {
+    return sdb::connector::VirtualColumnsOf(target.relation);
+  }
   switch (node.type) {
     case QueryNodeType::DELETE_QUERY_NODE:
       return sdb::connector::VirtualColumnsOf(target.relation);
@@ -650,13 +654,18 @@ void Binder::EvaluateOnce(LogicalProjection& projection) {
 
 std::unique_ptr<TableBinding> Binder::WrittenRows(
   const QueryNode& node, const WriteTarget& target, TableIndex index,
-  std::vector<ColumnIndex>& columns) {
+  std::vector<ColumnIndex>& columns, RowVersion version) {
   const bool for_triggers = global_binder_state->trigger_bases.contains(&node);
+  const bool can_be_deleted = version == RowVersion::WrittenUnlessDeleted;
   auto rows = std::make_unique<TableBinding>(
     target.alias, TypesOf(target.columns),
     for_triggers ? NamesOfNow(target.columns) : target.names, index, columns,
-    target.relation, target.columns, VirtualReturned(node, target),
-    sdb::connector::RowIdOf(target.relation));
+    target.relation, target.columns, VirtualReturned(node, target, version),
+    can_be_deleted ? std::vector<column_t>{VIRTUAL_COLUMN_START}
+                   : sdb::connector::RowIdOf(target.relation));
+  if (can_be_deleted || version == RowVersion::Missing) {
+    rows->SetNullExtended();
+  }
   if (!for_triggers) {
     rows->node = target.node;
     rows->checks = ReadChecks(target.relation, target.checks);
@@ -665,13 +674,6 @@ std::unique_ptr<TableBinding> Binder::WrittenRows(
 }
 
 namespace {
-
-enum class RowVersion : uint8_t {
-  Written,
-  Scanned,
-  WrittenUnlessDeleted,
-  Missing,
-};
 
 RowVersion OldRowOf(QueryNodeType statement) {
   switch (statement) {
@@ -713,11 +715,11 @@ BoundStatement Binder::BindReturning(ReturningClause returning,
                                      const ReturnedRows& returned) {
   const auto binder = CreateBinder(context, this);
   auto& scope = binder->bind_context;
-  const auto version = [&](TableIndex index,
-                           std::vector<ColumnIndex>& columns) {
-    return WrittenRows(returned.node, returned.target, index, columns);
+  const auto rows_of = [&](TableIndex index, std::vector<ColumnIndex>& columns,
+                           RowVersion version) {
+    return WrittenRows(returned.node, returned.target, index, columns, version);
   };
-  auto rows = version(returned.index, returned.columns);
+  auto rows = rows_of(returned.index, returned.columns, RowVersion::Written);
   auto& written = *rows;
   std::unique_ptr<Binding> scanned;
   if (returned.joined) {
@@ -748,7 +750,8 @@ BoundStatement Binder::BindReturning(ReturningClause returning,
     switch (row) {
       using enum RowVersion;
       case Written:
-        scope.AddRowVersion(name, version(returned.index, returned.columns));
+        scope.AddRowVersion(name,
+                            rows_of(returned.index, returned.columns, row));
         break;
       case Scanned:
         if (scanned) {
@@ -756,14 +759,11 @@ BoundStatement Binder::BindReturning(ReturningClause returning,
         }
         break;
       case WrittenUnlessDeleted:
-        scope.AddRowVersion(name, version(kept, kept_columns));
+        scope.AddRowVersion(name, rows_of(kept, kept_columns, row));
         break;
-      case Missing: {
-        auto none = version(missing, missing_columns);
-        none->SetNullExtended();
-        scope.AddRowVersion(name, std::move(none));
+      case Missing:
+        scope.AddRowVersion(name, rows_of(missing, missing_columns, row));
         break;
-      }
     }
   };
   add(returning.names.old_row, "old", OldRowOf(returned.node.type));
@@ -894,7 +894,7 @@ void Binder::ReturnVirtual(const QueryNode& node, const WriteTarget& target,
   if (base == bases.end()) {
     return;
   }
-  const auto columns = VirtualReturned(node, target);
+  const auto columns = VirtualReturned(node, target, RowVersion::Written);
   for (const auto id : base->second.virtual_columns) {
     const auto& column = columns.at(id);
     ReturnHidden(result, column.name, column.type,

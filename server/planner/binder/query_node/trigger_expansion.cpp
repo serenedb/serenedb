@@ -443,7 +443,8 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
   if (!returning.empty()) {
     auto returned = irs::Indexes<ColumnIndex>(target.columns.size());
     const auto virtual_columns =
-      WrittenRows(node, target, index, returned)->virtual_columns;
+      WrittenRows(node, target, index, returned, RowVersion::Written)
+        ->virtual_columns;
     result = BindReturning(
       {std::exchange(ReturningNamesOf(node), {}), std::move(returning)},
       {.node = node, .target = target, .index = index, .columns = returned});

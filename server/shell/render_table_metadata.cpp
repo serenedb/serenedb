@@ -385,8 +385,8 @@ void ShellTableRenderInfo::TruncateValueIfRequired(std::string& value,
                                                    idx_t& render_length,
                                                    idx_t max_render_width) {
   if (render_length > max_render_width) {
-    value = duckdb::BoxRenderer::ShortenValue(value, max_render_width,
-                                              render_length);
+    value =
+      duckdb::BoxRenderer::ShortenValue(value, max_render_width, render_length);
   }
 }
 

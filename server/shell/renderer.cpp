@@ -343,10 +343,10 @@ void ColumnRenderer::Analyze(RenderingQueryResult& result) {
         duckdb::FlatVector::GetData<duckdb::string_t>(vector);
       auto width = column_width[c];
       for (idx_t r = 0; r < chunk.size(); r++) {
-        width = std::max<idx_t>(width, duckdb::FlatVector::IsNull(vector, r)
-                                         ? null_width
-                                         : state.RenderLength(
-                                             strings[r].AsView()));
+        width =
+          std::max<idx_t>(width, duckdb::FlatVector::IsNull(vector, r)
+                                   ? null_width
+                                   : state.RenderLength(strings[r].AsView()));
       }
       column_width[c] = width;
     }
@@ -440,8 +440,7 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   //! producing rows beyond LOOKAHEAD_ROWS is stopped, with the count reported
   //! as a lower bound.
   explicit ModeMarkdownRenderer(ShellState& state)
-    : ColumnRenderer(state,
-                     {.start = "| ", .separator = " | ", .end = " |\n"}),
+    : ColumnRenderer(state, {.start = "| ", .separator = " | ", .end = " |\n"}),
       compact(state.agent_mode_active),
       max_rows(state.max_rows),
       max_bytes(state.max_bytes),
@@ -1351,8 +1350,8 @@ class ModeInsertRenderer : public RowRenderer {
       sql += "concat(";
     }
     while (at < text.size()) {
-      // newline - finish the current string literal and write the newline with a
-      // chr function
+      // newline - finish the current string literal and write the newline with
+      // a chr function
       duckdb::AppendQuoted(&sql, text.substr(from, at - from), '\'');
       absl::StrAppend(&sql, ", chr(", static_cast<int>(text[at]), "), ");
       from = at + 1;

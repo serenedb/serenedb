@@ -239,18 +239,17 @@ void HealNode(HnswGraphWriter& graph, const HnswGraph& src_graph,
 template<typename Fn>
 void ScanVectors(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
                  uint32_t d, bool normalize, std::vector<float>& buf, Fn&& fn) {
-  VectorBatches{col, ctx}.Read(
-    0, rows,
-    [&](uint64_t first, size_t n, const float* src,
-        const duckdb::ValidityMask& mask) {
-      if (normalize) {
-        buf.assign(src, src + n * d);
-        NormalizeRows(buf.data(), n, d);
-        src = buf.data();
-      }
-      fn(src, n, first, mask);
-      return true;
-    });
+  VectorBatches{col, ctx}.Read(0, rows,
+                               [&](uint64_t first, size_t n, const float* src,
+                                   const duckdb::ValidityMask& mask) {
+                                 if (normalize) {
+                                   buf.assign(src, src + n * d);
+                                   NormalizeRows(buf.data(), n, d);
+                                   src = buf.data();
+                                 }
+                                 fn(src, n, first, mask);
+                                 return true;
+                               });
 }
 
 template<typename Fn>

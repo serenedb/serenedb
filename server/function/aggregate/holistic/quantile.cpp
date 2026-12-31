@@ -587,12 +587,12 @@ struct QuantileFunction {
 
 template<bool LIST>
 AggregateFunction ContinuousQuantileStub(const LogicalType& type) {
-  return QuantileFunction<false, LIST>::Describe(QuantileStub(
-    type,
-    type.id() == LogicalTypeId::DECIMAL
-      ? PercentileType<LIST>(type)
-      : GetContinuousQuantile<LIST>(type).GetReturnType(),
-    FunctionParameterKind::POSITIONAL_ONLY));
+  return QuantileFunction<false, LIST>::Describe(
+    QuantileStub(type,
+                 type.id() == LogicalTypeId::DECIMAL
+                   ? PercentileType<LIST>(type)
+                   : GetContinuousQuantile<LIST>(type).GetReturnType(),
+                 FunctionParameterKind::POSITIONAL_ONLY));
 }
 
 }  // namespace

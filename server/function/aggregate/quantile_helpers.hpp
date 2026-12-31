@@ -78,8 +78,8 @@ template<typename T, bool LIST, typename WRITE>
 void WritePercentiles(Vector& result, PercentileResult<T, LIST>& target,
                       [[maybe_unused]] const idx_t count, WRITE write) {
   if constexpr (LIST) {
-    target = AppendPercentiles(
-      result, count, [&](Vector& child, const idx_t begin) {
+    target =
+      AppendPercentiles(result, count, [&](Vector& child, const idx_t begin) {
         write(child, FlatVector::GetDataMutable<T>(child) + begin);
       });
   } else {

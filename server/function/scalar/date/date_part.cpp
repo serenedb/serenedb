@@ -292,9 +292,9 @@ struct DatePart {
                             Vector& result) {
     D_ASSERT(input.ColumnCount() >= 1);
     if constexpr (TemporalCast::IS_TIME<TA> || std::is_same_v<TA, interval_t>) {
-      UnaryExecutor::Execute<TA, TR>(
-        input.data.back(), result,
-        [](TA value) { return Extract<OP, TR>(value); });
+      UnaryExecutor::Execute<TA, TR>(input.data.back(), result, [](TA value) {
+        return Extract<OP, TR>(value);
+      });
     } else {
       using IOP = PartOperator<OP>;
       std::nullptr_t no_data = nullptr;
@@ -1550,8 +1550,9 @@ using DatePartResult =
 
 template<typename FUNC>
 IRS_FORCE_INLINE inline auto ResolvePart(DatePartSpecifier part, FUNC&& func) {
-  using Result = decltype(func.template operator()<DatePart::YearOperator,
-                                                   DatePartSpecifier::YEAR>());
+  using Result =
+    decltype(func.template
+             operator()<DatePart::YearOperator, DatePartSpecifier::YEAR>());
   return irs::ResolveOr<DatePartOperators>(part, func, [] -> Result {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Specifier type not implemented for DATEPART"));
@@ -1560,11 +1561,11 @@ IRS_FORCE_INLINE inline auto ResolvePart(DatePartSpecifier part, FUNC&& func) {
 
 template<typename T>
 double ExtractPart(DatePartSpecifier part_code, T element) {
-  return ResolvePart(
-    part_code, [&]<typename OP, DatePartSpecifier PART> IRS_FORCE_INLINE {
-      return static_cast<double>(
-        DatePart::Extract<OP, DatePartResult<PART>>(element));
-    });
+  return ResolvePart(part_code,
+                     [&]<typename OP, DatePartSpecifier PART> IRS_FORCE_INLINE {
+                       return static_cast<double>(
+                         DatePart::Extract<OP, DatePartResult<PART>>(element));
+                     });
 }
 
 template<typename T>
@@ -2224,8 +2225,8 @@ ScalarFunctionSet MonthNameFun::GetFunctions() {
 }
 
 ScalarFunctionSet DayNameFun::GetFunctions() {
-  auto dayname = GetPartFunctions<DayTypes, DayNameOperator, string_t>(
-    LogicalType::VARCHAR);
+  auto dayname =
+    GetPartFunctions<DayTypes, DayNameOperator, string_t>(LogicalType::VARCHAR);
   dayname.ApplyToFunctions([](ScalarFunction& function) {
     function.SetBucketRewriteCallback(DayNameBucketRewrite);
   });

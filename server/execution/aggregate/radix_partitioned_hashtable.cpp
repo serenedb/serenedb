@@ -1815,18 +1815,25 @@ static bool ExpectsManyRows(const RadixHTGlobalSinkState& gstate,
                             const GroupedAggregateHashTable& ht) {
   static constexpr idx_t TABLES_PER_PARTITION = 3;
   static constexpr idx_t TABLES_PER_THREAD = 2;
-  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
-  if (!knows_rows || gstate.Pruning() ||
-      gstate.radix_ht.op.group_limit.limit.IsValid()) {
+  if (gstate.Pruning() || gstate.radix_ht.op.group_limit.limit.IsValid()) {
     return false;
   }
   const auto& config = gstate.config;
-  const auto kept_part = static_cast<double>(ht.GetMaterializedCount()) /
-                         static_cast<double>(ht.GetSinkCount());
-  const auto partitions =
-    RadixPartitioning::NumberOfPartitions(config.GetRadixBits());
+  const auto rows_of_partitions =
+    TABLES_PER_PARTITION *
+    RadixPartitioning::NumberOfPartitions(config.GetRadixBits()) *
+    config.sink_capacity;
+  const auto kept_rows = ht.GetMaterializedCount();
+  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
+  if (!knows_rows) {
+    const auto threads =
+      std::min<idx_t>(gstate.number_of_threads, gstate.sinking_threads);
+    return threads * kept_rows > rows_of_partitions;
+  }
+  const auto kept_part =
+    static_cast<double>(kept_rows) / static_cast<double>(ht.GetSinkCount());
   const auto many_rows = std::max(
-    TABLES_PER_PARTITION * partitions * config.sink_capacity,
+    rows_of_partitions,
     TABLES_PER_THREAD * gstate.number_of_threads *
       GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity));
   return gstate.input_rows * kept_part > static_cast<double>(many_rows);

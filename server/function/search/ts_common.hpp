@@ -305,6 +305,15 @@ RegexpArgs ParseRegexpArgs(const duckdb::BoundFunctionExpression& func);
 
 void CheckLikePattern(std::string_view pattern);
 
+inline bool MakesList(const duckdb::BoundFunctionExpression& call) {
+  const auto name = call.Function().GetPrimaryName();
+  return name == "list_value" || name == "array_value";
+}
+bool AppendListItems(
+  const duckdb::Expression& list, ArgError err,
+  std::vector<const duckdb::Expression*>& items,
+  std::vector<std::unique_ptr<duckdb::Expression>>& synthesised);
+
 // ts_any/ts_all arg unpacker: handles single TSQUERY, TSQUERY[]
 // (extracts elements), and the optional min_should_match suffix.
 // `synthesised` collects any temporary expressions the unpacker

@@ -1136,12 +1136,9 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
           smart_content = immediate_content;
         } else {
           // Truncate at max_length with indicator
-          auto cut = effective_max_length;
-          while (cut > 0 &&
-                 irs::utf8_utils::IsContinuation(content_text[cut])) {
-            cut--;
-          }
-          auto truncated = content_text.substr(0, cut);
+          auto truncated =
+            content_text.substr(0, irs::utf8_utils::CharacterStart(
+                                     content_text, effective_max_length));
           // Find last complete word/line
           size_t last_newline = truncated.rfind('\n');
           if (last_newline != std::string_view::npos &&

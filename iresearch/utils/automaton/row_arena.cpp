@@ -18,14 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#pragma once
+#include "iresearch/utils/automaton/row_arena.hpp"
 
-#include "iresearch/vector/data_chunk.hpp"
+#include <algorithm>
 
-namespace duckdb {
+namespace irs {
 
-struct AsciiTranslate {
-  static bool TryExecute(DataChunk& args, Vector& result);
-};
+std::byte* RowArena::Allocate(size_t bytes) {
+  if (_used + bytes > _capacity) {
+    _capacity = std::max(
+      _chunks.empty() ? kFirstChunkBytes : std::min(_capacity * 2, kChunkBytes),
+      bytes);
+    _chunks.emplace_back(
+      std::make_unique_for_overwrite<std::byte[]>(_capacity));
+    _used = 0;
+    _memory += _capacity;
+  }
+  auto* memory = _chunks.back().get() + _used;
+  _used += bytes;
+  _size += bytes;
+  return memory;
+}
 
-}  // namespace duckdb
+}  // namespace irs

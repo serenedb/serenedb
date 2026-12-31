@@ -100,6 +100,10 @@ class Timestamp {
   }
   [[noreturn, gnu::noinline]] static void ThrowInfiniteTime(const char* type);
   [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
+  static constexpr timestamp_t FromInfinity(date_t date) {
+    return date == date_t::infinity() ? timestamp_t::infinity()
+                                      : timestamp_t::ninfinity();
+  }
   //! Create a Timestamp object from a specified (date, time) combination
   static timestamp_t FromDatetime(date_t date, dtime_t time) {
     timestamp_t result;

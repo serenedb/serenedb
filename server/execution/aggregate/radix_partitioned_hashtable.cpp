@@ -1902,12 +1902,9 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
 static bool DividingPays(const RadixHTGlobalSinkState& gstate,
                          const RadixHTLocalSinkState& lstate) {
   const auto& ht = *lstate.ht;
-  if (!lstate.may_divide || gstate.external || gstate.any_combined ||
-      TableSize(gstate, ht, 0) <= gstate.SureCacheBytes()) {
-    return false;
-  }
-  const auto rows_to_come = RowsToCome(gstate, ht);
-  return rows_to_come < 0 || rows_to_come >= static_cast<double>(ht.Count());
+  return lstate.may_divide && !gstate.external && !gstate.any_combined &&
+         TableSize(gstate, ht, 0) > gstate.SureCacheBytes() &&
+         RowsToCome(gstate, ht) >= static_cast<double>(ht.Count());
 }
 
 static void DivideGroups(ClientContext& context, RadixHTGlobalSinkState& gstate,

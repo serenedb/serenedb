@@ -37,6 +37,7 @@
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/rows/writer.hpp"
 #include "server/session/result/box_renderer.hpp"
+#include "server/session/result/table_layout.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"
 
@@ -45,32 +46,6 @@ namespace duckdb_shell {
 //===--------------------------------------------------------------------===//
 // Print Stream
 //===--------------------------------------------------------------------===//
-
-void PrintStream::RenderAlignedValue(std::string_view text, idx_t width,
-                                     TextAlignment alignment) {
-  idx_t w = width;
-  idx_t n = state.RenderLength(text);
-  idx_t space_count = w < n ? 0 : w - n;
-  idx_t lspace;
-  idx_t rspace;
-  if (alignment == TextAlignment::LEFT) {
-    lspace = 0;
-    rspace = space_count;
-  } else if (alignment == TextAlignment::RIGHT) {
-    lspace = space_count;
-    rspace = 0;
-  } else {
-    lspace = space_count / 2;
-    rspace = (space_count + 1) / 2;
-  }
-  if (lspace > 0) {
-    Print(std::string(lspace, ' '));
-  }
-  Print(text);
-  if (rspace > 0) {
-    Print(std::string(rspace, ' '));
-  }
-}
 
 void PrintStream::PrintSQL(std::string sql) {
   if (SupportsHighlight()) {
@@ -401,28 +376,39 @@ bool ColumnRenderer::ShouldUsePager(RenderingQueryResult& result,
   return false;
 }
 
+void ColumnRenderer::AppendCell(idx_t c, std::string_view text,
+                                duckdb::ValueRenderAlignment alignment) {
+  StartCell(c);
+  duckdb::AppendAligned(text_line, text, state.RenderLength(text),
+                        column_width[c], alignment);
+}
+
+void ColumnRenderer::PrintLine(PrintStream& out) {
+  text_line += line_style.end;
+  out.Print(text_line);
+  text_line.clear();
+}
+
+void ColumnRenderer::RenderCenteredNames(PrintStream& out,
+                                         const ResultMetadata& result) {
+  for (idx_t c = 0; c < result.ColumnCount(); c++) {
+    AppendCell(c, result.column_names[c], duckdb::ValueRenderAlignment::MIDDLE);
+  }
+  PrintLine(out);
+}
+
 void ColumnRenderer::RenderRow(PrintStream& out, ResultMetadata& result,
                                RowData& row) {
-  auto colSep = GetColumnSeparator();
-  auto rowSep = GetRowSeparator();
-  auto row_start = GetRowStart();
-  if (row_start) {
-    out.Print(row_start);
-  }
   for (idx_t c = 0; c < row.data.size(); c++) {
-    if (c > 0) {
-      out.Print(colSep);
-    }
-    TextAlignment alignment =
-      right_align[c] ? TextAlignment::RIGHT : TextAlignment::LEFT;
-    out.RenderAlignedValue(row.data[c].AsView(), column_width[c], alignment);
+    AppendCell(c, row.data[c].AsView(), ValueAlignment(c));
   }
-  out.Print(rowSep);
+  PrintLine(out);
 }
 
 class ModeColumnRenderer : public ColumnRenderer {
  public:
-  explicit ModeColumnRenderer(ShellState& state) : ColumnRenderer(state) {}
+  explicit ModeColumnRenderer(ShellState& state)
+    : ColumnRenderer(state, {.start = "", .separator = "  ", .end = "\n"}) {}
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
     if (!show_header) {
@@ -430,20 +416,14 @@ class ModeColumnRenderer : public ColumnRenderer {
     }
     auto column_count = result.ColumnCount();
     for (idx_t c = 0; c < column_count; c++) {
-      TextAlignment alignment =
-        right_align[c] ? TextAlignment::RIGHT : TextAlignment::LEFT;
-      out.RenderAlignedValue(result.column_names[c], column_width[c],
-                             alignment);
-      out.Print(c == column_count - 1 ? "\n" : "  ");
+      AppendCell(c, result.column_names[c], ValueAlignment(c));
     }
+    PrintLine(out);
     for (idx_t i = 0; i < column_count; i++) {
       out.PrintDashes(column_width[i]);
       out.Print(i == column_count - 1 ? "\n" : "  ");
     }
   }
-
-  const char* GetColumnSeparator() override { return "  "; }
-  const char* GetRowSeparator() override { return "\n"; }
 };
 
 class ModeMarkdownRenderer : public ColumnRenderer {
@@ -457,7 +437,8 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   //! producing rows beyond LOOKAHEAD_ROWS is stopped, with the count reported
   //! as a lower bound.
   explicit ModeMarkdownRenderer(ShellState& state)
-    : ColumnRenderer(state),
+    : ColumnRenderer(state,
+                     {.start = "| ", .separator = " | ", .end = " |\n"}),
       compact(state.agent_mode_active),
       max_rows(state.max_rows),
       max_bytes(state.max_bytes),
@@ -596,8 +577,8 @@ class ModeMarkdownRenderer : public ColumnRenderer {
         if (omitted > 0) {
           // a one-cell row is a valid table row (the missing cells read as
           // empty) and stands out
-          out.Print(absl::StrCat(GetRowStart(), "\u2026 ", omitted,
-                                 " rows omitted \u2026", GetRowSeparator()));
+          out.Print(absl::StrCat(line_style.start, "\u2026 ", omitted,
+                                 " rows omitted \u2026", line_style.end));
         }
         for (idx_t i = tail_rows; i > 0; i--) {
           out.Print(tail_lines[i - 1]);
@@ -648,14 +629,14 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   }
 
   std::string FormatRow(RowData& row) {
-    std::string line = GetRowStart();
+    std::string line{line_style.start};
     for (idx_t c = 0; c < row.data.size(); c++) {
       if (c > 0) {
-        line += GetColumnSeparator();
+        line += line_style.separator;
       }
       line += row.data[c].AsView();
     }
-    line += GetRowSeparator();
+    line += line_style.end;
     return line;
   }
 
@@ -725,24 +706,21 @@ class ModeMarkdownRenderer : public ColumnRenderer {
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
     auto column_count = result.ColumnCount();
-    out.Print(GetRowStart());
-    for (idx_t c = 0; c < column_count; c++) {
-      if (c > 0) {
-        out.Print(GetColumnSeparator());
-      }
-      if (compact) {
+    if (compact) {
+      for (idx_t c = 0; c < column_count; c++) {
         auto& type = result.types[c];
         // the NULL type renders quoted (to not read as the keyword) - the
         // header is not SQL
         auto type_name = type.id() == duckdb::LogicalTypeId::SQLNULL
                            ? "NULL"
                            : type.ToString();
-        out.Print(absl::StrCat(result.column_names[c], ":", type_name));
-      } else {
-        out.RenderAlignedValue(result.column_names[c], column_width[c]);
+        StartCell(c);
+        absl::StrAppend(&text_line, result.column_names[c], ":", type_name);
       }
+      PrintLine(out);
+    } else {
+      RenderCenteredNames(out, result);
     }
-    out.Print(GetRowSeparator());
     PrintMarkdownSeparator(out, column_count, "|", result.types, column_width);
   }
 
@@ -764,10 +742,6 @@ class ModeMarkdownRenderer : public ColumnRenderer {
     }
     out.Print("\n");
   }
-
-  const char* GetColumnSeparator() override { return " | "; }
-  const char* GetRowSeparator() override { return " |\n"; }
-  const char* GetRowStart() override { return "| "; }
 
  private:
   //! How many rows past the cap are still read (counted and hashed) before the
@@ -800,9 +774,7 @@ struct GridStyle {
   GridRule top;
   GridRule header;
   GridRule bottom;
-  const char* row_start;
-  const char* column_separator;
-  const char* row_separator;
+  LineStyle cells;
   bool escapes_newlines;
 };
 
@@ -811,9 +783,7 @@ static constexpr GridStyle TABLE_STYLE{
   .top = {"+", "+", "+"},
   .header = {"+", "+", "+"},
   .bottom = {"+", "+", "+"},
-  .row_start = "| ",
-  .column_separator = " | ",
-  .row_separator = " |\n",
+  .cells = {.start = "| ", .separator = " | ", .end = " |\n"},
   .escapes_newlines = false,
 };
 static constexpr GridStyle BOX_STYLE{
@@ -821,16 +791,14 @@ static constexpr GridStyle BOX_STYLE{
   .top = {"┌", "┬", "┐"},
   .header = {"├", "┼", "┤"},
   .bottom = {"└", "┴", "┘"},
-  .row_start = "│ ",
-  .column_separator = " │ ",
-  .row_separator = " │\n",
+  .cells = {.start = "│ ", .separator = " │ ", .end = " │\n"},
   .escapes_newlines = true,
 };
 
 class GridRenderer : public ColumnRenderer {
  public:
   GridRenderer(ShellState& state, const GridStyle& style)
-    : ColumnRenderer(state), style(style) {}
+    : ColumnRenderer(state, style.cells), style(style) {}
 
   bool HasConvertValue() override { return style.escapes_newlines; }
 
@@ -847,24 +815,14 @@ class GridRenderer : public ColumnRenderer {
   }
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    const auto column_count = result.ColumnCount();
     PrintRule(out, style.top);
-    out.Print(style.row_start);
-    for (idx_t c = 0; c < column_count; c++) {
-      out.RenderAlignedValue(result.column_names[c], column_width[c]);
-      out.Print(c == column_count - 1 ? style.row_separator
-                                      : style.column_separator);
-    }
+    RenderCenteredNames(out, result);
     PrintRule(out, style.header);
   }
 
   void RenderFooter(PrintStream& out, ResultMetadata& result) override {
     PrintRule(out, style.bottom);
   }
-
-  const char* GetColumnSeparator() override { return style.column_separator; }
-  const char* GetRowSeparator() override { return style.row_separator; }
-  const char* GetRowStart() override { return style.row_start; }
 
  private:
   void PrintRule(PrintStream& out, const GridRule& rule) {
@@ -884,24 +842,20 @@ class GridRenderer : public ColumnRenderer {
 
 class ModeLatexRenderer : public ColumnRenderer {
  public:
-  explicit ModeLatexRenderer(ShellState& state) : ColumnRenderer(state) {
+  explicit ModeLatexRenderer(ShellState& state)
+    : ColumnRenderer(state,
+                     {.start = "", .separator = " & ", .end = " \\\\\n"}) {
     automatic_pager = false;
   }
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    auto column_count = result.ColumnCount();
-
     out.Print("\\begin{tabular}{|");
     for (const auto& type : result.types) {
       out.Print(IsRightAligned(type) ? "r" : "l");
     }
     out.Print("|}\n");
     out.Print("\\hline\n");
-    for (idx_t c = 0; c < column_count; c++) {
-      out.RenderAlignedValue(result.column_names[c], column_width[c]);
-      out.Print(c == column_count - 1 ? GetRowSeparator()
-                                      : GetColumnSeparator());
-    }
+    RenderCenteredNames(out, result);
     out.Print("\\hline\n");
   }
 
@@ -909,9 +863,6 @@ class ModeLatexRenderer : public ColumnRenderer {
     out.Print("\\hline\n");
     out.Print("\\end{tabular}\n");
   }
-
-  const char* GetColumnSeparator() override { return " & "; }
-  const char* GetRowSeparator() override { return " \\\\\n"; }
 
  private:
   static bool IsRightAligned(const duckdb::LogicalType& type) {

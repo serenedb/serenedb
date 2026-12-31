@@ -18,14 +18,10 @@
 #include "iresearch/utils/system/printer.hpp"
 #include "server/session/result/box_renderer_context.hpp"
 #include "server/session/result/column_data_collection_render_interface.hpp"
+#include "server/session/result/table_layout.hpp"
 
 namespace duckdb {
 
-enum class ValueRenderAlignment {
-  LEFT,
-  MIDDLE,
-  RIGHT,
-};
 enum class RenderMode : uint8_t {
   ROWS,
   COLUMNS,

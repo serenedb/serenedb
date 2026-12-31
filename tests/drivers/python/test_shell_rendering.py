@@ -72,6 +72,52 @@ def test_markdown(shell, dot_command):
     result = test.run()
     result.check_stdout("| a  |  str  |")
 
+@pytest.mark.parametrize("mode, expected", [
+    ("column", [
+        "id    name        total",
+        "----  -------  --------",
+        "1     été            25",
+        "20    NULL         1000",
+        "300   漢字         -125",
+    ]),
+    ("table", [
+        "+------+---------+----------+",
+        "|  id  |  name   |  total   |",
+        "+------+---------+----------+",
+        "| 1    | été     |       25 |",
+        "| 20   | NULL    |     1000 |",
+        "| 300  | 漢字    |     -125 |",
+        "+------+---------+----------+",
+    ]),
+    ("box", [
+        "┌──────┬─────────┬──────────┐",
+        "│  id  │  name   │  total   │",
+        "├──────┼─────────┼──────────┤",
+        "│ 1    │ été     │       25 │",
+        "│ 20   │ NULL    │     1000 │",
+        "│ 300  │ 漢字    │     -125 │",
+        "└──────┴─────────┴──────────┘",
+    ]),
+    ("markdown", [
+        "|  id  |  name   |  total   |",
+        "|-----:|---------|---------:|",
+        "| 1    | été     |       25 |",
+        "| 20   | NULL    |     1000 |",
+        "| 300  | 漢字    |     -125 |",
+    ]),
+])
+def test_column_widths_and_alignment(shell, mode, expected):
+    test = (
+        ShellTest(shell)
+        .statement(f".mode {mode}")
+        .statement(".width 4 7 -8")
+        .statement(
+            "SELECT * FROM (VALUES (1, 'été', 25), (20, NULL, 1000), (300, '漢字', -125)) t(id, name, total)")
+    )
+
+    result = test.run()
+    result.check_stdout(expected)
+
 def test_latex_aligns_by_type(shell):
     test = (
         ShellTest(shell)

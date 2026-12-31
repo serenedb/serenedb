@@ -16,6 +16,7 @@
 
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/utils/system/time_point.hpp"
+#include "server/session/result/table_layout.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"
 
@@ -75,12 +76,6 @@ struct RenderingQueryResult {
   RenderingResultIterator end();    // NOLINT: match stl API
 };
 
-enum class TextAlignment {
-  CENTER,
-  LEFT,
-  RIGHT,
-};
-
 struct PrintStream {
  public:
   explicit PrintStream(ShellState& state) : state(state) {}
@@ -95,8 +90,6 @@ struct PrintStream {
   // output stream supports it
   void PrintSQL(std::string sql);
 
-  void RenderAlignedValue(std::string_view text, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER);
   void PrintDashes(idx_t N) { Print(std::string(N, '-')); }
 
  public:
@@ -146,24 +139,42 @@ class ShellRenderer {
     duckdb::DataChunk& chunk, std::span<const duckdb::LogicalType> types);
 };
 
+struct LineStyle {
+  std::string_view start;
+  std::string_view separator;
+  std::string_view end;
+};
+
 class ColumnRenderer : public ShellRenderer {
  public:
-  explicit ColumnRenderer(ShellState& state) : ShellRenderer(state) {}
+  ColumnRenderer(ShellState& state, const LineStyle& line_style)
+    : ShellRenderer(state), line_style(line_style) {}
 
   void Analyze(RenderingQueryResult& result) override;
   void RenderRow(PrintStream& out, ResultMetadata& result,
                  RowData& row) override;
 
-  virtual const char* GetColumnSeparator() = 0;
-  virtual const char* GetRowSeparator() = 0;
-  virtual const char* GetRowStart() { return nullptr; }
   bool RequireMaterializedResult() const override { return true; }
   bool ShouldUsePager(RenderingQueryResult& result,
                       PagerMode global_mode) override;
 
  protected:
+  duckdb::ValueRenderAlignment ValueAlignment(idx_t c) const {
+    return right_align[c] ? duckdb::ValueRenderAlignment::RIGHT
+                          : duckdb::ValueRenderAlignment::LEFT;
+  }
+  void StartCell(idx_t c) {
+    text_line += c == 0 ? line_style.start : line_style.separator;
+  }
+  void AppendCell(idx_t c, std::string_view text,
+                  duckdb::ValueRenderAlignment alignment);
+  void PrintLine(PrintStream& out);
+  void RenderCenteredNames(PrintStream& out, const ResultMetadata& result);
+
+  LineStyle line_style;
   std::vector<idx_t> column_width;
   std::vector<bool> right_align;
+  std::string text_line;
 };
 
 class RowRenderer : public ShellRenderer {

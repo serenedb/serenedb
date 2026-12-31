@@ -31,6 +31,7 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/rows/writer.hpp"
 #include "server/formats/values/serialize.hpp"
+#include "server/session/result/table_layout.hpp"
 #include "server/shell/renderer.hpp"
 #include "server/shell/state.hpp"
 
@@ -302,10 +303,9 @@ class PsqlAlignedRenderer : public PsqlRenderer {
         }
         if (has_line[c]) {
           auto& line = cell_lines[c];
-          auto spaces = column_widths[c] - line.width;
-          buffer.append(spaces / 2, ' ');
-          buffer.append(line.data, line.size);
-          buffer.append((spaces + 1) / 2, ' ');
+          duckdb::AppendAligned(buffer, {line.data, line.size}, line.width,
+                                column_widths[c],
+                                duckdb::ValueRenderAlignment::MIDDLE);
           has_line[c] = cells[c].Next(cell_lines[c]);
           more_lines = more_lines || has_line[c];
         } else {
@@ -476,10 +476,9 @@ class PsqlAlignedRenderer : public PsqlRenderer {
         if (border == 2) {
           buffer += ' ';
         }
-        buffer.append(header_line.data, header_line.size);
-        if (header_width > header_line.width) {
-          buffer.append(header_width - header_line.width, ' ');
-        }
+        duckdb::AppendAligned(buffer, {header_line.data, header_line.size},
+                              header_line.width, header_width,
+                              duckdb::ValueRenderAlignment::LEFT);
         header_complete = !header_lines.Next(header_line);
         if (border > 0 || header_multiline) {
           buffer += header_complete ? ' ' : '+';

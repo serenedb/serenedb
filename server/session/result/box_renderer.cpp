@@ -483,26 +483,9 @@ void BoxRendererImplementation::RenderValue(
       small_value.size() - std::string_view{config.DOTDOTDOT}.size();
     render_value = std::reference_wrapper<const std::string>(small_value);
   }
-  auto padding_count = (column_width - render_width) + 2;
-  idx_t lpadding;
-  idx_t rpadding;
-  switch (alignment) {
-    case ValueRenderAlignment::LEFT:
-      lpadding = 1;
-      rpadding = padding_count - 1;
-      break;
-    case ValueRenderAlignment::MIDDLE:
-      lpadding = padding_count / 2;
-      rpadding = padding_count - lpadding;
-      break;
-    case ValueRenderAlignment::RIGHT:
-      lpadding = padding_count - 1;
-      rpadding = 1;
-      break;
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unrecognized value renderer alignment"));
-  }
+  const auto padding = column_width - render_width;
+  const auto lpadding = LeftPadding(padding, alignment) + 1;
+  const auto rpadding = padding + 2 - lpadding;
   ss << (vertical ? vertical : config.VERTICAL);
   ss << std::string(lpadding, ' ');
   if (!annotations.empty()) {

@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <array>
 #include <memory>
 
 #include "iresearch/types/bignum.hpp"
@@ -21,6 +22,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/vector/bignum.hpp"
 #include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/size.hpp"
 #include "iresearch/vector/unified_format.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -524,11 +526,23 @@ struct BignumOperation {
                           const SelectionVector& sel,
                           const ValidityMask& validity, idx_t begin,
                           idx_t end) {
-    ForEachValidBlock<bignum::kRunRows>(
-      rows, sel, validity, begin, end,
-      [&](const sel_t* run, idx_t first, idx_t count) {
-        bignum::SumRun(input.input.allocator, values, run, first, count, state);
-      });
+    const bool in_place =
+      !rows && (sel.IsSet() ? validity.CannotHaveNull()
+                            : validity.CheckAllValid(end, begin));
+    std::array<sel_t, STANDARD_VECTOR_SIZE> valid;
+    while (begin != end) {
+      const auto size = std::min<idx_t>(valid.size(), end - begin);
+      const auto count =
+        in_place ? size
+                 : validity.SelectValid(rows, sel, begin, size, valid.data());
+      const auto* const run = in_place ? sel.data() : valid.data();
+      const auto first = in_place ? begin : 0;
+      for (idx_t row = 0; row < count; row += bignum::kRunRows) {
+        bignum::SumRun(input.input.allocator, values, run, first + row,
+                       std::min(bignum::kRunRows, count - row), state);
+      }
+      begin += size;
+    }
   }
 
   template<typename Input, typename State>

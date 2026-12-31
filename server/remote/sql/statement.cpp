@@ -499,6 +499,11 @@ class StatementWriter final {
       Name(named->name);
       Add(" NOT NULL");
     }
+    if (column.identity) {
+      Require(_syntax.serials, "create sequences");
+      Add(" ", column.identity->ToString());
+      return;
+    }
     const auto around = [&](std::string_view before, std::string_view after) {
       Add(before);
       Value(*column.value, column.type);
@@ -553,7 +558,7 @@ class StatementWriter final {
         Names(" ", constraint.referenced_columns);
         break;
     }
-    Add(constraint.IsDeferred() ? " DEFERRABLE INITIALLY DEFERRED" : "",
+    Add(AttributesOf(constraint.check_mode),
         constraint.validated ? "" : " NOT VALID");
   }
 
@@ -879,6 +884,14 @@ class StatementWriter final {
           Add("DROP CONSTRAINT ", drop.if_exists ? "IF EXISTS " : "");
           Name(drop.name);
           Add(drop.cascade && _syntax.cascades ? " CASCADE" : "");
+        },
+        [&](const Info::AlterConstraint& alter) {
+          Require(_syntax.constraints, "change a constraint");
+          Add("ALTER CONSTRAINT ");
+          Name(alter.name);
+          Add(alter.check_mode == duckdb::ConstraintCheckMode::DEFAULT
+                ? " NOT DEFERRABLE"
+                : AttributesOf(alter.check_mode));
         },
         [&](const Info::RenameConstraint& rename) {
           Require(_syntax.constraints, "rename a constraint");

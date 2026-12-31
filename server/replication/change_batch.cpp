@@ -153,6 +153,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildInsert(
     node->columns.emplace_back(c);
   }
   node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
+  node->overriding = duckdb::InsertOverriding::SYSTEM_VALUE;
 
   auto select = std::make_unique<duckdb::SelectStatement>();
   auto sel = std::make_unique<duckdb::SelectNode>();

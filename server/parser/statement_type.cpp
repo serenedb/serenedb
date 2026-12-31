@@ -30,4 +30,10 @@ void StatementProperties::Writes(sdb::catalog::Oid server) {
   writes = server;
 }
 
+void StatementProperties::AddFiles(const StatementProperties& scan) {
+  file_grants.append_range(scan.file_grants);
+  file_roles.append_range(scan.file_roles);
+  storage_locations.append_range(scan.storage_locations);
+}
+
 }  // namespace duckdb

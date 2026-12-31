@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE buyback(hero TEXT PRIMARY KEY, income INTEGER[], spending BIGINT[]);
+
+statement count 1
+INSERT INTO buyback VALUES ('Pudge', [2147483647, 322], [3000000000, NULL, -322]);
+
+statement ok
+CREATE INDEX buyback_log ON buyback ((list_aggregate(income, 'sum_no_overflow')))
+WHERE list_aggregate(spending, 'sum_no_overflow') > 0;
+
+statement count 3
+INSERT INTO buyback VALUES
+    ('Chinchopa', [322], [777]),
+    ('Riki', [], []),
+    ('Techies', [400, NULL, -78], [777, -777]);
+
+query
+SELECT hero, list_aggregate(income, 'sum_no_overflow') AS gold,
+       list_aggregate(spending, 'sum_no_overflow') AS fee
+FROM buyback_log ORDER BY hero;
+----
+hero	gold	fee
+Chinchopa	322	777
+Pudge	2147483969	2999999678
+
+query
+SELECT hero FROM buyback_log
+WHERE list_aggregate(income, 'sum_no_overflow') = 2147483969 ORDER BY hero;
+----
+hero
+Pudge
+
+statement count 1
+UPDATE buyback SET income = [NULL, 161, 161] WHERE hero = 'Pudge';
+
+query
+SELECT hero FROM buyback_log WHERE list_aggregate(income, 'sum_no_overflow') = 322 ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+
+statement count 2
+UPDATE buyback SET spending = CASE WHEN hero = 'Techies' THEN [1] ELSE [] END
+WHERE hero IN ('Techies', 'Chinchopa');
+
+query
+SELECT hero FROM buyback_log WHERE list_aggregate(income, 'sum_no_overflow') = 322 ORDER BY hero;
+----
+hero
+Pudge
+Techies
+
+query
+SELECT count(*) AS stale FROM buyback_log WHERE list_aggregate(income, 'sum_no_overflow') = 2147483969;
+----
+stale
+0

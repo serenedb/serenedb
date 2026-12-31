@@ -12,12 +12,8 @@
 #include "server/planner/operator/aggregate.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/runtime/config.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -79,13 +75,9 @@ bool LogicalAggregate::KeepsAnyRow() const {
 
 void LogicalAggregate::ResolveTypes() {
   D_ASSERT(groupings_index.IsValid() || grouping_functions.empty());
-  for (auto& expr : groups) {
-    types.push_back(expr->GetReturnType());
-  }
+  AppendTypesOf(groups);
   // get the chunk types from the projection list
-  for (auto& expr : expressions) {
-    types.push_back(expr->GetReturnType());
-  }
+  AppendTypesOf(expressions);
   for (idx_t i = 0; i < grouping_functions.size(); i++) {
     types.emplace_back(LogicalType::BIGINT);
   }
@@ -133,17 +125,6 @@ std::vector<TableIndex> LogicalAggregate::GetTableIndex() const {
     result.push_back(groupings_index);
   }
   return result;
-}
-
-std::string LogicalAggregate::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", group_index.index,
-                        ", #", aggregate_index.index, ", #",
-                        groupings_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 }  // namespace duckdb

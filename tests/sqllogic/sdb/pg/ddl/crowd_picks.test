@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE roster ("Hero" TEXT, "Lane" TEXT, "Hooks" INTEGER);
+
+statement ok
+INSERT INTO roster VALUES ('Pudge', 'mid', 0), ('Chinchopa', 'safe', 3);
+
+statement ok
+CREATE TABLE crowd (chant TEXT);
+
+statement ok
+CREATE VIEW all_chat AS
+SELECT * EXCLUDE (hooks) RENAME (hero AS pick, lane AS role)
+FROM roster NATURAL LEFT JOIN crowd;
+
+statement ok
+CREATE VIEW hits AS
+SELECT * FROM roster PIVOT (sum(hooks) FOR lane IN ('mid', 'safe') GROUP BY hero);
+
+query
+SELECT * FROM all_chat ORDER BY pick;
+----
+pick	role	chant
+Chinchopa	safe	NULL
+Pudge	mid	NULL
+
+statement ok
+ALTER TABLE crowd ADD COLUMN "Hero" TEXT;
+
+statement ok
+INSERT INTO crowd VALUES ('pord weather', 'Pudge');
+
+query
+SELECT * FROM all_chat ORDER BY pick;
+----
+pick	role	chant
+Chinchopa	safe	pord weather
+Pudge	mid	pord weather
+
+query
+SELECT "Hero", chant FROM roster NATURAL LEFT JOIN crowd ORDER BY "Hero";
+----
+Hero	chant
+Chinchopa	NULL
+Pudge	pord weather
+
+query
+SELECT * FROM hits ORDER BY "Hero";
+----
+Hero	mid	safe
+Chinchopa	NULL	3
+Pudge	0	NULL

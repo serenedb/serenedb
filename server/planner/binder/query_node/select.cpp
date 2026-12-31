@@ -12,6 +12,7 @@
 #include "server/parser/query_node/select.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <limits>
@@ -806,14 +807,8 @@ IRS_NO_INLINE void Binder::BindGroups(SelectNode& statement,
       // expr, but also push a first(x) aggregate in case x is selected
       // (uncollated)
 
-      auto first_fun = GetBuiltinAggregateFunction(
-        context, FirstFun::Name, {uncollated_expr->GetReturnType()});
-      std::vector<std::unique_ptr<Expression>> first_children;
-      first_children.push_back(std::move(uncollated_expr));
-
-      FunctionBinder function_binder(*this);
-      auto function = function_binder.BindAggregateFunction(
-        std::move(first_fun), std::move(first_children));
+      auto function =
+        FunctionBinder{*this}.BindFirst(std::move(uncollated_expr));
       function->SetAlias("__collated_group");
 
       auto collated_idx =
@@ -1035,6 +1030,9 @@ BoundStatement Binder::BindSelectNode(SelectNode& statement,
   result.prune_index = GenerateTableIndex();
 
   result.from_table = std::move(from_table);
+  const absl::Cleanup keep_scans = [&] {
+    Reads().Keep(std::move(result.from_table.plan));
+  };
   // bind the sample clause
   if (statement.sample) {
     result.from_table.plan = std::make_unique<LogicalSample>(

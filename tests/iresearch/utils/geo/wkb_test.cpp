@@ -241,6 +241,21 @@ TEST(WkbParser, RejectsGeometryCollection) {
   EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
+TEST(WkbParser, RejectsMembersOfAnotherType) {
+  for (const uint32_t type : {4u, 5u, 6u}) {
+    SCOPED_TRACE(type);
+    WkbBuilder b;
+    b.Header(type).PutU32(1);
+    if (type == 4) {
+      b.Header(2).PutU32(2).PutXY(0.0, 0.0).PutXY(1.0, 1.0);
+    } else {
+      b.Header(1).PutXY(0.0, 0.0);
+    }
+    ShapeContainer shape;
+    EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
+  }
+}
+
 TEST(WkbParser, RejectsEmpty) {
   ShapeContainer shape;
   EXPECT_FALSE(ParseShapeWKB({}, shape));

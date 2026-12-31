@@ -123,6 +123,9 @@ void ConnectionContext::CheckFileAccess(const std::string& requested,
   if (duckdb::OpenerFileSystem::IsClientStream(requested)) {
     return;
   }
+  if (access_scope) {
+    access_scope->uses_files.store(true, std::memory_order_relaxed);
+  }
   const auto holds = [&](const catalog::RoleAccess& role) {
     return role.superuser || role.Uses(sufficient);
   };

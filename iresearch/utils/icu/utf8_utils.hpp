@@ -52,6 +52,22 @@ constexpr bool IsContinuation(uint8_t byte) noexcept {
   return (byte & 0xC0) == 0x80;
 }
 
+constexpr bool IsSurrogate(uint32_t cp) noexcept {
+  return (cp & ~uint32_t{0x7FF}) == 0xD800;
+}
+
+constexpr bool IsHighSurrogate(uint32_t cp) noexcept {
+  return (cp & ~uint32_t{0x3FF}) == 0xD800;
+}
+
+constexpr bool IsLowSurrogate(uint32_t cp) noexcept {
+  return (cp & ~uint32_t{0x3FF}) == 0xDC00;
+}
+
+constexpr uint32_t JoinSurrogates(uint32_t high, uint32_t low) noexcept {
+  return 0x10000 + ((high & 0x3FF) << 10) + (low & 0x3FF);
+}
+
 constexpr bool IsLead(uint8_t byte) noexcept {
   return !IsContinuation(byte) && byte < 0xF8;
 }
@@ -343,16 +359,6 @@ inline size_t CharacterEnd(std::string_view text, size_t offset) noexcept {
   const auto* const begin = bytes.data();
   return Next(begin + CharacterStart(text, offset), begin + bytes.size()) -
          begin;
-}
-
-inline size_t Length(bytes_view str) {
-  auto* it = str.data();
-  auto* end = str.data() + str.size();
-  size_t length = 0;
-  for (; it != end; it = Next(it, end)) {
-    ++length;
-  }
-  return length;
 }
 
 IRS_FORCE_INLINE constexpr uint32_t LengthFromChar32(uint32_t cp) {

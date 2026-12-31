@@ -137,7 +137,8 @@ void PEGTransformer::PivotEntryCheck(std::string_view type) const {
   }
 }
 
-std::unique_ptr<BaseTableRef> PEGTransformer::TakeInto(const QueryNode& query) {
+std::unique_ptr<CreateTableInfo> PEGTransformer::TakeInto(
+  const QueryNode& query) {
   const auto* first = &query;
   while (first->type == QueryNodeType::SET_OPERATION_NODE) {
     first = downCast<SetOperationNode>(*first).children.front().get();

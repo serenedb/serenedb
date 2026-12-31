@@ -1,0 +1,135 @@
+statement ok
+CREATE TABLE replay (tick INTEGER, hero VARCHAR, hits INTEGER);
+
+statement ok
+INSERT INTO replay VALUES
+    (1, 'Pudge', 0), (2, 'Chinchopa', 2), (3, 'Pudge', 3), (4, 'Roshan', NULL);
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT tick, hero, forecast
+FROM replay ASOF LEFT JOIN (VALUES (2, 'pord weather'), (4, 'ez mid')) sky(since, forecast)
+ON tick >= since ORDER BY tick;
+----
+tick	hero	forecast
+1	Pudge	NULL
+2	Chinchopa	pord weather
+3	Pudge	pord weather
+4	Roshan	ez mid
+
+query
+SELECT slot, hero, item
+FROM (VALUES (1, 'Pudge'), (2, 'Chinchopa'), (3, 'Roshan')) draft(slot, hero)
+POSITIONAL JOIN (VALUES ('Blink'), ('Boots')) shop(item)
+ORDER BY slot;
+----
+slot	hero	item
+1	Pudge	Blink
+2	Chinchopa	Boots
+3	Roshan	NULL
+
+query
+SELECT tick, hero, ping
+FROM replay LEFT JOIN (VALUES (1, 'Chinchopa'), (3, 'Pudge')) chat(ping, blamed)
+ON tick = ping OR hero = blamed ORDER BY tick, ping;
+----
+tick	hero	ping
+1	Pudge	1
+1	Pudge	3
+2	Chinchopa	1
+3	Pudge	3
+4	Roshan	NULL
+
+query
+SELECT tick, __mark_join_marker AS outplayed
+FROM replay JOIN BY (TYPE MARK) (VALUES (1), (2)) enemy(score)
+ON hits < score ORDER BY tick;
+----
+tick	outplayed
+1	t
+2	f
+3	f
+4	NULL
+
+query
+SELECT hero, grouping(hero) AS all_chat,
+       list(tick ORDER BY hits DESC NULLS LAST, tick) FILTER (WHERE hits IS NOT NULL) AS clips
+FROM replay GROUP BY GROUPING SETS ((hero), ()) ORDER BY all_chat, hero;
+----
+hero	all_chat	clips
+Chinchopa	0	{2}
+Pudge	0	{3,1}
+Roshan	0	NULL
+NULL	1	{3,2,1}
+
+query
+SELECT tick, list(hits ORDER BY hits DESC) FILTER (WHERE hits IS NOT NULL) OVER (
+    PARTITION BY hero ORDER BY tick RANGE BETWEEN 2::BIGINT PRECEDING AND CURRENT ROW
+) AS highlights
+FROM replay ORDER BY tick;
+----
+tick	highlights
+1	{0}
+2	{2}
+3	{3,0}
+4	NULL
+
+query
+WITH reports AS MATERIALIZED (
+    SELECT hero FROM replay
+    UNION ALL SELECT 'Pudge'
+    UNION ALL SELECT 'Chinchopa'
+)
+SELECT hero FROM (
+    (SELECT hero FROM reports EXCEPT ALL SELECT hero FROM replay WHERE tick = 1)
+    INTERSECT ALL
+    (VALUES ('Pudge'), ('Pudge'), ('Pudge'), ('Chinchopa'))
+) remaining(hero) ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Pudge
+
+statement ok
+SET SESSION enable_optimizer = true;
+
+query
+WITH RECURSIVE cooldown(tick) AS MATERIALIZED (
+    SELECT 1 UNION ALL SELECT tick + 1 FROM cooldown WHERE tick < 3
+)
+SELECT a.tick, b.tick AS next_hook FROM cooldown a JOIN cooldown b ON a.tick + 1 = b.tick
+ORDER BY a.tick;
+----
+tick	next_hook
+1	2
+2	3
+
+query
+SELECT tick, hero, excuse
+FROM replay, LATERAL (VALUES (coalesce(hits::VARCHAR, 'pord weather'))) chat(excuse)
+ORDER BY tick;
+----
+tick	hero	excuse
+1	Pudge	0
+2	Chinchopa	2
+3	Pudge	3
+4	Roshan	pord weather
+
+query
+SELECT hero FROM replay WHERE hits = 0
+UNION ALL SELECT hero FROM replay WHERE false ORDER BY hero;
+----
+hero
+Pudge
+
+statement ok
+RESET sdb_faults;

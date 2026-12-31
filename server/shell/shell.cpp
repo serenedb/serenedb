@@ -946,7 +946,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
   auto& explain = irs::utils::downCast<duckdb::ExplainStatement>(statement);
   last_explain_analyze =
     explain.explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE;
-  if (explain.format != duckdb::ProfilerPrintFormat::Default()) {
+  if (!explain.format.IsDefault()) {
     // the user explicitly requested an output format (e.g. EXPLAIN (FORMAT
     // json))
     return;
@@ -961,7 +961,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
   if (agent_mode_active) {
     // one operator per line - cheaper to read than the box-drawing tree, and
     // easier to parse than JSON/YAML
-    explain.format = duckdb::ProfilerPrintFormat("compact");
+    explain.format.format = "compact";
     return;
   }
   // default to the full plan; only fold low-impact operators in an interactive
@@ -977,7 +977,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
     return;
   }
   // render the plan as a highlighted string
-  explain.format = duckdb::ProfilerPrintFormat("shell_explain_printer");
+  explain.format.format = "shell_explain_printer";
 }
 
 namespace {

@@ -369,6 +369,14 @@ void ListVector::Append(Vector& target, const Vector& source,
   target_buffer.AppendToChild(source, sel, source_size);
 }
 
+idx_t ListVector::AppendList(Vector& vector, idx_t row, idx_t count) {
+  const auto offset = GetListSize(vector);
+  Reserve(vector, offset + count);
+  SetListSize(vector, offset + count);
+  FlatVector::GetDataMutable<list_entry_t>(vector)[row] = {offset, count};
+  return offset;
+}
+
 idx_t ListVector::GetTotalEntryCount(const Vector& list) {
   idx_t total_count = 0;
   for (auto entry : list.ValidValues<list_entry_t>()) {

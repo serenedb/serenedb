@@ -169,12 +169,9 @@ struct GenericListType {
   using STRUCT_STATE = PrimitiveTypeState;
 
   struct RESULT_STATE {
-    explicit RESULT_STATE(Vector& result)
-      : result(result),
-        entries(FlatVector::GetDataMutable<list_entry_t>(result)) {}
+    explicit RESULT_STATE(Vector& result) : result(result) {}
 
     Vector& result;
-    list_entry_t* entries;
   };
 
   static bool ConstructType(STRUCT_STATE& state, idx_t i,
@@ -185,18 +182,14 @@ struct GenericListType {
 
   static void AssignResult(RESULT_STATE& state, idx_t i,
                            const GenericListType<CHILD_TYPE>& value) {
-    const auto offset = ListVector::GetListSize(state.result);
     const auto length = value.values.size();
-    ListVector::Reserve(state.result, offset + length);
-    state.entries[i] = {offset, length};
-
+    const auto offset = ListVector::AppendList(state.result, i, length);
     typename CHILD_TYPE::RESULT_STATE child(
       ListVector::GetChildMutable(state.result));
     for (idx_t child_idx = 0; child_idx < length; child_idx++) {
       CHILD_TYPE::AssignResult(child, offset + child_idx,
                                value.values[child_idx]);
     }
-    ListVector::SetListSize(state.result, offset + length);
   }
 };
 

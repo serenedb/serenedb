@@ -66,7 +66,7 @@ TEST(SqlExportPlanJoinsTest, InlinesPlainJoinSourcesWithoutAliasCapture) {
       auto export_source = [&](SQLExportExtensionOperator& input,
                                LogicalPlanSQLExportContext&,
                                const LogicalPlanVerificationPath& path) {
-        auto is_left = input.GetExtensionName() == "left";
+        auto is_left = input.GetName() == "left";
         auto alias = is_left ? aliases.first : aliases.second;
         auto values = is_left ? "(VALUES(1),(2))" : "(VALUES(10),(20))";
         auto sql =

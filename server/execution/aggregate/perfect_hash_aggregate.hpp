@@ -13,7 +13,6 @@
 
 #include <span>
 
-#include "iresearch/utils/containers/reference_map.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
 #include "server/execution/operator.hpp"
 #include "server/planner/operator/group_limit.hpp"
@@ -112,14 +111,13 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
   std::vector<LogicalType> group_types;
   //! The payload types
   std::vector<LogicalType> payload_types;
+  std::vector<column_t> payload_columns;
   //! The aggregates to be computed
   std::vector<AggregateObject> aggregate_objects;
   //! The minimum value of each of the groups
   std::vector<Value> group_minima;
   //! The number of bits we need to completely cover each of the groups
   std::vector<idx_t> required_bits;
-
-  reference_map_t<const Expression, size_t> filter_indexes;
 
  private:
   idx_t Slots() const {

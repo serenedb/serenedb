@@ -65,6 +65,7 @@ enum class PhysicalOperatorType : uint8_t {
   ASOF_JOIN,
   RECURSIVE_KEY_JOIN,
   LOOKUP_JOIN,
+  SPATIAL_JOIN,
   // -----------------------------
   // SetOps
   // -----------------------------
@@ -97,7 +98,6 @@ enum class PhysicalOperatorType : uint8_t {
   INOUT_FUNCTION,
   RESULT_COLLECTOR,
   RESET,
-  EXTENSION,
   VERIFY_VECTOR,
   SECURE_VIEW,
   COMMAND,

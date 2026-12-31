@@ -1331,7 +1331,8 @@ struct DictionaryScan final : SegmentScanState {
     if (accepted.empty()) {
       first += first_entry;
       const auto& whole = dictionary.Whole();
-      if (column.ReadsEntries() && whole->sorted) {
+      if ((column.ReadsEntries() && whole->sorted) ||
+          !whole->cached_texts.expired()) {
         result.Dictionary(whole, duckdb::SelectionVector(first, count), count);
       } else {
         result.Slice(whole->data, first, first + count);

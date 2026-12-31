@@ -24,6 +24,7 @@
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace duckdb {
 
@@ -49,7 +50,7 @@ struct JsonScalar {
   }
 
   template<typename F>
-  bool Visit(F&& f) const {
+  IRS_FORCE_INLINE bool Visit(F&& f) const {
     switch (kind) {
       case Kind::BOOLEAN:
         return f(boolean);
@@ -69,7 +70,7 @@ struct JsonScalar {
 
 template<typename T>
 bool JsonScalarNumber(const JsonScalar& scalar, bool strict, T& result) {
-  return scalar.Visit([&]<typename S>(S value) {
+  return scalar.Visit([&]<typename S>(S value) IRS_FORCE_INLINE {
     return TryCast::Operation<S, T>(value, result, strict);
   });
 }
@@ -77,7 +78,7 @@ bool JsonScalarNumber(const JsonScalar& scalar, bool strict, T& result) {
 template<typename T>
 bool JsonScalarDecimal(const JsonScalar& scalar, CastParameters& parameters,
                        uint8_t width, uint8_t scale, T& result) {
-  return scalar.Visit([&]<typename S>(S value) {
+  return scalar.Visit([&]<typename S>(S value) IRS_FORCE_INLINE {
     return TryCastToDecimal::Operation<S, T>(value, result, parameters, width,
                                              scale);
   });

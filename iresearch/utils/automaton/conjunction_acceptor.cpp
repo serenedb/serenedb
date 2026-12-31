@@ -22,8 +22,10 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
@@ -155,19 +157,12 @@ RegexpConjunction::State RegexpConjunction::InternLocked(
   if (AnyDead(parts)) {
     return _dead;
   }
-  const auto [it, inserted] = _rows.try_emplace(parts, nullptr);
-  if (!inserted) {
-    return it->second;
-  }
-  Row* row = TryNewRow();
-  if (!row) {
-    _rows.erase(it);
-    return _unknown;
-  }
-  row->accept = true;
-  SetParts(*row, parts);
-  it->second = row;
-  return row;
+  return Intern(_rows, parts, 0, [&] {
+    Row* row = NewRow();
+    row->accept = true;
+    SetParts(*row, parts);
+    return std::pair{parts, row};
+  });
 }
 
 FuzzyConjunction::FuzzyConjunction(
@@ -259,20 +254,14 @@ FuzzyConjunction::State FuzzyConjunctionOf<A>::InternLocked(
   if (AnyDead(parts)) {
     return _dead;
   }
-  const auto [it, inserted] = _rows.try_emplace(Key{parts, state}, nullptr);
-  if (!inserted) {
-    return it->second;
-  }
-  Row* row = TryNewRow();
-  if (!row) {
-    _rows.erase(it);
-    return _unknown;
-  }
-  row->fuzzy = AutomatonState(state);
-  row->accept = _fuzzy->Accept(state, row->distance);
-  SetParts(*row, parts);
-  it->second = row;
-  return row;
+  const Key key{parts, state};
+  return Intern(_rows, key, 0, [&] {
+    Row* row = NewRow();
+    row->fuzzy = AutomatonState(state);
+    row->accept = _fuzzy->Accept(state, row->distance);
+    SetParts(*row, parts);
+    return std::pair{key, row};
+  });
 }
 
 void FuzzyConjunction::InternStart() {

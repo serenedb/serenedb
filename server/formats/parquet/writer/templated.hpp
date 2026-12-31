@@ -13,13 +13,19 @@
 
 #include <absl/functional/overload.h>
 
+#include <algorithm>
+#include <array>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
+#include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/containers/primitive_dictionary.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/parquet/encoding/bss_encoder.hpp"
 #include "server/formats/parquet/encoding/dbp_encoder.hpp"
@@ -29,7 +35,6 @@
 #include "server/formats/parquet/writer.hpp"
 #include "server/formats/parquet/writer/operators.hpp"
 #include "server/formats/parquet/writer/primitive.hpp"
-#include "server/formats/parquet/writer/primitive_dictionary.hpp"
 #include "server/formats/parquet/writer/valid_batches.hpp"
 
 namespace duckdb {
@@ -50,7 +55,7 @@ class StandardColumnWriterState : public PrimitiveColumnWriterState {
   uint32_t key_bit_width = 0;
 
   PrimitiveDictionary<SRC, TGT, OP> dictionary;
-  std::vector<uint32_t> dictionary_indices;
+  irs::ScratchVector<uint32_t> dictionary_indices;
   idx_t next_dictionary_index = 0;
   duckdb_parquet::Encoding::type encoding{duckdb_parquet::Encoding::PLAIN};
 };
@@ -90,6 +95,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   static constexpr bool KEEPS_VALUES =
     std::is_same_v<SRC, TGT> &&
     (std::is_same_v<OP, ParquetCastOperator> || std::is_same_v<TGT, string_t>);
+  static constexpr size_t KEPT_INDICES_PER_ROW = 8;
 
  public:
   std::unique_ptr<ColumnWriterState> InitializeWriteState(
@@ -173,57 +179,24 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
       return;
     }
 
-    auto data_ptr = FlatVector::GetData<SRC>(vector);
+    const auto* data_ptr = FlatVector::GetData<SRC>(vector);
     const auto& validity = FlatVector::Validity(vector);
-
-    if (!parent) {
-      auto& indices = state.dictionary_indices;
+    auto& indices = state.dictionary_indices;
+    const auto num_rows = NumericCast<size_t>(state.row_group.num_rows);
+    indices.reserve(num_rows);
+    const auto insert = [&](std::span<const SRC> values) {
       const auto first_index = indices.size();
-      indices.resize(first_index + count);
-      auto index = indices.data() + first_index;
-      if (validity.CannotHaveNull()) {
-        for (idx_t i = 0; i < count; i++) {
-          *index++ = state.dictionary.Insert(data_ptr[i]);
-        }
-      } else {
-        for (idx_t i = 0; i < count; i++) {
-          if (validity.RowIsValid(i)) {
-            *index++ = state.dictionary.Insert(data_ptr[i]);
-          }
-        }
-      }
-      indices.resize(NumericCast<idx_t>(index - indices.data()));
-      return;
-    }
+      const auto kept =
+        std::min(values.size(), num_rows * KEPT_INDICES_PER_ROW - first_index);
+      indices.resize(first_index + kept);
+      state.dictionary.template Insert<true>(
+        values.first(kept), [next = indices.data() + first_index](
+                              uint32_t index) mutable { *next++ = index; });
+      state.dictionary.template Insert<true>(values.subspan(kept),
+                                             [](uint32_t) {});
+    };
 
-    idx_t vector_index = 0;
-
-    const bool check_parent_empty = parent && !parent->is_empty.empty();
-    const idx_t parent_index = state.definition_levels.size();
-    D_ASSERT(!check_parent_empty || parent_index < parent->is_empty.size());
-
-    const idx_t vcount = check_parent_empty ? parent->definition_levels.size() -
-                                                state.definition_levels.size()
-                                            : count;
-
-    if (!check_parent_empty && validity.CannotHaveNull()) {
-      // Fast path
-      for (; vector_index < vcount; vector_index++) {
-        const auto& src_value = data_ptr[vector_index];
-        state.dictionary.Insert(src_value);
-      }
-    } else {
-      for (idx_t i = 0; i < vcount; i++) {
-        if (check_parent_empty && parent->is_empty[parent_index + i]) {
-          continue;
-        }
-        if (validity.RowIsValid(vector_index)) {
-          const auto& src_value = data_ptr[vector_index];
-          state.dictionary.Insert(src_value);
-        }
-        vector_index++;
-      }
-    }
+    ForEachValidBatch(validity, data_ptr, 0, count, insert);
   }
 
   void FinalizeAnalyze(ColumnWriterState& state_p) override {
@@ -232,7 +205,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     if (state.dictionary.GetSize() == 0 || state.dictionary.IsFull()) {
       state.dictionary.Reset();
-      state.dictionary_indices = std::vector<uint32_t>();
+      irs::containers::FreeMemory(state.dictionary_indices);
       if (writer.GetParquetVersion() == ParquetVersion::V1) {
         // Can't do the cool stuff for V1
         state.encoding = duckdb_parquet::Encoding::PLAIN;
@@ -317,20 +290,37 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
           for_each_target([](std::span<const TGT>) {});
         }
         auto& column = page_state.column;
-        if (column.dictionary_indices.empty()) {
-          ForEachValidBatch<uint32_t>(
-            mask, chunk_start, chunk_end,
-            [&](idx_t row) { return column.dictionary.GetIndex(data[row]); },
-            [&](std::span<const uint32_t> indices) {
-              encoder.Write(temp_writer, indices);
-            });
+        const auto kept =
+          std::span<const uint32_t>{column.dictionary_indices}.subspan(
+            column.next_dictionary_index);
+        const auto count = mask.CountValid(chunk_start, chunk_end);
+        if (count <= kept.size()) {
+          encoder.Write(temp_writer, kept.first(count));
+          column.next_dictionary_index += count;
           return;
         }
-        const std::span<const uint32_t> indices{column.dictionary_indices};
-        const auto count = mask.CountValid(chunk_start, chunk_end);
-        encoder.Write(temp_writer,
-                      indices.subspan(column.next_dictionary_index, count));
-        column.next_dictionary_index += count;
+        encoder.Write(temp_writer, kept);
+        column.next_dictionary_index += kept.size();
+        auto row = chunk_start;
+        for (auto skipped = kept.size(); skipped != 0; row++) {
+          skipped -= mask.RowIsValid(row);
+        }
+        std::array<uint32_t, STANDARD_VECTOR_SIZE> indices;
+        idx_t found = 0;
+        const auto flush = [&] {
+          encoder.Write(temp_writer, std::span<const uint32_t>{indices}.first(
+                                       std::exchange(found, 0)));
+        };
+        ForEachValidBatch(
+          mask, data, row, chunk_end, [&](std::span<const SRC> values) {
+            column.dictionary.GetIndices(values, [&](uint32_t index) {
+              indices[found++] = index;
+              if (found == indices.size()) {
+                flush();
+              }
+            });
+          });
+        flush();
       },
       [&](ParquetValueEncoder<TGT>& encoder) {
         for_each_target([&](std::span<const TGT> values) {
@@ -375,6 +365,8 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     // flush the dictionary page and add it to the to-be-written pages
     auto dictionary_size = state.dictionary.GetSize();
     WriteDictionary(state, state.dictionary.TakeTargetData(), dictionary_size);
+    state.dictionary.Reset();
+    irs::containers::FreeMemory(state.dictionary_indices);
     // bloom filter will be queued for writing in
     // ParquetWriter::BufferBloomFilter one level up
   }

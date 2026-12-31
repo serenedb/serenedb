@@ -22,6 +22,7 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/primitive_dictionary.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -39,7 +40,6 @@
 #include "server/formats/parquet/encoding/rle_bp_encoder.hpp"
 #include "server/formats/parquet/geometry.hpp"
 #include "server/formats/parquet/writer.hpp"
-#include "server/formats/parquet/writer/primitive_dictionary.hpp"
 
 namespace duckdb {
 

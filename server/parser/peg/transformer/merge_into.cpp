@@ -50,7 +50,10 @@ PEGTransformerFactory::TransformMergeIntoStatement(
     auto& action = merge_match_result.second;
     // Once an unconditional clause has been seen for a condition type, no
     // further clauses of the same type are allowed: they would be unreachable.
-    if (unconditional_actions.contains(action_condition)) {
+    const bool is_reachable =
+      action->condition ? !unconditional_actions.contains(action_condition)
+                        : unconditional_actions.insert(action_condition).second;
+    if (!is_reachable) {
       const auto action_condition_str =
         MergeQueryNode::ActionConditionToString(action_condition);
       THROW_SQL_ERROR(
@@ -58,9 +61,6 @@ PEGTransformerFactory::TransformMergeIntoStatement(
         ERR_MSG("Unconditional ", action_condition_str,
                 " clause was already defined - any following ",
                 action_condition_str, " clause would be unreachable"));
-    }
-    if (!action->condition) {
-      unconditional_actions.insert(action_condition);
     }
     node.actions[action_condition].push_back(std::move(action));
   }

@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
@@ -28,10 +27,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
-#include <span>
 #include <type_traits>
 
 #include "iresearch/utils/automaton/row_arena.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -81,10 +80,11 @@ class LazyAutomaton {
   explicit LazyAutomaton(size_t max_mem) noexcept : _max_mem{max_mem} {}
 
   void SetClasses(const uint8_t* bytemap) noexcept {
-    absl::c_copy(std::span{bytemap, _bytemap.size()}, _bytemap.begin());
-    _classes = uint32_t{*absl::c_max_element(_bytemap)} + 1;
-    for (uint32_t label = kMaxLabel + 1; label-- != 0;) {
-      _representative[_bytemap[label]] = static_cast<uint8_t>(label);
+    for (uint32_t label = 0; label <= kMaxLabel; ++label) {
+      _bytemap[label] = bytemap[label];
+      if (bytemap[label] == _classes) {
+        _representative[_classes++] = static_cast<uint8_t>(label);
+      }
     }
   }
 
@@ -116,8 +116,14 @@ class LazyAutomaton {
     return row;
   }
 
-  Row* TryNewRow(size_t extra = 0) const {
-    return _arena.Size() + RowBytes(extra) > _max_mem ? nullptr : NewRow(extra);
+  template<typename Key>
+  State Intern(auto& rows, const Key& key, size_t extra,
+               const auto& make) const {
+    if (_arena.Size() + RowBytes(extra) > _max_mem) {
+      const auto known = rows.find(key);
+      return known == rows.end() ? _unknown : known->second;
+    }
+    return containers::FindOrMake(rows, key, make)->second;
   }
 
   Row* NewTrap() const {

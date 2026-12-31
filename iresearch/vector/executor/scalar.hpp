@@ -16,6 +16,7 @@
 #include <functional>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -325,9 +326,59 @@ struct ScalarExecutor {
       result_validity, 0, *ConstantVector::GetData<ARGS>(inputs[Is].get())...);
   }
 
-  template<bool CAN_HAVE_NULL, bool SELECTS_LEFT, bool SELECTS_RIGHT,
-           typename RESULT_TYPE, typename ADAPTER, typename LEFT_TYPE,
-           typename RIGHT_TYPE>
+  enum class Selected : uint8_t {
+    NEITHER,
+    LEFT,
+    RIGHT,
+    LEFT_BESIDE_CONSTANT,
+    RIGHT_BESIDE_CONSTANT,
+    TOGETHER,
+    EACH,
+  };
+
+  static Selected SelectedInputs(
+    const std::array<VectorRef, 2>& inputs,
+    const std::array<UnifiedVectorFormat, 2>& formats) {
+    const auto* const left = formats[0].sel->data();
+    const auto* const right = formats[1].sel->data();
+    if (!left || !right) {
+      return left    ? Selected::LEFT
+             : right ? Selected::RIGHT
+                     : Selected::NEITHER;
+    }
+    if (left == right) {
+      return Selected::TOGETHER;
+    }
+    const auto is_constant = [](const Vector& input) {
+      return input.GetVectorType() == VectorType::CONSTANT_VECTOR;
+    };
+    return is_constant(inputs[0])   ? Selected::RIGHT_BESIDE_CONSTANT
+           : is_constant(inputs[1]) ? Selected::LEFT_BESIDE_CONSTANT
+                                    : Selected::EACH;
+  }
+
+  template<Selected SELECTED>
+  static std::pair<idx_t, idx_t> InputIndices(const sel_t* left,
+                                              const sel_t* right, idx_t row) {
+    if constexpr (SELECTED == Selected::NEITHER) {
+      return {row, row};
+    } else if constexpr (SELECTED == Selected::LEFT) {
+      return {left[row], row};
+    } else if constexpr (SELECTED == Selected::RIGHT) {
+      return {row, right[row]};
+    } else if constexpr (SELECTED == Selected::LEFT_BESIDE_CONSTANT) {
+      return {left[row], 0};
+    } else if constexpr (SELECTED == Selected::RIGHT_BESIDE_CONSTANT) {
+      return {0, right[row]};
+    } else if constexpr (SELECTED == Selected::TOGETHER) {
+      return {left[row], left[row]};
+    } else {
+      return {left[row], right[row]};
+    }
+  }
+
+  template<bool CAN_HAVE_NULL, Selected SELECTED, typename RESULT_TYPE,
+           typename ADAPTER, typename LEFT_TYPE, typename RIGHT_TYPE>
   static void ExecuteGenericBinary(
     const LEFT_TYPE* IRS_RESTRICT left_data,
     const RIGHT_TYPE* IRS_RESTRICT right_data,
@@ -336,11 +387,19 @@ struct ScalarExecutor {
     ValidityMask& result_validity, ADAPTER& adapter) {
     const auto* const left_selection = formats[0].sel->data();
     const auto* const right_selection = formats[1].sel->data();
+    const auto* const left_validity = formats[0].validity.GetData();
+    const auto* const right_validity = formats[1].validity.GetData();
+    const auto is_valid = [](const validity_t* validity,
+                             idx_t row) IRS_FORCE_INLINE {
+      return !validity || ValidityMask::RowIsValid(
+                            validity[row / ValidityMask::BITS_PER_VALUE],
+                            row % ValidityMask::BITS_PER_VALUE);
+    };
     for (idx_t row = 0; row < count; row++) {
-      const idx_t left = SELECTS_LEFT ? left_selection[row] : row;
-      const idx_t right = SELECTS_RIGHT ? right_selection[row] : row;
-      if (!CAN_HAVE_NULL || (formats[0].validity.RowIsValid(left) &&
-                             formats[1].validity.RowIsValid(right))) {
+      const auto [left, right] =
+        InputIndices<SELECTED>(left_selection, right_selection, row);
+      if (!CAN_HAVE_NULL ||
+          (is_valid(left_validity, left) && is_valid(right_validity, right))) {
         result_data[row] = adapter.Operation(
           result_validity, row, left_data[left], right_data[right]);
       } else {
@@ -381,16 +440,15 @@ struct ScalarExecutor {
       ExecuteBatches(std::get<0>(input_data), *formats[0].sel, result_data,
                      count, result_validity, adapter);
     } else if constexpr (SPECIALIZE_GENERIC_SELECTIONS && N == 2) {
-      irs::ResolveFlags(
-        {
-          inputs_can_have_null,
-          formats[0].sel->IsSet(),
-          formats[1].sel->IsSet(),
-        },
-        [&]<bool CAN_HAVE_NULL, bool SELECTS_LEFT, bool SELECTS_RIGHT> {
-          ExecuteGenericBinary<CAN_HAVE_NULL, SELECTS_LEFT, SELECTS_RIGHT>(
-            std::get<0>(input_data), std::get<1>(input_data), formats,
-            result_data, count, result_validity, adapter);
+      irs::Resolve(
+        inputs_can_have_null, [&]<bool CAN_HAVE_NULL> IRS_FORCE_INLINE {
+          irs::Resolve(SelectedInputs(inputs, formats),
+                       [&]<Selected SELECTED> IRS_FORCE_INLINE {
+                         ExecuteGenericBinary<CAN_HAVE_NULL, SELECTED>(
+                           std::get<0>(input_data), std::get<1>(input_data),
+                           formats, result_data, count, result_validity,
+                           adapter);
+                       });
         });
     } else if (inputs_can_have_null) {
       for (idx_t row = 0; row < count; row++) {
@@ -437,7 +495,7 @@ struct ScalarExecutor {
           return;
         }
         irs::Resolve<MaskAxis<FLAT_MASKS<N>>>(
-          profile.constant_mask, [&]<uint64_t CONSTANT_MASK> {
+          profile.constant_mask, [&]<uint64_t CONSTANT_MASK> IRS_FORCE_INLINE {
             ExecuteFlat<POLICY::PRESERVE_RESULT_VALIDITY, CONSTANT_MASK,
                         RESULT_TYPE, ADAPTER, ARGS...>(inputs, result, count,
                                                        adapter, indices);
@@ -650,7 +708,7 @@ struct ScalarExecutor {
     const SelectionVector& sel, idx_t count, uint64_t constant_mask,
     const SINK& sink, ADAPTER& adapter, std::index_sequence<Is...> indices) {
     return irs::Resolve<MaskAxis<MASKS & FLAT_MASKS<sizeof...(ARGS)>>>(
-      constant_mask, [&]<uint64_t CONSTANT_MASK> {
+      constant_mask, [&]<uint64_t CONSTANT_MASK> IRS_FORCE_INLINE {
         return SelectFlat<CONSTANT_MASK, SINK, ADAPTER, ARGS...>(
           inputs, sel, count, sink, adapter, indices);
       });
@@ -703,12 +761,13 @@ struct ScalarExecutor {
       std::conditional_t<RIGHT_CONSTANT, LEFT_TYPE, RIGHT_TYPE>;
     UnifiedVectorFormat format;
     inputs[!RIGHT_CONSTANT].get().ToUnifiedFormat(format);
-    return irs::Resolve(format.validity.CanHaveNull(), [&]<bool CAN_HAVE_NULL> {
-      return SelectGenericConstantLoop<RIGHT_CONSTANT, CAN_HAVE_NULL>(
-        *ConstantVector::GetData<CONSTANT_TYPE>(inputs[RIGHT_CONSTANT].get()),
-        UnifiedVectorFormat::GetData<GENERIC_TYPE>(format), *format.sel,
-        format.validity, sel, count, sink, adapter);
-    });
+    return irs::Resolve(
+      format.validity.CanHaveNull(), [&]<bool CAN_HAVE_NULL> IRS_FORCE_INLINE {
+        return SelectGenericConstantLoop<RIGHT_CONSTANT, CAN_HAVE_NULL>(
+          *ConstantVector::GetData<CONSTANT_TYPE>(inputs[RIGHT_CONSTANT].get()),
+          UnifiedVectorFormat::GetData<GENERIC_TYPE>(format), *format.sel,
+          format.validity, sel, count, sink, adapter);
+      });
   }
 
   template<bool NO_NULL, typename SINK, typename ADAPTER, typename... ARGS,
@@ -784,7 +843,7 @@ struct ScalarExecutor {
     if constexpr (POLICY::SPECIALIZED_MASKS != 0 && N == 2) {
       if (profile.constant_mask != 0 && !profile.any_constant_null) {
         return irs::Resolve<MaskAxis<0b110>>(
-          profile.constant_mask, [&]<uint64_t CONSTANT_MASK> {
+          profile.constant_mask, [&]<uint64_t CONSTANT_MASK> IRS_FORCE_INLINE {
             return SelectGenericConstant<CONSTANT_MASK, SINK, ADAPTER, ARGS...>(
               inputs, sel, count, sink, adapter);
           });
@@ -800,7 +859,7 @@ struct ScalarExecutor {
     const SelectionVector& sel, idx_t count, SelectionVector* true_sel,
     SelectionVector* false_sel, const InputProfile& profile, ADAPTER& adapter,
     std::index_sequence<Is...> indices) {
-    const auto select = [&](const auto& sink) {
+    const auto select = [&](const auto& sink) IRS_FORCE_INLINE {
       return SelectInternal<POLICY, std::remove_cvref_t<decltype(sink)>,
                             ADAPTER, ARGS...>(inputs, sel, count, profile, sink,
                                               adapter, indices);

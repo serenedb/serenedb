@@ -13,7 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/types/hash.hpp"
+#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -45,8 +45,9 @@ bool BoundReferenceExpression::Equals(const BaseExpression& other_p) const {
   return other.index == index;
 }
 
-hash_t BoundReferenceExpression::NodeHash() const {
-  return CombineHash(Expression::NodeHash(), duckdb::Hash<idx_t>(index));
+void BoundReferenceExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(index);
 }
 
 std::unique_ptr<Expression> BoundReferenceExpression::Copy() const {

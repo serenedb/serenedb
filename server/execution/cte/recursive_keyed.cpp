@@ -309,7 +309,7 @@ void RecursiveCTEFinalizedValues::ScatterColumns(
       }
       continue;
     }
-    irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> {
+    irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
       ScatterFixedSlots<WIDTH>(address_data, sel, count, source_format,
                                region_offset, slot_offset, validity_index);
     });
@@ -379,12 +379,13 @@ void RecursiveCTEFinalizedValues::GatherColumn(const Vector& addresses,
   if (projections[agg_idx].IsValid()) {
     const auto state_offset = state_offsets[agg_idx];
     auto& projection = projections[agg_idx];
-    irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> {
-      irs::Resolve<FlagCountAxis>(projection.flag_count, [&]<idx_t FLAG_COUNT> {
-        ProjectStateSlots<WIDTH, FLAG_COUNT>(address_data, sel, count,
-                                             target_data, target_validity,
-                                             state_offset, projection);
-      });
+    irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
+      irs::Resolve<FlagCountAxis>(
+        projection.flag_count, [&]<idx_t FLAG_COUNT> IRS_FORCE_INLINE {
+          ProjectStateSlots<WIDTH, FLAG_COUNT>(address_data, sel, count,
+                                               target_data, target_validity,
+                                               state_offset, projection);
+        });
     });
     FlatVector::SetSize(target, count);
     return;
@@ -412,7 +413,7 @@ void RecursiveCTEFinalizedValues::GatherColumn(const Vector& addresses,
     }
     return;
   }
-  irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> {
+  irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
     GatherFixedSlots<WIDTH>(address_data, sel, count, target_data,
                             target_validity, region_offset, slot_offset,
                             validity_index);

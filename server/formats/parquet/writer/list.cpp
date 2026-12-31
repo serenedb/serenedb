@@ -52,21 +52,6 @@ std::unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(
   return std::move(result);
 }
 
-void ListColumnWriter::Analyze(ColumnWriterState& state_p,
-                               ColumnWriterState* parent, Vector& vector,
-                               idx_t count) {
-  auto& state = downCast<ListColumnWriterState>(state_p);
-  auto& list_child = ListVector::GetChildMutable(vector);
-  auto list_count = ListVector::GetListSize(vector);
-  GetChildWriter().Analyze(*state.child_state, &state_p, list_child,
-                           list_count);
-}
-
-void ListColumnWriter::FinalizeAnalyze(ColumnWriterState& state_p) {
-  auto& state = downCast<ListColumnWriterState>(state_p);
-  GetChildWriter().FinalizeAnalyze(*state.child_state);
-}
-
 static idx_t GetConsecutiveChildList(Vector& list, Vector& result, idx_t offset,
                                      idx_t count) {
   // returns a consecutive child list that fully flattens and repeats all
@@ -101,6 +86,24 @@ static idx_t GetConsecutiveChildList(Vector& list, Vector& result, idx_t offset,
   result.Slice(sel, total_length);
   result.Flatten();
   return total_length;
+}
+
+void ListColumnWriter::Analyze(ColumnWriterState& state_p,
+                               ColumnWriterState* parent, Vector& vector,
+                               idx_t count) {
+  auto& state = downCast<ListColumnWriterState>(state_p);
+  // the values that are written, in their order: neither the dictionary nor the
+  // statistics may know any other
+  auto& list_child = ListVector::GetChildMutable(vector);
+  Vector child_list(Vector::Ref(list_child));
+  auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
+  GetChildWriter().Analyze(*state.child_state, &state_p, child_list,
+                           child_length);
+}
+
+void ListColumnWriter::FinalizeAnalyze(ColumnWriterState& state_p) {
+  auto& state = downCast<ListColumnWriterState>(state_p);
+  GetChildWriter().FinalizeAnalyze(*state.child_state);
 }
 
 void ListColumnWriter::ResizeLevels(ListColumnWriterState& state,

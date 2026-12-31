@@ -46,7 +46,7 @@ class GroupingSetTable {
   const TupleDataLayout& GetLayout() const { return *GetLayoutPtr(); }
   std::vector<column_t> ReadGroupColumns() const;
   bool ReadsValues() const {
-    return op.ReadOf(*grouping_set.begin()) == GroupRead::VALUES;
+    return !op.counts_groups && op.ReadsGroup(*grouping_set.begin());
   }
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;

@@ -1310,7 +1310,7 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   });
   std::vector<const Expression*> not_returned;
   for (idx_t i = 0; i < groups.size(); i++) {
-    if (counted || grouped_aggregate_data.ReadOf(i) == GroupRead::NONE) {
+    if (counted || !grouped_aggregate_data.ReadsGroup(i)) {
       not_returned.push_back(groups[i].get());
     }
   }

@@ -194,6 +194,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
     self.child.size(self.child, lo, hi - lo, self.child_sizes.data());
   }
   const auto frame = self.syntax.open.size() + self.syntax.close.size();
+  const auto separator_size = self.syntax.separator.size();
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
     if (!rows.Valid(idx)) {
@@ -203,7 +204,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
     const auto entry = entries[idx];
     idx_t size = frame;
     if (entry.length > 0) {
-      size += (entry.length - 1) * self.syntax.separator.size();
+      size += (entry.length - 1) * separator_size;
       const auto first =
         self.child_sizes.data() + (entry.offset - self.child_first);
       for (idx_t k = 0; k < entry.length; k++) {

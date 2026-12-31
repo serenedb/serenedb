@@ -21,12 +21,30 @@
 #pragma once
 
 #include <memory>
+#include <span>
 
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/utils/constants.hpp"
 #include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 
 std::unique_ptr<ZonemapChecker> CompileZonemapChecker(const Expression& expr);
+
+class MultiColumnChecker {
+ public:
+  explicit MultiColumnChecker(const ExpressionFilter& filter);
+
+  FilterPropagateResult Check(std::span<const BaseStatistics> columns,
+                              ClientContext& context) const;
+
+ private:
+  std::unique_ptr<ZonemapChecker> _checker;
+  idx_t _column_count;
+};
 
 }  // namespace duckdb

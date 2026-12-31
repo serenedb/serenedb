@@ -48,9 +48,8 @@ DistinctAggregateCollectionInfo::Create(
     const auto& filter = aggregate.GetFilter();
     const auto shared = absl::c_find_if(tables, [&](const Table& table) {
       return Expression::Equals(filter, table.filter) &&
-             HaveSameArguments(aggregate,
-                               downCast<BoundAggregateExpression>(
-                                 *aggregates[table.aggregates[0]]));
+             HaveSameArguments(aggregate, downCast<BoundAggregateExpression>(
+                                            *aggregates[table.aggregates[0]]));
     });
     if (shared != tables.end()) {
       shared->aggregates.push_back(i);
@@ -107,9 +106,9 @@ DistinctAggregateLocalState::DistinctAggregateLocalState(
     radix_states.push_back(
       data.radix_tables[table_idx]->GetLocalSinkState(context));
     const auto& filter = data.info.tables[table_idx].filter;
-    filters.push_back(filter ? std::make_unique<ExpressionExecutor>(
-                                 context.client, *filter)
-                             : nullptr);
+    filters.push_back(
+      filter ? std::make_unique<ExpressionExecutor>(context.client, *filter)
+             : nullptr);
     if (filter && !selected.IsSet()) {
       selected.Initialize(STANDARD_VECTOR_SIZE);
     }

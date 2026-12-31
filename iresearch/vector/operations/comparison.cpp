@@ -150,8 +150,7 @@ static void ExecuteComparison(const Vector& left, const Vector& right,
     [&] {
       D_ASSERT(result.GetType() == LogicalType::BOOLEAN);
       Vector orders(LogicalType::TINYINT);
-      VectorOperations::Comparator(left, right, orders,
-                                   ExpressionType::COMPARE_EQUAL);
+      VectorOperations::Comparator(left, right, orders);
       if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
           right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
         // the comparison of two constants is a constant
@@ -582,8 +581,7 @@ static void OrderRows(const Vector& left, const Vector& right,
 }
 
 void VectorOperations::ComparatorFill(const Vector& left, const Vector& right,
-                                      Vector& result, idx_t count,
-                                      const ExpressionType comp) {
+                                      Vector& result, idx_t count) {
   D_ASSERT(result.GetType() == LogicalType::TINYINT);
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::GetDataMutable<int8_t>(result);
@@ -594,9 +592,9 @@ void VectorOperations::ComparatorFill(const Vector& left, const Vector& right,
 }
 
 void VectorOperations::Comparator(const Vector& left, const Vector& right,
-                                  Vector& result, const ExpressionType comp) {
+                                  Vector& result) {
   const auto count = GetComparisonCount(left, right, "Comparator");
-  ComparatorFill(left, right, result, count, comp);
+  ComparatorFill(left, right, result, count);
 }
 
 template<typename T, typename OP>

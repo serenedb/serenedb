@@ -292,10 +292,9 @@ bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
   if (hours > 15 || minutes >= 60 || seconds >= 60) {
     return false;
   }
-  offset_secs =
-    sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
-              Interval::SECS_PER_MINUTE +
-            seconds);
+  offset_secs = sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
+                          Interval::SECS_PER_MINUTE +
+                        seconds);
   pos = curpos;
   return true;
 }

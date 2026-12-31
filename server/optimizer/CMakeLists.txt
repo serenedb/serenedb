@@ -191,6 +191,7 @@ sdb_unity_sources(
     statistics/expression/comparison.cpp
     statistics/expression/conjunction.cpp
     statistics/expression/constant.cpp
+    statistics/expression/derived.cpp
     statistics/expression/function.cpp
     statistics/expression/operator.cpp
 )

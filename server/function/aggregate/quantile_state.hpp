@@ -590,9 +590,9 @@ struct QuantileWindowFrame {
   const QuantileWindowValues<INPUT_TYPE>& values;
   WindowColumnCursor<INPUT_TYPE>& data;
   const WindowIncludedRows<INPUT_TYPE>& included;
+  const QuantileSortTree<INPUT_TYPE>::Ranges& ranges;
   bool desc = false;
   std::span<const FrameBounds> bounds{};
-  QuantileSortTree<INPUT_TYPE>::Ranges ranges{};
   idx_t count = 0;
 
   template<size_t M>
@@ -609,7 +609,8 @@ struct QuantileWindowFrame {
   }
 
   template<typename RESULT_TYPE, bool DISCRETE>
-  RESULT_TYPE Percentile(const QuantileValue& quantile, Vector& result) const {
+  IRS_FORCE_INLINE RESULT_TYPE Percentile(const QuantileValue& quantile,
+                                          Vector& result) const {
     D_ASSERT(count > 0);
     const QuantileInterpolator<DISCRETE> interp(quantile, count);
     const auto rank = [&](const idx_t index) {
@@ -669,6 +670,7 @@ void ForEachQuantileFrame(AggregateInputData& aggr_input_data,
   D_ASSERT(aggr_input_data.bind_data);
   auto& window_state = state.GetOrCreateWindowState();
   D_ASSERT(gstate && gstate->window_tree);
+  typename QuantileSortTree<typename STATE::InputType>::Ranges ranges;
   QuantileWindowFrame<typename STATE::InputType> frame{
     .tree = gstate->window_tree->ForBatch(aggr_input_data, partition,
                                           subframes_per_row, count, selects,
@@ -676,6 +678,7 @@ void ForEachQuantileFrame(AggregateInputData& aggr_input_data,
     .values = window_state.values,
     .data = data,
     .included = included,
+    .ranges = ranges,
     .desc = downCast<QuantileBindData>(*aggr_input_data.bind_data).desc,
   };
   auto& validity = FlatVector::ValidityMutable(result);
@@ -685,7 +688,7 @@ void ForEachQuantileFrame(AggregateInputData& aggr_input_data,
       window_state.UpdateFrames(partition, data, included, frames);
     }
     frame.bounds = frames;
-    frame.count = frame.tree ? frame.tree->FrameRanges(frames, frame.ranges)
+    frame.count = frame.tree ? frame.tree->FrameRanges(frames, ranges)
                              : window_state.values.Size();
     if (!frame.count) {
       validity.Set(row, false);

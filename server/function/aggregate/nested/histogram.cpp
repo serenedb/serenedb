@@ -131,17 +131,17 @@ void HistogramFinalizeFunction(Vector& state_vector,
       return state.hist->size();
     },
     [&] {
-      return [&keys = MapVector::GetKeys(result),
-              counts = FlatVector::GetDataMutable<uint64_t>(
-                MapVector::GetValues(result))](const HIST_STATE& state,
-                                               idx_t row) {
-        for (auto& entry : *state.hist) {
-          OP::template HistogramFinalize<T>(entry.first, keys, row);
-          counts[row] = entry.second;
-          row++;
-        }
-        return row;
-      };
+      return
+        [&keys = MapVector::GetKeys(result),
+         counts = FlatVector::GetDataMutable<uint64_t>(
+           MapVector::GetValues(result))](const HIST_STATE& state, idx_t row) {
+          for (auto& entry : *state.hist) {
+            OP::template HistogramFinalize<T>(entry.first, keys, row);
+            counts[row] = entry.second;
+            row++;
+          }
+          return row;
+        };
     });
 }
 

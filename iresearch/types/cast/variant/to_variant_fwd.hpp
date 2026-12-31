@@ -45,14 +45,12 @@ struct OffsetData {
   static uint32_t* GetBlob(DataChunk& offsets) {
     return FlatVector::GetDataMutable<uint32_t>(offsets.data[3]);
   }
+  [[noreturn]] static void ThrowRowTooLarge();
   //! Adds len to offset, throwing if the running total would exceed what a
   //! uint32_t blob offset can represent.
   static void AddBlobOffset(uint32_t& offset, idx_t len) {
     if (len > std::numeric_limits<uint32_t>::max() - offset) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                      ERR_MSG("Cannot convert value to VARIANT: encoded row "
-                              "size exceeds the maximum supported ",
-                              std::numeric_limits<uint32_t>::max(), " bytes"));
+      ThrowRowTooLarge();
     }
     offset += static_cast<uint32_t>(len);
   }
@@ -230,11 +228,14 @@ IRS_FORCE_INLINE void WriteValue(
   WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offsets,
                                    blob_offset, value_index_selvec, i, type_id);
   if constexpr (WRITE_DATA) {
-    auto* const blob =
-      data_ptr_cast(result.variant.blob_data[result_index].GetDataWriteable());
-    WriteVariantValue(blob + blob_offset, value, payload);
+    auto* const begin =
+      data_ptr_cast(result.variant.blob_data[result_index].GetDataWriteable()) +
+      blob_offset;
+    const auto* const end = WriteVariantValue(begin, value, payload);
+    blob_offset += static_cast<uint32_t>(end - begin);
+  } else {
+    OffsetData::AddBlobOffset(blob_offset, VariantValueSize(value, payload));
   }
-  OffsetData::AddBlobOffset(blob_offset, VariantValueSize(value, payload));
 }
 
 template<bool WRITE_DATA>

@@ -128,8 +128,8 @@ MetadataResult ShowDocumentation(ShellState& state,
     if (end == std::string::npos) {
       end = rendered.size();
     }
-    widest = std::max(widest, ShellState::RenderLength(
-                                {rendered.data() + begin, end - begin}));
+    widest = std::max(
+      widest, ShellState::RenderLength({rendered.data() + begin, end - begin}));
     line_count++;
     begin = end + 1;
   }

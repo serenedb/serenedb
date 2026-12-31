@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -18,6 +19,8 @@
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
 
 namespace duckdb {
+
+class JSONStringWriter;
 
 class JSONTreeRenderer : public TreeRenderer {
  public:
@@ -36,6 +39,8 @@ class JSONTreeRenderer : public TreeRenderer {
   std::string RenderProfilerDisabled() override {
     return R"({ "result": "disabled" })";
   }
+
+  static void WriteLines(JSONStringWriter& writer, std::string_view text);
 };
 
 }  // namespace duckdb

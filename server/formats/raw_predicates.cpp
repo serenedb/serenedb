@@ -50,9 +50,8 @@ bool RawCompare(ExpressionType type, std::string_view field,
   const string_t right(constant.data(),
                        UnsafeNumericCast<uint32_t>(constant.size()));
   return irs::Resolve<ValueComparisons>(
-    type, [&]<typename OP> IRS_FORCE_INLINE {
-      return OP::Operation(left, right);
-    });
+    type,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(left, right); });
 }
 
 }  // namespace

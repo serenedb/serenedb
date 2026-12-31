@@ -170,11 +170,11 @@ class Upload::PartTask final : public duckdb::BaseExecutorTask {
 
   void Cancel() final {
     try {
-      _upload.Latch(MakeSqlError(SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_QUERY_CANCELED),
-        ERR_MSG("Upload of part ", _part.number, " of \"",
-                _upload._store->Display(_upload._key),
-                "\" was dropped before it ran"))));
+      _upload.Latch(MakeSqlError(
+        SQL_ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                       ERR_MSG("Upload of part ", _part.number, " of \"",
+                               _upload._store->Display(_upload._key),
+                               "\" was dropped before it ran"))));
     } catch (...) {
     }
     _upload.FinishBackground();

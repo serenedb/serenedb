@@ -67,19 +67,17 @@ using PercentileResult = std::conditional_t<LIST, list_entry_t, T>;
 
 template<typename WRITE>
 list_entry_t AppendPercentiles(Vector& list, const idx_t count, WRITE write) {
-  const auto begin = ListVector::GetListSize(list);
-  ListVector::Reserve(list, begin + count);
-  write(ListVector::GetChildMutable(list), begin);
-  ListVector::SetListSize(list, begin + count);
-  return {begin, count};
+  const auto entry = ListVector::Extend(list, count);
+  write(ListVector::GetChildMutable(list), entry.offset);
+  return entry;
 }
 
 template<typename T, bool LIST, typename WRITE>
 void WritePercentiles(Vector& result, PercentileResult<T, LIST>& target,
                       [[maybe_unused]] const idx_t count, WRITE write) {
   if constexpr (LIST) {
-    target = AppendPercentiles(
-      result, count, [&](Vector& child, const idx_t begin) {
+    target =
+      AppendPercentiles(result, count, [&](Vector& child, const idx_t begin) {
         write(child, FlatVector::GetDataMutable<T>(child) + begin);
       });
   } else {

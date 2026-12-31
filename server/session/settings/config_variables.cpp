@@ -209,6 +209,12 @@ void RejectZero(SettingCallbackInfo& info, Value& input) {
   }
 }
 
+void AtLeastOne(SettingCallbackInfo& info, Value& input) {
+  if (UBigIntValue::Get(input) == 0) {
+    Settings::ThrowInvalid(info.option.name, " must be at least 1");
+  }
+}
+
 template<int32_t Least, int32_t Most = std::numeric_limits<int32_t>::max()>
 void InRange(SettingCallbackInfo& info, Value& input) {
   const auto number = input.GetValue<int32_t>();

@@ -124,7 +124,7 @@ class ParquetVariantNode {
   T GetData() const;
   string_t GetString() const;
   VariantDecimalProperties GetDecimalProperties() const;
-  ParquetObjectIterator GetObjectChildren(VariantIterationOrder order) const;
+  ParquetObjectIterator GetObjectChildren() const;
   ParquetArrayIterator GetArrayChildren() const;
 
  private:
@@ -143,20 +143,26 @@ class ParquetVariantNode {
   const_data_ptr_t binary_end = nullptr;
 };
 
-//! Iterates the (key, value) children of a binary OBJECT, sorted
-//! lexicographically
+//! The (key, value) children of a binary OBJECT by their position
 class ParquetObjectIterator {
  public:
   ParquetObjectIterator(const ParquetVariantIterator& state,
-                        const_data_ptr_t data, const_data_ptr_t end);
+                        const_data_ptr_t data, const_data_ptr_t end)
+    : state(state), children(data, end), end(end) {}
 
  public:
-  std::vector<VariantObjectEntry<ParquetVariantNode>> OrderedEntries() && {
-    return std::move(ordered_entries);
+  idx_t size() const { return children.Count(); }
+  static constexpr bool IsMissing(idx_t) { return false; }
+  string_t Key(idx_t position) const;
+  ParquetVariantNode Value(idx_t position) const {
+    return ParquetVariantNode::MakeBinary(state.get(), children.Child(position),
+                                          end);
   }
 
  private:
-  std::vector<VariantObjectEntry<ParquetVariantNode>> ordered_entries;
+  std::reference_wrapper<const ParquetVariantIterator> state;
+  VariantChildren children;
+  const_data_ptr_t end;
 };
 
 //! Iterates the element values of a binary ARRAY. Random-access.

@@ -37,8 +37,8 @@ namespace irs {
 
 class KeyLook {
  public:
-  KeyLook(duckdb::ClientContext& context, const GroupKeys& keys)
-    : _keys{context, keys} {}
+  KeyLook(duckdb::ClientContext& context, const GroupKeys& keys, size_t rows)
+    : _keys{context, keys}, _most_rows{rows} {}
 
   bool Add(duckdb::DataChunk& rows);
 
@@ -47,12 +47,11 @@ class KeyLook {
   HashRuns Runs() const { return _words; }
 
  private:
-  static constexpr size_t kRows = STANDARD_VECTOR_SIZE;
-
   KeyReader _keys;
   duckdb::GroupRuns _runs;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   std::vector<uint64_t> _words;
+  const size_t _most_rows;
   size_t _rows = 0;
   size_t _passed_rows = 0;
 };
@@ -68,11 +67,15 @@ struct KeySample {
 class KeySampler {
  public:
   static constexpr size_t kMostPlaces = 16;
-  static constexpr size_t kLeastPlaces = 4;
+  static constexpr size_t kEnoughPlaces = 4;
 
   KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
-             size_t places)
-    : _context{context}, _keys{keys}, _count{places}, _open_places{places} {}
+             size_t places, size_t rows_per_look)
+    : _context{context},
+      _keys{keys},
+      _count{places},
+      _rows_per_look{rows_per_look},
+      _open_places{places} {}
 
   bool Look(size_t place, duckdb::DataChunk& rows);
   bool Leave(size_t place, size_t read_rows);
@@ -87,6 +90,7 @@ class KeySampler {
   duckdb::ClientContext& _context;
   const GroupKeys& _keys;
   const size_t _count;
+  const size_t _rows_per_look;
   std::array<Place, kMostPlaces> _places;
   std::atomic<size_t> _open_places;
 };

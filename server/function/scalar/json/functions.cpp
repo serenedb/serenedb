@@ -28,7 +28,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/loader.hpp"
-#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -194,10 +194,7 @@ const JSONPathTree& JSONFunctionLocalState::RootTree() {
 }
 
 static JSONReadFlags ClientReadFlags(ClientContext& context) {
-  Value strict;
-  if (sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-        "json_strict_paths", strict) &&
-      !strict.IsNull() && strict.GetValue<bool>()) {
+  if (Settings::Get<JsonStrictPathsSetting>(context)) {
     return JSONCommon::READ_FLAG | JSONReadFlags::VALIDATE_PATHS;
   }
   return JSONCommon::READ_FLAG;

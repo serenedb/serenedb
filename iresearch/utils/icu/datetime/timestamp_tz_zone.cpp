@@ -97,19 +97,23 @@ int64_t TimestampTzZone::OffsetMicros(int64_t instant) const {
   return int64_t(raw + dst) * Interval::MICROS_PER_MSEC;
 }
 
-bool TimestampTzZone::TryResolveMidnight(int64_t local_day,
-                                         int64_t& instant) const {
+bool TimestampTzZone::TryResolveIn(const TimeZone& zone, int64_t wall,
+                                   int64_t& instant) {
   int32_t raw = 0;
   int32_t dst = 0;
-  int64_t midnight = 0;
-  if (!TryMultiplyOperator::Operation(local_day, Interval::MICROS_PER_DAY,
-                                      midnight)) {
-    return false;
-  }
-  time_zone->GetOffsetFromLocal(midnight / Interval::MICROS_PER_MSEC, raw, dst);
+  zone.GetOffsetFromLocal(DateTrunc::FloorDiv(wall, Interval::MICROS_PER_MSEC),
+                          raw, dst);
   return TrySubtractOperator::Operation(
-           midnight, int64_t(raw + dst) * Interval::MICROS_PER_MSEC, instant) &&
+           wall, int64_t(raw + dst) * Interval::MICROS_PER_MSEC, instant) &&
          timestamp_tz_t(instant).IsFinite();
+}
+
+bool TimestampTzZone::TryResolveMidnight(int64_t local_day,
+                                         int64_t& instant) const {
+  int64_t midnight = 0;
+  return TryMultiplyOperator::Operation(local_day, Interval::MICROS_PER_DAY,
+                                        midnight) &&
+         TryResolveIn(*time_zone, midnight, instant);
 }
 
 }  // namespace duckdb

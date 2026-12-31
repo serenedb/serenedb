@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <limits>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
@@ -99,7 +101,7 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
     entry.tz = ICUHelpers::GetInputTimeZone(resolved, &entry.error);
     if (entry.tz) {
       auto* calendar =
-        entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
+        entry.calendar.emplace(*GetBaseCalendar(), cal_setting).GetCalendar();
       calendar->SetTimeZone(entry.tz->Copy());
       entry.zone = TimestampTzZone::WithoutTable(*calendar);
     }
@@ -156,6 +158,11 @@ static bool TryAddMicros(int64_t millis, uint64_t micros, int64_t& result) {
            result, int64_t(micros), result);
 }
 
+void ICUDateFunc::ThrowInstantOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG(INSTANT_OUT_OF_RANGE));
+}
+
 timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
   // Extract the new time
   const auto millis = calendar->GetTime();
@@ -186,19 +193,31 @@ bool ICUDateFunc::TryGetTime(Calendar* calendar, uint64_t micros,
 
   // Now make sure the value is in range
   result.value = millis;
-  date_t out_date = Timestamp::GetDate(timestamp_t(millis));
-  int64_t days_micros;
-  return TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-    out_date.days, Interval::MICROS_PER_DAY, days_micros);
+  return IsInRange(result);
 }
 
 timestamp_tz_t ICUDateFunc::GetTime(Calendar* calendar, uint64_t micros) {
   timestamp_tz_t result;
   if (!TryGetTime(calendar, micros, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("ICU date overflows timestamp range"));
+    ThrowInstantOutOfRange();
   }
   return result;
+}
+
+bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
+                               timestamp_tz_t& result) {
+  if (!naive.IsFinite()) {
+    result = timestamp_tz_t(naive);
+    return true;
+  }
+  if (calendar->IsGregorian()) {
+    return TimestampTzZone::TryResolveIn(calendar->GetTimeZone(), naive.value,
+                                         result.value) &&
+           IsInRange(result);
+  }
+  return TryGetTime(calendar,
+                    SetComponents(calendar, Timestamp::GetComponents(naive)),
+                    result);
 }
 
 bool ICUDateFunc::TryGetTimeNS(Calendar* calendar, uint64_t nanos,
@@ -247,13 +266,11 @@ bool ICUDateFunc::TryGetTimeTZInputOffset(const TimeZone& zone,
                              transition)) {
     return false;
   }
-  auto millis = local.value / Interval::MICROS_PER_MSEC;
-  if (local.value % Interval::MICROS_PER_MSEC < 0) {
-    --millis;
-  }
   int32_t raw_offset;
   int32_t dst_offset;
-  zone.GetOffsetFromLocal(millis, raw_offset, dst_offset);
+  zone.GetOffsetFromLocal(
+    DateTrunc::FloorDiv(local.value, Interval::MICROS_PER_MSEC), raw_offset,
+    dst_offset);
   offset = (raw_offset + dst_offset) / Interval::MSECS_PER_SEC;
   return true;
 }

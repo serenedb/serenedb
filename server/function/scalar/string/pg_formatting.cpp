@@ -48,7 +48,6 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
-#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/time_zone_names.hpp"
@@ -58,6 +57,7 @@
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -3424,28 +3424,16 @@ int64_t ToWall(int64_t instant, int64_t offset) {
 class SessionZone {
  public:
   explicit SessionZone(const duckdb::ICUDateFunc::BindData& info)
-    : _calendar{info.calendar->Copy()},
+    : _zone{info.zone},
       _lut{info.lut},
       _abbreviation{ClassifyZone(info.calendar->GetTimeZone().GetId())} {}
 
   int64_t Offset(int64_t instant) const {
-    int64_t offset = 0;
-    if (_lut && _lut->TryOffset(instant, offset)) {
-      return offset;
-    }
-    int32_t raw = 0;
-    int32_t dst = 0;
-    _calendar->GetTimeZone().GetOffset(
-      duckdb::DateTrunc::FloorDiv<int64_t>(instant, 1000), raw, dst);
-    return int64_t{(raw + dst) / 1000} * kUsecsPerSec;
+    return _zone ? _zone->Offset(instant) : 0;
   }
 
-  int64_t Resolve(int64_t wall) {
-    int64_t instant = 0;
-    if (_lut && _lut->TryResolve(wall, instant)) {
-      return instant;
-    }
-    return duckdb::ICUDateFunc::FromNaive(_calendar.get(),
+  int64_t Resolve(int64_t wall) const {
+    return duckdb::ICUDateFunc::FromNaive(_zone.get(),
                                           duckdb::timestamp_t{wall})
       .value;
   }
@@ -3469,7 +3457,10 @@ class SessionZone {
     return false;
   }
 
-  void ToInstants(std::span<int64_t> walls) {
+  void ToInstants(std::span<int64_t> walls) const {
+    if (!_zone) {
+      return;
+    }
     if (const auto offset = CommonOffset(walls)) {
       for (auto& wall : walls) {
         wall -= *offset;
@@ -3521,7 +3512,7 @@ class SessionZone {
     return offset;
   }
 
-  std::unique_ptr<duckdb::Calendar> _calendar;
+  std::shared_ptr<const duckdb::TimestampTzZone> _zone;
   std::shared_ptr<const duckdb::ZoneLUT> _lut;
   ZoneAbbreviation _abbreviation;
   std::array<char, kDchMaxItemSize> _offset_text;
@@ -3542,7 +3533,7 @@ struct FormattingState final : duckdb::FunctionLocalState {
     if (!named_zones) {
       named_zones.emplace(*bind_data);
     }
-    return duckdb::ICUDateFunc::FromNaive(named_zones->GetCalendar(name),
+    return duckdb::ICUDateFunc::FromNaive(named_zones->GetZone(name),
                                           duckdb::timestamp_t{wall})
       .value;
   }

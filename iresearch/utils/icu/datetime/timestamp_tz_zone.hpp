@@ -55,6 +55,14 @@ class TimestampTzZone {
     return OffsetMicros(instant);
   }
 
+  static bool TryResolveIn(const datetime::TimeZone& zone, int64_t wall,
+                           int64_t& instant);
+
+  bool TryResolve(int64_t wall, int64_t& instant) const {
+    return (lut && lut->TryResolve(wall, instant)) ||
+           TryResolveIn(*time_zone, wall, instant);
+  }
+
   bool TryDayStart(int64_t local_day, int64_t& instant) const {
     return (lut && lut->TryDayStart(local_day, instant)) ||
            TryResolveMidnight(local_day, instant);

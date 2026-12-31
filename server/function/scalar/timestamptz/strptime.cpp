@@ -247,19 +247,17 @@ struct ICUStrptime : public ICUDateFunc {
       return std::nullopt;
     } else if (!has_offset) {
       // Convert parts to a TZ (default or parsed) if no offset was provided
-      auto calendar =
-        tz.GetSize() ? cache.TryGetCalendar(tz) : cache.GetBaseCalendar();
-      if (!calendar) {
-        HandleCastError::AssignError(cache.GetError(tz), parameters,
+      auto& zone = cache.ZoneOfText(tz);
+      if (!zone.calendar) {
+        HandleCastError::AssignError(zone.error, parameters,
                                      ERRCODE_INVALID_PARAMETER_VALUE);
         return std::nullopt;
       }
 
       // Now get the parts in the given time zone
       timestamp_tz_t result;
-      std::string error_msg;
-      if (!TryFromNaive(calendar, us, result, error_msg)) {
-        HandleCastError::AssignError(error_msg, parameters,
+      if (!TryFromNaive(zone, us, result)) {
+        HandleCastError::AssignError(INSTANT_OUT_OF_RANGE, parameters,
                                      ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
         return std::nullopt;
       }

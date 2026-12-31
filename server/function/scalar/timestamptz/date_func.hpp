@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -20,6 +21,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
+#include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "server/execution/expression/state.hpp"
@@ -27,8 +29,6 @@
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
-
-class TimestampTzZone;
 
 struct ICUDateFunc : ICUHelpers {
   struct BindData : public FunctionData {
@@ -85,6 +85,8 @@ struct ICUDateFunc : ICUHelpers {
       return info.lut ? *info.lut : ZoneLUT::Empty();
     }
 
+    const TimestampTzZone* GetZone() const { return info.zone.get(); }
+
     Calendar* GetCalendar() {
       if (!calendar) {
         calendar = info.calendar->Copy();
@@ -124,7 +126,10 @@ struct ICUDateFunc : ICUHelpers {
     };
 
     explicit CalendarCacheState(const BindData& info)
-      : base_calendar(info.calendar->Copy()), cal_setting(info.cal_setting) {}
+      : cal_setting(info.cal_setting) {
+      session.calendar.emplace(*info.calendar, cal_setting);
+      session.zone = info.zone;
+    }
 
     //! Returns a calendar for the time zone. Throws for unknown zones.
     TZCalendar& GetTZCalendar(const string_t& tz_id);
@@ -135,20 +140,22 @@ struct ICUDateFunc : ICUHelpers {
       auto& entry = GetEntry(tz_id);
       return entry.calendar ? entry.calendar->GetCalendar() : nullptr;
     }
-    const std::string& GetError(const string_t& tz_id) {
-      return GetEntry(tz_id).error;
-    }
     const TimestampTzZone* GetZone(const string_t& tz_id);
     const TimeZone* TryGetTimeZone(const string_t& tz_id) {
       return GetEntry(tz_id).tz.get();
     }
 
-    Calendar* GetBaseCalendar() { return base_calendar.get(); }
+    //! The time zone that a text names, or the session's if it names none
+    CacheEntry& ZoneOfText(const string_t& tz_id) {
+      return tz_id.GetSize() == 0 ? session : GetEntry(tz_id);
+    }
+
+    Calendar* GetBaseCalendar() { return session.calendar->GetCalendar(); }
 
    private:
     CacheEntry& GetEntry(const string_t& tz_id);
 
-    CalendarPtr base_calendar;
+    CacheEntry session;
     std::string cal_setting;
     irs::containers::NodeHashMap<std::string, CacheEntry> cache;
     //! Exploit locality for timestamp rows
@@ -179,7 +186,7 @@ struct ICUDateFunc : ICUHelpers {
   static bool TryGetTime(Calendar* calendar, uint64_t micros,
                          timestamp_tz_t& result);
   //! Gets the timestamp from the calendar, throwing if it is not in range.
-  static timestamp_tz_t GetTime(Calendar* calendar, uint64_t micros = 0);
+  static timestamp_tz_t GetTime(Calendar* calendar, uint64_t micros);
   //! Gets the timestamp from the calendar, throwing if it is not in range.
   static bool TryGetTimeNS(Calendar* calendar, uint64_t nanos,
                            timestamp_tz_ns_t& result);
@@ -209,13 +216,46 @@ struct ICUDateFunc : ICUHelpers {
                             interval_t interval) {
     return Add(calendar, timestamp, Interval::Invert(interval));
   }
-  //! Pulls out the bin values from the timestamp assuming it is an instant,
-  //! constructs an ICU timestamp, and then converts that back to a DuckDB
-  //! instant Adding offset doesn't really work around DST because the bin
-  //! values are ambiguous
-  static timestamp_tz_t FromNaive(Calendar* calendar, timestamp_t naive);
+
+  static constexpr std::string_view INSTANT_OUT_OF_RANGE =
+    "ICU date overflows timestamp range";
+  static constexpr int64_t FIRST_DAY_START =
+    std::numeric_limits<int64_t>::min() / Interval::MICROS_PER_DAY *
+    Interval::MICROS_PER_DAY;
+
+  static bool IsInRange(timestamp_tz_t instant) {
+    return instant.value >= FIRST_DAY_START &&
+           instant != timestamp_tz_t::infinity();
+  }
+
+  [[noreturn]] static void ThrowInstantOutOfRange();
+
+  static bool TryFromNaive(const TimestampTzZone* zone, timestamp_t naive,
+                           timestamp_tz_t& result) {
+    if (!zone || !naive.IsFinite()) {
+      result = timestamp_tz_t(naive);
+      return true;
+    }
+    return zone->TryResolve(naive.value, result.value) && IsInRange(result);
+  }
   static bool TryFromNaive(Calendar* calendar, timestamp_t naive,
-                           timestamp_tz_t& result, std::string& error);
+                           timestamp_tz_t& result);
+  static bool TryFromNaive(CalendarCacheState::CacheEntry& entry,
+                           timestamp_t naive, timestamp_tz_t& result) {
+    const auto* const zone = entry.zone.get();
+    return !zone || zone->Gregorian()
+             ? TryFromNaive(zone, naive, result)
+             : TryFromNaive(entry.calendar->GetCalendar(), naive, result);
+  }
+
+  template<typename ZONE>
+  static timestamp_tz_t FromNaive(ZONE* zone, timestamp_t naive) {
+    timestamp_tz_t result;
+    if (!TryFromNaive(zone, naive, result)) {
+      ThrowInstantOutOfRange();
+    }
+    return result;
+  }
 
   //! Truncates the calendar time to the given part precision
   using part_trunc_t = void (*)(Calendar* calendar, uint64_t& micros);
@@ -225,8 +265,6 @@ struct ICUDateFunc : ICUHelpers {
   static timestamp_tz_t Truncate(const TimestampTzZone* zone,
                                  Calendar* calendar, DatePartSpecifier part,
                                  timestamp_tz_t input);
-  static timestamp_tz_t CurrentMidnight(Calendar* calendar,
-                                        ExpressionState& state);
 
   //! Subtracts the two times at the given part precision
   static int64_t Subtract(Calendar* calendar, DatePartSpecifier part,

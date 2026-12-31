@@ -49,14 +49,13 @@ ReadAhead::~ReadAhead() {
 }
 
 void ReadAhead::Launch(Batch& batch, idx_t begin, idx_t wanted_end) {
-  const idx_t limit =
-    begin < stop ? stop : std::min(begin + FIRST_BATCH_BYTES, file.size);
+  if (begin >= window.Stop()) {
+    window.Until(std::min(begin + FIRST_BATCH_BYTES, file.size));
+  }
+  window.Restart(begin, MAX_BATCH_BYTES);
   batch.begin = begin;
   batch.end =
-    std::min(std::max(begin + std::min<idx_t>(next_batch_size, limit - begin),
-                      wanted_end),
-             file.size);
-  next_batch_size = std::min<idx_t>(next_batch_size * 2, MAX_BATCH_BYTES);
+    std::max(begin + window.Extend(begin, MAX_BATCH_BYTES).size, wanted_end);
   const auto size = batch.end - batch.begin;
   if (file.cached) {
     const auto needed =
@@ -107,13 +106,14 @@ void ReadAhead::Advance(idx_t position, idx_t wanted_end) {
     Launch(current, position, wanted_end);
     Await(current);
   }
-  if (current.end < stop && launched_batches > 1) {
+  if (current.end < window.Stop() && launched_batches > 1) {
     Launch(next, current.end, 0);
   }
 }
 
 void ReadAhead::Expect(idx_t begin, idx_t end) {
-  stop = std::min(std::max(end, begin), file.size);
+  const auto stop = std::min(std::max(end, begin), file.size);
+  window.Until(stop);
   if (next.end > next.begin && (next.end <= begin || next.begin >= stop)) {
     Discard(next);
   }

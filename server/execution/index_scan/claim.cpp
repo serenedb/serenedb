@@ -21,9 +21,11 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/type.hpp"
@@ -867,6 +869,59 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 }
 
+static bool AwaitRowGroup(ScanGlobalState& g, ScanLocalState& l,
+                          const duckdb::RowGroupOrderKey& key) {
+  static const char* const mode = getenv("SDB_ASKWAIT");
+  const bool enabled = mode != nullptr;
+  const auto unit = g.units.At(l.claimed_run, l.claimed.next);
+  const auto& segment = g.reader[unit.seg];
+  const auto* file = segment.Base().Reader().File();
+  if (!enabled || g.remote || !file) {
+    return true;
+  }
+  std::vector<const irs::ColumnBlockMeta*> missing;
+  const auto look = [&](const irs::ColumnReader* column) {
+    if (!column || column->DataBlocks().empty()) {
+      return;
+    }
+    const auto& block =
+      column->DataBlocks()[column->Locate(unit.rows.begin).block];
+    if (block.byte_size != 0 && !file->IsResident(block.file_offset, 1)) {
+      missing.push_back(&block);
+    }
+  };
+  look(OrderColumn(g, unit.seg));
+  for (const auto& filter : g.col_filters) {
+    look(segment.Column(filter.field));
+  }
+  if (missing.empty()) {
+    g.from_memory.fetch_add(1, std::memory_order_relaxed);
+    return true;
+  }
+  if (g.from_disk.fetch_add(1, std::memory_order_relaxed) >=
+      g.from_memory.load(std::memory_order_relaxed)) {
+    return true;
+  }
+  for (const auto* block : missing) {
+    file->Prefetch(block->file_offset, block->byte_size);
+  }
+  constexpr int kMostLooks = 2000;
+  for (int looks = 0; looks != kMostLooks; ++looks) {
+    if (OrderPruned(g, l)(key)) {
+      ++g.dropped;
+      return false;
+    }
+    if (absl::c_all_of(missing, [&](const auto* block) {
+          return file->IsResident(block->file_offset,
+                                  *mode == '2' ? 1 : block->byte_size);
+        })) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::microseconds{50});
+  }
+  return true;
+}
+
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
   if (l.units_exhausted) {
@@ -880,8 +935,16 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
     bool more = false;
     if (g.Ordered()) {
       g.units.Finished(std::exchange(l.finished, 0));
-      more = g.units.ClaimOrdered(l.order_cursor, claimed, l.claimed_run,
-                                  KeysOfRuns(g), OrderPruned(g, l));
+      duckdb::RowGroupOrderKey key;
+      while ((more = g.units.ClaimOrdered(
+                l.order_cursor, claimed, l.claimed_run, KeysOfRuns(g),
+                [&, pruned = OrderPruned(g, l)](const auto& candidate) {
+                  key = candidate;
+                  return pruned(candidate);
+                })) &&
+             !AwaitRowGroup(g, l, key)) {
+        claimed.next = claimed.end;
+      }
     } else if (g.in_order) {
       g.units.Finished(std::exchange(l.finished, 0));
       more = g.units.ClaimNext(claimed, l.claimed_run);

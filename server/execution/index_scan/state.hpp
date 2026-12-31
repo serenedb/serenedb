@@ -475,6 +475,11 @@ struct BetterScore {
 
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ~ScanGlobalState() final {
+    if (getenv("SDB_COLDLOG") && ordered) {
+      fprintf(stderr, "cold: memory %u disk %u dropped %u of %u\n",
+              from_memory.load(), from_disk.load(), dropped.load(),
+              units.Size());
+    }
     if (order_dynamic_filter) {
       order_dynamic_filter->Reset();
     }
@@ -585,6 +590,9 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   ScanShape shape = ScanShape::Stream;
   bool splittable = true;
+  std::atomic_uint32_t from_memory{0};
+  std::atomic_uint32_t from_disk{0};
+  std::atomic_uint32_t dropped{0};
   uint32_t workers = 1;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;

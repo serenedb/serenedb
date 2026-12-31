@@ -24,6 +24,7 @@
 
 #include <array>
 #include <bit>
+#include <cstdlib>
 #include <cstring>
 #include <numeric>
 
@@ -82,6 +83,13 @@ void ConfigureScan(ColFilterChain::Col& c) {
   if (c.projected) {
     c.scan.ctx->PairScans(c.field);
   }
+}
+
+bool IsOnDisk(const ColFilterChain::Col& c) {
+  const auto& block = c.reader->DataBlocks()[c.checked.block];
+  const auto* file = c.scan.ctx->File();
+  return file && block.byte_size != 0 &&
+         !file->IsResident(block.file_offset, 1);
 }
 
 }  // namespace
@@ -427,9 +435,14 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
   }
-  for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
+  _on_disk.clear();
+  for (duckdb::idx_t i = 0; i < _cols.size() + _on_disk.size(); ++i) {
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-    auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
+    const bool is_first_look = i < _cols.size();
+    const auto col = !is_first_look ? _on_disk[i - _cols.size()]
+                     : _adaptive    ? _adaptive->GetPermutation()[i]
+                                    : i;
+    auto& f = _cols[col];
     if (survivors == 0) {
       break;
     }
@@ -457,6 +470,18 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       // predicate).
       f.deferred = !f.output_slots.empty();
       continue;
+    }
+    static const bool warm = getenv("SDB_WARM") != nullptr;
+    if (warm && _adaptive && !f.nested) {
+      if (f.looked_up_block != f.checked.block) {
+        f.looked_up_block = f.checked.block;
+        f.on_disk = IsOnDisk(f);
+      }
+      if (f.on_disk && is_first_look) {
+        _on_disk.push_back(col);
+        continue;
+      }
+      f.on_disk = false;
     }
     if (f.nested) {
       if (survivors == span) {

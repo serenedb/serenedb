@@ -192,6 +192,8 @@ class ColFilterChain {
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
+    size_t looked_up_block = std::numeric_limits<size_t>::max();
+    bool on_disk = false;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -352,6 +354,7 @@ class ColFilterChain {
   detail::PointRead ClassifyPointReads() const noexcept;
 
   std::vector<Col> _cols;
+  std::vector<duckdb::idx_t> _on_disk;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;

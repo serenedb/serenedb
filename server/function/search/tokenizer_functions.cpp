@@ -1063,8 +1063,7 @@ std::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
   std::span<const duckdb::LogicalType> function_child_types,
-  duckdb::idx_t parameter_idx,
-  duckdb::optional_ptr<duckdb::BindLambdaContext> /*bind_lambda_context*/) {
+  duckdb::idx_t parameter_idx) {
   if (parameter_idx != 0) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),

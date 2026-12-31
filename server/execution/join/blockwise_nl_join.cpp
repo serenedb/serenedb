@@ -181,11 +181,7 @@ OperatorResultType PhysicalBlockwiseNLJoin::ExecuteInternal(
   auto& gstate = downCast<BlockwiseNLJoinGlobalState>(*sink_state);
 
   if (gstate.right_chunks.Count() == 0) {
-    if (EmptyResultIfRHSIsEmpty()) {
-      return OperatorResultType::FINISHED;
-    }
-    JoinEmptyRight(input, chunk);
-    return OperatorResultType::NEED_MORE_INPUT;
+    return JoinEmptyRight(input, chunk);
   }
 
   DataChunk* intermediate_chunk = &chunk;

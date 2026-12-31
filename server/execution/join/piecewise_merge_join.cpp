@@ -624,11 +624,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(
   auto& gstate = downCast<MergeJoinGlobalState>(*sink_state);
 
   if (gstate.Count() == 0) {
-    if (EmptyResultIfRHSIsEmpty()) {
-      return OperatorResultType::FINISHED;
-    }
-    JoinEmptyRight(input, chunk, gstate.table->has_null);
-    return OperatorResultType::NEED_MORE_INPUT;
+    return JoinEmptyRight(input, chunk, gstate.table->has_null);
   }
 
   input.Verify();

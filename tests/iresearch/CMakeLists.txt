@@ -34,6 +34,7 @@ add_library(
     iresearch-tests
     OBJECT
     analysis/analyzer_test.cpp
+    analysis/delim/finders_test.cpp
     analysis/dict/stem_cache_test.cpp
     analysis/dict/string_table_test.cpp
     analysis/fast_text/model_test.cpp

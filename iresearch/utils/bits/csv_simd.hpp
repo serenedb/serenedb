@@ -135,16 +135,7 @@ struct CsvVector {
     return irs::simd::MoveMask(hits[0]) |
            (uint64_t{irs::simd::MoveMask(hits[1])} << sizeof(Part));
 #else
-    static constexpr uint8_t kWeights[] = {1, 2, 4, 8, 16, 32, 64, 128,
-                                           1, 2, 4, 8, 16, 32, 64, 128};
-    const auto weights = vld1q_u8(kWeights);
-    const auto weighted = [&](size_t i) IRS_FORCE_INLINE {
-      return vandq_u8(std::bit_cast<uint8x16_t>(hits[i]), weights);
-    };
-    auto sums = vpaddq_u8(vpaddq_u8(weighted(0), weighted(1)),
-                          vpaddq_u8(weighted(2), weighted(3)));
-    sums = vpaddq_u8(sums, sums);
-    return vgetq_lane_u64(vreinterpretq_u64_u8(sums), 0);
+    return irs::simd::DenseMoveMask(std::bit_cast<irs::simd::I8x64>(hits));
 #endif
   }
 

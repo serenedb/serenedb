@@ -3119,9 +3119,13 @@ static std::optional<duckdb::LocalTimes> LocalTimesNotBefore(
 
 bool EqualsSkippedTime(duckdb::ClientContext& context,
                        const duckdb::LogicalType& type,
-                       const duckdb::Value& value) {
+                       const duckdb::Value& value, const duckdb::Value& exact) {
   const auto times = LocalTimesNotBefore(context, type, &value, false);
-  return times && times->HaveGap();
+  return times &&
+         CastToColumn(
+           context, duckdb::Value::TIMESTAMP(duckdb::timestamp_t{times->begin}),
+           type)
+             .value != exact;
 }
 
 void AddNumericRange(BoolTarget target, const FilterContext& ctx,

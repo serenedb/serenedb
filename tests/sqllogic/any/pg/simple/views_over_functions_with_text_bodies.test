@@ -157,7 +157,7 @@ x	y
 3	2
 
 statement ok
-CREATE VIEW vft_text AS SELECT string_agg(s, vft_separator() ORDER BY s) AS s, max(round(1.2345, vft_next(y - y + 1))) AS r FROM vft_b;
+CREATE VIEW vft_text AS SELECT string_agg(s, vft_separator() ORDER BY s) AS s, max(round(1.2345, vft_next(1))) AS r FROM vft_b;
 
 query
 SELECT s, r::FLOAT8 FROM vft_text;

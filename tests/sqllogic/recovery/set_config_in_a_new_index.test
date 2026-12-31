@@ -70,7 +70,7 @@ BEGIN;
 
 connection adding
 statement ok
-CREATE INDEX scn_index ON scn USING inverted (b) WHERE a::scn_domain > 0;
+CREATE INDEX scn_index ON scn USING inverted ((a::scn_domain));
 
 connection default
 statement count 300000

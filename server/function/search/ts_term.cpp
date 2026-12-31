@@ -54,7 +54,8 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
     return;
   }
-  if (EqualsSkippedTime(ctx.client_context, column_info.logical_type, value)) {
+  if (EqualsSkippedTime(ctx.client_context, column_info.logical_type, value,
+                        *exact)) {
     AddNumericRange(MaybeNegated(parent, ctx, column_info), ctx, column_info,
                     &value, false, &value, false);
     return;

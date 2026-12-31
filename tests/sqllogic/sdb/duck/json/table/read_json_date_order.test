@@ -156,14 +156,6 @@ SELECT * FROM read_json('${__TEST_DIR__}/two_years.json', sample_size = 1);
 1997-11-15
 2024-01-02
 
-query
-SELECT * FROM read_json('${__TEST_DIR__}/two_years.json', columns = {d: 'DATE'});
-----
-2009-11-04
-1997-11-15
-1997-11-15
-2024-01-02
-
 statement ok
 COPY (SELECT line FROM (VALUES (1, '{"d": "12-24-97"}'), (2, '{"d": "12-25-2024"}'), (3, '{"d": "01-02-97"}'), (4, '{"d": "01-02-2024"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/us_years.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
 

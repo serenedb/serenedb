@@ -282,11 +282,11 @@ std::optional<duckdb::Value> ExactColumnValue(duckdb::ClientContext& context,
                                               const duckdb::LogicalType& type,
                                               const duckdb::Value& value);
 
-// Whether a local time that the clocks skip counts as the instant `value`, so
-// that it isn't the only value of the column that equals it.
+// Whether a local time that the clocks skip counts as the instant `value` too,
+// besides `exact`, the column's value for it.
 bool EqualsSkippedTime(duckdb::ClientContext& context,
                        const duckdb::LogicalType& type,
-                       const duckdb::Value& value);
+                       const duckdb::Value& value, const duckdb::Value& exact);
 
 absl::Status SetupTermClause(irs::TermClause& clause,
                              const SearchColumnInfo& column_info,

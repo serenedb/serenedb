@@ -995,10 +995,8 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(
   if ((join.join_type != JoinType::LEFT && join.join_type != JoinType::RIGHT) ||
       join.conditions.size() != 1 || join.HasProjectionMap() ||
       join.HasArbitraryConditions() || aggr.groups.size() != 1 ||
-      aggr.expressions.size() != 1 || aggr.grouping_sets.size() > 1 ||
-      !aggr.grouping_functions.empty() ||
-      (!aggr.grouping_sets.empty() &&
-       !aggr.grouping_sets[0].contains(ProjectionIndex(0)))) {
+      aggr.expressions.size() != 1 || !aggr.HasOneGrouping() ||
+      !aggr.GroupsByAll()) {
     return false;
   }
   auto& condition = join.conditions[0];

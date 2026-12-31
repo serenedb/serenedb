@@ -764,18 +764,8 @@ bool MultiStageAggregateRewriter::TryRewrite(
     return false;
   }
   auto& aggr = downCast<LogicalAggregate>(*op);
-  if (aggr.grouping_sets.size() > 1 || aggr.expressions.empty()) {
+  if (!aggr.GroupsByAll() || aggr.expressions.empty()) {
     return false;
-  }
-  if (aggr.grouping_sets.size() == 1) {
-    if (aggr.grouping_sets[0].size() != aggr.groups.size()) {
-      return false;
-    }
-    for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
-      if (!aggr.grouping_sets[0].contains(ProjectionIndex(group_idx))) {
-        return false;
-      }
-    }
   }
 
   bool has_rewrite = false;

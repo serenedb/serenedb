@@ -596,7 +596,7 @@ std::unique_ptr<FunctionData> BindBignum(BindScalarFunctionInput& input) {
   const auto op = downCast<BignumInfo>(function.GetExtraFunctionInfo()).op;
   if (op == Divide || op == Modulo) {
     const auto divisor = input.TryGetConstant(1);
-    if (divisor && !divisor->IsNull() &&
+    if (divisor &&
         !bignum::IsZero(bignum_t{divisor->GetValueUnsafe<string_t>()})) {
       function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
     }

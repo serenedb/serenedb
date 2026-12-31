@@ -14,6 +14,7 @@
 
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
@@ -49,10 +50,10 @@ void BytesToDigits(DataChunk& args, ExpressionState&, Vector& result) {
           reinterpret_cast<const unsigned char*>(bytes.data()), out,
           bytes.size());
       } else {
-        for (const char byte : bytes) {
+        for (size_t i = 0; i != bytes.size(); ++i) {
           absl::big_endian::Store64(
-            out, irs::EightDigits<DigitBits>(static_cast<uint8_t>(byte)));
-          out += 8;
+            out + 8 * i,
+            irs::EightDigits<DigitBits>(static_cast<uint8_t>(bytes[i])));
         }
       }
       digits.Finalize();

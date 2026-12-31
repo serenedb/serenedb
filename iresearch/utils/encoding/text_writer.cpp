@@ -446,7 +446,22 @@ void TextWriter::Number(const TextConfig& config, const CodeBits& bits,
     pieces.Add(from.bytes[at], from.sizes[at]);
   }
   std::vector<uint32_t> ids(_used.size());
-  pool.Add(pieces, ids);
+  PieceList fresh;
+  std::vector<uint32_t> fresh_ranks;
+  for (uint32_t rank = 0; rank != ids.size(); ++rank) {
+    const uint32_t place = _learner.PlaceInKnown(_used[rank].code);
+    if (place != PieceLearner::kFresh) {
+      ids[rank] = pool.LatestIds()[place];
+    } else {
+      fresh.Add(pieces.bytes[rank], pieces.sizes[rank]);
+      fresh_ranks.push_back(rank);
+    }
+  }
+  std::vector<uint32_t> fresh_ids(fresh.Size());
+  pool.Add(fresh, fresh_ids);
+  for (size_t i = 0; i != fresh_ids.size(); ++i) {
+    ids[fresh_ranks[i]] = fresh_ids[i];
+  }
   _classes.assign(pool.Size(), 0);
   for (size_t rank = 0; rank != ids.size(); ++rank) {
     _classes[ids[rank]] = static_cast<uint8_t>(
@@ -466,7 +481,7 @@ void TextWriter::Number(const TextConfig& config, const CodeBits& bits,
   for (size_t rank = 0; rank != ids.size(); ++rank) {
     _final[_used[rank].code] = _code_of[ids[rank]];
   }
-  pool.SetLatest(ids);
+  pool.SetLatest(std::move(pieces), std::move(ids));
 }
 
 void TextWriter::WriteSizes(TextForm form,

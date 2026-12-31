@@ -97,7 +97,7 @@ void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
   }
 }
 
-constexpr size_t kMostPieces = size_t{1} << 18;
+constexpr size_t kMostPieces = size_t{1} << 17;
 constexpr uint64_t kLeastPerPool = 16;
 
 size_t RowGroupsOf(const ColumnMeta& column) {

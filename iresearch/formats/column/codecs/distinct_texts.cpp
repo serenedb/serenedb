@@ -29,6 +29,7 @@
 #include <bit>
 #include <cstring>
 #include <span>
+#include <utility>
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/encoding/pieces.hpp"
@@ -47,18 +48,17 @@ using duckdb::string_t;
 DistinctTexts::DistinctTexts(const duckdb::LogicalType& type)
   : _type{type},
     _bytes{duckdb::Allocator::DefaultAllocator()},
-    _stats{type} {}
+    _stats{type} {
+  SizeFor(0);
+}
 
 void DistinctTexts::Clear() {
-  const auto expected = _texts.size();
+  SizeFor(_texts.size());
   _codes.Clear();
   _texts.clear();
-  _hashes.clear();
   _bytes.Reset();
   _runs.Clear();
   _unsorted_bytes = 0;
-  _by_text.clear();
-  _by_text.reserve(expected);
   ForgetEntries();
   _stats.Clear();
   _nulls = 0;
@@ -74,7 +74,7 @@ void DistinctTexts::Clear() {
 
 size_t DistinctTexts::Bytes() const noexcept {
   return _codes.Bytes() + _text_bytes +
-         _texts.size() * (sizeof(string_t) + sizeof(size_t) + 8) +
+         _texts.size() * sizeof(string_t) + _slots.size() * sizeof(Slot) +
          _seen_entries.size() * sizeof(uint32_t) +
          _entries.size() * sizeof(Entry);
 }
@@ -89,11 +89,16 @@ duckdb::BaseStatistics DistinctTexts::Stats() const {
   return stats;
 }
 
-void DistinctTexts::See(const Hashed& key) {
-  const auto text = key.value.AsView();
+void DistinctTexts::SizeFor(size_t texts) {
+  const size_t slots = std::bit_ceil(std::max(texts * 2, kLeastSlots));
+  _slots.assign(slots, {});
+  _slot_shift = 32 - static_cast<unsigned>(std::countr_zero(slots));
+}
+
+void DistinctTexts::See(const string_t& value) {
+  const auto text = value.AsView();
   _text_bytes += text.size();
-  _hashes.push_back(key.hash);
-  _stats.Update(key.value);
+  _stats.Update(value);
   if (_type.id() != duckdb::LogicalTypeId::VARCHAR) {
     _holds_ends =
       _holds_ends ||
@@ -101,8 +106,8 @@ void DistinctTexts::See(const Hashed& key) {
   } else if (!utf8_utils::IsValid(text.data(), text.size())) {
     utf8_utils::ThrowInvalid(text, "a stored text");
   }
-  if (key.value.IsInlined()) {
-    _texts.push_back(key.value);
+  if (value.IsInlined()) {
+    _texts.push_back(value);
   } else {
     auto* const kept = duckdb::char_ptr_cast(_bytes.Allocate(text.size()));
     std::memcpy(kept, text.data(), text.size());
@@ -137,15 +142,62 @@ void DistinctTexts::Sort(TextRuns::Merged& merged) {
   _runs.Merge(merged);
 }
 
-uint32_t DistinctTexts::CodeOf(const Hashed& key) {
-  const auto code =
-    *_by_text.lazy_emplace(key, [&](const auto& construct) noexcept {
-      construct(static_cast<uint32_t>(_texts.size() + 1));
-    });
-  if (code > _texts.size()) {
-    See(key);
+uint32_t DistinctTexts::CodeOf(const string_t& text, uint32_t tag) {
+  size_t at = tag >> _slot_shift;
+  for (; _slots[at].code != 0; at = (at + 1) % _slots.size()) {
+    const auto [slot_tag, code] = _slots[at];
+    if (slot_tag == tag && _texts[code - 1] == text) {
+      return code;
+    }
+  }
+  See(text);
+  const auto code = static_cast<uint32_t>(_texts.size());
+  _slots[at] = {tag, code};
+  if (_texts.size() * 5 > _slots.size() * 3) {
+    const auto before = std::exchange(_slots, {});
+    SizeFor(_texts.size() * 2);
+    for (const auto& slot : before) {
+      if (slot.code != 0) {
+        size_t to = slot.tag >> _slot_shift;
+        while (_slots[to].code != 0) {
+          to = (to + 1) % _slots.size();
+        }
+        _slots[to] = slot;
+      }
+    }
   }
   return code;
+}
+
+uint32_t DistinctTexts::LikelyCode(uint32_t tag) const noexcept {
+  size_t at = tag >> _slot_shift;
+  while (_slots[at].code != 0 && _slots[at].tag != tag) {
+    at = (at + 1) % _slots.size();
+  }
+  return _slots[at].code;
+}
+
+void DistinctTexts::CodesOf(std::span<const string_t> texts,
+                            std::span<const duckdb::hash_t> hashes,
+                            uint32_t* codes) {
+  for (size_t i = 0; i != texts.size(); ++i) {
+    __builtin_prefetch(&_slots[TagOf(hashes[i]) >> _slot_shift]);
+  }
+  for (size_t i = 0; i != texts.size(); ++i) {
+    codes[i] = LikelyCode(TagOf(hashes[i]));
+    __builtin_prefetch(_texts.data() + codes[i] - (codes[i] == 0 ? 0 : 1));
+  }
+  for (size_t i = 0; i != texts.size(); ++i) {
+    if (codes[i] != 0 && !texts[i].IsInlined()) {
+      __builtin_prefetch(_texts[codes[i] - 1].GetData());
+    }
+  }
+  for (size_t i = 0; i != texts.size(); ++i) {
+    const auto likely = codes[i];
+    codes[i] = likely != 0 && _texts[likely - 1] == texts[i]
+                 ? likely
+                 : CodeOf(texts[i], TagOf(hashes[i]));
+  }
 }
 
 DistinctTexts::Recent& DistinctTexts::RecentOf(const Words& words) noexcept {
@@ -259,17 +311,19 @@ void DistinctTexts::AddRows(TextRows rows, std::span<uint32_t> codes) {
       _found += count - fresh;
       _missed += fresh;
     }
+    std::array<uint32_t, kRowsTogether> fresh_codes;
     if (fresh != 0) {
       duckdb::VectorOperations::Hash(
         duckdb::PhysicalType::VARCHAR,
         duckdb::const_data_ptr_cast(runs.fresh.data()), fresh,
         runs.hashes.data());
+      CodesOf({runs.fresh.data(), fresh}, {runs.hashes.data(), fresh},
+              fresh_codes.data());
     }
     for (uint32_t i = 0; i < fresh; ++i) {
-      const auto& text = runs.fresh[i];
-      const auto code = CodeOf({text, runs.hashes[i]});
+      const auto code = fresh_codes[i];
       if (_looks_at_recent) {
-        const auto words = std::bit_cast<Words>(text);
+        const auto words = std::bit_cast<Words>(runs.fresh[i]);
         RecentOf(words) = {words, code};
         code_of[runs.fresh_runs[i]] = code;
       } else {
@@ -326,7 +380,7 @@ void DistinctTexts::AddEntries(const duckdb::Vector& rows, idx_t from,
     entry = {.code = 0};
     if (validity.RowIsValid(at)) {
       const auto& text = texts[at];
-      entry = {CodeOf({text, absl::StableHash(text)}),
+      entry = {CodeOf(text, TagOf(absl::StableHash(text))),
                static_cast<uint32_t>(text.GetSize())};
     }
   };

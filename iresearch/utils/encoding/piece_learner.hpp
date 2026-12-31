@@ -77,12 +77,19 @@ struct TextSample {
 
 class PieceLearner {
  public:
+  static constexpr uint32_t kFresh = ~uint32_t{0};
+
   void Start(const TextSample& sample, size_t text_bytes);
 
   void Continue(const PieceList& known, const TextSample& sample,
                 size_t text_bytes, const LearnConfig& config);
 
   const PieceList& Pieces() const noexcept { return _pieces; }
+
+  uint32_t PlaceInKnown(uint32_t code) const noexcept {
+    const uint32_t at = code - _single_count;
+    return code >= _single_count && at < _places.size() ? _places[at] : kFresh;
+  }
 
   void Parse(std::span<ParseRun> runs) const {
     _finder.Parse<4>(runs, _long_pieces);
@@ -109,6 +116,7 @@ class PieceLearner {
   PairCounts _pairs;
   std::array<uint32_t, 256> _singles;
   std::vector<std::array<uint32_t, 2>> _parents;
+  std::vector<uint32_t> _places;
   std::vector<ParseRun> _runs;
   ScratchVector<uint16_t> _codes;
   std::vector<uint32_t> _uses;

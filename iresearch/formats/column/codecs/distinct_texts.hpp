@@ -32,7 +32,6 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/sort/text_runs.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -73,6 +72,7 @@ class DistinctTexts {
   static constexpr uint64_t kMostMissed = 1024;
   static constexpr uint32_t kUnseen = ~uint32_t{0};
   static constexpr size_t kMostEntries = size_t{1} << 20;
+  static constexpr size_t kLeastSlots = 64;
 
   using Words = std::array<uint64_t, 2>;
 
@@ -95,9 +95,9 @@ class DistinctTexts {
     uint64_t from;
   };
 
-  struct Hashed {
-    const duckdb::string_t& value;
-    size_t hash;
+  struct Slot {
+    uint32_t tag = 0;
+    uint32_t code = 0;
   };
 
   struct Recent {
@@ -134,47 +134,27 @@ class DistinctTexts {
   template<bool kNulls>
   uint32_t SplitByEqualTexts(TextRows rows, uint64_t first,
                              std::span<uint32_t> run_of, Runs& runs);
-  uint32_t CodeOf(const Hashed& key);
-  void See(const Hashed& key);
+  static uint32_t TagOf(duckdb::hash_t hash) noexcept {
+    return static_cast<uint32_t>(hash >> 32);
+  }
+  void SizeFor(size_t texts);
+  uint32_t CodeOf(const duckdb::string_t& text, uint32_t tag);
+  uint32_t LikelyCode(uint32_t tag) const noexcept;
+  void CodesOf(std::span<const duckdb::string_t> texts,
+               std::span<const duckdb::hash_t> hashes, uint32_t* codes);
+  void See(const duckdb::string_t& text);
   void CloseRuns();
   Recent& RecentOf(const Words& words) noexcept;
   uint32_t RecentCode(const duckdb::string_t& text) noexcept;
 
-  struct Hash {
-    using is_transparent = void;
-
-    size_t operator()(const Hashed& key) const noexcept { return key.hash; }
-
-    size_t operator()(uint32_t code) const noexcept {
-      return (*hashes)[code - 1];
-    }
-
-    const std::vector<size_t>* hashes;
-  };
-
-  struct Eq {
-    using is_transparent = void;
-
-    bool operator()(uint32_t lhs, uint32_t rhs) const noexcept {
-      return lhs == rhs;
-    }
-
-    bool operator()(uint32_t code, const Hashed& key) const noexcept {
-      return (*texts)[code - 1] == key.value;
-    }
-
-    const std::vector<duckdb::string_t>* texts;
-  };
-
   duckdb::LogicalType _type;
   NarrowRows<uint32_t> _codes;
   std::vector<duckdb::string_t> _texts;
-  std::vector<size_t> _hashes;
+  std::vector<Slot> _slots;
+  unsigned _slot_shift = 32;
   duckdb::ArenaAllocator _bytes;
   TextRuns _runs;
   size_t _unsorted_bytes = 0;
-  containers::FlatHashSet<uint32_t, Hash, Eq> _by_text{0, Hash{&_hashes},
-                                                       Eq{&_texts}};
   std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
   std::vector<Entry> _entries;
   std::vector<uint32_t> _seen_entries;

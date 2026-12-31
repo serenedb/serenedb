@@ -173,6 +173,7 @@ void PieceLearner::AddSingles(const PieceList& known) {
   seen[kTextEnd] = false;
   _pieces.Clear();
   _parents.clear();
+  _places.clear();
   for (uint32_t byte = 0; byte != 256; ++byte) {
     const uint32_t code = seen[byte]
                             ? _pieces.Add(PieceOf(static_cast<byte_type>(byte)), 1)
@@ -222,6 +223,7 @@ void PieceLearner::Continue(const PieceList& known, const TextSample& sample,
                        static_cast<uint32_t>(_pieces.Size())) ==
           Inserted::Yes) {
       _pieces.Add(known.bytes[code], size);
+      _places.push_back(static_cast<uint32_t>(code));
       _long_pieces = _long_pieces || size > kShortPiece;
       quite_long += size >= kQuiteLong ? 1 : 0;
     }

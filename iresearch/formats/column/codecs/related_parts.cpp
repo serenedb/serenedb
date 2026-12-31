@@ -361,12 +361,23 @@ class Relations {
     return repeats;
   }
 
-  double BitsGiven(const Column& column, double groups,
-                   double others) const noexcept {
-    const double each = std::min<double>(
+  static double BitsEach(const Column& column) noexcept {
+    return std::min<double>(
       column.Bits() / column.changes,
       8 * static_cast<double>(duckdb::GetTypeIdSize(column.part->physical)));
+  }
+
+  static double BitsGiven(const Column& column, double groups,
+                          double others) noexcept {
+    const double each = BitsEach(column);
     return groups * each + others * (each / 2 + kPlaceBits);
+  }
+
+  static double MostOthers(const Column& column, const SharedIndex& index,
+                           double groups) noexcept {
+    return (kPromising * column.Bits() - BitsBeside(column, index) -
+            BitsGiven(column, groups, 0)) /
+           (BitsEach(column) / 2 + kPlaceBits);
   }
 
   void Offer(size_t dependent, size_t source, Over over, double bits) {
@@ -429,16 +440,25 @@ class Relations {
         if (repeats * 8 < sampled) {
           continue;
         }
+        const auto groups = static_cast<double>(sampled - repeats);
+        const double most = MostOthers(column, values, groups) *
+                            static_cast<double>(repeats) /
+                            static_cast<double>(_rows);
         size_t others = 0;
         const auto* const ids = column.ids.data();
         const auto* const before = _before.data();
-        for (size_t i = 0; i != sampled; ++i) {
-          others += ids[i] != ids[before[i]] ? 1 : 0;
+        for (size_t i = 0;
+             i != sampled && static_cast<double>(others) <= most;) {
+          for (const size_t end = std::min(sampled, i + kBlockRows); i != end;
+               ++i) {
+            others += ids[i] != ids[before[i]] ? 1 : 0;
+          }
         }
-        Offer(to, source, Over::Values,
-              BitsBeside(column, values) +
-                BitsGiven(column, static_cast<double>(sampled - repeats),
-                          Whole(others, repeats)));
+        if (static_cast<double>(others) <= most) {
+          Offer(to, source, Over::Values,
+                BitsBeside(column, values) +
+                  BitsGiven(column, groups, Whole(others, repeats)));
+        }
       }
     }
   }

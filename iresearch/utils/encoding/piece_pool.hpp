@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -45,12 +46,14 @@ class PiecePool {
 
   void Add(const PieceList& pieces, std::span<uint32_t> ids);
 
-  void SetLatest(std::span<const uint32_t> ids) {
-    _latest.assign(ids.begin(), ids.end());
+  void SetLatest(PieceList pieces, std::vector<uint32_t> ids) {
+    _latest = std::move(pieces);
+    _latest_ids = std::move(ids);
     ++_uses;
   }
 
-  PieceList Latest() const;
+  const PieceList& Latest() const noexcept { return _latest; }
+  std::span<const uint32_t> LatestIds() const noexcept { return _latest_ids; }
 
   void Write(Buffer& out) const;
 
@@ -83,13 +86,12 @@ class PiecePool {
     const PiecePool* pool;
   };
 
-  Piece PieceAt(uint32_t id) const noexcept;
-
   Buffer _bytes;
   std::vector<uint32_t> _starts;
   std::vector<uint8_t> _sizes;
   std::vector<Group> _groups;
-  std::vector<uint32_t> _latest;
+  PieceList _latest;
+  std::vector<uint32_t> _latest_ids;
   size_t _uses = 0;
   uint64_t _fingerprint = 0;
   containers::FlatHashSet<uint32_t, Hash, Eq> _ids{0, Hash{this}, Eq{this}};

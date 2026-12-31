@@ -56,22 +56,6 @@ bool PiecePool::Eq::operator()(uint32_t id, const Key& key) const noexcept {
                      key.size) == 0;
 }
 
-Piece PiecePool::PieceAt(uint32_t id) const noexcept {
-  Piece piece{};
-  std::memcpy(&piece, _bytes.data() + _starts[id], _sizes[id]);
-  return piece;
-}
-
-PieceList PiecePool::Latest() const {
-  PieceList pieces;
-  pieces.bytes.reserve(_latest.size());
-  pieces.sizes.reserve(_latest.size());
-  for (const uint32_t id : _latest) {
-    pieces.Add(PieceAt(id), _sizes[id]);
-  }
-  return pieces;
-}
-
 void PiecePool::Add(const PieceList& pieces, std::span<uint32_t> ids) {
   SDB_ASSERT(ids.size() == pieces.Size());
   std::vector<uint32_t> fresh;

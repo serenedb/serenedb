@@ -16,6 +16,7 @@
 /// limitations under the License.
 ///
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include "server/execution/join/probe_spill.hpp"
 

@@ -16,6 +16,7 @@
 /// limitations under the License.
 ///
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include "server/formats/arrow/format.hpp"
 

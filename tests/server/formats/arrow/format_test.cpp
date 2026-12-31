@@ -16,6 +16,7 @@
 /// limitations under the License.
 ///
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>

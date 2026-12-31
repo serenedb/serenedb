@@ -16,6 +16,7 @@
 /// limitations under the License.
 ///
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
 

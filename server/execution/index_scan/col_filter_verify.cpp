@@ -33,7 +33,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             std::span<const irs::ColFilterSpec> active,
                             duckdb::ClientContext& context,
                             irs::ColFilterStateCache& states,
-                            std::shared_ptr<const irs::EmptyRows> known) {
+                            const irs::EmptyRowsPtr* known) {
   _chain.Clear();
   _active = active;
   _score_state = nullptr;
@@ -55,7 +55,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
   } else {
     _ctx = std::make_unique<irs::ReadContext>(columns);
   }
-  _chain.Bind(seg, *_ctx, active, context, states, std::move(known));
+  _chain.Bind(seg, *_ctx, active, context, states, known);
   _chain.FinishBind();
 }
 
@@ -134,7 +134,7 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto* column = seg.Column(spec.field);
-    if (column != nullptr) {
+    if (cf.lasting && column) {
       spec.lasting = cf.lasting.get();
       if (column->Patched()) {
         spec.updates =
@@ -202,27 +202,38 @@ bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
   return !g.vector_scorer && !g.dual_filters.empty() && RowsOnlySegment(seg);
 }
 
-const std::shared_ptr<const irs::EmptyRows>& ScanGlobalState::KnownEmpty(
-  uint32_t seg, std::span<const irs::ColFilterSpec> active) const {
-  static const std::shared_ptr<const irs::EmptyRows> kNothing;
-  if (known_segments.empty()) {
-    return kNothing;
+bool ScanGlobalState::TakesNotes() const noexcept {
+  if (notes_for == irs::NotesFor::Nothing || reads_every_row) {
+    return notes_for != irs::NotesFor::Nothing;
   }
-  return known_segments[seg].empty_rows.Get([&] {
-    std::shared_ptr<const irs::EmptyRows> known;
-    auto& memory = reader[seg].Base().Reader().Filters();
-    if (notes_for == irs::NotesFor::Nothing && memory.Empty()) {
-      return known;
+  const auto asked = segments_asked.fetch_add(1, std::memory_order_relaxed) + 1;
+  const auto futile = futile_notes.load(std::memory_order_relaxed);
+  return futile < 64 && asked >> futile != 0;
+}
+
+const irs::EmptyRowsPtr* ScanGlobalState::AskMemory(
+  uint32_t seg, std::span<const irs::ColFilterSpec> active) const {
+  auto& memory = reader[seg].Base().Reader().Filters();
+  const auto& segment = known_segments[seg];
+  const bool takes_notes = TakesNotes();
+  uint64_t hash = 0;
+  if (takes_notes || memory.MayKnow(filter_bits)) {
+    for (const auto& spec : active) {
+      hash += spec.lasting ? spec.lasting->hash : 0;
     }
-    if (auto filters = irs::LastingFilters(active); !filters.empty()) {
-      known = std::make_shared<const irs::EmptyRows>(
-        memory, std::move(filters), reader[seg].Docs(), notes_for);
-      if (!known->Any() && known->CountNotes() == 0) {
-        known = nullptr;
-      }
+  }
+  if (hash != 0 && !memory.FindsNothing(hash)) {
+    const auto& known = segment.empty_rows.Get([&] {
+      return std::make_shared<const irs::EmptyRows>(
+        memory, irs::LastingFilters(active), hash, reader[seg].Docs(),
+        takes_notes ? notes_for : irs::NotesFor::Nothing);
+    });
+    if (known->Any() || known->CountNotes() != 0) {
+      return &known;
     }
-    return known;
-  });
+  }
+  segment.nothing.store(true, std::memory_order_relaxed);
+  return nullptr;
 }
 
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {

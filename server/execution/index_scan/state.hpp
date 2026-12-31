@@ -557,12 +557,16 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::vector<ColFilter> col_filters;
   std::vector<ColFilter> dual_filters;
   struct KnownSegment {
-    irs::Lazy<std::shared_ptr<const irs::EmptyRows>> empty_rows;
+    irs::Lazy<irs::EmptyRowsPtr> empty_rows;
+    mutable std::atomic<bool> nothing{false};
     uint32_t empty_row_groups = 0;
   };
   std::vector<KnownSegment> known_segments;
+  uint64_t filter_bits = 0;
   irs::NotesFor notes_for = irs::NotesFor::Nothing;
-  bool completes_notes = false;
+  bool reads_every_row = false;
+  mutable std::atomic<uint64_t> segments_asked{0};
+  std::atomic<uint32_t> futile_notes{0};
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> deferred_filters;
@@ -686,8 +690,18 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     return scan->plan_cache.deferred ? owned_index_only
                                      : scan->search.index_only;
   }
-  const std::shared_ptr<const irs::EmptyRows>& KnownEmpty(
+  const irs::EmptyRowsPtr* KnownEmpty(
+    uint32_t seg, std::span<const irs::ColFilterSpec> active) const {
+    if (known_segments.empty() ||
+        known_segments[seg].nothing.load(std::memory_order_relaxed)) {
+      return nullptr;
+    }
+    const auto& known = known_segments[seg].empty_rows;
+    return known.Done() ? &known.Value() : AskMemory(seg, active);
+  }
+  const irs::EmptyRowsPtr* AskMemory(
     uint32_t seg, std::span<const irs::ColFilterSpec> active) const;
+  bool TakesNotes() const noexcept;
   uint32_t EmptyRowGroups(uint32_t seg) const noexcept {
     return known_segments.empty() ? 0 : known_segments[seg].empty_row_groups;
   }

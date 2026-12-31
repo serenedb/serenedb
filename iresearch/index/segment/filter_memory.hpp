@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
@@ -29,6 +30,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/basic_types.hpp"
@@ -77,8 +79,8 @@ class EmptyPlaces {
     const auto* pieces = _pieces[vector / 64].TryGet();
     return pieces ? pieces[vector % 64].load(std::memory_order_relaxed) : 0;
   }
-  void AddVectors(uint64_t word, uint64_t vectors) noexcept;
-  void AddPieces(uint64_t vector, uint64_t pieces);
+  bool AddVectors(uint64_t word, uint64_t vectors) noexcept;
+  bool AddPieces(uint64_t vector, uint64_t pieces);
 
   std::atomic<bool> any{false};
   std::atomic<bool> complete{false};
@@ -94,6 +96,24 @@ enum class NotesFor : uint8_t {
   Nothing,
   AllFilters,
   EachFilter,
+};
+
+template<size_t Size>
+class RecentHashes {
+ public:
+  bool Holds(uint64_t hash) const noexcept {
+    return absl::c_any_of(_hashes, [&](const std::atomic<uint64_t>& recent) {
+      return recent.load(std::memory_order_relaxed) == hash;
+    });
+  }
+  void Add(uint64_t hash) noexcept {
+    const auto next = _next.fetch_add(1, std::memory_order_relaxed);
+    _hashes[next % Size].store(hash, std::memory_order_relaxed);
+  }
+
+ private:
+  std::array<std::atomic<uint64_t>, Size> _hashes{};
+  std::atomic<uint32_t> _next{0};
 };
 
 class FilterMemory {
@@ -112,8 +132,20 @@ class FilterMemory {
     return Bytes(1, rows) <= rows / 8;
   }
 
+  static uint64_t Bit(const LastingFilter& filter) noexcept {
+    return uint64_t{1} << (filter.hash % 64);
+  }
+
   bool CameBefore(uint64_t filters_hash) noexcept;
-  bool Empty() const noexcept { return _empty.load(std::memory_order_relaxed); }
+  bool FindsNothing(uint64_t filters_hash) const noexcept {
+    return _nothing.Holds(filters_hash);
+  }
+  void FoundNothing(uint64_t filters_hash) noexcept {
+    _nothing.Add(filters_hash);
+  }
+  bool MayKnow(uint64_t filter_bits) const noexcept {
+    return (_first_filters.load(std::memory_order_relaxed) & filter_bits) != 0;
+  }
   Recalled Recall(std::span<const FilterOnColumn> filters, uint64_t rows,
                   NotesFor notes_for);
   void Keep(std::span<const FilterOnColumn> filters, const Places& places,
@@ -130,7 +162,6 @@ class FilterMemory {
     bool FollowsFrom(std::span<const FilterOnColumn> others) const;
     bool HasAll(std::span<const FilterOnColumn> others) const;
 
-    uint64_t first_hash = 0;
     std::vector<Filter> filters;
     Places places;
     uint64_t bytes = 0;
@@ -140,9 +171,9 @@ class FilterMemory {
   static uint64_t Bytes(size_t filters, uint64_t rows) noexcept;
   static bool Fits(std::span<const FilterOnColumn> filters, uint64_t rows);
 
-  std::array<std::atomic<uint64_t>, 64> _last_hashes{};
-  std::atomic<uint32_t> _next_hash{0};
-  std::atomic<bool> _empty{true};
+  std::atomic<uint64_t> _first_filters{0};
+  RecentHashes<16> _nothing;
+  RecentHashes<64> _came;
   absl::Mutex _mutex;
   std::vector<Entry> _entries ABSL_GUARDED_BY(_mutex);
   uint64_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
@@ -150,7 +181,6 @@ class FilterMemory {
 
 class EmptyNotes {
  public:
-  EmptyNotes() = default;
   EmptyNotes(FilterMemory& memory, std::span<const FilterOnColumn> filters,
              const FilterMemory::Places& places, uint64_t rows) noexcept;
 
@@ -183,9 +213,13 @@ class EmptyNotes {
       }
     }
   }
-  void Write();
+  bool Finish() {
+    Write();
+    return std::exchange(_learned, false);
+  }
 
  private:
+  void Write();
   bool IsVector(uint64_t anchor, duckdb::idx_t span) const noexcept {
     return anchor % STANDARD_VECTOR_SIZE == 0 &&
            (span == STANDARD_VECTOR_SIZE || anchor + span == _rows);
@@ -201,14 +235,15 @@ class EmptyNotes {
   void WritePieces(uint64_t begin, uint64_t end);
   void AddPieces(uint64_t vector, uint64_t pieces);
 
-  FilterMemory* _memory = nullptr;
+  FilterMemory* _memory;
   std::span<const FilterOnColumn> _filters;
-  const FilterMemory::Places* _places = nullptr;
-  uint64_t _rows = 0;
+  const FilterMemory::Places* _places;
+  uint64_t _rows;
   uint64_t _begin = 0;
   uint64_t _end = 0;
   bool _notes_pieces = false;
   bool _updated = false;
+  bool _learned = false;
 };
 
 class EmptyRows {
@@ -219,7 +254,7 @@ class EmptyRows {
   };
 
   EmptyRows(FilterMemory& memory, std::vector<FilterOnColumn> filters,
-            uint64_t rows, NotesFor notes_for);
+            uint64_t filters_hash, uint64_t rows, NotesFor notes_for);
 
   void Complete() const;
 
@@ -242,8 +277,11 @@ class EmptyRows {
 
   FilterMemory& _memory;
   const std::vector<FilterOnColumn> _filters;
+  const uint64_t _filters_hash;
   const uint64_t _rows;
   const FilterMemory::Recalled _recalled;
 };
+
+using EmptyRowsPtr = std::shared_ptr<const EmptyRows>;
 
 }  // namespace irs

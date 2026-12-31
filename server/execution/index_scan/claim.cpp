@@ -977,8 +977,8 @@ void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,
                          irs::ColFilterStateCache& states,
                          RowGroupChecks& checks) {
   const auto& col_reader = g.reader[seg];
-  if (const auto& known = g.KnownEmpty(seg, active); known && known->Any()) {
-    checks.known_empty = known.get();
+  if (const auto* known = g.KnownEmpty(seg, active); known && (*known)->Any()) {
+    checks.known_empty = known->get();
   }
   for (const auto& spec : active) {
     if (spec.is_score || spec.row_gather || !spec.row_fields.empty()) {
@@ -1066,14 +1066,18 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
   l.has_unit = false;
-  l.filter_states.FinishNotes();
+  const auto learned = l.filter_states.FinishNotes();
+  if (learned && !g.reads_every_row) {
+    *learned ? g.futile_notes.store(0, std::memory_order_relaxed)
+             : void(g.futile_notes.fetch_add(1, std::memory_order_relaxed));
+  }
   ++l.finished;
   if (!g.units.Finish(l.unit)) {
     return false;
   }
   if (!g.known_segments.empty()) {
     auto& known = g.known_segments[l.unit.seg].empty_rows;
-    if (const auto* rows = known.TryGet(); rows && g.completes_notes) {
+    if (const auto* rows = known.TryGet(); rows && g.reads_every_row) {
       rows->Complete();
     }
     const bool read_ahead_may_ask = g.remote;

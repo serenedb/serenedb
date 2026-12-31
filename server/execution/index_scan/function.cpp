@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
@@ -113,7 +112,7 @@ irs::NotesFor NotesOfScan(const ScanGlobalState& g,
   bool fast = true;
   for (const auto& cf : g.col_filters) {
     if (cf.lasting) {
-      filters += absl::HashOf(cf.field, cf.lasting->hash);
+      filters += cf.lasting->hash;
       fast =
         fast && (cf.split || duckdb::ExpressionFilterState::IsFast(
                                states.State(*g.client_context, *cf.filter)));
@@ -131,7 +130,7 @@ irs::NotesFor NotesOfScan(const ScanGlobalState& g,
            : irs::NotesFor::Nothing;
 }
 
-bool NotesEveryRow(const ScanGlobalState& g) {
+bool ReadsEveryRow(const ScanGlobalState& g) {
   return g.Bind().ReadsEveryRow() && !g.sampling.do_system_sample &&
          g.pushed_filters->GetMultiColumnFilters().empty() &&
          absl::c_all_of(g.col_filters, [](const ScanGlobalState::ColFilter& f) {
@@ -167,8 +166,7 @@ void ClassifySegments(ScanGlobalState& g) {
   bool may_save_threads = FindLastingFilters(g);
   if (may_save_threads) {
     g.notes_for = NotesOfScan(g, init_states);
-    g.completes_notes =
-      g.notes_for != irs::NotesFor::Nothing && NotesEveryRow(g);
+    g.reads_every_row = ReadsEveryRow(g);
     g.known_segments =
       std::vector<ScanGlobalState::KnownSegment>(g.total_segments);
   }
@@ -180,9 +178,9 @@ void ClassifySegments(ScanGlobalState& g) {
       g.segment_order.push_back(si);
       if (may_save_threads) {
         auto& empty = g.known_segments[si].empty_row_groups;
-        if (const auto& known = g.KnownEmpty(si, cls.active)) {
+        if (const auto* known = g.KnownEmpty(si, cls.active)) {
           empty = CountEmptyRowGroups(
-            *known, {segment, g.Bind().relation.RowGroupSize()});
+            **known, {segment, g.Bind().relation.RowGroupSize()});
         }
         may_save_threads = empty != 0;
       }

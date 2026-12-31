@@ -21,6 +21,7 @@
 #include "server/execution/index_scan/plan.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
@@ -238,15 +239,15 @@ uint64_t BytesOf(const duckdb::Expression& expr) {
   return bytes;
 }
 
-uint64_t HashOf(const duckdb::Expression& expr) {
-  SDB_IF_FAILURE("filter_memory_one_hash") { return 0; }
-  return expr.Hash();
+uint64_t HashOf(const ScanGlobalState::ColFilter& filter) {
+  SDB_IF_FAILURE("filter_memory_one_hash") { return 1; }
+  return absl::HashOf(filter.field, filter.extract_path, filter.pushed->Hash());
 }
 
 class LastingExpression final : public irs::LastingFilter {
  public:
-  explicit LastingExpression(const duckdb::Expression& expr)
-    : LastingFilter{HashOf(expr)}, _expr{&expr} {}
+  LastingExpression(const duckdb::Expression& expr, uint64_t hash)
+    : LastingFilter{hash}, _expr{&expr} {}
   LastingExpression(std::unique_ptr<duckdb::Expression> expr, uint64_t hash)
     : LastingFilter{hash}, _expr{expr.get()}, _owned{std::move(expr)} {}
 
@@ -268,12 +269,13 @@ class LastingExpression final : public irs::LastingFilter {
 };
 
 std::unique_ptr<const irs::LastingFilter> ToLastingFilter(
-  const duckdb::Expression& expr) {
+  const ScanGlobalState::ColFilter& filter) {
+  const auto& expr = *filter.pushed;
   if (!expr.IsConsistent() || expr.HasParameter() || HoldsRuntimeFilter(expr) ||
       !ComputedFromRowAlone(expr)) {
     return nullptr;
   }
-  return std::make_unique<LastingExpression>(expr);
+  return std::make_unique<LastingExpression>(expr, HashOf(filter));
 }
 
 void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
@@ -563,14 +565,15 @@ bool FindLastingFilters(ScanGlobalState& state) {
       !duckdb::Settings::Get<"sdb_filter_cache", bool>(*state.client_context)) {
     return false;
   }
-  bool found = false;
   for (auto& cf : state.col_filters) {
     if (cf.pushed) {
-      cf.lasting = ToLastingFilter(*cf.pushed);
-      found |= cf.lasting != nullptr;
+      cf.lasting = ToLastingFilter(cf);
+    }
+    if (cf.lasting) {
+      state.filter_bits |= irs::FilterMemory::Bit(*cf.lasting);
     }
   }
-  return found;
+  return state.filter_bits != 0;
 }
 
 void AcquireScanSnapshot(ScanGlobalState& state, duckdb::ClientContext& context,

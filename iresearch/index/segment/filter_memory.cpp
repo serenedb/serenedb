@@ -83,44 +83,41 @@ uint64_t UpdatedPieces(std::span<const FilterOnColumn> filters,
 EmptyPlaces::EmptyPlaces(uint64_t rows)
   : _vectors(WordsOf(rows)), _pieces(WordsOf(rows)) {}
 
-void EmptyPlaces::AddVectors(uint64_t word, uint64_t vectors) noexcept {
-  if ((Vectors(word) & vectors) != vectors) {
-    _vectors[word].fetch_or(vectors, std::memory_order_relaxed);
+bool EmptyPlaces::AddVectors(uint64_t word, uint64_t vectors) noexcept {
+  if ((Vectors(word) & vectors) == vectors) {
+    return false;
   }
+  _vectors[word].fetch_or(vectors, std::memory_order_relaxed);
+  return true;
 }
 
-void EmptyPlaces::AddPieces(uint64_t vector, uint64_t pieces) {
+bool EmptyPlaces::AddPieces(uint64_t vector, uint64_t pieces) {
   if (pieces != ~uint64_t{0}) {
     auto& known = _pieces[vector / 64].Get(
       [] { return std::make_unique<Word[]>(64); })[vector % 64];
-    pieces |= known.load(std::memory_order_relaxed);
+    const auto before = known.load(std::memory_order_relaxed);
+    if ((before & pieces) == pieces) {
+      return false;
+    }
+    pieces |= before;
     known.store(pieces, std::memory_order_relaxed);
     if (pieces != ~uint64_t{0}) {
-      return;
+      return true;
     }
   }
-  AddVectors(vector / 64, uint64_t{1} << (vector % 64));
+  return AddVectors(vector / 64, uint64_t{1} << (vector % 64));
 }
 
 bool FilterMemory::CameBefore(uint64_t filters_hash) noexcept {
-  if (absl::c_any_of(_last_hashes, [&](const std::atomic<uint64_t>& last) {
-        return last.load(std::memory_order_relaxed) == filters_hash;
-      })) {
+  if (_came.Holds(filters_hash)) {
     return true;
   }
-  const auto next = _next_hash.fetch_add(1, std::memory_order_relaxed);
-  _last_hashes[next % _last_hashes.size()].store(filters_hash,
-                                                 std::memory_order_relaxed);
+  _came.Add(filters_hash);
   return false;
 }
 
 bool FilterMemory::Entry::FollowsFrom(
   std::span<const FilterOnColumn> others) const {
-  if (absl::c_none_of(others, [&](const FilterOnColumn& other) {
-        return other.filter->hash == first_hash;
-      })) {
-    return false;
-  }
   return absl::c_all_of(filters, [&](const Filter& known) {
     return absl::c_any_of(others, [&](const FilterOnColumn& other) {
       return known.filter->hash == other.filter->hash &&
@@ -164,7 +161,7 @@ FilterMemory::Recalled FilterMemory::Recall(
   if (notes_for != NotesFor::Nothing) {
     notes.resize(each ? 1 + filters.size() : 1);
   }
-  if (!Empty()) {
+  if (_first_filters.load(std::memory_order_relaxed) != 0) {
     const absl::MutexLock lock{&_mutex};
     for (auto& entry : _entries) {
       if (!entry.FollowsFrom(filters)) {
@@ -203,6 +200,9 @@ FilterMemory::Recalled FilterMemory::Recall(
       notes[i] = std::make_shared<EmptyPlaces>(rows);
     }
   }
+  if (absl::c_all_of(notes, [](const Places& places) { return !places; })) {
+    notes.clear();
+  }
   if (known.empty() || !Updates(filters)) {
     return recalled;
   }
@@ -223,8 +223,7 @@ FilterMemory::Recalled FilterMemory::Recall(
 
 void FilterMemory::Keep(std::span<const FilterOnColumn> filters,
                         const Places& places, uint64_t rows) {
-  Entry entry{.first_hash = filters.front().filter->hash,
-              .places = places,
+  Entry entry{.places = places,
               .bytes = Bytes(filters.size(), rows),
               .last_used = duckdb::TimePoint::Now()};
   entry.filters.reserve(filters.size());
@@ -253,7 +252,11 @@ void FilterMemory::Keep(std::span<const FilterOnColumn> filters,
     _entries.erase(oldest);
   }
   _entries.push_back(std::move(entry));
-  _empty.store(false, std::memory_order_relaxed);
+  uint64_t first_filters = 0;
+  for (const auto& known : _entries) {
+    first_filters |= Bit(*known.filters.front().filter);
+  }
+  _first_filters.store(first_filters, std::memory_order_relaxed);
 }
 
 EmptyNotes::EmptyNotes(FilterMemory& memory,
@@ -280,7 +283,7 @@ void EmptyNotes::AddPieces(uint64_t vector, uint64_t pieces) {
     pieces &= ~UpdatedPieces(_filters, vector);
   }
   if (pieces != 0) {
-    Open().AddPieces(vector, pieces);
+    _learned |= Open().AddPieces(vector, pieces);
   }
 }
 
@@ -346,7 +349,7 @@ void EmptyNotes::Write() {
   if (first < last && !_updated) {
     auto& places = Open();
     VisitWords(first, last, [&](uint64_t word, uint64_t vectors) {
-      places.AddVectors(word, vectors);
+      _learned |= places.AddVectors(word, vectors);
     });
     if (_notes_pieces) {
       WritePieces(_begin, first * kVectorRows);
@@ -359,9 +362,10 @@ void EmptyNotes::Write() {
 }
 
 EmptyRows::EmptyRows(FilterMemory& memory, std::vector<FilterOnColumn> filters,
-                     uint64_t rows, NotesFor notes_for)
+                     uint64_t filters_hash, uint64_t rows, NotesFor notes_for)
   : _memory{memory},
     _filters{std::move(filters)},
+    _filters_hash{filters_hash},
     _rows{rows},
     _recalled{memory.Recall(_filters, rows, notes_for)} {}
 
@@ -371,8 +375,13 @@ void EmptyRows::Complete() const {
   }
   const auto& places = _recalled.notes.front();
   places->complete.store(true, std::memory_order_relaxed);
-  if (!places->any.load(std::memory_order_relaxed)) {
+  if (places->any.load(std::memory_order_relaxed)) {
+    return;
+  }
+  if (Any()) {
     _memory.Keep(_filters, places, _rows);
+  } else {
+    _memory.FoundNothing(_filters_hash);
   }
 }
 

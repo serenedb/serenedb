@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
 #include "common/xxhash.h"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/time.hpp"
@@ -59,7 +63,7 @@ struct BaseParquetOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {}
+  static void HandleStats(ColumnWriterStatistics*, std::span<const TGT>) {}
 
   template<typename SRC, typename TGT>
   static idx_t GetRowSize(const Vector&, idx_t) {
@@ -78,8 +82,9 @@ struct ParquetCastOperator : public BaseParquetOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    downCast<MinMaxStatistics<TGT>>(*stats).Update(target_value);
+  static void HandleStats(ColumnWriterStatistics* stats,
+                          std::span<const TGT> values) {
+    downCast<MinMaxStatistics<TGT>>(*stats).Update(values);
   }
 };
 
@@ -90,14 +95,12 @@ struct FloatingPointOperator : public ParquetCastOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
+  static void HandleStats(ColumnWriterStatistics* stats,
+                          std::span<const TGT> values) {
     auto& numeric_stats =
       downCast<FloatingPointStatisticsState<SRC, TGT>>(*stats);
-    if (Value::IsNan(target_value)) {
-      numeric_stats.nan_count++;
-      return;
-    }
-    numeric_stats.Update(target_value);
+    numeric_stats.nan_count += absl::c_count_if(values, Value::IsNan<TGT>);
+    numeric_stats.Update(values);
   }
 };
 
@@ -124,8 +127,12 @@ struct ParquetBytesOperator : public BaseParquetOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    downCast<STATS>(*stats).Update(target_value);
+  static void HandleStats(ColumnWriterStatistics* stats,
+                          std::span<const TGT> values) {
+    auto& byte_stats = downCast<STATS>(*stats);
+    for (const auto& value : values) {
+      byte_stats.Update(value);
+    }
   }
 
   template<typename SRC, typename TGT>
@@ -213,8 +220,9 @@ struct ParquetFixedBytesOperator : public BaseParquetOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    downCast<MinMaxStatistics<TGT>>(*stats).Update(target_value);
+  static void HandleStats(ColumnWriterStatistics* stats,
+                          std::span<const TGT> values) {
+    downCast<MinMaxStatistics<TGT>>(*stats).Update(values);
   }
 };
 

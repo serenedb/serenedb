@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <bit>
 
 #include "iresearch/types/string_type.hpp"
@@ -112,8 +110,8 @@ class PrimitiveDictionary {
   }
 
   //! Iterates over inserted values
-  void IterateValues(
-    absl::FunctionRef<void(const SRC&, const TGT&)> fun) const {
+  template<typename Fun>
+  void IterateValues(Fun&& fun) const {
     for (idx_t i = 0; i < capacity; i++) {
       const auto& entry = dictionary[i];
       if (entry.IsEmpty()) {

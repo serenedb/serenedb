@@ -11,7 +11,10 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/types/limits.hpp"
+#include "iresearch/utils/bits/min_max.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/parquet/column_writer.hpp"
 #include "server/formats/parquet/geometry.hpp"
@@ -52,13 +55,9 @@ class MinMaxStatistics : public ColumnWriterStatistics {
   T max;
 
  public:
-  void Update(const T& value) {
-    if (value < min) {
-      min = value;
-    }
-    if (max < value) {
-      max = value;
-    }
+  void Update(std::span<const T> values) {
+    irs::ExtendMinMax(min, max, values.size(),
+                      [&](size_t i) -> const T& { return values[i]; });
   }
 
   bool HasStats() override { return !(max < min); }

@@ -16,6 +16,9 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -258,6 +261,69 @@ struct UnifiedVariantVectorData {
   Column<uint32_t> byte_offset;
   Column<string_t> data;
   const ValidityMask& keys_index_validity;
+};
+
+class PlainVariantNode {
+ public:
+  PlainVariantNode() = default;
+  PlainVariantNode(const UnifiedVariantVectorData& variant, idx_t row,
+                   uint32_t value_index)
+    : variant(&variant),
+      row(UnsafeNumericCast<uint32_t>(row)),
+      value_index(value_index) {}
+
+ public:
+  PlainVariantNode InSameRow(uint32_t index) const {
+    return {*variant, row, index};
+  }
+
+  VariantLogicalType GetTypeId() const {
+    return variant->GetTypeId(row, value_index);
+  }
+  const_data_ptr_t GetDataPointer() const {
+    return const_data_ptr_cast(variant->GetData(row).GetData()) +
+           variant->GetByteOffset(row, value_index);
+  }
+  string_t GetString() const {
+    auto data = GetDataPointer();
+    uint32_t length;
+    data += EncodingUtil::DecodeUnsignedLEB128(data, length);
+    return string_t(const_char_ptr_cast(data), length);
+  }
+  VariantDecimalData GetDecimal() const {
+    D_ASSERT(GetTypeId() == VariantLogicalType::DECIMAL);
+    auto data = GetDataPointer();
+    uint32_t width;
+    data += EncodingUtil::DecodeUnsignedLEB128(data, width);
+    uint32_t scale;
+    data += EncodingUtil::DecodeUnsignedLEB128(data, scale);
+    return VariantDecimalData(width, scale, data);
+  }
+  VariantNestedData GetNestedData() const {
+    D_ASSERT(GetTypeId() == VariantLogicalType::ARRAY ||
+             GetTypeId() == VariantLogicalType::OBJECT);
+    auto data = GetDataPointer();
+    VariantNestedData result;
+    data += EncodingUtil::DecodeUnsignedLEB128(data, result.child_count);
+    if (result.child_count) {
+      EncodingUtil::DecodeUnsignedLEB128(data, result.children_idx);
+    } else {
+      result.children_idx = 0;
+    }
+    return result;
+  }
+  const string_t& GetChildKey(idx_t child_index) const {
+    return variant->GetKey(row, variant->GetKeysIndex(row, child_index));
+  }
+  PlainVariantNode GetChild(idx_t child_index) const {
+    return InSameRow(variant->GetValuesIndex(row, child_index));
+  }
+  idx_t BlobSize() const { return variant->GetData(row).GetSize(); }
+
+ private:
+  const UnifiedVariantVectorData* variant = nullptr;
+  uint32_t row = 0;
+  uint32_t value_index = 0;
 };
 
 }  // namespace duckdb

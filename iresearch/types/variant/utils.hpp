@@ -15,7 +15,6 @@
 
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
-#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/vector/selection.hpp"
 
 namespace duckdb {
@@ -23,53 +22,21 @@ namespace duckdb {
 class VariantIterator;
 
 struct VariantUtils {
-  static bool IsNestedType(const UnifiedVariantVectorData& variant, idx_t row,
-                           uint32_t value_index) {
-    const auto type_id = variant.GetTypeId(row, value_index);
-    return type_id == VariantLogicalType::ARRAY ||
-           type_id == VariantLogicalType::OBJECT;
-  }
   static const_data_ptr_t GetValueData(const UnifiedVariantVectorData& variant,
                                        idx_t row, uint32_t value_index) {
-    return const_data_ptr_cast(variant.GetData(row).GetData()) +
-           variant.GetByteOffset(row, value_index);
-  }
-  static VariantDecimalData DecodeDecimalData(const_data_ptr_t value) {
-    uint32_t width;
-    value += EncodingUtil::DecodeUnsignedLEB128(value, width);
-    uint32_t scale;
-    value += EncodingUtil::DecodeUnsignedLEB128(value, scale);
-    return VariantDecimalData(width, scale, value);
-  }
-  static VariantNestedData DecodeNestedData(const_data_ptr_t value) {
-    VariantNestedData result;
-    value += EncodingUtil::DecodeUnsignedLEB128(value, result.child_count);
-    if (result.child_count) {
-      EncodingUtil::DecodeUnsignedLEB128(value, result.children_idx);
-    } else {
-      result.children_idx = 0;
-    }
-    return result;
-  }
-  static string_t DecodeStringData(const_data_ptr_t value) {
-    uint32_t length;
-    value += EncodingUtil::DecodeUnsignedLEB128(value, length);
-    return string_t(const_char_ptr_cast(value), length);
+    return PlainVariantNode(variant, row, value_index).GetDataPointer();
   }
   static VariantDecimalData DecodeDecimalData(
     const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
-    D_ASSERT(variant.GetTypeId(row, value_index) ==
-             VariantLogicalType::DECIMAL);
-    return DecodeDecimalData(GetValueData(variant, row, value_index));
+    return PlainVariantNode(variant, row, value_index).GetDecimal();
   }
   static VariantNestedData DecodeNestedData(
     const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
-    D_ASSERT(IsNestedType(variant, row, value_index));
-    return DecodeNestedData(GetValueData(variant, row, value_index));
+    return PlainVariantNode(variant, row, value_index).GetNestedData();
   }
   static string_t DecodeStringData(const UnifiedVariantVectorData& variant,
                                    idx_t row, uint32_t value_index) {
-    return DecodeStringData(GetValueData(variant, row, value_index));
+    return PlainVariantNode(variant, row, value_index).GetString();
   }
   static std::vector<std::string> GetObjectKeys(
     const UnifiedVariantVectorData& variant, idx_t row,

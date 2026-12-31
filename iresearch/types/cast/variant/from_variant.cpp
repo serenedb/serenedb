@@ -147,11 +147,11 @@ class FromVariantCast {
         return ConvertElements<false>(result, source, converted);
       case LogicalTypeId::BOOLEAN:
         return read_as.template operator()<bool>(
-          [](VariantLogicalType type_id, const_data_ptr_t, bool& value)
-            IRS_FORCE_INLINE {
-              value = type_id == VariantLogicalType::BOOL_TRUE;
-              return value || type_id == VariantLogicalType::BOOL_FALSE;
-            });
+          [](PlainVariantNode node, bool& value) IRS_FORCE_INLINE {
+            const auto type_id = node.GetTypeId();
+            value = type_id == VariantLogicalType::BOOL_TRUE;
+            return value || type_id == VariantLogicalType::BOOL_FALSE;
+          });
       case LogicalTypeId::DECIMAL: {
         uint8_t width;
         uint8_t scale;
@@ -159,18 +159,17 @@ class FromVariantCast {
         return irs::Resolve<DecimalTypes>(
           type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
             read_as.template operator()<T>(
-              [&](VariantLogicalType type_id, const_data_ptr_t data, T& value)
-                IRS_FORCE_INLINE {
-                  if (type_id != VariantLogicalType::DECIMAL) {
-                    return false;
-                  }
-                  const auto decimal = VariantUtils::DecodeDecimalData(data);
-                  if (decimal.width != width || decimal.scale != scale) {
-                    return false;
-                  }
-                  value = Load<T>(decimal.value_ptr);
-                  return true;
-                });
+              [&](PlainVariantNode node, T& value) IRS_FORCE_INLINE {
+                if (node.GetTypeId() != VariantLogicalType::DECIMAL) {
+                  return false;
+                }
+                const auto decimal = node.GetDecimal();
+                if (decimal.width != width || decimal.scale != scale) {
+                  return false;
+                }
+                value = Load<T>(decimal.value_ptr);
+                return true;
+              });
           });
       }
       default:
@@ -178,19 +177,17 @@ class FromVariantCast {
           VariantTypes::FromSQL(type.id()),
           [&]<typename T, VariantLogicalType TYPE_ID> IRS_FORCE_INLINE {
             read_as.template operator()<T>(
-              [&](VariantLogicalType type_id, const_data_ptr_t data, T& value)
-                IRS_FORCE_INLINE {
-                  if (type_id != TYPE_ID) {
-                    return false;
-                  }
-                  if constexpr (std::is_same_v<T, string_t>) {
-                    value = StringVector::CopyBlob(
-                      result, VariantUtils::DecodeStringData(data));
-                  } else {
-                    value = Load<T>(data);
-                  }
-                  return true;
-                });
+              [&](PlainVariantNode node, T& value) IRS_FORCE_INLINE {
+                if (node.GetTypeId() != TYPE_ID) {
+                  return false;
+                }
+                if constexpr (std::is_same_v<T, string_t>) {
+                  value = StringVector::CopyBlob(result, node.GetString());
+                } else {
+                  value = Load<T>(node.GetDataPointer());
+                }
+                return true;
+              });
           },
           [&] {
             std::vector<uint32_t> others;
@@ -208,10 +205,9 @@ class FromVariantCast {
     const auto data = FlatVector::GetDataMutable<T>(result);
     std::vector<uint32_t> others;
     ForEachValid(result, source.count, [&](idx_t i) IRS_FORCE_INLINE {
-      const auto row = source.rows.get_index(i);
-      const auto value = source.values[i];
-      if (!read(variant.GetTypeId(row, value),
-                VariantUtils::GetValueData(variant, row, value), data[i])) {
+      const PlainVariantNode node(variant, source.rows.get_index(i),
+                                  source.values[i]);
+      if (!read(node, data[i])) {
         others.push_back(static_cast<uint32_t>(i));
       }
     });

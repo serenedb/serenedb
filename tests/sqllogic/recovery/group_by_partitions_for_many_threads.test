@@ -1,4 +1,4 @@
-# description: With more threads than partitions a GROUP BY goes to 64 partitions when its table brings many new rows for each thread; every group still comes once, with all of its rows
+# description: With more threads than partitions a GROUP BY goes to 64 partitions when its table brings many new rows for each thread, or when the rows of all threads that passed a filter take much memory; every group still comes once, with all of its rows
 
 statement ok
 CREATE TABLE many_visits WITH (row_group_size = 8192, compaction_interval = 0) AS SELECT hash(i % 1200000) AS visitor FROM range(2400000) r(i);
@@ -24,6 +24,24 @@ SELECT count(*) AS visitors, min(visits) AS fewest, max(visits) AS most FROM (SE
 ----
 visitors	fewest	most
 1200000	2	2
+
+
+statement ok
+SET GLOBAL threads = 64;
+
+
+query
+SELECT count(*) AS visitors, min(visits) AS fewest, max(visits) AS most, count(*) FILTER (WHERE lowest <> visitor OR highest <> visitor) AS mixed FROM (SELECT visitor, count(*) AS visits, min(visitor) AS lowest, max(visitor) AS highest FROM many_visits WHERE visitor % 1000 < 1000 GROUP BY visitor) v;
+----
+visitors	fewest	most	mixed
+1200000	2	2	0
+
+
+query
+SELECT count(*) AS visitors FROM (SELECT DISTINCT visitor, visitor + 1 AS second, visitor + 2 AS third, visitor + 3 AS fourth, visitor + 4 AS fifth FROM many_visits WHERE visitor % 1000 < 1000) v;
+----
+visitors
+1200000
 
 
 statement ok

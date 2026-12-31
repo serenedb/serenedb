@@ -1812,13 +1812,19 @@ static void KeepWithinLimit(ClientContext& context,
 }
 
 static bool ExpectsManyRows(const RadixHTGlobalSinkState& gstate,
-                            const GroupedAggregateHashTable& ht) {
+                            const GroupedAggregateHashTable& ht,
+                            const idx_t row_size_per_partition) {
   static constexpr idx_t TABLES_PER_PARTITION = 3;
   static constexpr idx_t TABLES_PER_THREAD = 2;
-  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
-  if (!knows_rows || gstate.Pruning() ||
-      gstate.radix_ht.op.group_limit.limit.IsValid()) {
+  static constexpr idx_t MANY_BYTES_PER_PARTITION = 8 << 20;
+  if (gstate.Pruning() || gstate.radix_ht.op.group_limit.limit.IsValid()) {
     return false;
+  }
+  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
+  if (!knows_rows) {
+    const auto threads =
+      std::min<idx_t>(gstate.number_of_threads, gstate.sinking_threads);
+    return threads * row_size_per_partition > MANY_BYTES_PER_PARTITION;
   }
   const auto& config = gstate.config;
   const auto kept_part = static_cast<double>(ht.GetMaterializedCount()) /
@@ -1865,7 +1871,7 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
       width = ht.GetPartitionedData().SizeInBytes() / rows;
     }
     config.RaiseRadixBits(width);
-  } else if (ExpectsManyRows(gstate, ht)) {
+  } else if (ExpectsManyRows(gstate, ht, row_size_per_partition)) {
     config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
   }
 

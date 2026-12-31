@@ -1,0 +1,320 @@
+# A query grouped by the primary key of a table reads the table's other columns.
+statement ok
+CREATE TABLE gpk_a (id int PRIMARY KEY, name text, extra int DEFAULT 7);
+
+statement ok
+CREATE TABLE gpk_b (id int PRIMARY KEY, a_id int, v int);
+
+statement ok
+CREATE TABLE gpk_two (x int, y int, z text, PRIMARY KEY (x, y));
+
+statement ok
+INSERT INTO gpk_a VALUES (1, 'one'), (2, 'two'), (3, NULL);
+
+statement ok
+INSERT INTO gpk_b VALUES (1, 1, 10), (2, 1, 20), (3, 2, 30), (4, NULL, 40);
+
+statement ok
+INSERT INTO gpk_two VALUES (1, 1, 'a'), (1, 2, 'b'), (2, 1, 'c');
+
+query
+SELECT id, name FROM gpk_a GROUP BY id ORDER BY id;
+----
+id	name
+1	one
+2	two
+3	NULL
+
+query
+SELECT a.id, a.name, count(b.id) AS n FROM gpk_a a LEFT JOIN gpk_b b ON b.a_id = a.id GROUP BY a.id ORDER BY a.id;
+----
+id	name	n
+1	one	2
+2	two	1
+3	NULL	0
+
+query
+SELECT a.id, a.name, a.extra, sum(b.v) AS total FROM gpk_b b LEFT JOIN gpk_a a ON b.a_id = a.id GROUP BY a.id ORDER BY a.id NULLS LAST;
+----
+id	name	extra	total
+1	one	7	30
+2	two	7	30
+NULL	NULL	NULL	40
+
+query
+SELECT * FROM gpk_a GROUP BY id ORDER BY name NULLS LAST;
+----
+id	name	extra
+1	one	7
+2	two	7
+3	NULL	7
+
+query
+SELECT a.* FROM gpk_a a JOIN gpk_b b ON b.a_id = a.id GROUP BY a.id HAVING a.extra = 7 AND a.name LIKE 'o%' AND count(*) > 1;
+----
+id	name	extra
+1	one	7
+
+query
+SELECT id, upper(name) || extra AS told FROM gpk_a GROUP BY id ORDER BY extra, id DESC;
+----
+id	told
+3	NULL
+2	TWO7
+1	ONE7
+
+query
+SELECT x, y, z FROM gpk_two GROUP BY y, x ORDER BY x, y;
+----
+x	y	z
+1	1	a
+1	2	b
+2	1	c
+
+query
+SELECT x + 1 AS next, z FROM gpk_two GROUP BY x, y, x + y ORDER BY z;
+----
+next	z
+2	a
+2	b
+3	c
+
+query
+SELECT id AS k, name FROM gpk_a WHERE id < 3 GROUP BY k ORDER BY k;
+----
+k	name
+1	one
+2	two
+
+query
+SELECT id, name FROM gpk_a WHERE id = 1 GROUP BY 1;
+----
+id	name
+1	one
+
+query
+SELECT DISTINCT extra FROM gpk_a GROUP BY id;
+----
+extra
+7
+
+query
+SELECT id, name FROM gpk_a JOIN (SELECT 1 AS id) s USING (id) GROUP BY id;
+----
+id	name
+1	one
+
+query
+SELECT id, max(name) AS largest, name FROM gpk_a GROUP BY id ORDER BY id;
+----
+id	largest	name
+1	one	one
+2	two	two
+3	NULL	NULL
+
+query
+SELECT string_agg(a.name || b.v::text, ',' ORDER BY b.id) AS joined FROM gpk_a a JOIN gpk_b b ON b.a_id = a.id GROUP BY a.id ORDER BY a.name;
+----
+joined
+one10,one20
+two30
+
+query
+SELECT id, rank() OVER (ORDER BY name NULLS LAST) AS place FROM gpk_a GROUP BY id ORDER BY id;
+----
+id	place
+1	1
+2	2
+3	3
+
+query
+SELECT id, (gpk_a).name AS field, gpk_a IS NULL AS missing FROM gpk_a GROUP BY id ORDER BY id;
+----
+id	field	missing
+1	one	f
+2	two	f
+3	NULL	f
+
+statement ok
+CREATE TABLE gpk_c (id int PRIMARY KEY, v int, twice int GENERATED ALWAYS AS (v * 2) STORED, thrice int GENERATED ALWAYS AS (v * 3) VIRTUAL, tags text[]);
+
+statement ok
+INSERT INTO gpk_c (id, v, tags) VALUES (1, 5, '{a,b}'), (2, 6, '{c}');
+
+query
+SELECT id, twice, thrice, array_length(tags, 1) AS tags, ctid IS NOT NULL AS placed FROM gpk_c GROUP BY id ORDER BY thrice DESC;
+----
+id	twice	thrice	tags	placed
+2	12	18	1	t
+1	10	15	2	t
+
+query
+SELECT id, unnest(tags) AS tag FROM gpk_c GROUP BY id ORDER BY id, tag;
+----
+id	tag
+1	a
+1	b
+2	c
+
+# Queries inside the grouped one
+query
+SELECT id, (SELECT count(*) FROM gpk_b b WHERE b.a_id = a.id AND b.v > a.extra + 5) AS n,
+       (SELECT max(b.v) + a.extra FROM gpk_b b WHERE b.a_id = a.id) AS most
+FROM gpk_a a GROUP BY id ORDER BY id;
+----
+id	n	most
+1	1	27
+2	1	37
+3	0	NULL
+
+query
+SELECT id FROM gpk_a a GROUP BY id HAVING EXISTS (SELECT 1 FROM gpk_b b WHERE b.v = a.id * 10 + a.extra - 7 AND length(a.name) = 3) ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT (SELECT string_agg(i.name, '-' ORDER BY i.id) FROM (SELECT id, name FROM gpk_a GROUP BY id) i) AS names, a.name FROM gpk_a a GROUP BY a.id ORDER BY a.id;
+----
+names	name
+one-two	one
+one-two	two
+one-two	NULL
+
+# Each grouping set has to contain the key.
+query
+SELECT id, name, count(*) AS n FROM gpk_a GROUP BY GROUPING SETS ((id), (id, extra)) ORDER BY id, n;
+----
+id	name	n
+1	one	1
+1	one	1
+2	two	1
+2	two	1
+3	NULL	1
+3	NULL	1
+
+statement error (42803)
+SELECT id, name, count(*) FROM gpk_a GROUP BY GROUPING SETS ((id), (extra));
+
+statement error (42803)
+SELECT id, name, count(*) FROM gpk_a GROUP BY ROLLUP (id);
+
+# What isn't grouped by a whole primary key
+statement error (42803)
+SELECT x, z FROM gpk_two GROUP BY x;
+
+statement error (42803)
+SELECT id, name FROM gpk_a GROUP BY id + 0, extra;
+
+statement error (42803)
+SELECT a.id, b.v FROM gpk_a a JOIN gpk_b b ON b.a_id = a.id GROUP BY a.id;
+
+statement error (42803)
+SELECT a.id, c.name FROM gpk_a a JOIN gpk_a c ON a.id = c.id GROUP BY a.id;
+
+query
+SELECT a.id, a.name, c.name AS again FROM gpk_a a JOIN gpk_a c ON a.id = c.id GROUP BY a.id, c.id ORDER BY a.id;
+----
+id	name	again
+1	one	one
+2	two	two
+3	NULL	NULL
+
+statement error (42803)
+SELECT id, name FROM (SELECT * FROM gpk_a) s GROUP BY id;
+
+statement error (42803)
+SELECT id FROM gpk_b GROUP BY a_id HAVING v > 1;
+
+statement ok
+CREATE TABLE gpk_unique (id int NOT NULL UNIQUE, name text);
+
+statement error (42803)
+SELECT id, name FROM gpk_unique GROUP BY id;
+
+statement ok
+CREATE TABLE gpk_deferred (id int PRIMARY KEY DEFERRABLE INITIALLY DEFERRED, name text);
+
+statement error (42803)
+SELECT id, name FROM gpk_deferred GROUP BY id;
+
+# A view and a function that rely on the key keep it.
+statement ok
+CREATE VIEW gpk_view AS SELECT id, name, count(*) AS n FROM gpk_a GROUP BY id;
+
+query
+SELECT * FROM gpk_view ORDER BY id;
+----
+id	name	n
+1	one	1
+2	two	1
+3	NULL	1
+
+query
+SELECT count(*) AS depends FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid JOIN pg_constraint c ON c.oid = d.refobjid AND d.refclassid = 'pg_constraint'::regclass
+WHERE d.classid = 'pg_rewrite'::regclass AND r.ev_class = 'gpk_view'::regclass AND c.conname = 'gpk_a_pkey';
+----
+depends
+1
+
+statement error
+ALTER TABLE gpk_a DROP CONSTRAINT gpk_a_pkey;
+----
+db error: ERROR: cannot drop constraint gpk_a_pkey on table gpk_a because other objects depend on it
+DETAIL: view gpk_view depends on constraint gpk_a_pkey on table gpk_a
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP VIEW gpk_view;
+
+statement ok
+CREATE FUNCTION gpk_f() RETURNS SETOF gpk_a LANGUAGE sql BEGIN ATOMIC SELECT * FROM gpk_a GROUP BY id; END;
+
+query
+SELECT * FROM gpk_f() ORDER BY id;
+----
+id	name	extra
+1	one	7
+2	two	7
+3	NULL	7
+
+statement error
+ALTER TABLE gpk_a DROP CONSTRAINT gpk_a_pkey;
+----
+db error: ERROR: cannot drop constraint gpk_a_pkey on table gpk_a because other objects depend on it
+DETAIL: function gpk_f() depends on constraint gpk_a_pkey on table gpk_a
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP FUNCTION gpk_f();
+
+statement ok
+CREATE VIEW gpk_grouped AS SELECT id, count(*) AS n FROM gpk_a GROUP BY id;
+
+# A prepared statement learns that the key is gone.
+statement ok
+PREPARE gpk_p AS SELECT id, name FROM gpk_a GROUP BY id ORDER BY id LIMIT 1;
+
+query
+EXECUTE gpk_p;
+----
+id	name
+1	one
+
+statement ok
+ALTER TABLE gpk_a DROP CONSTRAINT gpk_a_pkey;
+
+statement error (42803)
+EXECUTE gpk_p;
+
+query
+SELECT count(*) AS n FROM gpk_grouped;
+----
+n
+3
+
+statement ok
+DEALLOCATE gpk_p;

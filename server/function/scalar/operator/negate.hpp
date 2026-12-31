@@ -14,7 +14,8 @@
 #include <type_traits>
 
 #include "iresearch/types/limits.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -34,7 +35,8 @@ struct NegateOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     if (!CanNegate<TA>(input)) {
-      throw OutOfRangeException("Overflow in negation of numeric value!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Overflow in negation of numeric value!"));
     }
     return static_cast<TR>(-static_cast<TR>(input));
   }

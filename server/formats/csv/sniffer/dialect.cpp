@@ -36,8 +36,8 @@ void CountAll(ClientContext& context,
       auto& counter = *counters[index];
       try {
         counter.ParseChunk();
-      } catch (std::exception& ex) {
-        counter.failure = ErrorData(ex);
+      } catch (...) {
+        counter.failure = std::current_exception();
       }
     }
   };
@@ -89,7 +89,7 @@ void CountCandidates(ClientContext& context,
     auto& counter = candidates[i].counter;
     if (shared_of[i] != DConstants::INVALID_INDEX &&
         dialect != counter->Dialect() &&
-        (counter->failure.HasError() || counter->error_handler->AnyErrors() ||
+        (counter->failure || counter->error_handler->AnyErrors() ||
          !bytes.Covers(counter->CountedTo()) ||
          bytes.Counting(dialect) != bytes.Counting(counter->Dialect()))) {
       counter = alone.emplace_back(
@@ -105,8 +105,8 @@ void Rejoin(CsvColumnCounter& counter,
     shared->Absorb(*counter.error_handler);
     counter.error_handler = shared;
   }
-  if (counter.failure.HasError()) {
-    counter.failure.Throw();
+  if (counter.failure) {
+    std::rethrow_exception(counter.failure);
   }
 }
 
@@ -128,7 +128,7 @@ std::string DialectCandidates::Print() {
   return absl::StrCat(
     "Delimiter Candidates: ",
     absl::StrJoin(delim_candidates, ", ",
-                  [](std::string* out, const std::string& delimiter) {
+                  [](std::string* out, std::string_view delimiter) {
                     absl::StrAppend(out, "'", delimiter, "'");
                   }),
     "\nQuote/Escape Candidates: ",
@@ -147,8 +147,10 @@ std::string DialectCandidates::Print() {
     "\nComment Candidates: ",
     absl::StrJoin(comment_candidates, ", ",
                   [](std::string* out, const char& comment) {
-                    absl::StrAppend(out, "'", std::string_view(&comment, 1),
-                                    "'");
+                    absl::StrAppend(
+                      out, "'",
+                      comment == '\0' ? "\\0" : std::string_view(&comment, 1),
+                      "'");
                   }),
     "\n");
 }
@@ -220,9 +222,10 @@ std::vector<CsvDialectCandidate> CSVSniffer::GenerateSearchSpace(
   D_ASSERT(buffer_manager);
   const auto dialect =
     options.dialect_options.state_machine_options.SetByUser();
-  const auto new_line = dialect.new_line.IsSetByUser()
-                          ? dialect.new_line.GetValue()
-                          : DetectNewLineDelimiter(*buffer_manager, dialect);
+  const auto new_line =
+    dialect.new_line.IsSetByUser()
+      ? dialect.new_line.GetValue()
+      : DetectNewLineDelimiter(*buffer_manager, options, dialect);
   std::vector<CsvDialectCandidate> search_space;
   search_space.reserve(dialect_candidates.comment_candidates.size() *
                        dialect_candidates.quote_escape_candidates.size() *
@@ -230,12 +233,15 @@ std::vector<CsvDialectCandidate> CSVSniffer::GenerateSearchSpace(
   for (const auto comment : dialect_candidates.comment_candidates) {
     for (const auto [quote, escape] :
          dialect_candidates.quote_escape_candidates) {
+      if (options.postgres_quoting && quote != '\0' && escape == '\0' &&
+          !options.Given(CopyOptionId::ESCAPE)) {
+        continue;
+      }
       for (const auto& delimiter : dialect_candidates.delim_candidates) {
         auto& candidate = search_space.emplace_back(
           CSVStateMachineOptions(delimiter, quote, escape, comment, new_line,
                                  dialect.strict_mode.GetValue()));
-        candidate.dialect =
-          RowDialect::DuckDB(CsvGrammar::For(candidate.options));
+        candidate.dialect = RowDialect::For(options, candidate.options);
       }
     }
   }
@@ -306,8 +312,13 @@ CsvSampleShape CSVSniffer::SampleShape(const CsvColumnCounts& counts) {
   const bool use_most_frequent_columns = ignore_errors && !options.null_padding;
   if (use_most_frequent_columns) {
     num_cols = counts.MostFrequentColumns();
-  } else if (!rows.empty()) {
-    num_cols = rows[0].columns;
+  } else if (const auto first = absl::c_find_if(rows,
+                                                [&](const auto& row) {
+                                                  return !set_columns.IsSet() ||
+                                                         !row.IsComment();
+                                                });
+             first != rows.end()) {
+    num_cols = first->columns;
   }
   const bool skips_rows = options.dialect_options.skip_rows.IsSetByUser();
   bool first_valid = false;
@@ -322,9 +333,9 @@ CsvSampleShape CSVSniffer::SampleShape(const CsvColumnCounts& counts) {
   for (idx_t row = 0; row < rows.size(); row++) {
     const idx_t columns = rows[row].columns;
     const bool last_value_always_empty = counts.LastValueAlwaysEmpty(row);
-    if (set_columns.IsCandidateUnacceptable(columns, options.null_padding,
-                                            ignore_errors,
-                                            last_value_always_empty)) {
+    if (!rows[row].IsComment() && set_columns.IsCandidateUnacceptable(
+                                    columns, options.null_padding,
+                                    ignore_errors, last_value_always_empty)) {
       max_columns_found_error = std::max(max_columns_found_error, columns);
       return shape;
     }
@@ -562,9 +573,13 @@ bool CSVSniffer::RefineCandidateNextChunk(const CsvColumnCounts& counts) const {
   const auto& rows = counts.rows;
   const bool ignore_errors = options.ignore_errors.GetValue();
   if (set_columns.IsSet()) {
-    return rows.empty() || !set_columns.IsCandidateUnacceptable(
-                             rows[0].columns, options.null_padding,
-                             ignore_errors, counts.LastValueAlwaysEmpty(0));
+    const auto first =
+      absl::c_find_if(rows, [](const auto& row) { return !row.IsComment(); });
+    return first == rows.end() ||
+           !set_columns.IsCandidateUnacceptable(
+             first->columns, options.null_padding, ignore_errors,
+             counts.LastValueAlwaysEmpty(
+               NumericCast<idx_t>(first - rows.begin())));
   }
   return options.null_padding || ignore_errors ||
          absl::c_all_of(rows, [&](const auto& row) {
@@ -642,10 +657,11 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
 }
 
 NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(
-  CSVBufferManager& buffer_manager, CSVStateMachineOptions dialect) {
+  CSVBufferManager& buffer_manager, const CSVReaderOptions& options,
+  CSVStateMachineOptions dialect) {
   dialect.new_line = NewLineIdentifier::CARRY_ON;
   dialect.strict_mode = false;
-  RowLineBreakSearch search(RowDialect::DuckDB(CsvGrammar::For(dialect)), true);
+  RowLineBreakSearch search(RowDialect::For(options, dialect), true);
   const bool sniffing = buffer_manager.sniffing;
   buffer_manager.sniffing = true;
   auto buffer = buffer_manager.GetBuffer(0);

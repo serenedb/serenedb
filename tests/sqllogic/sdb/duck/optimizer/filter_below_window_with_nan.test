@@ -1,0 +1,48 @@
+control substitution on
+
+# With ieee_floating_point_ops a square root or a logarithm gives NaN outside of its domain, which is greater than every number: a filter on x says nothing about them.
+statement ok
+CREATE TABLE fbn (x DOUBLE);
+
+statement ok
+INSERT INTO fbn VALUES (-1), (4), (9);
+
+statement ok
+SET ieee_floating_point_ops = true;
+
+foreach fn sqrt ln log10 log2 log
+
+query
+SELECT x, n FROM (SELECT x, count(*) OVER (PARTITION BY ${fn}(x)) AS n FROM fbn) w WHERE x < 5 ORDER BY x;
+----
+x	n
+-1	1
+4	1
+
+query
+SELECT x, n FROM (SELECT x, count(*) OVER (PARTITION BY ${fn}(x)) AS n FROM fbn) w WHERE x > -5 ORDER BY x;
+----
+x	n
+-1	1
+4	1
+9	1
+
+query
+SELECT x FROM fbn WHERE isnan(${fn}(x)) ORDER BY x;
+----
+x
+-1
+
+query
+SELECT count(*) AS n FROM fbn WHERE ${fn}(x) > 100;
+----
+n
+1
+
+endloop
+
+statement ok
+RESET ieee_floating_point_ops;
+
+statement ok
+DROP TABLE fbn;

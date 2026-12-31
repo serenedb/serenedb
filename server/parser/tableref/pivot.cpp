@@ -17,7 +17,7 @@
 
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -146,7 +146,8 @@ void PivotRef::VerifyPivots(const Deserializer& deserializer) const {
            column.unpivot_names.size() == unpivots &&
            absl::c_all_of(column.entries, [&](const PivotColumnEntry& entry) {
              return entry.expr ? entry.values.empty()
-                               : !unpivots && !entry.values.empty();
+                               : !unpivots && !deserializer.IsText() &&
+                                   !entry.values.empty();
            });
   };
   if (!absl::c_all_of(pivots, fits) ||

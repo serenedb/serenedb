@@ -17,9 +17,9 @@
 #include <span>
 
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

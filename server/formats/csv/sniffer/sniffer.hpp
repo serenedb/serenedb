@@ -16,7 +16,6 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "server/formats/csv/reader/schema.hpp"
 #include "server/formats/csv/reader/state_machine.hpp"
@@ -82,6 +81,9 @@ struct HasType {
   bool timestamp = false;
 };
 
+//! The types every column can still have, the most specific one last
+using TypeCandidates = std::vector<std::vector<LogicalType>>;
+
 //! Sniffer that detects Header, Dialect and Types of CSV Files
 class CSVSniffer {
  public:
@@ -116,7 +118,8 @@ class CSVSniffer {
   AdaptiveSnifferResult MinimalSniff(optional_idx skip = optional_idx());
 
   static NewLineIdentifier DetectNewLineDelimiter(
-    CSVBufferManager& buffer_manager, CSVStateMachineOptions dialect);
+    CSVBufferManager& buffer_manager, const CSVReaderOptions& options,
+    CSVStateMachineOptions dialect);
 
   //! If a string_t value can be cast to a type
   static bool CanYouCastIt(ClientContext& context, const string_t value,
@@ -231,20 +234,17 @@ class CSVSniffer {
                             const string_t* values,
                             const ValidityMask& validity, idx_t row,
                             idx_t end) const;
-  void FollowKnownDateOrder(
-    const DataChunk& data_chunk,
-    const irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-      info_sql_types_candidates,
-    idx_t start_idx_detection, CSVStateMachine& state_machine);
+  void FollowKnownDateOrder(const DataChunk& data_chunk,
+                            const TypeCandidates& info_sql_types_candidates,
+                            idx_t start_idx_detection,
+                            CSVStateMachine& state_machine);
   //! Sniffs the types from a data chunk
   void SniffTypes(DataChunk& data_chunk, CSVStateMachine& state_machine,
-                  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-                    info_sql_types_candidates,
+                  TypeCandidates& info_sql_types_candidates,
                   idx_t start_idx_detection);
 
   //! Variables for Type Detection
-  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>
-    best_sql_types_candidates_per_column_idx;
+  TypeCandidates best_sql_types_candidates_per_column_idx;
   std::unique_ptr<CsvSniffScanner> best_candidate;
   std::vector<HeaderValue> best_header_row;
   //! Variable used for sniffing date and timestamp
@@ -272,8 +272,7 @@ class CSVSniffer {
   static std::vector<Identifier> DetectHeaderInternal(
     ClientContext& context, std::span<HeaderValue> best_header_row,
     CSVStateMachine& state_machine, const SetColumns& set_columns,
-    irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-      best_sql_types_candidates_per_column_idx,
+    TypeCandidates& best_sql_types_candidates_per_column_idx,
     CSVReaderOptions& options, const MultiFileOptions& file_options,
     CSVErrorHandler& error_handler);
   std::vector<Identifier> names;

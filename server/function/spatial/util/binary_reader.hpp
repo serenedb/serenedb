@@ -16,7 +16,8 @@
 #include <cstring>
 #include <type_traits>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -43,26 +44,6 @@ class BinaryReader {
     return value;
   }
 
-  template<typename T>
-  T ReadBE() {
-    static_assert(std::is_trivially_copyable_v<T>,
-                  "Type must be trivially copyable");
-    CheckSize(sizeof(T));
-
-    uint8_t in[sizeof(T)];
-    uint8_t out[sizeof(T)];
-    memcpy(in, ptr, sizeof(T));
-    ptr += sizeof(T);
-
-    for (size_t i = 0; i < sizeof(T); i++) {
-      out[i] = in[sizeof(T) - i - 1];
-    }
-
-    T swapped = 0;
-    memcpy(&swapped, out, sizeof(T));
-    return swapped;
-  }
-
   const char* Reserve(const size_t size) {
     CheckSize(size);
     const char* result = ptr;
@@ -82,9 +63,9 @@ class BinaryReader {
  private:
   void CheckSize(const size_t size) const {
     if (size > static_cast<size_t>(end - ptr)) {
-      throw InvalidInputException(
-        "Unexpected end of binary data at position %zu",
-        static_cast<size_t>(ptr - beg));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                      ERR_MSG("Unexpected end of binary data at position ",
+                              static_cast<size_t>(ptr - beg)));
     }
   }
 

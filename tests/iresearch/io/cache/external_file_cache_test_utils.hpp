@@ -53,11 +53,37 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace duckdb::cache_test {
+
+class FileCacheTest : public TestBase {
+ protected:
+  static void SetUpTestSuite() {
+    tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
+    ClearReleasedCopies();
+  }
+
+  void TearDown() override {
+    ClearReleasedCopies();
+    TestBase::TearDown();
+  }
+
+ private:
+  static void ClearReleasedCopies() {
+    auto& buffers = irs::Runtime::Get().Buffers();
+    if (buffers.GetUsedSwap() != 0) {
+      const auto limit = buffers.GetMaxSwap();
+      buffers.SetSwapLimit(0);
+      buffers.SetSwapLimit(limit);
+    }
+  }
+};
 
 constexpr idx_t BLOCK = ExternalFileCache::DEFAULT_BLOCK_SIZE;
 constexpr idx_t PIECE_SIZE = 4ULL * 1024ULL * 1024ULL;
@@ -85,7 +111,8 @@ class CountingSourceFileSystem : public LocalFileSystem {
       lock.Await(absl::Condition(&released));
       if (failures > 0) {
         failures--;
-        throw IOException("injected read failure");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                        ERR_MSG("injected read failure"));
       }
       delay = latency +
               absl::Seconds(bandwidth > 0 ? double(nr_bytes) / bandwidth : 0);
@@ -120,7 +147,8 @@ class CountingSourceFileSystem : public LocalFileSystem {
         lock.Await(absl::Condition(&let_in));
         if (failures > 0) {
           failures--;
-          throw IOException("injected read failure");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                          ERR_MSG("injected read failure"));
         }
       }
       if (targets[i].data) {

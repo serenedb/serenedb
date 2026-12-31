@@ -1,0 +1,73 @@
+statement ok
+PREPARE switch_hero AS
+SELECT remap_struct($1, NULL::STRUCT(hero VARCHAR, backpack STRUCT(gold INTEGER, ward VARCHAR)),
+                    {'hero': 'copied', 'backpack': ('bag', {'gold': 'bounty'})},
+                    {'backpack': {'ward': 'sentry'}}) AS disguise;
+
+query
+EXECUTE switch_hero({'copied': 'Pudge', 'bag': {'bounty': 322}});
+----
+disguise
+(Pudge,"(322,sentry)")
+
+query
+EXECUTE switch_hero({'bag': {'bounty': 42::SMALLINT}, 'copied': 'Chinchopa'});
+----
+disguise
+(Chinchopa,"(42,sentry)")
+
+statement ok
+DEALLOCATE switch_hero;
+
+statement error
+SELECT remap_struct({'bag': {'gold': 322}}, NULL::STRUCT(stolen STRUCT(bounty INTEGER)),
+                    {'stolen': {'bounty': 'gold'}}, NULL);
+----
+db error: ERROR: Remap keys for remap_struct needs to be an unnamed struct
+
+
+statement error
+SELECT remap_struct({'bag': {'gold': 322}}, NULL::STRUCT(stolen STRUCT(bounty INTEGER)),
+                    {'stolen': ('bag', {'bounty': 'gold'}, 'sentry')}, NULL);
+----
+db error: ERROR: Remap keys for remap_struct needs to have two children
+
+
+statement error
+SELECT remap_struct({'bag': {'gold': 322}}, NULL::STRUCT(stolen STRUCT(bounty INTEGER)),
+                    {'stolen': ('bag', 'gold')}, NULL);
+----
+db error: ERROR: Remap keys for remap_struct need to be varchar and struct
+
+
+statement error
+SELECT remap_struct({'gold': 322}, NULL::STRUCT(bounty INTEGER), {'bounty': 1}, NULL);
+----
+db error: ERROR: Remap keys for remap_struct needs to be a string or struct
+
+
+statement error
+SELECT remap_struct({'gold': 322}, NULL::STRUCT(bounty INTEGER), {'bounty': 'gold'}, {'sentry': 1});
+----
+db error: ERROR: Default value sentry not found for remap
+
+
+statement error
+SELECT remap_struct({'hero': 'Pudge'}, NULL::STRUCT(hero VARCHAR, bounty INTEGER),
+                    {'hero': 'hero'}, {'bounty': {'gold': 322}});
+----
+db error: ERROR: Default value is a struct - target value should be a nested type, is 'INTEGER'
+
+
+statement error
+SELECT remap_struct({'hero': 'Pudge'}, NULL::STRUCT(hero VARCHAR, bounty INTEGER),
+                    {'hero': 'hero'}, 322);
+----
+db error: ERROR: The defaults provided to 'remap_struct' should be of type STRUCT if they're not NULL
+
+
+statement error
+SELECT remap_struct({'hero': 'Pudge'}, NULL::STRUCT(hero VARCHAR, bounty INTEGER),
+                    {'hero': 'hero'}, ('Chinchopa', 322));
+----
+db error: ERROR: The defaults have to be either NULL or a named STRUCT, not an unnamed struct

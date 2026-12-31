@@ -26,7 +26,8 @@
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/cache.hpp"
@@ -37,8 +38,7 @@
 #include "parquet_types.h"
 #include "server/formats/parquet/column_schema.hpp"
 #include "server/formats/parquet/crypto.hpp"
-#include "server/formats/parquet/decoder/byte_stream_split.hpp"
-#include "server/formats/parquet/decoder/delta_binary_packed.hpp"
+#include "server/formats/parquet/decoder/buffered.hpp"
 #include "server/formats/parquet/decoder/delta_byte_array.hpp"
 #include "server/formats/parquet/decoder/delta_length_byte_array.hpp"
 #include "server/formats/parquet/decoder/dictionary.hpp"
@@ -89,8 +89,8 @@ struct ColumnReaderInput {
 };
 
 class ColumnReader {
-  friend class ByteStreamSplitDecoder;
-  friend class DeltaBinaryPackedDecoder;
+  template<typename DECODER>
+  friend class BufferedDecoder;
   friend class DeltaByteArrayDecoder;
   friend class DeltaLengthByteArrayDecoder;
   friend class DictionaryDecoder;
@@ -235,8 +235,9 @@ class ColumnReader {
   virtual void PlainFilter(std::shared_ptr<ResizeableBuffer>& plain_data,
                            uint8_t* defines, idx_t num_values, Vector& result,
                            SelectionVector& sel, idx_t& approved_tuple_count) {
-    throw InternalException(
-      "PlainFilter called on a column reader that does not filter plain pages");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("PlainFilter called on a column reader that does "
+                            "not filter plain pages"));
   }
   void DirectFilter(ColumnReaderInput& input, Vector& result,
                     const TableFilter& filter, TableFilterState& filter_state,

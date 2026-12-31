@@ -16,6 +16,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -149,8 +151,7 @@ std::unique_ptr<CsvSniffScanner> CSVSniffer::FileScanner(
 idx_t CSVSniffer::LinesAboveRows(idx_t columns) const {
   CsvColumnCounter counter(
     *buffer_manager, options,
-    RowDialect::DuckDB(
-      CsvGrammar::For(options.dialect_options.state_machine_options)),
+    RowDialect::For(options, options.dialect_options.state_machine_options),
     std::make_shared<CSVErrorHandler>(true), RowsPerFile());
   const auto& rows = counter.ParseChunk().rows;
   const auto first = absl::c_find_if(
@@ -248,8 +249,8 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff(const optional_idx skip) {
   const idx_t max_rows = RowsPerFile();
   const auto& dialect = options.dialect_options.state_machine_options;
   CsvColumnCounter counter(*buffer_manager, options,
-                           RowDialect::DuckDB(CsvGrammar::For(dialect)),
-                           error_handler, max_rows);
+                           RowDialect::For(options, dialect), error_handler,
+                           max_rows);
   const auto& rows = counter.ParseChunk().rows;
   if (rows.empty()) {
     // The file is an empty file, we just return
@@ -275,9 +276,8 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff(const optional_idx skip) {
   }
 
   // Gather Types
-  for (idx_t i = 0; i < rows[0].columns; i++) {
-    best_sql_types_candidates_per_column_idx[i] = options.auto_type_candidates;
-  }
+  best_sql_types_candidates_per_column_idx.assign(rows[0].columns,
+                                                  options.auto_type_candidates);
   SniffTypes(data_chunk, *state_machine,
              best_sql_types_candidates_per_column_idx, start_row);
 
@@ -366,7 +366,7 @@ SnifferResult CSVSniffer::AdaptiveSniff(const CSVSchema& file_schema) {
   if (!file_options.AnySet() &&
       !file_schema.SchemasMatch(error, full, options.file_path, false) &&
       !options.ignore_errors.GetValue()) {
-    throw InvalidInputException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
   }
   return full;
 }
@@ -460,7 +460,7 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
     }
   }
   if (!error.empty() && force_match) {
-    throw InvalidInputException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
   }
   options.was_type_manually_set = manually_set;
   if (set_columns.IsSet()) {

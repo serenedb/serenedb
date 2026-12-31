@@ -21,6 +21,7 @@
 #pragma once
 
 #include <bitset>
+#include <exception>
 #include <optional>
 #include <span>
 
@@ -129,13 +130,14 @@ class CsvColumnCounter {
 
  public:
   std::shared_ptr<CSVErrorHandler> error_handler;
-  ErrorData failure;
+  std::exception_ptr failure;
   std::optional<CsvSampleShape> shape;
 
  private:
   bool AtEnd() const;
   bool NextBoundary(idx_t& boundary) const;
   bool CheckRows(idx_t first);
+  bool IsEndMarker(const RowCount& row) const;
   std::string LineText(idx_t begin, idx_t end) const;
   bool LineTooLong(idx_t begin, idx_t end);
 

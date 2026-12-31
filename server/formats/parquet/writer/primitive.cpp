@@ -24,7 +24,8 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/primitive_dictionary.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -209,13 +210,8 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState& state_p) {
     hdr.data_page_header.definition_level_encoding = Encoding::RLE;
     hdr.data_page_header.repetition_level_encoding = Encoding::RLE;
 
-    write_info.temp_writer = std::make_unique<MemoryStream>(
-      BufferAllocator::Get(writer.GetContext()),
-      std::max<idx_t>(std::bit_ceil(page_info.estimated_page_size),
-                      MemoryStream::DEFAULT_INITIAL_CAPACITY));
     write_info.write_count = page_info.empty_count;
     write_info.max_write_count = page_info.row_count;
-    write_info.page_state = InitializePageState(state, page_idx);
 
     write_info.compressed_size = 0;
     write_info.compressed_data = nullptr;
@@ -227,46 +223,30 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState& state_p) {
   NextPage(state);
 }
 
-void PrimitiveColumnWriter::WriteLevels(Allocator& allocator,
-                                        WriteStream& temp_writer,
+void PrimitiveColumnWriter::WriteLevels(MemoryStream& temp_writer,
                                         std::span<const uint16_t> levels,
                                         idx_t max_value, idx_t offset,
                                         idx_t count, optional_idx null_count) {
   // For definition levels: the column is REQUIRED, nothing to encode.
   // For repetition levels: the column is not repeated, every value appears
   // exactly once, nothing to encode.
-  if (max_value == 0) {
+  if (max_value == 0 || levels.empty() || count == 0) {
     return;
   }
 
-  if (levels.empty() || count == 0) {
-    return;
-  }
-
-  // write the levels using the RLE-BP encoding
-  const auto bit_width = std::bit_width(max_value);
-  RleBpEncoder rle_encoder(bit_width);
-
-  // have to write to an intermediate stream first because we need to know the
-  // size
-  MemoryStream intermediate_stream(allocator);
-
-  rle_encoder.BeginWrite();
+  const auto size_position = temp_writer.GetPosition();
+  temp_writer.Write<uint32_t>(0);
+  const auto levels_position = temp_writer.GetPosition();
+  RleBpEncoder encoder(std::bit_width(max_value));
   if (null_count.IsValid() && null_count.GetIndex() == 0) {
-    // Fast path: no nulls
-    rle_encoder.WriteMany(intermediate_stream, levels[0], count);
+    encoder.WriteRepeated(levels[0], count);
   } else {
-    for (idx_t i = offset; i < offset + count; i++) {
-      rle_encoder.WriteValue(intermediate_stream, levels[i]);
-    }
+    encoder.Write(temp_writer, levels.subspan(offset, count));
   }
-  rle_encoder.FinishWrite(intermediate_stream);
-
-  // start off by writing the byte count as a uint32_t
-  temp_writer.Write(NumericCast<uint32_t>(intermediate_stream.GetPosition()));
-  // copy over the written data
-  temp_writer.WriteData(intermediate_stream.GetData(),
-                        intermediate_stream.GetPosition());
+  encoder.Finish(temp_writer);
+  Store<uint32_t>(
+    NumericCast<uint32_t>(temp_writer.GetPosition() - levels_position),
+    temp_writer.GetData() + size_position);
 }
 
 void PrimitiveColumnWriter::NextPage(PrimitiveColumnWriterState& state) {
@@ -280,17 +260,21 @@ void PrimitiveColumnWriter::NextPage(PrimitiveColumnWriterState& state) {
   }
   auto& page_info = state.page_info[state.current_page];
   auto& write_info = state.write_info[state.current_page];
+  write_info.temp_writer = std::make_unique<MemoryStream>(
+    BufferAllocator::Get(writer.GetContext()),
+    std::max<idx_t>(std::bit_ceil(page_info.estimated_page_size),
+                    MemoryStream::DEFAULT_INITIAL_CAPACITY));
+  write_info.page_state = InitializePageState(state, state.current_page);
   state.current_page++;
 
   auto& temp_writer = *write_info.temp_writer;
 
   // write the repetition levels
-  auto& allocator = BufferAllocator::Get(writer.GetContext());
-  WriteLevels(allocator, temp_writer, state.repetition_levels, MaxRepeat(),
+  WriteLevels(temp_writer, state.repetition_levels, MaxRepeat(),
               page_info.offset, page_info.row_count);
 
   // write the definition levels
-  WriteLevels(allocator, temp_writer, state.definition_levels, MaxDefine(),
+  WriteLevels(temp_writer, state.definition_levels, MaxDefine(),
               page_info.offset, page_info.row_count,
               state.null_count + state.parent_null_count);
 }
@@ -307,12 +291,14 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState& state) {
   auto& hdr = write_info.page_header;
 
   FlushPageState(temp_writer, write_info.page_state.get());
+  write_info.page_state.reset();
 
   // now that we have finished writing the data we know the uncompressed size
   if (temp_writer.GetPosition() > idx_t(std::numeric_limits<int32_t>::max())) {
-    throw InternalException(
-      "Parquet writer: %d uncompressed page size out of range for type integer",
-      temp_writer.GetPosition());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Parquet writer: ", temp_writer.GetPosition(),
+              " uncompressed page size out of range for type integer"));
   }
   hdr.uncompressed_page_size =
     UnsafeNumericCast<int32_t>(temp_writer.GetPosition());
@@ -335,8 +321,9 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState& state) {
 idx_t PrimitiveColumnWriter::GetRowSize(
   const Vector& vector, const idx_t index,
   const PrimitiveColumnWriterState& state) const {
-  throw InternalException(
-    "GetRowSize unsupported for struct/list column writers");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("GetRowSize unsupported for struct/list column writers"));
 }
 
 void PrimitiveColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
@@ -348,7 +335,8 @@ void PrimitiveColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
   while (remaining > 0) {
     auto& write_info = state.write_info[state.current_page - 1];
     if (!write_info.temp_writer) {
-      throw InternalException("Writes are not correctly aligned!?");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Writes are not correctly aligned!?"));
     }
     auto& temp_writer = *write_info.temp_writer;
     idx_t write_count = std::min<idx_t>(
@@ -599,11 +587,13 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
 
 void PrimitiveColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
                                             ColumnWriterStatistics* stats) {
-  throw InternalException("This page does not have a dictionary");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("This page does not have a dictionary"));
 }
 
 idx_t PrimitiveColumnWriter::DictionarySize(PrimitiveColumnWriterState& state) {
-  throw InternalException("This page does not have a dictionary");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("This page does not have a dictionary"));
 }
 
 void PrimitiveColumnWriter::WriteDictionary(

@@ -16,6 +16,8 @@
 #include <tuple>
 #include <type_traits>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/executor/errors.hpp"
 #include "iresearch/vector/executor/scalar.hpp"
@@ -93,8 +95,7 @@ struct VariadicExecutor {
   template<typename... ARGS>
   struct ExecutePolicy {
     static constexpr bool SPECIALIZE_FLAT = SpecializeFlat<ARGS...>();
-    static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = false;
-    static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = false;
+    static constexpr bool SPECIALIZE_GENERIC_SELECTIONS = false;
     static constexpr bool PRESERVE_RESULT_VALIDITY = false;
   };
 
@@ -125,10 +126,11 @@ struct VariadicExecutor {
     idx_t count = inputs[0].get().size();
     for (idx_t i = 1; i < N; i++) {
       if (inputs[i].get().size() != count) {
-        throw InternalException(
-          "Mismatch in input vector sizes for VariadicExecutor - expected %d "
-          "rows but got %d",
-          count, inputs[i].get().size());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Mismatch in input vector sizes for VariadicExecutor - expected ",
+            count, " rows but got ", inputs[i].get().size()));
       }
     }
     return count;

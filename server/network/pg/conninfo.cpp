@@ -384,7 +384,7 @@ bool ParseServiceFile(const std::string& path, std::string_view service,
                                    "\", line ", number));
     }
     if (!values[*index]) {
-      values[*index] = std::string{text.substr(separator + 1)};
+      values[*index] = text.substr(separator + 1);
     }
   }
   return found;
@@ -769,7 +769,7 @@ bool NamesServerFiles(std::string_view conninfo) {
   Values values;
   try {
     values = ParseValues(conninfo);
-  } catch (const SqlException&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   if (const auto& root = values[KeywordIndex("sslrootcert")];

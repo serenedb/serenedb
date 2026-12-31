@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/csv/read_csv.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -28,7 +30,8 @@ CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
   : file(file_p),
     buffer_manager(std::move(buffer_manager_p)),
     error_handler(std::make_shared<CSVErrorHandler>(
-      options_p.ignore_errors.GetValue(), options_p.RejectTolerance())),
+      options_p.SkipsRows(), options_p.RejectTolerance(),
+      options_p.ignore_errors.GetValue())),
     options(std::move(options_p)) {
   // Initialize Buffer Manager
   if (!buffer_manager) {
@@ -49,7 +52,7 @@ CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
   auto& dialect = options.dialect_options.state_machine_options;
   if (dialect.new_line == NewLineIdentifier::NOT_SET) {
     dialect.new_line =
-      CSVSniffer::DetectNewLineDelimiter(*buffer_manager, dialect);
+      CSVSniffer::DetectNewLineDelimiter(*buffer_manager, options, dialect);
   }
   state_machine = std::make_shared<CSVStateMachine>(options);
 }
@@ -105,10 +108,11 @@ void CSVFileScan::InitializeFileNamesTypes() {
 
 void CSVFileScan::AddVirtualColumn(column_t virtual_column_id) {
   if (virtual_column_id != MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-    throw InternalException(
-      "CSV reader only supports file_row_number as a virtual column (got id "
-      "%d)",
-      virtual_column_id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "CSV reader only supports file_row_number as a virtual column (got id ",
+        virtual_column_id, ")"));
   }
   file_row_number_idx = column_ids.size() - 1;
 }

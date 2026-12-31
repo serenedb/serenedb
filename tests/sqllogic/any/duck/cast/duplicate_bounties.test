@@ -1,0 +1,29 @@
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SELECT count(*) AS ticks, count(duplicate) AS paid_twice, count(denied) AS invalid_keys,
+       count(rewards) AS valid_maps, sum(rewards[322]) AS total
+FROM (
+    SELECT TRY_CAST(MAP {'322': '100', '0322': '200'} AS MAP(INTEGER, INTEGER)) AS duplicate,
+           TRY_CAST(MAP {'Pudge': '322'} AS MAP(INTEGER, INTEGER)) AS denied,
+           TRY_CAST(MAP {'322': '3', '420': 'Chinchopa'} AS MAP(INTEGER, INTEGER)) AS rewards
+    FROM range(4097)
+) bounties;
+----
+ticks	paid_twice	invalid_keys	valid_maps	total
+4097	0	0	4097	12291
+
+query
+SELECT id, reward IS NULL AS rejected, reward[322] AS gold, reward[420] IS NULL AS missing
+FROM (
+    SELECT id, TRY_CAST(CASE WHEN id = 2048 THEN MAP {'0322': '25', '322': '42'}
+                            ELSE MAP {'322': '25', '420': 'pord weather'} END
+                        AS MAP(INTEGER, INTEGER)) AS reward
+    FROM range(2050) t(id)
+) bounties WHERE id >= 2047 ORDER BY id;
+----
+id	rejected	gold	missing
+2047	f	25	t
+2048	t	NULL	t
+2049	f	25	t

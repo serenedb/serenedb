@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -19,17 +21,20 @@ struct ConstantVector {
   template<typename T>
   static void VerifyVectorType(const Vector& vector) {
     if (!StorageTypeCompatible<T>(vector.GetType().InternalType())) {
-      throw InternalException(
-        "Expected vector of type %s, but found vector of type %s",
-        GetTypeId<T>(), vector.GetType().InternalType());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Expected vector of type ",
+                magic_enum::enum_name(GetTypeId<T>()),
+                ", but found vector of type ",
+                magic_enum::enum_name(vector.GetType().InternalType())));
     }
   }
 
   static void VerifyConstantVector(const Vector& vector) {
     if (vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-      throw InternalException(
-        "Operation requires a constant vector but a non-constant vector was "
-        "encountered");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operation requires a constant vector but a "
+                              "non-constant vector was encountered"));
     }
   }
 

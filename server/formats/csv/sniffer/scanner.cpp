@@ -21,6 +21,7 @@
 #include "server/formats/csv/sniffer/scanner.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <algorithm>
 #include <bit>
@@ -176,7 +177,7 @@ idx_t CsvColumnCounter::SkipRows(CSVBufferManager& buffer_manager,
   if (rows == 0) {
     return 0;
   }
-  RowSkip skip(dialect, rows);
+  RowSkip skip(dialect.SkippedLines(), rows);
   idx_t offset = 0;
   for (idx_t index = 0;; index++) {
     auto handle = buffer_manager.GetBuffer(index);
@@ -330,6 +331,7 @@ RowDialect CountingDialect(const RowDialect& dialect,
   }
   if (absent(result.escape) || (result.strict && quote_absent)) {
     result.escape = '\0';
+    result.backslash = false;
     if (result.strict || quote_absent) {
       result.escape_in_quotes = false;
       result.unquoted_escape = false;
@@ -386,6 +388,11 @@ bool CsvColumnCounter::CheckRows(idx_t first) {
         return false;
       }
     }
+    if (IsEndMarker(row)) {
+      rows.resize(i);
+      finished = true;
+      return false;
+    }
     if (row.end != DConstants::INVALID_INDEX) {
       LineTooLong(row.begin, row.end);
     }
@@ -401,6 +408,17 @@ bool CsvColumnCounter::CheckRows(idx_t first) {
     }
   }
   return true;
+}
+
+bool CsvColumnCounter::IsEndMarker(const RowCount& row) const {
+  if (!lexer.Dialect().backslash || row.columns != 1 ||
+      row.end == DConstants::INVALID_INDEX) {
+    return false;
+  }
+  const auto& bytes = *window.bytes;
+  const std::string_view line{bytes.data + (row.begin - bytes.offset),
+                              row.end - row.begin};
+  return absl::StripTrailingAsciiWhitespace(line) == "\\.";
 }
 
 const CsvColumnCounts& CsvColumnCounter::ParseChunk() {

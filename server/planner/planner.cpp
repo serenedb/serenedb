@@ -15,10 +15,9 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -179,8 +178,9 @@ static void CheckParameterGaps(const SQLStatement& statement) {
   while (parameters.contains(absl::StrCat(unused))) {
     unused++;
   }
-  throw ParameterNotAllowedException(
-    "could not determine data type of parameter $%d", unused);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+    ERR_MSG("could not determine data type of parameter $", unused));
 }
 
 std::unique_ptr<LogicalOperator> Planner::Decorrelate(
@@ -199,12 +199,8 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   return bound;
 }
 
-static bool IsMissingName(const std::exception& exception) {
-  if (!dynamic_cast<const irs::SqlException*>(&exception) &&
-      !ErrorData{exception}.ExtraInfo().contains("sqlstate")) {
-    return false;
-  }
-  switch (irs::pg::ToSqlError(exception).errcode) {
+static bool IsMissingName(const irs::SqlError& error) {
+  switch (error.Code()) {
     case ERRCODE_UNDEFINED_COLUMN:
     case ERRCODE_UNDEFINED_FUNCTION:
     case ERRCODE_UNDEFINED_OBJECT:
@@ -223,6 +219,11 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   BoundParameterMap parameters{parameter_data, &parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
+  const auto leave_unresolved = [&] {
+    names = {"unknown"};
+    types = {LogicalTypeId::UNKNOWN};
+    resolved = false;
+  };
   try {
     auto timer =
       QueryProfiler::Get(context).StartTimer<MetricPlannerBindingTime>();
@@ -234,19 +235,18 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
       PlannerPassInput input{context, *binder};
       sdb::optimizer::WrapVariantOutputs(input, bound);
       plan = std::move(bound.plan);
+    } else {
+      binder->Reads().Keep(std::move(bound.plan));
     }
     names = std::move(bound.names);
     types = std::move(bound.types);
-  } catch (const std::exception& ex) {
-    const auto type = ErrorData{ex}.Type();
-    if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
-        (!parameters.assumes_result_types || Exception::IsSystemError(type) ||
-         IsMissingName(ex))) {
+  } catch (const irs::ParameterNotResolved&) {
+    leave_unresolved();
+  } catch (const irs::SqlError& error) {
+    if (!parameters.assumes_result_types || IsMissingName(error)) {
       throw;
     }
-    names = {"unknown"};
-    types = {LogicalTypeId::UNKNOWN};
-    resolved = false;
+    leave_unresolved();
   }
   CheckParameterGaps(*statement);
   if (plan) {
@@ -275,6 +275,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
   CreatePlan(std::move(statement));
+  properties.always_require_rebind |= prepared->uses && prepared->uses->files;
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);

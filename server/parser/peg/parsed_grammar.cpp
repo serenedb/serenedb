@@ -50,7 +50,8 @@ optional_ptr<const ParsedGrammarRule> ParsedGrammar::GetRule(
 ParsedGrammarRule& ParsedGrammar::GetMutableRule(std::string_view rule_name) {
   auto entry = rules.find(rule_name);
   if (entry == rules.end()) {
-    throw InvalidInputException("Grammar rule '%s' does not exist", rule_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Grammar rule '", rule_name, "' does not exist"));
   }
   return *entry->second;
 }
@@ -60,7 +61,8 @@ ParsedGrammarRule ParsedGrammar::ParseSingleRule(
   PEGParser parser;
   parser.ParseRules(rule_definition.c_str());
   if (parser.rules.size() != 1) {
-    throw InvalidInputException("Expected exactly one PEG rule definition");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Expected exactly one PEG rule definition"));
   }
   auto& [name, rule] = parser.rules.front();
   return ParsedGrammarRule(name.GetString(), std::move(rule));
@@ -87,7 +89,8 @@ void ParsedGrammar::AddParsedRule(ParsedGrammarRule rule) {
   auto parsed = std::make_unique<ParsedGrammarRule>(std::move(rule));
   const auto& name = parsed->name;
   if (!rules.try_emplace(name, std::move(parsed)).second) {
-    throw InvalidInputException("Grammar rule '%s' already exists", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Grammar rule '", name, "' already exists"));
   }
 }
 
@@ -103,7 +106,8 @@ void ParsedGrammar::ReplaceRule(const std::string& rule_definition,
   auto rule = ParseSingleRule(rule_definition);
   auto entry = rules.find(rule.name);
   if (entry == rules.end()) {
-    throw InvalidInputException("Grammar rule '%s' does not exist", rule.name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Grammar rule '", rule.name, "' does not exist"));
   }
   RegisterStrings(rule.recipe);
   rule.transform = transform;
@@ -121,8 +125,10 @@ void ParsedGrammar::AddTerminalRuleOverride(
   const std::string& rule_name,
   terminal_rule_matcher_factory_t matcher_factory) {
   if (!matcher_factory) {
-    throw InvalidInputException(
-      "Cannot add an empty terminal rule matcher factory for '%s'", rule_name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Cannot add an empty terminal rule matcher factory for '",
+              rule_name, "'"));
   }
   terminal_rule_override_callbacks.emplace_back(
     [rule_name, matcher_factory = std::move(matcher_factory)](
@@ -137,14 +143,15 @@ void ParsedGrammar::AddTerminalRuleOverride(
   terminal_rule_overrides_t& overrides, const std::string& rule_name,
   std::unique_ptr<Matcher> matcher) {
   if (!matcher) {
-    throw InvalidInputException(
-      "Cannot add an empty terminal rule override for '%s'", rule_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot add an empty terminal rule override for '",
+                            rule_name, "'"));
   }
-  if (overrides.count(rule_name)) {
-    throw InvalidInputException(
-      "Terminal rule override for '%s' already exists", rule_name);
+  if (!overrides.try_emplace(rule_name, std::move(matcher)).second) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Terminal rule override for '", rule_name, "' already exists"));
   }
-  overrides.emplace(rule_name, std::move(matcher));
 }
 
 }  // namespace duckdb

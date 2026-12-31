@@ -12,10 +12,10 @@
 #include "server/planner/operator/projection.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/result_modifier.hpp"
@@ -76,30 +76,14 @@ bool LogicalProjection::RebindToInput(Expression& expression) const {
     expression, [&](Expression& child) { return RebindToInput(child); });
 }
 
-void LogicalProjection::ResolveTypes() {
-  for (auto& expr : expressions) {
-    types.push_back(expr->GetReturnType());
-  }
-}
-
-std::vector<TableIndex> LogicalProjection::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
-std::string LogicalProjection::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
-}
+void LogicalProjection::ResolveTypes() { AppendTypesOf(expressions); }
 
 const Expression& LogicalProjection::GetExpression(
   ColumnBinding binding) const {
   if (binding.table_index != table_index) {
-    throw InternalException(
-      "LogicalProjection::GetExpression - table index mismatch");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("LogicalProjection::GetExpression - table index mismatch"));
   }
   return *expressions[binding.column_index];
 }

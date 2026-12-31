@@ -29,7 +29,8 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -122,10 +123,8 @@ class TemporalCast {
       }
     } else if constexpr (std::is_same_v<SRC, date_t>) {
       timestamp_t micros;
-      if (input == date_t::infinity()) {
-        micros = timestamp_t::infinity();
-      } else if (input == date_t::ninfinity()) {
-        micros = timestamp_t::ninfinity();
+      if (!input.IsFinite()) {
+        micros = Timestamp::FromInfinity(input);
       } else if (!Timestamp::TryFromDatetime(input, dtime_t(0), micros)) {
         return false;
       }
@@ -179,7 +178,8 @@ class TemporalCast {
         Timestamp::ThrowInfiniteTime(std::is_same_v<DST, dtime_ns_t> ? "TIME_NS"
                                                                      : "TIME");
       }
-      throw ConversionException(std::string{ErrorText<SRC, DST>()});
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG((ErrorText<SRC, DST>())));
     }
     return result;
   }

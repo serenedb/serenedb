@@ -13,12 +13,14 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
-#include "iresearch/types/double_na_equal.hpp"
+#include "iresearch/types/float_bits.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/interval_exact.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -74,10 +76,10 @@ constexpr PhysicalType GetTypeId() {
   } else if constexpr (std::is_same_v<TYPE, timestamp_tz_ns_t>) {
     return PhysicalType::INT64;
   } else if constexpr (std::is_same_v<TYPE, float> ||
-                       std::is_same_v<TYPE, float_na_equal>) {
+                       std::is_same_v<TYPE, FloatBits<float>>) {
     return PhysicalType::FLOAT;
   } else if constexpr (std::is_same_v<TYPE, double> ||
-                       std::is_same_v<TYPE, double_na_equal>) {
+                       std::is_same_v<TYPE, FloatBits<double>>) {
     return PhysicalType::DOUBLE;
   } else if constexpr (std::is_same_v<TYPE, const char*> ||
                        std::is_same_v<TYPE, char*> ||

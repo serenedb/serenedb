@@ -21,7 +21,7 @@
 #include "server/remote/clickhouse/session.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -181,6 +181,7 @@ class RelationReader final {
       SetKey();
     }
     _object->own = std::move(_own);
+    _object->version = _version.Hash();
     _object->named_only = _object->columns.empty();
     _found(std::move(*_object));
     _object.reset();
@@ -192,10 +193,11 @@ class RelationReader final {
     const auto engine = TextAt(chunk, Field::Engine, row);
     const auto comment = TextAt(chunk, Field::Comment, row);
     _primary_key = TextAt(chunk, Field::PrimaryKey, row);
+    _version = {};
+    _version.Add(engine, comment, _primary_key);
     _object.emplace(RemoteObject{
       .path = {std::string{_database}, std::string{relation}},
       .comment = std::string{comment},
-      .version = absl::HashOf(engine, comment, std::string_view{_primary_key}),
       .kind = engine.ends_with("View") ? catalog::RemoteKind::View
                                        : catalog::RemoteKind::Table,
     });
@@ -210,8 +212,7 @@ class RelationReader final {
     const auto kind = TextAt(chunk, Field::DefaultKind, row);
     const auto value = TextAt(chunk, Field::Default, row);
     const auto comment = TextAt(chunk, Field::ColumnComment, row);
-    _object->version = absl::HashOf(_object->version, column, type, in_key,
-                                    kind, value, comment);
+    _version.Add(column, type, in_key, kind, value, comment);
     if (in_key) {
       _key.push_back(static_cast<uint32_t>(_object->columns.size()));
     }
@@ -257,6 +258,7 @@ class RelationReader final {
   std::unique_ptr<ClickHouseOwn> _own;
   std::vector<uint32_t> _key;
   std::string _primary_key;
+  absl::StableHasher _version;
 };
 
 class Cursor final : public SqlCursor {
@@ -556,10 +558,7 @@ class ClickHouseSession final : public SqlSession {
                                              _settings.binary_as_blob);
                        }
                      });
-    } catch (const irs::SqlException& e) {
-      if (e.error().errcode != ERRCODE_SYNTAX_ERROR) {
-        throw;
-      }
+    } catch (const irs::SyntaxError&) {
     }
     query.own = std::move(own);
     return query;
@@ -618,10 +617,7 @@ class ClickHouseSession final : public SqlSession {
             marks.emplace_back(TextAt(chunk, 0, row));
           }
         });
-    } catch (const irs::SqlException& e) {
-      if (e.error().errcode == ERRCODE_QUERY_CANCELED) {
-        throw;
-      }
+    } catch (const irs::SqlError&) {
       return parts;
     }
     std::string from;

@@ -119,11 +119,16 @@ irs::NotesFor NotesOfScan(const ScanGlobalState& g,
                                states.State(*g.client_context, *cf.filter)));
     }
   }
-  const bool came_before = irs::FilterMemory::CameBefore(filters);
   if (!fast) {
     return irs::NotesFor::EachFilter;
   }
-  return came_before ? irs::NotesFor::AllFilters : irs::NotesFor::Nothing;
+  const auto segment =
+    absl::c_find_if(g.reader, [](const irs::SegmentView& segment) {
+      return irs::FilterMemory::Fits(segment.Docs());
+    });
+  return segment->Base().Reader().Filters().CameBefore(filters)
+           ? irs::NotesFor::AllFilters
+           : irs::NotesFor::Nothing;
 }
 
 bool NotesEveryRow(const ScanGlobalState& g) {

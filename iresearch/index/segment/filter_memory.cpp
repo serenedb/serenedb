@@ -83,12 +83,6 @@ uint64_t UpdatedPieces(std::span<const FilterOnColumn> filters,
 EmptyPlaces::EmptyPlaces(uint64_t rows)
   : _vectors(WordsOf(rows)), _pieces(WordsOf(rows)) {}
 
-EmptyPlaces::~EmptyPlaces() {
-  for (auto& pieces : _pieces) {
-    delete[] pieces.load(std::memory_order_relaxed);
-  }
-}
-
 void EmptyPlaces::AddVectors(uint64_t word, uint64_t vectors) noexcept {
   if ((Vectors(word) & vectors) != vectors) {
     _vectors[word].fetch_or(vectors, std::memory_order_relaxed);
@@ -97,7 +91,8 @@ void EmptyPlaces::AddVectors(uint64_t word, uint64_t vectors) noexcept {
 
 void EmptyPlaces::AddPieces(uint64_t vector, uint64_t pieces) {
   if (pieces != ~uint64_t{0}) {
-    auto& known = PiecesOf(vector / 64)[vector % 64];
+    auto& known = _pieces[vector / 64].Get(
+      [] { return std::make_unique<Word[]>(64); })[vector % 64];
     pieces |= known.load(std::memory_order_relaxed);
     known.store(pieces, std::memory_order_relaxed);
     if (pieces != ~uint64_t{0}) {
@@ -107,23 +102,16 @@ void EmptyPlaces::AddPieces(uint64_t vector, uint64_t pieces) {
   AddVectors(vector / 64, uint64_t{1} << (vector % 64));
 }
 
-EmptyPlaces::Word* EmptyPlaces::PiecesOf(uint64_t word) {
-  auto* pieces = _pieces[word].load(std::memory_order_acquire);
-  if (!pieces) {
-    auto fresh = std::make_unique<Word[]>(64);
-    if (_pieces[word].compare_exchange_strong(pieces, fresh.get(),
-                                              std::memory_order_acq_rel,
-                                              std::memory_order_acquire)) {
-      pieces = fresh.release();
-    }
-  }
-  return pieces;
-}
-
 bool FilterMemory::CameBefore(uint64_t filters_hash) noexcept {
-  static std::array<std::atomic<uint64_t>, 4096> last;
-  return last[filters_hash % last.size()].exchange(
-           filters_hash, std::memory_order_relaxed) == filters_hash;
+  if (absl::c_any_of(_last_hashes, [&](const std::atomic<uint64_t>& last) {
+        return last.load(std::memory_order_relaxed) == filters_hash;
+      })) {
+    return true;
+  }
+  const auto next = _next_hash.fetch_add(1, std::memory_order_relaxed);
+  _last_hashes[next % _last_hashes.size()].store(filters_hash,
+                                                 std::memory_order_relaxed);
+  return false;
 }
 
 bool FilterMemory::Entry::FollowsFrom(
@@ -155,7 +143,9 @@ bool FilterMemory::Entry::HasAll(std::span<const FilterOnColumn> others) const {
 
 uint64_t FilterMemory::Bytes(size_t filters, uint64_t rows) noexcept {
   return sizeof(Entry) + filters * sizeof(Filter) + sizeof(EmptyPlaces) +
-         (VectorsOf(rows) + 2 * WordsOf(rows)) * sizeof(uint64_t);
+         VectorsOf(rows) * sizeof(uint64_t) +
+         WordsOf(rows) *
+           (sizeof(uint64_t) + sizeof(Lazy<std::unique_ptr<uint64_t[]>>));
 }
 
 bool FilterMemory::Fits(std::span<const FilterOnColumn> filters,

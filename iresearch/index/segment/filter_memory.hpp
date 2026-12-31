@@ -32,9 +32,8 @@
 #include <vector>
 
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/selection.hpp"
 
 namespace irs {
@@ -67,9 +66,6 @@ class EmptyPlaces {
   static constexpr uint64_t kPieceRows = STANDARD_VECTOR_SIZE / 64;
 
   explicit EmptyPlaces(uint64_t rows);
-  EmptyPlaces(const EmptyPlaces&) = delete;
-  EmptyPlaces& operator=(const EmptyPlaces&) = delete;
-  ~EmptyPlaces();
 
   uint64_t Vectors(uint64_t word) const noexcept {
     return _vectors[word].load(std::memory_order_relaxed);
@@ -78,7 +74,7 @@ class EmptyPlaces {
     if (Vectors(vector / 64) >> (vector % 64) & 1) {
       return ~uint64_t{0};
     }
-    const auto* pieces = _pieces[vector / 64].load(std::memory_order_acquire);
+    const auto* pieces = _pieces[vector / 64].TryGet();
     return pieces ? pieces[vector % 64].load(std::memory_order_relaxed) : 0;
   }
   void AddVectors(uint64_t word, uint64_t vectors) noexcept;
@@ -90,10 +86,8 @@ class EmptyPlaces {
  private:
   using Word = std::atomic<uint64_t>;
 
-  Word* PiecesOf(uint64_t word);
-
   std::vector<Word> _vectors;
-  std::vector<std::atomic<Word*>> _pieces;
+  std::vector<Lazy<std::unique_ptr<Word[]>>> _pieces;
 };
 
 enum class NotesFor : uint8_t {
@@ -114,11 +108,11 @@ class FilterMemory {
     containers::SmallVector<Places, 4> notes;
   };
 
-  static bool CameBefore(uint64_t filters_hash) noexcept;
   static bool Fits(uint64_t rows) noexcept {
     return Bytes(1, rows) <= rows / 8;
   }
 
+  bool CameBefore(uint64_t filters_hash) noexcept;
   bool Empty() const noexcept { return _empty.load(std::memory_order_relaxed); }
   Recalled Recall(std::span<const FilterOnColumn> filters, uint64_t rows,
                   NotesFor notes_for);
@@ -146,6 +140,8 @@ class FilterMemory {
   static uint64_t Bytes(size_t filters, uint64_t rows) noexcept;
   static bool Fits(std::span<const FilterOnColumn> filters, uint64_t rows);
 
+  std::array<std::atomic<uint64_t>, 64> _last_hashes{};
+  std::atomic<uint32_t> _next_hash{0};
   std::atomic<bool> _empty{true};
   absl::Mutex _mutex;
   std::vector<Entry> _entries ABSL_GUARDED_BY(_mutex);

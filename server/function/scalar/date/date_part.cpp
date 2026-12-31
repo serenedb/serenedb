@@ -20,6 +20,7 @@
 #include <utility>
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
@@ -1677,86 +1678,70 @@ std::unique_ptr<FunctionData> BindIntervalPart(BindScalarFunctionInput& input) {
   return nullptr;
 }
 
-template<typename OP, init_local_state_t DATE_CACHE = nullptr>
-ScalarFunctionSet GetGenericDatePartFunction(scalar_function_t date_func,
-                                             scalar_function_t ts_func) {
-  ScalarFunctionSet operator_set;
-  ScalarFunction date_fun({}, LogicalType::BIGINT, std::move(date_func),
-                          nullptr, OP::template PropagateStatistics<date_t>,
-                          DATE_CACHE);
-  date_fun.GetSignature().AddParameter("ts", LogicalType::DATE);
-  operator_set.AddFunction(date_fun);
-  ScalarFunction ts_fun({}, LogicalType::BIGINT, std::move(ts_func), nullptr,
-                        OP::template PropagateStatistics<timestamp_t>,
-                        DATE_CACHE);
-  ts_fun.GetSignature().AddParameter("ts", LogicalType::TIMESTAMP);
-  operator_set.AddFunction(ts_fun);
-  ScalarFunction interval_fun(
-    {}, LogicalType::BIGINT,
-    DatePart::UnaryFunction<interval_t, int64_t, OP>, BindIntervalPart<OP>);
-  interval_fun.GetSignature().AddParameter("ts", LogicalType::INTERVAL);
-  interval_fun.SetFallible();
-  operator_set.AddFunction(interval_fun);
-  return operator_set;
+using DayTypes =
+  irs::TypeAxis<LogicalTypeEntry<LogicalTypeId::DATE, date_t>,
+                LogicalTypeEntry<LogicalTypeId::TIMESTAMP, timestamp_t>>;
+using DatePartTypes =
+  DayTypes::With<LogicalTypeEntry<LogicalTypeId::INTERVAL, interval_t>>;
+using TimePartTypes =
+  DatePartTypes::With<LogicalTypeEntry<LogicalTypeId::TIME, dtime_t>,
+                      LogicalTypeEntry<LogicalTypeId::TIME_NS, dtime_ns_t>,
+                      LogicalTypeEntry<LogicalTypeId::TIME_TZ, dtime_tz_t>>;
+// TIMESTAMP WITH TIME ZONE has the same representation as TIMESTAMP so no
+// need to defer to ICU
+using InstantEntry = LogicalTypeEntry<LogicalTypeId::TIMESTAMP_TZ, timestamp_t>;
+using NanosecondTypes = irs::TypeAxis<
+  LogicalTypeEntry<LogicalTypeId::TIMESTAMP_NS, timestamp_ns_t>,
+  LogicalTypeEntry<LogicalTypeId::TIMESTAMP_TZ_NS, timestamp_ns_t>>;
+
+void AddPartFunction(ScalarFunctionSet& functions,
+                     const LogicalType& result_type, std::string_view parameter,
+                     LogicalTypeId type, scalar_function_t callback,
+                     function_statistics_t statistics,
+                     bind_scalar_function_t bind) {
+  ScalarFunction function({}, result_type, std::move(callback), bind,
+                          statistics);
+  function.GetSignature().AddParameter(parameter, type);
+  if (bind) {
+    function.SetFallible();
+  }
+  functions.AddFunction(std::move(function));
+}
+
+template<typename TYPES, typename OP, typename TR = int64_t>
+ScalarFunctionSet GetPartFunctions(
+  const LogicalType& result_type = LogicalType::BIGINT,
+  std::string_view parameter = "ts") {
+  ScalarFunctionSet functions;
+  TYPES::ForEach([&]<typename T, LogicalTypeId TYPE> {
+    function_statistics_t statistics = nullptr;
+    bind_scalar_function_t bind = nullptr;
+    if constexpr (!std::is_same_v<T, interval_t>) {
+      if constexpr (requires { &OP::template PropagateStatistics<T>; }) {
+        statistics = OP::template PropagateStatistics<T>;
+      }
+    } else if constexpr (!TYPES::Contains(LogicalTypeId::TIME)) {
+      bind = BindIntervalPart<OP>;
+    }
+    AddPartFunction(functions, result_type, parameter, TYPE,
+                    DatePart::UnaryFunction<T, TR, OP>, statistics, bind);
+  });
+  return functions;
 }
 
 template<typename OP>
-ScalarFunctionSet GetDatePartFunction() {
-  return GetGenericDatePartFunction<OP>(
-    DatePart::UnaryFunction<date_t, int64_t, OP>,
-    DatePart::UnaryFunction<timestamp_t, int64_t, OP>);
-}
-
-ScalarFunctionSet GetGenericTimePartFunction(
-  const LogicalType& result_type, scalar_function_t date_func,
-  scalar_function_t ts_func, scalar_function_t interval_func,
-  scalar_function_t time_func, scalar_function_t time_ns_func,
-  scalar_function_t timetz_func, function_statistics_t date_stats,
-  function_statistics_t ts_stats, function_statistics_t time_stats,
-  function_statistics_t time_ns_stats, function_statistics_t timetz_stats,
-  const Identifier& param_name = "ts") {
-  ScalarFunctionSet operator_set;
-  ScalarFunction date_fun({}, result_type, std::move(date_func), nullptr,
-                          date_stats);
-  date_fun.GetSignature().AddParameter(param_name, LogicalType::DATE);
-  operator_set.AddFunction(date_fun);
-  ScalarFunction ts_fun({}, result_type, std::move(ts_func), nullptr, ts_stats);
-  ts_fun.GetSignature().AddParameter(param_name, LogicalType::TIMESTAMP);
-  operator_set.AddFunction(ts_fun);
-  ScalarFunction interval_fun({}, result_type, std::move(interval_func));
-  interval_fun.GetSignature().AddParameter(param_name, LogicalType::INTERVAL);
-  operator_set.AddFunction(interval_fun);
-  ScalarFunction time_fun({}, result_type, std::move(time_func), nullptr,
-                          time_stats);
-  time_fun.GetSignature().AddParameter(param_name, LogicalType::TIME);
-  operator_set.AddFunction(time_fun);
-  ScalarFunction time_ns_fun({}, result_type, std::move(time_ns_func), nullptr,
-                             time_ns_stats);
-  time_ns_fun.GetSignature().AddParameter(param_name, LogicalType::TIME_NS);
-  operator_set.AddFunction(time_ns_fun);
-  ScalarFunction timetz_fun({}, result_type, std::move(timetz_func), nullptr,
-                            timetz_stats);
-  timetz_fun.GetSignature().AddParameter(param_name, LogicalType::TIME_TZ);
-  operator_set.AddFunction(timetz_fun);
-  return operator_set;
-}
-
-template<typename OP, typename TR = int64_t>
-ScalarFunctionSet GetTimePartFunction(
-  const LogicalType& result_type = LogicalType::BIGINT,
-  const Identifier& param_name = "ts") {
-  return GetGenericTimePartFunction(
-    result_type, DatePart::UnaryFunction<date_t, TR, OP>,
-    DatePart::UnaryFunction<timestamp_t, TR, OP>,
-    DatePart::UnaryFunction<interval_t, TR, OP>,
-    DatePart::UnaryFunction<dtime_t, TR, OP>,
-    DatePart::UnaryFunction<dtime_ns_t, TR, OP>,
-    DatePart::UnaryFunction<dtime_tz_t, TR, OP>,
-    OP::template PropagateStatistics<date_t>,
-    OP::template PropagateStatistics<timestamp_t>,
-    OP::template PropagateStatistics<dtime_t>,
-    OP::template PropagateStatistics<dtime_ns_t>,
-    OP::template PropagateStatistics<dtime_tz_t>, param_name);
+ScalarFunctionSet GetCachedPartFunctions() {
+  auto functions = GetPartFunctions<DatePartTypes, OP>();
+  functions.ApplyToFunctions([](ScalarFunction& function) {
+    irs::ResolveOr<DayTypes>(
+      function.GetSignature().GetParameter(0).GetType().id(),
+      [&]<typename T> {
+        function.SetFunctionCallback(DatePartCachedFunction<OP, T>);
+        function.SetInitStateCallback(InitDateCacheLocalState<OP>);
+      },
+      [] {});
+  });
+  return functions;
 }
 
 struct LastDayOperator {
@@ -1928,12 +1913,6 @@ struct StructDatePart {
     return result;
   }
 };
-template<typename OP>
-ScalarFunctionSet GetCachedDatepartFunction() {
-  return GetGenericDatePartFunction<OP, InitDateCacheLocalState<OP>>(
-    DatePartCachedFunction<OP, date_t>,
-    DatePartCachedFunction<OP, timestamp_t>);
-}
 
 void SetNonDecreasingExceptInterval(ScalarFunctionSet& functions) {
   functions.ApplyToFunctions([](ScalarFunction& function) {
@@ -2023,71 +2002,72 @@ std::vector<DatePartSpecifier> BindDatePartStruct(
 }
 
 ScalarFunctionSet YearFun::GetFunctions() {
-  auto set = GetCachedDatepartFunction<DatePart::YearOperator>();
+  auto set = GetCachedPartFunctions<DatePart::YearOperator>();
   SetNonDecreasingExceptInterval(set);
   return set;
 }
 
 ScalarFunctionSet MonthFun::GetFunctions() {
-  return GetCachedDatepartFunction<DatePart::MonthOperator>();
+  return GetCachedPartFunctions<DatePart::MonthOperator>();
 }
 
 ScalarFunctionSet DayFun::GetFunctions() {
-  return GetCachedDatepartFunction<DatePart::DayOperator>();
+  return GetCachedPartFunctions<DatePart::DayOperator>();
 }
 
 ScalarFunctionSet DecadeFun::GetFunctions() {
-  auto set = GetDatePartFunction<DatePart::DecadeOperator>();
+  auto set = GetPartFunctions<DatePartTypes, DatePart::DecadeOperator>();
   SetNonDecreasingExceptInterval(set);
   return set;
 }
 
 ScalarFunctionSet CenturyFun::GetFunctions() {
-  auto set = GetDatePartFunction<DatePart::CenturyOperator>();
+  auto set = GetPartFunctions<DatePartTypes, DatePart::CenturyOperator>();
   SetNonDecreasingExceptInterval(set);
   return set;
 }
 
 ScalarFunctionSet MillenniumFun::GetFunctions() {
-  auto set = GetDatePartFunction<DatePart::MillenniumOperator>();
+  auto set = GetPartFunctions<DatePartTypes, DatePart::MillenniumOperator>();
   SetNonDecreasingExceptInterval(set);
   return set;
 }
 
 ScalarFunctionSet QuarterFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::QuarterOperator>();
+  return GetPartFunctions<DatePartTypes, DatePart::QuarterOperator>();
 }
 
 ScalarFunctionSet DayOfWeekFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::DayOfWeekOperator>();
+  return GetPartFunctions<DatePartTypes, DatePart::DayOfWeekOperator>();
 }
 
 ScalarFunctionSet ISODayOfWeekFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::ISODayOfWeekOperator>();
+  return GetPartFunctions<DatePartTypes, DatePart::ISODayOfWeekOperator>();
 }
 
 ScalarFunctionSet DayOfYearFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::DayOfYearOperator>();
+  return GetPartFunctions<DatePartTypes, DatePart::DayOfYearOperator>();
 }
 
 ScalarFunctionSet WeekFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::WeekOperator>();
+  return GetPartFunctions<DatePartTypes, DatePart::WeekOperator>();
 }
 
 ScalarFunctionSet ISOYearFun::GetFunctions() {
-  auto set = GetDatePartFunction<DatePart::ISOYearOperator>();
+  auto set = GetPartFunctions<DatePartTypes, DatePart::ISOYearOperator>();
   set.SetUnaryArgProperties(ArgProperties().NonDecreasing());
   return set;
 }
 
 ScalarFunctionSet EraFun::GetFunctions() {
-  auto set = GetDatePartFunction<DatePart::EraOperator>();
+  auto set = GetPartFunctions<DatePartTypes, DatePart::EraOperator>();
   set.SetUnaryArgProperties(ArgProperties().NonDecreasing());
   return set;
 }
 
 ScalarFunctionSet TimezoneFun::GetFunctions() {
-  auto operator_set = GetTimePartFunction<DatePart::TimezoneOperator>();
+  auto operator_set =
+    GetPartFunctions<TimePartTypes, DatePart::TimezoneOperator>();
 
   // PG also defines timezone(INTERVAL, TIME_TZ) => TIME_TZ
   ScalarFunction function(
@@ -2117,41 +2097,26 @@ static ScalarFunctionSet WithFallibleDatesAndIntervals(ScalarFunctionSet set) {
 
 ScalarFunctionSet TimezoneHourFun::GetFunctions() {
   return WithFallibleDatesAndIntervals(
-    GetTimePartFunction<DatePart::TimezoneHourOperator>());
+    GetPartFunctions<TimePartTypes, DatePart::TimezoneHourOperator>());
 }
 
 ScalarFunctionSet TimezoneMinuteFun::GetFunctions() {
   return WithFallibleDatesAndIntervals(
-    GetTimePartFunction<DatePart::TimezoneMinuteOperator>());
+    GetPartFunctions<TimePartTypes, DatePart::TimezoneMinuteOperator>());
 }
 
 ScalarFunctionSet EpochFun::GetFunctions() {
-  auto set = GetTimePartFunction<DatePart::EpochOperator, double>(
+  auto set = GetPartFunctions<TimePartTypes, DatePart::EpochOperator, double>(
     LogicalType::DOUBLE, "temporal");
   SetNonDecreasingExceptInterval(set);
   return set;
 }
 
 ScalarFunctionSet EpochNsFun::GetFunctions() {
-  using OP = DatePart::EpochNanosecondsOperator;
-  auto operator_set = GetTimePartFunction<OP>(LogicalType::BIGINT, "temporal");
-
-  // TIMESTAMP WITH TIME ZONE has the same representation as TIMESTAMP so no
-  // need to defer to ICU
-  auto tstz_func = DatePart::UnaryFunction<timestamp_t, int64_t, OP>;
-  auto tstz_stats = OP::template PropagateStatistics<timestamp_t>;
-  ScalarFunction tstz_fun({}, LogicalType::BIGINT, tstz_func, nullptr,
-                          tstz_stats);
-  tstz_fun.GetSignature().AddParameter("temporal", LogicalType::TIMESTAMP_TZ);
-  operator_set.AddFunction(tstz_fun);
-  auto tsns_func = DatePart::UnaryFunction<timestamp_ns_t, int64_t, OP>;
-  ScalarFunction tsns_fun({}, LogicalType::BIGINT, tsns_func);
-  tsns_fun.GetSignature().AddParameter("temporal", LogicalType::TIMESTAMP_NS);
-  operator_set.AddFunction(tsns_fun);
-  ScalarFunction tstz_ns_fun({}, LogicalType::BIGINT, tsns_func);
-  tstz_ns_fun.GetSignature().AddParameter("temporal",
-                                          LogicalType::TIMESTAMP_TZ_NS);
-  operator_set.AddFunction(tstz_ns_fun);
+  using TYPES = NanosecondTypes::Join<TimePartTypes::With<InstantEntry>>;
+  auto operator_set =
+    GetPartFunctions<TYPES, DatePart::EpochNanosecondsOperator>(
+      LogicalType::BIGINT, "temporal");
   operator_set.SetUnaryArgProperties(ArgProperties().NonDecreasing());
   // these overflow at the representable extremes, so the failure must be
   // reportable
@@ -2160,17 +2125,9 @@ ScalarFunctionSet EpochNsFun::GetFunctions() {
 }
 
 ScalarFunctionSet EpochUsFun::GetFunctions() {
-  using OP = DatePart::EpochMicrosecondsOperator;
-  auto operator_set = GetTimePartFunction<OP>(LogicalType::BIGINT, "temporal");
-
-  // TIMESTAMP WITH TIME ZONE has the same representation as TIMESTAMP so no
-  // need to defer to ICU
-  auto tstz_func = DatePart::UnaryFunction<timestamp_t, int64_t, OP>;
-  auto tstz_stats = OP::template PropagateStatistics<timestamp_t>;
-  ScalarFunction tstz_fun({}, LogicalType::BIGINT, tstz_func, nullptr,
-                          tstz_stats);
-  tstz_fun.GetSignature().AddParameter("temporal", LogicalType::TIMESTAMP_TZ);
-  operator_set.AddFunction(tstz_fun);
+  auto operator_set = GetPartFunctions<TimePartTypes::With<InstantEntry>,
+                                       DatePart::EpochMicrosecondsOperator>(
+    LogicalType::BIGINT, "temporal");
   operator_set.SetUnaryArgProperties(ArgProperties().NonDecreasing());
   // these overflow at the representable extremes, so the failure must be
   // reportable
@@ -2179,18 +2136,9 @@ ScalarFunctionSet EpochUsFun::GetFunctions() {
 }
 
 ScalarFunctionSet EpochMsFun::GetFunctions() {
-  using OP = DatePart::EpochMillisOperator;
-  auto operator_set = GetTimePartFunction<OP>(LogicalType::BIGINT, "temporal");
-
-  // TIMESTAMP WITH TIME ZONE has the same representation as TIMESTAMP so no
-  // need to defer to ICU
-  auto tstz_func = DatePart::UnaryFunction<timestamp_t, int64_t, OP>;
-  auto tstz_stats = OP::template PropagateStatistics<timestamp_t>;
-  ScalarFunction tstz_fun({}, LogicalType::BIGINT, tstz_func, nullptr,
-                          tstz_stats);
-  tstz_fun.GetSignature().AddParameter("temporal", LogicalType::TIMESTAMP_TZ);
-  operator_set.AddFunction(tstz_fun);
-
+  auto operator_set = GetPartFunctions<TimePartTypes::With<InstantEntry>,
+                                       DatePart::EpochMillisOperator>(
+    LogicalType::BIGINT, "temporal");
   SetNonDecreasingExceptInterval(operator_set);
   // these overflow at the representable extremes, so the failure must be
   // reportable
@@ -2212,81 +2160,52 @@ ScalarFunctionSet MakeTimestampMsFun::GetFunctions() {
 }
 
 ScalarFunctionSet NanosecondsFun::GetFunctions() {
-  using OP = DatePart::NanosecondsOperator;
-  using TR = int64_t;
-  const LogicalType& result_type = LogicalType::BIGINT;
-  auto operator_set = GetTimePartFunction<OP, TR>(result_type, "tsns");
-
-  auto ns_func = DatePart::UnaryFunction<timestamp_ns_t, TR, OP>;
-  auto ns_stats = OP::template PropagateStatistics<timestamp_ns_t>;
-  ScalarFunction ns_fun({}, result_type, ns_func, nullptr, ns_stats);
-  ns_fun.GetSignature().AddParameter("tsns", LogicalType::TIMESTAMP_NS);
-  operator_set.AddFunction(ns_fun);
-  ScalarFunction tz_ns_fun({}, result_type, ns_func, nullptr, ns_stats);
-  tz_ns_fun.GetSignature().AddParameter("tsns", LogicalType::TIMESTAMP_TZ_NS);
-  operator_set.AddFunction(tz_ns_fun);
-
-  // TIMESTAMP WITH TIME ZONE has the same representation as TIMESTAMP so no
-  // need to defer to ICU
-  auto tstz_func = DatePart::UnaryFunction<timestamp_t, TR, OP>;
-  auto tstz_stats = OP::template PropagateStatistics<timestamp_t>;
-  ScalarFunction tstz_fun({}, result_type, tstz_func, nullptr, tstz_stats);
-  tstz_fun.GetSignature().AddParameter("tsns", LogicalType::TIMESTAMP_TZ);
-  operator_set.AddFunction(tstz_fun);
-
-  return operator_set;
+  using TYPES = NanosecondTypes::Join<TimePartTypes>::With<InstantEntry>;
+  return GetPartFunctions<TYPES, DatePart::NanosecondsOperator>(
+    LogicalType::BIGINT, "tsns");
 }
 
 ScalarFunctionSet MicrosecondsFun::GetFunctions() {
-  return GetTimePartFunction<DatePart::MicrosecondsOperator>();
+  return GetPartFunctions<TimePartTypes, DatePart::MicrosecondsOperator>();
 }
 
 ScalarFunctionSet MillisecondsFun::GetFunctions() {
-  return GetTimePartFunction<DatePart::MillisecondsOperator>();
+  return GetPartFunctions<TimePartTypes, DatePart::MillisecondsOperator>();
 }
 
 ScalarFunctionSet SecondsFun::GetFunctions() {
-  return GetTimePartFunction<DatePart::SecondsOperator>();
+  return GetPartFunctions<TimePartTypes, DatePart::SecondsOperator>();
 }
 
 ScalarFunctionSet MinutesFun::GetFunctions() {
-  return GetTimePartFunction<DatePart::MinutesOperator>();
+  return GetPartFunctions<TimePartTypes, DatePart::MinutesOperator>();
 }
 
 ScalarFunctionSet HoursFun::GetFunctions() {
-  return GetTimePartFunction<DatePart::HoursOperator>();
+  return GetPartFunctions<TimePartTypes, DatePart::HoursOperator>();
 }
 
 ScalarFunctionSet YearWeekFun::GetFunctions() {
-  auto set = GetDatePartFunction<DatePart::YearWeekOperator>();
+  auto set = GetPartFunctions<DatePartTypes, DatePart::YearWeekOperator>();
   set.SetUnaryArgProperties(ArgProperties().NonDecreasingAboveZero());
   return set;
 }
 
 ScalarFunctionSet DayOfMonthFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::DayOperator>();
+  return GetPartFunctions<DatePartTypes, DatePart::DayOperator>();
 }
 
 ScalarFunctionSet WeekDayFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::DayOfWeekOperator>();
+  return GetPartFunctions<DatePartTypes, DatePart::DayOfWeekOperator>();
 }
 
 ScalarFunctionSet WeekOfYearFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::WeekOperator>();
+  return GetPartFunctions<DatePartTypes, DatePart::WeekOperator>();
 }
 
 ScalarFunctionSet LastDayFun::GetFunctions() {
-  ScalarFunctionSet last_day;
-  ScalarFunction date_fun(
-    {}, LogicalType::DATE,
-    DatePart::UnaryFunction<date_t, date_t, LastDayOperator>);
-  date_fun.GetSignature().AddParameter("ts", LogicalType::DATE);
-  last_day.AddFunction(date_fun);
-  ScalarFunction ts_fun(
-    {}, LogicalType::DATE,
-    DatePart::UnaryFunction<timestamp_t, date_t, LastDayOperator>);
-  ts_fun.GetSignature().AddParameter("ts", LogicalType::TIMESTAMP);
-  last_day.AddFunction(ts_fun);
+  auto last_day =
+    GetPartFunctions<DayTypes, LastDayOperator, date_t>(LogicalType::DATE);
   last_day.SetFallible();
   last_day.SetUnaryArgProperties(ArgProperties().NonDecreasing());
   last_day.ApplyToFunctions([](ScalarFunction& function) {
@@ -2296,17 +2215,8 @@ ScalarFunctionSet LastDayFun::GetFunctions() {
 }
 
 ScalarFunctionSet MonthNameFun::GetFunctions() {
-  ScalarFunctionSet monthname;
-  ScalarFunction date_fun(
-    {}, LogicalType::VARCHAR,
-    DatePart::UnaryFunction<date_t, string_t, MonthNameOperator>);
-  date_fun.GetSignature().AddParameter("ts", LogicalType::DATE);
-  monthname.AddFunction(date_fun);
-  ScalarFunction ts_fun(
-    {}, LogicalType::VARCHAR,
-    DatePart::UnaryFunction<timestamp_t, string_t, MonthNameOperator>);
-  ts_fun.GetSignature().AddParameter("ts", LogicalType::TIMESTAMP);
-  monthname.AddFunction(ts_fun);
+  auto monthname = GetPartFunctions<DayTypes, MonthNameOperator, string_t>(
+    LogicalType::VARCHAR);
   monthname.ApplyToFunctions([](ScalarFunction& function) {
     function.SetBucketRewriteCallback(MonthNameBucketRewrite);
   });
@@ -2314,17 +2224,8 @@ ScalarFunctionSet MonthNameFun::GetFunctions() {
 }
 
 ScalarFunctionSet DayNameFun::GetFunctions() {
-  ScalarFunctionSet dayname;
-  ScalarFunction date_fun(
-    {}, LogicalType::VARCHAR,
-    DatePart::UnaryFunction<date_t, string_t, DayNameOperator>);
-  date_fun.GetSignature().AddParameter("ts", LogicalType::DATE);
-  dayname.AddFunction(date_fun);
-  ScalarFunction ts_fun(
-    {}, LogicalType::VARCHAR,
-    DatePart::UnaryFunction<timestamp_t, string_t, DayNameOperator>);
-  ts_fun.GetSignature().AddParameter("ts", LogicalType::TIMESTAMP);
-  dayname.AddFunction(ts_fun);
+  auto dayname = GetPartFunctions<DayTypes, DayNameOperator, string_t>(
+    LogicalType::VARCHAR);
   dayname.ApplyToFunctions([](ScalarFunction& function) {
     function.SetBucketRewriteCallback(DayNameBucketRewrite);
   });
@@ -2332,22 +2233,8 @@ ScalarFunctionSet DayNameFun::GetFunctions() {
 }
 
 ScalarFunctionSet JulianDayFun::GetFunctions() {
-  using OP = DatePart::JulianDayOperator;
-
-  ScalarFunctionSet operator_set;
-  auto date_func = DatePart::UnaryFunction<date_t, double, OP>;
-  auto date_stats = OP::template PropagateStatistics<date_t>;
-  ScalarFunction date_fun({}, LogicalType::DOUBLE, date_func, nullptr,
-                          date_stats);
-  date_fun.GetSignature().AddParameter("ts", LogicalType::DATE);
-  operator_set.AddFunction(date_fun);
-  auto ts_func = DatePart::UnaryFunction<timestamp_t, double, OP>;
-  auto ts_stats = OP::template PropagateStatistics<timestamp_t>;
-  ScalarFunction ts_fun({}, LogicalType::DOUBLE, ts_func, nullptr, ts_stats);
-  ts_fun.GetSignature().AddParameter("ts", LogicalType::TIMESTAMP);
-  operator_set.AddFunction(ts_fun);
-
-  return operator_set;
+  return GetPartFunctions<DayTypes, DatePart::JulianDayOperator, double>(
+    LogicalType::DOUBLE);
 }
 
 //! Binding date_part with a constant part replaces it with the unary part
@@ -2365,55 +2252,28 @@ static std::unique_ptr<ParsedExpression> DatePartUnbind(
                                      std::move(input.children));
 }
 
-// Names the "part,ts" pair shared by date_part's per-type overloads.
-static ScalarFunction NamePartTsArguments(ScalarFunction fun,
-                                          const LogicalType& type) {
-  fun.GetSignature()
-    .AddParameter("part", LogicalType::VARCHAR)
-    .AddParameter("ts", type);
-  fun.SetUnbindCallback(DatePartUnbind);
-  return fun;
-}
-
 ScalarFunctionSet DatePartFun::GetFunctions() {
+  using TYPES =
+    DayTypes::With<LogicalTypeEntry<LogicalTypeId::TIME, dtime_t>,
+                   LogicalTypeEntry<LogicalTypeId::TIME_NS, dtime_ns_t>,
+                   LogicalTypeEntry<LogicalTypeId::INTERVAL, interval_t>,
+                   LogicalTypeEntry<LogicalTypeId::TIME_TZ, dtime_tz_t>>;
+
   ScalarFunctionSet date_part;
-  date_part.AddFunction(
-    NamePartTsArguments(ScalarFunction({}, LogicalType::DOUBLE,
-                                       DatePartFunction<date_t>, DatePartBind),
-                        LogicalType::DATE));
-  date_part.AddFunction(NamePartTsArguments(
-    ScalarFunction({}, LogicalType::DOUBLE, DatePartFunction<timestamp_t>,
-                   DatePartBind),
-    LogicalType::TIMESTAMP));
-  date_part.AddFunction(
-    NamePartTsArguments(ScalarFunction({}, LogicalType::DOUBLE,
-                                       DatePartFunction<dtime_t>, DatePartBind),
-                        LogicalType::TIME));
-  date_part.AddFunction(NamePartTsArguments(
-    ScalarFunction({}, LogicalType::DOUBLE, DatePartFunction<dtime_ns_t>,
-                   DatePartBind),
-    LogicalType::TIME_NS));
-  date_part.AddFunction(NamePartTsArguments(
-    ScalarFunction({}, LogicalType::DOUBLE, DatePartFunction<interval_t>,
-                   DatePartBind),
-    LogicalType::INTERVAL));
-  date_part.AddFunction(NamePartTsArguments(
-    ScalarFunction({}, LogicalType::DOUBLE, DatePartFunction<dtime_tz_t>,
-                   DatePartBind),
-    LogicalType::TIME_TZ));
+  TYPES::ForEach([&]<typename T, LogicalTypeId TYPE> {
+    ScalarFunction function({}, LogicalType::DOUBLE, DatePartFunction<T>,
+                            DatePartBind);
+    function.GetSignature()
+      .AddParameter("part", LogicalType::VARCHAR)
+      .AddParameter("ts", TYPE);
+    function.SetUnbindCallback(DatePartUnbind);
+    date_part.AddFunction(std::move(function));
+  });
 
   // struct variants
-  date_part.AddFunction(StructDatePart::GetFunction<date_t>(LogicalType::DATE));
-  date_part.AddFunction(
-    StructDatePart::GetFunction<timestamp_t>(LogicalType::TIMESTAMP));
-  date_part.AddFunction(
-    StructDatePart::GetFunction<dtime_t>(LogicalType::TIME));
-  date_part.AddFunction(
-    StructDatePart::GetFunction<dtime_ns_t>(LogicalType::TIME_NS));
-  date_part.AddFunction(
-    StructDatePart::GetFunction<interval_t>(LogicalType::INTERVAL));
-  date_part.AddFunction(
-    StructDatePart::GetFunction<dtime_tz_t>(LogicalType::TIME_TZ));
+  TYPES::ForEach([&]<typename T, LogicalTypeId TYPE> {
+    date_part.AddFunction(StructDatePart::GetFunction<T>(TYPE));
+  });
 
   date_part.SetFallible();
 

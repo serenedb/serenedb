@@ -97,6 +97,29 @@ struct VectorOperations {
   // result := A == B with nulls being equal
   static void NotDistinctFrom(const Vector& left, const Vector& right,
                               Vector& result);
+  static void Compare(ExpressionType comparison, const Vector& left,
+                      const Vector& right, Vector& result) {
+    switch (comparison) {
+      case ExpressionType::COMPARE_EQUAL:
+        return Equals(left, right, result);
+      case ExpressionType::COMPARE_NOTEQUAL:
+        return NotEquals(left, right, result);
+      case ExpressionType::COMPARE_LESSTHAN:
+        return LessThan(left, right, result);
+      case ExpressionType::COMPARE_GREATERTHAN:
+        return GreaterThan(left, right, result);
+      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+        return LessThanEquals(left, right, result);
+      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+        return GreaterThanEquals(left, right, result);
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return DistinctFrom(left, right, result);
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return NotDistinctFrom(left, right, result);
+      default:
+        ThrowUnsupportedComparison(comparison);
+    }
+  }
   // result := comparator(A, B) with nulls being maximal (NULLS LAST), returns
   // -1/0/1 as int8_t
   static void DistinctComparator(const Vector& left, const Vector& right,
@@ -156,6 +179,38 @@ struct VectorOperations {
                                idx_t count,
                                optional_ptr<SelectionVector> true_sel,
                                optional_ptr<SelectionVector> false_sel);
+  static idx_t Select(ExpressionType comparison, const Vector& left,
+                      const Vector& right,
+                      optional_ptr<const SelectionVector> sel, idx_t count,
+                      optional_ptr<SelectionVector> true_sel,
+                      optional_ptr<SelectionVector> false_sel,
+                      optional_ptr<ValidityMask> null_mask = nullptr) {
+    switch (comparison) {
+      case ExpressionType::COMPARE_EQUAL:
+        return Equals(left, right, sel, count, true_sel, false_sel, null_mask);
+      case ExpressionType::COMPARE_NOTEQUAL:
+        return NotEquals(left, right, sel, count, true_sel, false_sel,
+                         null_mask);
+      case ExpressionType::COMPARE_LESSTHAN:
+        return LessThan(left, right, sel, count, true_sel, false_sel,
+                        null_mask);
+      case ExpressionType::COMPARE_GREATERTHAN:
+        return GreaterThan(left, right, sel, count, true_sel, false_sel,
+                           null_mask);
+      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+        return LessThanEquals(left, right, sel, count, true_sel, false_sel,
+                              null_mask);
+      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+        return GreaterThanEquals(left, right, sel, count, true_sel, false_sel,
+                                 null_mask);
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return DistinctFrom(left, right, sel, count, true_sel, false_sel);
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return NotDistinctFrom(left, right, sel, count, true_sel, false_sel);
+      default:
+        ThrowUnsupportedComparison(comparison);
+    }
+  }
   // true := A > B with nulls being maximal
   static idx_t DistinctGreaterThan(
     const Vector& left, const Vector& right,

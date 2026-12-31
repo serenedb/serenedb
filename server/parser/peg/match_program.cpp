@@ -23,15 +23,12 @@
 #include <array>
 #include <bit>
 
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/peg/packrat.hpp"
 
 namespace duckdb {
 namespace {
-
-uint64_t LowBits(idx_t count) {
-  return count < 64 ? (uint64_t(1) << count) - 1 : ~uint64_t(0);
-}
 
 class SuggestionScope {
  public:
@@ -220,7 +217,8 @@ class MatchDriver {
         slot += StartBlock::SLOTS *
                 (slot < first_unchecked_slot ? StartBlock::CHECKED_WORDS : 1);
       }
-      auto candidates = Candidates(slot, LowBits(choice.child_count - block));
+      auto candidates =
+        Candidates(slot, irs::LowBits(choice.child_count - block));
       while (candidates) {
         state.ReturnTo(start);
         const auto index = block + std::countr_zero(candidates);
@@ -365,17 +363,17 @@ class MatchDriver {
     const auto start = state.position;
     const auto& chain = program.chains[node.chain];
     const auto levels = program.chain_levels.data() + chain.first_level;
-    auto open = LowBits(node.chain_level + 1);
+    auto open = irs::LowBits(node.chain_level + 1);
     ParseResult* result;
     if (const auto prefixes = Candidates(chain.prefix_slot, open)) {
       const auto level = std::bit_width(prefixes) - 1;
       result = MatchLevel(levels[level], nullptr, start);
-      open &= ~LowBits(level + 1);
+      open &= ~irs::LowBits(level + 1);
     } else {
       result = MatchIfStarts(nodes[levels->first_child + levels->core]);
       if (result && !result->GetRule()) {
         result = MatchLevel(*levels, result, start);
-        open &= ~LowBits(1);
+        open &= ~irs::LowBits(1);
       }
     }
     while (result) {
@@ -385,7 +383,7 @@ class MatchDriver {
       }
       const auto level = std::countr_zero(suffixes);
       result = MatchLevel(levels[level], result, start);
-      open &= ~LowBits(level + 1);
+      open &= ~irs::LowBits(level + 1);
     }
     return result;
   }

@@ -57,18 +57,15 @@ bool AppendCodepoint(int32_t codepoint, bool is_like, std::string& text) {
 }
 
 bool AppendLiteral(re2::Regexp& part, bool is_like, std::string& text) {
-  if ((part.op() != re2::kRegexpLiteral &&
-       part.op() != re2::kRegexpLiteralString) ||
-      part.parse_flags() & re2::Regexp::FoldCase ||
+  re2::Rune single;
+  const auto runes = irs::LiteralRunes(part, single);
+  if (runes.empty() || part.parse_flags() & re2::Regexp::FoldCase ||
       !(part.parse_flags() & re2::Regexp::OneLine)) {
     return false;
   }
-  if (part.op() == re2::kRegexpLiteral) {
-    return AppendCodepoint(part.rune(), is_like, text);
-  }
-  return absl::c_all_of(
-    std::span(part.runes(), part.nrunes()),
-    [&](const auto rune) { return AppendCodepoint(rune, is_like, text); });
+  return absl::c_all_of(runes, [&](const auto rune) {
+    return AppendCodepoint(rune, is_like, text);
+  });
 }
 
 bool CanBeEmpty(re2::Regexp* part) {

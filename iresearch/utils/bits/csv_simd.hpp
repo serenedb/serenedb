@@ -27,6 +27,7 @@
 
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
@@ -178,11 +179,6 @@ inline uint64_t CsvFindEscaped(uint64_t escapes, uint64_t& carry) {
   return escaped;
 }
 
-inline uint64_t BlockMask(idx_t available) {
-  return available >= CSV_BLOCK_BYTES ? ~uint64_t(0)
-                                      : (uint64_t(1) << available) - 1;
-}
-
 inline CsvVector LoadBlock(const char* block, idx_t available) {
   if (available >= CSV_BLOCK_BYTES) {
     return CsvVector(block);
@@ -207,7 +203,7 @@ idx_t FindLast(std::string_view data, BYTES... bytes) {
   }
   if (end) {
     if (const uint64_t hits =
-          LoadBlock(data.data(), end).EqualAny(bytes...) & BlockMask(end)) {
+          LoadBlock(data.data(), end).EqualAny(bytes...) & irs::LowBits(end)) {
       return CSV_BLOCK_BYTES - 1 - static_cast<idx_t>(std::countl_zero(hits));
     }
   }
@@ -229,7 +225,7 @@ void CsvScanEscapedBlocks(const char* data, idx_t size, char escape,
   for (idx_t offset = 0; offset < size; offset += CSV_BLOCK_BYTES) {
     const idx_t available =
       size - offset < CSV_BLOCK_BYTES ? size - offset : CSV_BLOCK_BYTES;
-    const uint64_t valid = BlockMask(available);
+    const uint64_t valid = irs::LowBits(available);
     const CsvVector vector = LoadBlock(data + offset, available);
     const uint64_t escapes = vector.Equal(escape) & valid;
     const uint64_t escaped = CsvFindEscaped(escapes, escape_carry);

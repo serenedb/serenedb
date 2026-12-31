@@ -83,6 +83,15 @@ TEST(PgFilterPushdownTest, NumbersAreComparedWithoutACollation) {
             R"("name" IN (1, 5))");
 }
 
+TEST(PgFilterPushdownTest, ComparisonsThatAcceptNullsAreWrittenOut) {
+  EXPECT_EQ(Compared(COMPARE_DISTINCT_FROM, duckdb::Value::INTEGER(7)),
+            R"("name" IS DISTINCT FROM 7)");
+  EXPECT_EQ(Compared(COMPARE_NOT_DISTINCT_FROM, duckdb::Value::INTEGER(7)),
+            R"("name" IS NOT DISTINCT FROM 7)");
+  EXPECT_EQ(Compared(COMPARE_LESSTHANOREQUALTO, duckdb::Value::INTEGER(7)),
+            R"("name" <= 7)");
+}
+
 TEST(PgFilterPushdownTest, DoublesKeepTheSignOfInfinityAndZero) {
   constexpr auto kInfinity = std::numeric_limits<double>::infinity();
   EXPECT_EQ(Compared(COMPARE_EQUAL, duckdb::Value::DOUBLE(-kInfinity)),

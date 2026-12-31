@@ -291,9 +291,6 @@ void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,
   }
   if (count > 0) {
     row_sizes[0] += shape.first.size();
-    if (shape.first_without_before) {
-      row_sizes[0] -= shape.before.size();
-    }
   }
   null_rows.clear();
   if (shape.row_validity) {
@@ -384,39 +381,22 @@ void TextRows::WriteRows(std::span<const TextColumn> columns,
       }
     }
   }
-  const auto fields =
-    shape.field_count ? NumericCast<uint16_t>(columns.size()) : uint16_t(0);
-  idx_t from = 0;
-  if (first == 0 && rows > 0 &&
-      (!shape.first.empty() || shape.first_without_before)) {
-    char*& cursor = cursors[0];
-    if (shape.tag != '\0') {
-      WriteTag(cursor, shape.tag, row_sizes[0]);
-    }
-    if (!shape.first.empty()) {
-      memcpy(cursor, shape.first.data(), shape.first.size());
-      cursor += shape.first.size();
-    }
-    if (shape.field_count) {
-      WriteFieldCount(cursor, fields);
-    }
-    if (!shape.first_without_before && !shape.before.empty()) {
-      memcpy(cursor, shape.before.data(), shape.before.size());
-      cursor += shape.before.size();
-    }
-    from = 1;
-  }
   if (shape.tag != '\0') {
-    for (idx_t i = from; i < rows; i++) {
+    for (idx_t i = 0; i < rows; i++) {
       WriteTag(cursors[i], shape.tag, row_sizes[first + i]);
     }
   }
+  if (first == 0 && rows > 0 && !shape.first.empty()) {
+    memcpy(cursors[0], shape.first.data(), shape.first.size());
+    cursors[0] += shape.first.size();
+  }
   if (shape.field_count) {
-    for (idx_t i = from; i < rows; i++) {
+    const auto fields = NumericCast<uint16_t>(columns.size());
+    for (idx_t i = 0; i < rows; i++) {
       WriteFieldCount(cursors[i], fields);
     }
   }
-  value_text::WriteAffix(cursors.data() + from, rows - from, shape.before);
+  value_text::WriteAffix(cursors.data(), rows, shape.before);
   for (idx_t column = 0; column < columns.size(); column++) {
     if (column > 0) {
       value_text::WriteAffix(cursors.data(), rows, shape.delimiter);

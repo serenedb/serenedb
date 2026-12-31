@@ -40,7 +40,6 @@ namespace duckdb {
 struct TextRowShape {
   char tag = '\0';
   bool field_count = false;
-  bool first_without_before = false;
   std::string_view delimiter;
   std::string_view first;
   std::string_view before;
@@ -58,7 +57,6 @@ struct TextColumn {
   Size size = nullptr;
   Write write = nullptr;
   const void* state = nullptr;
-  const void* data = nullptr;
   std::string_view prefix;
   const UnifiedVectorFormat* framed = nullptr;
 };

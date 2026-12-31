@@ -242,6 +242,7 @@ TEST(masked_leaf_test, array_leaves_match_batches) {
       }
       const auto doc = leaf.Match<kBatch>(block, kPrev, targets.data(), first,
                                           end, hits, index);
+      ASSERT_EQ(0, uint64_t{hits} >> end);
       ASSERT_LE(targets[end - 1], doc);
       ASSERT_EQ(Rank(docs, doc), leaf.Index());
       ASSERT_LE(leaf.Index(), Rank(docs, targets[end - 1] + 1));
@@ -262,6 +263,15 @@ TEST(masked_leaf_test, array_leaves_match_batches) {
       for (auto i = kBlock - len; i != kBlock; ++i) {
         last += 1 + rng() % gap;
         block[i] = last;
+      }
+      std::vector<doc_id_t> edges;
+      for (auto i = kBlock - len; i != kBlock; ++i) {
+        if (i % 16 == 0 || i % 16 == 15) {
+          edges.push_back(block[i]);
+        }
+      }
+      for (uint32_t middle = 0; middle != edges.size(); ++middle) {
+        check(block, len, edges, middle);
       }
       for (uint32_t n = 1; n <= kBatch; ++n) {
         for (const uint32_t room : {2 * n, 40 * n, 5000 * n}) {

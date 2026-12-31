@@ -252,7 +252,7 @@ mrg_held
 # turned on again, it waits from then on, not from before it was turned off
 connection default
 statement ok
-CREATE TEMP TABLE mrg_resumed AS SELECT now() AS at;
+CREATE TEMP TABLE mrg_resumed WITH (compaction_interval = 0) AS SELECT now() AS at;
 
 connection default
 statement ok

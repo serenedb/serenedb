@@ -103,7 +103,8 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
   }
   CompareAsOneType(expr, sides, "BETWEEN");
   auto& [input, lower, upper] = sides;
-  if (expr.Symmetric() && !same_for_all_rows) {
+  if (expr.Symmetric() &&
+      (!same_for_all_rows || lower->IsVolatile() || upper->IsVolatile())) {
     const auto pick = [&](const Identifier& function) {
       std::vector<std::unique_ptr<Expression>> bounds;
       bounds.push_back(lower->Copy());

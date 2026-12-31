@@ -46,6 +46,30 @@ SELECT finalize(cast_to_type(drafts, (SELECT list(i ORDER BY hero COLLATE nocase
 in_order
 {1,2,3}
 
+statement ok
+CREATE SCHEMA ranked;
+
+statement ok
+CREATE TYPE ranked.medal AS ENUM ('herald', 'guardian', 'immortal');
+
+statement ok
+CREATE TYPE medal AS ENUM ('immortal', 'guardian', 'herald');
+
+statement ok
+CREATE TYPE ranked."Role" AS ENUM ('support', 'mid');
+
+statement ok
+CREATE TABLE players(medal ranked.medal, role ranked."Role");
+
+statement ok
+INSERT INTO players VALUES ('herald', 'mid'), ('immortal', 'support');
+
+query
+SELECT finalize(combine_aggr(cast_to_type(medal, (SELECT min(medal) EXPORT_STATE FROM players)))) AS lowest, finalize(combine_aggr(cast_to_type(role, (SELECT max(role) EXPORT_STATE FROM players)))) AS last_role FROM players;
+----
+lowest	last_role
+herald	mid
+
 statement error
 SELECT finalize(cast_to_type(reports::DOUBLE, (SELECT min(hero) EXPORT_STATE FROM bans))) AS reported
 FROM bans;

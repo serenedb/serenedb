@@ -1315,7 +1315,8 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
         })) {
       return nullptr;
     }
-    signature.emplace_back(types[i].ToString());
+    signature.emplace_back(
+      TypeExpression::FromLogicalType(types[i])->ToString());
     auto entry = constants.find(i);
     std::unique_ptr<ParsedExpression> constant;
     try {

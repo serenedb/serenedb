@@ -252,7 +252,8 @@ DistinctScan DistinctValues(const ColumnSegment& segment,
 template<typename T>
 MaskedRows FilterMask(const ColumnSegment& segment, ColumnScanState& state,
                       uint32_t, uint32_t bits,
-                      duckdb::TableFilterState* filter_state, uint64_t* mask) {
+                      duckdb::TableFilterState* filter_state, const uint64_t*,
+                      uint64_t* mask) {
   duckdb::SelectionVector accepted;
   idx_t accepted_count = filter_state != nullptr;
   if (filter_state) {

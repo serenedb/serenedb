@@ -204,6 +204,7 @@ class ColFilterChain {
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
+    bool by_mask = false;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -361,6 +362,7 @@ class ColFilterChain {
   duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
                       duckdb::SelectionVector& sel, duckdb::idx_t survivors,
                       duckdb::DataChunk* output);
+  void JudgeBlock(Col& c, uint64_t row, bool again = false);
   duckdb::Vector& TargetOf(Col& c, duckdb::DataChunk* output);
   duckdb::idx_t ApplyAgain(Col& f, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,

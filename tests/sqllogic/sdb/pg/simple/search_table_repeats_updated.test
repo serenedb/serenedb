@@ -172,7 +172,7 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=8671, rows=15) Projections: 42
           PERFECT_HASH_GROUP_BY (est=8671, rows=15) Groups: #0, #1
-            TABLE_SCAN (est=13087, rows=704) Table: rep_new_runs; Projections: n, z
+            TABLE_SCAN (est=13087, rows=703) Table: rep_new_runs; Projections: n, z
               Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Column {Field: n; Check: (n >= 9) AND (n <= 23)}

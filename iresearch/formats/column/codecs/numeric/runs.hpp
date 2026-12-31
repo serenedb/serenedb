@@ -492,8 +492,11 @@ class RunsReader final : public FrameReader<T> {
 
   uint32_t SelectMask(uint32_t run, const uint64_t* ended,
                       const PickedRows& picked, T* out) const noexcept {
-    const auto runs =
-      SelectRuns(ended, picked.mask, picked.count, _values.data() + run, out);
+    const auto* values = _values.data() + run;
+    const auto runs = picked.listed.empty()
+                        ? SelectRuns(ended, picked.mask, values, out)
+                        : SelectRows(ended, picked.mask.size(), values, 0,
+                                     picked.listed, 0, out);
     this->Rescale(out, picked.count);
     return runs;
   }

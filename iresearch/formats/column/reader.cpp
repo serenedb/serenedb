@@ -1004,18 +1004,27 @@ std::optional<codecs::DistinctScan> ColumnReader::DistinctValues(
   return scanned;
 }
 
-void ColumnReader::MarkChanges(ScanState& s, RunWindow& window) const {
-  if (!s.distinct->changes) {
-    s.distinct->changes = std::make_unique<ColumnChanges>();
+const uint64_t* ColumnReader::ReturnedValidity(ScanState& s, uint64_t begin,
+                                               uint64_t end) const {
+  auto& changes = s.distinct->Changes();
+  if (begin < changes.valid_begin || end > changes.valid_end) {
+    ReadValidity(s, begin, end - begin, changes.valid.data());
+    changes.valid[math::DivCeil64(end - begin, 64)] = ~uint64_t{0};
+    changes.valid_begin = begin;
+    changes.valid_end = end;
   }
-  auto& changes = *s.distinct->changes;
+  return changes.valid.data() + (begin - changes.valid_begin) / 64;
+}
+
+void ColumnReader::MarkChanges(ScanState& s, RunWindow& window) const {
+  auto& changes = s.distinct->Changes();
   const auto row = window.Row();
   OpenAt(s, row);
   const auto& segment = *s.segments.back();
   const auto begin = s.window.begin;
   const auto masked = segment.function.filter_mask(
     segment, s.st, static_cast<uint32_t>(row - window.Begin()),
-    static_cast<uint32_t>(window.End() - window.Begin()), nullptr,
+    static_cast<uint32_t>(window.End() - window.Begin()), nullptr, nullptr,
     changes.values.data());
   window.CutAt(begin + masked.known_until);
   window.StopAt(begin + masked.same_until);
@@ -1027,13 +1036,9 @@ void ColumnReader::MarkChanges(ScanState& s, RunWindow& window) const {
   }
   changes.has_nulls = segment.stats.CanHaveNull();
   if (changes.has_nulls) {
-    const auto words = window.Words();
-    auto& valid = changes.valid;
-    ReadValidity(s, window.Begin(), window.End() - window.Begin(),
-                 valid.data());
-    valid[words] = ~uint64_t{0};
+    const auto* valid = ReturnedValidity(s, window.Begin(), window.End());
     WindowBits nulls;
-    for (size_t word = 0; word != words; ++word) {
+    for (size_t word = 0; word != window.Words(); ++word) {
       nulls[word] = valid[word] ^ (valid[word] >> 1 | valid[word + 1] << 63);
     }
     window.AddChanges(nulls.data());
@@ -1053,7 +1058,7 @@ uint64_t ColumnReader::SelectMask(ScanState& s, const RunWindow& window,
     return run_end == 0 ? 0 : s.window.begin + run_end;
   }
   const auto count = window.Count();
-  auto valid = window.Pick(changes.valid.data());
+  auto valid = window.Pick(ReturnedValidity(s, window.Begin(), window.End()));
   duckdb::FlatVector::ValidityMutable(result).SliceInPlace(
     duckdb::ValidityMask{valid.data(), count}, result_offset, 0, count);
   return 0;
@@ -1487,7 +1492,7 @@ duckdb::idx_t ColumnReader::GatherFilter(ScanState& s, uint64_t anchor,
 
 codecs::MaskedRows ColumnReader::FilterMask(
   ScanState& s, uint64_t row, uint32_t first_bit, uint32_t bits, uint64_t* mask,
-  duckdb::TableFilterState& filter_state) const {
+  duckdb::TableFilterState& filter_state, bool may_decline) const {
   const auto window = Locate(row, s.window);
   const auto& function = Functions(window.block, s.column);
   if (!function.filter_mask) {
@@ -1495,31 +1500,39 @@ codecs::MaskedRows ColumnReader::FilterMask(
   }
   bits = static_cast<uint32_t>(
     std::min<uint64_t>({bits, kWindowRows, first_bit + window.end - row}));
-  NewOutputVector(s);
-  SkipTo(s, row);
-  BeginScanVector(s);
+  if (s.distinct) {
+    OpenAt(s, row);
+  } else {
+    NewOutputVector(s);
+    SkipTo(s, row);
+    BeginScanVector(s);
+  }
   const bool all_valid = ValiditySpanAllValid(s, row, bits - first_bit);
-  WindowBits valid;
-  if (!all_valid) {
-    ReadValidity(s, row - first_bit, bits, valid.data());
+  WindowBits read;
+  const auto* valid = read.data();
+  if (!all_valid && s.distinct) {
+    valid = ReturnedValidity(s, row - first_bit, row - first_bit + bits);
+  } else if (!all_valid) {
+    ReadValidity(s, row - first_bit, bits, read.data());
   }
   const auto every = [&](const uint64_t* words) {
     return CountBitRange(words, first_bit, bits) == bits - first_bit;
   };
-  const bool has_nulls = !all_valid && !every(valid.data());
+  const bool has_nulls = !all_valid && !every(valid);
   WindowBits passing;
   codecs::MaskedRows masked;
   if (!filter_state.can_throw || (!has_nulls && every(mask))) {
     masked = function.filter_mask(*s.segments.back(), s.st, first_bit, bits,
-                                  &filter_state, passing.data());
+                                  &filter_state, may_decline ? mask : nullptr,
+                                  passing.data());
   }
   const bool answered = masked.known_until != 0;
   const auto until = answered ? std::min(row + bits - first_bit,
                                          window.begin + masked.known_until)
                               : row;
-  if (all_valid) {
+  if (all_valid && !s.distinct) {
     SkipValidity(s, until - row);
-  } else if (until < _row_count) {
+  } else if (!s.distinct && until < _row_count) {
     _validity->OpenAt(s.child_states[0], until);
   }
   if (!answered) {

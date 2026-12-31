@@ -11,8 +11,10 @@
 
 #pragma once
 
-#include "iresearch/types/decimal.hpp"
+#include <span>
+
 #include "iresearch/types/limits.hpp"
+#include "iresearch/utils/bits/min_max.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/parquet/column_writer.hpp"
 #include "server/formats/parquet/geometry.hpp"
@@ -53,13 +55,9 @@ class MinMaxStatistics : public ColumnWriterStatistics {
   T max;
 
  public:
-  void Update(const T& value) {
-    if (value < min) {
-      min = value;
-    }
-    if (max < value) {
-      max = value;
-    }
+  void Update(std::span<const T> values) {
+    irs::ExtendMinMax(min, max, values.size(),
+                      [&](size_t i) -> const T& { return values[i]; });
   }
 
   bool HasStats() override { return !(max < min); }
@@ -73,14 +71,33 @@ class MinMaxStatistics : public ColumnWriterStatistics {
 
  private:
   static std::string Encode(const T& value) {
-    if constexpr (std::is_same_v<T, hugeint_t>) {
-      data_t bytes[sizeof(T)];
-      Decimal::EncodeBigEndian(value, sizeof(T), bytes);
-      return std::string(const_char_ptr_cast(bytes), sizeof(T));
-    } else {
-      return std::string(const_char_ptr_cast(&value), sizeof(T));
-    }
+    return std::string(const_char_ptr_cast(&value), sizeof(T));
   }
+};
+
+template<typename OP, typename TGT>
+class WideStatistics final : public ColumnWriterStatistics {
+ public:
+  void Update(std::span<const hugeint_t> values) {
+    irs::ExtendMinMax(_min, _max, values.size(),
+                      [&](size_t i) -> const hugeint_t& { return values[i]; });
+  }
+
+  bool HasStats() final { return _min <= _max; }
+  std::string GetMinValue() final { return Encode(_min); }
+  std::string GetMaxValue() final { return Encode(_max); }
+
+ private:
+  std::string Encode(hugeint_t value) {
+    if (!HasStats()) {
+      return {};
+    }
+    const auto encoded = OP::template Operation<hugeint_t, TGT>(value);
+    return {const_char_ptr_cast(encoded.bytes), sizeof(encoded)};
+  }
+
+  hugeint_t _min = NumericLimits<hugeint_t>::Maximum();
+  hugeint_t _max = NumericLimits<hugeint_t>::Minimum();
 };
 
 template<typename SRC, typename T>

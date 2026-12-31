@@ -373,9 +373,13 @@ struct ScalarExecutor {
     }
   }
 
+  struct InputRows {
+    idx_t left;
+    idx_t right;
+  };
+
   template<Selected SELECTED>
-  static std::pair<idx_t, idx_t> InputIndices(const sel_t* left,
-                                              const sel_t* right, idx_t row) {
+  static InputRows RowsAt(const sel_t* left, const sel_t* right, idx_t row) {
     if constexpr (SELECTED == Selected::NEITHER) {
       return {row, row};
     } else if constexpr (SELECTED == Selected::LEFT) {
@@ -413,7 +417,7 @@ struct ScalarExecutor {
     };
     for (idx_t row = 0; row < count; row++) {
       const auto [left, right] =
-        InputIndices<SELECTED>(left_selection, right_selection, row);
+        RowsAt<SELECTED>(left_selection, right_selection, row);
       if (!CAN_HAVE_NULL ||
           (is_valid(left_validity, left) && is_valid(right_validity, right))) {
         result_data[row] = adapter.Operation(

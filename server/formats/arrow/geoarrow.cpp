@@ -40,6 +40,7 @@
 #include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "server/formats/arrow/format.hpp"
 #include "server/formats/arrow/table_schema.hpp"
 #include "server/function/types/geometric.hpp"
 
@@ -94,8 +95,12 @@ LogicalType TypeOf(std::string_view text) {
 }
 
 std::unique_ptr<ArrowType> StorageOf(const ArrowSchema& schema) {
-  auto format = std::string{schema.format};
-  return ArrowType::GetTypeFromFormat(schema, format);
+  return ArrowType::GetTypeFromFormat(schema, schema.format);
+}
+
+std::optional<ArrowFormat> UnionOf(const ArrowSchema& schema) {
+  auto format = ArrowFormat::Parse(schema.format);
+  return format && IsUnion(format->kind) ? std::move(format) : std::nullopt;
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowStorage(std::string_view name,
@@ -184,10 +189,6 @@ std::unique_ptr<ArrowType> ReadShapes(const ArrowSchema& schema,
   return result;
 }
 
-bool IsUnion(const ArrowSchema& schema) {
-  return absl::StartsWith(schema.format, "+u");
-}
-
 GeometryShape ShapeOfId(int8_t id) {
   constexpr int8_t kIdsPerVertex = 10;
   const GeometryShape shape{
@@ -210,10 +211,11 @@ std::unique_ptr<ArrowType> ReadCollections(const ArrowSchema& schema,
 
 std::unique_ptr<ArrowType> ReadUnion(const ArrowSchema& schema,
                                      LogicalType type) {
-  if (!IsUnion(schema)) {
+  const auto format = UnionOf(schema);
+  if (!format) {
     ThrowStorage("geometry", StorageOf(schema)->GetDuckType(true));
   }
-  const auto ids = ArrowType::UnionTypeIds(schema.format);
+  const auto& ids = format->type_ids;
   std::vector<std::shared_ptr<ArrowType>> children;
   child_list_t<LogicalType> members;
   const auto count =
@@ -231,7 +233,7 @@ std::unique_ptr<ArrowType> ReadUnion(const ArrowSchema& schema,
   }
   auto storage = LogicalType::UNION(std::move(members));
   auto result = std::make_unique<ArrowType>(
-    storage, ArrowType::CreateUnionInfo(schema.format, std::move(children)));
+    storage, ArrowType::CreateUnionInfo(*format, std::move(children)));
   result->SetShapes(std::move(type),
                     {.type = std::move(storage), .kind = Kind::Union});
   return result;
@@ -239,15 +241,16 @@ std::unique_ptr<ArrowType> ReadUnion(const ArrowSchema& schema,
 
 std::unique_ptr<ArrowType> ReadCollections(const ArrowSchema& schema,
                                            LogicalType type) {
-  auto result = schema.n_children == 1 && IsUnion(*schema.children[0])
-                  ? ArrowType::CreateListType(
-                      ReadUnion(*schema.children[0], LogicalType::GEOMETRY()),
-                      schema.format)
-                  : nullptr;
-  if (!result) {
+  const auto list = ArrowFormat::Parse(schema.format);
+  const auto shapes = list && IsList(list->kind) && schema.n_children == 1
+                        ? UnionOf(*schema.children[0])
+                        : std::nullopt;
+  if (!shapes || shapes->type_ids.empty()) {
     ThrowStorage("geometrycollection", StorageOf(schema)->GetDuckType(true));
   }
-  const auto ids = ArrowType::UnionTypeIds(schema.children[0]->format);
+  const auto& ids = shapes->type_ids;
+  auto result = ArrowType::CreateListType(
+    ReadUnion(*schema.children[0], LogicalType::GEOMETRY()), list->kind);
   result->SetShapes(
     std::move(type),
     {.type = LogicalType::LIST(LogicalType::GEOMETRY()),

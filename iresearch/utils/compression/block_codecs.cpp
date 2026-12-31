@@ -475,7 +475,7 @@ int ParseBlockLevelOption(std::optional<BlockCodec> codec,
 }
 
 bool BlockCompressor::TakesLevel(BlockCodec codec) {
-  return LevelsOf(codec).has_value();
+  return static_cast<bool>(LevelsOf(codec));
 }
 
 int BlockCompressor::CheckLevel(BlockCodec codec,

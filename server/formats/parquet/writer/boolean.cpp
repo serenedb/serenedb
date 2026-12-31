@@ -21,6 +21,8 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 #include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/encoding/bool_encoder.hpp"
+#include "server/formats/parquet/writer/valid_batches.hpp"
 
 namespace duckdb {
 
@@ -29,8 +31,7 @@ class Vector;
 
 class BooleanWriterPageState : public ColumnWriterPageState {
  public:
-  uint8_t byte = 0;
-  uint8_t byte_pos = 0;
+  BoolEncoder encoder;
 };
 
 std::unique_ptr<ColumnWriterStatistics>
@@ -44,39 +45,13 @@ void BooleanColumnWriter::WriteVector(WriteStream& temp_writer,
                                       Vector& input_column, idx_t chunk_start,
                                       idx_t chunk_end) {
   auto& stats = downCast<MinMaxStatistics<bool>>(*stats_p);
-  auto& state = downCast<BooleanWriterPageState>(*state_p);
-  const auto& mask = FlatVector::Validity(input_column);
-
-  const auto* const ptr = FlatVector::GetData<bool>(input_column);
-  if (stats.max && !stats.min && mask.CannotHaveNull()) {
-    // Fast path: stats have already been set, and there's no NULLs
-    for (idx_t r = chunk_start; r < chunk_end; r++) {
-      const auto& val = ptr[r];
-      state.byte |= val << state.byte_pos;
-      if (++state.byte_pos == 8) {
-        temp_writer.Write(state.byte);
-        state.byte = 0;
-        state.byte_pos = 0;
-      }
-    }
-  } else {
-    for (idx_t r = chunk_start; r < chunk_end; r++) {
-      if (!mask.RowIsValid(r)) {
-        continue;
-      }
-      const auto& val = ptr[r];
-
-      stats.max |= val;
-      stats.min &= val;
-      state.byte |= val << state.byte_pos;
-
-      if (++state.byte_pos == 8) {
-        temp_writer.Write(state.byte);
-        state.byte = 0;
-        state.byte_pos = 0;
-      }
-    }
-  }
+  auto& encoder = downCast<BooleanWriterPageState>(*state_p).encoder;
+  ForEachValidBatch(FlatVector::Validity(input_column),
+                    FlatVector::GetData<bool>(input_column), chunk_start,
+                    chunk_end, [&](std::span<const bool> values) {
+                      stats.Update(values);
+                      encoder.Write(temp_writer, values);
+                    });
 }
 
 std::unique_ptr<ColumnWriterPageState> BooleanColumnWriter::InitializePageState(
@@ -86,12 +61,7 @@ std::unique_ptr<ColumnWriterPageState> BooleanColumnWriter::InitializePageState(
 
 void BooleanColumnWriter::FlushPageState(WriteStream& temp_writer,
                                          ColumnWriterPageState* state_p) {
-  auto& state = downCast<BooleanWriterPageState>(*state_p);
-  if (state.byte_pos > 0) {
-    temp_writer.Write<uint8_t>(state.byte);
-    state.byte = 0;
-    state.byte_pos = 0;
-  }
+  downCast<BooleanWriterPageState>(*state_p).encoder.Finish(temp_writer);
 }
 
 }  // namespace duckdb

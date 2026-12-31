@@ -19,6 +19,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 #include "server/formats/arrow/arrow.hpp"
+#include "server/formats/arrow/format.hpp"
 #include "server/formats/arrow/geoarrow.hpp"
 #include "server/formats/arrow/storage.hpp"
 #include "server/formats/arrow/type_info.hpp"
@@ -63,19 +64,16 @@ class ArrowType {
   }
   void ThrowIfInvalid() const;
 
-  static std::unique_ptr<ArrowType> GetTypeFromFormat(std::string& format);
   static std::unique_ptr<ArrowType> GetTypeFromFormat(const ArrowSchema& schema,
-                                                      std::string& format);
-
+                                                      std::string_view text);
   static std::unique_ptr<ArrowType> GetTypeFromSchema(const ArrowSchema& schema,
                                                       const char* metadata);
 
   static std::unique_ptr<ArrowUnionInfo> CreateUnionInfo(
-    std::string_view format, std::vector<std::shared_ptr<ArrowType>> children);
-  static std::vector<int8_t> UnionTypeIds(std::string_view format);
-
+    const ArrowFormat& format,
+    std::vector<std::shared_ptr<ArrowType>> children);
   static std::unique_ptr<ArrowType> CreateListType(
-    std::shared_ptr<ArrowType> child, std::string_view format);
+    std::shared_ptr<ArrowType> child, ArrowFormatKind kind);
 
   static std::unique_ptr<ArrowType> GetArrowLogicalType(
     const ArrowSchema& schema);

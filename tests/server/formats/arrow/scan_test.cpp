@@ -35,6 +35,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/formats/arrow/format.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/type_info.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
@@ -226,7 +227,8 @@ TEST(ArrowScanTest, arrow_offsets_of_structs_in_lists) {
     duckdb::LogicalType::STRUCT({{"a", duckdb::LogicalType::INTEGER}}),
     std::make_unique<duckdb::ArrowStructInfo>(std::vector{number_type}));
   EXPECT_EQ(
-    Read(lists, duckdb::ArrowType::CreateListType(struct_type, "+l")),
+    Read(lists, duckdb::ArrowType::CreateListType(
+                  struct_type, duckdb::ArrowFormatKind::List)),
     (Rows{"[{'a': 30}, {'a': 40}]", "[{'a': 50}, {'a': 60}, {'a': 70}]"}));
 }
 
@@ -245,7 +247,8 @@ TEST(ArrowScanTest, arrow_unions_by_type_id) {
     return std::make_shared<duckdb::ArrowType>(
       duckdb::LogicalType::UNION({{"a", duckdb::LogicalType::INTEGER},
                                   {"b", duckdb::LogicalType::INTEGER}}),
-      duckdb::ArrowType::CreateUnionInfo(format, std::move(children)));
+      duckdb::ArrowType::CreateUnionInfo(*duckdb::ArrowFormat::Parse(format),
+                                         std::move(children)));
   };
 
   Columns dense{.children = {&first_member, &second_member},
@@ -263,9 +266,9 @@ TEST(ArrowScanTest, arrow_unions_by_type_id) {
   EXPECT_THROW(Read(Array(6, 0, dense), type_of("+ud:5,9")), irs::SqlException);
   EXPECT_THROW(Read(Array(4, 2, dense), type_of("+ud:5,8")), irs::SqlException);
   EXPECT_THROW(type_of("+ud:5,5"), irs::SqlException);
-  EXPECT_THROW(type_of("+ux:5,9"), irs::SqlException);
   EXPECT_THROW(type_of("+ud:5"), irs::SqlException);
-  EXPECT_THROW(type_of("+ud:5,128"), irs::SqlException);
+  EXPECT_FALSE(duckdb::ArrowFormat::Parse("+ux:5,9"));
+  EXPECT_FALSE(duckdb::ArrowFormat::Parse("+ud:5,128"));
 }
 
 TEST(ArrowScanTest, durations_under_null_are_not_converted) {

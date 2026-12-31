@@ -11,7 +11,12 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
 #include "common/xxhash.h"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/uuid.hpp"
@@ -28,6 +33,8 @@
 namespace duckdb {
 
 struct BaseParquetOperator {
+  static constexpr bool STATS_OF_SOURCE = false;
+
   template<typename SRC, typename TGT>
   static void WriteToStream(const TGT& input, WriteStream& ser) {
     ser.WriteData(const_data_ptr_cast(&input), sizeof(TGT));
@@ -60,7 +67,7 @@ struct BaseParquetOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {}
+  static void HandleStats(ColumnWriterStatistics*, std::span<const TGT>) {}
 
   template<typename SRC, typename TGT>
   static idx_t GetRowSize(const Vector&, idx_t) {
@@ -79,8 +86,9 @@ struct ParquetCastOperator : public BaseParquetOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    downCast<MinMaxStatistics<TGT>>(*stats).Update(target_value);
+  static void HandleStats(ColumnWriterStatistics* stats,
+                          std::span<const TGT> values) {
+    downCast<MinMaxStatistics<TGT>>(*stats).Update(values);
   }
 };
 
@@ -91,14 +99,12 @@ struct FloatingPointOperator : public ParquetCastOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
+  static void HandleStats(ColumnWriterStatistics* stats,
+                          std::span<const TGT> values) {
     auto& numeric_stats =
       downCast<FloatingPointStatisticsState<SRC, TGT>>(*stats);
-    if (Value::IsNan(target_value)) {
-      numeric_stats.nan_count++;
-      return;
-    }
-    numeric_stats.Update(target_value);
+    numeric_stats.nan_count += absl::c_count_if(values, Value::IsNan<TGT>);
+    numeric_stats.Update(values);
   }
 };
 
@@ -125,8 +131,12 @@ struct ParquetBytesOperator : public BaseParquetOperator {
   }
 
   template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    downCast<STATS>(*stats).Update(target_value);
+  static void HandleStats(ColumnWriterStatistics* stats,
+                          std::span<const TGT> values) {
+    auto& byte_stats = downCast<STATS>(*stats);
+    for (const auto& value : values) {
+      byte_stats.Update(value);
+    }
   }
 
   template<typename SRC, typename TGT>
@@ -207,26 +217,38 @@ struct ParquetIntervalOperator : public BaseParquetOperator {
   }
 };
 
-struct ParquetUUIDOperator : public BaseParquetOperator {
+template<typename OP>
+struct ParquetWideOperator : public BaseParquetOperator {
+  static constexpr bool STATS_OF_SOURCE = true;
+
+  template<typename SRC, typename TGT>
+  static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+    return std::make_unique<WideStatistics<OP, TGT>>();
+  }
+
+  template<typename SRC, typename TGT>
+  static void HandleStats(ColumnWriterStatistics* stats,
+                          std::span<const SRC> values) {
+    downCast<WideStatistics<OP, TGT>>(*stats).Update(values);
+  }
+};
+
+struct ParquetUUIDOperator : public ParquetWideOperator<ParquetUUIDOperator> {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     TGT result;
     BaseUUID::ToBlob(input, result.bytes);
     return result;
   }
+};
 
+struct ParquetDecimalOperator
+  : public ParquetWideOperator<ParquetDecimalOperator> {
   template<typename SRC, typename TGT>
-  static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    TGT highest;
-    TGT lowest;
-    memset(highest.bytes, 0xFF, sizeof(highest.bytes));
-    memset(lowest.bytes, 0, sizeof(lowest.bytes));
-    return std::make_unique<MinMaxStatistics<TGT>>(highest, lowest);
-  }
-
-  template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    downCast<MinMaxStatistics<TGT>>(*stats).Update(target_value);
+  static TGT Operation(SRC input) {
+    TGT result;
+    Decimal::EncodeBigEndian(input, sizeof(result.bytes), result.bytes);
+    return result;
   }
 };
 

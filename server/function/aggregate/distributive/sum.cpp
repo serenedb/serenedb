@@ -258,8 +258,8 @@ struct CountIfOperation : BaseCountFunction, ClusteredStateCopy {
 
 struct DecimalSumOperation : SumOperation<CheckedAdd> {
   template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
+  IRS_FORCE_INLINE static void Finalize(STATE& state, T& target,
+                                        AggregateFinalizeData& finalize_data) {
     if (!state.is_set) {
       finalize_data.ReturnNull();
       return;

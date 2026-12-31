@@ -43,6 +43,7 @@ struct ReadArrowFileGlobalState final : public GlobalTableFunctionState {
   idx_t MaxThreads() const override { return file->ClaimCount(); }
 
   std::shared_ptr<ArrowFile> file;
+  ScanProjection projection;
 };
 
 std::unique_ptr<FunctionData> ReadArrowFileBind(
@@ -77,12 +78,20 @@ std::unique_ptr<GlobalTableFunctionState> ReadArrowFileInitGlobal(
   }
   file->utf8_validation = data.utf8_validation;
   file->InitializeScan(input);
-  return std::make_unique<ReadArrowFileGlobalState>(std::move(file));
+  auto result = std::make_unique<ReadArrowFileGlobalState>(std::move(file));
+  if (input.CanRemoveFilterColumns()) {
+    result->projection = ScanProjection(input, result->file->GetTypes());
+  }
+  return std::move(result);
 }
 
 std::unique_ptr<LocalTableFunctionState> ReadArrowFileInitLocal(
-  ExecutionContext&, TableFunctionInitInput&, GlobalTableFunctionState*) {
-  return std::make_unique<ArrowFileLocalState>();
+  ExecutionContext& context, TableFunctionInitInput&,
+  GlobalTableFunctionState* global_state) {
+  auto result = std::make_unique<ArrowFileLocalState>();
+  downCast<ReadArrowFileGlobalState>(*global_state)
+    .projection.InitializeScanned(context.client, result->scanned);
+  return std::move(result);
 }
 
 ArrowFile& FileOf(TableFunctionInput& input) {
@@ -90,7 +99,9 @@ ArrowFile& FileOf(TableFunctionInput& input) {
 }
 
 bool ReadArrowFileClaim(ClientContext&, TableFunctionInput& input) {
-  return FileOf(input).Claim(downCast<ArrowFileLocalState>(*input.local_state));
+  auto& lstate = downCast<ArrowFileLocalState>(*input.local_state);
+  lstate.claimed_externally = true;
+  return FileOf(input).Claim(lstate);
 }
 
 AsyncResult ReadArrowFileScheduleIO(ClientContext& context,
@@ -105,8 +116,26 @@ AsyncResult ReadArrowFileScheduleIO(ClientContext& context,
 
 void ReadArrowFileScan(ClientContext& context, TableFunctionInput& input,
                        DataChunk& output) {
-  FileOf(input).Scan(context, downCast<ArrowFileLocalState>(*input.local_state),
-                     input.filter_order, output);
+  auto& gstate = downCast<ReadArrowFileGlobalState>(*input.global_state);
+  auto& lstate = downCast<ArrowFileLocalState>(*input.local_state);
+  auto& target = gstate.projection.Target(lstate.scanned, output);
+  while (true) {
+    if (!lstate.claimed_externally && !lstate.claimed) {
+      if (!gstate.file->Claim(lstate)) {
+        return;
+      }
+      lstate.claimed = true;
+    }
+    gstate.file->Scan(context, lstate, input.filter_order, target);
+    if (target.size() != 0) {
+      gstate.projection.Emit(target, output);
+      return;
+    }
+    if (lstate.claimed_externally) {
+      return;
+    }
+    lstate.claimed = false;
+  }
 }
 
 void ReadArrowFileLookup(ClientContext& context, TableFunctionInput& input,

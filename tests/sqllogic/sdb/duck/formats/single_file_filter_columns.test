@@ -3,6 +3,9 @@ show-column-names false
 control substitution on
 
 statement ok
+COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.csv' (FORMAT csv, HEADER)
+
+statement ok
 COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.json' (FORMAT json)
 
 statement ok
@@ -11,7 +14,10 @@ COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DI
 statement ok
 COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.avro' (FORMAT avro)
 
-foreach format json parquet avro
+statement ok
+COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.arrow' (FORMAT arrow)
+
+foreach format csv json parquet avro arrow
 
 query
 SELECT s FROM read_single_${format}_file('${__TEST_DIR__}/filter_columns.${format}') WHERE i = 3

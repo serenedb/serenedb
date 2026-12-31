@@ -364,12 +364,7 @@ TableActionClause PEGTransformerFactory::TransformSetIdentity(
   AlterTableInfo::SetIdentity merged;
   for (const auto& clause : settings) {
     const auto& setting = std::get<AlterTableInfo::SetIdentity>(clause.action);
-    if (setting.kind) {
-      if (merged.kind) {
-        ThrowRedundantOptions();
-      }
-      merged.kind = setting.kind;
-    }
+    TakeOnce(merged.kind, setting.kind);
     Merge(merged.change, setting.change);
   }
   return merged;

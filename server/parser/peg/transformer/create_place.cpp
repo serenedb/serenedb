@@ -32,26 +32,6 @@
 #include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
-namespace {
-
-void Add(DatabaseClauses& merged, const DatabaseClauses& added) {
-  if ((merged.owner && added.owner) ||
-      (merged.options.connection_limit && added.options.connection_limit) ||
-      (merged.options.allow_connections && added.options.allow_connections)) {
-    PEGTransformerFactory::ThrowRedundantOptions();
-  }
-  if (added.owner) {
-    merged.owner = added.owner;
-  }
-  if (added.options.connection_limit) {
-    merged.options.connection_limit = added.options.connection_limit;
-  }
-  if (added.options.allow_connections) {
-    merged.options.allow_connections = added.options.allow_connections;
-  }
-}
-
-}  // namespace
 
 QualifiedName PEGTransformerFactory::TransformPlaceName(
   PEGTransformer& transformer, const std::optional<Identifier>& prefix,
@@ -94,8 +74,10 @@ DatabaseClauses PEGTransformerFactory::TransformDatabaseClauses(
   PEGTransformer& transformer, const bool& with,
   const std::vector<DatabaseClauses>& clauses) {
   DatabaseClauses merged;
-  for (const auto& clause : clauses) {
-    Add(merged, clause);
+  for (const auto& [owner, options] : clauses) {
+    TakeOnce(merged.owner, owner);
+    TakeOnce(merged.options.connection_limit, options.connection_limit);
+    TakeOnce(merged.options.allow_connections, options.allow_connections);
   }
   return merged;
 }

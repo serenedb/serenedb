@@ -62,24 +62,16 @@ Identifier NewRoleName(const RoleSpec& role) {
 
 void Add(RoleAttributes& merged, const RoleAttributes& added) {
   const auto given = merged.set | merged.clear;
-  if ((given & (added.set | added.clear)) != RoleOption::None ||
-      (merged.connection_limit && added.connection_limit) ||
-      (merged.valid_until && added.valid_until) ||
-      (merged.password && added.password)) {
+  if ((given & (added.set | added.clear)) != RoleOption::None) {
     PEGTransformerFactory::ThrowRedundantOptions();
   }
   merged.set = merged.set | added.set;
   merged.clear = merged.clear | added.clear;
-  if (added.connection_limit) {
-    merged.connection_limit = added.connection_limit;
-  }
-  if (added.valid_until) {
-    merged.valid_until = added.valid_until;
-  }
-  if (added.password) {
-    merged.password = added.password;
-    merged.null_password = added.null_password;
-  }
+  PEGTransformerFactory::TakeOnce(merged.connection_limit,
+                                  added.connection_limit);
+  PEGTransformerFactory::TakeOnce(merged.valid_until, added.valid_until);
+  PEGTransformerFactory::TakeOnce(merged.password, added.password);
+  merged.null_password |= added.null_password;
 }
 
 std::string SettingText(const ParsedExpression& value) {

@@ -310,6 +310,17 @@ class PEGTransformerFactory {
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);
 
   [[noreturn]] static void ThrowRedundantOptions();
+  template<typename T>
+  static void TakeOnce(std::optional<T>& merged,
+                       const std::optional<T>& added) {
+    if (!added) {
+      return;
+    }
+    if (merged) {
+      ThrowRedundantOptions();
+    }
+    merged = added;
+  }
   static void RequireName(std::string_view name);
   static std::string KeywordsOf(ParseResult& parse_result);
   static ObjectType ObjectTypeOf(ParseResult& parse_result);

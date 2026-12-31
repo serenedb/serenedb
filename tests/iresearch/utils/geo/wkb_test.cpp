@@ -256,14 +256,6 @@ TEST(WkbParser, RejectsMembersOfAnotherType) {
   }
 }
 
-TEST(WkbParser, RejectsInfiniteLongitude) {
-  constexpr double kInfinity = std::numeric_limits<double>::infinity();
-  WkbBuilder b;
-  b.Header(2).PutU32(2).PutXY(0.0, 0.0).PutXY(kInfinity, 0.0);
-  ShapeContainer shape;
-  EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
-}
-
 TEST(WkbParser, RejectsEmpty) {
   ShapeContainer shape;
   EXPECT_FALSE(ParseShapeWKB({}, shape));

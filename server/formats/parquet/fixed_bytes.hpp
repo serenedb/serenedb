@@ -21,8 +21,8 @@ template<idx_t SIZE>
 struct FixedBytes {
   data_t bytes[SIZE];
 
-  friend bool operator<(const FixedBytes& lhs, const FixedBytes& rhs) {
-    return memcmp(lhs.bytes, rhs.bytes, SIZE) < 0;
+  bool operator<(const FixedBytes& other) const {
+    return memcmp(bytes, other.bytes, SIZE) < 0;
   }
 };
 

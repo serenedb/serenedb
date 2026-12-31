@@ -94,6 +94,7 @@ MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
   };
   absl::c_sort(_columns, larger);
   absl::c_sort(_copies, larger);
+  absl::c_sort(_parts, larger);
   absl::c_sort(_links, [&](size_t lhs, size_t rhs) {
     return _units[lhs].part < _units[rhs].part;
   });
@@ -173,14 +174,12 @@ std::optional<size_t> MergeWork::Pick(UnitFits fits) const {
   }
   if (PostingsOpen()) {
     if (const auto part = FirstFitting(_parts, _part_next, fits)) {
-      const bool ahead = _units[*part].part >= _link_next + _threads;
-      consider(*part, ahead ? 0
-                            : std::max(CostOf(*part), _parts_rem / _threads) +
-                                _links_rem + CostOf(_index));
+      consider(*part, std::max(CostOf(*part), _parts_rem / _threads) +
+                        _links_rem + CostOf(_index));
     }
     if (!_link_running && _link_next != _links.size() &&
         (_part_of.empty() || Is(_part_of[_link_next], State::Done))) {
-      consider(_links[_link_next], std::numeric_limits<uint64_t>::max());
+      consider(_links[_link_next], _links_rem + CostOf(_index));
     }
   }
   if (Is(_index, State::Waiting) && _finished + 1 == _units.size()) {

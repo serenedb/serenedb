@@ -135,16 +135,16 @@ uint64_t DictPart::RetainedBytes() const noexcept {
 }
 
 void DictPart::Cut() {
-  SealBlock(_assembler,
-            [&](const BlockBuilder& block, const BlockRecords& records,
-                uint64_t size, uint64_t records_bytes) {
-              _blocks.push_back({
-                .keys = block,
-                .records = records.Closed(),
-                .size = size,
-                .records_bytes = records_bytes,
-              });
-            });
+  SealBlock(_assembler, [&](BlockBuilder& block, BlockRecords& records,
+                            uint64_t size, uint64_t records_bytes) {
+    _blocks.push_back({
+      .keys = std::exchange(block, {}),
+      .records = std::exchange(records, {}),
+      .size = size,
+      .records_bytes = records_bytes,
+    });
+    records.Start(_props.index_features, _pw.HasScoreBounds());
+  });
 }
 
 void DictPart::Finish() {

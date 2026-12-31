@@ -54,7 +54,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
-#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/lifecycle.hpp"
@@ -1165,7 +1164,6 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   const auto inputs_max = MergeInputsMax(*layout);
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> groups;
-    std::vector<uint64_t> bytes;
     {
       const auto snapshot = ColdView();
       const auto segments = snapshot->Segments();
@@ -1186,24 +1184,10 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
             bucket.begin() + bucket.size() * (part + 1) / parts);
         }
       }
-      for (const auto& ids : groups) {
-        auto& sum = bytes.emplace_back(0);
-        for (const auto& segment : segments) {
-          const bool merges = ids.size() != 1 || segment.HasChanges();
-          if (merges && absl::c_linear_search(ids, segment.Id())) {
-            sum += segment.Base().Bytes();
-          }
-        }
-      }
     }
-    const auto total =
-      std::max<uint64_t>(absl::c_accumulate(bytes, uint64_t{0}), 1);
     std::vector<GroupCompaction> results(groups.size());
     irs::ParallelFor(irs::QueryWorkers(context), groups.size(), [&](size_t g) {
-      const auto threads = std::max<uint64_t>(
-        irs::math::DivCeil64(merge.threads * bytes[g], total), 1);
-      results[g] = CompactGroup(groups[g], progress, workers,
-                                {.account = merge.account, .threads = threads});
+      results[g] = CompactGroup(groups[g], progress, workers, merge);
     });
     absl::Status status;
     bool merged = false;

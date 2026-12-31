@@ -68,7 +68,7 @@ class Units {
   std::vector<MergeUnit> _units;
 };
 
-TEST(MergeWorkTest, LargestColumnsGoFirstAndPartsInWrittenOrder) {
+TEST(MergeWorkTest, LargestColumnsAndPartsGoFirst) {
   Units units;
   const auto small = units.Add(MergeUnitKind::Column, 5);
   const auto large = units.Add(MergeUnitKind::Column, 50);
@@ -86,7 +86,7 @@ TEST(MergeWorkTest, LargestColumnsGoFirstAndPartsInWrittenOrder) {
   EXPECT_EQ((std::vector<size_t>{large, middle, small, norms_commit}),
             StartAll(work));
   work.Finish(norms_commit);
-  EXPECT_EQ((std::vector<size_t>{part0, part1, part2}), StartAll(work));
+  EXPECT_EQ((std::vector<size_t>{part1, part2, part0}), StartAll(work));
   work.Finish(part2);
   work.Finish(part1);
   EXPECT_EQ(std::vector<size_t>{}, StartAll(work));
@@ -96,44 +96,6 @@ TEST(MergeWorkTest, LargestColumnsGoFirstAndPartsInWrittenOrder) {
   EXPECT_EQ(std::vector<size_t>{link1}, StartAll(work));
   work.Finish(link1);
   EXPECT_EQ(std::vector<size_t>{link2}, StartAll(work));
-}
-
-TEST(MergeWorkTest, PartsStayCloseToTheOneWrittenNext) {
-  Units units;
-  const auto column0 = units.Add(MergeUnitKind::Column, 100);
-  const auto column1 = units.Add(MergeUnitKind::Column, 90);
-  const auto column2 = units.Add(MergeUnitKind::Column, 80);
-  units.Add(MergeUnitKind::ColumnsCommit);
-  const auto norms_commit = units.Add(MergeUnitKind::NormsCommit);
-  std::vector<size_t> parts;
-  std::vector<size_t> links;
-  for (uint32_t part = 0; part != 5; ++part) {
-    parts.push_back(units.Add(MergeUnitKind::TermPart, 500, part));
-  }
-  for (uint32_t part = 0; part != 5; ++part) {
-    links.push_back(units.Add(MergeUnitKind::Postings, 1, part));
-  }
-  units.Add(MergeUnitKind::Index);
-  irs::MergeWork work{units.Get(), false, 2};
-  const auto expect_next = [&](size_t unit) {
-    EXPECT_EQ(unit, work.Pick(AnyUnitFits));
-    work.Start(unit);
-  };
-  work.Start(norms_commit);
-  work.Finish(norms_commit);
-  expect_next(parts[0]);
-  expect_next(parts[1]);
-  expect_next(column0);
-  work.Finish(parts[1]);
-  expect_next(column1);
-  work.Finish(parts[0]);
-  expect_next(links[0]);
-  expect_next(parts[2]);
-  expect_next(column2);
-  expect_next(parts[3]);
-  work.Finish(links[0]);
-  expect_next(links[1]);
-  expect_next(parts[4]);
 }
 
 TEST(MergeWorkTest, OneCopyRunsFromTheStartBesideTheEncoding) {

@@ -20,9 +20,6 @@
 
 #pragma once
 
-#include <absl/base/thread_annotations.h>
-#include <absl/synchronization/mutex.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -30,7 +27,6 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -42,7 +38,6 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
 
@@ -152,10 +147,7 @@ class ColumnMerger {
   ColumnWriterOptions WriterOptions(field_id column) const;
 
   ColumnWriter& OpenPart(field_id column, uint32_t part, uint64_t first_row,
-                         ColWriter& output);
-
-  void ClosePart(field_id column, uint32_t part, ColumnWriter& cw,
-                 ColWriter& output);
+                         ColWriter& output) const;
 
   std::unique_ptr<Cursor> RangeCursor(field_id column, uint64_t begin,
                                       uint64_t end);
@@ -172,9 +164,6 @@ class ColumnMerger {
   std::vector<field_id> _ids;
   containers::FlatHashMap<field_id, ColumnSlot> _slots;
   std::unique_ptr<KeptRows[]> _kept_rows;
-  absl::Mutex _tuning_mutex;
-  containers::NodeHashMap<field_id, codecs::ColumnTuning> _tuning
-    ABSL_GUARDED_BY(_tuning_mutex);
 };
 
 std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(

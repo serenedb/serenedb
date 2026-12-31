@@ -560,3 +560,38 @@ TEST(vector_test, borrowed_data_has_validity_for_every_row) {
   }
   EXPECT_EQ(row, rows.size());
 }
+
+TEST(vector_test, null_checks_of_every_kind_of_vector) {
+  constexpr duckdb::idx_t kCapacity = 200;
+  const auto check = [](const duckdb::Vector& rows, duckdb::idx_t nulls) {
+    const auto count = rows.size();
+    EXPECT_EQ(duckdb::VectorOperations::HasNull(rows), nulls != 0);
+    EXPECT_EQ(duckdb::VectorOperations::HasNotNull(rows), nulls != count);
+    EXPECT_EQ(duckdb::VectorOperations::CountNotNull(rows), count - nulls);
+  };
+  for (const auto count : std::array<duckdb::idx_t, 5>{1, 63, 64, 65, 130}) {
+    SCOPED_TRACE(count);
+    duckdb::Vector flat{duckdb::LogicalType::INTEGER, kCapacity};
+    duckdb::FlatVector::SetSize(flat, count);
+    check(flat, 0);
+    auto& validity = duckdb::FlatVector::ValidityMutable(flat);
+    validity.SetInvalidRange(count, kCapacity);
+    check(flat, 0);
+    duckdb::SelectionVector reversed{count};
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      reversed.set_index(i, count - 1 - i);
+    }
+    check(duckdb::Vector{flat, reversed, count}, 0);
+    validity.SetInvalid(count - 1);
+    check(flat, 1);
+    check(duckdb::Vector{flat, reversed, count}, 1);
+    validity.SetInvalidRange(0, count);
+    check(flat, count);
+    check(duckdb::Vector{flat, reversed, count}, count);
+
+    const duckdb::count_t rows{count};
+    check(duckdb::Vector{duckdb::Value::INTEGER(1), rows}, 0);
+    check(duckdb::Vector{duckdb::Value{duckdb::LogicalType::INTEGER}, rows},
+          count);
+  }
+}

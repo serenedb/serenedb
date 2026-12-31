@@ -42,8 +42,7 @@ struct PerfectHashBudget {
   static constexpr idx_t MAX_BITS = 18;
   static constexpr idx_t DEFAULT_THRESHOLD_BITS = 12;
 
-  static optional_idx RequiredBits(const hugeint_t& min,
-                                   const hugeint_t& max) {
+  static optional_idx RequiredBits(const hugeint_t& min, const hugeint_t& max) {
     uint64_t range;
     // bail out on any range bigger than 2^32
     if (max < min || !Hugeint::TryCast(max - min, range) ||

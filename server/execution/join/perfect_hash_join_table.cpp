@@ -343,8 +343,7 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
             continue;
           }
           // Unsigned distance rejects keys outside the bounded domain.
-          const auto distance =
-            Uhugeint::Distance(entry.GetValueUnsafe(), low);
+          const auto distance = Uhugeint::Distance(entry.GetValueUnsafe(), low);
           const auto valid = (distance.upper == 0) & (distance.lower < size);
           slots[i] = valid ? static_cast<uint32_t>(distance.lower) : MISS_BIT;
         }

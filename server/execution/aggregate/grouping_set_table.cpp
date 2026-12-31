@@ -47,7 +47,9 @@ GroupingSetTable::GroupingSetTable(GroupingSet& grouping_set_p,
                      group_validity);
   layout_ptr = std::move(layout);
 
-  if (op.aggregates.empty()) {
+  if (op.aggregates.empty() && grouping_set.size() == 1 &&
+      !op.group_limit.limit.IsValid() &&
+      VectorOperations::HashIdentifies(group_types[0].InternalType())) {
     hash_layout_ptr = std::make_shared<TupleDataLayout>();
     hash_layout_ptr->Initialize({LogicalType::HASH},
                                 TupleDataValidityType::CANNOT_HAVE_NULL_VALUES);

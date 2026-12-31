@@ -70,8 +70,6 @@ class ComparisonExpression : public ParsedExpression {
  private:
   explicit ComparisonExpression(ExpressionType type)
     : ParsedExpression(type, ExpressionClass::COMPARISON) {}
-  ComparisonExpression()
-    : ParsedExpression(ExpressionType::INVALID, ExpressionClass::COMPARISON) {}
 
   void VerifyType(const Deserializer& deserializer) const;
 };

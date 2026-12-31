@@ -315,6 +315,10 @@
     "class": "LambdaRefExpression",
     "base": "ParsedExpression",
     "enum": "LAMBDA_REF",
+    "functions": [
+      "Equals",
+      "Hash"
+    ],
     "members": [
       {
         "id": 200,
@@ -380,6 +384,10 @@
     "class": "ConstantExpression",
     "base": "ParsedExpression",
     "enum": "CONSTANT",
+    "functions": [
+      "Equals",
+      "Hash"
+    ],
     "members": [
       {
         "id": 201,
@@ -561,6 +569,7 @@
     "class": "PatternExpression",
     "base": "ParsedExpression",
     "enum": "PATTERN",
+    "functions": [],
     "custom_implementation": true,
     "custom_switch_code": "result = PatternExpression::Deserialize(deserializer);\nbreak;"
   },

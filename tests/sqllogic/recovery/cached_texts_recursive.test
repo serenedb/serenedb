@@ -26,7 +26,7 @@ WITH RECURSIVE steps(step, t, c, k) AS (
   UNION ALL
   SELECT step + 1, g.t, count(*), any_value(g.i)
   FROM ctr g JOIN (SELECT DISTINCT step FROM steps) s ON g.part = s.step + 1
-  GROUP BY step, g.t HAVING sum(g.i) >= 0
+  GROUP BY step, g.t HAVING count(*) > 0
 )
 SELECT step, count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t IS DISTINCT FROM ctr_text(k)) AS wrong
 FROM steps WHERE step >= 0 GROUP BY step;

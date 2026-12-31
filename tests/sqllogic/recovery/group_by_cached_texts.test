@@ -82,7 +82,7 @@ query
 SELECT count(*) AS mismatches FROM (
   SELECT * FROM gct_made_${keys}
   EXCEPT ALL
-  SELECT ${keys}, count(*), sum(i), min(u), max(u), count(DISTINCT n), count(DISTINCT t) FROM gct GROUP BY ${keys} HAVING sum(i) >= 0
+  SELECT ${keys}, count(*), sum(i), min(u), max(u), count(DISTINCT n), count(DISTINCT t) FROM gct GROUP BY ${keys} HAVING count(*) > 0
 );
 ----
 mismatches
@@ -97,7 +97,7 @@ query
 SELECT count(*) AS mismatches FROM (
   SELECT * FROM gct_made_t_${other}
   EXCEPT ALL
-  SELECT t, ${other}, count(*), sum(i), min(u), max(u) FROM gct GROUP BY t, ${other} HAVING sum(i) >= 0
+  SELECT t, ${other}, count(*), sum(i), min(u), max(u) FROM gct GROUP BY t, ${other} HAVING count(*) > 0
 );
 ----
 mismatches
@@ -110,7 +110,7 @@ query
 SELECT count(*) AS mismatches FROM (
   SELECT * FROM gct_made_sets
   EXCEPT ALL
-  SELECT t, u, count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, u), ()) HAVING sum(i) >= 0
+  SELECT t, u, count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, u), ()) HAVING count(*) > 0
 );
 ----
 mismatches
@@ -224,7 +224,7 @@ SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> made) AS 
 FROM (
   SELECT t, c, CASE WHEN length(t) > 12 THEN 'a text that is too long to stay in its row, number ' || (k * 7919) % 30011 ELSE t END AS made,
     CASE WHEN row_number() OVER () = 1 THEN (nextval('gct_reached'), pg_sleep(3)) END AS slept
-  FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM gct GROUP BY t HAVING sum(i) >= 0)
+  FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM gct GROUP BY t HAVING count(*) > 0)
 );
 ----
 groups	rows	wrong
@@ -289,7 +289,7 @@ query
 SELECT count(*) AS mismatches FROM (
   SELECT * FROM gct_made_changed
   EXCEPT ALL
-  SELECT t, u, count(*) FROM gct GROUP BY t, u HAVING sum(i) >= 0
+  SELECT t, u, count(*) FROM gct GROUP BY t, u HAVING count(*) > 0
 );
 ----
 mismatches
@@ -312,7 +312,7 @@ loop run 0 3
 
 query
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE length(t) > 12 AND ends_with(t, 'number ' || (k * 7919) % 30011)) AS numbered
-FROM (SELECT i AS k, t, u, count(*) AS c FROM gct GROUP BY ALL HAVING sum(n) >= 0);
+FROM (SELECT i AS k, t, u, count(*) AS c FROM gct GROUP BY ALL HAVING count(*) > 0);
 ----
 groups	rows	numbered
 245000	245000	228000

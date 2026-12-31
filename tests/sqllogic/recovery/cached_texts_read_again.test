@@ -1,4 +1,4 @@
-# description: a GROUP BY refers to cached texts only if the operators above it read few of them: under an aggregate that doesn't read them, a HAVING or a small LIMIT it holds the dictionary its groups come from, but where the text of every group is read again it copies them and holds none
+# description: a GROUP BY refers to cached texts only if it knows that few of them are read above it: under an aggregate that doesn't read them, a HAVING that needs a number of rows or a small LIMIT it holds the dictionary its groups come from, but where the text of every group may be read again it copies them and holds none
 
 control substitution on
 
@@ -36,7 +36,7 @@ CREATE VIEW refers_count AS SELECT count(*) AS groups FROM ctra_groups;
 
 
 statement ok
-CREATE VIEW refers_least AS SELECT min(t) AS least, max(t) AS most, sum(c) AS rows FROM ctra_groups;
+CREATE VIEW copies_least AS SELECT min(t) AS least, max(t) AS most, sum(c) AS rows FROM ctra_groups;
 
 
 statement ok
@@ -57,6 +57,10 @@ CREATE VIEW refers_histogram AS SELECT c, count(t) AS groups FROM ctra_groups GR
 
 statement ok
 CREATE VIEW refers_distinct AS SELECT count(DISTINCT t) AS texts FROM ctra_waits;
+
+
+statement ok
+CREATE VIEW copies_having AS SELECT lower(t) AS lowered FROM ctra_waits GROUP BY t HAVING count(*) < 62;
 
 
 statement ok
@@ -87,7 +91,7 @@ statement ok
 CREATE VIEW copies_distinct AS SELECT count(DISTINCT t) AS texts, length(string_agg(DISTINCT t, ',')) AS letters FROM ctra_waits;
 
 
-foreach kind refers_count refers_least refers_having refers_top refers_numbers refers_histogram refers_distinct copies_result copies_lowered copies_filtered copies_grouped copies_sorted copies_most copies_distinct
+foreach kind refers_count refers_having refers_top refers_numbers refers_histogram refers_distinct copies_least copies_having copies_result copies_lowered copies_filtered copies_grouped copies_sorted copies_most copies_distinct
 
 loop run 0 3
 

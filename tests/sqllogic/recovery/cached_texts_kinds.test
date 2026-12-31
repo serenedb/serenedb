@@ -90,7 +90,7 @@ foreach source ctk ctk_idx
 
 query
 SELECT count(*) AS mismatches FROM (
-  (SELECT ${texts}, count(*), sum(i) FROM ${source} GROUP BY ${texts} HAVING sum(i) >= 0 EXCEPT SELECT ${texts}, count(*), sum(i) FROM ctk_made GROUP BY ${texts})
+  (SELECT ${texts}, count(*), sum(i) FROM ${source} GROUP BY ${texts} HAVING count(*) > 0 EXCEPT SELECT ${texts}, count(*), sum(i) FROM ctk_made GROUP BY ${texts})
   UNION ALL
   (SELECT ${texts}, count(*), sum(i) FROM ctk_made GROUP BY ${texts} EXCEPT SELECT ${texts}, count(*), sum(i) FROM ${source} GROUP BY ${texts})
 );
@@ -103,7 +103,7 @@ endloop
 
 query
 SELECT sum(c) AS rows, count(*) FILTER (WHERE fsst IS DISTINCT FROM ctk_text(k)) AS wrong
-FROM (SELECT ${texts}, fsst, count(*) AS c, any_value(i) AS k FROM ctk GROUP BY ${texts}, fsst HAVING sum(i) >= 0);
+FROM (SELECT ${texts}, fsst, count(*) AS c, any_value(i) AS k FROM ctk GROUP BY ${texts}, fsst HAVING count(*) > 0);
 ----
 rows	wrong
 152000	0
@@ -158,7 +158,7 @@ mismatches
 
 query
 SELECT sum(c) AS rows, count(*) FILTER (WHERE text IS DISTINCT FROM ctk_text(k) OR part IS DISTINCT FROM ${part}(ctk_text(k))) AS wrong
-FROM (SELECT ${texts} AS text, ${part}(${texts}) AS part, count(*) AS c, any_value(i) AS k FROM ctk GROUP BY 1, 2 HAVING sum(i) >= 0);
+FROM (SELECT ${texts} AS text, ${part}(${texts}) AS part, count(*) AS c, any_value(i) AS k FROM ctk GROUP BY 1, 2 HAVING count(*) > 0);
 ----
 rows	wrong
 152000	0

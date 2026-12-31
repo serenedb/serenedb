@@ -110,28 +110,30 @@ inline IRS_FORCE_INLINE uint64_t CompressBits(uint64_t bits,
 
 class BitAppender {
  public:
-  explicit BitAppender(uint64_t* words) noexcept : _words{words} {}
+  explicit BitAppender(uint64_t* words) noexcept
+    : _begin{words}, _words{words} {}
 
   IRS_FORCE_INLINE void Append(uint64_t bits, uint32_t count) noexcept {
-    const auto shift = _count % 64;
-    const auto next = _count + count;
-    _open |= bits << shift;
-    if (next / 64 != _count / 64) {
-      *_words++ = _open;
-      _open = bits >> 1 >> (63 - shift);
-    }
-    _count = next;
+    _open |= bits << _filled;
+    *_words = _open;
+    const auto rest = bits >> 1 >> (63 - _filled);
+    _filled += count;
+    const bool full = _filled > 63;
+    _open = full ? rest : _open;
+    _words += full;
+    _filled &= 63;
   }
 
   uint32_t Finish() noexcept {
     *_words = _open;
-    return _count;
+    return static_cast<uint32_t>(_words - _begin) * 64 + _filled;
   }
 
  private:
+  const uint64_t* _begin;
   uint64_t* _words;
   uint64_t _open = 0;
-  uint32_t _count = 0;
+  uint32_t _filled = 0;
 };
 
 inline constexpr size_t kHarleySealWords = 256;

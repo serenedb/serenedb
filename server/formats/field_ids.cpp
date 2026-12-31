@@ -135,7 +135,8 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
                 "]"));
     }
     const auto& [col_name, col_type] = columns[found.position];
-    if (field_ids.ids->contains(col_name)) {
+    const auto [entry, is_new] = field_ids.ids->try_emplace(col_name);
+    if (!is_new) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
                       ERR_MSG("Column \"", col_name.GetIdentifierName(),
                               "\" specified more than once in FIELD_IDS"));
@@ -165,7 +166,7 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
       field_id_value = &child_value;
     }
 
-    FieldID field_id;
+    auto& field_id = entry->second;
     if (field_id_value) {
       const auto integer_value =
         field_id_value->DefaultCastAs(LogicalType::INTEGER);
@@ -181,8 +182,6 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
       field_id.nullable =
         BooleanValue::Get(nullable_value->DefaultCastAs(LogicalType::BOOLEAN));
     }
-    auto inserted = field_ids.ids->emplace(col_name, std::move(field_id));
-    D_ASSERT(inserted.second);
 
     if (child_field_ids_value) {
       if (!HasNamedChildren(col_type)) {
@@ -192,9 +191,9 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
                   magic_enum::enum_name(col_type.id()),
                   "\" cannot have a nested FIELD_IDS specification"));
       }
-      ParseFieldIDs(*child_field_ids_value,
-                    inserted.first->second.child_field_ids, unique_field_ids,
-                    NamedChildTypes(col_type, element), element);
+      ParseFieldIDs(*child_field_ids_value, field_id.child_field_ids,
+                    unique_field_ids, NamedChildTypes(col_type, element),
+                    element);
     }
   }
 }

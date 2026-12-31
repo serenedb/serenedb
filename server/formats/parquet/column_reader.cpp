@@ -451,19 +451,7 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
     uncompressed = true;
   }
   if (uncompressed) {
-    if (page_body_size !=
-        NumericCast<uint32_t>(page_hdr.uncompressed_page_size)) {
-      // LCOV_EXCL_START
-      const auto& file_name = Reader().GetFileName();
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-        ERR_MSG("Parquet file (", file_name,
-                ") corrupted: uncompressed page size mismatch (expected ",
-                page_hdr.uncompressed_page_size, ", actual: ", page_body_size,
-                ")"));
-      // LCOV_EXCL_STOP
-    }
-    ReadData(block->ptr, page_body_size, page_hdr.type);
+    ReadUncompressed(page_hdr, page_body_size);
     return;
   }
 
@@ -508,12 +496,10 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   }
 
   ResizeableBuffer page_buffer;
-  const_data_ptr_t compressed = nullptr;
   if (is_encrypted) {
     page_buffer.resize(GetAllocator(), page_body_size + 1);
     ReadData(page_buffer.ptr, page_body_size, page_hdr.type);
     memcpy(block->ptr, page_buffer.ptr, uncompressed_bytes);
-    compressed = page_buffer.ptr + uncompressed_bytes;
   } else {
     ReadData(block->ptr, uncompressed_bytes, page_hdr.type);
   }
@@ -532,18 +518,42 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   }
 
   if (compressed_bytes > 0) {
-    if (!compressed) {
-      compressed = BorrowData(compressed_bytes);
+    const auto dst = block->ptr + uncompressed_bytes;
+    const auto dst_size = page_hdr.uncompressed_page_size - uncompressed_bytes;
+    if (is_encrypted) {
+      DecompressInternal(chunk->meta_data.codec,
+                         page_buffer.ptr + uncompressed_bytes, compressed_bytes,
+                         dst, dst_size);
+    } else {
+      ReadCompressed(page_hdr.type, compressed_bytes, dst, dst_size);
     }
-    if (!compressed) {
-      page_buffer.resize(GetAllocator(), compressed_bytes);
-      ReadData(page_buffer.ptr, compressed_bytes, page_hdr.type);
-      compressed = page_buffer.ptr;
-    }
-    DecompressInternal(chunk->meta_data.codec, compressed, compressed_bytes,
-                       block->ptr + uncompressed_bytes,
-                       page_hdr.uncompressed_page_size - uncompressed_bytes);
   }
+}
+
+void ColumnReader::ReadUncompressed(const PageHeader& page_hdr,
+                                    uint32_t body_size) {
+  if (body_size != NumericCast<uint32_t>(page_hdr.uncompressed_page_size)) {
+    // LCOV_EXCL_START
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Parquet file (", Reader().GetFileName(),
+              ") corrupted: uncompressed page size mismatch (expected ",
+              page_hdr.uncompressed_page_size, ", actual: ", body_size, ")"));
+    // LCOV_EXCL_STOP
+  }
+  ReadData(block->ptr, body_size, page_hdr.type);
+}
+
+void ColumnReader::ReadCompressed(PageType::type page_type, uint32_t size,
+                                  data_ptr_t dst, idx_t dst_size) {
+  ResizeableBuffer compressed_buffer;
+  auto compressed = BorrowData(size);
+  if (!compressed) {
+    compressed_buffer.resize(GetAllocator(), size + 1);
+    ReadData(compressed_buffer.ptr, size, page_type);
+    compressed = compressed_buffer.ptr;
+  }
+  DecompressInternal(chunk->meta_data.codec, compressed, size, dst, dst_size);
 }
 
 void ColumnReader::AllocateBlock(idx_t size) {
@@ -586,31 +596,11 @@ void ColumnReader::PreparePage(PageHeader& page_hdr) {
   const auto compressed_page_size = PageBodySize(page_hdr);
 
   if (chunk->meta_data.codec == CompressionCodec::UNCOMPRESSED) {
-    if (compressed_page_size !=
-        NumericCast<uint32_t>(page_hdr.uncompressed_page_size)) {
-      // LCOV_EXCL_START
-      const auto& file_name = Reader().GetFileName();
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-        ERR_MSG("Parquet file (", file_name,
-                ") corrupted: uncompressed page size mismatch (expected ",
-                page_hdr.uncompressed_page_size,
-                ", actual: ", compressed_page_size, ")"));
-      // LCOV_EXCL_STOP
-    }
-    ReadData(block->ptr, compressed_page_size, page_hdr.type);
+    ReadUncompressed(page_hdr, compressed_page_size);
     return;
   }
-
-  ResizeableBuffer compressed_buffer;
-  auto compressed = BorrowData(compressed_page_size);
-  if (!compressed) {
-    compressed_buffer.resize(GetAllocator(), compressed_page_size + 1);
-    ReadData(compressed_buffer.ptr, compressed_page_size, page_hdr.type);
-    compressed = compressed_buffer.ptr;
-  }
-  DecompressInternal(chunk->meta_data.codec, compressed, compressed_page_size,
-                     block->ptr, page_hdr.uncompressed_page_size);
+  ReadCompressed(page_hdr.type, compressed_page_size, block->ptr,
+                 page_hdr.uncompressed_page_size);
 }
 
 void ColumnReader::DecompressInternal(CompressionCodec::type codec,

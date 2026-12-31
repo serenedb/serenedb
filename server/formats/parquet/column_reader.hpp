@@ -417,6 +417,9 @@ class ColumnReader {
   void PreparePage(PageHeader& page_hdr);
   void PrepareDataPage(PageHeader& page_hdr);
   void PreparePageV2(PageHeader& page_hdr);
+  void ReadUncompressed(const PageHeader& page_hdr, uint32_t body_size);
+  void ReadCompressed(PageType::type page_type, uint32_t size, data_ptr_t dst,
+                      idx_t dst_size);
   uint32_t PageBodySize(const PageHeader& page_hdr) const;
   uint32_t StoredPageSize(const PageHeader& page_hdr) const;
   void DecompressInternal(CompressionCodec::type codec, const_data_ptr_t src,

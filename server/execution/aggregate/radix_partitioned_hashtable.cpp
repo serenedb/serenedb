@@ -1946,9 +1946,7 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
     lstate.CreateTable(context.client, *this, gstate);
   }
 
-  if (!GetLayout().AllConstant()) {
-    lstate.ht->KeepTextHashes(groups);
-  }
+  lstate.ht->GetStringReferences().KeepHashes(groups);
   if (gstate.pruning) {
     gstate.pruning->CheckSigns(payload);
   }

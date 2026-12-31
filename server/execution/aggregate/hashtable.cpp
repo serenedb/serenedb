@@ -208,13 +208,6 @@ void GroupedAggregateHashTable::ReferToStrings(
                            pipeline, copies);
 }
 
-void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
-  if (absl::c_any_of(groups.data, DictionaryVector::MissesHashes) &&
-      string_references.MayRefer(groups)) {
-    absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
-  }
-}
-
 void GroupedAggregateHashTable::DropStringReferences() {
   string_references.Disable(partitioned_append.chunk_state);
 }
@@ -804,7 +797,7 @@ void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
   for (idx_t column = 0; column < groups.ColumnCount(); column++) {
     const auto hashes = DictionaryVector::KeptHashes(groups.data[column]);
     if (!hashes ||
-        (!hashes->AreComplete() && !string_references.KnowsHashes()) ||
+        (!hashes->AreComplete() && string_references.MakesHashes()) ||
         groups.size() * hashes->vector_count >= 2 * hashes->text_count) {
       continue;
     }

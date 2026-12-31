@@ -460,6 +460,22 @@ COPY (SELECT 42 AS a, 'hello' AS b) TO '${__TEST_DIR__}/sql_statements_copy_inde
 statement ok
 COPY (SELECT 42 AS a, 'hello' AS b) TO '${__TEST_DIR__}/sql_statements_copy_index_example_031_1_query_json.json' (FORMAT json, ARRAY true);
 
+# DOCS_TEST: returning_001
+
+statement ok
+CREATE TABLE copied_orders (id INTEGER, shipped DATE);
+
+statement ok
+INSERT INTO copied_orders VALUES (1, '2024-11-02'), (2, '2024-12-30'), (3, '2025-02-11');
+
+# DOCS_TEST_RAW
+#| COPY (DELETE FROM copied_orders WHERE shipped < '2025-01-01' RETURNING *) TO 'shipped_2024.parquet';
+
+# DOCS_TEST_BODY
+
+statement count 2
+COPY (DELETE FROM copied_orders WHERE shipped < '2025-01-01' RETURNING *) TO '${__TEST_DIR__}/sql_statements_copy_returning_001_shipped_2024.parquet';
+
 # DOCS_TEST: example_032
 
 # DOCS_TEST_RAW
@@ -828,6 +844,39 @@ statement error
 COPY towns FROM '${__TEST_DIR__}/copy_index_cities.csv' (FORMAT csv, HEADER MATCH);
 ----
 db error: ERROR: column name mismatch in header line field 1: got "name", expected "town"
+
+
+# DOCS_TEST: csv_skip_comment
+
+statement ok
+COPY (SELECT encode(E'Stations of the city\nid,name\n1,"Harbour, north"\n# closed since May\n2,Airport\n'))
+TO '${__TEST_DIR__}/copy_index_stations.csv' (FORMAT blob);
+
+# DOCS_TEST_RAW
+#| CREATE TABLE stations (id INTEGER, name TEXT);
+#|
+#| COPY stations FROM 'stations.csv' (FORMAT csv, SKIP 1, COMMENT '#', HEADER MATCH);
+#|
+#| SELECT *
+#| FROM stations
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE stations (id INTEGER, name TEXT);
+
+statement count 2
+COPY stations FROM '${__TEST_DIR__}/copy_index_stations.csv' (FORMAT csv, SKIP 1, COMMENT '#', HEADER MATCH);
+
+query
+SELECT *
+FROM stations
+ORDER BY id;
+----
+id	name
+1	Harbour, north
+2	Airport
 
 
 # DOCS_TEST: csv_nulls

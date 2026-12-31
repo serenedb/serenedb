@@ -83,6 +83,18 @@ struct ViewColumnRow : AttributeRow {
   Oid column = 0;
 };
 
+char Identity(const catalog::Column& column) {
+  switch (column.identity) {
+    using enum catalog::Column::Identity;
+    case None:
+      return '\0';
+    case ByDefault:
+      return 'd';
+    case Always:
+      return 'a';
+  }
+}
+
 char Generated(const catalog::Column& column) {
   switch (column.content) {
     using enum catalog::Column::Content;
@@ -146,6 +158,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
     }),
     Col<"attnotnull">(&TableColumn::not_null),
     Col<"atthasdef">([](const auto& row) { return HasAttrdef(row.column); }),
+    Col<"attidentity">([](const auto& row) { return Identity(row.column); }),
     Col<"attgenerated">([](const auto& row) { return Generated(row.column); }),
     Col<"attacl">([](const auto& row, SystemScan& scan) {
       return ColumnAcl(row.table, row.column.oid, scan);
@@ -155,8 +168,6 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
     kAttribute, kText,
     Col<"attnotnull">([](const auto& row) { return row.system->not_null; }),
     Col<"attacl">([](const auto& row) -> SystemAcl {
-      static constexpr catalog::Grant kPublicSelect{
-        catalog::kPublic, catalog::kBootstrapRole, catalog::AclMode::Select};
       return row.is_public ? SystemAcl{std::span{&kPublicSelect, 1}}
                            : std::nullopt;
     }));

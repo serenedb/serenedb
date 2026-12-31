@@ -1,0 +1,46 @@
+control substitution on
+
+statement count 1
+COPY (
+    WITH minimap AS (
+        SELECT '0000000d0a094f534d4865616465721828101c1a24789c53e2f32fce0d4ece48cd4dd40d33d0'
+                '3353e27249cd2b4ef5cb4f492d0600795b08dc' AS file_header,
+               '0000000b0a074f534d44617461184e10461a4a789ce362e26210e2e7e2e568615562e2607438'
+                'c1e831815988438a8d830bc417e25062e3e006b358b498387884988c183a180fb4d8ce606c98'
+                'f2fa0ef302c68615d776b20300318b0d68' AS wards,
+               '0000000b0a074f534d44617461185d109bc0011a57789cedce410d8020140050e0c8c58d18a6'
+                'f8f3682b2ce0c14244209225dc1cdb7b095e2d35b567e4768f5caf985b010000000000000096'
+                'b7a7a3c7df0900000000000000e003678f0c00000000000000acef054830a6c5' AS creeps
+    )
+    SELECT from_hex(file_header || wards || creeps) FROM minimap
+) TO '${__TEST_DIR__}/creep_wave.osm.pbf' (FORMAT BLOB);
+
+query
+SELECT kind, id, round(lat, 1) AS latitude, round(lon, 1) AS longitude,
+       tags, refs, ref_roles, ref_types
+FROM ST_ReadOSM('${__TEST_DIR__}/creep_wave.osm.pbf')
+WHERE id < 1000 ORDER BY id;
+----
+kind	id	latitude	longitude	tags	refs	ref_roles	ref_types
+way	10	NULL	NULL	NULL	NULL	NULL	NULL
+relation	11	NULL	NULL	NULL	NULL	NULL	NULL
+node	322	1.1	2.2	NULL	NULL	NULL	NULL
+
+query
+SELECT count(*) AS wave, min(id) AS first_creep, max(id) AS last_creep,
+       count(tags) AS tagged,
+       round(max(lat), 7) AS north, round(min(lon), 7) AS west
+FROM ST_ReadOSM('${__TEST_DIR__}/creep_wave.osm.pbf')
+WHERE id >= 1000;
+----
+wave	first_creep	last_creep	tagged	north	west
+8193	1000	9192	0	0.0008193	-0.0008193
+
+statement count 1
+COPY (SELECT from_hex('0000000c0a08446f746144617461180c10001a08789c030000000001'))
+TO '${__TEST_DIR__}/wrong_map.osm.pbf' (FORMAT BLOB);
+
+statement error
+SELECT count(*) FROM ST_ReadOSM('${__TEST_DIR__}/wrong_map.osm.pbf');
+----
+db error: ERROR: Unexpected fileblock type in Blob

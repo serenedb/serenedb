@@ -156,15 +156,33 @@ WHERE mts IS NOT NULL;
 ----
 
 # ICU wraps out of range
+onlyif duckdb
 query
 SELECT make_timestamptz(2021, 13, 1, 0, 0, 0) mts
 ----
 2022-01-01 00:00:00-08
 
+onlyif duckdb
 query
 SELECT make_timestamptz(2021, -1, 1, 0, 0, 0) mts
 ----
 2020-11-01 00:00:00-07
+
+# serened refuses it as PostgreSQL does
+skipif duckdb
+statement error
+SELECT make_timestamptz(2021, 13, 1, 0, 0, 0) mts
+----
+db error: ERROR: date field value out of range: 2021-13-01
+
+
+skipif duckdb
+statement error
+SELECT make_timestamptz(2021, -1, 1, 0, 0, 0) mts
+----
+db error: ERROR: date field value out of range: 2021--1-01
+
+
 
 # From microseconds
 query
@@ -461,5 +479,10 @@ FROM all_types a;
 statement error Timestamp microseconds out of range
 SELECT make_timestamptz(9223372036854775807); -- Infinity
 
+onlyif duckdb
 statement error ICU date overflows timestamp range
+SELECT make_timestamptz(294248, 1, 10, 4, 0, 54.775807);
+
+skipif duckdb
+statement error timestamp out of range
 SELECT make_timestamptz(294248, 1, 10, 4, 0, 54.775807);

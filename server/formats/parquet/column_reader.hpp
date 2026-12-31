@@ -38,8 +38,7 @@
 #include "parquet_types.h"
 #include "server/formats/parquet/column_schema.hpp"
 #include "server/formats/parquet/crypto.hpp"
-#include "server/formats/parquet/decoder/byte_stream_split.hpp"
-#include "server/formats/parquet/decoder/delta_binary_packed.hpp"
+#include "server/formats/parquet/decoder/buffered.hpp"
 #include "server/formats/parquet/decoder/delta_byte_array.hpp"
 #include "server/formats/parquet/decoder/delta_length_byte_array.hpp"
 #include "server/formats/parquet/decoder/dictionary.hpp"
@@ -90,8 +89,8 @@ struct ColumnReaderInput {
 };
 
 class ColumnReader {
-  friend class ByteStreamSplitDecoder;
-  friend class DeltaBinaryPackedDecoder;
+  template<typename DECODER>
+  friend class BufferedDecoder;
   friend class DeltaByteArrayDecoder;
   friend class DeltaLengthByteArrayDecoder;
   friend class DictionaryDecoder;

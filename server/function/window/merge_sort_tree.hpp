@@ -154,7 +154,8 @@ struct MergeSortTree {
 
   Elements& Allocate(idx_t count, idx_t threads);
 
-  void Build(ClientContext& context);
+  template<typename L>
+  void Build(ClientContext& context, L&& fill_lowest);
 
   template<typename L>
   void AggregateLowerBound(const idx_t lower, const idx_t upper, const E needle,
@@ -173,25 +174,24 @@ struct MergeSortTree {
 
   using Bounds = std::array<std::pair<OffsetType, OffsetType>, F>;
 
-  void PrepareBuild(const idx_t step_count, const idx_t threads) {
+  void PrepareBuild(const idx_t row_count, const idx_t step_count,
+                    const idx_t threads) {
     static_assert(std::has_single_bit(F));
-    count = LowestLevel().size();
+    count = row_count;
     share = std::bit_floor(
       std::clamp(count / threads, LEAST_TASK_ROWS, MOST_TASK_ROWS));
     steps = std::make_unique<SharedSteps>(step_count);
   }
 
   template<bool CUTS_RUNS, typename V>
-  void VisitRuns(const idx_t first_level, V&& visit) {
+  void VisitRuns(V&& visit) {
     const auto levels = tree.size();
     const idx_t subtree_levels = share < SUBTREE_ROWS ? 2 : 3;
     const auto subtree_rows = std::min(share, SUBTREE_ROWS);
-    steps->Run(
-      0, irs::math::DivCeil64(count, subtree_rows), [&](const idx_t subtree) {
-        const auto begin = subtree * subtree_rows;
-        const auto end = std::min<idx_t>(begin + subtree_rows, count);
-        idx_t run_length = first_level ? FANOUT : 1;
-        for (auto level = first_level;
+    steps->RunRows(
+      0, count, subtree_rows, [&](const idx_t begin, const idx_t end) {
+        idx_t run_length = 1;
+        for (idx_t level = 0;
              level < std::min<idx_t>(levels, subtree_levels + 1); ++level) {
           visit(level, begin, end, run_length);
           run_length *= FANOUT;
@@ -201,12 +201,10 @@ struct MergeSortTree {
     for (idx_t level = subtree_levels + 1; level < levels; ++level) {
       run_length *= FANOUT;
       const auto rows = CUTS_RUNS ? std::min(run_length, share) : run_length;
-      steps->Run(level - subtree_levels, irs::math::DivCeil64(count, rows),
-                 [&](const idx_t part) {
-                   const auto begin = part * rows;
-                   visit(level, begin, std::min<idx_t>(begin + rows, count),
-                         run_length);
-                 });
+      steps->RunRows(level - subtree_levels, count, rows,
+                     [&](const idx_t begin, const idx_t end) {
+                       visit(level, begin, end, run_length);
+                     });
     }
   }
 
@@ -225,14 +223,16 @@ struct MergeSortTree {
   idx_t share = 0;
   std::unique_ptr<SharedSteps> steps;
 
-  static idx_t LowestCascadingLevel() {
-    idx_t level = 0;
-    idx_t level_width = 1;
-    while (level_width <= CASCADING) {
-      ++level;
-      level_width *= FANOUT;
+  static constexpr idx_t LevelsWithin(const idx_t rows) {
+    idx_t levels = 0;
+    for (idx_t level_width = 1; level_width <= rows; level_width *= FANOUT) {
+      ++levels;
     }
-    return level;
+    return levels;
+  }
+
+  static constexpr idx_t LowestCascadingLevel() {
+    return LevelsWithin(CASCADING);
   }
 
  public:
@@ -322,20 +322,26 @@ irs::ScratchVector<E>& MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count,
     child_run_length = run_length;
   }
 
-  PrepareBuild(tree.size(), threads);
+  PrepareBuild(count, tree.size(), threads);
 
   return LowestLevel();
 }
 
 template<typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-void MergeSortTree<E, O, CMP, F, C>::Build(ClientContext& context) {
+template<typename L>
+void MergeSortTree<E, O, CMP, F, C>::Build(ClientContext& context,
+                                           L&& fill_lowest) {
   // Fan in parent levels until we are at the top
   // Note that we don't build the top layer as that would just be all the data.
   SDB_PARK_ONCE_ON_FAILURE("pause_window_tree_build");
-  VisitRuns<true>(1, [&](const idx_t level_idx, const idx_t begin,
-                         const idx_t end, const idx_t run_length) {
+  VisitRuns<true>([&](const idx_t level_idx, const idx_t begin, const idx_t end,
+                      const idx_t run_length) {
     context.InterruptCheck();
-    BuildRuns(level_idx, begin, end, run_length);
+    if (level_idx == 0) {
+      fill_lowest(begin, end);
+    } else {
+      BuildRuns(level_idx, begin, end, run_length);
+    }
   });
 }
 

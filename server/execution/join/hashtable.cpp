@@ -57,13 +57,15 @@ JoinHashTable::BuildState::BuildState(JoinHashTable& ht)
       bool(ht.GetDictSurvivingColumn(i));
   }
   dictionary_indices.Initialize(allocator, types, initialize_indices);
-  hashes.Initialize(allocator, {LogicalType::HASH, LogicalType::HASH});
+  // of the row, and with several keys of each of them for its Bloom filter
+  const idx_t hash_columns =
+    ht.HasSingleEqualityKey() ? 1 : ht.equality_types.size() + 1;
+  hashes.Initialize(allocator,
+                    std::vector<LogicalType>(hash_columns, LogicalType::HASH));
 }
 
 using ValidityBytes = JoinHashTable::ValidityBytes;
 using ScanStructure = JoinHashTable::ScanStructure;
-using ProbeSpill = JoinHashTable::ProbeSpill;
-using ProbeSpillLocalState = JoinHashTable::ProbeSpillLocalAppendState;
 
 static void MarkFound(data_ptr_t found) {
   StoreRacy(*reinterpret_cast<bool*>(found), true);
@@ -888,33 +890,54 @@ void JoinHashTable::GetRowPointers(DataChunk& keys,
   });
 }
 
-static void HashKey(Vector& key, const SelectionVector& sel, idx_t count,
-                    Vector& hashes) {
-  if (count == key.size()) {
+static void HashKeys(std::span<const Vector> keys, idx_t size,
+                     const SelectionVector& sel, idx_t count, Vector& hashes) {
+  if (count == size) {
     // no null values are filtered: use regular hash functions
-    VectorOperations::Hash(key, hashes, count);
+    VectorOperations::Hash(keys, hashes, count);
   } else {
     // null values were filtered: use selection vector
-    VectorOperations::Hash(key, hashes, sel, count);
-  }
-}
-
-void JoinHashTable::CombineKeyHashes(DataChunk& keys,
-                                     const SelectionVector& sel, idx_t count,
-                                     Vector& hashes) const {
-  for (idx_t i = 1; i < equality_types.size(); i++) {
-    if (count == keys.size()) {
-      VectorOperations::CombineHash(hashes, keys.data[i], count);
-    } else {
-      VectorOperations::CombineHash(hashes, keys.data[i], sel, count);
-    }
+    VectorOperations::Hash(keys, hashes, sel, count);
   }
 }
 
 void JoinHashTable::Hash(DataChunk& keys, const SelectionVector& sel,
                          idx_t count, Vector& hashes) const {
-  HashKey(keys.data[0], sel, count, hashes);
-  CombineKeyHashes(keys, sel, count, hashes);
+  HashKeys(std::span(keys.data).first(equality_types.size()), keys.size(), sel,
+           count, hashes);
+}
+
+void JoinHashTable::HashForFilters(DataChunk& keys, const SelectionVector& sel,
+                                   idx_t count, DataChunk& hashes) const {
+  auto& row_hashes = hashes.data[0];
+  const auto insert = [&](idx_t key_idx, const Vector& key_hashes) {
+    D_ASSERT(!bloom_filters[key_idx]->IsSealed());
+    bloom_filters[key_idx]->InsertHashes(key_hashes, sel, count);
+  };
+  if (HasSingleEqualityKey()) {
+    Hash(keys, sel, count, row_hashes);
+    if (bloom_filters[0]) {
+      insert(0, row_hashes);
+    }
+    return;
+  }
+  // a long value adds its own hash to that of the row, so the row takes the one
+  // that the filter needs
+  std::vector<Vector> row_keys;
+  row_keys.reserve(equality_types.size());
+  for (idx_t i = 0; i < equality_types.size(); i++) {
+    const auto& key = keys.data[i];
+    if (i >= bloom_filters.size() || !bloom_filters[i]) {
+      row_keys.push_back(Vector::Ref(key));
+      continue;
+    }
+    auto& key_hashes = hashes.data[i + 1];
+    HashKeys({&key, 1}, keys.size(), sel, count, key_hashes);
+    insert(i, key_hashes);
+    row_keys.push_back(Vector::Ref(
+      VectorOperations::AddsItsHashToRow(key.GetType()) ? key_hashes : key));
+  }
+  HashKeys(row_keys, keys.size(), sel, count, row_hashes);
 }
 
 static idx_t FilterNullValues(UnifiedVectorFormat& vdata,
@@ -1233,20 +1256,11 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState& append_state,
 
   // hash the keys and obtain an entry in the list
   // note that we only hash the keys used in the equality comparison
-  HashKey(keys.data[0], *current_sel, added_count, hash_values);
-  for (idx_t key_idx = 0; key_idx < bloom_filters.size(); key_idx++) {
-    auto& filter = bloom_filters[key_idx];
-    if (!filter) {
-      continue;
-    }
-    D_ASSERT(!filter->IsSealed());
-    auto& key_hashes = state.hashes.data[key_idx == 0 ? 0 : 1];
-    if (key_idx != 0) {
-      HashKey(keys.data[key_idx], *current_sel, added_count, key_hashes);
-    }
-    filter->InsertHashes(key_hashes, *current_sel, added_count);
+  if (bloom_filters.empty()) {
+    Hash(keys, *current_sel, added_count, hash_values);
+  } else {
+    HashForFilters(keys, *current_sel, added_count, state.hashes);
   }
-  CombineKeyHashes(keys, *current_sel, added_count, hash_values);
 
   // Re-reference and ToUnifiedFormat the hash column after computing it
   source_chunk.data[col_offset].Reference(hash_values);
@@ -3782,12 +3796,13 @@ bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
   return true;
 }
 
-void JoinHashTable::ProbeAndSpill(
-  ScanStructure& scan_structure, DataChunk& probe_keys,
-  TupleDataChunkState& key_state, ProbeState& probe_state,
-  DataChunk& probe_chunk, ProbeSpill& probe_spill,
-  ProbeSpillLocalAppendState& spill_state, DataChunk& spill_chunk) {
-  spill_chunk.Reset();
+void JoinHashTable::ProbeAndSpill(ScanStructure& scan_structure,
+                                  DataChunk& probe_keys,
+                                  TupleDataChunkState& key_state,
+                                  ProbeState& probe_state,
+                                  DataChunk& probe_chunk,
+                                  const ProbeSpill& probe_spill,
+                                  ProbeSpill::Local& spill_local) {
   if (probe_state.spill_hashes.ColumnCount() == 0) {
     probe_state.spill_hashes.Initialize(buffer_manager.GetBufferAllocator(),
                                         {LogicalType::HASH});
@@ -3800,20 +3815,20 @@ void JoinHashTable::ProbeAndSpill(
   // Probe keys and output can retain this selection until the next batch has
   // already started.
   SelectionVector true_sel(STANDARD_VECTOR_SIZE);
-  auto& false_sel = probe_state.spill_false_sel;
-  if (false_sel.sel_data().use_count() != 1) {
-    false_sel.Initialize(STANDARD_VECTOR_SIZE);
-  }
-  const auto true_count = RadixPartitioning::Select(
-    hashes, FlatVector::IncrementalSelectionVector(), probe_keys.size(),
-    radix_bits, current_partitions, &true_sel, &false_sel);
-  const auto false_count = probe_keys.size() - true_count;
+  sel_t false_rows[STANDARD_VECTOR_SIZE];
+  SelectionVector false_sel{false_rows, STANDARD_VECTOR_SIZE};
+  const auto bits = radix_bits;
+  const auto true_count = UnaryExecutor::Select<hash_t>(
+    hashes, nullptr, probe_keys.size(),
+    [&](const hash_t hash) {
+      return current_partitions.RowIsValidUnsafe(
+        RadixPartitioning::ApplyMask(hash, bits));
+    },
+    &true_sel, &false_sel);
 
   // can't probe these values right now, append to spill
-  spill_chunk.Reference(probe_chunk);
-  spill_chunk.data.back().Reference(hashes);
-  spill_chunk.Slice(false_sel, false_count);
-  probe_spill.Append(spill_chunk, spill_state);
+  probe_spill.Append(spill_local, probe_chunk, hashes, false_sel,
+                     probe_keys.size() - true_count);
 
   // slice the stuff we CAN probe right now
   hashes.Slice(true_sel, true_count);
@@ -3831,76 +3846,6 @@ void JoinHashTable::ProbeAndSpill(
                  scan_structure.count, scan_structure.pointers,
                  scan_structure.sel_vector,
                  scan_structure.has_null_value_filter);
-}
-
-ProbeSpill::ProbeSpill(JoinHashTable& ht, ClientContext& context,
-                       const std::vector<LogicalType>& probe_types)
-  : ht(ht), context(context), probe_types(probe_types) {
-  global_partitions = std::make_unique<RadixPartitionedColumnData>(
-    context, probe_types, ht.radix_bits, probe_types.size() - 1);
-  column_ids = irs::Indexes<column_t>(probe_types.size());
-}
-
-ProbeSpillLocalState ProbeSpill::RegisterThread() {
-  ProbeSpillLocalAppendState result;
-  absl::MutexLock guard(lock);
-  local_partitions.emplace_back(global_partitions->CreateShared());
-  local_partition_append_states.emplace_back(
-    std::make_unique<PartitionedColumnDataAppendState>());
-  local_partitions.back()->InitializeAppendState(
-    *local_partition_append_states.back());
-
-  result.local_partition = local_partitions.back().get();
-  result.local_partition_append_state =
-    local_partition_append_states.back().get();
-  return result;
-}
-
-void ProbeSpill::Append(DataChunk& chunk,
-                        ProbeSpillLocalAppendState& local_state) {
-  local_state.local_partition->Append(*local_state.local_partition_append_state,
-                                      chunk);
-}
-
-void ProbeSpill::Finalize() {
-  D_ASSERT(local_partitions.size() == local_partition_append_states.size());
-  for (idx_t i = 0; i < local_partition_append_states.size(); i++) {
-    local_partitions[i]->FlushAppendState(*local_partition_append_states[i]);
-  }
-  for (auto& local_partition : local_partitions) {
-    global_partitions->Combine(*local_partition);
-  }
-  local_partitions.clear();
-  local_partition_append_states.clear();
-}
-
-void ProbeSpill::PrepareNextProbe() {
-  global_spill_collection.reset();
-  auto& partitions = global_partitions->GetPartitions();
-  if (partitions.empty() ||
-      ht.current_partitions.CheckAllInvalid(partitions.size())) {
-    // Can't probe, just make an empty one
-    global_spill_collection = std::make_unique<ColumnDataCollection>(
-      BufferManager::GetBufferManager(context), probe_types);
-  } else {
-    // Move current partitions to the global spill collection
-    for (idx_t partition_idx = 0; partition_idx < partitions.size();
-         partition_idx++) {
-      if (!ht.current_partitions.RowIsValidUnsafe(partition_idx)) {
-        continue;
-      }
-      auto& partition = partitions[partition_idx];
-      if (!global_spill_collection) {
-        global_spill_collection = std::move(partition);
-      } else if (partition->Count() != 0) {
-        global_spill_collection->Combine(*partition);
-      }
-      partition.reset();
-    }
-  }
-  consumer =
-    std::make_unique<ColumnDataConsumer>(*global_spill_collection, column_ids);
-  consumer->InitializeScan();
 }
 
 //===--------------------------------------------------------------------===//

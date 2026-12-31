@@ -31,6 +31,7 @@
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
@@ -199,6 +200,19 @@ IRS_FORCE_INLINE inline duckdb::string_t MakeTermViewPadded(
   const byte_type* data, uint32_t size) noexcept {
   const auto* chars = reinterpret_cast<const char*>(data);
   return MakeTermView(chars, size, chars + size + kTermViewSlack);
+}
+
+IRS_FORCE_INLINE inline byte_type* AllocateTerm(duckdb::ArenaAllocator& arena,
+                                                size_t size) {
+  return arena.Allocate(std::max(size, kTermViewSlack));
+}
+
+IRS_FORCE_INLINE inline duckdb::string_t CopyTerm(duckdb::ArenaAllocator& arena,
+                                                  const char* data,
+                                                  uint32_t size) {
+  auto* mem = AllocateTerm(arena, size);
+  std::memcpy(mem, data, size);
+  return MakeTermViewPadded(mem, size);
 }
 
 }  // namespace irs

@@ -170,11 +170,6 @@ std::string FormatDuration(int64_t ms) {
   return absl::StrCat(ms, "ms");
 }
 
-duckdb::Value GetGlobalSetting(const duckdb::RuntimeConfig& config,
-                               std::string_view name) {
-  return config.user_settings.Get(duckdb::Settings::IndexOf(name)).value;
-}
-
 namespace {
 
 CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
@@ -342,19 +337,31 @@ void SdbPatternCacheSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
   irs::PatternCache::Instance().SetCapacity(input.GetValue<uint64_t>());
 }
 
-namespace {
+Value CompactionFloorSegmentBytesSetting::GetDefault() {
+  return Value::UBIGINT(
+    sdb::search::StoreOptions{}.compaction_floor_segment_bytes);
+}
 
-void CompactionThreads(SettingCallbackInfo& info, Value& input) {
+Value CompactionMaxSegmentsSetting::GetDefault() {
+  return Value::UINTEGER(sdb::search::StoreOptions{}.compaction_max_segments);
+}
+
+Value CompactionMaxSegmentsBytesSetting::GetDefault() {
+  return Value::UBIGINT(
+    sdb::search::StoreOptions{}.compaction_max_segments_bytes);
+}
+
+void CompactionThreadsSetting::OnSet(SettingCallbackInfo&, Value& input) {
   constexpr uint32_t kMost = 1024;
   const auto threads = input.GetValue<uint32_t>();
   if (threads > kMost) {
     Settings::ThrowInvalid(threads,
-                           " is outside the valid range for parameter \"",
-                           info.option.name, "\" (0 .. ", kMost, ")");
+                           " is outside the valid range for parameter \"", Name,
+                           "\" (0 .. ", kMost, ")");
   }
 }
 
-void SetDefaultTablespace(SettingCallbackInfo& info, Value& input) {
+void DefaultTablespaceSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   // The tablespace can still be created before the value is set
   if (info.only_checks) {
     return;
@@ -366,14 +373,14 @@ void SetDefaultTablespace(SettingCallbackInfo& info, Value& input) {
   const QualifiedName written{Identifier{name}};
   if (!sdb::catalog::SessionLookup(*info.context)
          .Find(sdb::catalog::NameSet::Tablespaces, {.name = written})) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value for parameter \"", info.option.name,
-                            "\": \"", name, "\""),
-                    ERR_DETAIL("Tablespace \"", name, "\" does not exist."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"", Name, "\": \"", name, "\""),
+      ERR_DETAIL("Tablespace \"", name, "\" does not exist."));
   }
 }
 
-void SetMaxWalSize(SettingCallbackInfo& info, Value& input) {
+void MaxWalSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto text = input.ToString();
   uint64_t bytes = 0;
   try {
@@ -381,22 +388,26 @@ void SetMaxWalSize(SettingCallbackInfo& info, Value& input) {
   } catch (const irs::SqlError&) {
   }
   if (bytes == 0) {
-    Settings::ThrowInvalidValue(info.option.name, text);
+    Settings::ThrowInvalidValue(Name, text);
   }
   sdb::catalog::Transactions::Get().SetMaxLogBytes(bytes);
 }
 
-void CheckRowGroupSize(SettingCallbackInfo& info, Value& input) {
+Value RowGroupSizeSetting::GetDefault() {
+  return Value::UINTEGER(DEFAULT_ROW_GROUP_SIZE);
+}
+
+void RowGroupSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto rows = input.GetValue<uint32_t>();
   if (rows == 0 || rows % STANDARD_VECTOR_SIZE != 0) {
     Settings::ThrowInvalid(
-      "invalid value for parameter \"", info.option.name, "\": \"",
-      input.ToString(), "\" (must be a positive multiple of the vector size ",
+      "invalid value for parameter \"", Name, "\": \"", input.ToString(),
+      "\" (must be a positive multiple of the vector size ",
       STANDARD_VECTOR_SIZE, ")");
   }
 }
 
-void SetObjectCacheSize(SettingCallbackInfo&, Value& input) {
+void SdbObjectCacheSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
   auto& cache = GlobalObjectCache::Get();
   if (const auto bytes = input.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
@@ -405,16 +416,17 @@ void SetObjectCacheSize(SettingCallbackInfo&, Value& input) {
   cache.SetAutomaticMaxMemory(BufferPool::Get().GetMaxMemory());
 }
 
-void SegmentMemoryMax(SettingCallbackInfo& info, Value& input) {
-  RejectZero(info, input);
-  if (input.GetValue<uint64_t>() > std::numeric_limits<uint32_t>::max()) {
-    Settings::ThrowInvalid("invalid value for parameter \"", info.option.name,
-                           "\": \"", input.ToString(),
-                           "\": it must be below 4294967296");
-  }
+Value SegmentMemoryMaxSetting::GetDefault() {
+  return Value::UBIGINT(sdb::search::StoreOptions{}.segment_memory_max);
 }
 
-}  // namespace
+void SegmentMemoryMaxSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  RejectZero(info, input);
+  if (input.GetValue<uint64_t>() > std::numeric_limits<uint32_t>::max()) {
+    Settings::ThrowInvalid("invalid value for parameter \"", Name, "\": \"",
+                           input.ToString(), "\": it must be below 4294967296");
+  }
+}
 
 namespace {
 
@@ -825,20 +837,6 @@ constexpr NamedVariable kSettings[] = {
     },
   },
   {
-    kMaxWalSizeSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::VARCHAR,
-      "Size of the write-ahead log (WAL) written since the last snapshot at "
-      "which the server writes a new snapshot and removes the WAL files it "
-      "covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part "
-      "of it a restart replays. Default '1GB'. Server-global.",
-      [] { return duckdb::Value{"1GB"}; },
-      duckdb::SetMaxWalSize,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
     "sdb_job_history_size",
     {
       kSuperuserSetting,
@@ -887,219 +885,6 @@ constexpr NamedVariable kSettings[] = {
       "report in time is returned with no frames. Default: 100.",
       [] { return duckdb::Value::UINTEGER(100); },
       duckdb::StackTraceTimeout,
-    },
-  },
-  {
-    "sdb_compact_target_segments",
-    {
-      kUserSetting,
-      LogicalTypeId::UINTEGER,
-      "How many segments VACUUM (COMPACT_*) leaves in a table. 0 or "
-      "1 (default) merges every segment into one; a larger N splits the "
-      "segments into N disjoint groups, merges each group into one segment "
-      "and stops there, so no single merge holds the whole table. A table "
-      "with N segments or fewer is left as it is. Default 1.",
-      [] { return duckdb::Value::UINTEGER(1); },
-    },
-  },
-  {
-    kRowGroupSizeSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UINTEGER,
-      "Default columnstore row-group size for newly created tables and "
-      "inverted indexes over views. Their WITH (row_group_size = ...) "
-      "overrides it. Reads from existing ones are unaffected. Default: "
-      "122'880.",
-      [] { return duckdb::Value::UINTEGER(duckdb::DEFAULT_ROW_GROUP_SIZE); },
-      duckdb::CheckRowGroupSize,
-    },
-  },
-  {
-    kReindexIntervalSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UINTEGER,
-      "Periodic reindex interval (ms) for newly created VIEW-backed "
-      "inverted indexes: a non-zero value creates a job named after the "
-      "index that runs the ordinary REINDEX road (up_to_date / delta / "
-      "rebuild) as the index owner, AFTER the interval. Per-index "
-      "WITH (reindex_interval = ...) overrides; ALTER INDEX SET "
-      "retunes, creates or drops the job. 0 disables it. Hint-less iceberg "
-      "sources refresh from the background only when the GLOBAL "
-      "unsafe_enable_version_guessing is set. Default: 0.",
-      [] { return duckdb::Value::UINTEGER(0); },
-    },
-  },
-  {
-    kCompactionIntervalSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UINTEGER,
-      "Background compaction interval (ms) for newly created tables and "
-      "inverted indexes over views. Their WITH (compaction_interval = ...) "
-      "overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 "
-      "disables background compaction; VACUUM (COMPACT_*) still merges on "
-      "demand. Default: 1000.",
-      [] { return duckdb::Value::UINTEGER(1000); },
-    },
-  },
-  {
-    kSearchBackfillGroupBytesSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UBIGINT,
-      "Bytes of existing segments a CREATE INDEX on a table rewrites "
-      "before swapping them in and moving on. Bounds the build's peak disk "
-      "(~2x one group) and the length of each publish; a value above the "
-      "table's size means a single swap. 0 = no limit (one swap for the "
-      "whole table). Default 1073741824 (1GB).",
-      [] { return duckdb::Value::UBIGINT(uint64_t{1} << 30); },
-    },
-  },
-  {
-    kObjectCacheSizeSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UBIGINT,
-      "Bytes all databases share for cached objects such as decoded "
-      "columnstore dictionaries and idle tokenizers. The least recently "
-      "used objects leave first. The default 0 uses an eighth of "
-      "memory_limit, at least 256 MB. Only a superuser may change it.",
-      [] { return duckdb::Value::UBIGINT(0); },
-      duckdb::SetObjectCacheSize,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    kSegmentMemoryMaxSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UBIGINT,
-      "In-memory bytes of committed rows, deletes and in-place updates a "
-      "table holds before writing them to disk, and the bytes a parallel "
-      "write to a table or "
-      "the segment writer of an inverted index over a view fills before "
-      "rolling over to a new on-disk segment (also the CREATE INDEX "
-      "backfill commit cadence). Their WITH "
-      "(segment_memory_max = ...) overrides it. A write to a table holds "
-      "up to compaction_floor_segment_bytes of its own rows in memory; more "
-      "go to disk as segments of their own, and to a segment of its own "
-      "when the table already holds this much. Below 4294967296. Default "
-      "268435456 (256MB).",
-      [] {
-        return duckdb::Value::UBIGINT(
-          search::StoreOptions{}.segment_memory_max);
-      },
-      duckdb::SegmentMemoryMax,
-    },
-  },
-  {
-    kSegmentDocsMaxSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UINTEGER,
-      "Document count at which the segment writer of an inverted index over "
-      "a view rolls over to a new on-disk segment. The index's WITH "
-      "(segment_docs_max = ...) overrides it. 0 = unlimited (memory limit "
-      "governs).",
-      [] { return duckdb::Value::UINTEGER(0); },
-    },
-  },
-  {
-    kCompactionMaxSegmentsSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UINTEGER,
-      "Maximum segments of a table or of an inverted index over a view "
-      "merged by one background compaction. Their WITH "
-      "(compaction_max_segments = ...) overrides it. Default 10.",
-      [] {
-        return duckdb::Value::UINTEGER(
-          search::StoreOptions{}.compaction_max_segments);
-      },
-      duckdb::RejectZero,
-    },
-  },
-  {
-    kCompactionThreadsSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UINTEGER,
-      "Caps the threads each background merge of a table or of an inverted "
-      "index over a view runs on: background compaction and the writes of "
-      "rows held in memory to disk, vector index builds included, and the "
-      "snapshots of background checkpoints. More threads finish a merge "
-      "sooner, fewer leave more CPU to queries. VACUUM runs on the threads "
-      "of its session. 0 = half of threads, at least 1. At most 1024. "
-      "Default 0. Server-global.",
-      [] { return duckdb::Value::UINTEGER(0); },
-      duckdb::CompactionThreads,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    kCompactionMaxMergesSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UINTEGER,
-      "Limits how much background compaction of tables and of inverted "
-      "indexes over views adds to a busy server: while this many merges run "
-      "at once, in any database, background compaction checks no further "
-      "table. Every merge counts, but only background compaction waits: "
-      "merges that VACUUM runs, the rewrite of the segment with the most "
-      "deletes, and writes and merges of a table's in-memory rows start at "
-      "once. Rows a write or an index build puts on disk as segments of "
-      "their own are not merges and do not count. 0 = no limit. Default 0. "
-      "Server-global.",
-      [] { return duckdb::Value::UINTEGER(0); },
-      nullptr,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    kSdbMergesHistorySizeSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UBIGINT,
-      "Number of recent merges, across all tables and inverted indexes over "
-      "views, that sdb_merges_history returns; the oldest merge is dropped "
-      "first. 0 keeps none. Default 256. Server-global.",
-      [] { return duckdb::Value::UBIGINT(256); },
-      nullptr,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    kCompactionMaxSegmentsBytesSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UBIGINT,
-      "Byte budget of one background compaction of a table or of an "
-      "inverted index over a view (the tier target size). Their WITH "
-      "(compaction_max_segments_bytes = ...) overrides it. Default "
-      "5368709120 (5GB).",
-      [] {
-        return duckdb::Value::UBIGINT(
-          search::StoreOptions{}.compaction_max_segments_bytes);
-      },
-      duckdb::RejectZero,
-    },
-  },
-  {
-    kCompactionFloorSegmentBytesSetting,
-    {
-      kUserSetting,
-      LogicalTypeId::UBIGINT,
-      "Segments of a table or of an inverted index over a view below this "
-      "size count as equal-sized for compaction candidate selection. Their "
-      "WITH (compaction_floor_segment_bytes = ...) overrides it. Default "
-      "2097152 (2MB).",
-      [] {
-        return duckdb::Value::UBIGINT(
-          search::StoreOptions{}.compaction_floor_segment_bytes);
-      },
-      duckdb::RejectZero,
     },
   },
   {
@@ -1450,19 +1235,6 @@ constexpr NamedVariable kSettings[] = {
     },
   },
   {
-    kDefaultTablespaceSetting,
-    {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "The tablespace tables and inverted indexes on views are created in "
-        "when CREATE names none. Default: '' (the database's own "
-        "tablespace).",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback = duckdb::SetDefaultTablespace,
-    },
-  },
-  {
     "is_superuser",
     {
       kHiddenInternalSetting,
@@ -1602,7 +1374,7 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, " setting cannot be NULL"));
   }
-  if (name == kBlockSizeSetting) {
+  if (name == search::kBlockSizeOption) {
     auto result = sdb::SessionSettings::ValueOf(
       context, name, duckdb::LogicalType::UINTEGER, value);
     const auto n = result.GetValue<uint32_t>();

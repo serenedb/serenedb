@@ -29,7 +29,6 @@
 #include <span>
 #include <variant>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -54,7 +53,7 @@
 #include "server/planner/operator/set_operation.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -968,9 +967,9 @@ Oid TablespaceFor(Binder& binder, const Identifier& written, Oid database,
   constexpr auto kDefault = static_cast<Oid>(sdb::pg::kPgDefaultTablespace);
   const bool named = !written.empty();
   const QualifiedName qualified{
-    named ? written
-          : Identifier{Settings::Get<"default_tablespace", std::string>(
-              binder.context)}};
+    named
+      ? written
+      : Identifier{Settings::Get<DefaultTablespaceSetting>(binder.context)}};
   if (qualified.empty()) {
     return 0;
   }

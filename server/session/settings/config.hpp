@@ -35,7 +35,6 @@
 namespace duckdb {
 
 class ClientContext;
-struct RuntimeConfig;
 
 }  // namespace duckdb
 namespace sdb {
@@ -71,9 +70,6 @@ struct CreateroleSelfGrant {
 CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context);
 
 duckdb::ReplicationRole GetReplicationRole(duckdb::ClientContext& context);
-
-duckdb::Value GetGlobalSetting(const duckdb::RuntimeConfig& config,
-                               std::string_view name);
 
 int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                             double unitless_ms);

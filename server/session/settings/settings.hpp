@@ -49,8 +49,6 @@ namespace duckdb {
 
 #include "server/session/settings/settings.gen.inc"
 
-std::vector<ConfigurationOption> GeneratedSettings();
-
 }  // namespace duckdb
 namespace sdb {
 

@@ -222,6 +222,11 @@ bool QueryProfiler::OperatorRequiresProfiling(
     case PhysicalOperatorType::RECURSIVE_KEY_CTE:
     case PhysicalOperatorType::RECURSIVE_KEY_JOIN:
     case PhysicalOperatorType::EMPTY_RESULT:
+    case PhysicalOperatorType::TABLE_WRITE:
+    case PhysicalOperatorType::REMOTE_WRITE:
+    case PhysicalOperatorType::REMOTE_ROWS:
+    case PhysicalOperatorType::BUILD_INDEX:
+    case PhysicalOperatorType::MERGE_WORK:
     case PhysicalOperatorType::EXTENSION:
       return true;
     default:

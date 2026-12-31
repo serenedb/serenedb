@@ -78,6 +78,11 @@ enum class PhysicalOperatorType : uint8_t {
   // -----------------------------
   MERGE_INTO,
   MERGE_ACTION_SOURCE,
+  TABLE_WRITE,
+  REMOTE_WRITE,
+  REMOTE_ROWS,
+  BUILD_INDEX,
+  MERGE_WORK,
 
   // -----------------------------
   // Helpers

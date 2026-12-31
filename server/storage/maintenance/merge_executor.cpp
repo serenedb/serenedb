@@ -54,7 +54,7 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
  public:
   PhysicalMergeWork(duckdb::PhysicalPlan& physical_plan, MergePlan& plan)
     : duckdb::PhysicalOperator{physical_plan,
-                               duckdb::PhysicalOperatorType::EXTENSION,
+                               duckdb::PhysicalOperatorType::MERGE_WORK,
                                {duckdb::LogicalType::BIGINT},
                                0},
       _plan{plan} {}

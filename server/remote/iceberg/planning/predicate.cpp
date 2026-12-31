@@ -26,6 +26,7 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
@@ -377,8 +378,8 @@ static bool MatchBoundsExpression(ClientContext& context,
     }
     case ExpressionClass::BOUND_FUNCTION: {
       if (stats.geometry_stats) {
-        auto result = ExpressionFilter::CheckExpressionStatistics(
-          expr, *stats.geometry_stats);
+        const auto result =
+          CompileZonemapChecker(expr)->Check(*stats.geometry_stats, nullptr);
         return result != FilterPropagateResult::FILTER_ALWAYS_FALSE;
       }
 

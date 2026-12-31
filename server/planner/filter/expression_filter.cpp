@@ -55,6 +55,7 @@
 #include "server/planner/expression/lambda.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/state.hpp"
 
 namespace duckdb {
@@ -323,6 +324,11 @@ bool ExpressionFilter::EvaluateWithConstant(ExpressionExecutor& executor,
 
   idx_t count = executor.SelectExpression(input, sel);
   return count > 0;
+}
+
+FilterPropagateResult ExpressionFilter::CheckStatistics(
+  ClientContext& context, const BaseStatistics& stats) const {
+  return CompileZonemapChecker(*expr)->Check(stats, context);
 }
 
 FilterPropagateResult ExpressionFilter::CheckStatistics(

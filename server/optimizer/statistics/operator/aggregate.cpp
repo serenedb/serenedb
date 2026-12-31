@@ -18,6 +18,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -39,6 +40,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/operator.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
@@ -459,7 +461,7 @@ void StatisticsPropagator::TryExecuteAggregates(
   if (get.table_filters.HasFilters()) {
     struct ColumnFilter {
       StorageIndex column;
-      const ExpressionFilter& filter;
+      std::unique_ptr<ZonemapChecker> checker;
     };
     std::vector<ColumnFilter> filters;
     filters.reserve(get.table_filters.FilterCount());
@@ -471,8 +473,10 @@ void StatisticsPropagator::TryExecuteAggregates(
       }
       filters.emplace_back(
         std::move(column),
-        ExpressionFilter::GetExpressionFilter(
-          entry.Filter(), "AggregateStats::CheckPartitionFilters"));
+        CompileZonemapChecker(
+          *ExpressionFilter::GetExpressionFilter(
+             entry.Filter(), "AggregateStats::CheckPartitionFilters")
+             .expr));
     }
     std::vector<PartitionStatistics> precomputed_partition_stats;
     for (idx_t partition_idx = 0; partition_idx < partition_stats.size();
@@ -482,7 +486,7 @@ void StatisticsPropagator::TryExecuteAggregates(
         return;
       }
       auto filter_result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
-      for (const auto& [column, filter] : filters) {
+      for (const auto& [column, checker] : filters) {
         auto& row_group = *stats.partition_row_group;
         const auto column_stats =
           row_group.MinMaxIsExact(column)
@@ -494,7 +498,7 @@ void StatisticsPropagator::TryExecuteAggregates(
           filter_result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
           continue;
         }
-        auto col_filter_result = filter.CheckStatistics(context, *column_stats);
+        auto col_filter_result = checker->Check(*column_stats, context);
         if (col_filter_result == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
           // all data in this partition is filtered out, remove this partition
           // entirely

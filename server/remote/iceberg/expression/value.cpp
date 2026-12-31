@@ -50,9 +50,8 @@ static Value TransformPartitionValueTemplated(const Value& value,
 Value IcebergValue::TransformPartitionValue(const Value& value,
                                             const LogicalType& type) {
   D_ASSERT(!value.type().IsNested());
-  // COPY's partition map contains textual values. VARCHAR and BLOB share a
-  // physical type, but only BLOB contains bytes that should be decoded as
-  // Iceberg values.
+  // VARCHAR and BLOB share a physical type, but only BLOB contains bytes that
+  // should be decoded as Iceberg values.
   if (value.type().id() == LogicalTypeId::VARCHAR) {
     return value.DefaultCastAs(type);
   }

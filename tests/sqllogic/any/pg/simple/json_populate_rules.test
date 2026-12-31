@@ -1,0 +1,263 @@
+statement ok
+CREATE TYPE json_rules_inner AS (x int, y text, z text);
+
+statement ok
+CREATE TYPE json_rules_outer AS (a int, r json_rules_inner);
+
+statement ok
+CREATE TYPE json_rules_arrays AS (m int[][], l int[], r json_rules_inner[]);
+
+statement ok
+CREATE DOMAIN json_rules_positive AS int NOT NULL CHECK (VALUE > 0);
+
+statement ok
+CREATE TYPE json_rules_checked AS (d json_rules_positive, t text);
+
+statement ok
+CREATE TYPE json_rules_holder AS (n int, c json_rules_checked);
+
+statement ok
+CREATE DOMAIN json_rules_ints AS int[] CHECK (cardinality(VALUE) <= 2);
+
+statement ok
+CREATE DOMAIN json_rules_named AS json_rules_inner CHECK ((VALUE).x > 0);
+
+statement ok
+CREATE DOMAIN json_rules_doc AS json CHECK (json_typeof(VALUE) <> 'number');
+
+statement ok
+CREATE TYPE json_rules_domains AS (i json_rules_ints, r json_rules_named, j json_rules_doc);
+
+query
+SELECT * FROM json_populate_record(ROW(1, ROW(2, 'two', 'zwei')::json_rules_inner)::json_rules_outer, '{"r": {"y": "changed"}}');
+----
+a	r
+1	(2,changed,zwei)
+
+query
+SELECT * FROM json_populate_recordset(ROW(1, ROW(2, 'two', 'zwei')::json_rules_inner)::json_rules_outer, '[{"r": {"x": 5}}, {"a": 3}, {"a": 4, "r": {}}, {"a": 5, "r": null}, {"a": 6, "r": "(7,,z)"}]') ORDER BY a;
+----
+a	r
+1	(5,two,zwei)
+3	(2,two,zwei)
+4	(2,two,zwei)
+5	NULL
+6	(7,,z)
+
+query
+SELECT * FROM json_populate_record(ROW(1, NULL)::json_rules_outer, '{"r": {"y": "changed"}}');
+----
+a	r
+1	(,changed,)
+
+query
+SELECT * FROM json_populate_record(ROW(NULL, ARRAY[1], ARRAY[ROW(1, 'one', 'eins')::json_rules_inner])::json_rules_arrays, '{"r": [{"x": 2}]}');
+----
+m	l	r
+NULL	{1}	{"(2,,)"}
+
+query
+SELECT i, json_populate_record(b, j) AS r
+FROM (VALUES (1, ROW(1, 'one', 'eins')::json_rules_inner, '{"y": "y1"}'::json),
+             (2, NULL, '{"y": "y2"}'),
+             (3, ROW(3, 'three', 'drei')::json_rules_inner, NULL),
+             (4, NULL, NULL)) t(i, b, j)
+ORDER BY i;
+----
+i	r
+1	(1,y1,eins)
+2	(,y2,)
+3	(3,three,drei)
+4	NULL
+
+query
+SELECT * FROM json_populate_record(ROW(1, ROW(2, 'two', 'zwei')::json_rules_inner)::json_rules_outer, '{"r": {"x": 9}, "a": "x", "r": {"y": "first", "y": "last"}, "a": 8}');
+----
+a	r
+8	(2,last,zwei)
+
+query
+SELECT * FROM json_populate_record(NULL::json_rules_arrays, '{"l": 5, "l": [1], "r": [{"x": [1]}], "l": [2, 3], "r": [{"x": 4}, null]}');
+----
+m	l	r
+NULL	{2,3}	{"(4,,)",NULL}
+
+query
+SELECT * FROM json_populate_record(NULL::json_rules_inner, '{"x": "6", "y": 12345678901234567890.1230, "z": 1e2}');
+----
+x	y	z
+6	12345678901234567890.1230	1e2
+
+statement error (value "3000000000" is out of range for type integer|Could not convert string '3000000000' to INT32)
+SELECT * FROM json_populate_record(NULL::json_rules_inner, '{"x": 3000000000}');
+
+statement error (value "3000000000" is out of range for type integer|Could not convert string '3000000000' to INT32)
+SELECT * FROM json_populate_recordset(NULL::json_rules_arrays, '[{"l": [1, 2]}, {"l": [3, 3000000000]}]');
+
+query
+SELECT * FROM json_populate_record(NULL::json_rules_inner, '{"\u0078": 5, "\u0079": "why"}');
+----
+x	y	z
+5	why	NULL
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_outer, '{"r": {"\u0000": 1}}');
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_arrays, '{"r": 1, "l": 2}');
+----
+db error: ERROR: expected JSON array
+HINT: See the value of key "l".
+
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_arrays, '{"m": [[1, 2], 3]}');
+----
+db error: ERROR: expected JSON array
+HINT: See the array element [1] of key "m".
+
+
+statement error (malformed array literal: "\{1,2"|Type VARCHAR with value '\{1,2' can't be cast to the destination type INTEGER\[\])
+SELECT * FROM json_populate_record(NULL::json_rules_arrays, '{"l": "{1,2"}');
+
+query
+SELECT * FROM json_populate_record(ROW(5, 'base')::json_rules_checked, '{"t": "given"}');
+----
+d	t
+5	given
+
+query
+SELECT * FROM json_populate_recordset(NULL::json_rules_holder, '[{"n": 1, "c": {"d": 1}}, {"n": 2, "c": null}, {"n": 3}]') ORDER BY n;
+----
+n	c
+1	(1,)
+2	NULL
+3	NULL
+
+query
+SELECT json_populate_record(NULL::json_rules_checked, NULL) IS NULL AS n;
+----
+n
+t
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_checked, '{"t": "given"}');
+----
+db error: ERROR: domain json_rules_positive does not allow null values
+
+
+statement error
+SELECT * FROM json_populate_record(ROW(5, 'base')::json_rules_checked, '{"d": null}');
+----
+db error: ERROR: domain json_rules_positive does not allow null values
+
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_holder, '{"c": {"d": -1}}');
+----
+db error: ERROR: value for domain json_rules_positive violates check constraint "json_rules_positive_check"
+
+
+query
+SELECT * FROM json_populate_record(NULL::json_rules_domains, '{"i": [1, 2], "r": {"x": 1, "y": "a\u0041"}, "j": "text"}');
+----
+i	r	j
+{1,2}	(1,aA,)	"text"
+
+query
+SELECT * FROM json_populate_record(NULL::json_rules_domains, '{"i": "{3,4}", "r": "(5,five,)", "j": [1,  2]}');
+----
+i	r	j
+{3,4}	(5,five,)	[1,  2]
+
+query
+SELECT r FROM json_populate_record(ROW(NULL, ROW(3, 'three', 'drei')::json_rules_inner, NULL)::json_rules_domains, '{"r": {"x": 4}}');
+----
+r
+(4,three,drei)
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_domains, '{"i": [1, 2, 3]}');
+----
+db error: ERROR: value for domain json_rules_ints violates check constraint "json_rules_ints_check"
+
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_domains, '{"i": 5}');
+----
+db error: ERROR: expected JSON array
+HINT: See the value of key "i".
+
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_domains, '{"r": [5]}');
+----
+db error: ERROR: cannot call populate_composite on an array
+
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_domains, '{"r": {"x": 0}}');
+----
+db error: ERROR: value for domain json_rules_named violates check constraint "json_rules_named_check"
+
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_rules_domains, '{"j": 5}');
+----
+db error: ERROR: value for domain json_rules_doc violates check constraint "json_rules_doc_check"
+
+
+query
+SELECT count(*) AS n, sum(a) AS a, sum((r).x) AS x, count((r).y) AS y, count(r) AS r
+FROM json_populate_recordset(
+  ROW(0, ROW(7, 'base', NULL)::json_rules_inner)::json_rules_outer,
+  (SELECT json_agg(CASE i % 3
+                     WHEN 0 THEN json_build_object('a', i)
+                     WHEN 1 THEN json_build_object('a', i, 'r', json_build_object('x', i))
+                     ELSE json_build_object('a', i, 'r', NULL::text)
+                   END)
+   FROM generate_series(1, 9000) i));
+----
+n	a	x	y	r
+9000	40504500	13519500	6000	6000
+
+query
+SELECT count(*) AS n, sum(cardinality(l)) AS elements, sum(l[3]) AS last
+FROM json_populate_recordset(NULL::json_rules_arrays, (SELECT json_agg(json_build_object('l', json_build_array(i, i, i))) FROM generate_series(1, 5000) i));
+----
+n	elements	last
+5000	15000	12502500
+
+statement ok
+DROP TYPE json_rules_domains;
+
+statement ok
+DROP DOMAIN json_rules_doc;
+
+statement ok
+DROP DOMAIN json_rules_named;
+
+statement ok
+DROP DOMAIN json_rules_ints;
+
+statement ok
+DROP TYPE json_rules_holder;
+
+statement ok
+DROP TYPE json_rules_checked;
+
+statement ok
+DROP DOMAIN json_rules_positive;
+
+statement ok
+DROP TYPE json_rules_arrays;
+
+statement ok
+DROP TYPE json_rules_outer;
+
+statement ok
+DROP TYPE json_rules_inner;

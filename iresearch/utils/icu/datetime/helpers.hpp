@@ -32,6 +32,8 @@ struct ICUHelpers {
   static int32_t ExtractField(Calendar* calendar, CalendarField field);
   static TimestampComponents GetComponents(timestamp_tz_t ts,
                                            Calendar* calendar);
+  static uint64_t SetComponents(Calendar* calendar,
+                                const TimestampComponents& local);
 };
 
 }  // namespace duckdb

@@ -216,6 +216,7 @@ AggregateFunction CountStarFun::GetFunction() {
       LogicalType::BIGINT);
   fun.SetPlainStateValue<int64_t>();
   fun.SetName("count_star");
+  fun.SetGathersRows(false);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   return fun;

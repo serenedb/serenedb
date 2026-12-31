@@ -20,34 +20,13 @@
 
 #pragma once
 
-#include "iresearch/vector/vector.hpp"
+#include <cstdint>
 
-namespace duckdb {
+namespace irs::pg {
 
-class FastStrftime {
- public:
-  bool Compile(const std::string& format_string);
-  void Execute(const Vector& input, Vector& result) const;
-
- private:
-  enum class Field {
-    LITERAL,
-    YEAR,
-    MONTH,
-    DAY,
-    HOUR,
-    MINUTE,
-    SECOND,
-  };
-  struct Op {
-    Field field;
-    uint32_t offset;
-    uint32_t size;
-  };
-
-  std::vector<Op> ops;
-  std::string literals;
-  int64_t granularity = 0;
+enum class XmlOption : uint8_t {
+  Content,
+  Document,
 };
 
-}  // namespace duckdb
+}  // namespace irs::pg

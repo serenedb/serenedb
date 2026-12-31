@@ -1,0 +1,204 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TEMP TABLE plain AS
+SELECT i::INTEGER AS i,
+       CASE i // 8192
+            WHEN 0 THEN CASE WHEN i % 10 > 0 THEN 'few_' || (i % 3) END
+            WHEN 1 THEN 'many_' || (i % 3000)
+            WHEN 2 THEN 'few_' || (i % 5)
+            ELSE CASE WHEN i % 4 > 0 THEN 'mid_' || (i % 700) END
+       END AS s,
+       CASE WHEN i % 9 = 0 THEN 'none' ELSE (i * 7919 % 50)::TEXT END AS t,
+       CASE WHEN i % 13 > 0 THEN (i * 7919 % 40 - 20) * 1000000007 END AS n,
+       CASE WHEN i % 11 > 0 THEN (i * 7919 % 90)::INTEGER END AS p,
+       [i % 3, i % 2] AS l
+FROM range(32768) r(i);
+
+statement ok
+CREATE TABLE packed (
+    i INTEGER,
+    s TEXT USING COMPRESSION dict_fsst,
+    t TEXT USING COMPRESSION dict_lz4,
+    n BIGINT USING COMPRESSION dict,
+    p INTEGER USING COMPRESSION dict,
+    l BIGINT[]
+) WITH (row_group_size = 8192, compaction_interval = 0);
+
+statement ok
+INSERT INTO packed SELECT * FROM plain ORDER BY i;
+
+statement ok
+VACUUM (FLUSH_TABLE) packed;
+
+statement ok
+CREATE TABLE names (s TEXT);
+
+statement ok
+INSERT INTO names VALUES ('few_0'), ('few_4'), ('many_7'), ('many_2999'), ('mid_3'), ('other'), (NULL);
+
+query
+SELECT count(*) AS groups, sum(row_count) AS row_count
+FROM (SELECT s, count(*) AS row_count FROM packed GROUP BY s) q;
+----
+groups	row_count
+3531	32768
+
+query
+SELECT s, row_count, total
+FROM (SELECT s, count(*) AS row_count, sum(n) AS total FROM packed GROUP BY s) q
+WHERE s IS NULL OR s LIKE 'few%'
+ORDER BY s NULLS FIRST;
+----
+s	row_count	total
+NULL	2868	-7576000053032
+few_0	4096	-3615000025305
+few_1	4096	2177000015239
+few_2	4095	826000005782
+few_3	1638	-746000005222
+few_4	1639	-2272000015904
+
+query
+SELECT count(*) AS differences
+FROM (SELECT s, count(*) AS row_count, sum(n) AS total, min(i) AS first, max(p) AS most FROM packed GROUP BY s
+      EXCEPT
+      SELECT s, count(*) AS row_count, sum(n) AS total, min(i) AS first, max(p) AS most FROM plain GROUP BY s) q;
+----
+differences
+0
+
+query
+SELECT count(*) AS groups, sum(row_count) AS row_count
+FROM (SELECT s, count(*) AS row_count FROM packed WHERE i % 7 = 1 GROUP BY s) q;
+----
+groups	row_count
+1251	4681
+
+query
+SELECT count(*) AS groups, count(s) AS known FROM (SELECT DISTINCT s FROM packed) q;
+----
+groups	known
+3531	3530
+
+query
+SELECT count(*) AS groups, sum(row_count) AS row_count
+FROM (SELECT s, t, count(*) AS row_count FROM packed GROUP BY s, t) q;
+----
+groups	row_count
+5151	32768
+
+query
+SELECT count(*) AS differences
+FROM (SELECT s, t, count(*) AS row_count, sum(n) AS total FROM packed GROUP BY s, t
+      EXCEPT
+      SELECT s, t, count(*) AS row_count, sum(n) AS total FROM plain GROUP BY s, t) q;
+----
+differences
+0
+
+query
+SELECT l[1] AS a, l[2] AS b, count(*) AS row_count FROM packed GROUP BY l ORDER BY a, b;
+----
+a	b	row_count
+0	0	5462
+0	1	5461
+1	0	5461
+1	1	5462
+2	0	5461
+2	1	5461
+
+query
+SELECT count(*) AS groups, sum(row_count) AS row_count, max(row_count) FILTER (WHERE p IS NULL) AS unknown
+FROM (SELECT p, count(*) AS row_count FROM packed GROUP BY p) q;
+----
+groups	row_count	unknown
+91	32768	2979
+
+query
+SELECT i % 3 AS k, count(*) AS row_count, count(n) AS known, sum(n) AS total, sum(p) AS points
+FROM packed
+GROUP BY k
+ORDER BY k;
+----
+k	row_count	known	total	points
+0	10923	10082	-5009000035063	432045
+1	10923	10083	-4992000034944	451968
+2	10922	10082	-5007000035049	441920
+
+query
+SELECT count(*) AS row_count, sum(i) AS total FROM packed JOIN names USING (s);
+----
+row_count	total
+5752	77580967
+
+query
+SELECT count(*) AS row_count, sum(i) AS total FROM packed JOIN names USING (s) WHERE i % 7 = 1;
+----
+row_count	total
+820	11034920
+
+query
+SELECT count(*) AS row_count, count(names.s) AS found FROM packed LEFT JOIN names ON packed.s = names.s;
+----
+row_count	found
+32768	5752
+
+query
+SELECT packed.s, count(*) AS row_count, sum(i) AS total
+FROM packed JOIN names ON packed.s IS NOT DISTINCT FROM names.s
+GROUP BY packed.s
+ORDER BY packed.s NULLS FIRST;
+----
+s	row_count	total
+NULL	2868	62074060
+few_0	4096	43628135
+few_4	1639	33565081
+many_2999	3	35997
+many_7	3	36021
+mid_3	11	315733
+
+query
+SELECT count(*) AS row_count FROM packed
+WHERE NOT EXISTS (SELECT 1 FROM names WHERE names.s = packed.s);
+----
+row_count
+27016
+
+query
+SELECT count(*) AS row_count, count(DISTINCT u) AS names
+FROM (SELECT upper(s) AS u FROM packed) q
+WHERE u LIKE 'FEW%';
+----
+row_count	names
+15564	5
+
+query
+SELECT sum(t::INTEGER) AS total FROM packed WHERE i % 9 > 0;
+----
+total
+713562
+
+query
+SELECT s, i FROM packed ORDER BY s NULLS LAST, i LIMIT 3;
+----
+s	i
+few_0	3
+few_0	6
+few_0	9
+
+query
+SELECT s, i FROM packed ORDER BY s DESC NULLS LAST, i LIMIT 3;
+----
+s	i
+mid_99	24599
+mid_99	25299
+mid_99	25999
+
+query
+SELECT s, i FROM packed ORDER BY s NULLS FIRST, i LIMIT 3;
+----
+s	i
+NULL	0
+NULL	10
+NULL	20

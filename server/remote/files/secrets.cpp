@@ -395,10 +395,10 @@ duckdb::named_parameter_type_map_t RequestParameters(std::string_view type) {
     {"url_compatibility_mode", duckdb::LogicalType::BOOLEAN},
     {"requester_pays", duckdb::LogicalType::BOOLEAN},
   };
-  AddTextOptions(parameters, {"key_id", "secret", "region", "session_token",
-                              "endpoint", "url_style", "kms_key_id",
-                              "http_proxy", "http_proxy_password",
-                              "http_proxy_username"});
+  AddTextOptions(
+    parameters,
+    {"key_id", "secret", "region", "session_token", "endpoint", "url_style",
+     "kms_key_id", "http_proxy", "http_proxy_password", "http_proxy_username"});
   if (type == "s3") {
     AddTextOptions(parameters, {"sse_c_key"});
   } else if (type == "r2") {
@@ -424,9 +424,9 @@ std::vector<sdb::catalog::SecretProvider> RequestProviders(
   if (google) {
     AddTextOptions(config, {"bearer_token"});
   } else {
-    AddTextOptions(chain, {"refresh", "chain", "profile", "validation",
-                           "assume_role_arn", "external_id",
-                           "web_identity_token_file", "session_name"});
+    AddTextOptions(
+      chain, {"refresh", "chain", "profile", "validation", "assume_role_arn",
+              "external_id", "web_identity_token_file", "session_name"});
   }
   return {
     {"config", &CreateFromConfig, std::move(config)},

@@ -400,11 +400,11 @@ std::unique_ptr<MergeItem> MergeNormColumn(NormColumnWriter& writer,
   if (!order) {
     return std::make_unique<ConcatNormItem>(writer, id, sources);
   }
-  return Resolve(
-    order->Permuted(), [&]<bool Permuted> -> std::unique_ptr<MergeItem> {
-      return std::make_unique<OrderedNormItem<Permuted>>(writer, id, sources,
-                                                         *order);
-    });
+  return Resolve(order->Permuted(),
+                 [&]<bool Permuted> -> std::unique_ptr<MergeItem> {
+                   return std::make_unique<OrderedNormItem<Permuted>>(
+                     writer, id, sources, *order);
+                 });
 }
 
 uint64_t NormMergeBytes(MergedDocOrder order, uint64_t docs,

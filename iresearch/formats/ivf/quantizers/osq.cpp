@@ -314,8 +314,8 @@ int32_t OsqPairDot(const OsqLayout& lay, const uint8_t* a,
     case OsqPacking::Planes: {
       const uint32_t pb = lay.plane_bytes;
       const auto common = [pb](const uint8_t* x, const uint8_t* y) {
-        return static_cast<int32_t>(CountSetBits(
-          pb, [](uint64_t l, uint64_t r) { return l & r; }, x, y));
+        return static_cast<int32_t>(
+          CountSetBits(pb, [](uint64_t l, uint64_t r) { return l & r; }, x, y));
       };
       const int32_t low = common(a, b);
       if (lay.bits == 1) {

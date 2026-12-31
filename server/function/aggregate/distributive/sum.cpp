@@ -298,10 +298,9 @@ std::unique_ptr<FunctionData> SumNoOverflowBind(
 
 AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
   return irs::Resolve<PhysicalTypeAxis<int32_t, int64_t>>(type, []<typename T> {
-    auto function =
-      AggregateFunction::UnaryAggregate<SumState<int64_t>, T, hugeint_t,
-                                        SumOperation>(
-        PrimitiveToLogicalType<T>(), LogicalType::HUGEINT);
+    auto function = AggregateFunction::UnaryAggregate<SumState<int64_t>, T,
+                                                      hugeint_t, SumOperation>(
+      PrimitiveToLogicalType<T>(), LogicalType::HUGEINT);
     function.GetSignature().GetParameter(0).SetName("arg");
     function.SetName("sum_no_overflow");
     function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
@@ -482,10 +481,9 @@ AggregateFunctionSet SumFun::GetFunctions() {
   sum.AddFunction(GetSumAggregate(PhysicalType::INT32));
   sum.AddFunction(GetSumAggregate(PhysicalType::INT64));
   sum.AddFunction(GetSumAggregate(PhysicalType::INT128));
-  auto sum_double =
-    AggregateFunction::UnaryAggregate<SumState<double>, double, double,
-                                      SumOperation>(LogicalType::DOUBLE,
-                                                    LogicalType::DOUBLE);
+  auto sum_double = AggregateFunction::UnaryAggregate<SumState<double>, double,
+                                                      double, SumOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE);
   sum_double.SetPlainStateValue<SumState<double>>();
   sum_double.GetSignature().GetParameter(0).SetName("arg");
   sum.AddFunction(sum_double);

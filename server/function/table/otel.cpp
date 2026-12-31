@@ -39,7 +39,10 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/parser.hpp"
+#include "iresearch/utils/json/path.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -218,6 +221,20 @@ class Out {
     Valid(vector);
   }
 
+  template<auto C, typename Write>
+  void Json(Write write) {
+    Expect<C, Type::Varchar>();
+    auto& vector = Slot<C>();
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector)[_row] =
+      duckdb::JSONCommon::WriteTo(vector, 0, _json, [&] { write(_json); });
+    Valid(vector);
+  }
+
+  template<auto C>
+  void Body(const otel::AnyValue* body) {
+    Text<C>(otel::BodyText(body, _json));
+  }
+
   template<auto C, typename T>
   void Number(T value) {
     static_assert(
@@ -313,6 +330,7 @@ class Out {
   duckdb::DataChunk& _output;
   std::span<const duckdb::idx_t> _slots;
   duckdb::idx_t _row = 0;
+  duckdb::JSONStringWriter _json{utils::kObjectJsonFlags};
 };
 
 void PrepareChunk(duckdb::DataChunk& output) {
@@ -470,13 +488,15 @@ class RecordCursor {
         const auto& resource = Resources().resource;
         const auto* service =
           otel::FindAttribute(resource.attributes, otel::kServiceNameKey);
+        const auto json_of = [&](const otel::KeyValueList& attributes) {
+          _json.Clear();
+          otel::WriteAttributes(_json, attributes);
+          return _json.View();
+        };
         _shared.has_service = service != nullptr;
-        _shared.service_name =
-          !service ? std::string{} : otel::BodyToText(service);
-        _shared.resource_attributes =
-          otel::AttributesToJson(resource.attributes);
-        _shared.scope_attributes =
-          otel::AttributesToJson(Scopes().scope.attributes);
+        _shared.service_name = otel::BodyText(service, _json);
+        _shared.resource_attributes = json_of(resource.attributes);
+        _shared.scope_attributes = json_of(Scopes().scope.attributes);
         _ready = true;
       }
       return &scopes[_scope].records[_record++];
@@ -500,6 +520,7 @@ class RecordCursor {
   RecordPosition _end;
   bool _ready = false;
   InheritedColumns _shared;
+  duckdb::JSONStringWriter _json{utils::kObjectJsonFlags};
 };
 
 template<typename Column, typename Put>
@@ -588,12 +609,13 @@ struct LogsSource {
         out.Text<C>(record.event_name);
       } else if (const auto* attribute = otel::FindAttribute(
                    record.attributes, otel::kEventNameKey)) {
-        out.Text<C>(otel::BodyToText(attribute));
+        out.Body<C>(attribute);
       }
     } else if constexpr (C == Body) {
-      out.Text<C>(otel::BodyToText(record.body));
+      out.Body<C>(record.body);
     } else if constexpr (C == LogAttributes) {
-      out.String<C>(otel::AttributesToJson(record.attributes));
+      out.Json<C>(
+        [&](auto& json) { otel::WriteAttributes(json, record.attributes); });
     } else {
       static_assert(false, ColumnOf<C>().name);
     }
@@ -642,11 +664,12 @@ struct TracesSource {
     } else if constexpr (C == StatusMessage) {
       out.Text<C>(span.status.message);
     } else if constexpr (C == SpanAttributes) {
-      out.String<C>(otel::AttributesToJson(span.attributes));
+      out.Json<C>(
+        [&](auto& json) { otel::WriteAttributes(json, span.attributes); });
     } else if constexpr (C == Events) {
-      out.String<C>(otel::EventsToJson(span.events));
+      out.Json<C>([&](auto& json) { otel::WriteEvents(json, span.events); });
     } else if constexpr (C == Links) {
-      out.String<C>(otel::LinksToJson(span.links));
+      out.Json<C>([&](auto& json) { otel::WriteLinks(json, span.links); });
     } else if constexpr (C == EventNames) {
       out.Texts<C>(span.events,
                    [](const otel::SpanEvent& event) { return event.name; });
@@ -727,7 +750,8 @@ struct MetricsSource {
     } else if constexpr (C == Column::MetricUnit) {
       out.Text<C>(metric.unit);
     } else if constexpr (C == Column::Attributes) {
-      out.String<C>(otel::AttributesToJson(point.attributes));
+      out.Json<C>(
+        [&](auto& json) { otel::WriteAttributes(json, point.attributes); });
     } else if constexpr (C == Column::Flags) {
       out.Number<C>(static_cast<int32_t>(point.flags));
     } else if constexpr (Named<C>("value")) {
@@ -740,7 +764,8 @@ struct MetricsSource {
       out.String<C>(
         otel::EnumeratorName(cursor.Shape().aggregation_temporality));
     } else if constexpr (Named<C>("exemplars")) {
-      out.String<C>(otel::ExemplarsToJson(point.exemplars));
+      out.Json<C>(
+        [&](auto& json) { otel::WriteExemplars(json, point.exemplars); });
     } else if constexpr (Named<C>("count")) {
       out.Bigint<C>(point.count);
     } else if constexpr (Named<C>("sum")) {

@@ -1,0 +1,84 @@
+# The manifests hold the partition of a file as values of the column's type: nothing gets lost on the way from the rows.
+
+control substitution on
+
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.heroes (b BOOLEAN, f REAL, d DOUBLE PRECISION, day DATE, t TIME, ts TIMESTAMP, tz TIMESTAMPTZ, n DECIMAL(9,2), u UUID, raw BYTEA, s VARCHAR, nothing INTEGER)
+PARTITIONED BY (b, f, d, day, t, ts, tz, n, u, raw, s, nothing);
+
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.heroes VALUES
+  (true, 0.1, 0.1, '1969-12-31', '01:02:03.000004', '1969-12-31 23:59:59.999999', '1969-12-31 23:59:59.999999+00', -1.28,
+   '00000000-0000-0000-0000-0000000000ff', '\x00ff', 'Pudge missed the hook, again', NULL);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET VARIABLE manifest = (SELECT manifest_path FROM iceberg_metadata('srv_${__DATABASE__}.${__DATABASE__}.heroes'));
+
+
+query
+SELECT p.identity_b_1 AS b, p.identity_f_2 AS f, p.identity_d_3 AS d, p.identity_day_4 AS day, p.identity_t_5 AS t, p.identity_ts_6 AS ts,
+       p.identity_tz_7 AT TIME ZONE 'UTC' AS tz, p.identity_n_8 AS n, p.identity_u_9 AS u, hex(p.identity_raw_10) AS raw, p.identity_s_11 AS s, p.identity_nothing_12 AS nothing
+FROM (SELECT data_file.partition AS p FROM read_avro(getvariable('manifest')));
+----
+b	f	d	day	t	ts	tz	n	u	raw	s	nothing
+t	0.1	0.1	1969-12-31	01:02:03.000004	1969-12-31 23:59:59.999999	1969-12-31 23:59:59.999999	-1.28	00000000-0000-0000-0000-0000000000ff	00FF	Pudge missed the hook, again	NULL
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS found FROM srv_${__DATABASE__}.${__DATABASE__}.heroes
+WHERE b AND f = 0.1::REAL AND d = 0.1::DOUBLE PRECISION AND day = '1969-12-31' AND t = '01:02:03.000004' AND ts = '1969-12-31 23:59:59.999999'
+  AND tz = '1969-12-31 23:59:59.999999+00' AND n = -1.28 AND u = '00000000-0000-0000-0000-0000000000ff' AND raw = '\x00ff' AND s = 'Pudge missed the hook, again' AND nothing IS NULL;
+----
+found
+1
+
+
+# Every NaN is written as the same one, so both files are in the same partition
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.moods (id INTEGER, mood DOUBLE PRECISION) PARTITIONED BY (mood) WITH ('format-version' = 2);
+
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.moods VALUES (1, 'NaN'::DOUBLE PRECISION);
+
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.moods VALUES (2, '-NaN'::DOUBLE PRECISION);
+
+
+query
+SELECT rewritten_data_files, added_data_files FROM iceberg_rewrite_data_files('srv_${__DATABASE__}.${__DATABASE__}.moods', min_input_files => 2);
+----
+rewritten_data_files	added_data_files
+2	1
+
+
+query
+SELECT id, mood FROM srv_${__DATABASE__}.${__DATABASE__}.moods ORDER BY id;
+----
+id	mood
+1	NaN
+2	NaN

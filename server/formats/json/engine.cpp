@@ -454,9 +454,8 @@ bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
   }
   const T value = LeafConstant<T>(predicate, 0);
   return irs::Resolve<ValueComparisons>(
-    predicate.compare, [&]<typename OP> IRS_FORCE_INLINE {
-      return OP::Operation(leaf, value);
-    });
+    predicate.compare,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(leaf, value); });
 }
 
 std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,
@@ -826,7 +825,7 @@ JsonScan::JsonScan(JsonScanGlobal& global_p)
     transform_options(global_p.columns.transform_options),
     direct_memory(BufferAllocator::Get(global_p.context)),
     decoder(global_p.nodes, transform_options, parser, writer) {
-  transform_options.parameters.context = &global.context;
+  transform_options.context = &global.context;
   parser.SetUtf8Replacement(Utf8Replacement(options.utf8_validation));
   pushed_filters.Initialize(global.context, global.columns.filter_set);
   if (global.direct) {

@@ -1212,9 +1212,9 @@ bool RowWindow::AnySpan(idx_t from, idx_t to, Stops&& stops) const {
        index < parts.size() && parts[index].offset < to; index++) {
     const auto& part = parts[index];
     const idx_t begin = std::max(part.offset, from);
-    if (stops(std::string_view(
-          part.data + (begin - part.offset),
-          std::min(part.offset + part.size, to) - begin))) {
+    if (stops(
+          std::string_view(part.data + (begin - part.offset),
+                           std::min(part.offset + part.size, to) - begin))) {
       return true;
     }
   }

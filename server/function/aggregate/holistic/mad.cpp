@@ -352,8 +352,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
           const auto right_count = n - left_count;
           const auto k = interp.FRN;
           auto pair = [&](idx_t i) {
-            const auto values = frame.Select(
-              std::array{left_count - i - 1, left_count + k - i});
+            const auto values =
+              frame.Select(std::array{left_count - i - 1, left_count + k - i});
             return std::array{mad(values[0]), mad(values[1])};
           };
           auto left = [&](idx_t i) {

@@ -521,14 +521,13 @@ bool VariantKeyEncoder::AppendNode(const VariantNode& node) {
     }
     case VariantComparisonType::ARRAY:
       key.push_back(rank);
-      open.emplace_back(std::in_place_type<VariantArrayIterator>, node);
+      open.emplace_back(node.GetArrayChildren());
       return true;
     case VariantComparisonType::OBJECT:
       // process the children in string-sorted key order so that objects that
       // only differ in key order compare equal
       key.push_back(rank);
-      open.emplace_back(std::in_place_type<VariantObjectIterator>, node,
-                        VariantIterationOrder::LEXICOGRAPHIC);
+      open.emplace_back(SortedVariantObject(node.GetObjectChildren()));
       return true;
   }
   return false;
@@ -544,12 +543,11 @@ bool VariantKeyEncoder::AppendChildren() {
     }
     return true;
   }
-  const auto& entries =
-    std::get<VariantObjectIterator>(children).OrderedEntries();
-  while (next != entries.size()) {
-    const auto& entry = entries[next++];
-    AppendText<SortKeyVarcharOperator>(OBJECT_ENTRY, entry.key, key);
-    if (AppendNode(entry.value)) {
+  const auto& object =
+    std::get<SortedVariantObject<VariantObjectIterator>>(children);
+  while (next != object.size()) {
+    AppendText<SortKeyVarcharOperator>(OBJECT_ENTRY, object.Key(next), key);
+    if (AppendNode(object.Value(next++))) {
       return false;
     }
   }

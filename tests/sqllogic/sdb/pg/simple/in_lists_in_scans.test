@@ -1,0 +1,70 @@
+# A list of constants stays one IN check, and the scan runs it, also over an expression
+
+statement ok
+CREATE TABLE listed AS SELECT i AS id, 'k' || i % 50 AS s, CASE WHEN i % 7 <> 0 THEN i % 20 END AS n FROM generate_series(0, 9999) AS r(i);
+
+query
+EXPLAIN SELECT count(*) FROM listed WHERE id % 10 IN (1, 3, 5, 7, 9)
+----
+QUERY PLAN
+╭─ UNGROUPED_AGGREGATE ──────────╮
+│ Aggregates: count_star()       │
+│ ~1 row                         │
+╰────────────────┬───────────────╯
+╭─ IRESEARCH_SCAN ───────────────╮
+│ Table: listed                  │
+│ Output: row-count only         │
+│ Column Filter:                 │
+│ (id % 10) IN (1, 3, 5, 7, 9)   │
+│ ~2,000 rows                    │
+╰────────────────────────────────╯
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM listed WHERE id % 10 IN (1, 3, 5, 7, 9);
+----
+rows	ids
+5000	25000000
+
+query
+EXPLAIN SELECT count(*) FROM listed WHERE n * 2 NOT IN (2, 4) AND upper(s) IN ('K1', 'K2', 'K3')
+----
+QUERY PLAN
+╭─ UNGROUPED_AGGREGATE ───────────────╮
+│ Aggregates: count_star()            │
+│ ~1 row                              │
+╰──────────────────┬──────────────────╯
+╭─ FILTER ─────────┴──────────────────╮
+│ Expression: NOT ((n * 2) IN (2, 4)) │
+│ ~400 rows                           │
+╰──────────────────┬──────────────────╯
+╭─ IRESEARCH_SCAN ─┴──────────────────╮
+│ Table: listed                       │
+│ Projections: n                      │
+│ Column Filter:                      │
+│ upper(s) IN ('K1', 'K2', 'K3')      │
+│ ~2,000 rows                         │
+╰─────────────────────────────────────╯
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM listed WHERE n * 2 NOT IN (2, 4) AND upper(s) IN ('K1', 'K2', 'K3');
+----
+rows	ids
+344	1717874
+
+query
+EXPLAIN SELECT id % 10 IN (1, 3), s IN ('k1', 'k2') FROM listed
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────╮
+│ Projections: (id % 10) IN (1, 3), │
+│              s IN ('k1', 'k2')    │
+│ ~10,000 rows                      │
+╰─────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ┴─────────────────╮
+│ Table: listed                     │
+│ Projections: id, s                │
+│ ~10,000 rows                      │
+╰───────────────────────────────────╯
+
+statement ok
+DROP TABLE listed;

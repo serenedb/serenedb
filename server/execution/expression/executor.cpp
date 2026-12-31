@@ -23,6 +23,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -104,6 +105,7 @@ ExpressionState* ExpressionExecutor::RootState(idx_t expr_idx) {
     Initialize(*expressions[expr_idx], state);
     state.Verify();
   }
+  state.run++;
   return state.root_state.get();
 }
 
@@ -508,6 +510,12 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
         result.GetType().ToString(), " that does not match expression type ",
         expr.GetReturnType().ToString()));
   }
+  if (const auto column = DictionaryColumn(expr, *state);
+      column &&
+      TryExecuteOnDictionary(expr, *state, *column, sel, count, result)) {
+    Verify(expr, result, count);
+    return;
+  }
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
       Execute(downCast<BoundReferenceExpression>(expr), state, sel, count,
@@ -560,6 +568,12 @@ RowMask ExpressionExecutor::Match(const Expression& expr,
   if (count == 0) {
     return RowMask(count, false);
   }
+  if (const auto column = DictionaryColumn(expr, state)) {
+    Vector result(LogicalType::BOOLEAN, 0);
+    if (TryExecuteOnDictionary(expr, state, *column, sel, count, result)) {
+      return RowMask::OfTrue(result, count);
+    }
+  }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
     return Match(downCast<BoundConjunctionExpression>(expr), state, sel,
                  RowMask(count, true));
@@ -586,10 +600,7 @@ RowMask ExpressionExecutor::MatchOperand(OperandState& state, idx_t operand,
   }
   const auto count = among.size();
   const auto needed = among.Count();
-  const bool on_all_rows =
-    needed == count ||
-    (!lazy_columns && state.IsCheapOnAllRows(operand, needed, count));
-  if (!on_all_rows) {
+  if (!RunsOnAllRows(state, operand, needed, count)) {
     const auto& rows = state.Locate(among, sel);
     return Match(expr, operand_state, &rows, needed).Spread(among);
   }
@@ -598,11 +609,60 @@ RowMask ExpressionExecutor::MatchOperand(OperandState& state, idx_t operand,
   return matches;
 }
 
-idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
-                                 const SelectionVector* sel, idx_t count,
-                                 SelectionVector* true_sel,
-                                 SelectionVector* false_sel) {
-  return Match(expr, *state, sel, count).Select(sel, true_sel, false_sel);
+bool ExpressionExecutor::RunsOnAllRows(const OperandState& state, idx_t operand,
+                                       idx_t needed_rows,
+                                       idx_t row_count) const {
+  return needed_rows == row_count ||
+         (!lazy_columns &&
+          state.IsCheapOnAllRows(operand, needed_rows, row_count));
+}
+
+optional_ptr<const Vector> ExpressionExecutor::DictionaryColumn(
+  const Expression& expr, ExpressionState& state) const {
+  if (state.depends_on_more || !state.only_column.IsValid() || !chunk ||
+      lazy_columns || expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
+    return nullptr;
+  }
+  const auto& column = Column(state.only_column.GetIndex());
+  if (column.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return nullptr;
+  }
+  const auto entry_count = DictionaryVector::DictionarySize(column);
+  if (!entry_count.IsValid() ||
+      DictionaryVector::DictionaryId(column).empty()) {
+    return nullptr;
+  }
+  const auto return_type = expr.GetReturnType().InternalType();
+  if (!state.dictionary_result) {
+    if (expr.IsVolatile() || return_type == PhysicalType::STRUCT ||
+        column.GetType().InternalType() == PhysicalType::STRUCT) {
+      state.depends_on_more = true;
+      return nullptr;
+    }
+    state.dictionary_result = std::make_unique<DictionaryResult>();
+  }
+  const bool copies_texts =
+    return_type == PhysicalType::VARCHAR &&
+    expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION;
+  if (copies_texts && entry_count.GetIndex() > STANDARD_VECTOR_SIZE) {
+    return nullptr;
+  }
+  return &column;
+}
+
+bool ExpressionExecutor::TryExecuteOnDictionary(const Expression& expr,
+                                                ExpressionState& state,
+                                                const Vector& column,
+                                                const SelectionVector* sel,
+                                                idx_t count, Vector& result) {
+  const auto values = sel ? Vector(column, *sel, count) : Vector::Ref(column);
+  return state.dictionary_result->TryEvaluate(
+    values, count, result,
+    [&](const Vector& entries, idx_t entry_count, Vector& output) {
+      const auto rows = std::exchange(dictionary_entries, &entries);
+      const absl::Cleanup restore = [&] { dictionary_entries = rows; };
+      Execute(expr, &state, nullptr, entry_count, output);
+    });
 }
 
 }  // namespace duckdb

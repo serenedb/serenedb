@@ -83,7 +83,8 @@ QUERY PLAN
 │ edit_distance(name, alias, NULL::BIGINT, 2, 2, 3, NULL::BIGINT) <= 2, │
 │ hamming_distance(name, name, NULL::BIGINT) <= 2,                      │
 │ jaccard_similarity(name, alias, NULL::DOUBLE) > 0.5,                  │
-│ (#2 >= 1) AND (#2 <= 2), (#3 = 1) OR (#3 = 3),                        │
+│ (#2 >= 1) AND (#2 <= 2),                                              │
+│ osa_distance(name, alias, NULL::BIGINT) IN (1, 3),                    │
 │ lcs_distance(name, alias, NULL::BIGINT) IS DISTINCT FROM 2,           │
 │ jaro_similarity(name, alias, NULL::DOUBLE) > random(),                │
 │ levenshtein(name, 'x') <= most                                        │
@@ -91,8 +92,7 @@ QUERY PLAN
 ╰───────────────────────────────────┬───────────────────────────────────╯
 ╭─ PROJECTION ──────────────────────┴───────────────────────────────────╮
 │ Projections:                                                          │
-│ name, alias, damerau_levenshtein(name, alias),                        │
-│ osa_distance(name, alias, NULL::BIGINT), most                         │
+│ name, alias, damerau_levenshtein(name, alias), most                   │
 │ ~0 rows                                                               │
 ╰───────────────────────────────────┬───────────────────────────────────╯
 ╭─ IRESEARCH_SCAN ──────────────────┴───────────────────────────────────╮

@@ -22,24 +22,15 @@ template<bool INVERSE>
 static void IsNullLoop(const Vector& input, Vector& result) {
   D_ASSERT(result.GetType() == LogicalType::BOOLEAN);
 
-  auto count = input.size();
-  if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+  const bool is_constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  if (is_constant || !input.Validity().CanHaveNull()) {
+    const bool is_null = is_constant && ConstantVector::IsNull(input);
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
-    auto result_data = ConstantVector::GetData<bool>(result);
-    *result_data =
-      INVERSE ? !ConstantVector::IsNull(input) : ConstantVector::IsNull(input);
-  } else if (!input.Validity().CanHaveNull()) {
-    result.SetVectorType(VectorType::CONSTANT_VECTOR);
-    *ConstantVector::GetData<bool>(result) = INVERSE;
-  } else {
-    result.SetVectorType(VectorType::FLAT_VECTOR);
-    auto result_data = FlatVector::Writer<bool>(result, count);
-    auto entries = input.Validity();
-    for (idx_t i = 0; i < count; i++) {
-      result_data.WriteValue(INVERSE ? entries.IsValid(i)
-                                     : !entries.IsValid(i));
-    }
+    ConstantVector::GetData<bool>(result)[0] = is_null != INVERSE;
+    return;
   }
+  const auto valid = RowMask::OfValid(input, input.size());
+  VectorOperations::SetBooleans(result, INVERSE ? valid : ~valid);
 }
 
 void VectorOperations::IsNotNull(const Vector& input, Vector& result) {
@@ -72,51 +63,14 @@ bool VectorOperations::HasNotNull(const Vector& input) {
 }
 
 bool VectorOperations::HasNull(const Vector& input) {
-  auto count = input.size();
-  if (count == 0) {
-    return false;
-  }
-  if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    return ConstantVector::IsNull(input);
-  } else {
-    auto entries = input.Validity();
-    if (!entries.CanHaveNull()) {
-      return false;
-    }
-    for (idx_t i = 0; i < count; i++) {
-      if (!entries.IsValid(i)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  return CountNotNull(input) != input.size();
 }
 
 idx_t VectorOperations::CountNotNull(const Vector& input) {
-  auto count = input.size();
-
-  switch (input.GetVectorType()) {
-    case VectorType::FLAT_VECTOR:
-      return FlatVector::Validity(input).CountValid(count);
-    case VectorType::CONSTANT_VECTOR:
-      if (!ConstantVector::IsNull(input)) {
-        return count;
-      }
-      return 0;
-    default: {
-      auto validity = input.Validity();
-      if (validity.CannotHaveNull()) {
-        return count;
-      }
-      idx_t valid = 0;
-      for (idx_t i = 0; i < count; ++i) {
-        if (validity.IsValid(i)) {
-          valid++;
-        }
-      }
-      return valid;
-    }
+  if (input.GetVectorType() == VectorType::FLAT_VECTOR) {
+    return FlatVector::Validity(input).CountValid(input.size());
   }
+  return RowMask::OfValid(input, input.size()).Count();
 }
 
 }  // namespace duckdb

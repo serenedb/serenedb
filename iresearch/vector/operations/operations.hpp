@@ -119,6 +119,11 @@ struct VectorOperations {
   static bool IsSameValue(const Vector& left, idx_t left_row,
                           const Vector& right, idx_t right_row);
 
+  static bool CanBlend(const LogicalType& type);
+  static void Blend(const Vector& source, const RowMask& rows, Vector& target);
+  static void SetNull(Vector& target, const RowMask& rows);
+  static void SetBooleans(Vector& target, const RowMask& rows);
+
   //===--------------------------------------------------------------------===//
   // Hash functions
   //===--------------------------------------------------------------------===//

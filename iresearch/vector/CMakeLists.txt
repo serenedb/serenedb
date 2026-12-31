@@ -2,6 +2,7 @@ target_sources(
     iresearch
     PRIVATE
         executor/scalar.cpp
+        operations/blend.cpp
         operations/boolean.cpp
         operations/comparison.cpp
         operations/copy.cpp

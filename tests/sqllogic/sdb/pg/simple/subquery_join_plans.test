@@ -301,7 +301,7 @@ EXPLAIN (FORMAT compact) SELECT f.id, (SELECT sum(p.id) IN (1, 2) FROM sj_plain 
 QUERY PLAN
 PROJECTION (est=100000) Projections: id, hit
   HASH_JOIN (est=100000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
-    PROJECTION (est=100000) Projections: ((sum(id) = 1) OR (sum(id) = 2)), grp
+    PROJECTION (est=100000) Projections: (sum(id) IN (1, 2)), grp
       PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
         IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
@@ -1940,5 +1940,5 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
           HASH_JOIN (est=1500000) Join Type: INNER; Conditions: k = k
             IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k
             PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-              FILTER (est=3000) Expression: ((#[0.0] = 3) OR (#[0.0] = 17))
+              FILTER (est=3000) Expression: (#[0.0] IN (3, 17))
                 CTE_SCAN (est=3000) CTE Index: 18

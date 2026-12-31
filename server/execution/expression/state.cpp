@@ -30,6 +30,12 @@ namespace duckdb {
 void ExpressionState::AddChild(const Expression& child_expr) {
   types.push_back(child_expr.GetReturnType());
   auto child_state = ExpressionExecutor::InitializeState(child_expr, root);
+  if (child_state->only_column.IsValid()) {
+    depends_on_more |=
+      only_column.IsValid() && only_column != child_state->only_column;
+    only_column = child_state->only_column;
+  }
+  depends_on_more |= child_state->depends_on_more;
   child_states.push_back(std::move(child_state));
 
   auto expr_class = child_expr.GetExpressionClass();
@@ -97,25 +103,20 @@ bool OperandState::IsCheapOnAllRows(idx_t operand, idx_t needed_rows,
   return costs[operand] * row_count <= needed_rows * MAX_COST_PER_NEEDED_ROW;
 }
 
-const SelectionVector& OperandState::Locate(
-  const RowMask& rows, optional_ptr<const SelectionVector> sel) {
-  if (located.Capacity() < rows.size()) {
-    located.Initialize(std::max<idx_t>(rows.size(), STANDARD_VECTOR_SIZE));
+const SelectionVector& OperandState::Place(
+  const RowMask& rows, optional_ptr<const SelectionVector> sel,
+  SelectionVector& target) {
+  if (target.Capacity() < rows.size()) {
+    target.Initialize(std::max<idx_t>(rows.size(), STANDARD_VECTOR_SIZE));
   }
-  rows.Select(sel, &located, nullptr);
-  return located;
+  rows.Select(sel, &target, nullptr);
+  return target;
 }
 
 void ExpressionState::Verify(ExpressionExecutorState& root_executor) {
   D_ASSERT(&root_executor == &root);
   for (auto& entry : child_states) {
     entry->Verify(root_executor);
-  }
-}
-
-void ExpressionState::ResetDictionaryStates() {
-  for (const auto& child : child_states) {
-    child->ResetDictionaryStates();
   }
 }
 

@@ -11,10 +11,13 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <limits>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -29,6 +32,24 @@ class ExpressionExecutor;
 struct ExpressionExecutorState;
 struct FunctionLocalState;
 
+class DictionaryResult {
+ public:
+  using Evaluate =
+    absl::FunctionRef<void(const Vector& entries, idx_t count, Vector& result)>;
+
+  bool TryEvaluate(const Vector& input, idx_t count, Vector& result,
+                   Evaluate evaluate);
+
+ private:
+  //! Vector holding the expression executed on the entire dictionary
+  std::shared_ptr<DictionaryEntry> output_dictionary;
+  //! ID of the input dictionary Vector
+  std::string current_input_dictionary_id;
+  std::string failed_input_dictionary_id;
+  idx_t sparse_rows = 0;
+  idx_t previous_sparse_rows = 0;
+};
+
 struct ExpressionState {
   ExpressionState(const Expression& expr, ExpressionExecutorState& root)
     : expr(expr), root(root) {}
@@ -40,6 +61,9 @@ struct ExpressionState {
   std::vector<LogicalType> types;
   DataChunk intermediate_chunk;
   std::vector<bool> initialize;
+  optional_idx only_column;
+  bool depends_on_more = false;
+  std::unique_ptr<DictionaryResult> dictionary_result;
 
  public:
   void AddChild(const Expression& child_expr);
@@ -51,10 +75,6 @@ struct ExpressionState {
   void InterruptCheck();
 
   void Verify(ExpressionExecutorState& root);
-
-  //! Reset any cached dictionary expression states in this expression state and
-  //! its children
-  virtual void ResetDictionaryStates();
 };
 
 struct OperandState : public ExpressionState {
@@ -64,7 +84,12 @@ struct OperandState : public ExpressionState {
   bool IsCheapOnAllRows(idx_t operand, idx_t needed_rows,
                         idx_t row_count) const;
   const SelectionVector& Locate(const RowMask& rows,
-                                optional_ptr<const SelectionVector> sel);
+                                optional_ptr<const SelectionVector> sel) {
+    return Place(rows, sel, located);
+  }
+  static const SelectionVector& Place(const RowMask& rows,
+                                      optional_ptr<const SelectionVector> sel,
+                                      SelectionVector& target);
 
  private:
   static constexpr idx_t NEEDED_ROWS_ONLY =
@@ -90,8 +115,6 @@ struct ExecuteFunctionState : public ExpressionState {
                                       Vector& result);
   bool MayExecuteDictionaryExpression(const DataChunk& args);
 
-  void ResetDictionaryStates() override;
-
  public:
   std::unique_ptr<FunctionLocalState> local_state;
   const SelectionVector* input_sel = nullptr;
@@ -106,13 +129,19 @@ struct ExecuteFunctionState : public ExpressionState {
   //! expression optimization This is the case when the input is "practically
   //! unary", i.e., only one non-const input column
   optional_idx input_col_idx;
-  //! Vector holding the expression executed on the entire dictionary
-  std::shared_ptr<DictionaryEntry> output_dictionary;
-  //! ID of the input dictionary Vector
-  std::string current_input_dictionary_id;
-  std::string failed_input_dictionary_id;
-  idx_t sparse_rows = 0;
-  idx_t previous_sparse_rows = 0;
+  DictionaryResult argument_result;
+};
+
+struct GatheredColumn {
+  idx_t run = 0;
+  std::shared_ptr<VectorBuffer> selection;
+  std::shared_ptr<VectorBuffer> values;
+};
+
+struct ReferenceState final : public ExpressionState {
+  using ExpressionState::ExpressionState;
+
+  std::shared_ptr<GatheredColumn> gathered;
 };
 
 struct UndecidedRows {
@@ -131,6 +160,8 @@ struct ExpressionExecutorState {
 
   std::unique_ptr<ExpressionState> root_state;
   ExpressionExecutor* executor = nullptr;
+  irs::containers::FlatHashMap<idx_t, ReferenceState*> first_reads;
+  idx_t run = 0;
 
   void Verify();
 };

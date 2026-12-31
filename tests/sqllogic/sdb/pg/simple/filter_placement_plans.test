@@ -570,23 +570,20 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM fpp_dim o WHERE (SELECT max(i.v) N
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=10) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=50) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
-    PROJECTION (est=10) Projections: 42
-      PROJECTION (est=10) Projections: 42
-        HASH_JOIN (est=10) Join Type: INNER; Conditions: g IS NOT DISTINCT FROM g, k IS NOT DISTINCT FROM k
-          CTE_SCAN (est=100) CTE Index: 18
-          PROJECTION (est=10) Projections: #0, #1
-            FILTER (est=10) Expression: SUBQUERY
-              PERFECT_HASH_GROUP_BY (est=50) Groups: #0, #1; Aggregates: max(#2)
-                PROJECTION (est=100) Projections: g, k, v
-                  PIECEWISE_MERGE_JOIN (est=100) Join Type: INNER; Conditions: id < k
-                    IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
-                      Index Filter:
-                        Granular Range {Field: id(numeric); Range: <=99}
-                    PERFECT_HASH_GROUP_BY (est=50) Groups: #0, #1
-                      PROJECTION (est=100) Projections: #[0.1], #[0.0]
-                        CTE_SCAN (est=100) CTE Index: 18
+    PROJECTION (est=50) Projections: 42
+      HASH_JOIN (est=50) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, (NOT (max(v) IN (g, 3)))
+        CTE_SCAN (est=100) CTE Index: 18
+        PERFECT_HASH_GROUP_BY (est=50) Groups: #0; Aggregates: max(#1)
+          PROJECTION (est=100) Projections: k, v
+            PIECEWISE_MERGE_JOIN (est=100) Join Type: INNER; Conditions: id < k
+              IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
+                Index Filter:
+                  Granular Range {Field: id(numeric); Range: <=99}
+              PERFECT_HASH_GROUP_BY (est=50) Groups: #0
+                PROJECTION (est=100) Projections: #[0.0]
+                  CTE_SCAN (est=100) CTE Index: 18
 
 
 query
@@ -598,23 +595,22 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
     PROJECTION (est=20) Projections: 42
       CTE (est=20) CTE Name: __correlated_keys_14; Table Index: 14; Execution Mode: PIPELINE_DEPENDENT
-        PERFECT_HASH_GROUP_BY (est=50) Groups: #0, #1
-          PROJECTION (est=100) Projections: #[0.1], #[0.0]
+        PERFECT_HASH_GROUP_BY (est=50) Groups: #0
+          PROJECTION (est=100) Projections: #[0.0]
             CTE_SCAN (est=100) CTE Index: 18
         PROJECTION (est=20) Projections: 42
-          FILTER (est=20) Expression: SUBQUERY
-            HASH_JOIN (est=100) Join Type: SINGLE; Conditions: g IS NOT DISTINCT FROM g, k IS NOT DISTINCT FROM k
+          FILTER (est=20) Expression: ((g = 3) OR (g = max(v)))
+            HASH_JOIN (est=100) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
               CTE_SCAN (est=100) CTE Index: 18
-              PROJECTION (est=125) Projections: ((g = 3) OR (g = max(v))), g, k
-                HASH_JOIN (est=125) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM g, #1 IS NOT DISTINCT FROM k
-                  PERFECT_HASH_GROUP_BY (est=250) Groups: #0, #1; Aggregates: max(#2)
-                    PROJECTION (est=500) Projections: g, k, v
-                      PIECEWISE_MERGE_JOIN (est=500) Join Type: INNER; Conditions: id < k
-                        IRESEARCH_SCAN (est=1000) Table: fpp_dim2; Projections: id, v
-                          Index Filter:
-                            Granular Range {Field: id(numeric); Range: <=99}
-                        CTE_SCAN (est=50) CTE Index: 14
-                  CTE_SCAN (est=50) CTE Index: 14
+              HASH_JOIN (est=125) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM k
+                PERFECT_HASH_GROUP_BY (est=250) Groups: #0; Aggregates: max(#1)
+                  PROJECTION (est=500) Projections: k, v
+                    PIECEWISE_MERGE_JOIN (est=500) Join Type: INNER; Conditions: id < k
+                      IRESEARCH_SCAN (est=1000) Table: fpp_dim2; Projections: id, v
+                        Index Filter:
+                          Granular Range {Field: id(numeric); Range: <=99}
+                      CTE_SCAN (est=50) CTE Index: 14
+                CTE_SCAN (est=50) CTE Index: 14
 
 
 # NOT EXISTS looks up the keys of the rows that a condition on a subquery's value leaves, although that value reads another column.

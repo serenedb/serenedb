@@ -162,6 +162,8 @@ class ExpressionExecutor {
     const BoundLambdaExpression& expr, ExpressionExecutorState& state);
   static std::unique_ptr<ExpressionState> InitializeState(
     const BoundOperatorExpression& expr, ExpressionExecutorState& state);
+  static std::unique_ptr<ExpressionState> InitializeCoalesce(
+    const BoundOperatorExpression& expr, ExpressionExecutorState& state);
   static std::unique_ptr<ExpressionState> InitializeState(
     const BoundParameterExpression& expr, ExpressionExecutorState& state);
 
@@ -170,6 +172,8 @@ class ExpressionExecutor {
 
   void Execute(const BoundCaseExpression& expr, ExpressionState* state,
                const SelectionVector* sel, idx_t count, Vector& result);
+  void ExecuteCoalesce(ExpressionState& state, const SelectionVector* sel,
+                       idx_t count, Vector& result);
   void Execute(const BoundConjunctionExpression& expr, ExpressionState* state,
                const SelectionVector* sel, idx_t count, Vector& result);
   void Execute(const BoundConstantExpression& expr, ExpressionState* state,
@@ -185,11 +189,17 @@ class ExpressionExecutor {
   void Execute(const BoundReferenceExpression& expr, ExpressionState* state,
                const SelectionVector* sel, idx_t count, Vector& result);
 
-  //! Execute the (boolean-returning) expression and generate a selection vector
-  //! with all entries that are "true" in the result
-  idx_t Select(const Expression& expr, ExpressionState* state,
-               const SelectionVector* sel, idx_t count,
-               SelectionVector* true_sel, SelectionVector* false_sel);
+  const Vector& Column(idx_t index) const {
+    return dictionary_entries ? *dictionary_entries : chunk->data[index];
+  }
+  optional_ptr<const Vector> DictionaryColumn(const Expression& expr,
+                                              ExpressionState& state) const;
+  bool TryExecuteOnDictionary(const Expression& expr, ExpressionState& state,
+                              const Vector& column, const SelectionVector* sel,
+                              idx_t count, Vector& result);
+
+  bool RunsOnAllRows(const OperandState& state, idx_t operand,
+                     idx_t needed_rows, idx_t row_count) const;
   RowMask Match(const Expression& expr, ExpressionState& state,
                 const SelectionVector* sel, idx_t count);
   RowMask Match(const BoundFunctionExpression& expr, ExpressionState& state,
@@ -208,12 +218,15 @@ class ExpressionExecutor {
                   const SelectionVector& sel, sel_t count);
 
  private:
+  class Switch;
+
   //! Client context
   optional_ptr<ClientContext> context;
   optional_ptr<ExpressionExecutor> parent;
   //! The states of the expression executor; this holds any intermediates and
   //! temporary states of expressions
   std::vector<std::unique_ptr<ExpressionExecutorState>> states;
+  optional_ptr<const Vector> dictionary_entries;
   DebugVectorVerification debug_vector_verification =
     DebugVectorVerification::NONE;
 

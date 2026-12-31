@@ -16,6 +16,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -23,98 +24,167 @@
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/operator.hpp"
 
 namespace duckdb {
+namespace {
 
-struct CaseExpressionState : public ExpressionState {
-  CaseExpressionState(const Expression& expr, ExpressionExecutorState& root)
-    : ExpressionState(expr, root),
-      true_sel(STANDARD_VECTOR_SIZE),
-      false_sel(STANDARD_VECTOR_SIZE) {}
+struct SwitchState : public OperandState {
+  SwitchState(const Expression& expr, ExpressionExecutorState& root)
+    : OperandState(expr, root),
+      can_blend(VectorOperations::CanBlend(expr.GetReturnType())) {}
 
-  SelectionVector true_sel;
-  SelectionVector false_sel;
+  const bool can_blend;
+  SelectionVector positions;
+  SelectionVector taken;
+};
+
+}  // namespace
+
+class ExpressionExecutor::Switch {
+ public:
+  Switch(ExpressionExecutor& executor, ExpressionState& state,
+         const SelectionVector* sel, idx_t count, Vector& result)
+    : executor(executor),
+      state(downCast<SwitchState>(state)),
+      sel(sel),
+      count(count),
+      result(result),
+      undecided(count, true) {}
+
+  bool IsDecided() const { return !undecided.Any(); }
+
+  void ExecuteWhen(idx_t condition, idx_t value) {
+    const auto rows = executor.MatchOperand(state, condition, sel, undecided);
+    undecided -= rows;
+    ExecuteFor(rows, value);
+  }
+
+  void ExecuteElse(idx_t value) { ExecuteFor(undecided, value); }
+
+  void ExecuteNotNull(idx_t value) {
+    const auto needed = undecided.Count();
+    const bool on_all_rows = RunsOnAllRows(value, needed);
+    const auto executed = on_all_rows ? count : needed;
+    auto& values = Execute(
+      value, on_all_rows ? sel : &state.Locate(undecided, sel), executed);
+    const auto valid = RowMask::OfValid(values, executed);
+    auto rows = on_all_rows ? valid : valid.Spread(undecided);
+    rows &= undecided;
+    undecided -= rows;
+    const auto row_count = rows.Count();
+    if (row_count == count) {
+      result.Reference(values);
+    } else if (row_count > 0 && on_all_rows && state.can_blend) {
+      VectorOperations::Blend(values, rows, result);
+    } else if (row_count > 0) {
+      const auto& taken =
+        state.Place(on_all_rows ? rows : valid, nullptr, state.taken);
+      values.Slice(taken, row_count);
+      FillRows(values, rows, row_count);
+    }
+  }
+
+ private:
+  bool RunsOnAllRows(idx_t operand, idx_t needed) const {
+    return executor.RunsOnAllRows(state, operand, needed, count);
+  }
+
+  void Execute(idx_t operand, const SelectionVector* rows, idx_t row_count,
+               Vector& target) {
+    auto& operand_state = *state.child_states[operand];
+    executor.Execute(operand_state.expr, &operand_state, rows, row_count,
+                     target);
+  }
+
+  Vector& Execute(idx_t operand, const SelectionVector* rows, idx_t row_count) {
+    state.intermediate_chunk.ResetColumn(operand);
+    auto& values = state.intermediate_chunk.data[operand];
+    Execute(operand, rows, row_count, values);
+    return values;
+  }
+
+  void ExecuteFor(const RowMask& rows, idx_t value) {
+    const auto row_count = rows.Count();
+    if (row_count == 0) {
+      return;
+    }
+    if (row_count == count) {
+      Execute(value, sel, count, result);
+      return;
+    }
+    if (!state.can_blend || !RunsOnAllRows(value, row_count)) {
+      FillRows(Execute(value, &state.Locate(rows, sel), row_count), rows,
+               row_count);
+      return;
+    }
+    const auto& values = Execute(value, sel, count);
+    auto null_rows = rows;
+    null_rows -= RowMask::OfValid(values, count);
+    VectorOperations::SetNull(result, null_rows);
+    if (values.GetVectorType() != VectorType::CONSTANT_VECTOR ||
+        !ConstantVector::IsNull(values)) {
+      VectorOperations::Blend(values, rows, result);
+    }
+  }
+
+  void FillRows(const Vector& values, const RowMask& rows, idx_t row_count) {
+    executor.FillSwitch(values, result,
+                        state.Place(rows, nullptr, state.positions), row_count);
+  }
+
+  ExpressionExecutor& executor;
+  SwitchState& state;
+  const SelectionVector* sel;
+  const idx_t count;
+  Vector& result;
+  RowMask undecided;
 };
 
 std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   const BoundCaseExpression& expr, ExpressionExecutorState& root) {
-  auto result = std::make_unique<CaseExpressionState>(expr, root);
+  auto result = std::make_unique<SwitchState>(expr, root);
   for (auto& case_check : expr.CaseChecks()) {
-    result->AddChild(*case_check.when_expr);
-    result->AddChild(*case_check.then_expr);
+    result->AddOperand(*case_check.when_expr);
+    result->initialize.back() = false;
+    result->AddOperand(*case_check.then_expr);
   }
-  result->AddChild(expr.Else());
-
+  result->AddOperand(expr.Else());
   result->Finalize();
-  return std::move(result);
+  return result;
+}
+
+std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeCoalesce(
+  const BoundOperatorExpression& expr, ExpressionExecutorState& root) {
+  auto result = std::make_unique<SwitchState>(expr, root);
+  for (auto& child : expr.GetChildren()) {
+    result->AddOperand(*child);
+  }
+  result->Finalize();
+  return result;
 }
 
 void ExpressionExecutor::Execute(const BoundCaseExpression& expr,
-                                 ExpressionState* state_p,
+                                 ExpressionState* state,
                                  const SelectionVector* sel, idx_t count,
                                  Vector& result) {
-  auto& state = downCast<CaseExpressionState>(*state_p);
-
-  state.intermediate_chunk.Reset();
-
-  // first execute the check expression
-  auto current_true_sel = &state.true_sel;
-  auto current_false_sel = &state.false_sel;
-  auto current_sel = sel;
-  idx_t current_count = count;
-  for (idx_t i = 0; i < expr.CaseChecks().size(); i++) {
-    auto& case_check = expr.CaseChecks()[i];
-    auto& intermediate_result = state.intermediate_chunk.data[i * 2 + 1];
-    auto check_state = state.child_states[i * 2].get();
-    auto then_state = state.child_states[i * 2 + 1].get();
-
-    idx_t tcount = Select(*case_check.when_expr, check_state, current_sel,
-                          current_count, current_true_sel, current_false_sel);
-    if (tcount == 0) {
-      // everything is false: do nothing
-      continue;
-    }
-    idx_t fcount = current_count - tcount;
-    if (fcount == 0 && current_count == count) {
-      // everything is true in the first CHECK statement
-      // we can skip the entire case and only execute the TRUE side
-      Execute(*case_check.then_expr, then_state, sel, count, result);
-      return;
-    } else {
-      // we need to execute and then fill in the desired tuples in the result
-      Execute(*case_check.then_expr, then_state, current_true_sel, tcount,
-              intermediate_result);
-      FillSwitch(intermediate_result, result, *current_true_sel,
-                 NumericCast<sel_t>(tcount));
-    }
-    // continue with the false tuples
-    current_sel = current_false_sel;
-    current_count = fcount;
-    if (fcount == 0) {
-      // everything is true: we are done
-      break;
-    }
+  Switch rows(*this, *state, sel, count, result);
+  const auto otherwise = expr.CaseChecks().size() * 2;
+  for (idx_t when = 0; when < otherwise && !rows.IsDecided(); when += 2) {
+    rows.ExecuteWhen(when, when + 1);
   }
-  if (current_count > 0) {
-    auto else_state = state.child_states.back().get();
-    if (current_count == count) {
-      // everything was false, we can just evaluate the else expression directly
-      Execute(expr.Else(), else_state, sel, count, result);
-      return;
-    } else {
-      auto& intermediate_result =
-        state.intermediate_chunk.data[expr.CaseChecks().size() * 2];
+  rows.ExecuteElse(otherwise);
+}
 
-      D_ASSERT(current_sel);
-      Execute(expr.Else(), else_state, current_sel, current_count,
-              intermediate_result);
-      FillSwitch(intermediate_result, result, *current_sel,
-                 NumericCast<sel_t>(current_count));
-    }
+void ExpressionExecutor::ExecuteCoalesce(ExpressionState& state,
+                                         const SelectionVector* sel,
+                                         idx_t count, Vector& result) {
+  Switch rows(*this, state, sel, count, result);
+  const auto last = state.child_states.size() - 1;
+  for (idx_t value = 0; value < last && !rows.IsDecided(); value++) {
+    rows.ExecuteNotNull(value);
   }
-  if (sel) {
-    result.Slice(*sel, count);
-  }
+  rows.ExecuteElse(last);
 }
 
 template<typename T>

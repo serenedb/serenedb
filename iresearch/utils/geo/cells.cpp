@@ -941,9 +941,9 @@ CellSearch::ptr CellSearch::OnGlobe(const CellOptions& options,
   auto place = PlaceOf(row, extent);
   if (!place.point) {
     if (auto edges = FaceEdges::Of(*place.shape, distance.ToAngle())) {
-      constexpr double kSmallestCell = 1e-9;
+      constexpr double kFewMetres = 1e-6;
       auto surroundings =
-        distance.radians() > kSmallestCell ? place.Within(distance) : nullptr;
+        distance.radians() > kFewMetres ? place.Within(distance) : nullptr;
       auto search = std::make_unique<FaceSearch>(
         options, asked, std::move(place), *std::move(edges),
         std::move(surroundings));

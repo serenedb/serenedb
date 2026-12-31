@@ -28,7 +28,6 @@ sdb_unity_sources(
     sereneserver
     parser_expression
     expression/array_operator.cpp
-    expression/case.cpp
     expression/cast.cpp
     expression/collate.cpp
     expression/columnref.cpp

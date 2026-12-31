@@ -209,8 +209,7 @@
         "accessor": "Operand()",
         "nullable": true
       }
-    ],
-    "custom_implementation": true
+    ]
   },
   {
     "class": "CastExpression",
@@ -225,17 +224,18 @@
         "accessor": "Child()"
       },
       {
-        "id": 201,
-        "name": "cast_type",
-        "type": "TypeExpression*"
-      },
-      {
         "id": 202,
         "name": "try_cast",
         "type": "bool"
+      },
+      {
+        "id": 203,
+        "name": "type_expr",
+        "type": "TypeExpression*",
+        "base": "ParsedExpression",
+        "property": "cast_type"
       }
-    ],
-    "custom_implementation": true
+    ]
   },
   {
     "class": "CollateExpression",

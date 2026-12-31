@@ -49,7 +49,7 @@ idx_t BaseAggregateHashTable::CountAggregatesClustered(
   std::span<const AggregateObject> aggregates) {
   idx_t count = 0;
   for (auto& aggregate : aggregates) {
-    if (!aggregate.filter &&
+    if (!aggregate.filter && aggregate.function.GathersRows() &&
         aggregate.function.GetStateClusterUpdateCallback()) {
       count++;
     }

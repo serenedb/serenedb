@@ -22,6 +22,7 @@
 
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
@@ -30,7 +31,8 @@
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/session/result/box_renderer.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"

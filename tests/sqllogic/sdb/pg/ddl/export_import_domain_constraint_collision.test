@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+CREATE DOMAIN price AS int CONSTRAINT price_not_null CHECK (VALUE > 0) NOT NULL;
+
+query
+SELECT conname, contype FROM pg_constraint WHERE contypid = 'price'::regtype ORDER BY conname;
+----
+conname	contype
+price_not_null	c
+price_not_null1	n
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/domain_collision';
+
+statement ok
+DROP DOMAIN price;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/domain_collision';
+
+statement ok
+ALTER DOMAIN price DROP CONSTRAINT price_not_null;
+
+query
+SELECT (-1)::price AS reduced;
+----
+reduced
+-1
+
+statement error
+SELECT NULL::price;
+----
+db error: ERROR: domain price does not allow null values

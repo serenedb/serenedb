@@ -63,27 +63,13 @@ namespace {
 
 }  // namespace
 
-std::optional<TextEncoding> CopyOutputEncoding(const std::string& name) {
-  if (name == "utf-8") {
-    return std::nullopt;
+std::optional<TextEncoding> CopyOutputEncoding(std::string_view name) {
+  const auto* const found = FindNamedEncoding(name);
+  if (!found) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("COPY has no encoder for \"", name, "\""));
   }
-  if (name == "latin-1") {
-    return TextEncoding::LATIN1;
-  }
-  if (name == "utf-16le") {
-    return TextEncoding::UTF16_LE;
-  }
-  if (name == "utf-16be") {
-    return TextEncoding::UTF16_BE;
-  }
-  if (name == "utf-32le") {
-    return TextEncoding::UTF32_LE;
-  }
-  if (name == "utf-32be") {
-    return TextEncoding::UTF32_BE;
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("COPY has no encoder for \"", name, "\""));
+  return found->encoding;
 }
 
 void CopyEncoder::Encode(std::string_view input, std::string& out) {

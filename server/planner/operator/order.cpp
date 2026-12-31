@@ -31,13 +31,4 @@ InsertionOrderPreservingMap<std::string> LogicalOrder::ParamsToString() const {
   return result;
 }
 
-void LogicalOrder::ResolveTypes() {
-  const auto child_types = children[0]->types;
-  if (!HasProjectionMap()) {
-    types = child_types;
-  } else {
-    types = MapTypes(child_types, projection_map);
-  }
-}
-
 }  // namespace duckdb

@@ -1,0 +1,59 @@
+control substitution on
+
+# Arguments at the edge of what a spatial function can take: opposite points on the earth, a box with its corners swapped, no path, and more points than a geometry holds.
+statement ok
+SET geometry_always_xy = false;
+
+
+query
+SELECT round(ST_Distance_Sphere('POINT(-12 -180)'::GEOMETRY, 'POINT(12 0)'::GEOMETRY)) AS opposite, round(ST_Distance_Sphere('POINT(12 0)'::GEOMETRY, 'POINT(-12 180)'::GEOMETRY)) AS swapped, ST_Distance_Sphere('POINT(5 5)'::GEOMETRY, 'POINT(5 5)'::GEOMETRY) AS same;
+----
+opposite	swapped	same
+20015087	20015087	0
+
+
+query
+SELECT count(*) AS points, bool_and(ST_X(point) BETWEEN 0 AND 10 AND ST_Y(point) BETWEEN 3 AND 5) AS inside FROM ST_GeneratePoints({'min_x': 10, 'min_y': 5, 'max_x': 0, 'max_y': 3}::BOX_2D, 1000, 42);
+----
+points	inside
+1000	t
+
+
+foreach function ST_ReadSHP ST_ReadOSM
+
+statement error
+SELECT * FROM ${function}(NULL);
+----
+<REGEX>:.*cannot take NULL as a file path parameter.*
+
+
+endloop
+
+
+statement error
+SELECT ST_LineInterpolatePoints('LINESTRING(0 0,1 0)'::GEOMETRY, 1e-300, true);
+----
+db error: ERROR: ST_LineInterpolatePoints: a fraction of 1e-300 asks for more points than a geometry can hold
+
+
+query
+SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(1 1,1 1)'::GEOMETRY, 1e-300, true)) AS without_length, ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0,1 0)'::GEOMETRY, 1e-300, false)) IS NOT NULL AS one_point, ST_NumGeometries(ST_LineInterpolatePoints('LINESTRING(0 0,1 0)'::GEOMETRY, 0.0001, true)) AS many;
+----
+without_length	one_point	many
+POINT (1 1)	t	10000
+
+
+query
+SELECT id, ST_Distance(ST_Point2D(0, 0), line) AS point_line, ST_Distance(line, ST_Point2D(0, 0)) AS line_point, ST_NumPoints(line) AS points
+FROM (VALUES (1, 'LINESTRING(3 4,3 9)'::GEOMETRY::LINESTRING_2D), (2, 'LINESTRING EMPTY'::GEOMETRY::LINESTRING_2D)) t(id, line) ORDER BY id;
+----
+id	point_line	line_point	points
+1	5	5	2
+2	NULL	NULL	0
+
+
+query
+SELECT ST_DWithin('POINT(0 0)'::GEOMETRY, 'POINT(0 0)'::GEOMETRY, -1) AS negative, ST_DWithin('POINT EMPTY'::GEOMETRY, 'POINT(0 0)'::GEOMETRY, 1) AS empty;
+----
+negative	empty
+f	f

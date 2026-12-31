@@ -123,10 +123,8 @@ class TemporalCast {
       }
     } else if constexpr (std::is_same_v<SRC, date_t>) {
       timestamp_t micros;
-      if (input == date_t::infinity()) {
-        micros = timestamp_t::infinity();
-      } else if (input == date_t::ninfinity()) {
-        micros = timestamp_t::ninfinity();
+      if (!input.IsFinite()) {
+        micros = Timestamp::FromInfinity(input);
       } else if (!Timestamp::TryFromDatetime(input, dtime_t(0), micros)) {
         return false;
       }

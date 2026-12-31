@@ -20,9 +20,12 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <bit>
 #include <cstring>
 
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "server/formats/rows/lexer.hpp"
 
@@ -397,7 +400,7 @@ template<typename SIMD, bool EXTRACT, bool STRICT_ROWS, bool QUOTES,
          bool ESCAPE, bool SHAPE>
 static void RowRunBlocks(const RowRunArgs& a, RowRunState& s) {
   using Vector = SIMD::Vector;
-  alignas(64) uint64_t block_masks[3][ROW_RUN_BATCH];
+  ABSL_CACHELINE_ALIGNED uint64_t block_masks[3][ROW_RUN_BATCH];
   uint64_t* const term_masks = block_masks[0];
   uint64_t* const delim_masks = block_masks[1];
   uint64_t* const quote_masks = block_masks[2];
@@ -723,7 +726,7 @@ static void RowRunBlocks(const RowRunArgs& a, RowRunState& s) {
             ever_quoted || seen_quotes || (carries & BitsBelow(consumed));
         }
         const idx_t last = consumed - 1;
-        const uint64_t in = SIMD::PrefixXor(quote_masks[last]) ^
+        const uint64_t in = irs::simd::PrefixXor(quote_masks[last]) ^
                             (uint64_t(0) - ((carries >> last) & 1));
         in_quotes = in >> (ROW_RUN_BLOCK - 1);
         after_closer = (quote_masks[last] & ~in) >> (ROW_RUN_BLOCK - 1);
@@ -748,7 +751,7 @@ static void RowRunBlocks(const RowRunArgs& a, RowRunState& s) {
         if constexpr (QUOTES) {
           if (a.field_start_quotes && quoted) {
             const auto in_at = [&](idx_t block) {
-              return SIMD::PrefixXor(quote_masks[block]) ^
+              return irs::simd::PrefixXor(quote_masks[block]) ^
                      (uint64_t(0) - ((carries >> block) & 1));
             };
             const uint64_t raw_quote = quote_masks[last];

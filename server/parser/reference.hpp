@@ -54,6 +54,10 @@ struct Reference {
     return oid != 0 || builtin != sdb::catalog::Kind::None;
   }
   bool operator==(const Reference&) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const Reference& value) {
+    return H::combine(std::move(state), value.oid, value.builtin, value.remote);
+  }
 
   void Serialize(Serializer& serializer) const;
   static Reference Deserialize(Deserializer& deserializer);
@@ -77,6 +81,7 @@ struct SeenRelation {
   std::string name;
   std::vector<SeenColumn> columns;
   bool complete = false;
+  sdb::catalog::Oid grouped_key = 0;
 
   bool operator==(const SeenRelation&) const = default;
 

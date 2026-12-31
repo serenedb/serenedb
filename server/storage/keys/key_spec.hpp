@@ -27,6 +27,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "server/catalog/oid.hpp"
+#include "server/parser/constraint_check_mode.hpp"
 #include "server/storage/index_form.hpp"
 
 namespace sdb::search {
@@ -38,8 +39,8 @@ enum class KeyKind : uint8_t {
 
 struct KeySpec {
   KeyKind kind = KeyKind::Unique;
-  bool deferred = false;
   bool validated = true;
+  duckdb::ConstraintCheckMode check_mode = duckdb::ConstraintCheckMode::DEFAULT;
   catalog::Oid oid = 0;
   catalog::Oid referenced_table = 0;
   irs::field_id referenced_field = 0;

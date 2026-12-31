@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE roster (nickname TEXT, hooks INTEGER, lane TEXT);
+
+statement ok
+INSERT INTO roster VALUES ('Pudge', 0, 'mid'), ('Chinchopa', 3, 'safe');
+
+statement ok
+CREATE VIEW cards AS SELECT ROW(nickname, hooks, lane)::roster AS player FROM roster;
+
+statement ok
+CREATE VIEW replays AS SELECT ROW(player)::cards AS card FROM cards;
+
+statement ok
+CREATE VIEW highlights AS
+SELECT card.player.nickname AS hero, card.player.hooks AS landed FROM replays;
+
+statement ok
+CREATE VIEW captain_calls AS
+SELECT player.* EXCLUDE (lane) REPLACE (player.hooks + 1 AS hooks) RENAME (nickname AS captain)
+FROM cards;
+
+query
+SELECT * FROM highlights ORDER BY hero;
+----
+hero	landed
+Chinchopa	3
+Pudge	0
+
+statement ok
+ALTER TABLE roster RENAME COLUMN nickname TO streamer;
+
+statement ok
+ALTER TABLE roster RENAME COLUMN hooks TO attempts;
+
+statement ok
+ALTER VIEW cards RENAME COLUMN player TO support;
+
+statement count 1
+INSERT INTO roster VALUES ('Rubick', 1, 'off');
+
+query
+SELECT * FROM highlights ORDER BY hero;
+----
+hero	landed
+Chinchopa	3
+Pudge	0
+Rubick	1
+
+query
+SELECT * FROM captain_calls ORDER BY captain;
+----
+captain	hooks
+Chinchopa	4
+Pudge	1
+Rubick	2

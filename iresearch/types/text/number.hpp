@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 
 #include <bit>
 #include <cstring>
@@ -248,7 +249,7 @@ struct BcdConstants {
   alignas(16) uint8_t reverse[16];
 };
 
-alignas(64) inline constexpr BcdConstants BCD_CONSTANTS = {
+ABSL_CACHELINE_ALIGNED inline constexpr BcdConstants BCD_CONSTANTS = {
   {(uint64_t(1) << 32) - 10000, (uint64_t(1) << 32) - 10000},
   {109951163, 109951163},
   {(1 << 16) - 100, (1 << 16) - 100, (1 << 16) - 100, (1 << 16) - 100},

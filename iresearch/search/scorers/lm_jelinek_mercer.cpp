@@ -27,7 +27,6 @@
 #include <span>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -35,11 +34,9 @@
 #include "iresearch/search/scorers/collectors.hpp"
 #include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/lm_similarity.hpp"
-#include "iresearch/search/scorers/options.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
@@ -88,12 +85,6 @@ LmJmTermsFormula LmJmTermsOf(score_t boost, score_t lambda,
 
 }  // namespace
 
-void LMJelinekMercer::collect(byte_type* stats_buf, const FieldCollector* field,
-                              const TermCollector* term,
-                              StatsArena& arena) const {
-  CollectShare(*stats_cast(stats_buf), field, term, arena);
-}
-
 ScoreFunction LMJelinekMercer::PrepareScorer(const ScoreContext& ctx) const {
   return PrepareShareScorer(
     ctx, *stats_cast(ctx.stats),
@@ -114,27 +105,6 @@ void LMJelinekMercer::Explain(const ScoreContext& ctx,
       return LmJmOf(ctx.boost, _lambda, share)(tf, dl);
     },
     out);
-}
-
-bool LMJelinekMercer::equals(const Scorer& other) const noexcept {
-  if (!Scorer::equals(other)) {
-    return false;
-  }
-  const auto& p = irs::utils::downCast<LMJelinekMercer>(other);
-  return p._lambda == _lambda;
-}
-
-ScoreBoundWriter::ptr LMJelinekMercer::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundDivNorm>>();
-}
-
-ScoreBoundSource::ptr LMJelinekMercer::PrepareScoreBoundSource() const {
-  return std::make_unique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
-}
-
-bool LMJelinekMercer::Compatible(
-  const ScorerOptions& persisted) const noexcept {
-  return irs::BoundTypeOf(persisted) == BoundTypeOf(Options{});
 }
 
 }  // namespace irs

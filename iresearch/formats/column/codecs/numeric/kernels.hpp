@@ -619,19 +619,17 @@ uint32_t ExpandRuns(std::span<const uint32_t> ends, const U* values,
   return run;
 }
 
+inline constexpr size_t kMostWords =
+  8 * STANDARD_VECTOR_SIZE / BitsRequired<uint64_t>();
+
 template<typename U, typename T>
-uint32_t SelectRuns(std::span<const uint32_t> ends, const U* values,
-                    uint32_t run, uint32_t row,
-                    std::span<const duckdb::sel_t> rows, T* out) noexcept {
+uint32_t SelectRows(const uint64_t* ended, size_t words, const U* values,
+                    uint32_t run, std::span<const duckdb::sel_t> rows,
+                    uint32_t first, T* out) noexcept {
   constexpr uint32_t kBits = BitsRequired<uint64_t>();
-  constexpr uint32_t kWords = STANDARD_VECTOR_SIZE / kBits;
-  const auto first = rows.front();
-  const auto span = rows.back() - first + 1;
-  SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
-  uint64_t ended[kWords];
-  uint32_t run_of_word[kWords];
-  const auto next = MarkRunEnds(ends, run, row, span, ended);
-  for (uint32_t word = 0; word != (span + kBits - 1) / kBits; ++word) {
+  SDB_ASSERT(words <= kMostWords);
+  uint32_t run_of_word[kMostWords];
+  for (size_t word = 0; word != words; ++word) {
     run_of_word[word] = run;
     run += std::popcount(ended[word]);
   }
@@ -641,36 +639,108 @@ uint32_t SelectRuns(std::span<const uint32_t> ends, const U* values,
     *out++ =
       std::bit_cast<T>(values[run_of_word[at / kBits] + std::popcount(before)]);
   }
-  return std::min(next, static_cast<uint32_t>(ends.size()) - 1);
+  return run;
 }
 
 template<typename U, typename T>
-void PickRuns(std::span<const uint64_t> ends, const uint64_t* kept,
-              const uint64_t* ended, const U* runs, size_t count,
-              T* out) noexcept {
-  const auto* const stop = out + count;
-  for (size_t word = 0; word != ends.size(); ++word) {
-    const auto own = ended[word] & ends[word];
-    if (kept[word] == 0) {
-      runs += std::popcount(own);
-      continue;
+uint32_t SelectRuns(std::span<const uint32_t> ends, const U* values,
+                    uint32_t run, uint32_t row,
+                    std::span<const duckdb::sel_t> rows, T* out) noexcept {
+  constexpr uint32_t kBits = BitsRequired<uint64_t>();
+  const auto first = rows.front();
+  const auto span = rows.back() - first + 1;
+  SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
+  uint64_t ended[STANDARD_VECTOR_SIZE / kBits];
+  MarkRunEnds(ends, run, row, span, ended);
+  const auto next = SelectRows(ended, (span + kBits - 1) / kBits, values, run,
+                               rows, first, out);
+  return std::min(next, static_cast<uint32_t>(ends.size()) - 1);
+}
+
+template<typename U>
+void PackRuns(const uint64_t* kept, uint32_t count, const U* runs,
+              U* out) noexcept {
+  const auto* masks = reinterpret_cast<const uint8_t*>(kept);
+  for (uint32_t run = 0; run < count; run += 8) {
+    const uint32_t mask = masks[run / 8];
+    if constexpr (sizeof(U) == sizeof(uint64_t)) {
+      using Lanes = simd::Vec<U, 4>;
+      out += CompressStore(out, simd::Load<Lanes>(runs + run), mask & 15);
+      out += CompressStore(out, simd::Load<Lanes>(runs + run + 4), mask >> 4);
+    } else {
+      using Lanes = simd::Vec<U, 8>;
+      simd::U32x8 packed;
+      const auto some = CompressStore(
+        reinterpret_cast<uint32_t*>(&packed),
+        __builtin_convertvector(simd::Load<Lanes>(runs + run), simd::U32x8),
+        mask);
+      simd::Store(out, __builtin_convertvector(packed, Lanes));
+      out += some;
     }
-    const auto rows = static_cast<uint32_t>(std::popcount(ends[word]));
-    if (kept[word] == ends[word] && (rows + 7) / 8 * 8 <= stop - out) {
-      const auto packed = CompressBits(own, ends[word]);
-      for (uint32_t row = 0; row < rows; row += 8) {
-        const uint32_t mask = packed >> row & 0xFF;
-        ExpandRunRows(runs, mask, out + row);
-        runs += std::popcount(mask);
-      }
-      out += rows;
-      continue;
-    }
-    ForEachSetBit(kept[word], [&](uint32_t row) IRS_FORCE_INLINE {
-      *out++ = std::bit_cast<T>(runs[std::popcount(own & LowBits(row))]);
-    });
-    runs += std::popcount(own);
   }
+}
+
+template<typename U, typename T>
+uint32_t SelectRuns(const uint64_t* ended, std::span<const uint64_t> mask,
+                    const U* values, T* out) noexcept {
+  constexpr uint32_t kBits = BitsRequired<uint64_t>();
+  uint64_t ends[STANDARD_VECTOR_SIZE / kBits + 2];
+  uint64_t kept[kMostWords + 1];
+  U packed[STANDARD_VECTOR_SIZE + kRunPad];
+  uint32_t run = 0;
+  for (size_t word = 0; word != mask.size();) {
+    if (mask[word] == 0) {
+      run += std::popcount(ended[word++]);
+      continue;
+    }
+    uint64_t left_out = 0;
+    auto stop = word;
+    for (; stop != mask.size() && mask[stop] != 0; ++stop) {
+      left_out |= ended[stop] & ~mask[stop];
+    }
+    const auto* runs = values + run;
+    BitAppender rows{ends};
+    uint32_t count = 0;
+    if (left_out == 0) {
+      for (; word != stop; ++word) {
+        rows.Append(CompressBits(ended[word], mask[word]),
+                    std::popcount(mask[word]));
+        run += std::popcount(ended[word]);
+      }
+      count = rows.Finish();
+    } else {
+      BitAppender picks{kept};
+      unsigned long long in_run = 0;
+      unsigned long long begins = 0;
+      uint64_t before = 0;
+      for (; word != stop; ++word) {
+        const auto own = ended[word];
+        const auto picked = mask[word];
+        const auto reached =
+          __builtin_addcll(picked & ~own, ~own, in_run, &in_run);
+        picks.Append(CompressBits(picked | reached, own), std::popcount(own));
+        const auto starts = own << 1 | before;
+        before = own >> (kBits - 1);
+        const auto first =
+          __builtin_addcll(starts & ~picked, ~picked, begins, &begins);
+        rows.Append(CompressBits(starts | first, picked),
+                    std::popcount(picked));
+      }
+      picks.Append(in_run, 1);
+      const auto seen = picks.Finish();
+      run += seen - 1;
+      count = rows.Finish();
+      ends[count / kBits + 1] = 0;
+      for (uint32_t w = 0; w <= count / kBits; ++w) {
+        ends[w] = ends[w] >> 1 | ends[w + 1] << (kBits - 1);
+      }
+      PackRuns(kept, seen, runs, packed);
+      runs = packed;
+    }
+    ExpandRuns(ends, runs, count, out);
+    out += count;
+  }
+  return run;
 }
 
 inline constexpr size_t kBlockValues = 1024;

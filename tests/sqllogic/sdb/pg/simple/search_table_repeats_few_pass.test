@@ -69,8 +69,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=29772, rows=306) Projections: 42
           PERFECT_HASH_GROUP_BY (est=29772, rows=306) Groups: #0, #1
-            PROJECTION (est=52428, rows=1777) Projections: CAST(gaps AS TINYINT), CAST(middle AS SMALLINT)
-              TABLE_SCAN (est=52428, rows=1777) Table: rep_few_runs; Projections: gaps, middle
+            PROJECTION (est=52428, rows=313) Projections: CAST(gaps AS TINYINT), CAST(middle AS SMALLINT)
+              TABLE_SCAN (est=52428, rows=313) Table: rep_few_runs; Projections: gaps, middle
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: gaps; Check: gaps IS NULL}

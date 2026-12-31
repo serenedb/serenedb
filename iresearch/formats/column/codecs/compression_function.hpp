@@ -304,19 +304,15 @@ struct CodesPlace {
   double row_bytes = 0;
 };
 
-struct FrameRuns {
-  std::span<const uint32_t> ends;
-  uint32_t first = 0;
-  uint64_t begin = 0;
-  uint64_t end = 0;
+struct MaskedRows {
+  uint64_t known_until = 0;
+  uint64_t same_until = 0;
 };
 
-struct PickedRuns {
-  uint32_t first = 0;
+struct PickedRows {
+  std::span<const uint64_t> mask;
   duckdb::idx_t count = 0;
-  const uint64_t* ended = nullptr;
-  std::span<const uint64_t> ends;
-  const uint64_t* kept = nullptr;
+  std::span<const duckdb::sel_t> listed;
 };
 
 struct DistinctScan {
@@ -342,6 +338,15 @@ struct DecompressionFunction {
                  duckdb::idx_t vector_count, duckdb::Vector& result,
                  duckdb::SelectionVector& sel, duckdb::idx_t& sel_count,
                  duckdb::TableFilterState& filter_state) = nullptr;
+  MaskedRows (*filter_mask)(const ColumnSegment& segment,
+                            ColumnScanState& state, uint32_t first_bit,
+                            uint32_t bits,
+                            duckdb::TableFilterState* filter_state,
+                            uint64_t* mask) = nullptr;
+  uint64_t (*select_mask)(const ColumnSegment& segment, ColumnScanState& state,
+                          const uint64_t* changes, const PickedRows& picked,
+                          duckdb::Vector& result,
+                          duckdb::idx_t result_offset) = nullptr;
   void (*fetch_rows)(const ColumnSegment& segment, ColumnFetchState& state,
                      const duckdb::idx_t* rows, duckdb::idx_t count,
                      duckdb::Vector& result,
@@ -349,16 +354,11 @@ struct DecompressionFunction {
                      duckdb::idx_t result_offset) = nullptr;
   void (*skip)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t skip_count) = nullptr;
-  FrameRuns (*runs)(const ColumnSegment& segment, ColumnScanState& state,
-                    duckdb::TableFilterState* filter_state) = nullptr;
-  void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
-                     const PickedRuns& runs, duckdb::Vector& result,
-                     duckdb::idx_t at) = nullptr;
-  DistinctScan (*scan_distinct)(const ColumnSegment& segment,
-                                ColumnScanState& state, uint64_t rows,
-                                duckdb::idx_t most,
-                                duckdb::TableFilterState* filter_state,
-                                duckdb::Vector& result) = nullptr;
+  DistinctScan (*distinct_values)(const ColumnSegment& segment,
+                                  ColumnScanState& state, uint64_t rows,
+                                  duckdb::idx_t most,
+                                  duckdb::TableFilterState* filter_state,
+                                  duckdb::Vector& result) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   duckdb::FileRange (*codes_range)(duckdb::const_data_ptr_t base, uint64_t size,

@@ -99,8 +99,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=9830, rows=1500) Projections: 42
           PERFECT_HASH_GROUP_BY (est=9830, rows=1500) Groups: #0
-            PROJECTION (est=19660, rows=15394) Projections: CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=15394) Table: rep_filter_runs; Projections: u
+            PROJECTION (est=19660, rows=3137) Projections: CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=3137) Table: rep_filter_runs; Projections: u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: day; Check: day >= '2026-01-05'::DATE}
@@ -115,8 +115,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=0, rows=1500) Projections: 42
           PERFECT_HASH_GROUP_BY (est=0, rows=1500) Groups: #0
-            PROJECTION (est=1, rows=49152) Projections: CAST(u AS SMALLINT)
-              TABLE_SCAN (est=1, rows=49152) Table: rep_filter_runs; Projections: u
+            PROJECTION (est=1, rows=3938) Projections: CAST(u AS SMALLINT)
+              TABLE_SCAN (est=1, rows=3938) Table: rep_filter_runs; Projections: u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: id; Check: (id % 2) = 0}
@@ -139,8 +139,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=19591, rows=3933) Projections: 42
           HASH_GROUP_BY (est=19591, rows=3933) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=19660, rows=3958) Projections: CAST(n AS SMALLINT), CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=3958) Table: rep_filter_runs; Projections: n, u
+            PROJECTION (est=19660, rows=3959) Projections: CAST(n AS SMALLINT), CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=3959) Table: rep_filter_runs; Projections: n, u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: n; Check: n IS NOT NULL}
@@ -166,7 +166,7 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     TOP_N (est=3, rows=3) Top: 3; Order By: r DESC
       PERFECT_HASH_GROUP_BY (est=98304, rows=3) Groups: #0; Group Limit: 3
-        TABLE_SCAN (est=98304, rows=413) Table: rep_filter_runs; Projections: r
+        TABLE_SCAN (est=98304, rows=410) Table: rep_filter_runs; Projections: r
           Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: r; Check: optional: Dynamic Filter (r >= ?)}

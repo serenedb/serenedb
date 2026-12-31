@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
+#include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -162,6 +163,10 @@ class ColFilterStateCache {
 class ColFilterChain {
  public:
   struct Col {
+    bool Fills(const duckdb::DataChunk* output) const noexcept {
+      return output && !output_slots.empty();
+    }
+
     const irs::ColumnReader* reader = nullptr;
     irs::field_id field = 0;
     const duckdb::TableFilter* filter = nullptr;
@@ -181,6 +186,7 @@ class ColFilterChain {
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
+    bool narrowed = false;
     // A dynamic filter's bound tightens while the scan runs; its verdict is
     // re-evaluated per window instead of cached (duckdb's segment_checked).
     bool is_dynamic = false;
@@ -238,8 +244,7 @@ class ColFilterChain {
             duckdb::ClientContext& context, ColFilterStateCache& states);
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::ScanColumn& output);
-  // Allocates the private scratches of filter-only columns; call once after
-  // every AttachOutputSlot.
+  // Call once after every AttachOutputSlot.
   void FinishBind();
 
   // The filter chain over one block window [anchor, anchor+span): narrows
@@ -247,7 +252,7 @@ class ColFilterChain {
   // what gets decoded, so it -- and not just the survivor count -- is what a
   // caller must keep to one vector. Projected
   // filter columns decode into their `output` slot (the
-  // caller Slices via FinishOutputs); null when nothing is projected. A
+  // caller Slices via FinishOutputs); null when only the rows are wanted. A
   // window that crosses a block boundary falls back to per-row evaluation
   // (the cached block verdict cannot cover it).
   duckdb::idx_t FilterWindow(uint64_t anchor, duckdb::idx_t span,
@@ -291,7 +296,8 @@ class ColFilterChain {
   // many survived. The selection is built from the set bits instead of from a
   // run of documents -- `FilterWindow` wants offsets either way.
   duckdb::idx_t FilterMask(irs::doc_id_t base, const uint64_t* in,
-                           uint64_t* out, duckdb::idx_t words);
+                           uint64_t* out, duckdb::idx_t words,
+                           const Col* applied = nullptr);
 
   // The same when only the answer is wanted: the survivors are not written
   // back and every word walked is left zeroed, so a whole segment's set is
@@ -351,9 +357,11 @@ class ColFilterChain {
   };
 
   void OrderFilters();
+  bool FilterRuns(Col& f, uint64_t base, uint64_t* mask, duckdb::idx_t words);
   duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
                       duckdb::SelectionVector& sel, duckdb::idx_t survivors,
                       duckdb::DataChunk* output);
+  duckdb::Vector& TargetOf(Col& c, duckdb::DataChunk* output);
   duckdb::idx_t ApplyAgain(Col& f, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
                            duckdb::idx_t survivors, duckdb::DataChunk* output);
@@ -390,11 +398,6 @@ struct ColFilterClassification {
   bool segment_dead = false;
   std::vector<ColFilterSpec> active;
 };
-
-inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
-  return verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-         verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL;
-}
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec);

@@ -28,7 +28,9 @@
 
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -141,7 +143,41 @@ class RunsFilter {
     return true;
   }
 
+  uint32_t FilterMask(R& frames, uint64_t row, uint32_t rows,
+                      duckdb::TableFilterState& filter_state,
+                      uint32_t first_bit, uint64_t* mask) {
+    auto runs = frames.RunsOf(row, rows);
+    const auto* ends = frames.RunEnds() + runs.first;
+    const auto skipped = static_cast<uint32_t>(row - frames.FrameBegin());
+    if (runs.count > kRows) {
+      runs.count = kRows;
+      rows = ends[kRows - 1] - skipped;
+    }
+    const auto begin_of = [&](uint32_t run) {
+      return first_bit +
+             (run == 0 ? 0 : std::min(ends[run - 1] - skipped, rows));
+    };
+    Accept(frames, runs.first, runs.count, filter_state);
+    for (uint32_t w = 0; w * 64 < runs.count; ++w) {
+      for (auto bits = _run_mask[w]; bits != 0; bits &= bits + (bits & -bits)) {
+        const auto first = w * 64 + std::countr_zero(bits);
+        const auto length = std::countr_one(bits >> first % 64);
+        SetBitRange(mask, begin_of(first), begin_of(first + length));
+      }
+    }
+    return rows;
+  }
+
  private:
+  uint32_t Accept(R& frames, uint32_t first, uint32_t n,
+                  duckdb::TableFilterState& filter_state) {
+    SDB_ASSERT(n <= kRows);
+    frames.RunValues(first, n, _values);
+    const auto padded = n >= 64 ? (n + 63) / 64 * 64 : n;
+    std::fill(_values + n, _values + padded, _values[0]);
+    return MaskOf(_runs, padded, n, _run_mask, filter_state);
+  }
+
   IRS_FORCE_INLINE Step Part(const Pass& pass, uint64_t row, uint32_t rows,
                              idx_t kept, idx_t next, bool alone) {
     auto& frames = pass.frames;
@@ -161,11 +197,7 @@ class RunsFilter {
     }
     const bool dense = uint64_t{n} * kWalkedRunRows > rows;
     const bool guessed = dense && (pass.projected || !pass.every_row);
-    frames.RunValues(runs.first, n, _values);
-    const auto padded = n >= 64 ? (n + 63) / 64 * 64 : n;
-    std::fill(_values + n, _values + padded, _values[0]);
-    const auto accepted =
-      MaskOf(_runs, padded, n, _run_mask, pass.filter_state);
+    const auto accepted = Accept(frames, runs.first, n, pass.filter_state);
     bool few = pass.every_row ? accepted <= kFewRuns
                               : uint64_t{accepted} * 64 <= 256 + listed;
     if (!few && !dense && accepted != n &&

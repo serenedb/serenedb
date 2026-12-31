@@ -5516,6 +5516,58 @@ TEST(ColNumericKernelsTest, UnshufflesAndWidensInOnePass) {
   check.template operator()<uint64_t>();
 }
 
+TEST(ColNumericKernelsTest, SelectsTheValueOfEveryChosenRow) {
+  constexpr size_t kWords = STANDARD_VECTOR_SIZE / 64;
+  const auto check = []<typename U>() {
+    for (const uint64_t longest : {1, 2, 9, 40, 700}) {
+      for (const uint64_t skipped_from : {0, 3, 17, 32}) {
+        for (const uint64_t one_in : {1, 2, 7, 60}) {
+          SCOPED_TRACE(testing::Message() << sizeof(U) << " " << longest << " "
+                                          << skipped_from << " " << one_in);
+          std::array<uint64_t, kWords> ended{};
+          std::array<uint64_t, kWords> chosen{};
+          std::vector<U> values{static_cast<U>(Mix(longest))};
+          std::vector<duckdb::sel_t> rows;
+          std::vector<U> expected;
+          for (duckdb::sel_t row = 0; row != kWords * 64; ++row) {
+            const bool ends = Mix(row * 131 + longest) % longest == 0;
+            const bool is_chosen = row / 64 < skipped_from
+                                     ? ends || Mix(row + one_in) % 9 == 0
+                                     : Mix(row * 31 + one_in) % one_in == 0;
+            ended[row / 64] |= uint64_t{ends} << row % 64;
+            chosen[row / 64] |= uint64_t{is_chosen} << row % 64;
+            if (is_chosen) {
+              rows.push_back(row);
+              expected.push_back(values.back());
+            }
+            if (ends) {
+              values.push_back(static_cast<U>(Mix(values.size() * 977)));
+            }
+          }
+          values.resize(values.size() + irs::codecs::numeric::kRunPad);
+          for (const bool listed : {false, true}) {
+            std::vector<U> out(expected.size() + 1, U{0x5a});
+            const auto runs =
+              listed
+                ? irs::codecs::numeric::SelectRows(
+                    ended.data(), kWords, values.data(), 0, rows, 0, out.data())
+                : irs::codecs::numeric::SelectRuns(ended.data(), chosen,
+                                                   values.data(), out.data());
+            EXPECT_EQ(runs, irs::CountBits(ended.data(), kWords));
+            EXPECT_EQ(out.back(), U{0x5a});
+            out.pop_back();
+            EXPECT_EQ(out, expected);
+          }
+        }
+      }
+    }
+  };
+  check.template operator()<uint8_t>();
+  check.template operator()<uint16_t>();
+  check.template operator()<uint32_t>();
+  check.template operator()<uint64_t>();
+}
+
 struct VariantSegment {
   std::string bytes;
   uint64_t rows = 0;

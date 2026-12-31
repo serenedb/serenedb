@@ -104,6 +104,8 @@ constexpr sdb::catalog::Kind KindOf(ObjectType type) noexcept {
   return Kind::None;
 }
 
+ObjectType ObjectTypeOf(sdb::catalog::Kind kind) noexcept;
+
 constexpr bool IsRoutine(ObjectType type) noexcept {
   return type >= ObjectType::Function && type <= ObjectType::TableMacro;
 }

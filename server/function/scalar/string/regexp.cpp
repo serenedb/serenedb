@@ -392,14 +392,14 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
   auto& [rewrite, out] =
     downCast<RegexBuffers>(*ExecuteFunctionState::GetFunctionState(state));
   auto& heap = StringVector::GetStringHeap(result);
-  const auto answer = [&](const string_t& input, const RE2& re,
-                          bool replaced) IRS_FORCE_INLINE {
-    if (!replaced) {
-      return input;
-    }
-    VerifyUTF8Result(re, out.data(), out.size());
-    return heap.AddString(out);
-  };
+  const auto answer = [&](const string_t& input, const RE2& re, bool replaced)
+                        IRS_FORCE_INLINE {
+                          if (!replaced) {
+                            return input;
+                          }
+                          VerifyUTF8Result(re, out.data(), out.size());
+                          return heap.AddString(out);
+                        };
   const auto replace_row = [&](const string_t& input, const RE2& re,
                                const string_t& replace) {
     ReplacementToRewrite(replace, re.NumberOfCapturingGroups(), rewrite);
@@ -545,11 +545,10 @@ static void RegexExtractFunction(DataChunk& args, ExpressionState& state,
       return info.group_index <= re.NumberOfCapturingGroups() ? info.group_index
                                                               : -1;
     },
-    [&](const RE2& re, const string_t& input, const re2::StringPiece* group)
-      IRS_FORCE_INLINE {
-        return ExtractCaptureGroup(re, input, group,
-                                   info.no_match_returns_input);
-      });
+    [&](const RE2& re, const string_t& input,
+        const re2::StringPiece* group) IRS_FORCE_INLINE {
+      return ExtractCaptureGroup(re, input, group, info.no_match_returns_input);
+    });
 }
 
 static void RegexSubstringFunction(DataChunk& args, ExpressionState& state,

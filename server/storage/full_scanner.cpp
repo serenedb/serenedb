@@ -153,7 +153,9 @@ class FullScanner::Distinct {
     irs::WindowBits live;
     uint64_t live_begin = 0;
     uint64_t live_end = 0;
-    uint64_t applied_end = 0;
+    Returned* filtered = nullptr;
+    const irs::ColFilterChain::Col* filter = nullptr;
+    uint64_t filtered_end = 0;
   };
 
   Distinct(irs::ColFilterChain& filters, irs::ReadContext& ctx)
@@ -275,9 +277,8 @@ class FullScanner::Distinct {
       _join = std::make_unique<Join>();
     }
     auto& window = _join->window;
-    _applied = FiltersValues() ? _filter : nullptr;
     irs::codecs::DistinctScan scanned;
-    for (auto at = row; at != end && IsDue(at) && scanned.values < most;) {
+    for (auto at = row; at < end && IsDue(at) && scanned.values < most;) {
       if (at != window.Row()) {
         if (const auto next = OpenWindow(at, end, most); next != at) {
           at = next;
@@ -336,17 +337,18 @@ class FullScanner::Distinct {
     if (live) {
       window.CutAt(_join->live_end);
       auto dead_until = row;
-      if (_applied && row >= _join->applied_end) {
-        const auto masked = _filtered->reader->FilterMask(
-          *_filtered->state, row, row % kBits,
+      if (_join->filter && row >= _join->filtered_end) {
+        auto& column = *_join->filtered;
+        const auto masked = column.reader->FilterMask(
+          *column.state, row, row % kBits,
           static_cast<uint32_t>(window.End() - window.Begin()), live,
-          *_applied->column_state);
+          *_join->filter->column_state);
         SDB_ASSERT(masked.known_until > row);
-        _join->applied_end = masked.known_until;
+        _join->filtered_end = masked.known_until;
         dead_until = std::min(end, masked.same_until);
       }
-      if (_applied) {
-        window.CutAt(_join->applied_end);
+      if (_join->filter) {
+        window.CutAt(_join->filtered_end);
       }
       if (irs::CountBits(live, window.Words()) == 0) {
         return std::max(window.End(), dead_until);
@@ -380,8 +382,11 @@ class FullScanner::Distinct {
     }
     const auto words = irs::math::DivCeil64(end - begin, kBits);
     live[words - 1] &= irs::TailMask(end - begin);
-    if (_active != (_applied != nullptr)) {
-      _filters.FilterMask(begin, live.data(), live.data(), words, _applied);
+    _join->filtered = _filtered;
+    _join->filter = FiltersValues() ? _filter : nullptr;
+    if (_active > size_t{_join->filter != nullptr}) {
+      _filters.FilterMask(begin, live.data(), live.data(), words,
+                          _join->filter);
     }
   }
 
@@ -392,7 +397,6 @@ class FullScanner::Distinct {
   std::vector<Returned*> _changing;
   Returned* _filtered = nullptr;
   const irs::ColFilterChain::Col* _filter = nullptr;
-  const irs::ColFilterChain::Col* _applied = nullptr;
   size_t _active = 0;
   bool _by_mask = false;
   bool _has_deleted = false;

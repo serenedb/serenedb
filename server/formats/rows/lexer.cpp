@@ -966,9 +966,9 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
       return false;
     }
     return !(c.in_quotes
-               ? vector.EqualAny(quote_byte, escape_byte, '\n', '\r')
-               : vector.EqualAny(delimiter_byte, '\n', '\r', escape_byte,
-                                 quote_byte, comment_byte));
+               ? vector.ContainsAny(quote_byte, escape_byte, '\n', '\r')
+               : vector.ContainsAny(delimiter_byte, '\n', '\r', escape_byte,
+                                    quote_byte, comment_byte));
   };
   char lookahead[CSV_BLOCK_BYTES];
   while (c.pos < end) {

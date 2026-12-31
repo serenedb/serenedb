@@ -48,7 +48,11 @@ struct CsvVector {
     bytes |= std::bit_cast<irs::simd::U8x64>(block.Is(byte));
   }
 
-  bool Any() const { return irs::simd::AnyLane(bytes); }
+  bool Any() const {
+    const auto halves = irs::simd::Halves(bytes);
+    return AnyByte(halves[0] | halves[1]);
+  }
+
   uint64_t Equal(char byte) const { return irs::simd::MoveMask(Is(byte)); }
 
   template<typename... BYTES>
@@ -58,7 +62,11 @@ struct CsvVector {
 
   template<typename... BYTES>
   bool ContainsAny(BYTES... needles) const {
-    return irs::simd::AnyLane((Is(needles) | ...));
+    const auto hits = [&](const irs::simd::U8x32& half) IRS_FORCE_INLINE {
+      return ((half == static_cast<uint8_t>(needles)) | ...);
+    };
+    const auto halves = irs::simd::Halves(bytes);
+    return AnyByte(hits(halves[0]) | hits(halves[1]));
   }
 
   uint64_t NonAscii() const {
@@ -77,12 +85,21 @@ struct CsvVector {
     return irs::simd::MoveMask((by_low & by_high) != 0);
   }
 
-  irs::simd::U8x64 bytes;
+  template<typename V>
+  static IRS_FORCE_INLINE bool AnyByte(const V& half) {
+#if defined(__AVX2__)
+    const auto bits = std::bit_cast<__m256i>(half);
+    return !_mm256_testz_si256(bits, bits);
+#else
+    return irs::simd::AnyLane(half);
+#endif
+  }
 
- private:
   IRS_FORCE_INLINE irs::simd::I8x64 Is(char byte) const {
     return bytes == static_cast<uint8_t>(byte);
   }
+
+  irs::simd::U8x64 bytes;
 };
 
 inline uint64_t CsvFindEscaped(uint64_t escapes, uint64_t& carry) {

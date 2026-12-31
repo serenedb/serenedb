@@ -38,7 +38,14 @@ namespace duckdb {
 namespace {
 
 struct Avx512RunSimd {
-  using Vector = CsvVector;
+  struct Vector : CsvVector {
+    using CsvVector::CsvVector;
+
+    template<typename... BYTES>
+    bool ContainsAny(BYTES... needles) const {
+      return EqualAny(needles...) != 0;
+    }
+  };
 
   static __m512i Top(uint64_t bit) {
     return _mm512_set_epi64(static_cast<int64_t>(bit << 63), 0, 0, 0, 0, 0, 0,

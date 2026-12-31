@@ -81,13 +81,13 @@ class PrimitiveDictionary {
   }
 
   struct NoHash {};
-  static constexpr bool KEEPS_HASH = std::is_same_v<SRC, string_t>;
+  static constexpr bool KEEPS_HASH = alignof(SRC) > alignof(uint32_t);
 
   struct primitive_dictionary_entry_t {
     SRC value;
     uint32_t index;
-    //! Kept where the entry has room for it, so that a text is not read again
-    //! to grow the table or to see that another one differs
+    //! Kept where the entry has room for it, so that no value is hashed again
+    //! to grow the table and no text is read to see that another one differs
     [[no_unique_address]] std::conditional_t<KEEPS_HASH, uint32_t, NoHash> hash;
 
     bool IsEmpty() const { return index == INVALID_INDEX; }
@@ -99,7 +99,7 @@ class PrimitiveDictionary {
       }
     }
     bool Holds(const SRC& other, uint32_t other_hash) const {
-      if constexpr (KEEPS_HASH) {
+      if constexpr (std::is_same_v<SRC, string_t>) {
         return hash == other_hash && value == other;
       } else {
         return value == other;

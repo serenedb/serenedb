@@ -143,8 +143,8 @@ void BeginningFinder::Take(uint32_t texts, Beginnings& to) {
       continue;
     }
     to.nodes.push_back({interval.first, interval.bytes, above.node});
-    _chosen.push_back({interval.first, interval.bytes,
-                       static_cast<uint32_t>(to.nodes.size())});
+    _chosen.push_back(
+      {interval.first, interval.bytes, static_cast<uint32_t>(to.nodes.size())});
   }
   cut_at(0);
   absl::c_reverse(to.runs);

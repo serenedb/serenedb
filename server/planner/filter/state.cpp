@@ -112,8 +112,7 @@ class OptionalFilterExecutor final : public FilterExecutor {
     return approved_tuple_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     if (child) {
       finder = TryCreateFastExecutor(*child, false, FilterReorder::NEVER);
       child = nullptr;
@@ -185,8 +184,7 @@ class SelectivityOptionalFilterExecutor final : public FilterExecutor {
     return approved_tuple_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     return child && child->FindEntries(lookup, out);
   }
 

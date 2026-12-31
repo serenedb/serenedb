@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/sort/text_runs.hpp"
-
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -31,6 +29,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/sort/text_runs.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {

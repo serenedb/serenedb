@@ -46,9 +46,7 @@ using duckdb::idx_t;
 using duckdb::string_t;
 
 DistinctTexts::DistinctTexts(const duckdb::LogicalType& type)
-  : _type{type},
-    _bytes{duckdb::Allocator::DefaultAllocator()},
-    _stats{type} {
+  : _type{type}, _bytes{duckdb::Allocator::DefaultAllocator()}, _stats{type} {
   SizeFor(0);
 }
 
@@ -73,16 +71,15 @@ void DistinctTexts::Clear() {
 }
 
 size_t DistinctTexts::Bytes() const noexcept {
-  return _codes.Bytes() + _text_bytes +
-         _texts.size() * sizeof(string_t) + _slots.size() * sizeof(Slot) +
+  return _codes.Bytes() + _text_bytes + _texts.size() * sizeof(string_t) +
+         _slots.size() * sizeof(Slot) +
          _seen_entries.size() * sizeof(uint32_t) +
          _entries.size() * sizeof(Entry);
 }
 
 duckdb::BaseStatistics DistinctTexts::Stats() const {
   auto writer = _stats;
-  writer.AddRepeated(Rows() - _nulls - _texts.size(),
-                     _row_bytes - _text_bytes);
+  writer.AddRepeated(Rows() - _nulls - _texts.size(), _row_bytes - _text_bytes);
   writer.AddNulls(_nulls);
   auto stats = duckdb::BaseStatistics::CreateEmpty(_type);
   writer.Merge(stats);
@@ -100,9 +97,8 @@ void DistinctTexts::See(const string_t& value) {
   _text_bytes += text.size();
   _stats.Update(value);
   if (_type.id() != duckdb::LogicalTypeId::VARCHAR) {
-    _holds_ends =
-      _holds_ends ||
-      absl::StrContains(text, static_cast<char>(encoding::kTextEnd));
+    _holds_ends = _holds_ends || absl::StrContains(
+                                   text, static_cast<char>(encoding::kTextEnd));
   } else if (!utf8_utils::IsValid(text.data(), text.size())) {
     utf8_utils::ThrowInvalid(text, "a stored text");
   }

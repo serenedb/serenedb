@@ -43,9 +43,8 @@ class BssDecoder {
 
     buffer_.available((value_offset_ + batch_size) * sizeof(T));
 
-    irs::UnshuffleBytes(buffer_.ptr + value_offset_,
-                                    num_buffer_values, batch_size, sizeof(T),
-                                    values_target_ptr);
+    irs::UnshuffleBytes(buffer_.ptr + value_offset_, num_buffer_values,
+                        batch_size, sizeof(T), values_target_ptr);
     value_offset_ += batch_size;
   }
 

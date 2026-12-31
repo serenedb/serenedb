@@ -15,9 +15,9 @@
 #include <optional>
 #include <string_view>
 
-#include "iresearch/formats/column/filter/entry_ranges.hpp"
 #include "iresearch/formats/column/filter/cache.hpp"
 #include "iresearch/formats/column/filter/dynamic_filter_data.hpp"
+#include "iresearch/formats/column/filter/entry_ranges.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/sync/published.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -75,8 +75,7 @@ class FilterExecutor {
   virtual bool CanCache() const { return false; }
   virtual std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
                                                         idx_t count);
-  virtual bool FindEntries(TextLookup& lookup,
-                           irs::EntryRanges& out) {
+  virtual bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) {
     return false;
   }
   virtual std::optional<TextNeedle> Needle() { return std::nullopt; }

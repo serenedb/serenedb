@@ -63,8 +63,9 @@ enum class Unseen : uint8_t {
 };
 
 template<typename U>
-[[nodiscard]] bool GroupValues(std::span<const U> values, std::span<const uint8_t> any,
-                 std::span<const uint32_t> groups, size_t size, Unseen unseen,
-                 GroupedValues<U>& grouped);
+[[nodiscard]] bool GroupValues(std::span<const U> values,
+                               std::span<const uint8_t> any,
+                               std::span<const uint32_t> groups, size_t size,
+                               Unseen unseen, GroupedValues<U>& grouped);
 
 }  // namespace irs::encoding

@@ -103,7 +103,8 @@ class EqualRuns {
     for (idx_t i = 0; i < count; i++) {
       const bool valid = validity.RowIsValid(i);
       heads.set_index(found, i);
-      found += any && valid == last_valid && (!valid || texts[i] == last) ? 0 : 1;
+      found +=
+        any && valid == last_valid && (!valid || texts[i] == last) ? 0 : 1;
       any = true;
       last = texts[i];
       last_valid = valid;

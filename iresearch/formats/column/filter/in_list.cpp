@@ -86,8 +86,7 @@ class InFilterExecutor final : public FilterExecutor {
     MaskFlat(vector, count, mask);
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     if constexpr (!std::is_same_v<T, string_t>) {
       return false;
     } else {

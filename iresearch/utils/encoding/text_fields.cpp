@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/sampling.hpp"
 #include "iresearch/utils/encoding/text_fields.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -32,6 +31,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/encoding/sampling.hpp"
 #include "iresearch/utils/encoding/text_pages.hpp"
 
 namespace irs::encoding {
@@ -278,8 +278,8 @@ bool FindFields(const Places& places, TextShape& shape) {
       end = places.varies[next] != 0 ? next + 1 : end;
     }
     if ((kinds & BitOf(FieldKind::Decimal)) != 0) {
-      while (begin != done && (places.kinds[begin - 1] &
-                               BitOf(FieldKind::Decimal)) != 0) {
+      while (begin != done &&
+             (places.kinds[begin - 1] & BitOf(FieldKind::Decimal)) != 0) {
         --begin;
       }
     }
@@ -356,16 +356,13 @@ void PutColumn(const TextField& field, const U* values, size_t count,
 }  // namespace
 
 bool TextField::Narrow() const noexcept {
-  return width <=
-         WithKind(kind, []<FieldKind K> { return Digit<K>::kNarrow; });
+  return width <= WithKind(kind, []<FieldKind K> { return Digit<K>::kNarrow; });
 }
 
 std::optional<TextShape> ShapeOf(std::span<const std::string_view> texts) {
   const size_t taken = std::min(texts.size(), kSampledTexts);
   const size_t stride = texts.size() / std::max<size_t>(taken, 1);
-  const auto sampled = [&](size_t i) {
-    return texts[ScatteredAt(i, stride)];
-  };
+  const auto sampled = [&](size_t i) { return texts[ScatteredAt(i, stride)]; };
   std::array<uint16_t, kLongestShape + 1> sizes{};
   for (size_t i = 0; i != taken; ++i) {
     ++sizes[std::min(sampled(i).size(), kLongestShape)];
@@ -480,8 +477,7 @@ size_t FieldTexts::BeginningFor(size_t bytes) noexcept {
   return end;
 }
 
-void FieldTexts::Read(size_t first, size_t count, size_t beginning,
-                      char* out) {
+void FieldTexts::Read(size_t first, size_t count, size_t beginning, char* out) {
   SDB_ASSERT(count <= kPageTexts);
   if (_framed) {
     for (size_t i = 0; i != count; ++i) {

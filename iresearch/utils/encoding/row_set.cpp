@@ -65,8 +65,8 @@ void MaskOf(std::span<const uint16_t> places, uint64_t* mask) noexcept {
   size_t at = 0;
   for (size_t w = 0; w != kMaskWords; ++w) {
     uint64_t word = 0;
-    for (const size_t end = w * 64 + 64; at != places.size() && places[at] < end;
-         ++at) {
+    for (const size_t end = w * 64 + 64;
+         at != places.size() && places[at] < end; ++at) {
       word |= uint64_t{1} << places[at] % 64;
     }
     mask[w] = word;

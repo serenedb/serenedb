@@ -249,8 +249,8 @@ void PageReader::Open(const byte_type* page,
   _pieces = head.anchor_bits == 0
               ? 0
               : BitsAt(in,
-                       layout.anchors + (AnchorsOf(head.nodes + texts) - 1) *
-                                          head.anchor_bits,
+                       layout.anchors +
+                         (AnchorsOf(head.nodes + texts) - 1) * head.anchor_bits,
                        head.anchor_bits);
   _data = in + layout.codes;
 }
@@ -268,8 +268,7 @@ void PageReader::ReadPieces(const PieceTable& table, char* out) {
 }
 
 void PageReader::Read(const byte_type* page, std::span<const uint32_t> sizes,
-                      const PieceTable& table, char* out,
-                      uint32_t* text_ends) {
+                      const PieceTable& table, char* out, uint32_t* text_ends) {
   const size_t texts = sizes.size();
   Open(page, sizes);
   if (_nodes == 0) {
@@ -359,8 +358,8 @@ std::string_view PageReader::ReadOne(const byte_type* page,
         }
         size_t i = piece % kCodeChunk;
         for (; byte < from && i != kCodeChunk; ++i) {
-          byte += static_cast<uint32_t>(
-            PieceTable::SizeOf<kStride>(rows, codes[i]));
+          byte +=
+            static_cast<uint32_t>(PieceTable::SizeOf<kStride>(rows, codes[i]));
         }
         for (; byte != end && i != kCodeChunk; ++i) {
           const auto size = CopyPiece<kStride>(rows, codes[i], to);

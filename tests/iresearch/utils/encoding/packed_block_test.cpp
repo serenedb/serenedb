@@ -18,13 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/packed_block.hpp"
-
 #include <cstdint>
 #include <limits>
 #include <random>
 #include <vector>
 
+#include "iresearch/utils/encoding/packed_block.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/encoding/guarded_part.hpp"
 
@@ -40,8 +39,7 @@ TYPED_TEST_SUITE(PackedBlockTest, Words);
 
 template<typename T>
 T MaskOf(unsigned bits) {
-  return bits == 0 ? T{0}
-                   : static_cast<T>(~uint64_t{0} >> (64 - bits));
+  return bits == 0 ? T{0} : static_cast<T>(~uint64_t{0} >> (64 - bits));
 }
 
 template<typename T>
@@ -78,8 +76,8 @@ TYPED_TEST(PackedBlockTest, StepsOfEveryWidthComeBack) {
   using T = TypeParam;
   std::mt19937_64 gen{2};
   for (unsigned bits = 0; bits <= 8 * sizeof(T); ++bits) {
-    for (const size_t count : {size_t{1}, size_t{2}, size_t{65}, size_t{1000},
-                               size_t{1024}}) {
+    for (const size_t count :
+         {size_t{1}, size_t{2}, size_t{65}, size_t{1000}, size_t{1024}}) {
       const auto least = static_cast<T>(gen());
       std::vector<T> values(count);
       values[0] = 0;
@@ -108,8 +106,7 @@ TYPED_TEST(PackedBlockTest, BothLevelsWriteAndReadTheSameBytes) {
   if (bitpack::BestBlockLevel() == bitpack::BlockLevel::Baseline) {
     GTEST_SKIP() << "this CPU has only the baseline kernels";
   }
-  const auto& plain =
-    bitpack::BlockKernelsOf<T>(bitpack::BlockLevel::Baseline);
+  const auto& plain = bitpack::BlockKernelsOf<T>(bitpack::BlockLevel::Baseline);
   const auto& wide = bitpack::BlockKernelsOf<T>(bitpack::BlockLevel::Avx512);
   std::mt19937_64 gen{3};
   for (unsigned bits = 0; bits <= 8 * sizeof(T); ++bits) {

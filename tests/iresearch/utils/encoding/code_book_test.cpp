@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/code_book.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,6 +25,7 @@
 #include <random>
 #include <vector>
 
+#include "iresearch/utils/encoding/code_book.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/encoding/guarded_part.hpp"
 
@@ -45,9 +44,8 @@ TEST(PivotTreeTest, SymbolsOfEveryAlphabetComeBack) {
       }
       std::shuffle(weights.begin(), weights.end(), gen);
       std::discrete_distribution<int> pick{weights.begin(), weights.end()};
-      for (const size_t count :
-           {size_t{1}, size_t{31}, size_t{32}, size_t{33}, size_t{700},
-            size_t{1024}}) {
+      for (const size_t count : {size_t{1}, size_t{31}, size_t{32}, size_t{33},
+                                 size_t{700}, size_t{1024}}) {
         std::vector<uint8_t> values(count);
         SymbolCounts counts{};
         std::fill_n(counts.begin(), symbols, 1);
@@ -92,9 +90,8 @@ TEST(PivotTreeTest, SymbolsOfEveryAlphabetComeBack) {
 
 TEST(CodeBookTest, CodesComeBackWholeAndByPick) {
   std::mt19937_64 gen{8};
-  for (const size_t pieces :
-       {size_t{1}, size_t{2}, size_t{40}, size_t{300}, size_t{3000},
-        size_t{32000}}) {
+  for (const size_t pieces : {size_t{1}, size_t{2}, size_t{40}, size_t{300},
+                              size_t{3000}, size_t{32000}}) {
     for (const double skew : {0.0, 0.8, 1.3}) {
       std::vector<uint32_t> counts(pieces);
       for (size_t i = 0; i != pieces; ++i) {
@@ -116,8 +113,8 @@ TEST(CodeBookTest, CodesComeBackWholeAndByPick) {
         CodeBook read;
         read.Open(in);
         ASSERT_TRUE(in.AtEnd());
-        for (const size_t count : {size_t{1}, size_t{5}, size_t{1023},
-                                   size_t{1024}}) {
+        for (const size_t count :
+             {size_t{1}, size_t{5}, size_t{1023}, size_t{1024}}) {
           std::vector<uint16_t> codes(count);
           for (auto& code : codes) {
             code = static_cast<uint16_t>(pick(gen));
@@ -137,12 +134,12 @@ TEST(CodeBookTest, CodesComeBackWholeAndByPick) {
             std::vector<uint16_t> picked(some);
             read.Pick(part.Data(), 0, count, from, some, classes,
                       picked.data());
-            ASSERT_TRUE(std::equal(picked.begin(), picked.end(),
-                                   codes.begin() +
-                                     static_cast<ptrdiff_t>(from)))
-              << pieces << " pieces, skew " << skew
-              << (binned ? " binned" : "") << ", " << some << " of " << count
-              << " from " << from << ", " << read.Bins() << " bins";
+            ASSERT_TRUE(
+              std::equal(picked.begin(), picked.end(),
+                         codes.begin() + static_cast<ptrdiff_t>(from)))
+              << pieces << " pieces, skew " << skew << (binned ? " binned" : "")
+              << ", " << some << " of " << count << " from " << from << ", "
+              << read.Bins() << " bins";
           }
         }
       }

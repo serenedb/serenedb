@@ -18,13 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/packed_line.hpp"
-
 #include <cstddef>
 #include <cstdint>
 #include <random>
 #include <vector>
 
+#include "iresearch/utils/encoding/packed_line.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/encoding/guarded_part.hpp"
 

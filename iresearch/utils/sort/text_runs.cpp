@@ -147,9 +147,8 @@ class TextMerger {
     const uint32_t least = swaps ? a.shared : b.shared;
     const auto more = static_cast<uint32_t>(std::countl_zero(differing)) / 8;
     const uint32_t shared =
-      same && run != _none
-        ? std::min(least + more, _cursors[winner.run].size)
-        : least;
+      same && run != _none ? std::min(least + more, _cursors[winner.run].size)
+                           : least;
     loser = {.next = NextOf(run, shared), .shared = shared, .run = run};
     return winner;
   }

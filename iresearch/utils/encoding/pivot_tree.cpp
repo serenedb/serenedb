@@ -126,18 +126,17 @@ void MergeSides(const byte_type* in, size_t bit, size_t count, Side left,
 
 void BlendLeaves(const byte_type* in, size_t bit, size_t count, uint8_t left,
                  uint8_t right, uint8_t* out) noexcept {
-  const simd::U8x32 bits = std::bit_cast<simd::U8x32>(simd::U64x4{
-    0x8040201008040201, 0x8040201008040201, 0x8040201008040201,
-    0x8040201008040201});
-  const simd::U8x32 spread = std::bit_cast<simd::U8x32>(simd::U64x4{
-    0x0000000000000000, 0x0101010101010101, 0x0202020202020202,
-    0x0303030303030303});
+  const simd::U8x32 bits = std::bit_cast<simd::U8x32>(
+    simd::U64x4{0x8040201008040201, 0x8040201008040201, 0x8040201008040201,
+                0x8040201008040201});
+  const simd::U8x32 spread = std::bit_cast<simd::U8x32>(
+    simd::U64x4{0x0000000000000000, 0x0101010101010101, 0x0202020202020202,
+                0x0303030303030303});
   const simd::U8x32 lefts = simd::U8x32{} + left;
   const simd::U8x32 rights = simd::U8x32{} + right;
   for (size_t i = 0; i < count; i += 32) {
     const auto word = static_cast<uint32_t>(BitsAt(in, bit + i));
-    const auto four = std::bit_cast<simd::U8x16>(
-      simd::U32x4{word, 0, 0, 0});
+    const auto four = std::bit_cast<simd::U8x16>(simd::U32x4{word, 0, 0, 0});
     const simd::U8x32 picked = simd::Lookup16(four, spread) & bits;
     simd::Store(out + i, picked == bits ? rights : lefts);
   }
@@ -167,8 +166,8 @@ IRS_TARGET_AVX512_VBMI2 void BlendLeavesWide(const byte_type* in, size_t bit,
   const auto lefts = _mm512_set1_epi8(static_cast<char>(left));
   const auto rights = _mm512_set1_epi8(static_cast<char>(right));
   for (size_t i = 0; i < count; i += 64) {
-    _mm512_storeu_si512(out + i, _mm512_mask_blend_epi8(BitsAt(in, bit + i),
-                                                        lefts, rights));
+    _mm512_storeu_si512(
+      out + i, _mm512_mask_blend_epi8(BitsAt(in, bit + i), lefts, rights));
   }
 }
 #endif
@@ -191,8 +190,8 @@ SymbolDepths DepthsFor(std::span<const uint64_t> counts) noexcept {
   std::array<bool, 2 * kMostSymbols> open{};
   size_t nodes = counts.size();
   size_t left = 0;
-  const uint64_t total = std::accumulate(counts.begin(), counts.end(),
-                                         uint64_t{0});
+  const uint64_t total =
+    std::accumulate(counts.begin(), counts.end(), uint64_t{0});
   for (size_t i = 0; i != counts.size(); ++i) {
     weight[i] = std::max(counts[i], total >> (kDeepestSymbol - 1));
     open[i] = counts[i] != 0;
@@ -236,9 +235,8 @@ void PivotTree::Build(const SymbolDepths& depths, size_t symbols) noexcept {
       order[used++] = static_cast<uint8_t>(symbol);
     }
   }
-  std::stable_sort(
-    order.begin(), order.begin() + used,
-    [&](uint8_t a, uint8_t b) { return depths[a] < depths[b]; });
+  std::stable_sort(order.begin(), order.begin() + used,
+                   [&](uint8_t a, uint8_t b) { return depths[a] < depths[b]; });
   _size = 0;
   if (used == 0) {
     return;
@@ -290,8 +288,7 @@ void PivotTree::Write(Buffer& out) const {
   auto* to = Grow(out, (_symbols + 1) / 2);
   std::fill_n(to, (_symbols + 1) / 2, byte_type{0});
   for (size_t symbol = 0; symbol != _symbols; ++symbol) {
-    to[symbol / 2] |=
-      static_cast<byte_type>(_depths[symbol] << symbol % 2 * 4);
+    to[symbol / 2] |= static_cast<byte_type>(_depths[symbol] << symbol % 2 * 4);
   }
 }
 
@@ -387,8 +384,7 @@ size_t PivotTree::Pack(const PivotSides& sides,
     const auto part = parts[i];
     const auto right = simd::Load<simd::U8x16>(sides[i].data());
     const auto [left_child, right_child] = _nodes[i].child;
-    const bool splits =
-      left_child < kLeaf || right_child < kLeaf;
+    const bool splits = left_child < kLeaf || right_child < kLeaf;
     uint8_t* const lefts = next;
     uint8_t* left_to = lefts;
     alignas(64) uint8_t rights[kLevel];
@@ -431,8 +427,8 @@ size_t PivotTree::Pack(const PivotSides& sides,
 size_t PivotTree::LevelEnd(size_t node) const noexcept {
   for (size_t i = node; i-- != 0;) {
     const auto [left, right] = _nodes[i].child;
-    const size_t end = std::max(left < kLeaf ? left + 1U : 0U,
-                                right < kLeaf ? right + 1U : 0U);
+    const size_t end =
+      std::max(left < kLeaf ? left + 1U : 0U, right < kLeaf ? right + 1U : 0U);
     if (end > node) {
       return end;
     }

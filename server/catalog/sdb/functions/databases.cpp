@@ -171,17 +171,17 @@ ListedRows<ListedSize> ListSizes(ClientContext& context,
                        : StringUtil::BytesToHumanReadableString(max_memory);
   const auto& view = sdb::ConnectionContext::Get(context).View();
   std::vector<ListedSize> rows;
-  ForEachPlace(view, [&](std::string_view name,
-                         const catalog::ObjectPtr& place) {
-    if (place->If<catalog::DatabaseDefinition>()) {
-      rows.push_back({
-        .name = std::string{name},
-        .memory_usage = usage,
-        .memory_limit = limit,
-        .bytes = sdb::pg::DatabaseBytes(view, place->header.oid),
-      });
-    }
-  });
+  ForEachPlace(view,
+               [&](std::string_view name, const catalog::ObjectPtr& place) {
+                 if (place->If<catalog::DatabaseDefinition>()) {
+                   rows.push_back({
+                     .name = std::string{name},
+                     .memory_usage = usage,
+                     .memory_limit = limit,
+                     .bytes = sdb::pg::DatabaseBytes(view, place->header.oid),
+                   });
+                 }
+               });
   return rows;
 }
 

@@ -229,14 +229,14 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
   using duckdb::ExpressionType;
   std::vector<Tested> filters;
   filters.push_back({"every row", {}, [](const Text&) { return true; }});
-  filters.push_back({"not empty",
-                     tests::Compared(ExpressionType::COMPARE_NOTEQUAL,
-                                     duckdb::Value{""}),
-                     [](const Text& text) { return text && !text->empty(); }});
-  filters.push_back({"one value",
-                     tests::Compared(ExpressionType::COMPARE_EQUAL,
-                                     duckdb::Value{"state 3"}),
-                     [](const Text& text) { return text == "state 3"; }});
+  filters.push_back(
+    {"not empty",
+     tests::Compared(ExpressionType::COMPARE_NOTEQUAL, duckdb::Value{""}),
+     [](const Text& text) { return text && !text->empty(); }});
+  filters.push_back(
+    {"one value",
+     tests::Compared(ExpressionType::COMPARE_EQUAL, duckdb::Value{"state 3"}),
+     [](const Text& text) { return text == "state 3"; }});
   filters.push_back({"a range",
                      tests::Compared(ExpressionType::COMPARE_GREATERTHAN,
                                      duckdb::Value{"key 3"}),
@@ -265,8 +265,8 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
                                     tested, ", ", window, " rows at once"));
           std::map<Text, size_t> found;
           std::vector<std::vector<Text>> groups(3);
-          auto state = column.InitScan(
-            std::make_shared<irs::ReadContext>(opened.reader));
+          auto state =
+            column.InitScan(std::make_shared<irs::ReadContext>(opened.reader));
           state.st.any_order = true;
           for (uint64_t pos = 0; pos < kRows; pos += window) {
             const auto take = std::min<duckdb::idx_t>(kRows - pos, window);
@@ -275,9 +275,9 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
             auto count = take;
             if (filter.executor) {
               const auto filter_state = filter.State();
-              count = column.GatherFilter(state, pos, take, sel, take,
-                                          *filter_state,
-                                          irs::NullCheckKind::None, out);
+              count =
+                column.GatherFilter(state, pos, take, sel, take, *filter_state,
+                                    irs::NullCheckKind::None, out);
             } else {
               ASSERT_EQ(take, column.Scan(state, out, take));
             }

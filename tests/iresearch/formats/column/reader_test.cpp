@@ -2630,9 +2630,9 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
     ASSERT_GT(tail, 0);
 
     const auto half = blocks.size() / 2 + 1;
-    ASSERT_NO_FATAL_FAILURE(
-      mapping.KeepUntil(blocks[half - 1].offset + blocks[half - 1].size +
-                        irs::encoding::kReadSlack));
+    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(blocks[half - 1].offset +
+                                              blocks[half - 1].size +
+                                              irs::encoding::kReadSlack));
     ASSERT_TRUE(resident(blocks[half - 1]));
     ASSERT_FALSE(resident(blocks[half]));
     ASSERT_NO_FATAL_FAILURE(scan());
@@ -2674,9 +2674,9 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
 
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(kEverything));
     ASSERT_NO_FATAL_FAILURE(scan());
-    ASSERT_NO_FATAL_FAILURE(
-      mapping.KeepUntil(blocks[half - 1].offset + blocks[half - 1].size +
-                        irs::encoding::kReadSlack));
+    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(blocks[half - 1].offset +
+                                              blocks[half - 1].size +
+                                              irs::encoding::kReadSlack));
     ASSERT_NO_FATAL_FAILURE(scan());
     ASSERT_TRUE(resident(blocks[half + 1]));
     ASSERT_NO_FATAL_FAILURE(

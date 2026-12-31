@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/column/codecs/row_collector.hpp"
-
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -31,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
+#include "iresearch/formats/column/codecs/row_collector.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -133,8 +132,8 @@ void Check(const std::string& name, const LogicalType& type,
     }
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(absl::StrCat(name, ", compression ",
-                              static_cast<int>(compression)));
+    SCOPED_TRACE(
+      absl::StrCat(name, ", compression ", static_cast<int>(compression)));
     const auto expected = Collect(type, compression, flat, false);
     const std::vector<std::pair<std::string, const Feed*>> others{
       {"the same again after other rows", &flat},
@@ -197,14 +196,14 @@ TEST(RowCollectorTest, TheSameRowsGiveTheSameBytesHoweverTheyArrive) {
        }},
       {LogicalType::VARCHAR,
        [](uint64_t g) {
-         return Value{absl::StrCat("a category with a longer name ",
-                                   Mix(g) % 60)};
+         return Value{
+           absl::StrCat("a category with a longer name ", Mix(g) % 60)};
        }},
       {LogicalType::VARCHAR,
        [](uint64_t g) {
          return Value{absl::StrCat("https://example.org/", Mix(g))};
        }},
-    };
+  };
   for (const auto& [type, value] : types) {
     for (const uint64_t null_every : {0, 10, 2}) {
       const auto name =

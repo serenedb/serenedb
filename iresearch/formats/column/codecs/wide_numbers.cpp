@@ -224,9 +224,8 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t,
   utils::downCast<WideScan<T>>(*state.scan_state)
     .Pick(
       sel_count, result,
-      [first, rows = sel.data()](idx_t i) IRS_FORCE_INLINE {
-        return first + rows[i];
-      },
+      [first, rows = sel.data()](idx_t i)
+        IRS_FORCE_INLINE { return first + rows[i]; },
       [offset](idx_t i) IRS_FORCE_INLINE { return offset + i; });
 }
 

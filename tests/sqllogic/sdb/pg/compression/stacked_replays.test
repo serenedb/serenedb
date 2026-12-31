@@ -1,9 +1,8 @@
-statement ok
-CREATE TABLE replays (tick INTEGER PRIMARY KEY, game UUID USING COMPRESSION dict)
-WITH (compaction_interval = 0);
+# A few UUIDs over more rows than 15 bits can number, with NULLs between them.
 
 statement ok
-SET sdb_faults = 'irs::WideDictionaryOfHalves';
+CREATE TABLE replays (tick INTEGER PRIMARY KEY, game UUID)
+WITH (compaction_interval = 0);
 
 statement count 32769
 INSERT INTO replays
@@ -13,16 +12,12 @@ FROM range(32769) t(i);
 statement ok
 VACUUM (FLUSH_TABLE) replays;
 
-statement ok
-SET sdb_faults = '-irs::WideDictionaryOfHalves';
-
 query
-SELECT DISTINCT compression, regexp_extract(segment_info, 'wide: (\w+)', 1) AS form
-FROM pragma_storage_info('replays', include_segment_info = true)
+SELECT DISTINCT compression FROM pragma_storage_info('replays')
 WHERE column_name = 'game' AND segment_type <> 'VALIDITY';
 ----
-compression	form
-DICT	halves
+compression
+Numbers
 
 query
 SELECT count(*) AS ticks, count(DISTINCT game) AS games,

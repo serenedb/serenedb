@@ -437,8 +437,7 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
   for (const auto& walk : kFilterWalks) {
     auto state = c.Open();
     state.st.filter_only = filter_only;
-    for (uint64_t anchor = walk.first; anchor < c.Rows();
-         anchor += walk.span) {
+    for (uint64_t anchor = walk.first; anchor < c.Rows(); anchor += walk.span) {
       const bool every_row =
         walk.every_row_at_times && anchor / walk.span % 4 == 3;
       const duckdb::idx_t stride = every_row ? 1 : walk.stride;

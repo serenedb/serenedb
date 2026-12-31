@@ -10,6 +10,7 @@ Code that many directories share and that knows nothing of indexes, segments and
 | `containers` | maps, sets, lists, caches and buffers the standard library doesn't have |
 | `debug` | assertions, code that is never reached, and faults the tests switch on |
 | `distance` | how far apart two vectors of numbers or two strings are |
+| `encoding` | the encodings of columns: numbers as simpler numbers over one packing, sorted texts as pieces, sets of rows, and the choice between them |
 | `error` | errors: the exceptions, PostgreSQL's error codes, and the place in the query |
 | `geo` | shapes on the globe: GeoJSON, WKB and their encoding |
 | `geo/s2` | shapes the S2 library doesn't have |

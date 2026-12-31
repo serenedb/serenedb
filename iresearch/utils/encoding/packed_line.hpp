@@ -36,8 +36,8 @@ IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in, size_t bit,
                                         unsigned bits) noexcept {
   const auto* const at = in + bit / 8;
   const auto shift = static_cast<unsigned>(bit % 8);
-  const uint64_t value =
-    ReadAs<uint64_t>(at) >> shift | uint64_t{at[8]} << 1 << (63 - shift);
+  const uint64_t value = ReadAs<uint64_t>(at) >> shift | uint64_t{at[8]}
+                                                           << 1 << (63 - shift);
   return value & ~uint64_t{0} >> (64 - bits);
 }
 
@@ -83,9 +83,7 @@ class PackedLine {
 
   IRS_FORCE_INLINE uint64_t operator[](size_t index) const noexcept {
     const uint64_t line = _base + index * _step;
-    return _bits == 0
-             ? line
-             : line + BitsAt(_rest, index * _bits, _bits);
+    return _bits == 0 ? line : line + BitsAt(_rest, index * _bits, _bits);
   }
 
   template<typename T>

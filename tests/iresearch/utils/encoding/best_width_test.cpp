@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/best_width.hpp"
-
 #include <algorithm>
 #include <bit>
 #include <cstddef>
@@ -28,6 +26,7 @@
 #include <random>
 #include <vector>
 
+#include "iresearch/utils/encoding/best_width.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -52,9 +51,9 @@ void Check(const std::vector<U>& values) {
       }));
     ASSERT_EQ(outside, CountWider(values.data(), rows, bits));
     if (outside * 4 <= rows) {
-      least = std::min(least, static_cast<double>(rows * bits) +
-                                set_bits(outside) +
-                                static_cast<double>(outside * (top - bits)));
+      least =
+        std::min(least, static_cast<double>(rows * bits) + set_bits(outside) +
+                          static_cast<double>(outside * (top - bits)));
     }
   }
   ASSERT_EQ(least, found.cost);

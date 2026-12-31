@@ -244,9 +244,7 @@ class SearchSinkInsertBaseImpl {
 
   class StoreAppender final : public irs::StoreSink {
    public:
-    void Bind(irs::ColumnWriter& writer) noexcept {
-      _writer = &writer;
-    }
+    void Bind(irs::ColumnWriter& writer) noexcept { _writer = &writer; }
 
     void OnStore(irs::doc_id_t doc, irs::bytes_view store) final {
       _writer->AppendText(

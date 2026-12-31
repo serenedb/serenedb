@@ -314,8 +314,7 @@ void ColumnWriter::Finish() {
 
 void ColumnWriter::Deliver(uint64_t row) {
   while (_row_group < row) {
-    const auto rows =
-      _owner->RowGroupRows(_row_group, _options.row_group_size);
+    const auto rows = _owner->RowGroupRows(_row_group, _options.row_group_size);
     if (_row_group + rows > row) {
       return;
     }
@@ -586,8 +585,8 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     return;
   }
   if (!IsNested(_type)) {
-    _collector = codecs::CollectorOf(
-      _type, duckdb::BaseStatistics::CanHaveSum(_type));
+    _collector =
+      codecs::CollectorOf(_type, duckdb::BaseStatistics::CanHaveSum(_type));
     return;
   }
   if (_type.InternalType() == duckdb::PhysicalType::LIST) {
@@ -915,8 +914,7 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ColumnSource& source,
     });
   }
   if (block.byte_size != 0) {
-    copy.file_offset =
-      CopyBytes(from, block.file_offset, block.byte_size, out);
+    copy.file_offset = CopyBytes(from, block.file_offset, block.byte_size, out);
     _column.copied.push_back(
       {from.File(), block.file_offset, copy.file_offset});
   }

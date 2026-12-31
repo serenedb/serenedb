@@ -42,8 +42,7 @@ template<typename U>
 IRS_FORCE_INLINE size_t CountWider(const U* values, size_t rows,
                                    unsigned bits) noexcept {
   using Count = std::conditional_t<sizeof(U) == 1, uint16_t, U>;
-  const auto most = static_cast<U>(
-    bits == 0 ? 0 : ~uint64_t{0} >> (64 - bits));
+  const auto most = static_cast<U>(bits == 0 ? 0 : ~uint64_t{0} >> (64 - bits));
   Count count = 0;
   for (size_t i = 0; i != rows; ++i) {
     count = static_cast<Count>(count + (values[i] > most ? 1 : 0));
@@ -65,9 +64,8 @@ WidthCounts CountWidths(const U* values, size_t rows) noexcept {
     ++apart[0][static_cast<size_t>(std::bit_width(values[i]))];
   }
   for (size_t width = 0; width != apart[0].size(); ++width) {
-    apart[0][width] =
-      static_cast<uint16_t>(apart[0][width] + apart[1][width] +
-                            apart[2][width] + apart[3][width]);
+    apart[0][width] = static_cast<uint16_t>(apart[0][width] + apart[1][width] +
+                                            apart[2][width] + apart[3][width]);
   }
   return apart[0];
 }

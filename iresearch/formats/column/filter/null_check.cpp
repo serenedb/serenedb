@@ -49,8 +49,7 @@ class NullFilterExecutor final : public FilterExecutor {
     return approved_tuple_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     if constexpr (IS_NULL) {
       out = irs::EntryRanges{{0, 1}};
     } else {

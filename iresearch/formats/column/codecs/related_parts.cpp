@@ -66,9 +66,16 @@ inline constexpr double kPlaceBits = 5;
 inline constexpr uint32_t kMissing = ~uint32_t{0};
 inline constexpr uint64_t kScatter = 0x9E3779B97F4A7C15;
 
-enum class Role : uint8_t { Free, Source, Dependent };
+enum class Role : uint8_t {
+  Free,
+  Source,
+  Dependent,
+};
 
-enum class Over : uint8_t { Runs, Values };
+enum class Over : uint8_t {
+  Runs,
+  Values,
+};
 
 struct Column {
   EncodedPart* part;
@@ -154,8 +161,7 @@ class StoredRows {
       return;
     }
     const size_t rows = RowsOf(block, _rows);
-    std::memcpy(out, _plain + block * kBlockRows * sizeof(U),
-                rows * sizeof(U));
+    std::memcpy(out, _plain + block * kBlockRows * sizeof(U), rows * sizeof(U));
     for (size_t i = 0; i != rows; ++i) {
       out[i] = static_cast<U>(out[i] - _bias);
     }
@@ -286,8 +292,7 @@ class Relations {
       const bool values =
         index.levels.back().kind == encoding::NumberKind::Dictionary;
       auto& best = column.over[values ? 1 : 0];
-      if (index.size * 2 <= _rows &&
-          (best.size == 0 || index.end < best.end)) {
+      if (index.size * 2 <= _rows && (best.size == 0 || index.end < best.end)) {
         best = std::move(index);
       }
     }
@@ -496,7 +501,8 @@ class Relations {
       for (size_t i = 0; i != RowsOf(block, _rows); ++i) {
         if ((valid[i / 64] >> i % 64 & 1) == 0) {
           decoded.any[block * kBlockRows + i] = 1;
-          decoded.nulls.push_back(static_cast<uint32_t>(block * kBlockRows + i));
+          decoded.nulls.push_back(
+            static_cast<uint32_t>(block * kBlockRows + i));
         }
       }
     }
@@ -579,8 +585,8 @@ class Relations {
                        encoding::PlacesBits(share));
       }
       if (column.nulls == NullsIn::Values) {
-        const double nulls = static_cast<double>(absl::c_count(any, 1)) /
-                             static_cast<double>(n);
+        const double nulls =
+          static_cast<double>(absl::c_count(any, 1)) / static_cast<double>(n);
         bits += all * encoding::PlacesBits(nulls);
       }
       const double saved = (column.Bits() - bits) / 8;
@@ -637,10 +643,9 @@ class Relations {
 
   void Assign() {
     absl::c_sort(_pairs, [](const Pair& a, const Pair& b) {
-      return a.saved != b.saved
-               ? a.saved > b.saved
-               : std::pair{a.dependent, a.source} <
-                   std::pair{b.dependent, b.source};
+      return a.saved != b.saved ? a.saved > b.saved
+                                : std::pair{a.dependent, a.source} <
+                                    std::pair{b.dependent, b.source};
     });
     std::erase_if(_pairs, [&](const Pair& pair) {
       auto& source = _columns[pair.source];
@@ -677,8 +682,7 @@ class Relations {
       part.front_size = bytes.size() - (part.size - part.front_size);
       part.bytes = std::move(bytes);
       part.size = part.bytes.size();
-      part.source =
-        static_cast<size_t>(_columns[source].part - _parts.data());
+      part.source = static_cast<size_t>(_columns[source].part - _parts.data());
       part.source_size = index.end;
     }
   }

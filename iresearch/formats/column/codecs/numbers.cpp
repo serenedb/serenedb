@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/encoding/numbers.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -44,7 +46,6 @@
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
-#include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -134,7 +135,12 @@ void SetBounds(duckdb::BaseStatistics& stats,
   duckdb::NumericStats::SetMax<T>(stats, std::bit_cast<T>(range.most));
 }
 
-enum class Found : uint8_t { None, Every, Some, Unread };
+enum class Found : uint8_t {
+  None,
+  Every,
+  Some,
+  Unread,
+};
 
 template<typename U>
 class ValueFilter {
@@ -160,8 +166,8 @@ class ValueFilter {
     }
   }
 
-  Found Find(encoding::Numbers<U>& numbers, uint64_t block,
-             uint64_t candidates, uint64_t* mask) {
+  Found Find(encoding::Numbers<U>& numbers, uint64_t block, uint64_t candidates,
+             uint64_t* mask) {
     if (const auto found = FoundBy(_any); found != Found::Unread) {
       return found;
     }
@@ -200,7 +206,11 @@ class ValueFilter {
   }
 
  private:
-  enum class Verdict : uint8_t { Unknown, Kept, Dropped };
+  enum class Verdict : uint8_t {
+    Unknown,
+    Kept,
+    Dropped,
+  };
 
   static Found FoundBy(FilterPropagateResult result) noexcept {
     switch (result) {
@@ -316,9 +326,8 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t count,
   if (!ScanSame(part, first, count, scan_type, result)) {
     part.Pick(
       sel_count,
-      [first, rows = sel.data()](idx_t i) IRS_FORCE_INLINE {
-        return first + rows[i];
-      },
+      [first, rows = sel.data()](idx_t i)
+        IRS_FORCE_INLINE { return first + rows[i]; },
       [offset](idx_t i) IRS_FORCE_INLINE { return offset + i; }, result);
   }
 }
@@ -374,9 +383,9 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
   auto& scan = utils::downCast<NumberScan<U>>(*state.scan_state);
   auto& part = scan.part;
   if (!scan.filter) [[unlikely]] {
-    scan.filter = std::make_unique<ValueFilter<U>>(
-      segment.stats.GetType(), filter_state, scan.set_bounds,
-      state.dynamic_filter);
+    scan.filter =
+      std::make_unique<ValueFilter<U>>(segment.stats.GetType(), filter_state,
+                                       scan.set_bounds, state.dynamic_filter);
   }
   auto& filter = *scan.filter;
   filter.Begin();
@@ -397,8 +406,8 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
       found.found = Found::Some;
       found.mask = scan.last.mask;
     } else {
-      found.found = filter.Find(part.Stored(), piece.block, candidates,
-                                found.mask.data());
+      found.found =
+        filter.Find(part.Stored(), piece.block, candidates, found.mask.data());
     }
     unread += found.found == Found::Unread ? 1 : 0;
   });

@@ -82,8 +82,7 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     return approved_tuple_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     irs::EntryRanges ranges;
     for (idx_t i = 0; i < children.size(); i++) {
       if (!children[i]->FindEntries(lookup, i == 0 ? out : ranges)) {
@@ -199,8 +198,7 @@ class ConjunctionOrFilterExecutor final : public FilterExecutor {
     return result_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     irs::EntryRanges ranges;
     for (idx_t i = 0; i < children.size(); i++) {
       if (!children[i]->FindEntries(lookup, i == 0 ? out : ranges)) {

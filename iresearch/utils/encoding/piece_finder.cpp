@@ -140,9 +140,7 @@ Inserted PieceFinder::AddLong(uint64_t low, uint64_t high, uint32_t match) {
   const uint64_t key = LowBytes(high, kept) | uint64_t{64 - 8 * kept} << 56;
   auto* const arena = _arena.data();
   const size_t line = LongLine(_longs_mask, MixEight(low));
-  const auto low_at = [&](uint32_t i) {
-    return arena + kLongs + line + 8 * i;
-  };
+  const auto low_at = [&](uint32_t i) { return arena + kLongs + line + 8 * i; };
   return InsertInOrder(
     Long::kWays, match,
     [&](uint32_t i) { return ReadAs<uint64_t>(low_at(i)) == kFreeLow; },
@@ -167,9 +165,7 @@ Inserted PieceFinder::AddFar(const Piece& piece, uint64_t low, uint64_t high,
   const size_t line = FarLine(_fars_mask, MixEight(low), high);
   Piece key = piece;
   key[31] = static_cast<uint8_t>(32 - Match::Size(match));
-  const auto key_at = [&](uint32_t i) {
-    return arena + kFars + line + 32 * i;
-  };
+  const auto key_at = [&](uint32_t i) { return arena + kFars + line + 32 * i; };
   return InsertInOrder(
     kFarWays, match, [&](uint32_t i) { return *key_at(i) == kTextEnd; },
     [&](uint32_t i) { return std::memcmp(key_at(i), &key, sizeof(key)) == 0; },

@@ -46,7 +46,12 @@ constexpr size_t RowsOf(size_t block, size_t rows) noexcept {
   return std::min(kBlockRows, rows - block * kBlockRows);
 }
 
-enum class SetForm : uint8_t { None, All, Places, Bitmap };
+enum class SetForm : uint8_t {
+  None,
+  All,
+  Places,
+  Bitmap,
+};
 
 struct SetShape {
   SetForm form = SetForm::None;
@@ -143,8 +148,8 @@ class RowSetWalk {
 
   const RowSet::Place& At(size_t block) noexcept {
     if (block != _block) {
-      _place = block == _block + 1 ? _set.Next(_block, _place)
-                                   : _set.Locate(block);
+      _place =
+        block == _block + 1 ? _set.Next(_block, _place) : _set.Locate(block);
       _block = block;
     }
     return _place;

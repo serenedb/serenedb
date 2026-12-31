@@ -52,7 +52,6 @@ struct EncodedPart {
 
 void SetBounds(EncodedPart& part, const duckdb::BaseStatistics& stats);
 
-void RelateParts(std::span<EncodedPart> parts,
-                 encoding::NumberWriter& numbers);
+void RelateParts(std::span<EncodedPart> parts, encoding::NumberWriter& numbers);
 
 }  // namespace irs::codecs

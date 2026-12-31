@@ -52,10 +52,9 @@ IRS_FORCE_INLINE inline Words LoadWords(const byte_type* at) noexcept {
 }
 
 IRS_FORCE_INLINE inline Words EqualWhereKept(Words keys, Words text) noexcept {
-  return _mm256_cmpeq_epi64(
-    _mm256_sllv_epi64(_mm256_xor_si256(keys, text),
-                      _mm256_srli_epi64(keys, 56)),
-    _mm256_setzero_si256());
+  return _mm256_cmpeq_epi64(_mm256_sllv_epi64(_mm256_xor_si256(keys, text),
+                                              _mm256_srli_epi64(keys, 56)),
+                            _mm256_setzero_si256());
 }
 
 struct Five {
@@ -83,8 +82,8 @@ struct Four {
     const auto equal =
       _mm256_and_si256(_mm256_cmpeq_epi64(low, LoadWords(line)),
                        EqualWhereKept(LoadWords(line + 32), high));
-    return Opaque(uint64_t{static_cast<uint32_t>(
-      _mm256_movemask_pd(_mm256_castsi256_pd(equal)))});
+    return Opaque(uint64_t{
+      static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(equal)))});
   }
 };
 
@@ -101,8 +100,8 @@ IRS_FORCE_INLINE inline Words LoadWords(const byte_type* at) noexcept {
 }
 
 IRS_FORCE_INLINE inline Words EqualWhereKept(Words keys, Words text) noexcept {
-  return vceqzq_u64(vshlq_u64(
-    veorq_u64(keys, text), vreinterpretq_s64_u64(vshrq_n_u64(keys, 56))));
+  return vceqzq_u64(vshlq_u64(veorq_u64(keys, text),
+                              vreinterpretq_s64_u64(vshrq_n_u64(keys, 56))));
 }
 
 struct Five {
@@ -118,11 +117,10 @@ struct Five {
       vreinterpretq_u32_u64(EqualWhereKept(LoadWords(line + 16), text)));
     const auto last =
       vreinterpretq_u32_u64(EqualWhereKept(LoadWords(line + 32), text));
-    return vget_lane_u64(
-             vreinterpret_u64_u8(vmovn_u16(
-               vuzp1q_u16(vreinterpretq_u16_u32(near),
-                          vreinterpretq_u16_u32(vuzp1q_u32(last, last))))),
-             0) &
+    return vget_lane_u64(vreinterpret_u64_u8(vmovn_u16(vuzp1q_u16(
+                           vreinterpretq_u16_u32(near),
+                           vreinterpretq_u16_u32(vuzp1q_u32(last, last))))),
+                         0) &
            0xFFFFFFFFFF;
   }
 };
@@ -154,7 +152,11 @@ IRS_FORCE_INLINE inline bool Starts(const byte_type* text,
 
 }  // namespace lines
 
-enum class Inserted : uint8_t { Yes, Known, NoRoom };
+enum class Inserted : uint8_t {
+  Yes,
+  Known,
+  NoRoom,
+};
 
 struct ParseRun {
   const byte_type* at;

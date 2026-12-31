@@ -104,8 +104,8 @@ std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
   return Register(offset, size);
 }
 
-std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterFront(
-  uint64_t offset, uint64_t size) {
+std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterFront(uint64_t offset,
+                                                                uint64_t size) {
   SDB_ASSERT((offset & kFront) == 0);
   return Register(offset | kFront, size);
 }

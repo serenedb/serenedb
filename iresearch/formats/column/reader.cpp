@@ -355,8 +355,8 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
         tail_bytes = bytes;
       }
     }
-    const auto last = _segments[tail].file_offset + tail_bytes -
-                      encoding::kReadSlack - 1;
+    const auto last =
+      _segments[tail].file_offset + tail_bytes - encoding::kReadSlack - 1;
     if (BytesInMemory(*file, first.file_offset, 1) &&
         BytesInMemory(*file, last, 1)) {
       s->advised_end = end;
@@ -739,8 +739,8 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
     BeginScanVector(s);
     auto& part = Scratch(s, result.GetType());
     duckdb::SelectionVector part_rows{piece};
-    const auto approved = FilterBlock(s, count, part_rows, offered,
-                                      filter_state, null_check, part);
+    const auto approved =
+      FilterBlock(s, count, part_rows, offered, filter_state, null_check, part);
     for (duckdb::idx_t i = 0; i < approved;) {
       const auto first = part_rows.get_index(i);
       auto run = i + 1;
@@ -844,8 +844,8 @@ class ListColumnReader final : public ColumnReader {
                    std::vector<std::unique_ptr<ColumnReader>> children)
     : ColumnReader{id, std::move(type), segments, std::move(validity),
                    std::move(children)} {
-    if (_children.size() != 2 ||
-        Ends().DataBlocks().size() != segments.size()) [[unlikely]] {
+    if (_children.size() != 2 || Ends().DataBlocks().size() != segments.size())
+      [[unlikely]] {
       codecs::ThrowCorrupted("list", "expected elements and ends");
     }
     _groups.reserve(segments.size());
@@ -976,8 +976,9 @@ class ListColumnReader final : public ColumnReader {
                 uint64_t first, uint64_t* values,
                 uint64_t count) const noexcept {
     auto next = absl::c_upper_bound(
-      _groups, first,
-      [at](uint64_t value, const RowGroup& group) { return value < group.*at; });
+      _groups, first, [at](uint64_t value, const RowGroup& group) {
+        return value < group.*at;
+      });
     uint64_t add = next == _groups.begin() ? 0 : (*std::prev(next)).*base;
     const uint64_t end = first + count;
     for (uint64_t pos = first; pos < end;) {
@@ -1700,9 +1701,9 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
       break;
     case duckdb::LogicalTypeId::LIST:
     case duckdb::LogicalTypeId::MAP:
-      col = std::make_unique<ListColumnReader>(
-        meta.id, meta.type, meta.data, std::move(validity),
-        std::move(children));
+      col = std::make_unique<ListColumnReader>(meta.id, meta.type, meta.data,
+                                               std::move(validity),
+                                               std::move(children));
       break;
     default:
       col.reset(new ColumnReader{

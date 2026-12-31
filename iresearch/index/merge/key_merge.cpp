@@ -100,8 +100,7 @@ class SegmentKeyReader final : public PresortedMergeReader {
         continue;
       }
       if (!column.state.ctx) {
-        column.state = column.reader->InitScan(
-          MergeReadContext(*_cs, _cache));
+        column.state = column.reader->InitScan(MergeReadContext(*_cs, _cache));
         column.scratch.emplace(column.type);
       }
       SDB_ASSERT(begin >= column.position);

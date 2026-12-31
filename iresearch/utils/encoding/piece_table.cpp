@@ -69,11 +69,11 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
     if (group.first >= classes.size() || wide) {
       break;
     }
-    wide = group.size >= 16 &&
-           std::any_of(classes.begin() + group.first,
-                       classes.begin() +
-                         std::min<size_t>(group.end, classes.size()),
-                       [](uint8_t kind) { return kind != 0; });
+    wide =
+      group.size >= 16 &&
+      std::any_of(classes.begin() + group.first,
+                  classes.begin() + std::min<size_t>(group.end, classes.size()),
+                  [](uint8_t kind) { return kind != 0; });
   }
   _stride = wide ? kPieceReach : 16;
   _rows.resize(_size * _stride);

@@ -111,7 +111,7 @@ FullScanner::FullScanner(
 
 void FullScanner::AllowAnyOrder() noexcept {
   const auto filters = _filters.Cols();
-  const auto* const only = !_bound.empty() ? _bound.front().reader
+  const auto* const only = !_bound.empty()    ? _bound.front().reader
                            : !filters.empty() ? filters.front().reader
                                               : nullptr;
   if (!_multi.empty() || !_filters.TestsColumnsOnly() ||

@@ -139,9 +139,9 @@ TEST_P(LengthScanTest, LengthsAndEmptinessNeverReadTheTexts) {
     ASSERT_EQ(irs::codecs::Kind::Texts, block.codec->kind);
     ASSERT_LT(0, block.front_size);
     ASSERT_LT(block.front_size, block.byte_size);
-    texts.push_back(inside(
-      block.file_offset + block.front_size + irs::encoding::kReadSlack,
-      block.file_offset + block.byte_size));
+    texts.push_back(
+      inside(block.file_offset + block.front_size + irs::encoding::kReadSlack,
+             block.file_offset + block.byte_size));
     ASSERT_LT(texts.back().first, texts.back().end);
     ASSERT_NE(0, block.shared_size);
     ASSERT_EQ(blocks.front().shared_offset, block.shared_offset);

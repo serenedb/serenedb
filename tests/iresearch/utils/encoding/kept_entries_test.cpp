@@ -18,13 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/kept_entries.hpp"
-
 #include <cstddef>
 #include <cstdint>
 #include <random>
 #include <vector>
 
+#include "iresearch/utils/encoding/kept_entries.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {

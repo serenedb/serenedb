@@ -101,8 +101,8 @@ IRS_FORCE_INLINE void ForEachBlockOf(duckdb::idx_t count, RowOf&& row_of,
 
 template<typename RowOf, typename ToOf>
 IRS_FORCE_INLINE void PickNulls(const uint64_t* valid, duckdb::idx_t from,
-                                duckdb::idx_t end, RowOf&& row_of,
-                                ToOf&& to_of, duckdb::ValidityMask& out) {
+                                duckdb::idx_t end, RowOf&& row_of, ToOf&& to_of,
+                                duckdb::ValidityMask& out) {
   using encoding::kBlockRows;
   std::array<uint32_t, kBlockRows> nulls;
   SDB_ASSERT(end - from <= nulls.size());
@@ -117,7 +117,12 @@ IRS_FORCE_INLINE void PickNulls(const uint64_t* valid, duckdb::idx_t from,
   }
 }
 
-enum class NullsIn : uint8_t { Nowhere, Values, RowSet, Elsewhere };
+enum class NullsIn : uint8_t {
+  Nowhere,
+  Values,
+  RowSet,
+  Elsewhere,
+};
 
 inline NullsIn TakeNullsIn(encoding::PartCursor& in) {
   auto nulls_in = static_cast<NullsIn>(in.ReadByte());
@@ -168,7 +173,8 @@ class RowNulls {
 
   bool IsNull(uint64_t row) {
     const auto* const valid = Valid(row / encoding::kBlockRows);
-    return valid && (valid[row % encoding::kBlockRows / 64] >> row % 64 & 1) == 0;
+    return valid &&
+           (valid[row % encoding::kBlockRows / 64] >> row % 64 & 1) == 0;
   }
 
   void ReadValidity(uint64_t first, duckdb::idx_t count, duckdb::Vector& result,
@@ -224,8 +230,8 @@ class RowNulls {
 };
 
 inline uint64_t RowsAtThisRate(const ColumnSegment& segment,
-                               const ColumnScanState& state,
-                               duckdb::idx_t rows, duckdb::idx_t count) {
+                               const ColumnScanState& state, duckdb::idx_t rows,
+                               duckdb::idx_t count) {
   const uint64_t left = segment.count - state.GetPositionInSegment();
   return left * rows / count;
 }
@@ -253,7 +259,9 @@ class RowKeeper {
  public:
   RowKeeper(duckdb::idx_t count, duckdb::SelectionVector& sel,
             duckdb::idx_t& sel_count)
-    : _sel{sel}, _sel_count{sel_count}, _count{count},
+    : _sel{sel},
+      _sel_count{sel_count},
+      _count{count},
       _every{sel_count == count} {
     if (_every) {
       _words.fill(0);

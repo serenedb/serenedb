@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/texts.hpp"
-
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
@@ -35,6 +33,7 @@
 #include <vector>
 
 #include "iresearch/utils/encoding/text_writer.hpp"
+#include "iresearch/utils/encoding/texts.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/encoding/guarded_part.hpp"
 
@@ -57,8 +56,7 @@ uint32_t Shared(std::string_view a, std::string_view b) {
 
 void Check(std::vector<Group> groups, bool sorted, bool compact,
            std::string* described = nullptr) {
-  NumberWriter numbers{
-    compact ? kCompactNumbers : NumberConfig{}};
+  NumberWriter numbers{compact ? kCompactNumbers : NumberConfig{}};
   TextWriter writer{numbers};
   Random gen{16};
   PiecePool pool;
@@ -198,9 +196,8 @@ TEST(TextsTest, WordsAndAddresses) {
 
 TEST(TextsTest, EveryNumberOfTexts) {
   Random gen{16};
-  for (const size_t texts :
-       {size_t{1}, size_t{2}, size_t{127}, size_t{128}, size_t{129},
-        size_t{1024}, size_t{3000}}) {
+  for (const size_t texts : {size_t{1}, size_t{2}, size_t{127}, size_t{128},
+                             size_t{129}, size_t{1024}, size_t{3000}}) {
     ASSERT_NO_FATAL_FAILURE(CheckEveryWay(Groups(2, texts, [&](size_t i) {
       return absl::StrCat("customer number ", gen() % 900, " of ", i % 11);
     })));
@@ -210,8 +207,8 @@ TEST(TextsTest, EveryNumberOfTexts) {
 TEST(TextsTest, UnicodeAndRandomBytes) {
   Random gen{17};
   ASSERT_NO_FATAL_FAILURE(CheckEveryWay(Groups(2, 6000, [&](size_t) {
-    return absl::StrCat("Straße Füße Öl \xD0\x9C\xD0\xB8\xD1\x80 ",
-                        gen() % 300, " \xE6\x97\xA5\xE6\x9C\xAC");
+    return absl::StrCat("Straße Füße Öl \xD0\x9C\xD0\xB8\xD1\x80 ", gen() % 300,
+                        " \xE6\x97\xA5\xE6\x9C\xAC");
   })));
   ASSERT_NO_FATAL_FAILURE(CheckEveryWay(
     Groups(2, 5000, [&](size_t) { return Bytes(gen, gen() % 40); })));
@@ -233,8 +230,8 @@ TEST(TextsTest, TheByteThatEndsATextInsideTexts) {
     return absl::StrCat(Ends(i % 3), "begin of row ", i % 700, Ends(gen() % 90),
                         " end", Ends(i % 5));
   })));
-  ASSERT_NO_FATAL_FAILURE(CheckEveryWay(
-    Groups(2, 3000, [&](size_t) { return Ends(gen() % 70); })));
+  ASSERT_NO_FATAL_FAILURE(
+    CheckEveryWay(Groups(2, 3000, [&](size_t) { return Ends(gen() % 70); })));
 }
 
 TEST(TextsTest, TextsThatShareLongBeginnings) {
@@ -257,8 +254,9 @@ TEST(TextsTest, RowGroupsWithNothingInCommon) {
   for (int g = 0; g != 5; ++g) {
     const auto word = Bytes(gen, 30);
     groups.push_back(Groups(1, 3000, [&](size_t i) {
-      return absl::StrCat(word, i % 100, word.substr(i % 20), g);
-    }).front());
+                       return absl::StrCat(word, i % 100, word.substr(i % 20),
+                                           g);
+                     }).front());
   }
   CheckEveryWay(groups);
 }
@@ -343,7 +341,7 @@ TEST(TextsTest, IdsOfOneShape) {
        [&](size_t i) {
          return i % 2000 == 1999 ? digits("ghijkl", 16) : hex(16);
        }},
-    };
+  };
   for (const auto& [name, text] : shapes) {
     SCOPED_TRACE(name);
     for (const size_t texts : {size_t{130}, size_t{1024}, size_t{5000}}) {
@@ -359,7 +357,8 @@ TEST(TextsTest, RisingNumbersOfAWholeRowGroup) {
   std::string how;
   Check(Groups(1, 122880,
                [](size_t i) {
-                 return absl::StrCat("Customer#", absl::Dec(i, absl::kZeroPad9));
+                 return absl::StrCat("Customer#",
+                                     absl::Dec(i, absl::kZeroPad9));
                }),
         false, false, &how);
   EXPECT_NE(std::string::npos, how.find("fields1(line)")) << how;

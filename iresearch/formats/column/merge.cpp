@@ -421,8 +421,7 @@ void ColumnMerger::OpenOrdered(OrderedInput& in, size_t si, field_id column,
   if (!in.col) {
     return;
   }
-  auto ctx =
-    MergeReadContext(*s.col_reader, _cache);
+  auto ctx = MergeReadContext(*s.col_reader, _cache);
   ctx->SetReadAhead(false);
   in.state = in.col->InitScan(std::move(ctx));
   const uint64_t total = in.col->RowCount();

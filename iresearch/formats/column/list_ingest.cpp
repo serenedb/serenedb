@@ -336,8 +336,8 @@ uint64_t ListIngest::CodeOf(const duckdb::list_entry_t& entry, uint64_t hash) {
     }
   }
   const auto rep = static_cast<uint32_t>(_reps.size());
-  _reps.emplace_back(entry.offset, ListKeys::kSource, entry.length,
-                     _next_code, head);
+  _reps.emplace_back(entry.offset, ListKeys::kSource, entry.length, _next_code,
+                     head);
   head = rep;
   return NewCode(entry, rep);
 }
@@ -396,8 +396,7 @@ void ListIngest::AddRows(const duckdb::Vector& vec,
                                                : CodeOf(entries[idx], *hash++);
           _last_code = list_code;
           if (is_tracked) {
-            _source_codes[idx].code =
-              static_cast<uint32_t>(list_code);
+            _source_codes[idx].code = static_cast<uint32_t>(list_code);
           }
           break;
       }

@@ -172,8 +172,7 @@ WrittenPart WriteNulls(const duckdb::LogicalType& type, const WriteRows& rows,
   if (!nulls.empty() && nulls.size() != row) {
     encoding::WriteRowSet(nulls, row, encoder.bytes);
   }
-  WrittenPart written{Kind::Nulls,
-                      duckdb::BaseStatistics::CreateEmpty(type)};
+  WrittenPart written{Kind::Nulls, duckdb::BaseStatistics::CreateEmpty(type)};
   written.stats.AddCounts(nulls.size(), row - nulls.size());
   return written;
 }

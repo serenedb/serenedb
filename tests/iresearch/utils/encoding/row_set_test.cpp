@@ -18,14 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/row_set.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <random>
 #include <vector>
 
+#include "iresearch/utils/encoding/row_set.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/encoding/guarded_part.hpp"
 
@@ -90,9 +89,8 @@ void Check(const std::vector<uint32_t>& members, size_t rows) {
 
 TEST(RowSetTest, EveryDensityComesBack) {
   std::mt19937 gen{5};
-  for (const size_t rows :
-       {size_t{1}, size_t{63}, size_t{1000}, size_t{1024}, size_t{1025},
-        size_t{9000}, size_t{33333}}) {
+  for (const size_t rows : {size_t{1}, size_t{63}, size_t{1000}, size_t{1024},
+                            size_t{1025}, size_t{9000}, size_t{33333}}) {
     for (const double share :
          {0.0, 0.0005, 0.01, 0.1, 0.3, 0.5, 0.7, 0.95, 0.999, 1.0}) {
       SCOPED_TRACE(testing::Message() << rows << " rows, share " << share);

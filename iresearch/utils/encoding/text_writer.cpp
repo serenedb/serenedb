@@ -136,8 +136,8 @@ size_t TextWriter::TakeSample(std::span<const std::string_view> texts,
                               double share) {
   const auto& [nodes, runs] = _beginnings;
   const size_t all = MeasurePages(texts);
-  const auto wanted = std::clamp(static_cast<double>(all) * share, kLeastSample,
-                                 kMostSample);
+  const auto wanted =
+    std::clamp(static_cast<double>(all) * share, kLeastSample, kMostSample);
   const double taken = std::min(1.0, wanted / static_cast<double>(all + 1));
   auto& [bytes, ends, order] = _sample;
   ends.clear();
@@ -239,7 +239,8 @@ size_t TextWriter::Stage(std::span<const std::string_view> texts,
     }
     for (uint32_t i = node; i != after; ++i) {
       const auto& own = nodes[i];
-      add(texts[own.first].substr(0, own.bytes)
+      add(texts[own.first]
+            .substr(0, own.bytes)
             .substr(_beginnings.BytesOf(own.parent)));
     }
     const auto run = static_cast<uint32_t>(_runs.size());
@@ -283,8 +284,8 @@ size_t TextWriter::TakeEndsOut(byte_type* text, size_t size) {
       ++end;
     }
     if (end != at) {
-      _ends.push_back({part, static_cast<uint32_t>(at),
-                       static_cast<uint32_t>(end - at)});
+      _ends.push_back(
+        {part, static_cast<uint32_t>(at), static_cast<uint32_t>(end - at)});
       at = end;
     }
   }
@@ -300,9 +301,8 @@ void TextWriter::Parse(size_t bytes) {
     const size_t begin = from;
     while (from != bytes && _parsing.size() != kRunsAtOnce) {
       const size_t least = std::min(from + run_bytes, bytes) - 1;
-      const auto* const end = static_cast<const byte_type*>(
-                                std::memchr(text + least, kTextEnd,
-                                            bytes - least)) +
+      const auto* const end = static_cast<const byte_type*>(std::memchr(
+                                text + least, kTextEnd, bytes - least)) +
                               1;
       _parsing.push_back({text + from, end, nullptr, nullptr});
       from = static_cast<size_t>(end - text);
@@ -502,8 +502,8 @@ void TextWriter::Number(const TextConfig& config, const CodeBits& bits,
   }
   _classes.assign(pool.Size(), 0);
   for (size_t rank = 0; rank != ids.size(); ++rank) {
-    _classes[ids[rank]] = static_cast<uint8_t>(
-      _book.BinOf(static_cast<uint16_t>(rank)) + 1);
+    _classes[ids[rank]] =
+      static_cast<uint8_t>(_book.BinOf(static_cast<uint16_t>(rank)) + 1);
   }
   std::array<uint16_t, kMostBins + 1> next{};
   for (size_t bin = 0; bin != _book.Bins(); ++bin) {

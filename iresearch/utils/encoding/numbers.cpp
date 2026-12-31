@@ -155,9 +155,8 @@ IRS_FORCE_INLINE void WidenAdd(const W* IRS_RESTRICT in, size_t count, U base,
 
 template<typename W, typename U>
 void WidenRuns(const W* IRS_RESTRICT in, size_t rows, U base,
-               const uint16_t* IRS_RESTRICT starts,
-               const U* IRS_RESTRICT rises, size_t count,
-               U* IRS_RESTRICT out) noexcept {
+               const uint16_t* IRS_RESTRICT starts, const U* IRS_RESTRICT rises,
+               size_t count, U* IRS_RESTRICT out) noexcept {
   constexpr size_t kStep = 16;
   size_t at = 0;
   size_t run = 0;
@@ -273,9 +272,7 @@ class LineNumbers final : public Numbers<U> {
     return true;
   }
 
-  void Describe(std::string& out) const final {
-    out += "line";
-  }
+  void Describe(std::string& out) const final { out += "line"; }
 
  private:
   PackedLine _line;
@@ -321,9 +318,9 @@ class PackedNumbers final : public Numbers<U> {
   U At(size_t index) final {
     const size_t block = index / kBlockRows;
     const auto [data, bits] = _packed.Block(block);
-    uint64_t value =
-      _bases[block] + _bias + bitpack::BlockValue<W>(data, RowsOf(block, this->Size()),
-                                             bits, index % kBlockRows);
+    uint64_t value = _bases[block] + _bias +
+                     bitpack::BlockValue<W>(data, RowsOf(block, this->Size()),
+                                            bits, index % kBlockRows);
     if (_exceptions.Any()) {
       value += _exceptions.At(index) << bits;
     }
@@ -478,8 +475,8 @@ class BinNumbers final : public Numbers<U> {
     _table.Join(in, bit, rows, ids, values);
     if constexpr (kDelta) {
       values[0] = 0;
-      PrefixSum<W, W, true>(reinterpret_cast<const uint8_t*>(values), rows, W{0},
-                            W{0}, values);
+      PrefixSum<W, W, true>(reinterpret_cast<const uint8_t*>(values), rows,
+                            W{0}, W{0}, values);
       using Signed = std::make_signed_t<W>;
       WidenAdd(reinterpret_cast<const Signed*>(values), rows, base, out);
     } else {
@@ -523,8 +520,8 @@ class BinNumbers final : public Numbers<U> {
       ReadIds(_data + _offsets[block], rows, ids);
       KeepNulls(block, rows, ids);
     }
-    std::copy_n(kept.mask.data(),
-                (RowsOf(block, this->Size()) + 63) / 64, mask);
+    std::copy_n(kept.mask.data(), (RowsOf(block, this->Size()) + 63) / 64,
+                mask);
   }
 
   void Describe(std::string& out) const final {
@@ -547,7 +544,8 @@ class BinNumbers final : public Numbers<U> {
     kept.block = block;
   }
 
-  size_t ReadIds(const byte_type* in, size_t rows, uint8_t* ids) const noexcept {
+  size_t ReadIds(const byte_type* in, size_t rows,
+                 uint8_t* ids) const noexcept {
     if (_coded) {
       return _tree.Unpack(in, 0, rows, ids);
     }
@@ -948,8 +946,7 @@ class ScaleNumbers final : public Numbers<U> {
   }
 
   U At(size_t index) final {
-    return static_cast<U>(_base +
-                          static_cast<U>(_inner->At(index)) * _factor);
+    return static_cast<U>(_base + static_cast<U>(_inner->At(index)) * _factor);
   }
 
   size_t AloneRows() const noexcept final { return _inner->AloneRows(); }
@@ -1229,8 +1226,8 @@ class TupleNumbers final : public Numbers<U> {
       _kept.resize(entries / _arity);
       for (size_t symbol = 0; symbol != _kept.size(); ++symbol) {
         const size_t at = symbol * _arity;
-        _kept[symbol] = static_cast<uint8_t>(kept[at / 64] >> at % 64 &
-                                             ((1U << _arity) - 1));
+        _kept[symbol] =
+          static_cast<uint8_t>(kept[at / 64] >> at % 64 & ((1U << _arity) - 1));
       }
     }
     const size_t rows = RowsOf(block, this->Size());
@@ -1325,8 +1322,8 @@ class DecimalNumbers final : public Numbers<U> {
     if (_step.form == DecimalForm::Divisor) {
       const double divisor = _step.divisor;
       for (size_t i = 0; i != rows; ++i) {
-        out[i] = std::bit_cast<U>(
-          static_cast<Float>(Whole(values[i]) / divisor));
+        out[i] =
+          std::bit_cast<U>(static_cast<Float>(Whole(values[i]) / divisor));
       }
     } else {
       const double factor = kPowers[_step.factor];
@@ -1338,9 +1335,7 @@ class DecimalNumbers final : public Numbers<U> {
     }
   }
 
-  U At(size_t index) final {
-    return ValueOf(_inner->At(index));
-  }
+  U At(size_t index) final { return ValueOf(_inner->At(index)); }
 
   size_t AloneRows() const noexcept final { return _inner->AloneRows(); }
 
@@ -1373,8 +1368,7 @@ class DecimalNumbers final : public Numbers<U> {
 
   IRS_FORCE_INLINE double Whole(W value) const noexcept {
     constexpr int64_t kMagic = 0x4338000000000000;
-    return std::bit_cast<double>(_base + static_cast<int64_t>(value) +
-                                 kMagic) -
+    return std::bit_cast<double>(_base + static_cast<int64_t>(value) + kMagic) -
            std::bit_cast<double>(kMagic);
   }
 
@@ -1396,7 +1390,8 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
       return std::make_unique<LineNumbers<U>>(in, size, bias);
     case NumberKind::Packed:
       return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
-        return std::make_unique<PackedNumbers<U, W>>(in, size, other != 0, bias);
+        return std::make_unique<PackedNumbers<U, W>>(in, size, other != 0,
+                                                     bias);
       });
     case NumberKind::Delta:
       return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
@@ -1472,7 +1467,7 @@ void NumberCursor<U>::Copy(size_t first, size_t count, U* out) {
   }
 }
 
-#define IRS_NUMBERS_OF(U)                                              \
+#define IRS_NUMBERS_OF(U)                                        \
   template NumbersPtr<U> OpenNumbers<U>(PartCursor&, size_t, U); \
   template class NumberCursor<U>;
 

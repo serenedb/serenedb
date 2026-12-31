@@ -42,8 +42,7 @@ class GuardedPart {
 
   explicit GuardedPart(std::span<const irs::byte_type> bytes) {
     const auto page = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
-    const size_t inside =
-      (bytes.size() + kReadable + page - 1) / page * page;
+    const size_t inside = (bytes.size() + kReadable + page - 1) / page * page;
     _size = inside + page;
     _pages = static_cast<irs::byte_type*>(
       ::mmap(nullptr, _size, PROT_READ | PROT_WRITE,

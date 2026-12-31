@@ -85,8 +85,8 @@ class KeptEntries {
           return simd::Lookup16(table, half >> 3) &
                  simd::Lookup16(kBits, half & uint8_t{7});
         };
-        return simd::MoveMask(simd::Join(verdicts(halves[0]),
-                                         verdicts(halves[1])) != uint8_t{0});
+        return simd::MoveMask(
+          simd::Join(verdicts(halves[0]), verdicts(halves[1])) != uint8_t{0});
       });
       return;
     }

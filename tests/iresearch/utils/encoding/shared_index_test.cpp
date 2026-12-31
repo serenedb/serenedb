@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/shared_index.hpp"
-
 #include <algorithm>
 #include <cstdint>
 #include <random>
@@ -27,6 +25,7 @@
 #include <vector>
 
 #include "iresearch/utils/encoding/number_writer.hpp"
+#include "iresearch/utils/encoding/shared_index.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/encoding/guarded_part.hpp"
 
@@ -159,12 +158,12 @@ TEST(SharedIndexTest, MissingRowsNeverCountAsExceptions) {
   for (size_t row = 0; row != kRows; ++row) {
     groups[row] = static_cast<uint32_t>(row % 50);
     any[row] = gen() % 3 == 0 ? 1 : 0;
-    values[row] = any[row] != 0 ? static_cast<uint32_t>(gen())
-                                : groups[row] * 7;
+    values[row] =
+      any[row] != 0 ? static_cast<uint32_t>(gen()) : groups[row] * 7;
   }
   GroupedValues<uint32_t> grouped;
-  ASSERT_TRUE(GroupValues<uint32_t>(values, any, groups, 50, Unseen::Repeated,
-                                    grouped));
+  ASSERT_TRUE(
+    GroupValues<uint32_t>(values, any, groups, 50, Unseen::Repeated, grouped));
   EXPECT_TRUE(grouped.rows.empty());
   for (uint32_t group = 0; group != 50; ++group) {
     EXPECT_EQ(group * 7, grouped.usual[group]);

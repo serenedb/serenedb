@@ -84,18 +84,18 @@ IRS_TARGET_AVX512_VBMI2 size_t JoinSixteen(const byte_type* in, size_t& bit,
     sums = _mm512_add_epi32(sums, _mm512_alignr_epi32(sums, zero, 14));
     sums = _mm512_add_epi32(sums, _mm512_alignr_epi32(sums, zero, 12));
     sums = _mm512_add_epi32(sums, _mm512_alignr_epi32(sums, zero, 8));
-    const auto place = _mm512_add_epi32(
-      _mm512_sub_epi32(sums, each),
-      _mm512_set1_epi32(static_cast<int>(bit % 8)));
+    const auto place =
+      _mm512_add_epi32(_mm512_sub_epi32(sums, each),
+                       _mm512_set1_epi32(static_cast<int>(bit % 8)));
     const auto bytes = _mm512_add_epi8(
       _mm512_shuffle_epi8(_mm512_srli_epi32(place, 3), spread), steps);
     const auto window = _mm512_loadu_si512(in + bit / 8);
     auto lanes = _mm512_permutexvar_epi8(bytes, window);
     lanes = _mm512_srlv_epi32(lanes, _mm512_and_si512(place, seven));
-    lanes = _mm512_and_si512(lanes,
-                             _mm512_permutexvar_epi32(id_lanes, mask_table));
-    lanes = _mm512_add_epi32(lanes,
-                             _mm512_permutexvar_epi32(id_lanes, low_table));
+    lanes =
+      _mm512_and_si512(lanes, _mm512_permutexvar_epi32(id_lanes, mask_table));
+    lanes =
+      _mm512_add_epi32(lanes, _mm512_permutexvar_epi32(id_lanes, low_table));
     StoreLanes(lanes, out + i);
     const auto both = _mm_sad_epu8(width, _mm_setzero_si128());
     bit += static_cast<size_t>(_mm_cvtsi128_si64(both)) +
@@ -116,8 +116,8 @@ IRS_TARGET_AVX512_VBMI2 size_t JoinEight(const byte_type* in, size_t& bit,
   const auto mask_b = _mm512_loadu_si512(masks + 8);
   const auto width_table =
     _mm_loadu_si128(reinterpret_cast<const __m128i*>(widths));
-  const auto spread = _mm512_set4_epi64(0x0808080808080808, 0,
-                                        0x0808080808080808, 0);
+  const auto spread =
+    _mm512_set4_epi64(0x0808080808080808, 0, 0x0808080808080808, 0);
   const auto steps = _mm512_set1_epi64(0x0706050403020100);
   const auto seven = _mm512_set1_epi64(7);
   const auto zero = _mm512_setzero_si512();
@@ -138,14 +138,13 @@ IRS_TARGET_AVX512_VBMI2 size_t JoinEight(const byte_type* in, size_t& bit,
     const auto window = _mm512_loadu_si512(in + bit / 8);
     auto lanes = _mm512_permutexvar_epi8(bytes, window);
     lanes = _mm512_srlv_epi64(lanes, _mm512_and_si512(place, seven));
-    lanes = _mm512_and_si512(lanes,
-                             _mm512_permutex2var_epi64(mask_a, id_lanes, mask_b));
+    lanes = _mm512_and_si512(
+      lanes, _mm512_permutex2var_epi64(mask_a, id_lanes, mask_b));
     lanes = _mm512_add_epi64(lanes,
                              _mm512_permutex2var_epi64(low_a, id_lanes, low_b));
     _mm512_storeu_si512(out + i, lanes);
-    bit += static_cast<size_t>(
-      _mm_cvtsi128_si64(_mm_sad_epu8(_mm_move_epi64(width),
-                                     _mm_setzero_si128())));
+    bit += static_cast<size_t>(_mm_cvtsi128_si64(
+      _mm_sad_epu8(_mm_move_epi64(width), _mm_setzero_si128())));
   }
   return i;
 }
@@ -163,21 +162,20 @@ size_t JoinTwoFours(const byte_type* in, size_t& bit, size_t count,
   const auto low_a = simd::Load<U32x8>(lows);
   const auto low_b = simd::Load<U32x8>(lows + 8);
   const auto width_table = simd::Load<U8x16>(widths);
-  const U8x32 spread = std::bit_cast<U8x32>(
-    U32x8{0, 0x04040404, 0x08080808, 0x0C0C0C0C, 0, 0x04040404, 0x08080808,
-          0x0C0C0C0C});
+  const U8x32 spread =
+    std::bit_cast<U8x32>(U32x8{0, 0x04040404, 0x08080808, 0x0C0C0C0C, 0,
+                               0x04040404, 0x08080808, 0x0C0C0C0C});
   size_t i = 0;
   for (; i + 8 <= count; i += 8) {
-    const auto id = std::bit_cast<U8x16>(
-      simd::U64x2{ReadAs<uint64_t>(ids + i), 0});
+    const auto id =
+      std::bit_cast<U8x16>(simd::U64x2{ReadAs<uint64_t>(ids + i), 0});
     const auto width = simd::Lookup16(width_table, id);
     const auto narrow = std::bit_cast<std::array<simd::U8x8, 2>>(id)[0];
     const auto id_lanes = __builtin_convertvector(narrow, U32x8);
     const auto each = __builtin_convertvector(
       (std::bit_cast<std::array<simd::U8x8, 2>>(width)[0]), U32x8);
     const U32x8 zero{};
-    U32x8 before =
-      __builtin_shufflevector(each, zero, 8, 0, 1, 2, 8, 4, 5, 6);
+    U32x8 before = __builtin_shufflevector(each, zero, 8, 0, 1, 2, 8, 4, 5, 6);
     before += __builtin_shufflevector(each, zero, 8, 8, 0, 1, 8, 8, 4, 5);
     before += __builtin_shufflevector(each, zero, 8, 8, 8, 0, 8, 8, 8, 4);
     const size_t next = bit + before[3] + each[3];
@@ -188,9 +186,9 @@ size_t JoinTwoFours(const byte_type* in, size_t& bit, size_t count,
     const auto there = static_cast<uint32_t>(next % 8);
     const U32x8 place =
       before + U32x8{here, here, here, here, there, there, there, there};
-    const auto bytes = simd::Lookup16PerHalf(
-                         std::bit_cast<U8x32>(place >> 3), spread) +
-                       std::bit_cast<U8x32>(zero + 0x03020100U);
+    const auto bytes =
+      simd::Lookup16PerHalf(std::bit_cast<U8x32>(place >> 3), spread) +
+      std::bit_cast<U8x32>(zero + 0x03020100U);
     auto lanes =
       std::bit_cast<U32x8>(simd::Lookup16PerHalf(window, bytes)) >> (place & 7);
     lanes &= ~(~zero << each);
@@ -198,8 +196,7 @@ size_t JoinTwoFours(const byte_type* in, size_t& bit, size_t count,
     const auto low = (simd::Permute(low_a, id_lanes & 7) & ~far) |
                      (simd::Permute(low_b, id_lanes & 7) & far);
     lanes += low;
-    simd::Store(out + i,
-                __builtin_convertvector(lanes, simd::Vec<U, 8>));
+    simd::Store(out + i, __builtin_convertvector(lanes, simd::Vec<U, 8>));
     bit = end;
   }
   return i;
@@ -258,8 +255,8 @@ void BinTable<U>::Join(const byte_type* in, size_t bit, size_t count,
       if (HasAvx512Vbmi2()) {
         alignas(64) uint32_t masks[kMostBins];
         std::copy(_masks.begin(), _masks.end(), masks);
-        i = JoinSixteen<U>(in, bit, count, ids, lows, masks, _widths.data(),
-                           out);
+        i =
+          JoinSixteen<U>(in, bit, count, ids, lows, masks, _widths.data(), out);
       } else {
         i = JoinTwoFours<U>(in, bit, count, ids, lows, _widths.data(), out);
       }
@@ -314,8 +311,7 @@ size_t BinTable<U>::BitsBefore(const uint8_t* ids,
     for (; i + sizeof(simd::U8x32) <= count; i += sizeof(simd::U8x32)) {
       const auto found =
         simd::Lookup16(widths, simd::Load<simd::U8x32>(ids + i));
-      const auto wide =
-        __builtin_convertvector(found, simd::Vec<uint16_t, 32>);
+      const auto wide = __builtin_convertvector(found, simd::Vec<uint16_t, 32>);
       bits += static_cast<size_t>(__builtin_reduce_add(wide));
     }
   }

@@ -38,8 +38,7 @@ using SymbolDepths = std::array<uint8_t, kMostSymbols>;
 
 SymbolDepths DepthsFor(std::span<const uint64_t> counts) noexcept;
 
-using PivotSides =
-  std::array<std::array<uint8_t, kMostSymbols>, kMostSymbols>;
+using PivotSides = std::array<std::array<uint8_t, kMostSymbols>, kMostSymbols>;
 
 class PivotTree {
  public:

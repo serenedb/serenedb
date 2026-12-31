@@ -27,18 +27,16 @@
 
 namespace irs::bitpack {
 
-#define IRS_PACKED_BLOCK_OF(T)                                               \
-  template const BlockKernels<T>& BlockKernelsOf<T>(BlockLevel) noexcept;    \
-  template void PackBlock(const T*, size_t, unsigned, T, byte_type*)         \
-    noexcept;                                                                \
-  template void UnpackBlock(const byte_type*, size_t, unsigned, T, T*)       \
-    noexcept;                                                                \
-  template void PackSteps(const T*, size_t, unsigned, T, byte_type*)         \
-    noexcept;                                                                \
-  template void UnpackSteps(const byte_type*, size_t, unsigned, T, T, T*)    \
-    noexcept;                                                                \
-  template void SumSteps(const byte_type*, unsigned, T, T, StepLanes<T>&)    \
-    noexcept;
+#define IRS_PACKED_BLOCK_OF(T)                                                 \
+  template const BlockKernels<T>& BlockKernelsOf<T>(BlockLevel) noexcept;      \
+  template void PackBlock(const T*, size_t, unsigned, T, byte_type*) noexcept; \
+  template void UnpackBlock(const byte_type*, size_t, unsigned, T,             \
+                            T*) noexcept;                                      \
+  template void PackSteps(const T*, size_t, unsigned, T, byte_type*) noexcept; \
+  template void UnpackSteps(const byte_type*, size_t, unsigned, T, T,          \
+                            T*) noexcept;                                      \
+  template void SumSteps(const byte_type*, unsigned, T, T,                     \
+                         StepLanes<T>&) noexcept;
 
 IRS_PACKED_BLOCK_OF(uint8_t)
 IRS_PACKED_BLOCK_OF(uint16_t)

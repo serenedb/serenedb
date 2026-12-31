@@ -38,8 +38,7 @@ std::optional<std::string_view> TextLookup::KeyOf(const Value& constant) const {
 }
 
 bool FindComparedEntries(TextLookup& lookup, ExpressionType comparison,
-                         const Value& constant,
-                         irs::EntryRanges& out) {
+                         const Value& constant, irs::EntryRanges& out) {
   if (constant.IsNull()) {
     out.clear();
     return true;

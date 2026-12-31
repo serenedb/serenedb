@@ -125,8 +125,8 @@ template<typename T>
 void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t offset) {
-  auto& scan =
-    state.GetOrCreateSegmentState<PlainScan>([&] { return InitScan<T>(segment); });
+  auto& scan = state.GetOrCreateSegmentState<PlainScan>(
+    [&] { return InitScan<T>(segment); });
   const auto* const from = scan.template Values<T>();
   auto* const out = duckdb::FlatVector::GetDataMutable<T>(result) + offset;
   for (idx_t i = 0; i < count; ++i) {

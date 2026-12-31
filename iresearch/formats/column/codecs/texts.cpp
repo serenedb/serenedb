@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/encoding/texts.hpp"
+
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -49,7 +51,6 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/kept_entries.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
-#include "iresearch/utils/encoding/texts.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/stream_copy.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -139,8 +140,7 @@ struct OpenedPool final : SegmentScanState {
 
 std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
   auto* const kept = segment.shared_state;
-  if (kept && kept->opened &&
-      kept->cache_id == segment.cache_slot.cache_id &&
+  if (kept && kept->opened && kept->cache_id == segment.cache_slot.cache_id &&
       kept->offset == segment.shared_offset &&
       kept->size == segment.shared_size) {
     return std::static_pointer_cast<const OpenedPool>(kept->opened);
@@ -474,10 +474,9 @@ class Entries {
     }
     if constexpr (kKept) {
       if (Fits()) {
-        KeepDictionary(
-          _slot, _dictionary,
-          _part.RawBytes() +
-            Size() * (sizeof(string_t) + sizeof(duckdb::hash_t)));
+        KeepDictionary(_slot, _dictionary,
+                       _part.RawBytes() +
+                         Size() * (sizeof(string_t) + sizeof(duckdb::hash_t)));
       }
     }
   }
@@ -535,10 +534,9 @@ class EntryLookup final : public duckdb::TextLookup {
  private:
   template<typename Before>
   uint32_t Bound(Before&& before) {
-    const size_t pages =
-      PartitionIndex(0, _texts.Pages(), [&](size_t page) {
-        return before(_texts.ReadOne(page * kPageTexts));
-      });
+    const size_t pages = PartitionIndex(0, _texts.Pages(), [&](size_t page) {
+      return before(_texts.ReadOne(page * kPageTexts));
+    });
     if (pages == 0) {
       return kFirstEntry;
     }
@@ -550,8 +548,8 @@ class EntryLookup final : public duckdb::TextLookup {
     }
     const size_t in_page =
       PartitionIndex(0, _texts.TextsIn(page), [&](size_t i) {
-        return before(std::string_view{_bytes.data() + _ends[i],
-                                       _ends[i + 1] - _ends[i]});
+        return before(
+          std::string_view{_bytes.data() + _ends[i], _ends[i + 1] - _ends[i]});
       });
     return static_cast<uint32_t>(page * kPageTexts + in_page + kFirstEntry);
   }
@@ -685,8 +683,7 @@ class TextScan final : public SegmentScanState {
   void Select(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset,
               const duckdb::SelectionVector& sel, idx_t sel_count,
               ScanVectorType scan_type, uint64_t expected) {
-    if (_part.Dictionary() &&
-        scan_type == ScanVectorType::SCAN_ENTIRE_VECTOR &&
+    if (_part.Dictionary() && scan_type == ScanVectorType::SCAN_ENTIRE_VECTOR &&
         ServesWhole(expected)) {
       const auto& codes = Codes(first, count);
       _codes->SliceInPlace(sel, sel_count);
@@ -939,24 +936,25 @@ class TextScan final : public SegmentScanState {
       return;
     }
     Resolve(_entries.Ready(), [&]<bool kReady> {
-      ForEachCodes(first, count, [&](const Piece& piece, const uint32_t* codes) {
-        auto* const to = out + piece.done;
-        const auto write = [&](idx_t i) IRS_FORCE_INLINE {
-          if constexpr (!kReady) {
-            _entries.NeedEntry(codes[i]);
-          }
-          to[i] = values[codes[i]];
-        };
-        const auto* const valid = _part.Nulls().Valid(piece.block);
-        if (!valid) {
-          for (idx_t i = 0; i < piece.rows; ++i) {
-            write(i);
-          }
-          return;
-        }
-        ForEachValid(valid, piece, write);
-        _part.Nulls().CopyValidity(piece, result, offset);
-      });
+      ForEachCodes(first, count,
+                   [&](const Piece& piece, const uint32_t* codes) {
+                     auto* const to = out + piece.done;
+                     const auto write = [&](idx_t i) IRS_FORCE_INLINE {
+                       if constexpr (!kReady) {
+                         _entries.NeedEntry(codes[i]);
+                       }
+                       to[i] = values[codes[i]];
+                     };
+                     const auto* const valid = _part.Nulls().Valid(piece.block);
+                     if (!valid) {
+                       for (idx_t i = 0; i < piece.rows; ++i) {
+                         write(i);
+                       }
+                       return;
+                     }
+                     ForEachValid(valid, piece, write);
+                     _part.Nulls().CopyValidity(piece, result, offset);
+                   });
     });
     _entries.Refer(result);
   }
@@ -1012,28 +1010,28 @@ class TextScan final : public SegmentScanState {
       return;
     }
     Resolve(_entries.Ready(), [&]<bool kReady> {
-      ForEachCodes(first, count, [&](const Piece& piece, const uint32_t* codes) {
-        const auto end = piece.done + piece.rows;
-        const auto* const valid = _part.Nulls().Valid(piece.block);
-        for (; i < sel_count; ++i) {
-          const auto row = sel.get_index(i);
-          if (row >= end) {
-            return;
+      ForEachCodes(
+        first, count, [&](const Piece& piece, const uint32_t* codes) {
+          const auto end = piece.done + piece.rows;
+          const auto* const valid = _part.Nulls().Valid(piece.block);
+          for (; i < sel_count; ++i) {
+            const auto row = sel.get_index(i);
+            if (row >= end) {
+              return;
+            }
+            const auto at = piece.at + (row - piece.done);
+            const bool there = !valid || (valid[at / 64] >> at % 64 & 1) != 0;
+            const auto to = place_of(i, there);
+            if (!there) {
+              continue;
+            }
+            const auto code = codes[row - piece.done];
+            if constexpr (!kReady) {
+              _entries.NeedEntry(code);
+            }
+            out[to] = values[code];
           }
-          const auto at = piece.at + (row - piece.done);
-          const bool there =
-            !valid || (valid[at / 64] >> at % 64 & 1) != 0;
-          const auto to = place_of(i, there);
-          if (!there) {
-            continue;
-          }
-          const auto code = codes[row - piece.done];
-          if constexpr (!kReady) {
-            _entries.NeedEntry(code);
-          }
-          out[to] = values[code];
-        }
-      });
+        });
     });
     _entries.Refer(result);
   }
@@ -1077,8 +1075,7 @@ class TextScan final : public SegmentScanState {
 
   template<typename PlaceOf>
   void SelectRows(uint64_t first, const duckdb::SelectionVector& sel,
-                  idx_t sel_count, duckdb::Vector& result,
-                  PlaceOf&& place_of) {
+                  idx_t sel_count, duckdb::Vector& result, PlaceOf&& place_of) {
     constexpr idx_t kFew = 4;
     auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
     auto& nulls = _part.Nulls();
@@ -1214,8 +1211,8 @@ class TextScan final : public SegmentScanState {
   }
 
   void KeepSomeRows(duckdb::FilterExecutor& executor, uint64_t first,
-                    idx_t count, duckdb::SelectionVector& sel,
-                    idx_t& sel_count, uint64_t candidates) {
+                    idx_t count, duckdb::SelectionVector& sel, idx_t& sel_count,
+                    uint64_t candidates) {
     const auto judged = [&](std::vector<uint64_t>& mask, uint32_t entry) {
       return (mask[entry / 64] >> entry % 64 & 1) != 0;
     };
@@ -1365,8 +1362,7 @@ class TextScan final : public SegmentScanState {
     if (bound_moves ||
         !codes->Filter(piece.block, candidates, by_code, mask.data())) {
       const bool whole = piece.rows == kBlockRows;
-      _kept.Mask(whole ? Decode(first, count, piece)
-                       : codes.Block(piece.block),
+      _kept.Mask(whole ? Decode(first, count, piece) : codes.Block(piece.block),
                  encoding::RowsOf(piece.block, _part.Rows()), mask.data());
     }
     if (const auto* const valid = _part.Nulls().Valid(piece.block)) {
@@ -1394,9 +1390,9 @@ class TextScan final : public SegmentScanState {
 
 uint64_t ExpectedRows(const ColumnSegment& segment,
                       const ColumnScanState& state, idx_t rows, idx_t count) {
-  return std::min<uint64_t>(RowsAtThisRate(segment, state, rows, count),
-                            std::max(state.rows_expected,
-                                     state.rows_read + rows));
+  return std::min<uint64_t>(
+    RowsAtThisRate(segment, state, rows, count),
+    std::max(state.rows_expected, state.rows_read + rows));
 }
 
 template<ColumnOutput O>

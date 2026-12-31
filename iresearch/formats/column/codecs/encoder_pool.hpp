@@ -48,8 +48,8 @@ struct Encoder {
 
   template<typename U>
   std::span<U> Values(size_t count) {
-    const size_t words = (count * sizeof(U) + sizeof(uint64_t) - 1) /
-                         sizeof(uint64_t);
+    const size_t words =
+      (count * sizeof(U) + sizeof(uint64_t) - 1) / sizeof(uint64_t);
     return {reinterpret_cast<U*>(RoomFor(values, words)), count};
   }
 };

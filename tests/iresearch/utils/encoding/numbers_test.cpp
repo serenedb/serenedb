@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/encoding/numbers.hpp"
-
 #include <absl/strings/match.h>
 
 #include <algorithm>
@@ -36,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/utils/encoding/number_writer.hpp"
+#include "iresearch/utils/encoding/numbers.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/encoding/guarded_part.hpp"
 
@@ -108,16 +107,14 @@ std::vector<Pattern<U>> Patterns() {
      }},
     {"skewed",
      [](size_t n, Random& gen) {
-       return Fill<U>(n, [&](size_t) {
-         return gen() >> (63 - gen() % (8 * sizeof(U)));
-       });
+       return Fill<U>(
+         n, [&](size_t) { return gen() >> (63 - gen() % (8 * sizeof(U))); });
      }},
     {"mostly one value",
      [](size_t n, Random& gen) {
        const auto usual = gen();
-       return Fill<U>(n, [&](size_t) {
-         return gen() % 50 == 0 ? gen() % 1000 : usual;
-       });
+       return Fill<U>(
+         n, [&](size_t) { return gen() % 50 == 0 ? gen() % 1000 : usual; });
      }},
     {"few scattered values",
      [](size_t n, Random& gen) {
@@ -125,7 +122,8 @@ std::vector<Pattern<U>> Patterns() {
        for (auto& value : known) {
          value = gen();
        }
-       return Fill<U>(n, [&](size_t) { return known[gen() % 40 * gen() % 40]; });
+       return Fill<U>(n,
+                      [&](size_t) { return known[gen() % 40 * gen() % 40]; });
      }},
     {"many scattered values",
      [](size_t n, Random& gen) {
@@ -209,7 +207,14 @@ std::vector<Pattern<U>> Patterns() {
   };
 }
 
-enum class Missing { None, Few, Half, First, Last, AllButOne };
+enum class Missing {
+  None,
+  Few,
+  Half,
+  First,
+  Last,
+  AllButOne,
+};
 
 std::vector<uint8_t> MissingRows(Missing missing, size_t rows, Random& gen) {
   std::vector<uint8_t> any;
@@ -334,9 +339,9 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
   }
 }
 
-constexpr std::array<Missing, 6> kMissing{
-  Missing::None,  Missing::Few,  Missing::Half,
-  Missing::First, Missing::Last, Missing::AllButOne};
+constexpr std::array<Missing, 6> kMissing{Missing::None, Missing::Few,
+                                          Missing::Half, Missing::First,
+                                          Missing::Last, Missing::AllButOne};
 
 template<typename U>
 class NumbersTest : public ::testing::Test {};
@@ -347,8 +352,7 @@ TYPED_TEST_SUITE(NumbersTest, Stored);
 TYPED_TEST(NumbersTest, EveryPatternAndSizeComesBack) {
   using U = TypeParam;
   Random gen{9};
-  const std::array configs{NumberConfig{},
-                           kCompactNumbers};
+  const std::array configs{NumberConfig{}, kCompactNumbers};
   for (const auto& pattern : Patterns<U>()) {
     for (const size_t rows :
          {size_t{1}, size_t{2}, size_t{33}, size_t{1023}, size_t{1024},
@@ -499,17 +503,15 @@ TYPED_TEST(DecimalsTest, EveryFloatComesBackBitForBit) {
   };
   std::string first;
   for (size_t shape = 0; shape != shapes.size(); ++shape) {
-    for (const size_t rows : {size_t{1}, size_t{700}, size_t{1025},
-                              size_t{30000}}) {
+    for (const size_t rows :
+         {size_t{1}, size_t{700}, size_t{1025}, size_t{30000}}) {
       std::vector<U> values(rows);
       for (size_t i = 0; i != rows; ++i) {
         values[i] = std::bit_cast<U>(shapes[shape](i));
       }
-      for (const auto& config :
-           {NumberConfig{},
-            kCompactNumbers}) {
-        SCOPED_TRACE(testing::Message() << "shape " << shape << ", " << rows
-                                        << " rows");
+      for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+        SCOPED_TRACE(testing::Message()
+                     << "shape " << shape << ", " << rows << " rows");
         std::string text;
         ASSERT_NO_FATAL_FAILURE(Check(values, {}, config, true, gen, &text));
         first = shape == 0 && first.empty() && rows == 30000 ? text : first;

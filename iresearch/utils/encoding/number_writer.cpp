@@ -20,6 +20,10 @@
 
 #include "iresearch/utils/encoding/number_writer.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -29,10 +33,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
@@ -348,8 +348,8 @@ class BlockEntries {
     for (size_t i = 0; i != rows; ++i) {
       const auto at = static_cast<U>(values[i] - least);
       const uint64_t below = (uint64_t{1} << at % 64) - 1;
-      places[i] = static_cast<uint16_t>(
-        _before[at / 64] + std::popcount(_marks[at / 64] & below));
+      places[i] = static_cast<uint16_t>(_before[at / 64] +
+                                        std::popcount(_marks[at / 64] & below));
     }
     return rank;
   }
@@ -425,9 +425,9 @@ struct Outside {
 
 template<typename U>
 unsigned WidthFor(const U* rests, size_t rows, unsigned top) noexcept {
-  return BestWidth(rests, rows, top, [&](size_t outside) {
-           return 8.0 * ShapeOf(outside, rows).bytes;
-         })
+  return BestWidth(
+           rests, rows, top,
+           [&](size_t outside) { return 8.0 * ShapeOf(outside, rows).bytes; })
     .bits;
 }
 
@@ -552,15 +552,14 @@ struct NumberWriter::State {
     inner.off |= off;
     const Outlook outlook{
       .size = values.size(),
-      .changes = static_cast<double>(facts.changes) /
-                 static_cast<double>(values.size()),
+      .changes =
+        static_cast<double>(facts.changes) / static_cast<double>(values.size()),
       .type_bits = 8 * sizeof(U),
       .floats = input.floats,
       .dense = input.dense,
     };
-    const auto options =
-      Estimate(SampleOf(values, facts, config.sampled_blocks), outlook, inner,
-               depth);
+    const auto options = Estimate(
+      SampleOf(values, facts, config.sampled_blocks), outlook, inner, depth);
     return config.looks_twice && depth == kDeepest
              ? WriteBest(input, facts, options, off, out)
              : WriteAs(input, facts, options.front(), depth, off, out);
@@ -723,8 +722,9 @@ struct NumberWriter::State {
     uint64_t reach = 0;
     for (size_t block = 0; block != facts.least.size(); ++block) {
       const U first = values[block * kBlockRows];
-      reach = std::max({reach, uint64_t{static_cast<U>(facts.most[block] - first)},
-                        uint64_t{static_cast<U>(first - facts.least[block])}});
+      reach =
+        std::max({reach, uint64_t{static_cast<U>(facts.most[block] - first)},
+                  uint64_t{static_cast<U>(first - facts.least[block])}});
     }
     return std::min(WordFor(WidthOf(reach) + 1), kWordOf<U>);
   }
@@ -780,17 +780,15 @@ struct NumberWriter::State {
             reach, uint64_t{std::min(away, static_cast<U>(U{0} - away))});
         }
       } else {
-        reach = std::max({reach,
-                          uint64_t{static_cast<U>(facts.most[block] - from[0])},
-                          uint64_t{static_cast<U>(from[0] -
-                                                  facts.least[block])}});
+        reach = std::max(
+          {reach, uint64_t{static_cast<U>(facts.most[block] - from[0])},
+           uint64_t{static_cast<U>(from[0] - facts.least[block])}});
       }
       widest = std::max(widest, bits);
       offsets[block + 1] = offsets[block] + bits;
     }
-    const unsigned word =
-      std::min(std::max(WordFor(widest), WordFor(WidthOf(reach) + 1)),
-               kWordOf<U>);
+    const unsigned word = std::min(
+      std::max(WordFor(widest), WordFor(WidthOf(reach) + 1)), kWordOf<U>);
     PutHead(out, NumberKind::Delta, word, outside.rows.empty() ? 0 : 1);
     WritePackedLine(offsets, out);
     WritePackedLine(firsts, out);
@@ -820,10 +818,11 @@ struct NumberWriter::State {
   Written WriteBins(const NumberInput<U>& input, const Facts<U>& facts,
                     bool based, Buffer& out) {
     const unsigned word =
-      kDelta ? ReachOf(input.values, facts)
-             : std::min(WordFor(WidthOf(static_cast<U>(facts.all_most -
-                                                       facts.all_least))),
-                        kWordOf<U>);
+      kDelta
+        ? ReachOf(input.values, facts)
+        : std::min(
+            WordFor(WidthOf(static_cast<U>(facts.all_most - facts.all_least))),
+            kWordOf<U>);
     return WithWord(word, [&]<typename W> {
       if constexpr (sizeof(W) <= sizeof(U)) {
         return WriteBinsAs<kDelta, U, W>(input, facts, based, out);
@@ -928,8 +927,8 @@ struct NumberWriter::State {
     unsigned widest = 0;
     for (size_t bin = 0; bin != bins; ++bin) {
       if (counts[bin] != 0) {
-        widths[bin] = static_cast<uint8_t>(
-          WidthOf(static_cast<W>(tops[bin] - lows[bin])));
+        widths[bin] =
+          static_cast<uint8_t>(WidthOf(static_cast<W>(tops[bin] - lows[bin])));
         widest = std::max<unsigned>(widest, widths[bin]);
       }
     }
@@ -974,10 +973,9 @@ struct NumberWriter::State {
       }
       offsets[block + 1] = offsets[block] + (bits + 7) / 8;
     }
-    PutHead(out, kDelta ? NumberKind::DeltaBins : NumberKind::Bins,
-            kWordOf<W>);
-    out.push_back(static_cast<byte_type>(bins - 1 + (coded ? 16 : 0) +
-                                         (holds ? 32 : 0)));
+    PutHead(out, kDelta ? NumberKind::DeltaBins : NumberKind::Bins, kWordOf<W>);
+    out.push_back(
+      static_cast<byte_type>(bins - 1 + (coded ? 16 : 0) + (holds ? 32 : 0)));
     if (coded) {
       tree.Write(out);
     }
@@ -1125,19 +1123,19 @@ struct NumberWriter::State {
         ranked[code] = {n - counts[code], code};
       }
       const size_t top = std::min<size_t>(size, 256);
-      std::nth_element(ranked.begin(),
-                       ranked.begin() + static_cast<ptrdiff_t>(top - 1),
-                       ranked.end(), [&](const auto& a, const auto& b) {
-                         return a.first != b.first
-                                  ? a.first < b.first
-                                  : entries[a.second] < entries[b.second];
-                       });
+      std::nth_element(
+        ranked.begin(), ranked.begin() + static_cast<ptrdiff_t>(top - 1),
+        ranked.end(), [&](const auto& a, const auto& b) {
+          return a.first != b.first ? a.first < b.first
+                                    : entries[a.second] < entries[b.second];
+        });
       const auto by_value = [&](const auto& a, const auto& b) {
         return entries[a.second] < entries[b.second];
       };
       std::sort(ranked.begin(), ranked.begin() + static_cast<ptrdiff_t>(top),
                 [&](const auto& a, const auto& b) {
-                  return a.first != b.first ? a.first < b.first : by_value(a, b);
+                  return a.first != b.first ? a.first < b.first
+                                            : by_value(a, b);
                 });
       std::sort(ranked.begin() + static_cast<ptrdiff_t>(top), ranked.end(),
                 by_value);
@@ -1218,11 +1216,10 @@ struct NumberWriter::State {
     if (traced) {
       absl::StrAppend(&trace, "lists", entries.size() / (ends.size() - 1), "(");
     }
-    double nanos =
-      ReadNanos::kLists * static_cast<double>(n) +
-      Write<U>({.values = entries, .floats = input.floats}, Deeper(depth),
-               off | Bit(NumberKind::Lists), out)
-        .nanos;
+    double nanos = ReadNanos::kLists * static_cast<double>(n) +
+                   Write<U>({.values = entries, .floats = input.floats},
+                            Deeper(depth), off | Bit(NumberKind::Lists), out)
+                     .nanos;
     Note(", ");
     const uint32_t inner = off | Bit(NumberKind::Lists) |
                            Bit(NumberKind::Dictionary) | Bit(NumberKind::Cut);
@@ -1318,9 +1315,8 @@ struct NumberWriter::State {
     PutHead(out, NumberKind::Patch);
     WriteRowSet(rows, input.values.size(), out);
     Note("usual(");
-    const auto written =
-      Write<U>({.values = others, .floats = input.floats}, Deeper(depth), off,
-               out);
+    const auto written = Write<U>({.values = others, .floats = input.floats},
+                                  Deeper(depth), off, out);
     Note(")");
     const bool was = std::exchange(traced, false);
     const std::array<U, 1> same{usual};
@@ -1380,7 +1376,8 @@ struct NumberWriter::State {
     using Signed = std::make_signed_t<U>;
     const size_t n = values.size();
     const auto step = [&](size_t i) {
-      return static_cast<Signed>(static_cast<U>(values[i] - values[i - stride]));
+      return static_cast<Signed>(
+        static_cast<U>(values[i] - values[i - stride]));
     };
     auto least = std::numeric_limits<Signed>::max();
     for (size_t i = 0; i != n; ++i) {
@@ -1521,16 +1518,15 @@ struct NumberWriter::State {
     int64_t most = std::numeric_limits<int64_t>::min();
     for (size_t i = 0; i != n; ++i) {
       const auto value = std::bit_cast<F>(input.values[i]);
-      const double scaled =
-        step.form == DecimalForm::Divisor
-          ? static_cast<double>(value) * step.divisor
-          : static_cast<double>(value) * kPowers[step.exponent] *
-              kInversePowers[step.factor];
+      const double scaled = step.form == DecimalForm::Divisor
+                              ? static_cast<double>(value) * step.divisor
+                              : static_cast<double>(value) *
+                                  kPowers[step.exponent] *
+                                  kInversePowers[step.factor];
       const bool fits = std::fabs(scaled) < 0x1p51;
       const int64_t number = fits ? std::llround(scaled) : 0;
-      if (any[i] == 0 &&
-          (!fits || std::bit_cast<U>(DecimalValue<F>(step, number)) !=
-                      input.values[i])) {
+      if (any[i] == 0 && (!fits || std::bit_cast<U>(DecimalValue<F>(
+                                     step, number)) != input.values[i])) {
         any[i] = 1;
         rows.push_back(static_cast<uint32_t>(i));
         others.push_back(input.values[i]);
@@ -1632,10 +1628,10 @@ void NumberWriter::WriteGrouped(const GroupedValues<U>& grouped,
   _state->WriteGrouped<U>(grouped, index, rows, floats, out);
 }
 
-#define IRS_NUMBER_WRITER_OF(U)                                              \
-  template Written NumberWriter::Write<U>(const NumberInput<U>&, Buffer&);   \
-  template double NumberWriter::Bits<U>(std::span<const U>, bool);           \
-  template void NumberWriter::WriteGrouped<U>(                               \
+#define IRS_NUMBER_WRITER_OF(U)                                            \
+  template Written NumberWriter::Write<U>(const NumberInput<U>&, Buffer&); \
+  template double NumberWriter::Bits<U>(std::span<const U>, bool);         \
+  template void NumberWriter::WriteGrouped<U>(                             \
     const GroupedValues<U>&, const SharedIndex&, size_t, bool, Buffer&);
 
 IRS_NUMBER_WRITER_OF(uint8_t)

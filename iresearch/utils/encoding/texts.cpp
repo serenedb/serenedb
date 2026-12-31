@@ -139,8 +139,8 @@ void Texts::ReadFields(size_t page, char* out, uint32_t* ends, size_t bytes) {
          static_cast<uint32_t>(std::min<size_t>(
            std::max(size, bytes), std::numeric_limits<uint32_t>::max())));
   const size_t first = page * kPageTexts;
-  const auto others = _others ? _others->In(first / kBlockRows)
-                              : std::span<const uint16_t>{};
+  const auto others =
+    _others ? _others->In(first / kBlockRows) : std::span<const uint16_t>{};
   const size_t from = first % kBlockRows;
   auto other = std::lower_bound(others.begin(), others.end(), from);
   const auto end = std::lower_bound(other, others.end(), from + sizes.size());

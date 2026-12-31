@@ -154,8 +154,7 @@ std::vector<uint32_t> EntryNumbers(PartCursor in, size_t rows,
       numbers->Read(block, read);
       auto* const to = entries.data() + block * kBlockRows;
       for (size_t i = 0; i != RowsOf(block, rows); ++i) {
-        const auto entry =
-          static_cast<C>(read[i] - static_cast<C>(level.base));
+        const auto entry = static_cast<C>(read[i] - static_cast<C>(level.base));
         to[i] = static_cast<uint32_t>(
           level.clamped ? std::min<uint64_t>(entry, level.size - 1) : entry);
       }
@@ -249,12 +248,10 @@ bool GroupValues(std::span<const U> values, std::span<const uint8_t> any,
   return true;
 }
 
-#define IRS_SHARED_INDEX_OF(U)                                         \
-  template std::vector<SharedIndex> IndexesOf<U>(PartCursor, size_t); \
-  template bool GroupValues<U>(std::span<const U>,                    \
-                               std::span<const uint8_t>,              \
-                               std::span<const uint32_t>, size_t,     \
-                               Unseen,                                \
+#define IRS_SHARED_INDEX_OF(U)                                               \
+  template std::vector<SharedIndex> IndexesOf<U>(PartCursor, size_t);        \
+  template bool GroupValues<U>(std::span<const U>, std::span<const uint8_t>, \
+                               std::span<const uint32_t>, size_t, Unseen,    \
                                GroupedValues<U>&);
 
 IRS_SHARED_INDEX_OF(uint8_t)

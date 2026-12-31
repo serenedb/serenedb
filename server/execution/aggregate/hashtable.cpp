@@ -743,8 +743,7 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
       find_new([&](idx_t dict_idx) {
         const bool is_new =
           (entry_addresses[dict_idx] ^ tag) >= FIRST_ADDRESS_TAG;
-        entry_addresses[dict_idx] =
-          is_new ? tag : entry_addresses[dict_idx];
+        entry_addresses[dict_idx] = is_new ? tag : entry_addresses[dict_idx];
         return is_new;
       });
     }

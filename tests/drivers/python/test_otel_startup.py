@@ -274,7 +274,7 @@ OWN_LOGS_SCHEMA = (
         severity_number     SMALLINT,
         service_name        VARCHAR,
         event_name          VARCHAR,
-        body                VARCHAR USING COMPRESSION zstd,
+        body                VARCHAR USING COMPRESSION compact,
         resource_schema_url VARCHAR,
         scope_schema_url    VARCHAR,
         scope_name          VARCHAR,

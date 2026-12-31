@@ -175,9 +175,9 @@ void PieceLearner::AddSingles(const PieceList& known) {
   _parents.clear();
   _places.clear();
   for (uint32_t byte = 0; byte != 256; ++byte) {
-    const uint32_t code = seen[byte]
-                            ? _pieces.Add(PieceOf(static_cast<byte_type>(byte)), 1)
-                            : kUnseenBytes + byte;
+    const uint32_t code =
+      seen[byte] ? _pieces.Add(PieceOf(static_cast<byte_type>(byte)), 1)
+                 : kUnseenBytes + byte;
     _singles[byte] = Match::Of(code, 1);
   }
   _single_count = static_cast<uint32_t>(_pieces.Size());
@@ -345,8 +345,7 @@ uint32_t PieceLearner::FittingBits(size_t text) {
       }
       numbers += uint64_t{_uses_apart[code]} * _parts[code];
     }
-    const double cost =
-      static_cast<double>(numbers) * scale * bits / 8 + table;
+    const double cost = static_cast<double>(numbers) * scale * bits / 8 + table;
     if (bits == now) {
       least_cost = cost * (1 - kLeastSaving);
     } else if (cost <= least_cost) {

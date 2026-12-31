@@ -88,9 +88,8 @@ bool PaysDictionary(const DistinctTexts& values, Encoder& encoder) {
   const double shared = SharedBytes(texts, looked, encoder);
   const double shared_by_fewer =
     SharedBytes(texts, std::max<size_t>(looked / 4, 1), encoder);
-  const double growth =
-    (shared - shared_by_fewer) *
-    std::log2(entries / static_cast<double>(looked)) / 2;
+  const double growth = (shared - shared_by_fewer) *
+                        std::log2(entries / static_cast<double>(looked)) / 2;
   const double saved_by_sharing =
     entries * std::max(0.0, shared + growth - kNodeBytes);
   const double saved =
@@ -98,8 +97,8 @@ bool PaysDictionary(const DistinctTexts& values, Encoder& encoder) {
     saved_by_sharing;
   size_t rising = 0;
   for (size_t i = 0; i != looked; ++i) {
-    const auto at = std::max<size_t>(
-      encoding::ScatteredAt(i, texts.size() / looked), 1);
+    const auto at =
+      std::max<size_t>(encoding::ScatteredAt(i, texts.size() / looked), 1);
     rising += texts[at - 1] < texts[at] ? 1 : 0;
   }
   const double in_order =

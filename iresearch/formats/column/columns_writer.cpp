@@ -187,8 +187,8 @@ void ColWriter::PlaceParts() {
   for_each([&](const WrittenColumn& column) {
     for (const auto& [blocks, block, place] : column.placed) {
       auto& meta = (*blocks)[block];
-      meta.codec = codecs::GetCodec(
-        place->kind, meta.statistics.GetType().InternalType());
+      meta.codec =
+        codecs::GetCodec(place->kind, meta.statistics.GetType().InternalType());
       meta.file_offset = place->offset;
       meta.byte_size = place->size;
       meta.front_size = place->front_size;

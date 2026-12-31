@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/vector/constant.hpp"
+
 #include <algorithm>
 #include <type_traits>
 #include <utility>
@@ -33,7 +35,6 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/string.hpp"
@@ -158,14 +159,14 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   }
   const auto& scanned =
     state.GetOrCreateSegmentState<Scanned>([&] { return InitScan(segment); });
-  WithValue<T>(
-    segment, scanned.bytes.IsValid() ? &scanned.bytes : nullptr, result,
-    [&](auto value) {
-      auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
-      for (idx_t i = 0; i < count; ++i) {
-        data[result_offset + result_sel.get_index(i)] = value;
-      }
-    });
+  WithValue<T>(segment, scanned.bytes.IsValid() ? &scanned.bytes : nullptr,
+               result, [&](auto value) {
+                 auto* data =
+                   duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
+                 for (idx_t i = 0; i < count; ++i) {
+                   data[result_offset + result_sel.get_index(i)] = value;
+                 }
+               });
 }
 
 template<typename T>

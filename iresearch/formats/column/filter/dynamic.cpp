@@ -36,8 +36,7 @@ class DynamicFilterExecutor final : public FilterExecutor {
     return !constant.IsNewest(filter_data->Constant());
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     if (!lookup.sorted) {
       return false;
     }

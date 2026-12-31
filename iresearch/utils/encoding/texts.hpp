@@ -38,7 +38,11 @@
 
 namespace irs::encoding {
 
-enum class TextForm : uint8_t { Raw, Pieces, Fields };
+enum class TextForm : uint8_t {
+  Raw,
+  Pieces,
+  Fields,
+};
 
 constexpr size_t PagesOf(size_t texts) noexcept {
   return (texts + kPageTexts - 1) / kPageTexts;

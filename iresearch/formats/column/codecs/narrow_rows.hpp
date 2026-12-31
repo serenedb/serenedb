@@ -75,8 +75,8 @@ class NarrowRows {
       const auto* const from = _bytes.data() + block.offset;
       const auto widen = [&]<typename N> {
         for (size_t i = 0; i != block.rows; ++i) {
-          to[i] = static_cast<U>(
-            block.base + encoding::ReadAs<N>(from + i * sizeof(N)));
+          to[i] = static_cast<U>(block.base +
+                                 encoding::ReadAs<N>(from + i * sizeof(N)));
         }
       };
       switch (block.width) {

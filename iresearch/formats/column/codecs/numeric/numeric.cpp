@@ -1174,17 +1174,14 @@ MaskedRows MaskChanges(ColumnScanState& state, uint32_t first_bit,
   auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
   auto& frames = scan.frames;
   const auto row = state.GetPositionInSegment();
-  if (row < frames.FrameBegin() || row >= frames.FrameEnd()) {
-    scan.run = 0;
-    frames.Seek(row);
-  }
+  frames.Seek(row);
   const auto end = frames.FrameEnd();
   if (end <= row) {
     return {};
   }
   const std::span ends{frames.RunEnds(), frames.RunCount()};
   const auto from = static_cast<uint32_t>(row - frames.FrameBegin());
-  if (scan.run != 0 && ends[scan.run - 1] > from) {
+  if (scan.run > ends.size() || (scan.run != 0 && ends[scan.run - 1] > from)) {
     scan.run = 0;
   }
   scan.run = static_cast<uint32_t>(GallopIndex(

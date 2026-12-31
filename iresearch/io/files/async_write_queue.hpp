@@ -104,12 +104,22 @@ class AsyncWriteRequest {
                     AsyncWriteCompletionCallback completion_p = nullptr)
     : payload(std::move(payload_p)),
       offset(offset_p),
+      size(payload ? payload->Size() : 0),
       completion(std::move(completion_p)) {}
 
-  idx_t Size() const { return payload ? payload->Size() : 0; }
+  idx_t Size() const { return size; }
+  //! Release the payload and invoke the completion callback, outside the queue
+  //! lock.
+  void Complete(optional_ptr<const irs::pg::SqlErrorData> error) {
+    payload.reset();
+    if (completion) {
+      completion(offset, size, error);
+    }
+  }
 
   std::unique_ptr<AsyncWritePayload> payload;
   idx_t offset = 0;
+  idx_t size = 0;
   AsyncWriteCompletionCallback completion;
 };
 
@@ -159,18 +169,6 @@ class AsyncWriteQueue {
   void RethrowTaskError();
 
  private:
-  struct PendingRequest {
-    PendingRequest() = default;
-    PendingRequest(AsyncWriteRequest request_p, idx_t size_p) noexcept
-      : request(std::move(request_p)), size(size_p) {}
-
-    idx_t Size() const { return size; }
-
-    AsyncWriteRequest request;
-    idx_t size;
-  };
-
- private:
   //! Schedule pending requests until max_active_tasks is reached.
   void ScheduleTasksInternal(bool force = false);
   //! Return the byte budget for one task.
@@ -180,7 +178,7 @@ class AsyncWriteQueue {
   idx_t SelectPendingRequestBytes(idx_t skip_bytes) const;
   //! Move one reserved prefix of pending requests into a write task. Caller
   //! owns a scheduled task slot.
-  idx_t TakeRequests(std::deque<PendingRequest>& requests);
+  idx_t TakeRequests(std::deque<AsyncWriteRequest>& requests);
   //! Release one scheduled/running task slot and its in-flight byte accounting.
   void FinishTask(idx_t task_size);
   //! Release a task slot for a scheduled task that never entered the queue
@@ -192,10 +190,7 @@ class AsyncWriteQueue {
   //! Async task entry point that drains a bounded batch of positional requests.
   void DrainRequests();
   //! Write request bytes to the target and invoke its completion callback.
-  void WriteRequest(AsyncWriteRequest request);
-  //! Invoke a completion callback outside the queue lock.
-  void CompleteRequest(AsyncWriteRequest& request, idx_t size,
-                       optional_ptr<const irs::pg::SqlErrorData> error);
+  void WriteRequest(AsyncWriteRequest& request);
   //! Write bytes to the target at the assigned physical offset.
   void WriteBuffer(data_ptr_t buffer, idx_t size, idx_t offset);
   //! Throw if a mutating API is used after Close().
@@ -218,7 +213,7 @@ class AsyncWriteQueue {
   //! Protects state shared between the submitting thread and async write tasks.
   absl::Mutex lock;
   //! Positional requests waiting for an async task.
-  std::deque<PendingRequest> pending_requests;
+  std::deque<AsyncWriteRequest> pending_requests;
   //! Bytes queued in pending_requests that have not been taken by a task yet.
   idx_t pending_bytes = 0;
   //! Bytes owned by write tasks that have not reached the target yet.
@@ -326,15 +321,6 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
     REJECTED,
   };
 
-  struct PendingWrite {
-    PendingWrite(AsyncWriteRequest request, idx_t size) noexcept;
-
-    idx_t Size() const;
-
-    AsyncWriteRequest request;
-    idx_t size;
-  };
-
  private:
   //! Try to adopt one positional request whose bytes are already tracked as
   //! external pending bytes. The request is consumed if and only if ACCEPTED is
@@ -409,7 +395,7 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   //! callbacks.
   absl::Mutex lock;
   //! Positional payloads queued for submission to AsyncWriteQueue.
-  std::deque<PendingWrite> pending_writes;
+  std::deque<AsyncWriteRequest> pending_writes;
   //! Bytes queued in pending_writes that have not been submitted to
   //! AsyncWriteQueue yet.
   idx_t pending_bytes = 0;

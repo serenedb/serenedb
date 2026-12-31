@@ -30,6 +30,19 @@
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
+namespace {
+
+void FailRequests(std::deque<AsyncWriteRequest>& requests,
+                  const irs::pg::SqlErrorData& error) noexcept {
+  for (auto& request : requests) {
+    try {
+      request.Complete(error);
+    } catch (...) {
+    }
+  }
+}
+
+}  // namespace
 
 class AsyncWriteQueueTask : public BaseExecutorTask {
  public:
@@ -88,29 +101,27 @@ void AsyncWriteQueue::Submit(AsyncWriteRequest request) {
   if (!request.payload || request.Size() == 0) {
     return;
   }
-  auto request_size = request.Size();
   if (executor && executor->HasError()) {
     auto error = executor->GetError();
-    request.payload.reset();
-    CompleteRequest(request, request_size, error);
+    request.Complete(error);
     irs::ThrowSqlError(std::move(error));
   }
   if (!executor) {
     VerifyOpen();
-    WriteRequest(std::move(request));
+    WriteRequest(request);
     return;
   }
 
   try {
+    const auto request_size = request.Size();
     absl::MutexLock guard(lock);
     VerifyOpen();
-    pending_requests.emplace_back(std::move(request), request_size);
+    pending_requests.push_back(std::move(request));
     pending_bytes += request_size;
   } catch (...) {
     auto error_ptr = std::current_exception();
-    auto error = irs::pg::ToSqlError(error_ptr);
-    request.payload.reset();
-    CompleteRequest(request, request_size, error);
+    const auto error = irs::pg::ToSqlError(error_ptr);
+    request.Complete(error);
     std::rethrow_exception(error_ptr);
   }
   ScheduleTasksInternal();
@@ -193,7 +204,7 @@ void AsyncWriteQueue::ScheduleTasksInternal(bool force) {
   }
 }
 
-idx_t AsyncWriteQueue::TakeRequests(std::deque<PendingRequest>& requests) {
+idx_t AsyncWriteQueue::TakeRequests(std::deque<AsyncWriteRequest>& requests) {
   absl::MutexLock guard(lock);
   D_ASSERT(active_tasks > 0);
   D_ASSERT(pending_tasks > 0);
@@ -247,59 +258,43 @@ void AsyncWriteQueue::CancelScheduledTasks(idx_t task_count) {
 }
 
 void AsyncWriteQueue::DrainRequests() {
-  std::deque<PendingRequest> requests;
+  std::deque<AsyncWriteRequest> requests;
   idx_t task_size = 0;
   absl::Cleanup finish = [&] { FinishTask(task_size); };
   task_size = TakeRequests(requests);
   if (requests.empty()) {
     return;
   }
-  idx_t request_idx = 0;
   try {
-    for (; request_idx < requests.size(); request_idx++) {
-      WriteRequest(std::move(requests[request_idx].request));
+    for (; !requests.empty(); requests.pop_front()) {
+      WriteRequest(requests.front());
     }
   } catch (...) {
     auto error_ptr = std::current_exception();
-    auto error = irs::pg::ToSqlError(error_ptr);
-    request_idx++;
-    for (; request_idx < requests.size(); request_idx++) {
-      auto& request = requests[request_idx].request;
-      auto request_size = requests[request_idx].Size();
-      request.payload.reset();
-      CompleteRequest(request, request_size, error);
-    }
+    const auto error = irs::pg::ToSqlError(error_ptr);
+    requests.pop_front();
+    FailRequests(requests, error);
     std::rethrow_exception(error_ptr);
   }
   std::move(finish).Invoke();
   ScheduleTasksInternal();
 }
 
-void AsyncWriteQueue::CompleteRequest(
-  AsyncWriteRequest& request, idx_t size,
-  optional_ptr<const irs::pg::SqlErrorData> error) {
-  if (request.completion) {
-    request.completion(request.offset, size, error);
-  }
-}
-
-void AsyncWriteQueue::WriteRequest(AsyncWriteRequest request) {
-  auto request_size = request.Size();
+void AsyncWriteQueue::WriteRequest(AsyncWriteRequest& request) {
   std::exception_ptr failure;
   try {
-    WriteBuffer(request.payload->Ptr(), request_size, request.offset);
+    WriteBuffer(request.payload->Ptr(), request.Size(), request.offset);
   } catch (...) {
     failure = std::current_exception();
   }
 
-  request.payload.reset();
   if (failure) {
     const auto error = irs::pg::ToSqlError(failure);
-    CompleteRequest(request, request_size, error);
+    request.Complete(error);
     SDB_PARK_ONCE_ON_FAILURE("async_write_failure_completed");
     std::rethrow_exception(failure);
   }
-  CompleteRequest(request, request_size, nullptr);
+  request.Complete(nullptr);
 }
 
 void AsyncWriteQueue::WriteBuffer(data_ptr_t buffer, idx_t size, idx_t offset) {
@@ -368,7 +363,7 @@ void AsyncWriteQueue::VerifyDrained() const {
 
 void AsyncWriteQueue::CancelPendingRequestsAfterFailure(
   const irs::pg::SqlErrorData& error) noexcept {
-  std::deque<PendingRequest> requests;
+  std::deque<AsyncWriteRequest> requests;
   {
     absl::MutexLock guard(lock);
     D_ASSERT(active_tasks == 0);
@@ -386,15 +381,7 @@ void AsyncWriteQueue::CancelPendingRequestsAfterFailure(
     closed = true;
   }
 
-  for (auto& pending : requests) {
-    auto request_size = pending.Size();
-    auto& request = pending.request;
-    request.payload.reset();
-    try {
-      CompleteRequest(request, request_size, error);
-    } catch (...) {
-    }
-  }
+  FailRequests(requests, error);
 }
 
 void AsyncWriteQueue::Close() {
@@ -447,12 +434,6 @@ void AsyncWriteQueue::VerifyOpen() const {
   }
 }
 
-ManagedAsyncWriteQueue::PendingWrite::PendingWrite(AsyncWriteRequest request_p,
-                                                   idx_t size_p) noexcept
-  : request(std::move(request_p)), size(size_p) {}
-
-idx_t ManagedAsyncWriteQueue::PendingWrite::Size() const { return size; }
-
 ManagedAsyncWriteQueue::ManagedAsyncWriteQueue(ClientContext& client_context_p,
                                                AsyncWriteTarget& target_p,
                                                bool async, bool concurrent)
@@ -497,7 +478,7 @@ ManagedAsyncWriteQueue::TryAdoptAccountedWrite(AsyncWriteRequest& request,
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Accounted async write exceeds externally tracked bytes"));
     }
-    pending_writes.emplace_back(std::move(request), request_size);
+    pending_writes.push_back(std::move(request));
     external_pending_bytes -= request_size;
     pending_bytes += request_size;
     return AccountedWriteAdoption::ACCEPTED;
@@ -601,11 +582,11 @@ bool ManagedAsyncWriteQueue::TakePendingWriteRequest(AsyncWriteRequest& request,
     }
   }
 
-  auto request_size = pending_writes.front().Size();
   auto completion =
-    CreateCompletionAccounting(pending_writes.front().request.completion);
-  request = std::move(pending_writes.front().request);
+    CreateCompletionAccounting(pending_writes.front().completion);
+  request = std::move(pending_writes.front());
   pending_writes.pop_front();
+  const auto request_size = request.Size();
   D_ASSERT(pending_bytes >= request_size);
   pending_bytes -= request_size;
   submitted_bytes += request_size;
@@ -725,7 +706,7 @@ void ManagedAsyncWriteQueue::VerifyDrained() const {
 
 void ManagedAsyncWriteQueue::CancelPendingWritesAfterFailure(
   const irs::pg::SqlErrorData& error) noexcept {
-  std::deque<PendingWrite> writes;
+  std::deque<AsyncWriteRequest> writes;
   {
     absl::MutexLock guard(lock);
     D_ASSERT(submitted_requests == 0);
@@ -740,19 +721,9 @@ void ManagedAsyncWriteQueue::CancelPendingWritesAfterFailure(
     closed = true;
   }
 
-  for (auto& pending : writes) {
-    auto request_size = pending.Size();
-    auto& request = pending.request;
-    request.payload.reset();
-    // Pending writes were never submitted, so request.completion is still the
-    // raw user callback (if any).
-    if (request.completion) {
-      try {
-        request.completion(request.offset, request_size, error);
-      } catch (...) {
-      }
-    }
-  }
+  // Pending writes were never submitted, so request.completion is still the
+  // raw user callback (if any).
+  FailRequests(writes, error);
 }
 
 void ManagedAsyncWriteQueue::Close() {
@@ -791,7 +762,7 @@ void ManagedAsyncWriteQueue::Close() {
 }
 
 void ManagedAsyncWriteQueue::AbortWrites() {
-  std::deque<PendingWrite> writes;
+  std::deque<AsyncWriteRequest> writes;
   {
     absl::MutexLock guard(lock);
     if (closed) {
@@ -805,17 +776,7 @@ void ManagedAsyncWriteQueue::AbortWrites() {
 
   const auto abort_error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                                           ERR_MSG("Async writes aborted"));
-  for (auto& pending : writes) {
-    auto request_size = pending.Size();
-    auto& request = pending.request;
-    request.payload.reset();
-    if (request.completion) {
-      try {
-        request.completion(request.offset, request_size, abort_error);
-      } catch (...) {
-      }
-    }
-  }
+  FailRequests(writes, abort_error);
 
   std::exception_ptr error;
   try {

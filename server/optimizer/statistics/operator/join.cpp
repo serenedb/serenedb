@@ -270,10 +270,14 @@ void StatisticsPropagator::PropagateStatistics(
             ExpressionType::BOUND_COLUMN_REF &&
           condition.GetRHS().GetExpressionType() ==
             ExpressionType::BOUND_COLUMN_REF) {
-        CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
-                                  *stats_left, *updated_stats_left, 1);
-        CreateFilterFromJoinStats(join.children[1], condition.RightReference(),
-                                  *stats_right, *updated_stats_right, 1);
+        if (comparison != ExpressionType::COMPARE_EQUAL ||
+            condition.GetLHS().GetReturnType().IsIntegral()) {
+          CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
+                                    *stats_left, *updated_stats_left, 1);
+          CreateFilterFromJoinStats(join.children[1],
+                                    condition.RightReference(), *stats_right,
+                                    *updated_stats_right, 1);
+        }
 
         // Update join_stats when is already part of the join
         condition.SetLeftStats(std::move(updated_stats_left));

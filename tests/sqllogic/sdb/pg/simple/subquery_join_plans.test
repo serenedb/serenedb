@@ -1991,3 +1991,33 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
           PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
             FILTER (est=3000) Expression: ((#[0.0] = 3) OR (#[0.0] = 17))
               CTE_SCAN (est=3000) CTE Index: 18
+
+
+# An equality passes its own values to the scan, so the range of the other side is not checked beside them
+
+statement ok
+CREATE TABLE sj_days AS SELECT DATE '2024-01-01' + (i // 100)::INT AS d, i AS v FROM range(20000) r(i);
+
+
+statement ok
+CREATE TABLE sj_first_days AS SELECT * FROM sj_days WHERE v < 2000;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_days WHERE d = (SELECT min(d) FROM sj_first_days);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=100) Join Type: INNER; Conditions: d = SUBQUERY
+    IRESEARCH_SCAN (est=20000) Table: sj_days; Projections: d
+    COLUMN_DATA_SCAN (est=1)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_days AS o WHERE EXISTS (SELECT 1 FROM sj_first_days AS i WHERE i.d > o.d);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  NESTED_LOOP_JOIN (est=4000) Join Type: SEMI; Conditions: d < #0
+    IRESEARCH_SCAN (est=20000) Table: sj_days; Projections: d; Column Filter: (d <= '2024-01-20'::DATE)
+    COLUMN_DATA_SCAN (est=1)

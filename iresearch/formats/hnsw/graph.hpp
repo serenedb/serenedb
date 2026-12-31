@@ -435,6 +435,10 @@ inline uint32_t HnswCodeTails(uint32_t d) noexcept {
   return (d + kHnswCodeLevel - 1) / kHnswCodeLevel - 1;
 }
 
+inline score_t HnswPanoramaBar(score_t threshold) noexcept {
+  return threshold - kHnswPanoramaMargin * (1.f + std::abs(threshold));
+}
+
 void HnswPanoramaTails(const float* q, uint32_t d, float* tails) noexcept;
 
 template<VectorMetric Kernel>
@@ -514,8 +518,7 @@ struct HnswPanoramaDist {
       HnswComputeDistances<M>(q, base, d, ids, out);
       return;
     }
-    const score_t bar =
-      threshold - kHnswPanoramaMargin * (1.f + std::abs(threshold));
+    const score_t bar = HnswPanoramaBar(threshold);
     for (size_t first = 0; first < ids.size(); first += kLevelRows) {
       Bounded(ids.subspan(first, std::min(kLevelRows, ids.size() - first)), bar,
               out + first);

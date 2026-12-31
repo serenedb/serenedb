@@ -32,7 +32,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -135,27 +135,23 @@ std::string BuildBody(const EmbeddingBindData& bind, std::string_view model,
   for (const auto text : texts) {
     total += text.size() + 4;
   }
-  sdb::utils::JsonBuilder builder(total);
-  builder.StartObject();
-  builder.AppendRaw("\"model\":");
-  builder.AppendQuoted(model);
+  duckdb::JSONStringWriter json{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  json.Reserve(total);
+  json.StartObject();
+  json.Key("model");
+  json.String(model);
   if (bind.dimensions != 0) {
-    builder.Comma();
-    builder.AppendRaw("\"dimensions\":");
-    builder.Append(bind.dimensions);
+    json.Key("dimensions");
+    json.UnsignedInteger(bind.dimensions);
   }
-  builder.Comma();
-  builder.AppendRaw("\"input\":");
-  builder.StartArray();
-  for (size_t i = 0; i != texts.size(); ++i) {
-    if (i != 0) {
-      builder.Comma();
-    }
-    builder.AppendQuoted(texts[i]);
+  json.Key("input");
+  json.StartArray();
+  for (const auto text : texts) {
+    json.String(text);
   }
-  builder.EndArray();
-  builder.EndObject();
-  return std::string{builder.View()};
+  json.EndArray();
+  json.EndObject();
+  return json.ToString();
 }
 
 class EmbeddingWork : public BatchWork {

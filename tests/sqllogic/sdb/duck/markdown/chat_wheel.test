@@ -1,0 +1,38 @@
+control substitution on
+
+statement count 12
+COPY (
+    SELECT * FROM (VALUES
+        (1, 'block', 'list', 1, '', MAP {'list_type': 'bullet', 'tight': 'true'}),
+        (2, 'block', 'list_item', 2, '', MAP {}),
+        (3, 'inline', 'text', 3, 'Pudge', MAP {}),
+        (4, 'block', 'blockquote', 3, '', MAP {}),
+        (5, 'block', 'paragraph', 4, 'Get over here!', MAP {}),
+        (6, 'block', 'blockquote', 3, '', MAP {}),
+        (7, 'block', 'paragraph', 4, 'Fresh meat!', MAP {}),
+        (8, 'block', 'list_item', 2, '', MAP {}),
+        (9, 'block', 'html', 3, '<div>Chinchopa</div>', MAP {}),
+        (10, 'block', 'blockquote', 3, '', MAP {}),
+        (11, 'block', 'paragraph', 4, 'Excellent pord weather.', MAP {}),
+        (12, 'block', 'generic', 1, '', MAP {'source_type': E'chat\nwheel'})
+    ) t(pos, kind, element_type, level, content, attributes)
+    ORDER BY pos
+) TO '${__TEST_DIR__}/chat_wheel.md' (FORMAT markdown, MARKDOWN_MODE 'md_block');
+
+query
+SELECT element_type, level, content FROM read_markdown_blocks('${__TEST_DIR__}/chat_wheel.md')
+ORDER BY element_order;
+----
+element_type	level	content
+list	1	NULL
+list_item	2	NULL
+paragraph	3	Pudge
+blockquote	3	NULL
+paragraph	4	Get over here!
+blockquote	3	NULL
+paragraph	4	Fresh meat!
+list_item	2	NULL
+html	3	<div>Chinchopa</div>
+blockquote	3	NULL
+paragraph	4	Excellent pord weather.
+html	1	<!-- unsupported block: chat wheel -->

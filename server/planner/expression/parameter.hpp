@@ -39,20 +39,16 @@ class BoundParameterExpression : public Expression {
 
   bool IsScalar() const override { return true; }
   bool HasParameter() const override { return true; }
-  bool IsFoldable() const override { return false; }
 
   std::string ToString() const override {
     return absl::StrCat("$", identifier.GetIdentifierName());
   }
 
   bool Equals(const BaseExpression& other) const override;
-  using Expression::Hash;
+  void HashNode(absl::Hasher& hasher) const override;
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
-
- protected:
-  hash_t NodeHash() const override;
 
  private:
   duckdb::Identifier identifier;

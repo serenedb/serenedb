@@ -62,6 +62,29 @@
 
 namespace duckdb::cache_test {
 
+class FileCacheTest : public TestBase {
+ protected:
+  static void SetUpTestSuite() {
+    tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
+    ClearReleasedCopies();
+  }
+
+  void TearDown() override {
+    ClearReleasedCopies();
+    TestBase::TearDown();
+  }
+
+ private:
+  static void ClearReleasedCopies() {
+    auto& buffers = irs::Runtime::Get().Buffers();
+    if (buffers.GetUsedSwap() != 0) {
+      const auto limit = buffers.GetMaxSwap();
+      buffers.SetSwapLimit(0);
+      buffers.SetSwapLimit(limit);
+    }
+  }
+};
+
 constexpr idx_t BLOCK = ExternalFileCache::DEFAULT_BLOCK_SIZE;
 constexpr idx_t PIECE_SIZE = 4ULL * 1024ULL * 1024ULL;
 

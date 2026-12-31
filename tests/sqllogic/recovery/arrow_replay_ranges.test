@@ -1,0 +1,96 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE VIEW replay AS
+SELECT i AS tick, repeat('pord weather ', 10) AS chat,
+       CASE WHEN i % 2 = 0 THEN 'Pudge' ELSE 'Chinchopa' END AS hero
+FROM range(65537) t(i);
+
+statement ok
+COPY replay TO '${__TEST_DIR__}/draft.arrow' (FORMAT arrow, ROW_GROUP_SIZE 65536, COMPRESSION 'uncompressed');
+
+statement ok
+COPY (SELECT * FROM replay WHERE tick < 12000)
+TO '${__TEST_DIR__}/draft.arrows' (FORMAT arrows, ROW_GROUP_SIZE 4096, COMPRESSION 'uncompressed');
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+files = {"/" + name: Path(name).read_bytes() for name in ("draft.arrow", "draft.arrows")}
+class Replay(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def do_GET(self):
+        data = files.get(self.path)
+        if data is None:
+            return self.send_error(404)
+        first, last = 0, len(data) - 1
+        span = self.headers.get("Range")
+        if span:
+            start, end = span.split("=")[1].split("-")
+            first, last = int(start), min(int(end), last) if end else last
+        self.send_response(206 if span else 200)
+        if span:
+            self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+        self.send_header("Content-Length", str(last - first + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", f'"{len(data)}"')
+        self.end_headers()
+        if self.command == "GET":
+            self.wfile.write(data[first:last + 1])
+    do_HEAD = do_GET
+    def log_message(self, *args):
+        pass
+with ThreadingHTTPServer(("127.0.0.1", 0), Replay) as server:
+    url = Path("replay.url")
+    url.write_text(f"http://127.0.0.1:{server.server_port}")
+    server.timeout = 0.1
+    deadline = monotonic() + 30 * float(environ["SDB_SLOWDOWN"])
+    while url.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/replay.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/replay.url');
+
+query
+SELECT tick, hero FROM read_arrow('${url}/draft.arrow')
+WHERE tick IN (0, 65535, 65536) ORDER BY tick;
+----
+tick	hero
+0	Pudge
+65535	Chinchopa
+65536	Pudge
+
+query
+SELECT count(*) AS ticks FROM read_arrow('${url}/draft.arrow');
+----
+ticks
+65537
+
+query
+SELECT count(*) AS ticks FROM read_arrow('${url}/draft.arrows');
+----
+ticks
+12000
+
+query
+SELECT hero, count(*) AS ticks, sum(tick) AS total, max(length(chat)) AS spam
+FROM read_arrow('${url}/draft.arrows') GROUP BY hero ORDER BY hero;
+----
+hero	ticks	total	spam
+Chinchopa	6000	36000000	130
+Pudge	6000	35994000	130
+
+system ok
+rm '$__TEST_DIR__/replay.url'
+
+wait

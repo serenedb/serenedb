@@ -123,6 +123,9 @@ class QueryGraphManager {
   //! used by the cardinality estimator to estimate distinct counts
   std::vector<std::unique_ptr<FilterInfo>> filters_and_bindings;
   std::vector<std::unique_ptr<JoinOrderOperator>> join_operators;
+  //! For every relation the operators that need it to be complete
+  std::vector<std::vector<std::reference_wrapper<const JoinOrderOperator>>>
+    operators_of_relation;
   irs::containers::FlatHashSet<idx_t> operator_costing_predicates;
   irs::containers::FlatHashSet<idx_t> reconstructed_operators;
   std::vector<idx_t> inner_companion_roots;

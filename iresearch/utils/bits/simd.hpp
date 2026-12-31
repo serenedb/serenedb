@@ -35,6 +35,7 @@
 #endif
 
 #include <absl/base/dynamic_annotations.h>
+#include <absl/base/internal/endian.h>
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -677,6 +678,33 @@ IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
   return out;
 #endif
 }
+
+IRS_FORCE_INLINE inline uint64_t PrefixXor(uint64_t bits) noexcept {
+#if defined(__PCLMUL__)
+  return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_clmulepi64_si128(
+    _mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
+#elif defined(__aarch64__)
+  const auto product = vmull_p64(bits, ~uint64_t{0});
+  return absl::little_endian::Load64(&product);
+#else
+  bits ^= bits << 1;
+  bits ^= bits << 2;
+  bits ^= bits << 4;
+  bits ^= bits << 8;
+  bits ^= bits << 16;
+  bits ^= bits << 32;
+  return bits;
+#endif
+}
+
+#if defined(__x86_64__)
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE inline U64x8 AesEncRound(
+  U64x8 state, U64x8 key) noexcept {
+  return __builtin_bit_cast(
+    U64x8, _mm512_aesenc_epi128(__builtin_bit_cast(__m512i, state),
+                                __builtin_bit_cast(__m512i, key)));
+}
+#endif
 
 IRS_FORCE_INLINE inline U32x8 SpreadLane(U32x8 v, uint32_t lane) noexcept {
 #if defined(__AVX2__)

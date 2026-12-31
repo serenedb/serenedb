@@ -195,6 +195,7 @@ AggregateFunction GetApproxCountDistinctFunction(
     nullptr);
   fun.GetSignature().AddParameter("any", input_type);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  fun.SetCollationHandling(FunctionCollationHandling::COMPARE_ARGUMENTS);
   fun.SetStateExportCallbacks(ApproxCountDistinctGetStateType,
                               ApproxCountDistinctExportState,
                               ApproxCountDistinctImportState);

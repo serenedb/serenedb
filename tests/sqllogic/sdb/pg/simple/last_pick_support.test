@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE captain_log AS
+SELECT i AS tick,
+       CASE WHEN i >= 64 THEN {
+           'carry': 'Pudge', 'mid': 'Chinchopa', 'support': CASE WHEN i = 66 THEN 'Rubick' END
+       } END AS draft
+FROM range(67) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) captain_log;
+
+query
+SELECT tick, struct_keys(draft)[1] AS first_role, draft.carry AS carry,
+       struct_keys(draft)[-1] AS last_role, draft.support AS support
+FROM captain_log WHERE tick IN (63, 64, 66) ORDER BY tick;
+----
+tick	first_role	carry	last_role	support
+63	NULL	NULL	NULL	NULL
+64	carry	Pudge	support	NULL
+66	carry	Pudge	support	Rubick
+
+query
+WITH queue AS (
+    SELECT tick, list_reduce(coalesce(struct_keys(draft), []),
+                             lambda msg, role, slot: msg || ' ' || slot || '=' || role, 'draft') AS call
+    FROM (SELECT * FROM captain_log ORDER BY tick) AS timeline
+)
+SELECT call, min(tick) AS first_tick, max(tick) AS last_tick, count(*) AS ticks
+FROM queue GROUP BY call ORDER BY first_tick;
+----
+call	first_tick	last_tick	ticks
+draft	0	63	64
+draft 1=carry 2=mid 3=support	64	66	3

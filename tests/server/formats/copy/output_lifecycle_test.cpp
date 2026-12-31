@@ -57,8 +57,10 @@
 #include "server/execution/thread_context.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/result/query_result_state.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/test_functions.hpp"
 
@@ -386,6 +388,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   absl::Cleanup rollback = [&] { con.Rollback(); };
   auto pending = con.Submit("SELECT 1");
   pending->ThrowIfError();
+  ASSERT_EQ(test::RunUntilObservable(*pending), QueryResultState::READY);
   auto& context = *con.context;
   FlushGate gate;
   auto writer = Writer("stalled_output", false);
@@ -406,7 +409,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   copy.partition_columns = {0};
   copy.write_partition_columns = false;
   copy.hive_file_pattern = true;
-  copy.use_tmp_file = false;
+  copy.temp_file = CopyTempFile::Never;
   copy.write_empty_file = true;
   copy.overwrite_mode = CopyOverwriteMode::COPY_OVERWRITE;
   copy.return_type = CopyFunctionReturnType::CHANGED_ROWS;

@@ -16,6 +16,7 @@
 #include <functional>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -329,18 +330,51 @@ struct ScalarExecutor {
     NEITHER,
     LEFT,
     RIGHT,
-    EACH,
+    LEFT_BESIDE_CONSTANT,
+    RIGHT_BESIDE_CONSTANT,
     TOGETHER,
+    EACH,
   };
 
   static Selected SelectedInputs(
+    const std::array<VectorRef, 2>& inputs,
     const std::array<UnifiedVectorFormat, 2>& formats) {
     const auto* const left = formats[0].sel->data();
     const auto* const right = formats[1].sel->data();
-    if (left == right) {
-      return left ? Selected::TOGETHER : Selected::NEITHER;
+    if (!left || !right) {
+      return left    ? Selected::LEFT
+             : right ? Selected::RIGHT
+                     : Selected::NEITHER;
     }
-    return !right ? Selected::LEFT : !left ? Selected::RIGHT : Selected::EACH;
+    if (left == right) {
+      return Selected::TOGETHER;
+    }
+    const auto is_constant = [](const Vector& input) {
+      return input.GetVectorType() == VectorType::CONSTANT_VECTOR;
+    };
+    return is_constant(inputs[0])   ? Selected::RIGHT_BESIDE_CONSTANT
+           : is_constant(inputs[1]) ? Selected::LEFT_BESIDE_CONSTANT
+                                    : Selected::EACH;
+  }
+
+  template<Selected SELECTED>
+  static std::pair<idx_t, idx_t> InputIndices(const sel_t* left,
+                                              const sel_t* right, idx_t row) {
+    if constexpr (SELECTED == Selected::NEITHER) {
+      return {row, row};
+    } else if constexpr (SELECTED == Selected::LEFT) {
+      return {left[row], row};
+    } else if constexpr (SELECTED == Selected::RIGHT) {
+      return {row, right[row]};
+    } else if constexpr (SELECTED == Selected::LEFT_BESIDE_CONSTANT) {
+      return {left[row], 0};
+    } else if constexpr (SELECTED == Selected::RIGHT_BESIDE_CONSTANT) {
+      return {0, right[row]};
+    } else if constexpr (SELECTED == Selected::TOGETHER) {
+      return {left[row], left[row]};
+    } else {
+      return {left[row], right[row]};
+    }
   }
 
   template<bool CAN_HAVE_NULL, Selected SELECTED, typename RESULT_TYPE,
@@ -351,10 +385,6 @@ struct ScalarExecutor {
     const std::array<UnifiedVectorFormat, 2>& formats,
     RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
-    constexpr bool SELECTS_LEFT =
-      SELECTED != Selected::NEITHER && SELECTED != Selected::RIGHT;
-    constexpr bool SELECTS_RIGHT =
-      SELECTED == Selected::RIGHT || SELECTED == Selected::EACH;
     const auto* const left_selection = formats[0].sel->data();
     const auto* const right_selection = formats[1].sel->data();
     const auto* const left_validity = formats[0].validity.GetData();
@@ -366,10 +396,8 @@ struct ScalarExecutor {
                             row % ValidityMask::BITS_PER_VALUE);
     };
     for (idx_t row = 0; row < count; row++) {
-      const idx_t left = SELECTS_LEFT ? left_selection[row] : row;
-      const idx_t right = SELECTS_RIGHT ? right_selection[row]
-                          : SELECTED == Selected::TOGETHER ? left
-                                                           : row;
+      const auto [left, right] =
+        InputIndices<SELECTED>(left_selection, right_selection, row);
       if (!CAN_HAVE_NULL ||
           (is_valid(left_validity, left) && is_valid(right_validity, right))) {
         result_data[row] = adapter.Operation(
@@ -414,12 +442,13 @@ struct ScalarExecutor {
     } else if constexpr (SPECIALIZE_GENERIC_SELECTIONS && N == 2) {
       irs::Resolve(
         inputs_can_have_null, [&]<bool CAN_HAVE_NULL> IRS_FORCE_INLINE {
-          irs::Resolve(
-            SelectedInputs(formats), [&]<Selected SELECTED> IRS_FORCE_INLINE {
-              ExecuteGenericBinary<CAN_HAVE_NULL, SELECTED>(
-                std::get<0>(input_data), std::get<1>(input_data), formats,
-                result_data, count, result_validity, adapter);
-            });
+          irs::Resolve(SelectedInputs(inputs, formats),
+                       [&]<Selected SELECTED> IRS_FORCE_INLINE {
+                         ExecuteGenericBinary<CAN_HAVE_NULL, SELECTED>(
+                           std::get<0>(input_data), std::get<1>(input_data),
+                           formats, result_data, count, result_validity,
+                           adapter);
+                       });
         });
     } else if (inputs_can_have_null) {
       for (idx_t row = 0; row < count; row++) {

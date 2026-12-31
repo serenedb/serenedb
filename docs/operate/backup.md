@@ -116,6 +116,20 @@ Keep the whole server directory, with its WAL directory, on one volume. If they 
 
 A snapshot taken between `pg_backup_start` and `pg_backup_stop` can also be restored to the moment `pg_backup_start` returned, by writing the `labelfile` from `pg_backup_stop` as `backup_label` before starting the server, as in [Restoring](#restoring).
 
+## `pg_dump`
+
+[`pg_dump`](https://www.postgresql.org/docs/current/app-pgdump.html) of PostgreSQL 18 or newer writes one database of a running server as SQL statements: its schemas, types, tables with their rows, indexes, views, functions, sequences, comments and privileges, as they were when it started. The statements create the same objects in another SereneDB database:
+
+```bash
+pg_dump -h 127.0.0.1 -p 7890 -U postgres shop > shop.sql
+createdb -h 127.0.0.1 -p 7890 -U postgres shop_copy
+psql -h 127.0.0.1 -p 7890 -U postgres -d shop_copy -f shop.sql
+```
+
+- `pg_dumpall --globals-only` writes the roles, which belong to no database.
+- The dump holds `CREATE FOREIGN DATA WRAPPER` and `ALTER FOREIGN DATA WRAPPER` statements for the built-in wrappers. SereneDB doesn't have these statements: they fail during the restore, and nothing is missing. `pg_dump --schema=...` leaves them out.
+- `pg_dump` knows the types and objects of PostgreSQL only. A column of a type that PostgreSQL doesn't have, such as `STRUCT`, `MAP`, `UNION`, `HUGEINT` or a list of lists, is written with the closest type of PostgreSQL, and a macro as an incomplete function. [Jobs](../reference/sql/statements/create-job.md), [subscriptions](../reference/sql/statements/create-subscription.md) and secrets are left out. [`EXPORT DATABASE`](../reference/sql/statements/export-import-database.md) writes a database with everything that SereneDB adds.
+
 ## pgBackRest
 
 [pgBackRest](https://pgbackrest.org) takes full backups of SereneDB and restores them. It runs on the server's host, reads the server directory directly, and connects over TCP. A minimal configuration:

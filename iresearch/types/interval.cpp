@@ -793,57 +793,44 @@ std::string Interval::ToString(const interval_t& interval) {
   return std::string(buffer, length);
 }
 
+static std::string_view PartOutOfUnits(const interval_t& val,
+                                       int64_t micros_per_unit,
+                                       int64_t& result) {
+  int64_t months;
+  int64_t days;
+  if (!TryMultiplyOperator::Operation(
+        int64_t{val.months}, Interval::MICROS_PER_MONTH / micros_per_unit,
+        months)) {
+    return "Month";
+  }
+  if (!TryMultiplyOperator::Operation(
+        int64_t{val.days}, Interval::MICROS_PER_DAY / micros_per_unit, days)) {
+    return "Day";
+  }
+  if (!TryAddOperator::Operation(val.micros / micros_per_unit, months,
+                                 result) ||
+      !TryAddOperator::Operation(result, days, result)) {
+    return "Interval";
+  }
+  return {};
+}
+
 int64_t Interval::GetMilli(const interval_t& val) {
-  int64_t milli_month, milli_day, milli;
-  if (!TryMultiplyOperator::Operation(
-        (int64_t)val.months, Interval::MICROS_PER_MONTH / 1000, milli_month)) {
+  int64_t result;
+  if (!PartOutOfUnits(val, MICROS_PER_MSEC, result).empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Could not convert Interval to Milliseconds"));
   }
-  if (!TryMultiplyOperator::Operation(
-        (int64_t)val.days, Interval::MICROS_PER_DAY / 1000, milli_day)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert Interval to Milliseconds"));
-  }
-  milli = val.micros / 1000;
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(milli, milli_month,
-                                                            milli)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert Interval to Milliseconds"));
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(milli, milli_day,
-                                                            milli)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert Interval to Milliseconds"));
-  }
-  return milli;
+  return result;
 }
 
 int64_t Interval::GetMicro(const interval_t& val) {
-  int64_t micro_month, micro_day, micro_total;
-  micro_total = val.micros;
-  if (!TryMultiplyOperator::Operation((int64_t)val.months, MICROS_PER_MONTH,
-                                      micro_month)) {
+  int64_t result;
+  if (const auto part = PartOutOfUnits(val, 1, result); !part.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert Month to Microseconds"));
+                    ERR_MSG("Could not convert ", part, " to Microseconds"));
   }
-  if (!TryMultiplyOperator::Operation((int64_t)val.days, MICROS_PER_DAY,
-                                      micro_day)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert Day to Microseconds"));
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        micro_total, micro_month, micro_total)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert Interval to Microseconds"));
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        micro_total, micro_day, micro_total)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert Interval to Microseconds"));
-  }
-
-  return micro_total;
+  return result;
 }
 
 int64_t Interval::GetNanoseconds(const interval_t& val) {

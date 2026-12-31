@@ -68,6 +68,8 @@ constexpr OperatorFunction kOperatorFunctions[]{
   {.symbol = "#>>", .function = "pg_json_extract_path_text"},
   {.symbol = "LIKE", .function = "like_escape", .operands = 3},
   {.symbol = "ILIKE", .function = "ilike_escape", .operands = 3},
+  {.symbol = "!~~", .function = "not_like_escape", .operands = 3},
+  {.symbol = "!~~*", .function = "not_ilike_escape", .operands = 3},
   {.symbol = "FINAL", .function = MATCH_RECOGNIZE_FINAL_MARKER, .operands = 1},
   {.symbol = "RUNNING",
    .function = MATCH_RECOGNIZE_RUNNING_MARKER,

@@ -97,12 +97,11 @@ class WindowWavelet {
       return;
     }
     const auto run = [&](const idx_t step, auto&& build) {
-      steps.Run(step, chunk_zeros.size(), [&](const idx_t chunk) {
-        client.InterruptCheck();
-        const auto begin = chunk * kBuildChunk;
-        build(chunk, begin,
-              std::min<idx_t>(begin + kBuildChunk, matrix.Size()));
-      });
+      steps.RunRows(step, matrix.Size(), kBuildChunk,
+                    [&](const idx_t begin, const idx_t end) {
+                      client.InterruptCheck();
+                      build(begin / kBuildChunk, begin, end);
+                    });
     };
     for (idx_t level = 0; level < levels; ++level) {
       const auto step = LevelStep(level);

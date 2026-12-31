@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
@@ -47,13 +48,10 @@ struct NanosInstant {
 };
 
 NanosInstant SplitNanos(int64_t value) {
-  auto micros = value / Interval::NANOS_PER_MICRO;
-  auto nanos = value % Interval::NANOS_PER_MICRO;
-  if (nanos < 0) {
-    micros--;
-    nanos += Interval::NANOS_PER_MICRO;
-  }
-  return {micros, nanos};
+  return {
+    DateTrunc::FloorDiv(value, Interval::NANOS_PER_MICRO),
+    DateTrunc::FloorMod(value, Interval::NANOS_PER_MICRO),
+  };
 }
 
 TimestampComponents CivilFields(int64_t value, int64_t offset,

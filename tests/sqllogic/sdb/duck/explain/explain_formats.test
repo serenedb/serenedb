@@ -191,7 +191,7 @@ EXPLAIN (FORMAT json, FORMAT yaml) SELECT 42
 statement error
 EXPLAIN (WHATEVER) SELECT 42
 ----
-<REGEX>:.*Unimplemented explain type: whatever.*
+<REGEX>:.*unrecognized EXPLAIN option "whatever".*
 
 
 # Regression: both of these used to raise

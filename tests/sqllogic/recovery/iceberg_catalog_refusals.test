@@ -78,6 +78,36 @@ DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/na
 
 
 statement ok
+EXECUTE veto(400, '{"error":{"message":null}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 400 (Bad Request): {"error": {"type": "ForbiddenException", "code": 400}}
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"type":null}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 400 (Bad Request): {"error": {"message": "Fresh meat denied", "code": 400}}
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"code":null}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 400 (Bad Request): {"error": {"message": "Fresh meat denied", "type": "ForbiddenException"}}
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
 EXECUTE veto(400, '{"error":{"message":false}}');
 
 statement error

@@ -65,6 +65,9 @@ namespace duckdb {
 // see one contiguous range.
 //   (we construct separate group_run[] arrays for the two cursors but
 //   concatenate in them eventually)
+//
+// Eventually we declare success iff >75% of the inputs ends up in a large run
+// (>= 6).
 
 // Slot bitfield widths come from ClusteredAggr (header). Pull them into file
 // scope for brevity.
@@ -124,8 +127,7 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
 
   constexpr sel_t HALF_VEC = STANDARD_VECTOR_SIZE / 2;
   constexpr idx_t MAX_HOT_PER_CURSOR = MAX_HOTKEYS / 2;
-  const idx_t most_in_short_runs = count / 5;
-  idx_t in_short_runs = 0;
+  idx_t tuples_in_large = 0;
 
   // Per-cursor arena slices: each has MAX_HOT_PER_CURSOR hot regions followed
   // by 1 seq bump region, all HALF_VEC slots wide. Total per slice =
@@ -156,8 +158,8 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
       st.seq += cnt;  // sequential runs sequentially allocate from this
                       // cursor's seq region
     }
-    if (cnt < RUNLENGTH_THRESHOLD) {
-      in_short_runs += cnt;
+    if (cnt >= RUNLENGTH_THRESHOLD) {
+      tuples_in_large += cnt;
     }
     return s.val.bitfields.cursor;
   };
@@ -206,9 +208,6 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
       uint64_t gid = group_ids[pos] & GID_MASK;
       if (last != gid) {  // no sequential match?
         flush(st, cur);   // flush previous list
-        if (in_short_runs > most_in_short_runs) {
-          return;
-        }
         last = gid;
         Slot s = st.tab[slot_hash(gid)];  // hot key lookup
         cur = (s.val.i64 != FREE_SLOT && s.val.bitfields.gid == gid)
@@ -233,9 +232,6 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
       uint64_t gid = group_ids[pos] & GID_MASK;
       if (last != gid) {  // just check sequentially
         flush(st, cur);   // flush previous list
-        if (in_short_runs > most_in_short_runs) {
-          return;
-        }
         last = gid;
         cur = new_run(st, gid, static_cast<uint64_t>(st.seq - st.slice));
       }
@@ -306,7 +302,9 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
   }
   n_group_runs = st1.n_runs + st2.n_runs;
   cached_dict_sel = nullptr;
-  return in_short_runs <= most_in_short_runs;
+  return (5 * tuples_in_large >=
+          4 * static_cast<idx_t>(
+                count));  // require >=80% of tuples in long-enough runs
 }
 
 void ClusteredAggr::SetSingleRun(data_ptr_t state_ptr, idx_t count) {

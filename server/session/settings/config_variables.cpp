@@ -320,27 +320,27 @@ std::vector<ConfigurationOption> GeneratedSettings() {
 
 }  // namespace
 
-namespace {
-
-void SetPatternCacheSize(SettingCallbackInfo&, Value& input) {
-  irs::PatternCache::Instance().SetCapacity(input.GetValue<uint64_t>());
-}
-
-void CheckIvfSampleFactor(SettingCallbackInfo& info, Value& input) {
-  const auto factor = input.GetValue<double>();
-  if (factor <= 0.0 || factor > 1.0) {
-    Settings::ThrowInvalidValue(info.option.name, input.ToString());
-  }
-}
-
-void CheckAnnRescoreWidth(SettingCallbackInfo& info, Value& input) {
+void SdbAnnRescoreWidthSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto width = input.GetValue<double>();
   if (!std::isfinite(width) || (width < 0.0 && width != -1.0)) {
-    Settings::ThrowInvalidValue(info.option.name, input.ToString());
+    Settings::ThrowInvalidValue(Name, input.ToString());
   }
 }
 
-}  // namespace
+void SdbIvfSampleFactorSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto factor = input.GetValue<double>();
+  if (factor <= 0.0 || factor > 1.0) {
+    Settings::ThrowInvalidValue(Name, input.ToString());
+  }
+}
+
+Value SdbPatternCacheSizeSetting::GetDefault() {
+  return Value::UBIGINT(irs::PatternCache::kDefaultCapacity);
+}
+
+void SdbPatternCacheSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  irs::PatternCache::Instance().SetCapacity(input.GetValue<uint64_t>());
+}
 
 namespace {
 
@@ -809,122 +809,6 @@ constexpr NamedVariable kSettings[] = {
   // / disabled_log_types / logging_storage / logging_mode. The previous
   // sdb_log_level extension option was dropped in favour of those.
   {
-    "sdb_ivf_search_nprobe",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "Number of IVF cluster lists each segment scans per vector-similarity "
-      "query. Higher values improve recall at the cost of latency. A value "
-      "is used as written. -1 (the default) lets the engine choose per "
-      "segment: 1.3 * log10(max(LIMIT, 10)) * sqrt(lists), where lists is "
-      "the segment's rows over the index's posting size, so the lists "
-      "scanned grow with the LIMIT and the segment size.",
-      [] { return duckdb::Value::INTEGER(-1); },
-      duckdb::PositiveOrMinusOne,
-    },
-  },
-  {
-    "sdb_maxsim_overfetch",
-    {
-      kUserSetting,
-      LogicalTypeId::UINTEGER,
-      "How many index entries each query vector of a maxsim() search keeps, "
-      "as a multiple of the LIMIT. Rows reached by no kept entry are not "
-      "candidates, so a larger value raises recall at the cost of latency.",
-      [] { return duckdb::Value::UINTEGER(10); },
-      duckdb::RejectZero,
-    },
-  },
-  {
-    "sdb_ivf_max_search_fanout",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "Upper bound on the beam of the descent through a multi-level IVF "
-      "centroid tree, where each level keeps the beam\'s worth of its "
-      "nearest centroids and scores only their children. The beam follows "
-      "sdb_ivf_search_nprobe as the query resolves it; a narrower one "
-      "scores fewer centroids at some recall cost. Applied after "
-      "sdb_ivf_min_search_fanout. -1 (the default) leaves the beam "
-      "unbounded.",
-      [] { return duckdb::Value::INTEGER(-1); },
-      duckdb::PositiveOrMinusOne,
-    },
-  },
-  {
-    "sdb_ivf_min_search_fanout",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "Lower bound on the beam of the descent through a multi-level IVF "
-      "centroid tree, where each level keeps the beam\'s worth of its "
-      "nearest centroids and scores only their children. The beam follows "
-      "sdb_ivf_search_nprobe as the query resolves it; a wider one reaches "
-      "clusters a narrow descent misses, and one as wide as the segment\'s "
-      "list count makes the descent exact. -1 (the default) leaves the "
-      "beam unbounded.",
-      [] { return duckdb::Value::INTEGER(-1); },
-      duckdb::PositiveOrMinusOne,
-    },
-  },
-  {
-    "sdb_hnsw_ef_search",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "Search-time beam width (ef) of each segment's HNSW search. Higher "
-      "values improve recall at the cost of latency. A value is used as "
-      "written, floored only at what a segment must return for the query's "
-      "LIMIT. -1 (the default) lets the engine choose: the index's "
-      "ef_construction or the LIMIT, whichever is larger, so an untuned "
-      "query keeps its recall at any LIMIT. With a quantized index every "
-      "hit of the beam is rescored exactly.",
-      [] { return duckdb::Value::INTEGER(-1); },
-      duckdb::PositiveOrMinusOne,
-    },
-  },
-  {
-    "sdb_hnsw_filter_mode",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "How an HNSW vector index answers a query with a WHERE: 'auto' picks "
-      "by the predicate's estimated selectivity, and walks as 'twohop' "
-      "where a vector's code is long enough that crossing a rejected row "
-      "costs less than scoring it; 'scan' scores every row "
-      "the predicate admits; 'walk' walks the graph scoring every "
-      "neighbour and passing through rejected rows; 'prune' walks scoring "
-      "and expanding admitted rows only; 'twohop' walks expanding a "
-      "rejected row's neighbours in its place; 'bridge' walks scoring every "
-      "neighbour but expanding a rejected row into admitted ones only. "
-      "Default 'auto'.",
-      [] { return duckdb::Value{"auto"}; },
-      duckdb::OneOfEnum<irs::HnswFilterMode>,
-      duckdb::SetScope::AUTOMATIC,
-      duckdb::SettingNumber<irs::HnswFilterMode>,
-    },
-  },
-  {
-    "sdb_hnsw_column_filter",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "How an HNSW graph walk answers a predicate the columnstore can "
-      "evaluate: 'fold' evaluates one only the columnstore answers over the "
-      "whole segment before the walk, and takes one the index answers from "
-      "the index; 'read' reads the columns of each row the walk reaches, "
-      "including for predicates the index answers; 'auto' reads while the "
-      "walk is expected to reach few enough rows for that to cost less than "
-      "the fold, or than the index where the index answers the predicate, "
-      "weighing what one read costs in the columns' encodings. Default "
-      "'auto'.",
-      [] { return duckdb::Value{"auto"}; },
-      duckdb::OneOfEnum<irs::HnswColumnFilter>,
-      duckdb::SetScope::AUTOMATIC,
-      duckdb::SettingNumber<irs::HnswColumnFilter>,
-    },
-  },
-  {
     "sdb_rendering",
     {
       kUserSetting,
@@ -938,106 +822,6 @@ constexpr NamedVariable kSettings[] = {
       duckdb::OneOfEnum<Rendering>,
       duckdb::SetScope::AUTOMATIC,
       duckdb::SettingNumber<Rendering>,
-    },
-  },
-  {
-    "sdb_ann_force_exact",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "When true, a vector search (ORDER BY <distance> LIMIT k, or a "
-      "distance "
-      "range) returns the exact answer instead of walking the ANN index, "
-      "split across the "
-      "scan's workers. Every row with a vector is considered; where an hnsw "
-      "index stores 8-bit codes, a row's stored vector is read only if its "
-      "code leaves it a chance at the top k. Default false, which leaves the "
-      "choice to the engine.",
-      [] { return duckdb::Value::BOOLEAN(false); },
-    },
-  },
-  {
-    "sdb_ivf_sample_factor",
-    {
-      kUserSetting,
-      LogicalTypeId::DOUBLE,
-      "Fraction of rows used to train the IVF centroid tree "
-      "(sample_size = sample_factor * N), captured into the index config at "
-      "CREATE INDEX. Any value in (0, 1]. Default 0.2.",
-      [] { return duckdb::Value::DOUBLE(0.2); },
-      duckdb::CheckIvfSampleFactor,
-    },
-  },
-  {
-    "sdb_ivf_posting_size",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "Target IVF posting-list size (leaf cap t), captured into the index "
-      "config at CREATE INDEX. Smaller values force deeper multi-level "
-      "centroid trees (useful for testing). Default 1024.",
-      [] { return duckdb::Value::INTEGER(1024); },
-      duckdb::InRange<1>,
-    },
-  },
-  {
-    "sdb_ann_rescore_width",
-    {
-      kUserSetting,
-      LogicalTypeId::DOUBLE,
-      "Rescore width z for a quantized vector-similarity query, HNSW and "
-      "IVF alike: the search runs on quantized codes, and a candidate from "
-      "any segment is read back at full precision while its code score plus "
-      "z times the code's estimated error could still beat the k-th best "
-      "full-precision score found so far, so a segment holding many of the "
-      "nearest neighbours gets more of them rescored and a segment holding "
-      "none gets none. A larger z rescores more and misses fewer: a "
-      "neighbour sitting exactly at the k-th score is missed with the "
-      "probability that a normal error exceeds z standard deviations. 0 "
-      "disables the rescore: the query answers from the codes, which is "
-      "faster and caps recall at whatever the codes can tell apart. -1 (the "
-      "default) uses 2 for sq8 and 1-bit rabitq, 3 for tq and multi-bit "
-      "rabitq, 4 for usq8, 5 for sq4, 6 for usq4, 7 for osq at 4 or more "
-      "bits, and 0 for fp16 and bf16, which answer from their codes; pq uses "
-      "2 on an ivf index and 3 on an hnsw index, bq 1 and 3, and osq at 1 or "
-      "2 bits 3 and 2. "
-      "Unquantized (quant = \'none\') indexes are never rescored.",
-      [] { return duckdb::Value::DOUBLE(-1); },
-      duckdb::CheckAnnRescoreWidth,
-    },
-  },
-  {
-    "sdb_levenshtein_max_terms",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "The maximum number of dictionary terms a fuzzy predicate "
-      "(`ts_levenshtein`) expands to per index segment. Terms closest to the "
-      "query survive; the rest neither match nor contribute to scoring. "
-      "Higher values improve recall on wide expansions at the cost of "
-      "per-query work. 0 removes the cap, so every term within the edit "
-      "distance matches. Default 50.",
-      [] { return duckdb::Value::INTEGER(50); },
-      duckdb::InRange<0>,
-    },
-  },
-  {
-    "sdb_pattern_cache_size",
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UBIGINT,
-      "Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and "
-      "fused alternations over an inverted index) kept across queries, so "
-      "a pattern is compiled once per server rather than once per query. "
-      "The least recently used patterns are dropped first; a pattern in use "
-      "by a running query stays alive until it finishes. 0, the default, "
-      "keeps nothing: a pattern is compiled again once no running query uses "
-      "it. Server-global.",
-      [] {
-        return duckdb::Value::UBIGINT(irs::PatternCache::kDefaultCapacity);
-      },
-      duckdb::SetPatternCacheSize,
-      duckdb::SetScope::GLOBAL,
     },
   },
   {
@@ -1103,39 +887,6 @@ constexpr NamedVariable kSettings[] = {
       "report in time is returned with no frames. Default: 100.",
       [] { return duckdb::Value::UINTEGER(100); },
       duckdb::StackTraceTimeout,
-    },
-  },
-  {
-    "sdb_disable_top_k_optimization",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "When true, the optimizer skips pulling `ORDER BY <scorer>(...) DESC "
-      "LIMIT k` into the inverted-index scan, so block-max score pruning "
-      "never engages. Default: false (optimization on).",
-      [] { return duckdb::Value::BOOLEAN(false); },
-    },
-  },
-  {
-    "sdb_index_profile_nodes",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "When true, a profiled inverted-index scan also times the nested "
-      "parts of its execution plans, at a cost per document. Default: "
-      "false.",
-      [] { return duckdb::Value::BOOLEAN(false); },
-    },
-  },
-  {
-    "sdb_lookup_join_source_hop",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "When true, a LOOKUP_JOIN over an inverted index that returns only "
-      "source columns reads the row keys from the index in one LOOKUP_JOIN "
-      "and the source columns in a second one. Default: false.",
-      [] { return duckdb::Value::BOOLEAN(false); },
     },
   },
   {

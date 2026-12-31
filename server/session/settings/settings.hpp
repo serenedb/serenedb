@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/filter_reorder.hpp"
 #include "iresearch/runtime/set_scope.hpp"

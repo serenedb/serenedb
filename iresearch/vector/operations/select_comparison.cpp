@@ -75,8 +75,8 @@ idx_t SelectComparison(const Vector& left, const Vector& right,
   return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
     type,
     [&]<typename T> IRS_FORCE_INLINE {
-      return BinaryExecutor::Select<T, T, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
+      return BinaryExecutor::Select<T, T, OP>(left, right, sel.get(), count,
+                                              true_sel.get(), false_sel.get());
     },
     [&] {
       Vector orders(LogicalType::TINYINT, count);
@@ -126,8 +126,8 @@ idx_t VectorOperations::GreaterThan(const Vector& left, const Vector& right,
                                     optional_ptr<SelectionVector> true_sel,
                                     optional_ptr<SelectionVector> false_sel,
                                     optional_ptr<ValidityMask> null_mask) {
-  return SelectComparison<duckdb::GreaterThan>(
-    left, right, sel, count, true_sel, false_sel, null_mask);
+  return SelectComparison<duckdb::GreaterThan>(left, right, sel, count,
+                                               true_sel, false_sel, null_mask);
 }
 
 idx_t VectorOperations::GreaterThanEquals(

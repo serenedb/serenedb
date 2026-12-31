@@ -779,8 +779,7 @@ as the first argument.
 
 ## Hypothetical Set Aggregate Functions
 
-These functions tell which place a row would have among the rows of a group, without adding it: `rank(75) WITHIN GROUP (ORDER BY points DESC)` is the place of a player with 75 points.
-They take one value for each expression of the `ORDER BY`, and a value is a constant or uses only columns of the `GROUP BY`.
+These functions tell which place a row would have among the rows of a group, without adding it: `rank(75) WITHIN GROUP (ORDER BY points DESC)` is the place of a player with 75 points. They take one value for each expression of the `ORDER BY`, and a value is a constant or uses only columns of the `GROUP BY`.
 
 | Function                                                   | Result                                                                                             |
 | :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |

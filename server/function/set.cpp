@@ -20,7 +20,8 @@
 
 #include "server/function/set.hpp"
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/function/overloads.hpp"
 
 namespace duckdb {
@@ -30,11 +31,11 @@ template<typename T>
 const std::shared_ptr<const T>& OverloadFor(
   ClientContext& context, const FunctionSet<T>& set,
   std::span<const LogicalType> arguments) {
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     ChooseOverload(context, set.name, set, ArgumentTypesOf(arguments), error);
   if (!chosen.IsValid()) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return set.GetFunctionByOffset(chosen.GetIndex());
 }

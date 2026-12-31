@@ -12,6 +12,9 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/deserializer.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/serializer.hpp"
@@ -59,12 +62,14 @@ static std::unique_ptr<FunctionData> JsonSerializePlanBind(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.empty()) {
-    throw BinderException("json_serialize_plan takes at least one argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("json_serialize_plan takes at least one argument"));
   }
 
   if (arguments[0]->GetReturnType() != LogicalType::VARCHAR) {
-    throw InvalidTypeException(
-      "json_serialize_plan first argument must be a VARCHAR");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("json_serialize_plan first argument must be a VARCHAR"));
   }
 
   // Optional arguments
@@ -79,38 +84,47 @@ static std::unique_ptr<FunctionData> JsonSerializePlanBind(
     auto& alias = arg->GetAlias();
     if (alias == "skip_null") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-        throw BinderException(
-          "json_serialize_plan: 'skip_null' argument must be a boolean");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG(
+            "json_serialize_plan: 'skip_null' argument must be a boolean"));
       }
       skip_if_null = BooleanValue::Get(input.GetConstant(i));
     } else if (alias == "skip_empty") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-        throw BinderException(
-          "json_serialize_plan: 'skip_empty' argument must be a boolean");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG(
+            "json_serialize_plan: 'skip_empty' argument must be a boolean"));
       }
       skip_if_empty = BooleanValue::Get(input.GetConstant(i));
     } else if (alias == "skip_default") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-        throw BinderException(
-          "json_serialize_plan: 'skip_default' argument must be a boolean");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG(
+            "json_serialize_plan: 'skip_default' argument must be a boolean"));
       }
       skip_if_default = BooleanValue::Get(input.GetConstant(i));
     } else if (alias == "format") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-        throw BinderException(
-          "json_serialize_plan: 'format' argument must be a boolean");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("json_serialize_plan: 'format' argument must be a boolean"));
       }
       format = BooleanValue::Get(input.GetConstant(i));
     } else if (alias == "optimize") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-        throw BinderException(
-          "json_serialize_plan: 'optimize' argument must be a boolean");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG(
+            "json_serialize_plan: 'optimize' argument must be a boolean"));
       }
       optimize = BooleanValue::Get(input.GetConstant(i));
     } else {
-      throw BinderException(
-        absl::StrCat("json_serialize_plan: Unknown argument ",
-                     SQLQuotedIdentifier::ToString(alias)));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("json_serialize_plan: Unknown argument ",
+                              SQLQuotedIdentifier::ToString(alias)));
     }
   }
   return std::make_unique<JsonSerializePlanBindData>(
@@ -140,8 +154,9 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
   const auto& info = downCast<JsonSerializePlanBindData>(*func_expr.BindInfo());
 
   if (!state.HasContext()) {
-    throw InvalidInputException(
-      "json_serialize_plan: No client context available");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("json_serialize_plan: No client context available"));
   }
   auto& context = state.GetContext();
 
@@ -167,8 +182,10 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
             planner.CreatePlan(std::move(stmt));
             auto plan = std::move(planner.plan);
             if (!plan) {
-              throw InvalidInputException(
-                "Cannot serialize the plan of a statement with parameters");
+              THROW_SQL_ERROR(
+                ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                ERR_MSG(
+                  "Cannot serialize the plan of a statement with parameters"));
             }
 
             if (info.optimize && plan->RequireOptimizer()) {
@@ -184,8 +201,9 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
 
             std::string operator_name;
             if (!OperatorSupportsSerialization(*plan, operator_name)) {
-              throw InvalidInputException(
-                "Operator '%s' does not support serialization", operator_name);
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                              ERR_MSG("Operator '", operator_name,
+                                      "' does not support serialization"));
             }
 
             auto plan_json = JsonSerializer::Serialize(
@@ -195,10 +213,8 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
           }
           writer.EndArray();
           writer.EndObject();
-        } catch (const OutOfMemoryException&) {
-          throw;
-        } catch (const std::exception& ex) {
-          WriteJSONError(writer, ex);
+        } catch (const irs::SqlError& ex) {
+          WriteJSONError(writer, ex.Error());
         }
       });
     });

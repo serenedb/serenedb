@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/algebraic/pair_moments.hpp"
 #include "server/function/aggregate/regression/functions.hpp"
@@ -42,12 +41,6 @@ struct RegrAvgFunction : public PairAggregate<RegrAvgFunction<SUM>> {
   static PairMoments BatchMoments(const double* y, const double* x,
                                   idx_t rows) {
     return PairMoments::MeansOf(y, x, rows);
-  }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    target.sum += source.sum;
-    target.count += source.count;
   }
 
   template<typename T, typename STATE>

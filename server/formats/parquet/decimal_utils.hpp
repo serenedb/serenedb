@@ -12,6 +12,8 @@
 #pragma once
 
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/parquet/column_reader.hpp"
 #include "server/formats/parquet/reader/templated.hpp"
 
@@ -24,7 +26,8 @@ class ParquetDecimalUtils {
                                         const ParquetColumnSchema&) {
     PHYSICAL_TYPE res;
     if (!Decimal::TryDecodeBigEndian(pointer, size, res)) {
-      throw InvalidInputException("Invalid decimal encoding in Parquet file");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Invalid decimal encoding in Parquet file"));
     }
     return res;
   }

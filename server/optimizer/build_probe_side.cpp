@@ -16,6 +16,8 @@
 #include <bit>
 
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
@@ -101,8 +103,9 @@ static void FlipChildren(LogicalOperator& op) {
       return;
     }
     default:
-      throw InternalException(
-        "Flipping children, but children were not flipped");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Flipping children, but children were not flipped"));
   }
 }
 
@@ -557,7 +560,13 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT: {
-      TryFlipJoinChildren(op);
+      const bool left_is_one_row =
+        SourceOfRows(*op.children[0]).ReturnsOneRow();
+      if (left_is_one_row == SourceOfRows(*op.children[1]).ReturnsOneRow()) {
+        TryFlipJoinChildren(op);
+      } else if (left_is_one_row) {
+        FlipChildren(op);
+      }
       break;
     }
     default:

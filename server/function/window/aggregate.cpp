@@ -13,6 +13,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/aggregation_mode.hpp"
 #include "server/function/window/aggregator/constant.hpp"
@@ -87,8 +89,9 @@ WindowAggregateExecutor::WindowAggregateExecutor(
   if (!Settings::Get<EnableOptimizerSetting>(client) ||
       mode == WindowAggregationMode::SEPARATE) {
     if (!WindowNaiveAggregator::CanAggregate(wexpr)) {
-      throw InvalidInputException(
-        "Cannot use non-aggregate window function with naive window executor!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Cannot use non-aggregate window function with "
+                              "naive window executor!"));
     }
     aggregator = std::make_unique<WindowNaiveAggregator>(*this, shared);
   } else if (WindowCountAggregator::CanAggregate(wexpr, mode)) {
@@ -117,8 +120,10 @@ WindowAggregateExecutor::WindowAggregateExecutor(
     // Non-aggregate window functions that can't be handled by the
     // WindowCustomAggregator due to e.g. a ORDER BY clause should have been
     // caught in the binder.
-    throw InternalException(
-      "Could not create a window aggregator with the given parameters!");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Could not create a window aggregator with the given parameters!"));
   }
 
   // Compute the FILTER with the other eval columns.
@@ -264,15 +269,17 @@ static void ApplyWindowStats(const WindowBoundary& boundary, FrameDelta& delta,
     case WindowBoundary::EXPR_FOLLOWING_GROUPS:
       return;
     case WindowBoundary::INVALID:
-      throw InternalException(is_start ? "Unknown window start boundary"
-                                       : "Unknown window end boundary");
-      break;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG(is_start ? "Unknown window start boundary"
+                                       : "Unknown window end boundary"));
   }
 
   if (is_start) {
-    throw InternalException("Unsupported window start boundary");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported window start boundary"));
   } else {
-    throw InternalException("Unsupported window end boundary");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported window end boundary"));
   }
 }
 

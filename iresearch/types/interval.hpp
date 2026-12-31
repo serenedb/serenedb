@@ -217,12 +217,12 @@ class Interval {
     int64_t delta_us = 0;
     if (__builtin_sub_overflow(timestamp_1.value, timestamp_2.value,
                                &delta_us)) {
-      ThrowDifferenceRange();
+      ThrowOutOfRange();
     }
     return FromMicro(delta_us);
   }
   [[noreturn, gnu::noinline]] static void ThrowInfiniteDifference();
-  [[noreturn, gnu::noinline]] static void ThrowDifferenceRange();
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
 
   //! Returns the inverted interval
   static interval_t Invert(interval_t interval) {

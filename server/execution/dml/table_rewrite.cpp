@@ -49,7 +49,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -807,9 +807,10 @@ class GroupRewrite {
       _layout{*stale.layout},
       _group{std::move(group)},
       _part{part},
-      _in_order{absl::c_any_of(rewrite.added, [](const NewColumn& column) {
-        return column.value->IsParallelUnsafe();
-      })} {
+      _in_order{IsParallelUnsafe(rewrite.context, *_layout.Config()) ||
+                absl::c_any_of(rewrite.added, [](const NewColumn& column) {
+                  return column.value->IsParallelUnsafe();
+                })} {
     MakeSlices();
     Assign();
   }

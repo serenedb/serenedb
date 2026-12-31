@@ -66,6 +66,7 @@ struct RelationScan {
   duckdb::TableFunction function;
   std::unique_ptr<duckdb::FunctionData> bind_data;
   std::string location;
+  std::string files_of_view;
 };
 
 struct ConflictReplace {

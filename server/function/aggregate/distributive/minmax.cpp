@@ -15,6 +15,7 @@
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/arena_value.hpp"
@@ -160,6 +161,7 @@ using MaxOperation = NumericMinMaxBase<Max>;
 struct BaseMinMaxStringState {
   string_t value;
   bool is_set;
+  sel_t best_rank;
   ArenaString buffer;
 
   void Assign(const string_t& input, AggregateInputData& input_data) {
@@ -220,11 +222,35 @@ struct StringMinMaxBase : public MinMaxBase {
 
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
+  static sel_t Rank(sel_t entry) {
+    return std::is_same_v<COMPARE, LessThan> ? 0 - entry : entry;
+  }
+
   template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input,
-                      AggregateInputData& input_data) {
+  IRS_FORCE_INLINE static void Execute(STATE& state, INPUT_TYPE input,
+                                       AggregateInputData& input_data) {
     if (COMPARE::template Operation<INPUT_TYPE>(input, state.value)) {
       Assign(state, input, input_data);
+    }
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* texts,
+                          AggregateUnaryInput& input, const sel_t* rows,
+                          const SelectionVector& entries,
+                          const ValidityMask& validity, idx_t begin,
+                          idx_t end) {
+    const INPUT_TYPE* best = nullptr;
+    for (auto i = begin; i < end; ++i) {
+      const auto entry = entries.get_index(rows ? rows[i] : i);
+      if (validity.RowIsValid(entry) &&
+          (!best ||
+           COMPARE::template Operation<INPUT_TYPE>(texts[entry], *best))) {
+        best = &texts[entry];
+      }
+    }
+    if (best) {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(state, *best, input);
     }
   }
 };
@@ -323,9 +349,13 @@ template<typename OP, typename OP_STRING, typename OP_VECTOR>
 AggregateFunction GetMinMaxOperator(const LogicalType& type) {
   auto internal_type = type.InternalType();
   switch (internal_type) {
-    case PhysicalType::VARCHAR:
-      return AggregateFunction::UnaryAggregate<MinMaxStringState, string_t,
-                                               string_t, OP_STRING>(type, type);
+    case PhysicalType::VARCHAR: {
+      auto function =
+        AggregateFunction::UnaryAggregate<MinMaxStringState, string_t, string_t,
+                                          OP_STRING>(type, type);
+      function.SetGathersRows(false);
+      return function;
+    }
     case PhysicalType::LIST:
     case PhysicalType::STRUCT:
     case PhysicalType::ARRAY:

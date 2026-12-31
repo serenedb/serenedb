@@ -34,6 +34,7 @@
 
 #include "iresearch/formats/column/file_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/row_group_parts.hpp"
 #include "iresearch/formats/column/write_context.hpp"
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/formats/flush_state.hpp"
@@ -89,6 +90,12 @@ class ColWriter final {
 
   uint64_t RowGroupRows(uint64_t row, uint64_t uniform) const noexcept;
 
+  RowGroupParts& Parts() noexcept { return _parts; }
+
+  void Deliver(uint64_t row_group) {
+    _parts.Deliver(row_group, _columns.size());
+  }
+
   std::vector<irs::StagedColumn> Snapshot(uint64_t rows) const;
   StagedSize Staged() const noexcept;
   size_t StagedBytes() const noexcept { return Staged().total; }
@@ -123,7 +130,7 @@ class ColWriter final {
  private:
   struct ColumnEntry {
     std::unique_ptr<ColumnWriter> writer;
-    ColumnMeta meta;
+    WrittenColumn column;
   };
 
   using Column = absl::InlinedVector<ColumnEntry, 1>;
@@ -137,6 +144,8 @@ class ColWriter final {
 
   static void Close(ColumnEntry& entry);
 
+  void PlaceParts();
+
   static ColumnMeta Assemble(Column& column);
 
   FileTracker& _tracker;
@@ -146,6 +155,7 @@ class ColWriter final {
   ColFileWriter _file;
   std::shared_ptr<SegmentReader> _reader;
   WriteContext _write_ctx;
+  RowGroupParts _parts{_write_ctx};
   std::vector<Column> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;

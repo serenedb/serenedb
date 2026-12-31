@@ -39,6 +39,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/scan_type.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -67,8 +68,19 @@ struct SharedScanState {
   std::shared_ptr<const SegmentScanState> opened;
 };
 
+struct PinnedPart {
+  encoding::PartCursor Cursor() const {
+    return encoding::PartCursor{own.Ptr(),
+                                source.IsValid() ? source.Ptr() : nullptr};
+  }
+
+  duckdb::BufferHandle own;
+  duckdb::BufferHandle source;
+};
+
 struct ColumnSegment {
   duckdb::BufferHandle Pin() const;
+  PinnedPart PinPart() const;
 
   const ReadFunctions& function;
   const duckdb::LogicalType& type;
@@ -76,6 +88,7 @@ struct ColumnSegment {
   ReadContext& ctx;
   ScanColumn column;
   std::shared_ptr<duckdb::BlockHandle> block;
+  std::shared_ptr<duckdb::BlockHandle> source;
   ReadContext::CacheSlot cache_slot;
   uint64_t count = 0;
   uint64_t size = 0;
@@ -131,7 +144,8 @@ struct ReadFunctions {
                      const duckdb::SelectionVector& result_sel,
                      duckdb::idx_t result_offset);
   void (*describe)(const ColumnSegment& segment, std::string& out) = nullptr;
-  uint64_t (*prefix_bytes)(const byte_type* part, uint64_t rows) = nullptr;
+  uint64_t (*prefix_bytes)(const encoding::PartCursor& part,
+                           uint64_t rows) = nullptr;
   bool filters_only_selected = false;
 };
 

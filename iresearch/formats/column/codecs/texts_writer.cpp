@@ -188,6 +188,7 @@ NullsIn WriteDictionary(const DistinctTexts& values, const RowCodes& rows,
     nulls_in = NullsIn::RowSet;
     encoding::WriteRowSet(rows.nulls, codes.size(), out);
   }
+  encoding::Align(out);
   encoder.texts.Write(texts, true, config, pool, out);
   return nulls_in;
 }

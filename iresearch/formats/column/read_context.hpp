@@ -96,6 +96,8 @@ class ReadContext final : public BlockManager {
 
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
                                                         uint64_t size);
+  std::shared_ptr<duckdb::BlockHandle> RegisterFront(uint64_t offset,
+                                                     uint64_t size);
 
   std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) final;
@@ -111,6 +113,7 @@ class ReadContext final : public BlockManager {
     return _mapping && offset % 8 == 0 && offset + size <= _mapping->Size();
   }
   bool Wraps(uint64_t offset, uint64_t size) const noexcept;
+  std::shared_ptr<duckdb::BlockHandle> Register(uint64_t id, uint64_t size);
 
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;

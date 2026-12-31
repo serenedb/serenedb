@@ -147,14 +147,20 @@ std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
 
 class TextPart {
  public:
-  TextPart(const byte_type* part, uint64_t rows) : _rows{rows}, _rest{part} {
-    const auto head = TextHead::From(*_rest.at++);
+  TextPart(const encoding::PartCursor& part, uint64_t rows)
+    : _rows{rows}, _rest{part} {
+    auto head = TextHead::From(*_rest.at++);
+    if (head.nulls == NullsIn::Elsewhere) {
+      _rest = encoding::PartCursor{_rest.source};
+      head = TextHead::From(*_rest.at++);
+    }
     _dictionary = head.dictionary;
     if (_dictionary) {
       const size_t entries = vread<uint64_t>(_rest.at);
       _codes.emplace(
         encoding::OpenNumbers<uint32_t>(_rest, _rows, kFirstEntry));
       _nulls.Open(head.nulls, &**_codes, _rest, _rows);
+      _rest.Align();
       _texts.OpenSizes(_rest, entries);
       return;
     }
@@ -531,8 +537,8 @@ class TextScan final : public SegmentScanState {
   using Value = OutputValue<O>;
 
   explicit TextScan(const ColumnSegment& segment)
-    : _bytes{segment.Pin()},
-      _part{_bytes.Ptr(), segment.count},
+    : _bytes{segment.PinPart()},
+      _part{_bytes.Cursor(), segment.count},
       _entries{_part, segment},
       _decoder{segment.column.Args()} {
     if constexpr (!kMeasured<O>) {
@@ -888,7 +894,7 @@ class TextScan final : public SegmentScanState {
     KeepSelected(kept, count, sel, sel_count);
   }
 
-  duckdb::BufferHandle _bytes;
+  PinnedPart _bytes;
   TextPart _part;
   Entries<O> _entries;
   PageDecoder<O> _decoder;
@@ -957,13 +963,13 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 void Describe(const ColumnSegment& segment, std::string& out) {
-  const auto bytes = segment.Pin();
-  TextPart part{bytes.Ptr(), segment.count};
+  const auto bytes = segment.PinPart();
+  TextPart part{bytes.Cursor(), segment.count};
   part.OpenTexts(PoolOf(segment));
   part.Describe(out);
 }
 
-uint64_t FrontBytes(const byte_type* part, uint64_t rows) {
+uint64_t FrontBytes(const encoding::PartCursor& part, uint64_t rows) {
   return TextPart{part, rows}.FrontBytes();
 }
 

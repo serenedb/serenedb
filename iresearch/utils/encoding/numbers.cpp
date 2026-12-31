@@ -527,8 +527,8 @@ class BinNumbers final : public Numbers<U> {
 template<typename U>
 class RunNumbers final : public Numbers<U> {
  public:
-  RunNumbers(PartCursor& in, size_t size, U bias)
-    : Numbers<U>{size}, _values{Open(in, size, bias)} {}
+  RunNumbers(PartCursor& in, size_t size, bool shared, U bias)
+    : Numbers<U>{size}, _shared{shared}, _values{Open(in, size, bias)} {}
 
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
@@ -582,7 +582,7 @@ class RunNumbers final : public Numbers<U> {
   }
 
   void Describe(std::string& out) const final {
-    out += "runs(";
+    out += _shared ? "shared runs(" : "runs(";
     _values->Describe(out);
     out += ")";
   }
@@ -591,7 +591,11 @@ class RunNumbers final : public Numbers<U> {
   static constexpr size_t kFewRuns = 24;
 
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
-    in.at = _starts.Open(in.at, size);
+    if (_shared) {
+      _starts.Open(in.InSource().at, size);
+    } else {
+      in.at = _starts.Open(in.at, size);
+    }
     return OpenNumbers<U>(in, _starts.Size() + 1, bias);
   }
 
@@ -599,6 +603,7 @@ class RunNumbers final : public Numbers<U> {
     return _values.Block(run / kBlockRows)[run % kBlockRows];
   }
 
+  bool _shared;
   RowSet _starts;
   NumberCursor<U> _values;
 };
@@ -641,8 +646,8 @@ class DictionaryNumbers final : public Numbers<U> {
   DictionaryNumbers(PartCursor& in, size_t size, bool sorted, U bias)
     : Numbers<U>{size}, _sorted{sorted} {
     const size_t entries = vread<uint64_t>(in.at);
-    _table.Open(in, entries, bias);
     _codes = OpenNumbers<C>(in, size);
+    _table.Open(in, entries, bias);
   }
 
   void Read(size_t block, U* out) final {
@@ -699,9 +704,9 @@ class DictionaryNumbers final : public Numbers<U> {
 
   void Describe(std::string& out) const final {
     absl::StrAppend(&out, _sorted ? "dict" : "often", _table.Size(), "(");
-    _table.Stored().Describe(out);
-    out += ", ";
     _codes->Describe(out);
+    out += ", ";
+    _table.Stored().Describe(out);
     out += ")";
   }
 
@@ -1011,9 +1016,10 @@ class ListNumbers final : public Numbers<U> {
 template<typename U>
 class RunAtNumbers final : public Numbers<U> {
  public:
-  RunAtNumbers(PartCursor& in, size_t size, U bias)
+  RunAtNumbers(PartCursor& in, size_t size, bool shared, U bias)
     : Numbers<U>{size},
-      _starts{OpenStarts(in, size)},
+      _shared{shared},
+      _starts{shared ? OpenShared(in, size) : OpenStarts(in, size)},
       _values{OpenNumbers<U>(in, _runs, bias)} {}
 
   void Read(size_t block, U* out) final {
@@ -1092,15 +1098,22 @@ class RunAtNumbers final : public Numbers<U> {
   }
 
   void Describe(std::string& out) const final {
-    out += "runs(";
-    _starts->Describe(out);
-    out += ": ";
+    out += _shared ? "shared runs(" : "runs(";
+    if (!_shared) {
+      _starts->Describe(out);
+      out += ": ";
+    }
     _values->Describe(out);
     out += ")";
   }
 
  private:
   static constexpr size_t kFewRuns = 24;
+
+  NumbersPtr<uint32_t> OpenShared(PartCursor& in, size_t size) {
+    auto there = in.InSource();
+    return OpenStarts(there, size);
+  }
 
   NumbersPtr<uint32_t> OpenStarts(PartCursor& in, size_t size) {
     const size_t blocks = BlocksOf(size);
@@ -1109,6 +1122,7 @@ class RunAtNumbers final : public Numbers<U> {
     return OpenNumbers<uint32_t>(in, _runs);
   }
 
+  bool _shared;
   PackedLine _before;
   size_t _runs = 0;
   NumberCursor<uint32_t> _starts;
@@ -1315,9 +1329,9 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
         return std::make_unique<BinNumbers<U, W, true>>(in, size, bias);
       });
     case NumberKind::Runs:
-      return std::make_unique<RunNumbers<U>>(in, size, bias);
+      return std::make_unique<RunNumbers<U>>(in, size, other != 0, bias);
     case NumberKind::Dictionary:
-      return WithWord<uint32_t>(word, [&]<typename C> -> NumbersPtr<U> {
+      return WithWord<uint64_t>(word, [&]<typename C> -> NumbersPtr<U> {
         return std::make_unique<DictionaryNumbers<U, C>>(in, size, other == 0,
                                                          bias);
       });
@@ -1340,7 +1354,7 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
         return std::make_unique<ListNumbers<U, C>>(in, size, bias);
       });
     case NumberKind::RunsAt:
-      return std::make_unique<RunAtNumbers<U>>(in, size, bias);
+      return std::make_unique<RunAtNumbers<U>>(in, size, other != 0, bias);
     case NumberKind::Tuples:
       return std::make_unique<TupleNumbers<U>>(in, size, bias);
     case NumberKind::Decimal:
@@ -1350,6 +1364,11 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
         });
       }
       break;
+    case NumberKind::Elsewhere: {
+      auto there = in.InSource();
+      const auto base = static_cast<U>(vread<uint64_t>(in.at));
+      return OpenNumbers<U>(there, size, static_cast<U>(bias - base));
+    }
   }
   SDB_UNREACHABLE();
 }

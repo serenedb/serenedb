@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -153,7 +154,7 @@ ColWriter::ColumnEntry& ColWriter::PartOf(field_id id, uint32_t part) {
 void ColWriter::Close(ColumnEntry& entry) {
   SDB_ASSERT(entry.writer);
   entry.writer->Finish();
-  entry.meta = entry.writer->TakeMeta();
+  entry.column = entry.writer->Take();
   entry.writer.reset();
 }
 
@@ -170,17 +171,68 @@ ColumnWriter& ColWriter::OpenColumnPart(field_id id, uint32_t part,
   return *writer;
 }
 
+void ColWriter::PlaceParts() {
+  constexpr auto kNowhere = std::numeric_limits<uint64_t>::max();
+  _parts.Finish();
+  containers::FlatHashMap<std::pair<const duckdb::InputFile*, uint64_t>,
+                          uint64_t>
+    sources;
+  const auto for_each = [&](auto&& f) {
+    for (auto& column : _columns) {
+      for (auto& entry : column) {
+        f(entry.column);
+      }
+    }
+  };
+  for_each([&](const WrittenColumn& column) {
+    for (const auto& [blocks, block, place] : column.placed) {
+      auto& meta = (*blocks)[block];
+      meta.codec = codecs::GetCodec(
+        place->kind, meta.statistics.GetType().InternalType());
+      meta.file_offset = place->offset;
+      meta.byte_size = place->size;
+      meta.source_offset = place->source_offset;
+      meta.source_size = place->source_size;
+    }
+    for (const auto& source : column.sources) {
+      sources.try_emplace(std::pair{source.file, source.from}, kNowhere);
+    }
+  });
+  if (sources.empty()) {
+    return;
+  }
+  for_each([&](const WrittenColumn& column) {
+    for (const auto& copied : column.copied) {
+      const auto it = sources.find(std::pair{copied.file, copied.from});
+      if (it != sources.end()) {
+        it->second = copied.to;
+      }
+    }
+  });
+  for_each([&](const WrittenColumn& column) {
+    for (const auto& source : column.sources) {
+      auto& meta = (*source.blocks)[source.block];
+      auto& place = sources.at(std::pair{source.file, source.from});
+      if (place == kNowhere) {
+        ReadContext from{source.file};
+        place = CopyBytes(from, source.from, meta.source_size, _file);
+      }
+      meta.source_offset = place;
+    }
+  });
+}
+
 ColumnMeta ColWriter::Assemble(Column& column) {
   SDB_ASSERT(absl::c_all_of(column, [](const ColumnEntry& part) {
     return !part.writer &&
-           part.meta.type.id() != duckdb::LogicalTypeId::INVALID;
+           part.column.meta->type.id() != duckdb::LogicalTypeId::INVALID;
   }));
   if (column.size() == 1) {
-    return std::move(column.front().meta);
+    return std::move(*column.front().column.meta);
   }
   ColumnMeta meta;
   for (auto& part : column) {
-    AppendPart(meta, part.meta);
+    AppendPart(meta, *part.column.meta);
   }
   return meta;
 }
@@ -250,6 +302,7 @@ void ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
     SDB_ASSERT(column.size() == 1);
     Close(entry);
   }
+  PlaceParts();
   auto row_groups =
     _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
   SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }

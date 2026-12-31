@@ -233,6 +233,9 @@ uint64_t ColumnReader::CollectBlocks(
       if (m.byte_size != 0) {
         out.push_back({.offset = m.file_offset, .size = m.byte_size});
       }
+      if (m.source_size != 0) {
+        out.push_back({.offset = m.source_offset, .size = m.source_size});
+      }
     }
     end = _offsets[to + 1];
   }
@@ -286,6 +289,9 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   slot.paired_touches = ctx.PairedTouches(_id);
   slot.cache = ctx.Cache();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
+  if (m.source_size != 0) {
+    segment->source = ctx.RegisterFront(m.source_offset, m.source_size);
+  }
   PrefetchPrefix(block, *segment, s);
   return segment;
 }
@@ -299,6 +305,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   }
   const auto& first = _segments[block];
   if (!s) {
+    if (first.source_size != 0) {
+      file->Hint(first.source_offset, first.source_size);
+    }
     if (file->IsPaged() && Functions(block, column).prefix_bytes) {
       file->Hint(first.file_offset, 1);
       return;
@@ -357,6 +366,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   }
   if (!sequential) {
     file->Prefetch(first.file_offset, first_bytes);
+    if (first.source_size != 0) {
+      file->Prefetch(first.source_offset, first.source_size);
+    }
     if (ReadsShared(block, *s)) {
       file->Prefetch(first.shared_offset, first.shared_size);
     }
@@ -378,8 +390,11 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     if (bytes != 0) {
       ahead.push_back({.offset = m.file_offset, .size = bytes});
     }
-    const auto cost =
-      std::max<uint64_t>(bytes, duckdb::PageResidency::kPageSize);
+    if (m.source_size != 0) {
+      ahead.push_back({.offset = m.source_offset, .size = m.source_size});
+    }
+    const auto cost = std::max<uint64_t>(bytes + m.source_size,
+                                         duckdb::PageResidency::kPageSize);
     if (budget <= cost) {
       break;
     }
@@ -404,7 +419,7 @@ void ColumnReader::PrefetchPrefix(size_t block,
     return;
   }
   const auto bytes =
-    segment.function.prefix_bytes(segment.Pin().Ptr(), segment.count);
+    segment.function.prefix_bytes(segment.PinPart().Cursor(), segment.count);
   if (s) {
     s->prefix_row_bytes = static_cast<double>(bytes) / segment.count;
   }

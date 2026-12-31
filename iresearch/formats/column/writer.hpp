@@ -32,6 +32,7 @@
 #include "iresearch/formats/column/list_ingest.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/row_group_parts.hpp"
 #include "iresearch/formats/column/write_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/merge/memory.hpp"
@@ -77,6 +78,35 @@ struct ColumnWriteState {
   std::unique_ptr<encoding::PiecePool> pieces;
   std::vector<ColumnWriteState> children;
 };
+
+struct PlacedPart {
+  std::vector<ColumnBlockMeta>* blocks;
+  size_t block;
+  const PartPlace* place;
+};
+
+struct CopiedPart {
+  const duckdb::InputFile* file;
+  uint64_t from;
+  uint64_t to;
+};
+
+struct CopiedSource {
+  const duckdb::InputFile* file;
+  uint64_t from;
+  std::vector<ColumnBlockMeta>* blocks;
+  size_t block;
+};
+
+struct WrittenColumn {
+  std::unique_ptr<ColumnMeta> meta;
+  std::vector<PlacedPart> placed;
+  std::vector<CopiedPart> copied;
+  std::vector<CopiedSource> sources;
+};
+
+uint64_t CopyBytes(ReadContext& source, uint64_t offset, uint64_t size,
+                   ColFileWriter& out);
 
 class ColumnSource final {
  public:
@@ -207,8 +237,8 @@ class ColumnWriter final {
   field_id Id() const noexcept { return _id; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   const ColumnWriterOptions& Options() const noexcept { return _options; }
-  const ColumnMeta& Meta() const noexcept { return _meta; }
-  ColumnMeta TakeMeta() noexcept { return std::move(_meta); }
+  const ColumnMeta& Meta() const noexcept { return *_column.meta; }
+  WrittenColumn Take() noexcept { return std::move(_column); }
 
  private:
   template<typename Fill>
@@ -229,9 +259,10 @@ class ColumnWriter final {
   bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
                   absl::FunctionRef<bool()> progress);
 
-  void SealRowGroup();
-  void SealStaged(const WriteRows& rows);
+  void SealRowGroup(bool whole = true);
+  void SealStaged(const WriteRows& rows, bool whole);
   void OpenRowGroup() noexcept;
+  void Deliver(uint64_t row);
 
   struct PoolUse {
     encoding::PiecePool* pool;
@@ -297,7 +328,9 @@ class ColumnWriter final {
   duckdb::LogicalType _force_variant_shredding;
   std::vector<std::unique_ptr<ListIngest>> _ingest;
   std::vector<duckdb::UnifiedVectorFormat> _field_rows;
-  ColumnMeta _meta;
+  WrittenColumn _column;
+  uint64_t _row_group = 0;
+  uint64_t _related_rows = 0;
   ColumnWriteState _state;
   std::vector<PoolUse> _pool_uses;
 };

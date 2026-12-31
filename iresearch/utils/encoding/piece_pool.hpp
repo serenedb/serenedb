@@ -41,6 +41,8 @@ class PiecePool {
 
   size_t Uses() const noexcept { return _uses; }
 
+  uint64_t Fingerprint() const noexcept { return _fingerprint; }
+
   void Add(const PieceList& pieces, std::span<uint32_t> ids);
 
   void SetLatest(std::span<const uint32_t> ids) {
@@ -89,6 +91,7 @@ class PiecePool {
   std::vector<Group> _groups;
   std::vector<uint32_t> _latest;
   size_t _uses = 0;
+  uint64_t _fingerprint = 0;
   containers::FlatHashSet<uint32_t, Hash, Eq> _ids{0, Hash{this}, Eq{this}};
 };
 

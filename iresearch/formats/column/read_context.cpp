@@ -51,6 +51,8 @@ class ColMapping final : public duckdb::MemoryMappedFile {
   void Close() final {}
 };
 
+constexpr uint64_t kFront = 1;
+
 class PinnedColBlock final : public duckdb::Block {
  public:
   PinnedColBlock(duckdb::BlockAllocator& allocator, duckdb::block_id_t id,
@@ -98,9 +100,20 @@ void ReadContext::Read(duckdb::idx_t position, duckdb::data_ptr_t target,
 
 std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
   uint64_t offset, uint64_t size) {
-  const auto range = _sizes.try_emplace(offset, size).first;
+  return Register(offset, size);
+}
+
+std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterFront(
+  uint64_t offset, uint64_t size) {
+  SDB_ASSERT((offset & kFront) == 0);
+  return Register(offset | kFront, size);
+}
+
+std::shared_ptr<duckdb::BlockHandle> ReadContext::Register(uint64_t id,
+                                                           uint64_t size) {
+  const auto range = _sizes.try_emplace(id, size).first;
   SDB_ASSERT(range->second == size);
-  return RegisterBlock(static_cast<duckdb::block_id_t>(offset),
+  return RegisterBlock(static_cast<duckdb::block_id_t>(id),
                        /*block_alloc_size=*/0);
 }
 
@@ -119,7 +132,8 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   if (range == _sizes.end()) {
     return BlockManager::CreateBlock(block_id, source_buffer);
   }
-  const auto [offset, size] = *range;
+  const auto offset = range->first & ~kFront;
+  const auto size = range->second;
   const auto readable = size + kReadSlack;
   const bool inside = offset + readable <= File()->GetSize();
   if (inside && Maps(offset, readable)) {

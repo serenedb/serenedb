@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <cstring>
@@ -88,6 +89,7 @@ void PiecePool::Add(const PieceList& pieces, std::span<uint32_t> ids) {
              ? size < pieces.sizes[b]
              : std::memcmp(&pieces.bytes[a], &pieces.bytes[b], size) < 0;
   });
+  const size_t known = _bytes.size();
   for (size_t from = 0; from != fresh.size();) {
     const uint8_t size = pieces.sizes[fresh[from]];
     size_t to = from;
@@ -102,6 +104,12 @@ void PiecePool::Add(const PieceList& pieces, std::span<uint32_t> ids) {
     }
     _groups.push_back({static_cast<uint32_t>(to - from), size});
     from = to;
+  }
+  if (!fresh.empty()) {
+    _fingerprint = absl::StableHash(
+      _fingerprint, _sizes.size(),
+      std::string_view{reinterpret_cast<const char*>(_bytes.data()) + known,
+                       _bytes.size() - known});
   }
 }
 

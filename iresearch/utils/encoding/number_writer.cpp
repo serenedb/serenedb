@@ -70,11 +70,6 @@ void PutHead(Buffer& out, NumberKind kind, unsigned word = 0,
                                        other << 6));
 }
 
-void Align(Buffer& out) {
-  const size_t gap = -out.size() & (kBlockAlign - 1);
-  std::fill_n(Grow(out, gap), gap, byte_type{0});
-}
-
 template<typename F>
 IRS_FORCE_INLINE decltype(auto) WithWord(unsigned log2, F&& f) {
   switch (log2) {
@@ -415,6 +410,7 @@ struct NumberWriter::State {
         [[fallthrough]];
       case NumberKind::Line:
       case NumberKind::Packed:
+      case NumberKind::Elsewhere:
         return WritePacked(input.values, facts, out);
     }
     SDB_UNREACHABLE();
@@ -920,13 +916,6 @@ struct NumberWriter::State {
     if (traced) {
       absl::StrAppend(&trace, frequent ? "often" : "dict", size, "(");
     }
-    const std::vector<U> narrow(entries.begin(), entries.end());
-    double nanos =
-      0.15 * static_cast<double>(n) +
-      Write<U>({.values = narrow, .floats = input.floats}, Deeper(depth),
-               off | Bit(NumberKind::Dictionary) | Bit(NumberKind::Runs), out)
-        .nanos;
-    Note(", ");
     const uint32_t inner = off | Bit(NumberKind::Dictionary) |
                            Bit(NumberKind::Cut) | Bit(NumberKind::Decimal);
     const auto written = WithWord(word, [&]<typename C> {
@@ -937,6 +926,13 @@ struct NumberWriter::State {
       return Write<C>({places, input.any, input.any_bits}, Deeper(depth), inner,
                       out);
     });
+    Note(", ");
+    const std::vector<U> narrow(entries.begin(), entries.end());
+    const double nanos =
+      0.15 * static_cast<double>(n) +
+      Write<U>({.values = narrow, .floats = input.floats}, Deeper(depth),
+               off | Bit(NumberKind::Dictionary) | Bit(NumberKind::Runs), out)
+        .nanos;
     Note(")");
     return {nanos + written.nanos, written.holds_any};
   }
@@ -1100,6 +1096,50 @@ struct NumberWriter::State {
     traced = was;
     return {0.03 * static_cast<double>(input.values.size()) +
             2 * static_cast<double>(rows.size()) + written.nanos};
+  }
+
+  template<typename U>
+  double Bits(std::span<const U> values, bool floats) {
+    const auto n = static_cast<double>(values.size());
+    if (values.size() < 2) {
+      return 8 * sizeof(U);
+    }
+    const auto facts = FactsOf(values);
+    if (facts.changes == 0) {
+      return 8 * sizeof(U);
+    }
+    const auto options =
+      Estimate(SampleOf(values, facts),
+               {.size = values.size(),
+                .changes = static_cast<double>(facts.changes) / n,
+                .type_bits = 8 * sizeof(U),
+                .floats = floats},
+               config, kDeepest - 1);
+    return options.front().bits * n;
+  }
+
+  template<typename U>
+  void WriteGrouped(const GroupedValues<U>& grouped, const SharedIndex& index,
+                    size_t rows, bool floats, Buffer& out) {
+    if (!grouped.rows.empty()) {
+      PutHead(out, NumberKind::Patch);
+      WriteRowSet(grouped.rows, rows, out);
+      Write<U>({.values = grouped.others, .floats = floats}, kDeepest - 1, 0,
+               out);
+    }
+    for (const auto& level : index.levels) {
+      if (level.kind != NumberKind::Dictionary) {
+        PutHead(out, level.kind, 0, 1);
+        PutVar(out, level.offset);
+        continue;
+      }
+      PutHead(out, NumberKind::Dictionary, level.word, 1);
+      PutVar(out, level.size);
+      PutHead(out, NumberKind::Elsewhere);
+      PutVar(out, level.offset);
+      PutVar(out, level.base);
+    }
+    Write<U>({.values = grouped.usual, .floats = floats}, kDeepest - 1, 0, out);
   }
 
   template<typename U>
@@ -1317,8 +1357,23 @@ Written NumberWriter::Write(const NumberInput<U>& input, Buffer& out) {
   return _state->Write<U>(input, kDeepest, 0, out);
 }
 
-#define IRS_NUMBER_WRITER_OF(U) \
-  template Written NumberWriter::Write<U>(const NumberInput<U>&, Buffer&);
+template<typename U>
+double NumberWriter::Bits(std::span<const U> values, bool floats) {
+  return _state->Bits<U>(values, floats);
+}
+
+template<typename U>
+void NumberWriter::WriteGrouped(const GroupedValues<U>& grouped,
+                                const SharedIndex& index, size_t rows,
+                                bool floats, Buffer& out) {
+  _state->WriteGrouped<U>(grouped, index, rows, floats, out);
+}
+
+#define IRS_NUMBER_WRITER_OF(U)                                              \
+  template Written NumberWriter::Write<U>(const NumberInput<U>&, Buffer&);   \
+  template double NumberWriter::Bits<U>(std::span<const U>, bool);           \
+  template void NumberWriter::WriteGrouped<U>(                               \
+    const GroupedValues<U>&, const SharedIndex&, size_t, bool, Buffer&);
 
 IRS_NUMBER_WRITER_OF(uint8_t)
 IRS_NUMBER_WRITER_OF(uint16_t)

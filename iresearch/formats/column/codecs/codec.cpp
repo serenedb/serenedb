@@ -35,6 +35,14 @@ duckdb::BufferHandle ColumnSegment::Pin() const {
   return Runtime::Get().Buffers().Pin(handle);
 }
 
+PinnedPart ColumnSegment::PinPart() const {
+  PinnedPart part{.own = Pin()};
+  if (auto handle = source) {
+    part.source = Runtime::Get().Buffers().Pin(handle);
+  }
+  return part;
+}
+
 const Codec* GetCodec(Kind kind, duckdb::PhysicalType physical) noexcept {
   switch (kind) {
     case Kind::Constant:

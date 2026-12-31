@@ -56,7 +56,7 @@ IRS_FORCE_INLINE void ForEachPiece(uint64_t first, duckdb::idx_t count, F&& f) {
   }
 }
 
-enum class NullsIn : uint8_t { Nowhere, Values, RowSet };
+enum class NullsIn : uint8_t { Nowhere, Values, RowSet, Elsewhere };
 
 class RowNulls {
  public:

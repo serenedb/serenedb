@@ -33,7 +33,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
-#include "iresearch/formats/column/codecs/numeric_axis.hpp"
+#include "iresearch/formats/column/codecs/number_types.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
@@ -58,22 +58,10 @@ using encoding::kBlockRows;
 using encoding::kMaskWords;
 using encoding::ValueRange;
 
-template<typename T>
-using StoredOf = std::conditional_t<
-  sizeof(T) == 1, uint8_t,
-  std::conditional_t<sizeof(T) == 2, uint16_t,
-                     std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
-
-template<typename T>
-inline constexpr StoredOf<T> kBias =
-  std::is_integral_v<T> && std::is_signed_v<T>
-    ? static_cast<StoredOf<T>>(StoredOf<T>{1} << (8 * sizeof(T) - 1))
-    : StoredOf<T>{0};
-
 template<typename U>
 class NumberPart {
  public:
-  NumberPart(duckdb::BufferHandle bytes, uint64_t rows, U bias)
+  NumberPart(PinnedPart bytes, uint64_t rows, U bias)
     : _bytes{std::move(bytes)}, _numbers{Open(rows, bias)} {}
 
   encoding::Numbers<U>& Stored() noexcept { return *_numbers; }
@@ -116,14 +104,18 @@ class NumberPart {
 
  private:
   encoding::NumbersPtr<U> Open(uint64_t rows, U bias) {
-    encoding::PartCursor in{_bytes.Ptr()};
-    const auto nulls_in = static_cast<NullsIn>(*in.at++);
+    auto in = _bytes.Cursor();
+    auto nulls_in = static_cast<NullsIn>(*in.at++);
+    if (nulls_in == NullsIn::Elsewhere) {
+      in = encoding::PartCursor{in.source};
+      nulls_in = static_cast<NullsIn>(*in.at++);
+    }
     auto numbers = encoding::OpenNumbers<U>(in, rows, bias);
     _nulls.Open(nulls_in, numbers.get(), in, rows);
     return numbers;
   }
 
-  duckdb::BufferHandle _bytes;
+  PinnedPart _bytes;
   RowNulls _nulls;
   encoding::NumberCursor<U> _numbers;
 };
@@ -248,7 +240,7 @@ class ValueFilter {
 template<typename U>
 struct NumberScan final : SegmentScanState {
   NumberScan(const ColumnSegment& segment, U bias, SetBoundsFn<U> set_bounds)
-    : part{segment.Pin(), segment.count, bias}, set_bounds{set_bounds} {}
+    : part{segment.PinPart(), segment.count, bias}, set_bounds{set_bounds} {}
 
   NumberPart<U> part;
   SetBoundsFn<U> set_bounds;
@@ -436,7 +428,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
 
 template<typename U>
 void Describe(const ColumnSegment& segment, std::string& out) {
-  NumberPart<U>{segment.Pin(), segment.count, U{0}}.Describe(out);
+  NumberPart<U>{segment.PinPart(), segment.count, U{0}}.Describe(out);
 }
 
 template<typename T>
@@ -580,7 +572,7 @@ const Codec* NumbersCodec(duckdb::PhysicalType physical) noexcept {
     return wide;
   }
   return Resolve<NumericAxis>(physical, []<typename T> -> const Codec* {
-    if constexpr (sizeof(T) <= sizeof(uint64_t)) {
+    if constexpr (kOneNumber<T>) {
       return &kCodec<T>;
     } else {
       return nullptr;
@@ -592,7 +584,7 @@ WrittenPart WriteNumbers(const PartRows& part, Encoder& encoder) {
   using WriteFn = WrittenPart (*)(const PartRows&, Encoder&);
   const auto write = Resolve<NumericAxis>(
     part.type.InternalType(), []<typename T> -> WriteFn {
-      if constexpr (sizeof(T) <= sizeof(uint64_t)) {
+      if constexpr (kOneNumber<T>) {
         return &Write<T>;
       } else {
         return nullptr;

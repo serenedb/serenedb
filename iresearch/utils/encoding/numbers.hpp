@@ -29,8 +29,11 @@
 #include <string>
 #include <utility>
 
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/encoding/bin_table.hpp"
+#include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 
 namespace irs::encoding {
@@ -51,6 +54,7 @@ enum class NumberKind : uint8_t {
   RunsAt,
   Tuples,
   Decimal,
+  Elsewhere,
 };
 
 enum class DecimalForm : uint8_t {
@@ -92,7 +96,16 @@ IRS_FORCE_INLINE F DecimalValue(const DecimalStep& step, int64_t n) noexcept {
 inline constexpr size_t kBlockAlign = 64;
 
 struct PartCursor {
-  explicit PartCursor(const byte_type* part) noexcept : begin{part}, at{part} {}
+  explicit PartCursor(const byte_type* part,
+                      const byte_type* source = nullptr) noexcept
+    : begin{part}, at{part}, source{source} {}
+
+  PartCursor InSource() noexcept {
+    SDB_ASSERT(source);
+    PartCursor there{source};
+    there.at += vread<uint64_t>(at);
+    return there;
+  }
 
   void Align() noexcept {
     const auto offset = static_cast<size_t>(at - begin);
@@ -101,7 +114,13 @@ struct PartCursor {
 
   const byte_type* begin;
   const byte_type* at;
+  const byte_type* source;
 };
+
+inline void Align(Buffer& out) {
+  const size_t gap = -out.size() & (kBlockAlign - 1);
+  std::fill_n(Grow(out, gap), gap, byte_type{0});
+}
 
 template<typename U>
 struct ValueRange {

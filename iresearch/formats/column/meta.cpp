@@ -41,6 +41,8 @@ void SerializeColumnBlockMeta(duckdb::BinarySerializer& s,
   s.WriteProperty(4, "statistics", m.statistics);
   s.WritePropertyWithDefault<uint64_t>(5, "shared_offset", m.shared_offset, 0);
   s.WritePropertyWithDefault<uint64_t>(6, "shared_size", m.shared_size, 0);
+  s.WritePropertyWithDefault<uint64_t>(7, "source_offset", m.source_offset, 0);
+  s.WritePropertyWithDefault<uint64_t>(8, "source_size", m.source_size, 0);
 }
 
 ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
@@ -54,6 +56,10 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
     d.ReadPropertyWithExplicitDefault<uint64_t>(5, "shared_offset", 0);
   const auto shared_size =
     d.ReadPropertyWithExplicitDefault<uint64_t>(6, "shared_size", 0);
+  const auto source_offset =
+    d.ReadPropertyWithExplicitDefault<uint64_t>(7, "source_offset", 0);
+  const auto source_size =
+    d.ReadPropertyWithExplicitDefault<uint64_t>(8, "source_size", 0);
   const auto* codec = codecs::GetCodec(codecs::Kind{kind}, physical);
   if (!codec) [[unlikely]] {
     THROW_SQL_ERROR(
@@ -62,9 +68,17 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
               ", which this release of SereneDB does not have; it was written "
               "by a newer release"));
   }
-  return ColumnBlockMeta{std::move(stats), tuple_count, file_offset,
-                         byte_size,        codec,       shared_offset,
-                         shared_size};
+  return ColumnBlockMeta{
+    .statistics = std::move(stats),
+    .tuple_count = tuple_count,
+    .file_offset = file_offset,
+    .byte_size = byte_size,
+    .codec = codec,
+    .shared_offset = shared_offset,
+    .shared_size = shared_size,
+    .source_offset = source_offset,
+    .source_size = source_size,
+  };
 }
 
 template<typename T, typename Write>

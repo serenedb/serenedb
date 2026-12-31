@@ -27,6 +27,7 @@
 #include <string>
 
 #include "iresearch/utils/encoding/numbers.hpp"
+#include "iresearch/utils/encoding/shared_index.hpp"
 
 namespace irs::encoding {
 
@@ -66,6 +67,13 @@ class NumberWriter {
 
   template<typename U>
   Written Write(const NumberInput<U>& input, Buffer& out);
+
+  template<typename U>
+  double Bits(std::span<const U> values, bool floats);
+
+  template<typename U>
+  void WriteGrouped(const GroupedValues<U>& grouped, const SharedIndex& index,
+                    size_t rows, bool floats, Buffer& out);
 
   const std::string& Trace() const noexcept;
 

@@ -9,6 +9,7 @@ target_sources(
         column/codecs/numbers.cpp
         column/codecs/part_writer.cpp
         column/codecs/plain.cpp
+        column/codecs/related_parts.cpp
         column/codecs/texts.cpp
         column/codecs/texts_writer.cpp
         column/codecs/wide_numbers.cpp
@@ -35,6 +36,7 @@ target_sources(
         column/read_context.cpp
         column/reader.cpp
         column/reader_point.cpp
+        column/row_group_parts.cpp
         column/variant_reader.cpp
         column/writer.cpp
         field_writer.cpp

@@ -146,6 +146,38 @@ id	place	has	length
 111	2	t	6
 112	NULL	f	0
 
+# one element that differs, at every place of a list and right after its end
+
+statement ok
+CREATE TABLE needles AS SELECT size, place, list_transform(range(size), lambda x: (x = place)::INTEGER) AS l FROM range(301) s(size), range(301) p(place) WHERE place <= size AND (size < 40 OR size IN (63, 64, 65, 127, 128, 129, 255, 256, 257, 300)) ORDER BY size, place;
+
+query
+SELECT count(*) AS lists, count(*) FILTER (WHERE list_has_any(l::TINYINT[], [5, 1]::TINYINT[]) = (place < size)) AS i1, count(*) FILTER (WHERE list_has_any(l::SMALLINT[], [5, 1]::SMALLINT[]) = (place < size)) AS i2, count(*) FILTER (WHERE list_has_any(l, [5, 1]) = (place < size)) AS i4, count(*) FILTER (WHERE list_has_any(l::BIGINT[], [5, 1]::BIGINT[]) = (place < size)) AS i8, count(*) FILTER (WHERE list_has_any(l::HUGEINT[], [5, 1]::HUGEINT[]) = (place < size)) AS i16, count(*) FILTER (WHERE list_has_any(l::FLOAT[], [5, 1]::FLOAT[]) = (place < size)) AS f4, count(*) FILTER (WHERE list_has_any(l::DOUBLE[], [5, 1]::DOUBLE[]) = (place < size)) AS f8, count(*) FILTER (WHERE list_has_any(l::VARCHAR[], ['5', '1']) = (place < size)) AS texts FROM needles;
+----
+lists	i1	i2	i4	i8	i16	f4	f8	texts
+2474	2474	2474	2474	2474	2474	2474	2474	2474
+
+query
+SELECT count(*) AS lists, count(*) FILTER (WHERE list_has_all(l::TINYINT[], [1]::TINYINT[]) = (place < size)) AS i1, count(*) FILTER (WHERE list_has_all(l::SMALLINT[], [1]::SMALLINT[]) = (place < size)) AS i2, count(*) FILTER (WHERE list_has_all(l, [1, 0]) = (place < size AND size > 1)) AS i4, count(*) FILTER (WHERE list_has_all(l::BIGINT[], [1]::BIGINT[]) = (place < size)) AS i8, count(*) FILTER (WHERE list_has_all(l::HUGEINT[], [1]::HUGEINT[]) = (place < size)) AS i16, count(*) FILTER (WHERE list_has_all(l::FLOAT[], [1]::FLOAT[]) = (place < size)) AS f4, count(*) FILTER (WHERE list_has_all(l::DOUBLE[], [1]::DOUBLE[]) = (place < size)) AS f8, count(*) FILTER (WHERE list_has_all(l::VARCHAR[], ['1']) = (place < size)) AS texts FROM needles;
+----
+lists	i1	i2	i4	i8	i16	f4	f8	texts
+2474	2474	2474	2474	2474	2474	2474	2474	2474
+
+query
+SELECT count(*) FILTER (WHERE list_position(l::TINYINT[], 1::TINYINT) = place + 1) AS i1, count(*) FILTER (WHERE list_position(l::SMALLINT[], 1::SMALLINT) = place + 1) AS i2, count(*) FILTER (WHERE list_position(l, 1) = place + 1) AS i4, count(*) FILTER (WHERE list_position(l::BIGINT[], 1::BIGINT) = place + 1) AS i8, count(*) FILTER (WHERE list_position(l::HUGEINT[], 1::HUGEINT) = place + 1) AS i16, count(*) FILTER (WHERE list_position(l::FLOAT[], 1::FLOAT) = place + 1) AS f4, count(*) FILTER (WHERE list_position(l::DOUBLE[], 1::DOUBLE) = place + 1) AS f8, count(*) FILTER (WHERE list_position(l::VARCHAR[], '1') = place + 1) AS texts, count(*) FILTER (WHERE place < size) AS lists, count(list_position(l, 1)) AS found FROM needles;
+----
+i1	i2	i4	i8	i16	f4	f8	texts	lists	found
+2424	2424	2424	2424	2424	2424	2424	2424	2424	2424
+
+query
+SELECT count(*) FILTER (WHERE list_has_any(l, ['nan'::DOUBLE])) AS nan, count(*) FILTER (WHERE list_has_any(l, [-0.0::DOUBLE, 7])) AS zeros, count(*) FILTER (WHERE list_has_all(l, ['nan'::DOUBLE, 0])) AS nan_and_zero FROM (SELECT list_transform(range(id % 9), lambda x: CASE WHEN x = id % 5 THEN 'nan'::DOUBLE WHEN x > 0 THEN x * 0.5 ELSE 0 END) AS l FROM targets) q;
+----
+nan	zeros	nan_and_zero
+3999	4267	2933
+
+statement ok
+DROP TABLE needles;
+
 # maps
 
 query

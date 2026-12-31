@@ -35,20 +35,30 @@ struct SplitAtDelimiter {
     D_ASSERT(delim_size != 0);
     const auto input_data = input.GetData();
     const auto input_size = input.GetSize();
-    const auto& finder = finders.Get(delim, input_size);
-    idx_t start = 0;
-    while (start < input_size) {
-      const auto pos = FindStrInStr(
-        const_uchar_ptr_cast(input_data + start), input_size - start,
-        const_uchar_ptr_cast(delim.GetData()), delim_size, finder);
-      if (pos == DConstants::INVALID_INDEX) {
-        break;
+    const auto split = [&](const auto& find) IRS_FORCE_INLINE {
+      idx_t start = 0;
+      while (start < input_size) {
+        const auto pos =
+          find(const_uchar_ptr_cast(input_data + start), input_size - start);
+        if (pos == DConstants::INVALID_INDEX) {
+          break;
+        }
+        D_ASSERT(pos + delim_size <= input_size - start);
+        emit(input_data + start, pos);
+        start += pos + delim_size;
       }
-      D_ASSERT(pos + delim_size <= input_size - start);
-      emit(input_data + start, pos);
-      start += pos + delim_size;
+      emit(input_data + start, input_size - start);
+    };
+    const auto delim_data = const_uchar_ptr_cast(delim.GetData());
+    if (delim_size == 1) {
+      split([byte = *delim_data](const unsigned char* text, idx_t size)
+              IRS_FORCE_INLINE { return FindByte(text, size, byte); });
+      return;
     }
-    emit(input_data + start, input_size - start);
+    const auto& finder = finders.Get(delim, input_size);
+    split([&](const unsigned char* text, idx_t size) IRS_FORCE_INLINE {
+      return FindSeveralBytes(text, size, delim_data, delim_size, finder);
+    });
   }
 
   NeedleFinder finders;

@@ -146,16 +146,6 @@ void ContainsFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     args.data[0], args.data[1], result, args.size());
 }
 
-idx_t FindSeveralBytes(const unsigned char* haystack, idx_t haystack_size,
-                       const unsigned char* needle, idx_t needle_size) {
-  if (UseFinder(haystack_size, needle_size)) {
-    const absl::string_view literal(const_char_ptr_cast(needle), needle_size);
-    return FindWithFinder(re2::LiteralFinder(literal), literal, haystack,
-                          haystack_size);
-  }
-  return FindShort(haystack, haystack_size, needle, needle_size);
-}
-
 }  // namespace
 
 idx_t FindStrInStr(const string_t& haystack_s, const string_t& needle_s) {
@@ -167,9 +157,15 @@ idx_t FindStrInStr(const string_t& haystack_s, const string_t& needle_s) {
     // empty needle: always true
     return 0;
   }
-  return needle_size == 1
-           ? FindByte(haystack, haystack_size, *needle)
-           : FindSeveralBytes(haystack, haystack_size, needle, needle_size);
+  if (needle_size == 1) {
+    return FindByte(haystack, haystack_size, *needle);
+  }
+  if (UseFinder(haystack_size, needle_size)) {
+    const auto literal = needle_s.AsView();
+    return FindWithFinder(re2::LiteralFinder(literal), literal, haystack,
+                          haystack_size);
+  }
+  return FindShort(haystack, haystack_size, needle, needle_size);
 }
 
 static FilterPropagateResult ContainsFilterPrune(

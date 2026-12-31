@@ -21,7 +21,9 @@
 #include "server/remote/files/store.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -275,6 +277,12 @@ void ReadMeta(const http::Head& head, ObjectMeta& meta) {
     meta.ranges =
       absl::EqualsIgnoreCase(absl::StripAsciiWhitespace(*ranges), "bytes");
   }
+}
+
+std::string Base64BigEndian(uint32_t value) {
+  char bytes[sizeof(value)];
+  absl::big_endian::Store32(bytes, value);
+  return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 
 }  // namespace irs::httpfs

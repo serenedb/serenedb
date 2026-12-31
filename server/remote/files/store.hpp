@@ -357,4 +357,6 @@ std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,
 
 void ReadMeta(const http::Head& head, ObjectMeta& meta);
 
+std::string Base64BigEndian(uint32_t value);
+
 }  // namespace irs::httpfs

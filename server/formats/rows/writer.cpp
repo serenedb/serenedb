@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "iresearch/types/text/value_text.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -43,27 +44,21 @@ TextColumn TextRenderedColumn::Bind(Render render_p, idx_t fixed_bound_p,
 }
 
 void TextRenderedColumn::SizeRendered(const TextColumn& column, idx_t begin,
-                                      idx_t count, uint32_t* sizes_out) {
+                                      idx_t count, uint32_t* sizes) {
   auto& rendered =
     *static_cast<TextRenderedColumn*>(const_cast<void*>(column.state));
+  const auto bound = rendered.fixed_bound;
   rendered.first = begin;
-  rendered.offsets.resize(count + 1);
   rendered.scratch.resize_and_overwrite(
-    count * rendered.fixed_bound, [](char*, size_t size) { return size; });
-  rendered.slots.resize(count);
+    count * bound, [](char*, size_t size) { return size; });
+  char* const texts = rendered.scratch.data();
+  rendered.ends.resize(count);
   for (idx_t i = 0; i < count; i++) {
-    rendered.offsets[i] = i * rendered.fixed_bound;
-    rendered.slots[i] = rendered.scratch.data() + rendered.offsets[i];
+    rendered.ends[i] = texts + i * bound;
   }
-  rendered.offsets[count] = count * rendered.fixed_bound;
-  rendered.render(rendered.state, begin, count, rendered.slots.data());
-  rendered.sizes.resize(count);
+  rendered.render(rendered.state, begin, count, rendered.ends.data());
   for (idx_t i = 0; i < count; i++) {
-    rendered.sizes[i] = NumericCast<uint32_t>(
-      rendered.slots[i] - (rendered.scratch.data() + rendered.offsets[i]));
-  }
-  if (count > 0) {
-    memcpy(sizes_out, rendered.sizes.data(), count * sizeof(uint32_t));
+    sizes[i] = NumericCast<uint32_t>(rendered.ends[i] - (texts + i * bound));
   }
 }
 
@@ -73,13 +68,13 @@ TextColumn TextRenderedColumn::BindAppend(Append append_p,
   state = state_p;
   TextColumn column;
   column.size = SizeAppended;
-  column.write = WriteRendered;
+  column.write = WriteAppended;
   column.state = this;
   return column;
 }
 
 void TextRenderedColumn::SizeAppended(const TextColumn& column, idx_t begin,
-                                      idx_t count, uint32_t* sizes_out) {
+                                      idx_t count, uint32_t* sizes) {
   auto& rendered =
     *static_cast<TextRenderedColumn*>(const_cast<void*>(column.state));
   rendered.first = begin;
@@ -87,28 +82,49 @@ void TextRenderedColumn::SizeAppended(const TextColumn& column, idx_t begin,
   rendered.offsets.resize(count + 1);
   rendered.append(rendered.state, begin, count, rendered.scratch,
                   rendered.offsets.data());
-  rendered.sizes.resize(count);
   for (idx_t i = 0; i < count; i++) {
-    rendered.sizes[i] =
+    sizes[i] =
       NumericCast<uint32_t>(rendered.offsets[i + 1] - rendered.offsets[i]);
   }
-  if (count > 0) {
-    memcpy(sizes_out, rendered.sizes.data(), count * sizeof(uint32_t));
+}
+
+namespace {
+
+template<typename TEXT>
+void CopyTexts(idx_t count, char** cursors, TEXT text_at) {
+  for (idx_t i = 0; i < count; i++) {
+    const std::string_view text = text_at(i);
+    if (text.empty()) {
+      continue;
+    }
+    memcpy(cursors[i], text.data(), text.size());
+    cursors[i] += text.size();
   }
 }
+
+}  // namespace
 
 void TextRenderedColumn::WriteRendered(const TextColumn& column, idx_t begin,
                                        idx_t count, char** cursors) {
   const auto& rendered = *static_cast<const TextRenderedColumn*>(column.state);
-  for (idx_t i = 0; i < count; i++) {
-    const idx_t slot = begin + i - rendered.first;
-    const auto size = rendered.sizes[slot];
-    if (size == 0) {
-      continue;
-    }
-    memcpy(cursors[i], rendered.scratch.data() + rendered.offsets[slot], size);
-    cursors[i] += size;
-  }
+  const auto bound = rendered.fixed_bound;
+  const auto first = begin - rendered.first;
+  const char* const texts = rendered.scratch.data() + first * bound;
+  const auto ends = rendered.ends.data() + first;
+  CopyTexts(count, cursors, [=](idx_t i) IRS_FORCE_INLINE {
+    const char* const text = texts + i * bound;
+    return std::string_view(text, static_cast<size_t>(ends[i] - text));
+  });
+}
+
+void TextRenderedColumn::WriteAppended(const TextColumn& column, idx_t begin,
+                                       idx_t count, char** cursors) {
+  const auto& rendered = *static_cast<const TextRenderedColumn*>(column.state);
+  const char* const texts = rendered.scratch.data();
+  const auto offsets = rendered.offsets.data() + (begin - rendered.first);
+  CopyTexts(count, cursors, [=](idx_t i) IRS_FORCE_INLINE {
+    return std::string_view(texts + offsets[i], offsets[i + 1] - offsets[i]);
+  });
 }
 
 TextColumn TextListColumn::Bind(const UnifiedVectorFormat& lists_p,

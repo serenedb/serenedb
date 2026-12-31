@@ -147,6 +147,8 @@ class TextRenderedColumn {
                            uint32_t* sizes);
   static void WriteRendered(const TextColumn& column, idx_t begin, idx_t count,
                             char** cursors);
+  static void WriteAppended(const TextColumn& column, idx_t begin, idx_t count,
+                            char** cursors);
 
   Render render = nullptr;
   Append append = nullptr;
@@ -154,9 +156,8 @@ class TextRenderedColumn {
   const void* state = nullptr;
   idx_t first = 0;
   std::string scratch;
-  std::vector<idx_t> offsets;
-  std::vector<char*> slots;
-  std::vector<uint32_t> sizes;
+  irs::ScratchVector<idx_t> offsets;
+  irs::ScratchVector<char*> ends;
 };
 
 struct TextListSyntax {

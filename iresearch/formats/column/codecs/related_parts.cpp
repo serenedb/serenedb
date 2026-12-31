@@ -21,14 +21,13 @@
 #include "iresearch/formats/column/codecs/related_parts.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
 #include <limits>
-#include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -36,8 +35,8 @@
 #include "iresearch/formats/column/codecs/number_types.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/formats/column/codecs/text_column.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
@@ -66,6 +65,8 @@ inline constexpr uint64_t kScatter = 0x9E3779B97F4A7C15;
 
 enum class Role : uint8_t { Free, Source, Dependent };
 
+enum class Over : uint8_t { Runs, Values };
+
 struct Column {
   EncodedPart* part;
   size_t begin = 0;
@@ -74,16 +75,16 @@ struct Column {
   NullsIn nulls = NullsIn::Nowhere;
   Role role = Role::Free;
   double changes = 0;
-  double distinct = 0;
+  std::array<SharedIndex, 2> over;
   std::array<uint64_t, kSampleWords> changed{};
   std::vector<uint32_t> ids;
 
-  size_t Bytes() const noexcept { return end - begin; }
+  const SharedIndex& IndexOver(Over what) const noexcept {
+    return over[static_cast<size_t>(what)];
+  }
 
-  double Bits() const noexcept { return 8 * static_cast<double>(Bytes()); }
+  double Bits() const noexcept { return 8 * static_cast<double>(end - begin); }
 };
-
-enum class Over : uint8_t { Runs, Values };
 
 struct Partner {
   size_t source;
@@ -97,18 +98,6 @@ struct Pair {
   Over over;
   double saved;
 };
-
-const SharedIndex* IndexOver(std::span<const SharedIndex> indexes, Over over) {
-  const SharedIndex* best = nullptr;
-  for (const auto& index : indexes) {
-    const bool values =
-      index.levels.back().kind == encoding::NumberKind::Dictionary;
-    if (values == (over == Over::Values) && (!best || index.end < best->end)) {
-      best = &index;
-    }
-  }
-  return best;
-}
 
 template<typename U>
 struct DecodedRows {
@@ -205,30 +194,47 @@ class Relations {
 
  private:
   void FindEqual() {
-    containers::FlatHashMap<size_t, size_t> known;
-    for (size_t i = 0; i != _parts.size(); ++i) {
-      auto& part = _parts[i];
-      if (part.size < kLeastBytes) {
-        continue;
+    std::vector<uint32_t> by_size;
+    for (uint32_t i = 0; i != _parts.size(); ++i) {
+      if (_parts[i].size >= kLeastBytes) {
+        by_size.push_back(i);
       }
-      const std::string_view bytes{
-        reinterpret_cast<const char*>(part.bytes.data()), part.size};
-      const auto width = duckdb::GetTypeIdSize(part.physical);
-      const auto [at, fresh] = known.try_emplace(
-        absl::HashOf(bytes, part.kind, part.rows, width, part.pieces), i);
-      const auto& other = _parts[at->second];
-      if (fresh || other.size != part.size || other.kind != part.kind ||
-          other.rows != part.rows || other.pieces != part.pieces ||
-          duckdb::GetTypeIdSize(other.physical) != width ||
-          std::memcmp(other.bytes.data(), part.bytes.data(), part.size) != 0) {
-        continue;
-      }
-      part.source = at->second;
-      part.source_size = part.size;
-      part.bytes.assign(1, WholeElsewhere(part.kind));
-      part.size = 1;
-      _sources.push_back(at->second);
     }
+    absl::c_stable_sort(by_size, [&](uint32_t a, uint32_t b) {
+      return _parts[a].size < _parts[b].size;
+    });
+    for (size_t first = 0; first != by_size.size();) {
+      const size_t size = _parts[by_size[first]].size;
+      size_t end = first + 1;
+      for (; end != by_size.size() && _parts[by_size[end]].size == size;
+           ++end) {
+        const auto same = std::find_if(
+          by_size.begin() + static_cast<ptrdiff_t>(first),
+          by_size.begin() + static_cast<ptrdiff_t>(end), [&](uint32_t other) {
+            return IsEqual(_parts[other], _parts[by_size[end]]);
+          });
+        if (same != by_size.begin() + static_cast<ptrdiff_t>(end)) {
+          Refer(_parts[by_size[end]], *same);
+        }
+      }
+      first = end;
+    }
+  }
+
+  static bool IsEqual(const EncodedPart& a, const EncodedPart& b) {
+    return a.source == EncodedPart::kAlone && a.kind == b.kind &&
+           a.rows == b.rows && a.pieces == b.pieces &&
+           duckdb::GetTypeIdSize(a.physical) ==
+             duckdb::GetTypeIdSize(b.physical) &&
+           std::memcmp(a.bytes.data(), b.bytes.data(), a.size) == 0;
+  }
+
+  void Refer(EncodedPart& part, size_t source) {
+    part.source = source;
+    part.source_size = part.size;
+    part.bytes.assign(1, WholeElsewhere(part.kind));
+    part.size = 1;
+    _sources.push_back(source);
   }
 
   static byte_type WholeElsewhere(Kind kind) noexcept {
@@ -242,27 +248,58 @@ class Relations {
       return;
     }
     Column column{.part = &part, .end = part.size};
+    PartCursor in{part.bytes.data()};
     if (part.kind == Kind::Texts) {
-      PartCursor in{part.bytes.data()};
       const auto head = TextHead::From(*in.at++);
       if (!head.dictionary) {
         return;
       }
       column.nulls = head.nulls;
       column.entries = vread<uint64_t>(in.at);
-      column.begin = static_cast<size_t>(in.at - in.begin);
-      encoding::OpenNumbers<uint32_t>(in, part.rows);
-      column.end = static_cast<size_t>(in.at - in.begin);
+      part.least = 0;
+      part.most = column.entries - 1;
     } else if (part.kind == Kind::Numbers && OneNumberPerRow(part.physical)) {
-      column.nulls = static_cast<NullsIn>(part.bytes.front());
-      column.begin = 1;
+      column.nulls = static_cast<NullsIn>(*in.at++);
     } else if (part.kind != Kind::Plain) {
       return;
+    }
+    if (part.kind != Kind::Plain) {
+      column.begin = static_cast<size_t>(in.at - in.begin);
+      WithStored(column, [&]<typename U>(U) { FindIndexes<U>(in, column); });
     }
     const size_t place = static_cast<size_t>(&part - _parts.data());
     column.role =
       absl::c_linear_search(_sources, place) ? Role::Source : Role::Free;
     _columns.push_back(std::move(column));
+  }
+
+  template<typename U>
+  void FindIndexes(PartCursor in, Column& column) const {
+    for (auto& index : encoding::IndexesOf<U>(in, _rows)) {
+      const bool values =
+        index.levels.back().kind == encoding::NumberKind::Dictionary;
+      auto& best = column.over[values ? 1 : 0];
+      if (index.size * 2 <= _rows &&
+          (best.size == 0 || index.end < best.end)) {
+        best = std::move(index);
+      }
+    }
+    encoding::OpenNumbers<U>(in, _rows);
+    column.end = static_cast<size_t>(in.at - in.begin);
+    auto& dense = column.over[1];
+    const auto& part = *column.part;
+    if (dense.size == 0 && part.least < part.most &&
+        part.most - part.least < _rows / 2) {
+      dense.size = part.most - part.least + 1;
+      dense.end = column.end;
+      dense.levels.push_back({
+        .kind = encoding::NumberKind::Dictionary,
+        .word = static_cast<uint8_t>(std::countr_zero(sizeof(U))),
+        .offset = column.begin,
+        .size = dense.size,
+        .base = part.least,
+      });
+    }
   }
 
   void Sample(Column& column) {
@@ -344,28 +381,49 @@ class Relations {
     }
   }
 
+  static double BitsBeside(const Column& column,
+                           const SharedIndex& index) noexcept {
+    return column.part->compression == Compression::Compact
+             ? 0
+             : 8 * static_cast<double>(index.end);
+  }
+
+  static bool CanPay(const Column& column, const SharedIndex& index) noexcept {
+    return index.size != 0 &&
+           BitsBeside(column, index) < kPromising * column.Bits();
+  }
+
   void FindPartners() {
     _partners.resize(_columns.size());
     const size_t sampled = _columns.front().ids.size();
     for (size_t source = 0; source != _columns.size(); ++source) {
-      auto& from = _columns[source];
-      if (from.part->kind == Kind::Plain || from.changes < 2) {
-        continue;
-      }
-      const size_t repeats = FindBefore(from);
-      const double distinct = static_cast<double>(sampled - repeats);
+      const auto& from = _columns[source];
+      const auto& runs = from.IndexOver(Over::Runs);
+      const auto& values = from.IndexOver(Over::Values);
+      bool looked = false;
+      size_t repeats = 0;
       for (size_t to = 0; to != _columns.size(); ++to) {
         const auto& column = _columns[to];
         if (to == source || column.role == Role::Source) {
           continue;
         }
-        size_t apart = 0;
-        for (size_t word = 0; word != kSampleWords; ++word) {
-          apart += static_cast<size_t>(
-            std::popcount(column.changed[word] & ~from.changed[word]));
+        if (CanPay(column, runs)) {
+          size_t apart = 0;
+          for (size_t word = 0; word != kSampleWords; ++word) {
+            apart += static_cast<size_t>(
+              std::popcount(column.changed[word] & ~from.changed[word]));
+          }
+          Offer(to, source, Over::Runs,
+                BitsBeside(column, runs) +
+                  BitsGiven(column, from.changes, 2 * Whole(apart, sampled)));
         }
-        Offer(to, source, Over::Runs,
-              BitsGiven(column, from.changes, 2 * Whole(apart, sampled)));
+        if (!CanPay(column, values)) {
+          continue;
+        }
+        if (!looked) {
+          looked = true;
+          repeats = FindBefore(from);
+        }
         if (repeats * 8 < sampled) {
           continue;
         }
@@ -376,17 +434,17 @@ class Relations {
           others += ids[i] != ids[before[i]] ? 1 : 0;
         }
         Offer(to, source, Over::Values,
-              BitsGiven(column, distinct, Whole(others, repeats)));
+              BitsBeside(column, values) +
+                BitsGiven(column, static_cast<double>(sampled - repeats),
+                          Whole(others, repeats)));
       }
     }
   }
 
-  std::vector<SharedIndex> IndexesOf(const Column& column) const {
-    return WithStored(column, [&]<typename U>(U) {
-      PartCursor in{column.part->bytes.data()};
-      in.at += column.begin;
-      return encoding::IndexesOf<U>(in, _rows);
-    });
+  std::vector<uint32_t> GroupsOver(size_t source, Over over) const {
+    const auto& column = _columns[source];
+    return encoding::GroupsOf(column.part->bytes.data(), _rows,
+                              column.IndexOver(over));
   }
 
   template<typename U>
@@ -417,48 +475,41 @@ class Relations {
            column.part->physical == duckdb::PhysicalType::DOUBLE;
   }
 
-  static double ReadBeside(const Column& column,
-                           const SharedIndex& index) noexcept {
-    return column.part->compression == Compression::Compact
-             ? 0
-             : static_cast<double>(index.end);
-  }
-
   void Estimate() {
     for (size_t source = 0; source != _columns.size(); ++source) {
-      std::vector<SharedIndex> indexes;
-      for (size_t to = 0; to != _columns.size(); ++to) {
-        for (const auto& partner : _partners[to]) {
-          if (partner.source != source) {
+      for (const auto over : {Over::Runs, Over::Values}) {
+        std::vector<uint32_t> groups;
+        for (size_t to = 0; to != _columns.size(); ++to) {
+          const bool offered =
+            absl::c_any_of(_partners[to], [&](const Partner& partner) {
+              return partner.source == source && partner.over == over;
+            });
+          if (!offered) {
             continue;
           }
-          if (indexes.empty()) {
-            indexes = IndexesOf(_columns[source]);
+          if (groups.empty()) {
+            groups = GroupsOver(source, over);
           }
-          const auto* const index = IndexOver(indexes, partner.over);
-          if (index && index->size * 2 <= _rows) {
-            Estimate(source, to, partner.over, *index);
-          }
+          Estimate(source, to, over, groups);
         }
       }
     }
   }
 
-  void Estimate(size_t source, size_t to, Over over, const SharedIndex& index) {
+  void Estimate(size_t source, size_t to, Over over,
+                std::span<const uint32_t> groups) {
     const auto& column = _columns[to];
-    const double before = static_cast<double>(column.part->size);
-    const double beside = ReadBeside(column, index);
-    if (beside >= before) {
-      return;
-    }
+    const auto& index = _columns[source].IndexOver(over);
     WithStored(column, [&]<typename U>(U bias) {
       const auto rows = Decode<U>(column, bias);
       encoding::GroupedValues<U> grouped;
-      if (!encoding::GroupValues<U>(rows.values, rows.any, index, grouped)) {
+      if (!encoding::GroupValues<U>(rows.values, rows.any, groups, index.size,
+                                    grouped)) {
         return;
       }
       _numbers.Configure(NumberConfigFor(column.part->compression));
-      double bits = _numbers.Bits<U>(grouped.usual, Floats(column));
+      double bits = BitsBeside(column, index) +
+                    _numbers.Bits<U>(grouped.usual, Floats(column));
       if (!grouped.rows.empty()) {
         bits += _numbers.Bits<U>(grouped.others, Floats(column)) +
                 8 * static_cast<double>(
@@ -468,7 +519,7 @@ class Relations {
         bits +=
           8 * static_cast<double>(encoding::RowSetBytes(rows.nulls, _rows));
       }
-      const double saved = column.Bits() / 8 - bits / 8 - beside;
+      const double saved = (column.Bits() - bits) / 8;
       if (saved > kLeastSaved) {
         _pairs.push_back({source, to, over, saved});
       }
@@ -476,10 +527,12 @@ class Relations {
   }
 
   template<typename U>
-  Buffer Rewrite(const Column& column, U bias, const SharedIndex& index) {
+  Buffer Rewrite(const Column& column, U bias, const SharedIndex& index,
+                 std::span<const uint32_t> groups) {
     const auto rows = Decode<U>(column, bias);
     encoding::GroupedValues<U> grouped;
-    encoding::GroupValues<U>(rows.values, rows.any, index, grouped);
+    encoding::GroupValues<U>(rows.values, rows.any, groups, index.size,
+                             grouped);
     const auto& part = *column.part;
     const bool texts = part.kind == Kind::Texts;
     const auto nulls_in =
@@ -534,23 +587,23 @@ class Relations {
       return false;
     });
     absl::c_stable_sort(_pairs, [](const Pair& a, const Pair& b) {
-      return a.source < b.source;
+      return std::pair{a.source, a.over} < std::pair{b.source, b.over};
     });
-    std::vector<SharedIndex> indexes;
-    size_t source = EncodedPart::kAlone;
-    for (const auto& pair : _pairs) {
-      if (pair.source != source) {
-        source = pair.source;
-        indexes = IndexesOf(_columns[source]);
+    std::vector<uint32_t> groups;
+    for (size_t i = 0; i != _pairs.size(); ++i) {
+      const auto& [source, dependent, over, saved] = _pairs[i];
+      if (i == 0 || _pairs[i - 1].source != source ||
+          _pairs[i - 1].over != over) {
+        groups = GroupsOver(source, over);
       }
-      const auto& index = *IndexOver(indexes, pair.over);
-      const auto& column = _columns[pair.dependent];
+      const auto& index = _columns[source].IndexOver(over);
+      const auto& column = _columns[dependent];
       auto bytes = WithStored(column, [&]<typename U>(U bias) {
-        return Rewrite<U>(column, bias, index);
+        return Rewrite<U>(column, bias, index, groups);
       });
       auto& part = *column.part;
-      if (static_cast<double>(bytes.size()) + ReadBeside(column, index) >=
-          static_cast<double>(part.size)) {
+      if (8 * static_cast<double>(bytes.size()) + BitsBeside(column, index) >=
+          8 * static_cast<double>(part.size)) {
         continue;
       }
       part.kind = part.kind == Kind::Plain ? Kind::Numbers : part.kind;
@@ -588,6 +641,23 @@ class Relations {
 };
 
 }  // namespace
+
+void SetBounds(EncodedPart& part, const duckdb::BaseStatistics& stats) {
+  if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS ||
+      !duckdb::NumericStats::HasMinMax(stats)) {
+    return;
+  }
+  Resolve<NumericAxis>(part.physical, [&]<typename T> {
+    if constexpr (kOneNumber<T> && std::is_integral_v<T>) {
+      const auto stored = [](T value) {
+        return static_cast<StoredOf<T>>(std::bit_cast<StoredOf<T>>(value) -
+                                        kBias<T>);
+      };
+      part.least = stored(duckdb::NumericStats::GetMinUnsafe<T>(stats));
+      part.most = stored(duckdb::NumericStats::GetMaxUnsafe<T>(stats));
+    }
+  });
+}
 
 void RelateParts(std::span<EncodedPart> parts,
                  encoding::NumberWriter& numbers) {

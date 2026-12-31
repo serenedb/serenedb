@@ -28,7 +28,6 @@ namespace duckdb {
 
 struct ImmutableStrings {
   static bool Certified(const AuxiliaryDataSet& set);
-  static bool Certified(const Vector& strings);
   static std::unique_ptr<AuxiliaryDataHolder> Reference(
     std::shared_ptr<AuxiliaryDataSet> set);
   static void Copy(const Vector& source, Vector& target, idx_t source_count,

@@ -23,9 +23,8 @@
 #include <memory>
 
 #include "iresearch/formats/column/codecs/codec.hpp"
-#include "iresearch/formats/column/codecs/part_writer.hpp"
+#include "iresearch/formats/column/codecs/row_collector.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/encoding/piece_pool.hpp"
 
 namespace irs::codecs {
 
@@ -36,10 +35,10 @@ const Codec* WideNumbersCodec(duckdb::PhysicalType physical) noexcept;
 const Codec* TextsCodec(duckdb::PhysicalType physical) noexcept;
 const Codec* NullsCodec(duckdb::PhysicalType physical) noexcept;
 
-WrittenPart WriteNumbers(const PartRows& part, Encoder& encoder);
-WrittenPart WriteWideNumbers(const PartRows& part, Encoder& encoder);
-WrittenPart WriteTexts(const PartRows& part, Encoder& encoder,
-                       std::unique_ptr<encoding::PiecePool>& pool);
-WrittenPart WriteNulls(const PartRows& part, Encoder& encoder);
+std::unique_ptr<RowCollector> CollectNumbers(const duckdb::LogicalType& type,
+                                             bool has_sum);
+std::unique_ptr<RowCollector> CollectWideNumbers(
+  const duckdb::LogicalType& type, bool has_sum);
+std::unique_ptr<RowCollector> CollectTexts(const duckdb::LogicalType& type);
 
 }  // namespace irs::codecs

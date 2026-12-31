@@ -30,7 +30,6 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
-#include "iresearch/formats/column/codecs/part_writer.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
@@ -48,7 +47,6 @@
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/array.hpp"
-#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -151,6 +149,17 @@ void ForEachBlock(const ColumnMeta& column, size_t group, F&& f) {
   }
 }
 
+bool IsNested(const duckdb::LogicalType& type) {
+  switch (type.InternalType()) {
+    case duckdb::PhysicalType::LIST:
+    case duckdb::PhysicalType::STRUCT:
+    case duckdb::PhysicalType::ARRAY:
+      return true;
+    default:
+      return false;
+  }
+}
+
 bool Relates(codecs::Kind kind) noexcept {
   return kind == codecs::Kind::Numbers || kind == codecs::Kind::Texts ||
          kind == codecs::Kind::Plain;
@@ -178,52 +187,56 @@ WriteContext& ColumnWriter::WriteCtx() const noexcept {
   return _owner->WriteCtx();
 }
 
-void ColumnWriter::WritePart(const duckdb::LogicalType& type,
-                             const WriteRows& rows, ColumnWriteState& state,
-                             std::vector<ColumnBlockMeta>& sink, bool has_sum) {
-  SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
-                                [](uint64_t sum, const WriteChunk& chunk) {
-                                  return sum + chunk.data.size();
-                                }) == rows.count);
-  auto& ctx = WriteCtx();
-  codecs::EncoderPool::Lease encoder{ctx.Encoders()};
-  auto& pool = state.pieces;
-  const size_t uses = pool ? pool->Uses() : 0;
-  auto written = codecs::WritePart(
-    {
-      .type = type,
-      .rows = rows,
-      .compression = _options.compression,
-      .has_sum = has_sum,
-    },
-    *encoder, pool);
+ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
+                                       codecs::WrittenPart written,
+                                       uint64_t rows,
+                                       const encoding::Buffer& bytes,
+                                       const ColumnWriteState& state,
+                                       std::vector<ColumnBlockMeta>& sink) {
   auto& block = sink.emplace_back(ColumnBlockMeta{
     .statistics = std::move(written.stats),
-    .tuple_count = rows.count,
+    .tuple_count = rows,
     .codec = codecs::GetCodec(written.kind, type.InternalType()),
   });
   SDB_ASSERT(block.codec);
-  const auto& bytes = encoder->bytes;
-  if (Relates(written.kind) && rows.count == _related_rows) {
+  if (Relates(written.kind) && rows == _related_rows) {
     codecs::EncodedPart part{
       .physical = type.InternalType(),
       .kind = written.kind,
       .compression = _options.compression,
-      .rows = rows.count,
+      .rows = rows,
       .size = bytes.size(),
       .bytes = encoding::Buffer(bytes.size() + ReadContext::kReadSlack),
-      .pieces = pool ? pool->Fingerprint() : 0,
+      .pieces = state.pieces ? state.pieces->Fingerprint() : 0,
     };
     absl::c_copy(bytes, part.bytes.begin());
+    codecs::SetBounds(part, block.statistics);
     _column.placed.push_back(
       {&sink, sink.size() - 1,
        &_owner->Parts().Add(_row_group, std::move(part))});
   } else if (!bytes.empty()) {
     const std::string_view part{reinterpret_cast<const char*>(bytes.data()),
                                 bytes.size()};
-    block.file_offset = ctx.Blocks().AppendAligned({&part, 1});
+    block.file_offset = WriteCtx().Blocks().AppendAligned({&part, 1});
     block.byte_size = part.size();
   }
+  return block;
+}
+
+void ColumnWriter::WriteCollected(const duckdb::LogicalType& type,
+                                  codecs::RowCollector& collector,
+                                  uint64_t rows, ColumnWriteState& state,
+                                  std::vector<ColumnBlockMeta>& sink) {
+  codecs::EncoderPool::Lease encoder{WriteCtx().Encoders()};
+  auto& pool = state.pieces;
+  const size_t uses = pool ? pool->Uses() : 0;
+  encoder->bytes.clear();
+  auto written = collector.Write({
+    .compression = _options.compression,
+    .encoder = *encoder,
+    .pieces = pool,
+  });
+  PutPart(type, std::move(written), rows, encoder->bytes, state, sink);
   if (!pool || pool->Uses() == uses) {
     return;
   }
@@ -232,6 +245,27 @@ void ColumnWriter::WritePart(const duckdb::LogicalType& type,
     WritePool(*pool);
     pool.reset();
   }
+}
+
+void ColumnWriter::WritePart(const duckdb::LogicalType& type,
+                             const WriteRows& rows, ColumnWriteState& state,
+                             std::vector<ColumnBlockMeta>& sink, bool has_sum) {
+  SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
+                                [](uint64_t sum, const WriteChunk& chunk) {
+                                  return sum + chunk.data.size();
+                                }) == rows.count);
+  if (type.InternalType() == duckdb::PhysicalType::BIT) {
+    codecs::EncoderPool::Lease encoder{WriteCtx().Encoders()};
+    encoder->bytes.clear();
+    PutPart(type, codecs::WriteNulls(type, rows, *encoder), rows.count,
+            encoder->bytes, state, sink);
+    return;
+  }
+  const auto collector = codecs::CollectorOf(type, has_sum);
+  for (const auto& chunk : rows.chunks) {
+    collector->Add(chunk.data, 0, chunk.count);
+  }
+  WriteCollected(type, *collector, rows.count, state, sink);
 }
 
 void ColumnWriter::WritePool(encoding::PiecePool& pool) {
@@ -545,6 +579,11 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
   if (options.distinct != DistinctStats::None || deferred) {
     return;
   }
+  if (!IsNested(_type)) {
+    _collector = codecs::CollectorOf(
+      _type, duckdb::BaseStatistics::CanHaveSum(_type));
+    return;
+  }
   if (_type.InternalType() == duckdb::PhysicalType::LIST) {
     _ingest.emplace_back(std::make_unique<ListIngest>(_type, /*borrow=*/false));
     return;
@@ -604,18 +643,10 @@ void ColumnWriter::OpenRowGroup() noexcept {
   _rg_rows = _owner->RowGroupRows(_row_start, _options.row_group_size);
 }
 
-bool ColumnWriter::HasOpenChunk() const noexcept {
-  if (_staged_chunks == 0) {
-    return false;
-  }
-  const auto& last = _staged[_staged_chunks - 1];
-  return last.count < duckdb::idx_t{STANDARD_VECTOR_SIZE} &&
-         last.data.GetVectorType() == duckdb::VectorType::FLAT_VECTOR;
-}
-
-WriteChunk& ColumnWriter::AddChunk() {
-  if (HasOpenChunk()) {
-    CloseChunk(_staged[_staged_chunks - 1]);
+WriteChunk& ColumnWriter::OpenChunk() {
+  if (_staged_chunks != 0 &&
+      _staged[_staged_chunks - 1].count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
+    return _staged[_staged_chunks - 1];
   }
   if (!_deferred && !_budget.Grow(StagedBytes(), _staged_chunks)) {
     SealRowGroup(/*whole=*/false);
@@ -628,18 +659,12 @@ WriteChunk& ColumnWriter::AddChunk() {
       STANDARD_VECTOR_SIZE);
     _staged.push_back(WriteChunk{duckdb::Vector{cache}, 0});
   }
-  return _staged[_staged_chunks++];
-}
-
-WriteChunk& ColumnWriter::OpenChunk() {
-  if (HasOpenChunk()) {
-    return _staged[_staged_chunks - 1];
-  }
-  auto& chunk = AddChunk();
-  chunk.data.ResetFromCache(_staged_caches[_staged_chunks - 1]);
+  auto& chunk = _staged[_staged_chunks];
+  chunk.data.ResetFromCache(_staged_caches[_staged_chunks]);
   chunk.count = 0;
   duckdb::FlatVector::ValidityMutable(chunk.data)
     .SetAllValid(STANDARD_VECTOR_SIZE);
+  ++_staged_chunks;
   return chunk;
 }
 
@@ -710,43 +735,16 @@ void ColumnWriter::AppendStruct(const duckdb::Vector& vec,
   });
 }
 
-bool ColumnWriter::KeepsEntries(const duckdb::Vector& vec) const {
-  if (_deferred || _options.distinct != DistinctStats::None ||
-      _type.InternalType() != duckdb::PhysicalType::VARCHAR ||
-      vec.GetVectorType() != duckdb::VectorType::DICTIONARY_VECTOR ||
-      duckdb::DictionaryVector::DictionaryId(vec).empty()) {
-    return false;
-  }
-  const auto& entries = duckdb::DictionaryVector::Child(vec);
-  return entries.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
-         entries.size() != 0 && duckdb::ImmutableStrings::Certified(entries);
-}
-
-void ColumnWriter::AppendEntries(const duckdb::Vector& vec,
-                                 duckdb::idx_t count) {
-  const auto& entry = duckdb::DictionaryVector::Entry(vec);
-  const auto& rows = duckdb::DictionaryVector::SelVector(vec);
-  const auto is_held = [&] {
-    if (_staged_chunks == 1) {
-      return false;
-    }
-    const auto& before = _staged[_staged_chunks - 2].data;
-    return before.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR &&
-           duckdb::DictionaryVector::Entry(before) == entry;
-  };
+void ColumnWriter::Collect(const duckdb::Vector& vec, duckdb::idx_t count) {
   for (duckdb::idx_t done = 0; done != count;) {
+    if (!_budget.Grow(
+          _collector->Bytes(),
+          math::DivCeil64(_staged_rows, uint64_t{STANDARD_VECTOR_SIZE}))) {
+      SealRowGroup(/*whole=*/false);
+    }
     const auto take = static_cast<duckdb::idx_t>(
       std::min<uint64_t>(count - done, _rg_rows - _staged_rows));
-    auto& chunk = AddChunk();
-    duckdb::SelectionVector staged{take};
-    for (duckdb::idx_t i = 0; i != take; ++i) {
-      staged.set_index(i, rows.get_index(done + i));
-    }
-    chunk.data.Dictionary(entry, staged, take);
-    chunk.count = take;
-    _full_chunk_bytes += is_held()
-                           ? static_cast<size_t>(take) * sizeof(duckdb::sel_t)
-                           : size_t{chunk.data.GetAllocationSize()};
+    _collector->Add(vec, done, take);
     _staged_rows += take;
     done += take;
     if (_staged_rows == _rg_rows) {
@@ -757,8 +755,8 @@ void ColumnWriter::AppendEntries(const duckdb::Vector& vec,
 
 void ColumnWriter::Append(const duckdb::Vector& vec, duckdb::idx_t count) {
   SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
-  if (KeepsEntries(vec)) {
-    AppendEntries(vec, count);
+  if (_collector) {
+    Collect(vec, count);
     return;
   }
   if (IngestsList()) {
@@ -789,6 +787,15 @@ void ColumnWriter::Append(uint64_t start_row, const duckdb::Vector& vec,
                           duckdb::idx_t count) {
   PadNullsTo(start_row);
   Append(vec, count);
+}
+
+void ColumnWriter::AppendText(uint64_t row, const duckdb::string_t& text) {
+  if (!_one_text) {
+    _one_text = std::make_unique<duckdb::Vector>(_type, 1);
+    duckdb::FlatVector::SetSize(*_one_text, 1);
+  }
+  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(*_one_text)[0] = text;
+  Append(row, *_one_text, 1);
 }
 
 void ColumnWriter::PadNullsTo(uint64_t target_row) {
@@ -1063,15 +1070,28 @@ void ColumnWriter::SealStaged(const WriteRows& rows, bool whole) {
   Deliver(_row_start);
 }
 
+void ColumnWriter::SealCollected(bool whole) {
+  _related_rows = whole && _row_group == _row_start ? _staged_rows : 0;
+  Claim(*_column.meta, _type);
+  WriteCollected(_type, *_collector, _staged_rows, _state, _column.meta->data);
+  _collector->Clear();
+  _related_rows = 0;
+  _row_start += std::exchange(_staged_rows, 0);
+  Deliver(_row_start);
+  OpenRowGroup();
+}
+
 void ColumnWriter::SealRowGroup(bool whole) {
   if (_staged_rows == 0) {
     return;
   }
   _budget.Sealed(StagedBytes(), _staged_rows);
-  std::span<WriteChunk> chunks{_staged.data(), _staged_chunks};
-  if (HasOpenChunk()) {
-    DropAllValidMask(chunks.back());
+  if (_collector) {
+    SealCollected(whole);
+    return;
   }
+  std::span<WriteChunk> chunks{_staged.data(), _staged_chunks};
+  DropAllValidMask(chunks.back());
   if (_options.distinct != DistinctStats::None) {
     for (auto& chunk : chunks) {
       UpdateDistinct(*_column.meta->distinct, _options.distinct, chunk.data,
@@ -1123,14 +1143,20 @@ std::vector<WriteChunk> ColumnWriter::Snapshot(uint64_t rows) const {
 }
 
 size_t ColumnWriter::StagedBytes() const noexcept {
+  if (_collector) {
+    return _collector->Bytes();
+  }
   size_t bytes = _full_chunk_bytes;
   for (const auto& ingest : _ingest) {
     if (ingest) {
       bytes += ingest->Bytes();
     }
   }
-  if (HasOpenChunk()) {
-    bytes += _staged[_staged_chunks - 1].data.GetAllocationSize();
+  if (_staged_chunks != 0) {
+    const auto& last = _staged[_staged_chunks - 1];
+    if (last.count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
+      bytes += last.data.GetAllocationSize();
+    }
   }
   return bytes;
 }

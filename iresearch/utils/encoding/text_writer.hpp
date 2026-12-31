@@ -50,8 +50,8 @@ inline constexpr TextConfig kCompactTexts{
 
 struct TextInput {
   std::span<const std::string_view> texts;
+  std::span<const uint32_t> shared;
   uint64_t bytes = 0;
-  bool sorted = false;
   bool holds_ends = false;
 };
 
@@ -86,8 +86,7 @@ class TextWriter {
     double least;
   };
 
-  void Share(std::span<const std::string_view> texts, bool sorted,
-             const SharePrices& prices);
+  void Share(const TextInput& input, const SharePrices& prices);
   bool Cut(std::span<const std::string_view> texts, const TextConfig& config,
            const PiecePool& pool);
   size_t Stage(std::span<const std::string_view> texts, size_t& page);

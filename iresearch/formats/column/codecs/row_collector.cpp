@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/column/codecs/part_writer.hpp"
+#include "iresearch/formats/column/codecs/row_collector.hpp"
 
 #include <memory>
 
@@ -26,19 +26,13 @@
 
 namespace irs::codecs {
 
-WrittenPart WritePart(const PartRows& part, Encoder& encoder,
-                      std::unique_ptr<encoding::PiecePool>& pool) {
-  encoder.bytes.clear();
-  const auto physical = part.type.InternalType();
-  if (physical == duckdb::PhysicalType::BIT) {
-    return WriteNulls(part, encoder);
+std::unique_ptr<RowCollector> CollectorOf(const duckdb::LogicalType& type,
+                                          bool has_sum) {
+  if (type.InternalType() == duckdb::PhysicalType::VARCHAR) {
+    return CollectTexts(type);
   }
-  if (part.rows.count == 0) {
-    return {Kind::Constant, duckdb::BaseStatistics::CreateEmpty(part.type)};
-  }
-  return physical == duckdb::PhysicalType::VARCHAR
-           ? WriteTexts(part, encoder, pool)
-           : WriteNumbers(part, encoder);
+  auto numbers = CollectNumbers(type, has_sum);
+  return numbers ? std::move(numbers) : CollectWideNumbers(type, has_sum);
 }
 
 }  // namespace irs::codecs

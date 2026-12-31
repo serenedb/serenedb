@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 
 #include "iresearch/formats/column/codecs/codec.hpp"
@@ -29,22 +30,36 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs {
-
-struct PartRows {
-  const duckdb::LogicalType& type;
-  WriteRows rows;
-  Compression compression = Compression::Default;
-  bool has_sum = false;
-};
 
 struct WrittenPart {
   Kind kind;
   duckdb::BaseStatistics stats;
 };
 
-WrittenPart WritePart(const PartRows& part, Encoder& encoder,
-                      std::unique_ptr<encoding::PiecePool>& pool);
+struct PartTarget {
+  Compression compression;
+  Encoder& encoder;
+  std::unique_ptr<encoding::PiecePool>& pieces;
+};
+
+class RowCollector {
+ public:
+  virtual ~RowCollector() = default;
+
+  virtual void Add(const duckdb::Vector& rows, duckdb::idx_t from,
+                   duckdb::idx_t count) = 0;
+  virtual size_t Bytes() const noexcept = 0;
+  virtual WrittenPart Write(const PartTarget& target) = 0;
+  virtual void Clear() = 0;
+};
+
+std::unique_ptr<RowCollector> CollectorOf(const duckdb::LogicalType& type,
+                                          bool has_sum);
+
+WrittenPart WriteNulls(const duckdb::LogicalType& type, const WriteRows& rows,
+                       Encoder& encoder);
 
 }  // namespace irs::codecs

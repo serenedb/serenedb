@@ -7,9 +7,9 @@ target_sources(
         column/codecs/distinct_texts.cpp
         column/codecs/nulls.cpp
         column/codecs/numbers.cpp
-        column/codecs/part_writer.cpp
         column/codecs/plain.cpp
         column/codecs/related_parts.cpp
+        column/codecs/row_collector.cpp
         column/codecs/texts.cpp
         column/codecs/texts_writer.cpp
         column/codecs/wide_numbers.cpp

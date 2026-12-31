@@ -140,6 +140,7 @@ sdb_unity_sources(
     sort/key_columns.cpp
     sort/presorted_merge.cpp
     sort/sorted_runs.cpp
+    sort/text_runs.cpp
 )
 
 sdb_unity_sources(

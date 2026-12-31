@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/distinct_texts.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/text_column.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
@@ -76,27 +77,28 @@ double SharedBytes(std::span<const string_t> texts, size_t looked,
 }
 
 bool PaysDictionary(const DistinctTexts& values, Encoder& encoder) {
-  const auto rows = static_cast<double>(values.Rows() - values.null_count);
-  const auto entries = static_cast<double>(values.distinct.size());
+  const auto texts = values.Texts();
+  const auto rows = static_cast<double>(values.Rows() - values.Nulls());
+  const auto entries = static_cast<double>(texts.size());
   if (entries * 2 <= rows || entries < 64) {
     return true;
   }
-  const size_t looked = std::min(values.distinct.size(), kLookedAt);
-  const double shared = SharedBytes(values.distinct, looked, encoder);
+  const size_t looked = std::min(texts.size(), kLookedAt);
+  const double shared = SharedBytes(texts, looked, encoder);
   const double shared_by_fewer =
-    SharedBytes(values.distinct, std::max<size_t>(looked / 4, 1), encoder);
+    SharedBytes(texts, std::max<size_t>(looked / 4, 1), encoder);
   const double growth =
     (shared - shared_by_fewer) *
     std::log2(entries / static_cast<double>(looked)) / 2;
   const double saved_by_sharing =
     entries * std::max(0.0, shared + growth - kNodeBytes);
   const double saved =
-    static_cast<double>(values.raw - values.distinct_bytes) + saved_by_sharing;
+    static_cast<double>(values.RowBytes() - values.TextBytes()) +
+    saved_by_sharing;
   size_t rising = 0;
   size_t pairs = 0;
-  for (size_t i = 1; i < values.distinct.size();
-       i += values.distinct.size() / looked) {
-    rising += values.distinct[i - 1] < values.distinct[i] ? 1 : 0;
+  for (size_t i = 1; i < texts.size(); i += texts.size() / looked) {
+    rising += texts[i - 1] < texts[i] ? 1 : 0;
     ++pairs;
   }
   const double in_order = static_cast<double>(rising) /
@@ -127,28 +129,29 @@ RowCodes NullRows(std::span<const uint32_t> codes, uint64_t count) {
   return rows;
 }
 
-NullsIn WriteDictionary(const DistinctTexts& values, const RowCodes& rows,
+NullsIn WriteDictionary(DistinctTexts& values, std::span<uint32_t> codes,
+                        const RowCodes& rows,
                         const encoding::TextConfig& config, Encoder& encoder,
                         encoding::PiecePool& pool) {
   auto& out = encoder.bytes;
-  const auto& distinct = values.distinct;
-  const auto order = Sorted(distinct, encoder);
-  std::vector<std::string_view> texts(distinct.size());
-  std::vector<uint32_t> ranks(distinct.size() + 1);
-  for (uint32_t rank = 0; rank != order.size(); ++rank) {
-    const auto row = order[rank].row;
-    texts[rank] = distinct[row].AsView();
-    ranks[row + 1] = rank;
+  auto& sorted = encoder.sorted;
+  values.Sort(sorted);
+  std::vector<uint32_t> ranks(sorted.ids.size() + 1);
+  for (uint32_t rank = 0; rank != sorted.ids.size(); ++rank) {
+    ranks[sorted.ids[rank] + 1] = rank;
   }
-  WriteVarint(texts.size(),
-              [&](byte_type byte) { out.push_back(byte); });
-  std::vector<uint32_t> codes(values.codes.size());
-  const auto first = absl::c_find_if(values.codes,
-                                     [](uint32_t code) { return code != 0; });
-  uint32_t last = ranks[*first];
-  for (size_t row = 0; row != codes.size(); ++row) {
-    last = values.codes[row] == 0 ? last : ranks[values.codes[row]];
-    codes[row] = last;
+  WriteVarint(sorted.ids.size(), [&](byte_type byte) { out.push_back(byte); });
+  if (rows.nulls.empty()) {
+    for (auto& code : codes) {
+      code = ranks[code];
+    }
+  } else {
+    uint32_t last =
+      ranks[*absl::c_find_if(codes, [](uint32_t code) { return code != 0; })];
+    for (auto& code : codes) {
+      last = code == 0 ? last : ranks[code];
+      code = last;
+    }
   }
   const size_t null_bytes =
     rows.nulls.empty() ? 0 : encoding::RowSetBytes(rows.nulls, codes.size());
@@ -167,63 +170,89 @@ NullsIn WriteDictionary(const DistinctTexts& values, const RowCodes& rows,
     encoding::WriteRowSet(rows.nulls, codes.size(), out);
   }
   encoding::Align(out);
-  encoder.texts.Write({.texts = texts,
-                       .bytes = values.distinct_bytes,
-                       .sorted = true,
-                       .holds_ends = values.holds_ends},
+  encoder.texts.Write({.texts = sorted.texts,
+                       .shared = sorted.shared,
+                       .bytes = values.TextBytes(),
+                       .holds_ends = values.HoldsEnds()},
                       config, pool, out);
   return nulls_in;
 }
 
-NullsIn WriteInOrder(const DistinctTexts& values, const RowCodes& rows,
+NullsIn WriteInOrder(const DistinctTexts& values,
+                     std::span<const uint32_t> codes, const RowCodes& rows,
                      const encoding::TextConfig& config, Encoder& encoder,
                      encoding::PiecePool& pool) {
   auto& out = encoder.bytes;
   if (!rows.nulls.empty()) {
-    encoding::WriteRowSet(rows.nulls, values.codes.size(), out);
+    encoding::WriteRowSet(rows.nulls, codes.size(), out);
   }
   std::vector<std::string_view> texts;
-  texts.reserve(values.Rows() - values.null_count);
-  for (const uint32_t code : values.codes) {
+  texts.reserve(codes.size() - values.Nulls());
+  for (const uint32_t code : codes) {
     if (code != 0) {
-      texts.push_back(values.distinct[code - 1].AsView());
+      texts.push_back(values.Texts()[code - 1].AsView());
     }
   }
-  encoder.texts.Write(
-    {.texts = texts, .bytes = values.raw, .holds_ends = values.holds_ends},
-    config, pool, out);
+  encoder.texts.Write({.texts = texts,
+                       .bytes = values.RowBytes(),
+                       .holds_ends = values.HoldsEnds()},
+                      config, pool, out);
   return rows.nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet;
+}
+
+class TextCollector final : public RowCollector {
+ public:
+  explicit TextCollector(const duckdb::LogicalType& type) : _values{type} {}
+
+  void Add(const duckdb::Vector& rows, duckdb::idx_t from,
+           duckdb::idx_t count) final {
+    _values.Add(rows, from, count);
+  }
+
+  size_t Bytes() const noexcept final { return _values.Bytes(); }
+
+  WrittenPart Write(const PartTarget& target) final;
+
+  void Clear() final { _values.Clear(); }
+
+ private:
+  DistinctTexts _values;
+};
+
+WrittenPart TextCollector::Write(const PartTarget& target) {
+  auto& encoder = target.encoder;
+  auto& bytes = encoder.bytes;
+  const auto texts = _values.Texts();
+  if (texts.empty() || (texts.size() == 1 && _values.Nulls() == 0)) {
+    for (const auto& text : texts) {
+      absl::c_copy(text.AsView(), std::back_inserter(bytes));
+    }
+    return {Kind::Constant, _values.Stats()};
+  }
+  auto& pool = target.pieces;
+  if (!pool) {
+    pool = std::make_unique<encoding::PiecePool>();
+  }
+  const auto config = target.compression == Compression::Compact
+                        ? encoding::kCompactTexts
+                        : encoding::TextConfig{};
+  encoder.numbers.Configure(NumberConfigFor(target.compression));
+  const auto codes = encoder.Values<uint32_t>(_values.Rows());
+  _values.ReadCodes(codes.data());
+  const auto rows = NullRows(codes, _values.Nulls());
+  bytes.push_back(byte_type{0});
+  TextHead head{.dictionary = PaysDictionary(_values, encoder), .nulls = {}};
+  head.nulls = head.dictionary
+                 ? WriteDictionary(_values, codes, rows, config, encoder, *pool)
+                 : WriteInOrder(_values, codes, rows, config, encoder, *pool);
+  bytes.front() = head.Byte();
+  return {Kind::Texts, _values.Stats()};
 }
 
 }  // namespace
 
-WrittenPart WriteTexts(const PartRows& part, Encoder& encoder,
-                       std::unique_ptr<encoding::PiecePool>& pool) {
-  auto& values = encoder.distinct;
-  values.Take(part.type, part.rows);
-  auto& bytes = encoder.bytes;
-  if (values.distinct.empty() ||
-      (values.distinct.size() == 1 && values.null_count == 0)) {
-    for (const auto& text : values.distinct) {
-      absl::c_copy(text.AsView(), std::back_inserter(bytes));
-    }
-    return {Kind::Constant, values.Stats(part.type)};
-  }
-  if (!pool) {
-    pool = std::make_unique<encoding::PiecePool>();
-  }
-  const auto config = part.compression == Compression::Compact
-                        ? encoding::kCompactTexts
-                        : encoding::TextConfig{};
-  encoder.numbers.Configure(NumberConfigFor(part.compression));
-  const auto rows = NullRows(values.codes, values.null_count);
-  bytes.push_back(byte_type{0});
-  TextHead head{.dictionary = PaysDictionary(values, encoder), .nulls = {}};
-  head.nulls = head.dictionary
-                 ? WriteDictionary(values, rows, config, encoder, *pool)
-                 : WriteInOrder(values, rows, config, encoder, *pool);
-  bytes.front() = head.Byte();
-  return {Kind::Texts, values.Stats(part.type)};
+std::unique_ptr<RowCollector> CollectTexts(const duckdb::LogicalType& type) {
+  return std::make_unique<TextCollector>(type);
 }
 
 }  // namespace irs::codecs

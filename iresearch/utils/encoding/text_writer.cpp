@@ -46,40 +46,18 @@ inline constexpr size_t kAhead = 8;
 inline constexpr uint32_t kCodeBits = kCodeSpace - 1;
 inline constexpr double kRawShare = 0.97;
 
-uint32_t SharedBytes(std::string_view a, std::string_view b) noexcept {
-  const size_t most = std::min(a.size(), b.size());
-  size_t at = 0;
-  for (; at + sizeof(uint64_t) <= most; at += sizeof(uint64_t)) {
-    const uint64_t differ =
-      ReadAs<uint64_t>(reinterpret_cast<const byte_type*>(a.data()) + at) ^
-      ReadAs<uint64_t>(reinterpret_cast<const byte_type*>(b.data()) + at);
-    if (differ != 0) {
-      return static_cast<uint32_t>(at + std::countr_zero(differ) / 8);
-    }
-  }
-  while (at != most && a[at] == b[at]) {
-    ++at;
-  }
-  return static_cast<uint32_t>(at);
-}
-
 }  // namespace
 
-void TextWriter::Share(std::span<const std::string_view> texts, bool sorted,
-                       const SharePrices& prices) {
-  if (!sorted) {
+void TextWriter::Share(const TextInput& input, const SharePrices& prices) {
+  if (input.shared.empty()) {
     _beginnings.nodes.clear();
-    _beginnings.runs.assign(1, {static_cast<uint32_t>(texts.size()), 0});
+    _beginnings.runs.assign(1, {static_cast<uint32_t>(input.texts.size()), 0});
     return;
   }
-  _shared.resize(texts.size());
-  _shared[0] = 0;
-  for (size_t i = 1; i != texts.size(); ++i) {
-    if (i + kAhead < texts.size()) {
-      __builtin_prefetch(texts[i + kAhead].data());
-    }
-    _shared[i] =
-      i % kPageTexts == 0 ? 0 : SharedBytes(texts[i - 1], texts[i]);
+  SDB_ASSERT(input.shared.size() == input.texts.size());
+  _shared.assign(input.shared.begin(), input.shared.end());
+  for (size_t i = 0; i < _shared.size(); i += kPageTexts) {
+    _shared[i] = 0;
   }
   _finder.Find(_shared, prices, _beginnings);
 }
@@ -470,14 +448,15 @@ void TextWriter::WritePieces(std::span<const std::string_view> texts,
 
 void TextWriter::Write(const TextInput& input, const TextConfig& config,
                        PiecePool& pool, Buffer& out) {
-  const auto [texts, bytes, sorted, holds_ends] = input;
+  const auto texts = input.texts;
+  const auto bytes = input.bytes;
   SDB_ASSERT(!texts.empty());
-  _holds_ends = holds_ends;
+  _holds_ends = input.holds_ends;
   if (bytes < kLeastText) {
     WriteRaw(texts, bytes, out);
     return;
   }
-  Share(texts, sorted, config.prices);
+  Share(input, config.prices);
   if (!Cut(texts, config, pool)) {
     WriteRaw(texts, bytes, out);
     return;

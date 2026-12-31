@@ -46,7 +46,12 @@ void CopyImmutable(const Vector& source, Vector& target,
 bool CopyImmutableStrings(const Vector& source, Vector& target,
                           const SelectionVector& sel, idx_t source_offset,
                           idx_t target_offset, idx_t copy_count) {
-  if (!ImmutableStrings::Certified(source)) {
+  auto& source_buffer = source.GetBufferRef();
+  if (!source_buffer) {
+    return false;
+  }
+  auto& source_aux = source_buffer->GetAuxiliaryData();
+  if (!source_aux || !ImmutableStrings::Certified(*source_aux)) {
     return false;
   }
   auto& target_validity = FlatVector::ValidityMutable(target);
@@ -63,8 +68,7 @@ bool CopyImmutableStrings(const Vector& source, Vector& target,
     }
   }
   StringVector::AddAuxiliaryData(
-    target, std::make_unique<CertifiedAuxiliaryDataSetHolder>(
-              source.GetBufferRef()->GetAuxiliaryData()));
+    target, std::make_unique<CertifiedAuxiliaryDataSetHolder>(source_aux));
   return true;
 }
 
@@ -193,12 +197,6 @@ bool ImmutableStrings::Certified(const AuxiliaryDataSet& set) {
     set.data, [](const std::unique_ptr<AuxiliaryDataHolder>& holder) {
       return holder->CertifiesImmutablePayloads();
     });
-}
-
-bool ImmutableStrings::Certified(const Vector& strings) {
-  const auto& buffer = strings.GetBufferRef();
-  return buffer && buffer->GetAuxiliaryData() &&
-         Certified(*buffer->GetAuxiliaryData());
 }
 
 std::unique_ptr<AuxiliaryDataHolder> ImmutableStrings::Reference(

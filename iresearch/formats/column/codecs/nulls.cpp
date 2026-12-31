@@ -158,26 +158,27 @@ const Codec* NullsCodec(duckdb::PhysicalType physical) noexcept {
   return physical == duckdb::PhysicalType::BIT ? &kCodec : nullptr;
 }
 
-WrittenPart WriteNulls(const PartRows& part, Encoder& encoder) {
+WrittenPart WriteNulls(const duckdb::LogicalType& type, const WriteRows& rows,
+                       Encoder& encoder) {
   std::vector<uint32_t> nulls;
   uint32_t row = 0;
-  for (const auto& chunk : part.rows.chunks) {
+  for (const auto& chunk : rows.chunks) {
     const auto& validity = duckdb::FlatVector::Validity(chunk.data);
-    const auto rows = chunk.data.size();
-    if (!validity.CheckAllValid(rows)) {
-      for (idx_t i = 0; i < rows; ++i) {
+    const auto count = chunk.data.size();
+    if (!validity.CheckAllValid(count)) {
+      for (idx_t i = 0; i < count; ++i) {
         if (!validity.RowIsValidUnsafe(i)) {
           nulls.push_back(row + static_cast<uint32_t>(i));
         }
       }
     }
-    row += static_cast<uint32_t>(rows);
+    row += static_cast<uint32_t>(count);
   }
   if (!nulls.empty() && nulls.size() != row) {
     encoding::WriteRowSet(nulls, row, encoder.bytes);
   }
   WrittenPart written{Kind::Nulls,
-                      duckdb::BaseStatistics::CreateEmpty(part.type)};
+                      duckdb::BaseStatistics::CreateEmpty(type)};
   written.stats.AddCounts(nulls.size(), row - nulls.size());
   return written;
 }

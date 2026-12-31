@@ -30,7 +30,7 @@
 namespace irs::encoding {
 
 struct IndexLevel {
-  NumberKind kind;
+  NumberKind kind = NumberKind::Runs;
   uint8_t word = 0;
   size_t offset = 0;
   size_t size = 0;
@@ -39,10 +39,15 @@ struct IndexLevel {
 
 struct SharedIndex {
   std::vector<IndexLevel> levels;
-  std::vector<uint32_t> groups;
   size_t size = 0;
   size_t end = 0;
 };
+
+template<typename U>
+std::vector<SharedIndex> IndexesOf(PartCursor in, size_t rows);
+
+std::vector<uint32_t> GroupsOf(const byte_type* part, size_t rows,
+                               const SharedIndex& index);
 
 template<typename U>
 struct GroupedValues {
@@ -52,10 +57,8 @@ struct GroupedValues {
 };
 
 template<typename U>
-std::vector<SharedIndex> IndexesOf(PartCursor in, size_t rows);
-
-template<typename U>
 bool GroupValues(std::span<const U> values, std::span<const uint8_t> any,
-                 const SharedIndex& index, GroupedValues<U>& grouped);
+                 std::span<const uint32_t> groups, size_t size,
+                 GroupedValues<U>& grouped);
 
 }  // namespace irs::encoding

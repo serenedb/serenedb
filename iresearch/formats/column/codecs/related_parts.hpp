@@ -27,6 +27,7 @@
 #include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 
@@ -42,9 +43,13 @@ struct EncodedPart {
   size_t size;
   encoding::Buffer bytes;
   uint64_t pieces = 0;
+  uint64_t least = 1;
+  uint64_t most = 0;
   size_t source = kAlone;
   size_t source_size = 0;
 };
+
+void SetBounds(EncodedPart& part, const duckdb::BaseStatistics& stats);
 
 void RelateParts(std::span<EncodedPart> parts,
                  encoding::NumberWriter& numbers);

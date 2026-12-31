@@ -29,6 +29,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/column/codecs/row_collector.hpp"
 #include "iresearch/formats/column/list_ingest.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -187,22 +188,7 @@ class ColumnWriter final {
   void Append(uint64_t start_row, const duckdb::Vector& vec,
               duckdb::idx_t count);
 
-  template<typename Fill>
-  void PushInStaging(uint64_t row, Fill&& fill) {
-    SDB_ASSERT(_ingest.empty());
-    PadNullsTo(row);
-    auto& back = OpenChunk();
-    fill(back.data, back.count);
-    ++back.count;
-    if (back.count == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
-      CloseChunk(back);
-    }
-    duckdb::FlatVector::SetSize(back.data, back.count);
-    ++_staged_rows;
-    if (!_deferred && _staged_rows == _rg_rows) {
-      SealRowGroup();
-    }
-  }
+  void AppendText(uint64_t row, const duckdb::string_t& text);
 
   void PadNullsTo(uint64_t target_row);
 
@@ -245,10 +231,7 @@ class ColumnWriter final {
   void Stage(uint64_t count, Fill&& fill);
   void AppendList(const duckdb::Vector& vec, duckdb::idx_t count);
   void AppendStruct(const duckdb::Vector& vec, duckdb::idx_t count);
-  bool KeepsEntries(const duckdb::Vector& vec) const;
-  void AppendEntries(const duckdb::Vector& vec, duckdb::idx_t count);
-  bool HasOpenChunk() const noexcept;
-  WriteChunk& AddChunk();
+  void Collect(const duckdb::Vector& vec, duckdb::idx_t count);
   WriteChunk& OpenChunk();
   void CloseChunk(WriteChunk& chunk);
   bool IngestsList() const noexcept {
@@ -264,6 +247,7 @@ class ColumnWriter final {
                   absl::FunctionRef<bool()> progress);
 
   void SealRowGroup(bool whole = true);
+  void SealCollected(bool whole);
   void SealStaged(const WriteRows& rows, bool whole);
   void OpenRowGroup() noexcept;
   void Deliver(uint64_t row);
@@ -280,6 +264,15 @@ class ColumnWriter final {
   void WritePart(const duckdb::LogicalType& type, const WriteRows& rows,
                  ColumnWriteState& state, std::vector<ColumnBlockMeta>& sink,
                  bool has_sum = false);
+  void WriteCollected(const duckdb::LogicalType& type,
+                      codecs::RowCollector& collector, uint64_t rows,
+                      ColumnWriteState& state,
+                      std::vector<ColumnBlockMeta>& sink);
+  ColumnBlockMeta& PutPart(const duckdb::LogicalType& type,
+                           codecs::WrittenPart written, uint64_t rows,
+                           const encoding::Buffer& bytes,
+                           const ColumnWriteState& state,
+                           std::vector<ColumnBlockMeta>& sink);
 
   void SealValidity(const WriteRows& rows, std::vector<ColumnBlockMeta>& sink);
 
@@ -318,9 +311,11 @@ class ColumnWriter final {
   duckdb::LogicalType _type;
   ColumnWriterOptions _options;
   bool _deferred = false;
+  std::unique_ptr<codecs::RowCollector> _collector;
   std::vector<WriteChunk> _staged;
   std::vector<duckdb::VectorCache> _staged_caches;
   std::unique_ptr<duckdb::Vector> _null_pad;
+  std::unique_ptr<duckdb::Vector> _one_text;
   duckdb::idx_t _staged_chunks = 0;
   uint64_t _staged_rows = 0;
   uint64_t _full_chunk_bytes = 0;

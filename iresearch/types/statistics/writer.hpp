@@ -87,6 +87,25 @@ struct StatsWriter : public BaseStatsWriter {
     }
   }
 
+  void AddSum(std::optional<hugeint_t> part) {
+    if (sum && (!part || !Hugeint::TryAddInPlace(*sum, *part))) {
+      sum.reset();
+    }
+  }
+
+  template<typename ValueAt>
+  void UpdateMinMax(idx_t count, ValueAt value_at) {
+    T least = min;
+    T most = max;
+    for (idx_t i = 0; i < count; ++i) {
+      NumericStats::UpdateValue(value_at(i), least, most);
+    }
+    min = least;
+    max = most;
+  }
+
+  bool HasSum() const { return sum.has_value(); }
+
   void AddRows(const Vector& rows) {
     AddRows(FlatVector::GetData<T>(rows), FlatVector::Validity(rows), 0,
             rows.size());

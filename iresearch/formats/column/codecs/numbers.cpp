@@ -24,6 +24,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -32,20 +33,24 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
+#include "iresearch/formats/column/codecs/narrow_rows.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/number_types.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/numeric_sum.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -432,131 +437,190 @@ void Describe(const ColumnSegment& segment, std::string& out) {
 }
 
 template<typename T>
-struct GatheredRows {
-  explicit GatheredRows(const PartRows& part);
+class NumberCollector final : public RowCollector {
+ public:
+  using U = StoredOf<T>;
 
-  bool IsConstant() const noexcept {
-    return nulls.empty() ? one_value : nulls.size() == values.size();
+  NumberCollector(const duckdb::LogicalType& type, bool has_sum)
+    : _type{type}, _stats{has_sum} {}
+
+  void Add(const duckdb::Vector& rows, idx_t from, idx_t count) final {
+    duckdb::UnifiedVectorFormat format;
+    rows.ToUnifiedFormat(format);
+    while (count != 0) {
+      const auto take = std::min<idx_t>(count, STANDARD_VECTOR_SIZE);
+      AddFew(format, from, take);
+      from += take;
+      count -= take;
+    }
   }
 
-  ScratchVector<StoredOf<T>> values;
-  std::vector<uint8_t> any;
-  std::vector<uint32_t> nulls;
-  duckdb::BaseStatistics stats;
-  bool one_value = false;
+  size_t Bytes() const noexcept final {
+    return _rows.Bytes() + _nulls.size() * sizeof(uint32_t);
+  }
+
+  WrittenPart Write(const PartTarget& target) final;
+
+  void Clear() final {
+    _rows.Clear();
+    _nulls.clear();
+    _leading = 0;
+    _last = 0;
+    _stats.Clear();
+  }
+
+ private:
+  static IRS_FORCE_INLINE U Stored(T value) noexcept {
+    return static_cast<U>(std::bit_cast<U>(value) - kBias<T>);
+  }
+
+  static IRS_FORCE_INLINE T Value(U stored) noexcept {
+    return std::bit_cast<T>(static_cast<U>(stored + kBias<T>));
+  }
+
+  void AddFew(const duckdb::UnifiedVectorFormat& format, idx_t from,
+              idx_t count) {
+    const auto* const values =
+      duckdb::UnifiedVectorFormat::GetDataUnsafe<T>(format);
+    const size_t done = _rows.Size();
+    const size_t known_nulls = _nulls.size();
+    U rows[STANDARD_VECTOR_SIZE];
+    uint8_t any[STANDARD_VECTOR_SIZE];
+    if (format.validity.CannotHaveNull()) {
+      if (format.sel->IsSet()) {
+        const auto* const at = format.sel->data() + from;
+        for (idx_t i = 0; i < count; ++i) {
+          rows[i] = Stored(values[at[i]]);
+        }
+      } else {
+        for (idx_t i = 0; i < count; ++i) {
+          rows[i] = Stored(values[from + i]);
+        }
+      }
+    } else {
+      auto last = _last;
+      for (idx_t i = 0; i < count; ++i) {
+        const auto at = format.sel->get_index(from + i);
+        const bool valid = format.validity.RowIsValidUnsafe(at);
+        any[i] = valid ? 0 : 1;
+        last = valid ? Stored(values[at]) : last;
+        rows[i] = last;
+        if (!valid) {
+          _nulls.push_back(static_cast<uint32_t>(done + i));
+        }
+      }
+    }
+    _last = rows[count - 1];
+    _rows.Add(rows, count);
+    while (_leading != _nulls.size() && _nulls[_leading] == _leading) {
+      ++_leading;
+    }
+    const auto known = std::clamp<size_t>(_leading, done, done + count) - done;
+    _stats.UpdateMinMax(count - known, [&](idx_t i) IRS_FORCE_INLINE {
+      return Value(rows[known + i]);
+    });
+    const size_t nulls = _nulls.size() - known_nulls;
+    _stats.AddValues(count - nulls);
+    _stats.AddNulls(nulls);
+    if constexpr (duckdb::SUMMABLE<T>) {
+      if (_stats.HasSum()) {
+        _stats.AddSum(SumOf(rows, nulls == 0 ? nullptr : any, count));
+      }
+    }
+  }
+
+  static std::optional<duckdb::hugeint_t> SumOf(const U* rows,
+                                                const uint8_t* any,
+                                                idx_t count) {
+    using Sum = std::optional<duckdb::hugeint_t>;
+    return WithAvx512([&] IRS_FORCE_INLINE -> Sum {
+      duckdb::ValueSum<T> sum;
+      if (any) {
+        for (idx_t i = 0; i < count; ++i) {
+          sum.Add(any[i] != 0 ? T{0} : Value(rows[i]));
+        }
+      } else {
+        for (idx_t i = 0; i < count; ++i) {
+          sum.Add(Value(rows[i]));
+        }
+      }
+      return sum.Total();
+    });
+  }
+
+  static WrittenPart Plain(std::span<const U> values,
+                           duckdb::BaseStatistics stats,
+                           encoding::Buffer& bytes) {
+    bytes.clear();
+    auto* const out = encoding::Grow(bytes, values.size() * sizeof(U));
+    for (size_t i = 0; i != values.size(); ++i) {
+      encoding::WriteAs(out + i * sizeof(U),
+                        static_cast<U>(values[i] + kBias<T>));
+    }
+    return {Kind::Plain, std::move(stats)};
+  }
+
+  duckdb::LogicalType _type;
+  NarrowRows<U> _rows;
+  std::vector<uint32_t> _nulls;
+  size_t _leading = 0;
+  U _last = 0;
+  duckdb::StatsWriter<T> _stats;
 };
 
 template<typename T>
-GatheredRows<T>::GatheredRows(const PartRows& part)
-  : stats{duckdb::BaseStatistics::CreateEmpty(part.type)} {
-  using U = StoredOf<T>;
-  SDB_ASSERT(part.rows.count <= std::numeric_limits<uint32_t>::max());
-  values.resize(part.rows.count);
-  duckdb::StatsWriter<T> writer{part.has_sum};
-  const auto stored = [](T value) IRS_FORCE_INLINE {
-    return static_cast<U>(std::bit_cast<U>(value) - kBias<T>);
-  };
-  size_t done = 0;
-  U last = 0;
-  for (const auto& chunk : part.rows.chunks) {
-    SDB_ASSERT(chunk.data.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
-    const auto rows = chunk.data.size();
-    if (rows == 0) {
-      continue;
-    }
-    const auto* from = duckdb::FlatVector::GetDataUnsafe<T>(chunk.data);
-    const auto& validity = duckdb::FlatVector::Validity(chunk.data);
-    auto* to = values.data() + done;
-    if (validity.CheckAllValid(rows)) {
-      for (idx_t i = 0; i < rows; ++i) {
-        to[i] = stored(from[i]);
-      }
-      for (idx_t i = 0; i < rows; ++i) {
-        writer.UpdateMinMax(from[i]);
-      }
-    } else {
-      any.resize(values.size());
-      for (idx_t i = 0; i < rows; ++i) {
-        if (validity.RowIsValidUnsafe(i)) {
-          writer.UpdateMinMax(from[i]);
-          last = stored(from[i]);
-        } else {
-          any[done + i] = 1;
-          nulls.push_back(static_cast<uint32_t>(done + i));
-        }
-        to[i] = last;
-      }
-    }
-    writer.AddRows(from, validity, 0, rows);
-    last = to[rows - 1];
-    done += rows;
-  }
-  size_t leading = 0;
-  while (leading != nulls.size() && nulls[leading] == leading) {
-    ++leading;
-  }
-  if (leading != values.size()) {
-    std::fill_n(values.begin(), leading, values[leading]);
-  }
-  if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
-    writer.Merge(stats);
-    one_value = writer.IsConstant();
-  } else {
-    stats.AddCounts(nulls.size(), values.size() - nulls.size());
-  }
-}
-
-template<typename T>
-WrittenPart WritePlain(GatheredRows<T>& rows, encoding::Buffer& bytes) {
-  using U = StoredOf<T>;
-  bytes.clear();
-  auto* const out = encoding::Grow(bytes, rows.values.size() * sizeof(U));
-  for (size_t i = 0; i != rows.values.size(); ++i) {
-    encoding::WriteAs(out + i * sizeof(U),
-                      static_cast<U>(rows.values[i] + kBias<T>));
-  }
-  return {Kind::Plain, std::move(rows.stats)};
-}
-
-template<typename T>
-WrittenPart Write(const PartRows& part, Encoder& encoder) {
-  using U = StoredOf<T>;
+WrittenPart NumberCollector<T>::Write(const PartTarget& target) {
   constexpr size_t kLeastSaved = 64;
-  GatheredRows<T> rows{part};
-  if (rows.IsConstant()) {
-    return {Kind::Constant, std::move(rows.stats)};
+  const size_t count = _rows.Size();
+  auto stats = duckdb::BaseStatistics::CreateEmpty(_type);
+  bool one_value = false;
+  if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
+    _stats.Merge(stats);
+    one_value = _stats.IsConstant();
+  } else {
+    stats.AddCounts(_nulls.size(), count - _nulls.size());
   }
-  auto& bytes = encoder.bytes;
-  const bool all_valid = rows.nulls.empty();
-  if (all_valid && part.compression == Compression::None) {
-    return WritePlain<T>(rows, bytes);
+  const bool all_valid = _nulls.empty();
+  if (_nulls.size() == count || (all_valid && one_value)) {
+    return {Kind::Constant, std::move(stats)};
   }
-  encoder.numbers.Configure(NumberConfigFor(part.compression));
+  auto& bytes = target.encoder.bytes;
+  const auto values = target.encoder.Values<U>(count);
+  _rows.Read(values.data());
+  if (all_valid && target.compression == Compression::None) {
+    return Plain(values, std::move(stats), bytes);
+  }
+  std::fill_n(values.begin(), _leading, values[_leading]);
+  std::vector<uint8_t> any(all_valid ? 0 : count);
+  for (const uint32_t row : _nulls) {
+    any[row] = 1;
+  }
+  auto& numbers = target.encoder.numbers;
+  numbers.Configure(NumberConfigFor(target.compression));
   bytes.push_back(byte_type{0});
-  const size_t count = rows.values.size();
   const size_t null_bytes =
-    all_valid ? 0 : encoding::RowSetBytes(rows.nulls, count);
-  const auto written = encoder.numbers.Write<U>(
+    all_valid ? 0 : encoding::RowSetBytes(_nulls, count);
+  const auto written = numbers.Write<U>(
     {
-      .values = rows.values,
-      .any = rows.any,
+      .values = values,
+      .any = any,
       .any_bits = 8 * static_cast<double>(null_bytes),
       .floats = std::is_floating_point_v<T>,
     },
     bytes);
   if (all_valid &&
       bytes.size() * kLeastSaved >= count * sizeof(U) * (kLeastSaved - 1)) {
-    return WritePlain<T>(rows, bytes);
+    return Plain(values, std::move(stats), bytes);
   }
   auto nulls_in = NullsIn::Nowhere;
   if (written.holds_any) {
     nulls_in = NullsIn::Values;
   } else if (!all_valid) {
     nulls_in = NullsIn::RowSet;
-    encoding::WriteRowSet(rows.nulls, count, bytes);
+    encoding::WriteRowSet(_nulls, count, bytes);
   }
   bytes.front() = static_cast<byte_type>(nulls_in);
-  return {Kind::Numbers, std::move(rows.stats)};
+  return {Kind::Numbers, std::move(stats)};
 }
 
 template<typename T>
@@ -591,17 +655,16 @@ const Codec* NumbersCodec(duckdb::PhysicalType physical) noexcept {
   });
 }
 
-WrittenPart WriteNumbers(const PartRows& part, Encoder& encoder) {
-  using WriteFn = WrittenPart (*)(const PartRows&, Encoder&);
-  const auto write = Resolve<NumericAxis>(
-    part.type.InternalType(), []<typename T> -> WriteFn {
+std::unique_ptr<RowCollector> CollectNumbers(const duckdb::LogicalType& type,
+                                             bool has_sum) {
+  return Resolve<NumericAxis>(
+    type.InternalType(), [&]<typename T> -> std::unique_ptr<RowCollector> {
       if constexpr (kOneNumber<T>) {
-        return &Write<T>;
+        return std::make_unique<NumberCollector<T>>(type, has_sum);
       } else {
         return nullptr;
       }
     });
-  return write ? write(part, encoder) : WriteWideNumbers(part, encoder);
 }
 
 }  // namespace irs::codecs

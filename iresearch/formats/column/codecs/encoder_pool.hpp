@@ -22,24 +22,36 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/distinct_texts.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/text_writer.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/utils/sort/text_runs.hpp"
 
 namespace irs::codecs {
 
 struct Encoder {
   encoding::NumberWriter numbers;
   encoding::TextWriter texts{numbers};
-  DistinctTexts distinct;
   ordering::SortBuffer<ordering::WordRow> sorting;
+  TextRuns::Merged sorted;
   encoding::Buffer bytes;
+  ScratchVector<uint64_t> values;
+
+  template<typename U>
+  std::span<U> Values(size_t count) {
+    const size_t words = (count * sizeof(U) + sizeof(uint64_t) - 1) /
+                         sizeof(uint64_t);
+    return {reinterpret_cast<U*>(RoomFor(values, words)), count};
+  }
 };
 
 class EncoderPool {

@@ -11,6 +11,7 @@
 
 #include "server/planner/operator/join_type.hpp"
 
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 

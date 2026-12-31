@@ -9,28 +9,15 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/base/internal/endian.h>
-
-#include <algorithm>
-#include <array>
 #include <bit>
-#include <type_traits>
-#include <utility>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
-#include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
-#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
-#include "iresearch/vector/selection.hpp"
-#include "iresearch/vector/unified_format.hpp"
-#include "iresearch/vector/validity_mask.hpp"
-#include "iresearch/vector/vector.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -215,113 +202,6 @@ struct StringMinMaxBase : public MinMaxBase {
   }
 };
 
-constexpr idx_t kBlockTexts = 64;
-
-template<typename Compare>
-constexpr uint64_t kFlip = std::is_same_v<Compare, LessThan> ? ~uint64_t{0} : 0;
-
-struct TextRank {
-  uint64_t first;
-  uint64_t rest;
-
-  bool operator==(const TextRank&) const = default;
-};
-
-IRS_FORCE_INLINE inline bool IsAbove(const TextRank& left,
-                                     const TextRank& right) {
-  return (left.first > right.first) |
-         ((left.first == right.first) & (left.rest > right.rest));
-}
-
-template<typename Compare>
-IRS_FORCE_INLINE TextRank RankOf(const string_t& text) {
-  const auto* const bytes = text.GetDataBranchless();
-  const auto size =
-    std::min<uint64_t>(text.GetSize(), string_t::INLINE_LENGTH + 1);
-  const uint64_t last = absl::big_endian::Load32(bytes + sizeof(uint64_t));
-  return {
-    absl::big_endian::Load64(bytes) ^ kFlip<Compare>,
-    (last << 32 | size) ^ kFlip<Compare>,
-  };
-}
-
-template<typename Compare>
-IRS_FORCE_INLINE bool SharesRank(const string_t& text, const string_t& best) {
-  return !text.IsInlined() && RankOf<Compare>(text) == RankOf<Compare>(best);
-}
-
-template<typename Compare>
-IRS_FORCE_INLINE TextRank MostRankOf(const string_t& text) {
-  const auto [head, tail] = std::bit_cast<std::array<uint64_t, 2>>(text);
-  const auto last = std::byteswap(tail);
-  const auto unknown =
-    static_cast<uint32_t>(head) <= string_t::INLINE_LENGTH ? 0 : ~uint64_t{0};
-  return {
-    ((std::byteswap(head >> 32) | last >> 32) ^ kFlip<Compare>) | unknown >> 32,
-    ((last << 32 | static_cast<uint32_t>(head)) ^ kFlip<Compare>) | unknown,
-  };
-}
-
-using Prefixes = irs::simd::U32x8;
-constexpr auto kPrefixes = irs::simd::kLanes<Prefixes>;
-
-IRS_FORCE_INLINE inline Prefixes PrefixesOf(const string_t* texts) {
-  const auto pair = [&](size_t i) IRS_FORCE_INLINE {
-    return irs::simd::Load<Prefixes>(texts + 2 * i);
-  };
-  const auto bytes = std::bit_cast<irs::simd::U8x32>(
-    irs::simd::Join(__builtin_shufflevector(pair(0), pair(1), 1, 5, 9, 13),
-                    __builtin_shufflevector(pair(2), pair(3), 1, 5, 9, 13)));
-  return std::bit_cast<Prefixes>(__builtin_shufflevector(
-    bytes, bytes, 3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12, 19, 18,
-    17, 16, 23, 22, 21, 20, 27, 26, 25, 24, 31, 30, 29, 28));
-}
-
-IRS_FORCE_INLINE inline Prefixes PrefixesOf(const string_t* texts,
-                                            const sel_t* rows) {
-  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
-    return Prefixes{texts[rows[I]].GetPrefixIntegerComparable()...};
-  }(std::make_index_sequence<kPrefixes>{});
-}
-
-template<typename Compare>
-IRS_FORCE_INLINE uint64_t BetterTexts(const string_t* __restrict texts,
-                                      const sel_t* __restrict rows, idx_t begin,
-                                      idx_t count, const string_t& best) {
-  constexpr int kFewTexts = 8;
-  constexpr auto kFlipPrefix = static_cast<uint32_t>(kFlip<Compare>);
-  const auto prefix_of = [&](idx_t row) IRS_FORCE_INLINE {
-    return texts[rows ? rows[begin + row] : begin + row]
-      .GetPrefixIntegerComparable();
-  };
-  const auto best_prefix = best.GetPrefixIntegerComparable() ^ kFlipPrefix;
-  uint64_t better = 0;
-  idx_t row = 0;
-  for (; row + kPrefixes <= count; row += kPrefixes) {
-    const auto prefixes = rows ? PrefixesOf(texts, rows + begin + row)
-                               : PrefixesOf(texts + begin + row);
-    better |=
-      uint64_t{irs::simd::MoveMask((prefixes ^ kFlipPrefix) >= best_prefix)}
-      << row;
-  }
-  for (; row != count; ++row) {
-    better |= uint64_t{(prefix_of(row) ^ kFlipPrefix) >= best_prefix} << row;
-  }
-  if (std::popcount(better) <= kFewTexts || !best.IsInlined()) {
-    return better;
-  }
-  std::array<string_t, kBlockTexts> room;
-  const auto in_order = RowsInOrder(texts, rows, begin, count, room.data());
-  const auto best_rank = RankOf<Compare>(best);
-  better = 0;
-  for (row = 0; row != count; ++row) {
-    const bool is_better =
-      IsAbove(MostRankOf<Compare>(in_order[row]), best_rank);
-    better |= uint64_t{is_better} << row;
-  }
-  return better;
-}
-
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
   static sel_t Rank(sel_t entry) {
@@ -336,74 +216,24 @@ struct StringMinMaxOperation : public StringMinMaxBase {
     }
   }
 
-  template<typename Input, typename State, typename Op>
-  static void ClusteredOp(State& state, const Input* texts,
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* texts,
                           AggregateUnaryInput& input, const sel_t* rows,
-                          const SelectionVector& sel,
+                          const SelectionVector& entries,
                           const ValidityMask& validity, idx_t begin,
                           idx_t end) {
-    constexpr idx_t kFewRows = 16;
-    const auto update = [&](const Input& text) IRS_FORCE_INLINE {
-      Op::template Operation<Input, State, Op>(state, text, input);
-    };
-    bool skips_rows = true;
-    bool has_seen_last = end - begin <= kBlockTexts;
-    ForEachValidBlock<kBlockTexts>(
-      rows, sel, validity, begin, end,
-      [&](const sel_t* block, idx_t first, idx_t count) {
-        const auto text = [&](idx_t row) IRS_FORCE_INLINE -> const Input& {
-          return texts[block ? block[first + row] : first + row];
-        };
-        const bool can_skip = state.is_set && count >= kFewRows;
-        if (can_skip && !std::exchange(has_seen_last, true)) {
-          const auto last = sel.get_index(rows ? rows[end - 1] : end - 1);
-          if (validity.RowIsValid(last)) {
-            skips_rows = !SharesRank<COMPARE>(texts[last], state.value);
-            update(texts[last]);
-          }
-        }
-        if (!can_skip || !skips_rows) {
-          for (idx_t row = 0; row != count; ++row) {
-            update(text(row));
-          }
-          return;
-        }
-        auto left =
-          BetterTexts<COMPARE>(texts, block, first, count, state.value);
-        if (left == 0) {
-          return;
-        }
-        auto best = RankOf<COMPARE>(state.value);
-        std::array<TextRank, kBlockTexts> ranks;
-        uint64_t better = 0;
-        for (; left != 0; left &= left - 1) {
-          const idx_t row = std::countr_zero(left);
-          ranks[row] = RankOf<COMPARE>(text(row));
-          ranks[row].rest += text(row).IsInlined() ? 0 : 1;
-          better |= uint64_t{IsAbove(ranks[row], best)} << row;
-        }
-        if (better == 0) {
-          return;
-        }
-        idx_t top = std::countr_zero(better);
-        for (left = better & (better - 1); left != 0; left &= left - 1) {
-          const idx_t row = std::countr_zero(left);
-          top = IsAbove(ranks[row], ranks[top]) ? row : top;
-        }
-        update(text(top));
-        best = RankOf<COMPARE>(state.value);
-        idx_t compared = 1;
-        for (left = better & ~(uint64_t{1} << top); left != 0;
-             left &= left - 1) {
-          const idx_t row = std::countr_zero(left);
-          if (IsAbove(ranks[row], best)) {
-            update(text(row));
-            best = RankOf<COMPARE>(state.value);
-            ++compared;
-          }
-        }
-        skips_rows = compared < count / 2;
-      });
+    const INPUT_TYPE* best = nullptr;
+    for (auto i = begin; i < end; ++i) {
+      const auto entry = entries.get_index(rows ? rows[i] : i);
+      if (validity.RowIsValid(entry) &&
+          (!best ||
+           COMPARE::template Operation<INPUT_TYPE>(texts[entry], *best))) {
+        best = &texts[entry];
+      }
+    }
+    if (best) {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(state, *best, input);
+    }
   }
 };
 

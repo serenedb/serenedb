@@ -675,7 +675,7 @@ void IResearchSetScanOrder(
     return;
   }
   if (duckdb::Settings::Get<"sdb_disable_top_k_optimization", bool>(context) ||
-      order_col >= bd.columns.ids.size()) {
+      order_col >= bd.columns.ids.size() || options->column_idx.HasChildren()) {
     return;
   }
   const auto col_id = bd.columns.ids[order_col];

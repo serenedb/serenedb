@@ -1047,13 +1047,6 @@ FileWriteMode FileSystem::GetWriteMode(FileHandle& handle) {
 
 bool FileSystem::WritesMayBlock(FileHandle& handle) { return true; }
 
-std::unique_ptr<FileHandle> FileSystem::OpenCompressedFile(
-  QueryContext context, std::unique_ptr<FileHandle> handle, bool write) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG(GetName(), ": OpenCompressedFile is not implemented!"));
-}
-
 optional_ptr<CompressedFileSystem> FileSystem::GetCompressedFileSystem(
   const FileCompressionType& compression, const std::string& path) {
   return nullptr;
@@ -1182,6 +1175,13 @@ void FileHandle::Truncate(int64_t new_size) {
 }
 
 void FileHandle::AbortWrite() { file_system.AbortFileWrite(*this); }
+
+void FileHandle::AbortWriteQuietly() noexcept {
+  try {
+    AbortWrite();
+  } catch (...) {  // NOLINT
+  }
+}
 
 FileType FileHandle::GetType() { return file_system.GetFileType(*this); }
 

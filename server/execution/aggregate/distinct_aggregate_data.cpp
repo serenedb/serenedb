@@ -187,6 +187,7 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
     }
     //! Create a new table and assign its index to the aggregate
     table_map[agg_idx] = table_inputs.size();
+    table_indices.push_back(agg_idx);
     table_inputs.push_back(std::ref(aggregate));
   }
   //! There can not be more tables than there are distinct aggregates

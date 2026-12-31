@@ -264,23 +264,11 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
       return;
     }
     auto& data = *op.distinct_data;
-    auto& state = *gstate.distinct_state;
     D_ASSERT(!data.radix_tables.empty());
 
-    const idx_t aggregate_count = state.radix_states.size();
-    radix_states.resize(aggregate_count);
-
-    auto& distinct_info = *op.distinct_collection_info;
-
-    for (auto& idx : distinct_info.indices) {
-      idx_t table_idx = distinct_info.table_map[idx].GetIndex();
-      if (!data.radix_tables[table_idx]) {
-        // This aggregate has identical input as another aggregate, so no table
-        // is created for it
-        continue;
-      }
-      auto& radix_table = *data.radix_tables[table_idx];
-      radix_states[table_idx] = radix_table.GetLocalSinkState(context);
+    radix_states.reserve(data.radix_tables.size());
+    for (const auto& radix_table : data.radix_tables) {
+      radix_states.push_back(radix_table->GetLocalSinkState(context));
     }
   }
 };
@@ -311,20 +299,16 @@ void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
   D_ASSERT(distinct_data);
   auto& distinct_state = *global_sink.distinct_state;
   auto& distinct_info = *distinct_collection_info;
-  auto& distinct_indices = distinct_info.Indices();
 
   DataChunk empty_chunk;
 
   auto& distinct_filter = distinct_info.Indices();
 
-  for (auto& idx : distinct_indices) {
+  for (idx_t table_idx = 0; table_idx < distinct_info.table_count;
+       table_idx++) {
+    const auto idx = distinct_info.table_indices[table_idx];
     auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[idx]);
 
-    idx_t table_idx = distinct_info.table_map[idx].GetIndex();
-    if (!distinct_data->radix_tables[table_idx]) {
-      // This distinct aggregate shares its data with another
-      continue;
-    }
     D_ASSERT(distinct_data->radix_tables[table_idx]);
     auto& radix_table = *distinct_data->radix_tables[table_idx];
     auto& radix_global_sink = *distinct_state.radix_states[table_idx];

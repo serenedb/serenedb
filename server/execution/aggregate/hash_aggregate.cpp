@@ -80,23 +80,12 @@ HashAggregateGroupingLocalState::HashAggregateGroupingLocalState(
   }
   auto& distinct_data = *data.distinct_data;
 
-  auto& distinct_indices = op.distinct_collection_info->Indices();
-  D_ASSERT(!distinct_indices.empty());
+  D_ASSERT(!distinct_data.radix_tables.empty());
 
-  distinct_states.resize(op.distinct_collection_info->aggregates.size());
-  auto& table_map = op.distinct_collection_info->table_map;
-
-  for (auto& idx : distinct_indices) {
-    idx_t table_idx = table_map[idx].GetIndex();
-    auto& radix_table = distinct_data.radix_tables[table_idx];
-    if (!radix_table) {
-      // This aggregate has identical input as another aggregate, so no table is
-      // created for it
-      continue;
-    }
-    // Initialize the states of the radix tables used for the distinct
-    // aggregates
-    distinct_states[table_idx] = radix_table->GetLocalSinkState(context);
+  // Initialize the states of the radix tables used for the distinct aggregates
+  distinct_states.reserve(distinct_data.radix_tables.size());
+  for (const auto& radix_table : distinct_data.radix_tables) {
+    distinct_states.push_back(radix_table->GetLocalSinkState(context));
   }
 }
 
@@ -179,10 +168,10 @@ PhysicalHashAggregate::PhysicalHashAggregate(
         ERR_MSG("AggregateType not implemented in PhysicalHashAggregate"));
     }  // LCOV_EXCL_STOP
   }
-  payload_columns = AggregateObject::BindPayload(aggregates);
-
   distinct_collection_info =
     DistinctAggregateCollectionInfo::Create(grouped_aggregate_data.aggregates);
+
+  payload_columns = AggregateObject::BindPayload(aggregates);
 
   for (auto& grouping_set : grouping_sets) {
     groupings.emplace_back(grouping_set, grouped_aggregate_data,
@@ -459,14 +448,12 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
   // aggregate states here
   std::vector<idx_t> empty_filter;
 
-  for (idx_t& idx : distinct_info.indices) {
+  for (idx_t table_idx = 0; table_idx < distinct_info.table_count;
+       table_idx++) {
+    const auto idx = distinct_info.table_indices[table_idx];
     auto& aggregate = downCast<BoundAggregateExpression>(
       *grouped_aggregate_data.aggregates[idx]);
 
-    idx_t table_idx = distinct_info.table_map[idx].GetIndex();
-    if (!distinct_data->radix_tables[table_idx]) {
-      continue;
-    }
     D_ASSERT(distinct_data->radix_tables[table_idx]);
     auto& radix_table = *distinct_data->radix_tables[table_idx];
     auto& radix_global_sink = *distinct_state->radix_states[table_idx];

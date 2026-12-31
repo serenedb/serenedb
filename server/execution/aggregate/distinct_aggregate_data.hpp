@@ -32,7 +32,8 @@ struct DistinctAggregateCollectionInfo {
   std::vector<idx_t> indices;
   // The amount of radix_tables that are occupied
   idx_t table_count;
-  //! Occupied tables, not equal to indices if aggregates share input data
+  //! The first aggregate of every table, which fills it. Not equal to indices
+  //! if aggregates share input data
   std::vector<idx_t> table_indices;
   //! The table of every distinct aggregate, at the index of the aggregate. This
   //! indirection is used to allow two aggregates to share the same input data

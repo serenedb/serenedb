@@ -44,6 +44,7 @@ struct SplitAtDelimiter {
       if (pos == DConstants::INVALID_INDEX) {
         break;
       }
+      D_ASSERT(pos + delim_size <= input_size - start);
       emit(input_data + start, pos);
       start += pos + delim_size;
     }
@@ -61,6 +62,7 @@ void SplitAtMatches(const re2::StringPiece& input, const NEXT& next_match,
   while (position <= input.size() && next_match(input, position, match)) {
     const auto pos = static_cast<idx_t>(match.data() - input.data());
     const auto match_end = pos + match.size();
+    D_ASSERT(match_end <= input.size());
     if (pos < input.size() && match_end > prev_match_end) {
       emit(input.data() + start, pos - start);
       start = match_end;

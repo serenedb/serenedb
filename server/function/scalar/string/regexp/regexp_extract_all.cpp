@@ -9,9 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/container/inlined_vector.h>
+
 #include <optional>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -111,7 +114,7 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
   StringVector::AddHeapReference(ListVector::GetChildMutable(result), strings);
 
   RegexRowPattern patterns{state};
-  std::vector<re2::StringPiece> groups;
+  absl::InlinedVector<re2::StringPiece, 10> groups;
   auto list_writer =
     FlatVector::Writer<VectorListType<string_t>>(result, args.size());
   for (idx_t row = 0; row < args.size(); row++) {
@@ -192,6 +195,7 @@ void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
   // Struct multi-match variant only supports constant pattern (enforced in
   // Bind)
   const RegexRowPattern patterns{state};
+  SDB_ASSERT(patterns.Constant());
   const auto& re = patterns.Constant()->constant_pattern;
 
   std::vector<re2::StringPiece> group_spans(group_count + 1);

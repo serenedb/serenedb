@@ -12,6 +12,7 @@
 #include "server/function/scalar/string/regexp.hpp"
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -575,7 +576,8 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
                                        Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& info = downCast<RegexpExtractBindData>(*func_expr.BindInfo());
-  auto& constant = *RegexRowPattern{state}.Constant();
+  auto* const constant = RegexRowPattern{state}.Constant();
+  SDB_ASSERT(constant);
 
   const auto& input = args.data[0];
 
@@ -587,10 +589,10 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
     StringVector::AddHeapReference(child_entry, input);
   }
 
-  const auto& re = constant.constant_pattern;
+  const auto& re = constant->constant_pattern;
   const bool groups_exist =
     groupSize <= static_cast<size_t>(re.NumberOfCapturingGroups());
-  auto& matcher = constant.Matcher(UnsafeNumericCast<int>(groupSize + 1));
+  auto& matcher = constant->Matcher(UnsafeNumericCast<int>(groupSize + 1));
   std::vector<re2::StringPiece> submatch(groupSize + 1);
 
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {

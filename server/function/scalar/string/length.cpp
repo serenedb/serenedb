@@ -15,6 +15,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -57,6 +58,7 @@ template<typename RANGE>
 std::unique_ptr<BaseStatistics> SizeStats(FunctionStatisticsInput& input,
                                           const std::optional<RANGE>& range,
                                           int64_t units) {
+  D_ASSERT(input.child_stats.size() == 1);
   auto result = NumericStats::CreateUnknown(input.expr.GetReturnType());
   if (range) {
     NumericStats::SetMin(

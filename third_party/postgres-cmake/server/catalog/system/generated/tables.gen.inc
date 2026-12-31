@@ -878,6 +878,15 @@ inline constexpr SystemSqlColumn kPgConfigColumns[] = {
   {"setting", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
 };
 inline constexpr SystemSql kPgConfigSql{kPgConfigFunction, "pg_catalog", "pg_config", 0, 0, 0, '\0', '\0', true, 0x0, false, kPgConfigColumns};
+inline constexpr SystemSqlColumn kPgCursorColumns[] = {
+  {"name", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
+  {"statement", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
+  {"is_holdable", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"is_binary", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"is_scrollable", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"creation_time", irs::pg::kTimestamptz, 0, false, false, 0, 0, SystemKey::None},
+};
+inline constexpr SystemSql kPgCursorSql{kPgCursorFunction, "pg_catalog", "pg_cursor", 0, 0, 0, '\0', '\0', false, 0x0, false, kPgCursorColumns};
 inline constexpr SystemSqlColumn kPgHbaFileRulesColumns[] = {
   {"rule_number", irs::pg::kInt4, 0, false, false, 0, 0, SystemKey::None},
   {"file_name", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},

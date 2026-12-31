@@ -33,6 +33,10 @@ class LateralBinder : public ExpressionBinder {
   static CorrelatedColumns InsertLateralScope(
     LogicalOperator& op,
     const irs::containers::FlatHashSet<TableIndex>& lateral_bindings);
+  static void ExtendLateralScope(
+    LogicalOperator& op,
+    const irs::containers::FlatHashSet<TableIndex>& lateral_bindings,
+    CorrelatedColumns& correlated);
 
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,

@@ -81,7 +81,7 @@ CopyToFiles::CopyToFiles(duckdb::PhysicalPlan& plan,
       duckdb::GetCopyFunctionReturnLogicalTypes(
         duckdb::CopyFunctionReturnType::WRITTEN_FILE_STATISTICS),
       std::move(function), nullptr, rows} {
-  use_tmp_file = false;
+  temp_file = duckdb::CopyTempFile::Never;
   per_thread_output = false;
   parallel = true;
   overwrite_mode = duckdb::CopyOverwriteMode::COPY_OVERWRITE_OR_IGNORE;

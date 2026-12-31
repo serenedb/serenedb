@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE "the_international_dire_versus_radiant_pord_weather_Пудж" (hooks INTEGER);
+
+statement count 1
+INSERT INTO "the_international_dire_versus_radiant_pord_weather_Пудж" VALUES (322);
+
+statement ok
+SET SESSION explain_output_format = 'CLI';
+
+statement ok
+SET SESSION profiling_renderer_settings = {'expand_all':'false'};
+
+query
+EXPLAIN (FORMAT text)
+SELECT hooks + 1 AS pudge_blames_the_support_for_the_missing_wards,
+       hooks + 2 AS rubick_steals_the_hook_and_the_last_hit,
+       hooks + 3 AS riki_has_been_missing_for_twenty_minutes,
+       hooks + 4 AS invoker_types_his_combo_into_all_chat,
+       hooks + 5 AS chinchopa_reports_pord_weather_on_the_high_ground,
+       hooks + 6 AS roshan_takes_the_aegis_home
+FROM "the_international_dire_versus_radiant_pord_weather_Пудж";
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*pudge_blames.* ….*Table: ….*pord_weather_Пудж.*
+
+statement ok
+SET SESSION profiling_renderer_settings = {'expand_all':'true'};
+
+query
+EXPLAIN (FORMAT text)
+SELECT hooks + 1 AS pudge_blames_the_support_for_the_missing_wards,
+       hooks + 2 AS rubick_steals_the_hook_and_the_last_hit,
+       hooks + 3 AS riki_has_been_missing_for_twenty_minutes,
+       hooks + 4 AS invoker_types_his_combo_into_all_chat,
+       hooks + 5 AS chinchopa_reports_pord_weather_on_the_high_ground,
+       hooks + 6 AS roshan_takes_the_aegis_home
+FROM "the_international_dire_versus_radiant_pord_weather_Пудж";
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*pudge_blames.*roshan_takes_the_aegis_home.*Table: .*the_international_dire_versus_radiant_pord_weather_Пудж.*
+
+statement ok
+RESET profiling_renderer_settings;
+
+statement ok
+RESET explain_output_format;

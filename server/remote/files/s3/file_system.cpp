@@ -149,7 +149,7 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     const auto& options = file.extended_info->options;
     for (const auto kind :
          {VersionKind::S3VersionId, VersionKind::GcsGeneration}) {
-      auto entry = options.find(std::string{VersionName(kind)});
+      auto entry = options.find(VersionName(kind));
       if (entry == options.end()) {
         continue;
       }

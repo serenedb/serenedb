@@ -42,7 +42,7 @@ timestamp_t ImpalaTimestampToTimestamp(const Int96& raw_ts) {
   return Timestamp::FromEpochMicroSeconds(impala_us);
 }
 
-Int96 TimestampToImpalaTimestamp(timestamp_t& ts) {
+Int96 TimestampToImpalaTimestamp(timestamp_t ts) {
   int32_t hour, min, sec, micros;
   Time::Convert(Timestamp::GetTime(ts), hour, min, sec, micros);
   uint64_t micros_since_midnight = hour * Interval::MICROS_PER_HOUR +

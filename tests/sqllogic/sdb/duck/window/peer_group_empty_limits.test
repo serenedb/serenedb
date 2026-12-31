@@ -1,0 +1,6 @@
+query
+SELECT DISTINCT max(i, i + 1) OVER (RANGE CURRENT ROW EXCLUDE GROUP) AS largest
+FROM range(64) t(i);
+----
+largest
+NULL

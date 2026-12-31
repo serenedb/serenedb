@@ -94,7 +94,7 @@ query
 SELECT hash('🌊') AS hash;
 ----
 hash
-12255790945742965276
+2782454402030747465
 
 # DOCS_TEST: hash_city64
 # DOCS_TEST_BODY

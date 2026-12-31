@@ -204,6 +204,11 @@ struct Column {
     Stored,
     Virtual,
   };
+  enum class Identity : uint8_t {
+    None,
+    ByDefault,
+    Always,
+  };
 
   bool IsGenerated() const noexcept {
     return content == Content::Stored || content == Content::Virtual;
@@ -215,6 +220,7 @@ struct Column {
   duckdb::LogicalType type;
   StoredExpression value;
   Content content = Content::Plain;
+  Identity identity = Identity::None;
   uint8_t compression_level = 0;
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
@@ -234,6 +240,9 @@ struct Constraint {
   }
   bool IsDeferred() const noexcept {
     return check_mode == duckdb::ConstraintCheckMode::DEFERRED;
+  }
+  bool IsDeferrable() const noexcept {
+    return duckdb::IsDeferrable(check_mode);
   }
 
   Oid oid = 0;

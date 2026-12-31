@@ -111,3 +111,11 @@ DROP TABLE tpo_t;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY tpo_words;
+
+
+query
+SELECT factor, ('quick'::tsquery ^ factor) IS NULL AS is_null FROM (VALUES (2.0::DOUBLE PRECISION), (NULL)) f(factor) ORDER BY factor;
+----
+factor	is_null
+2	f
+NULL	t

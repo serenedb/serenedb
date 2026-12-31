@@ -31,6 +31,7 @@ class DictionaryEntry {
   //! lifetime (stable id, no flat fall-through), making it a global dictionary.
   //! Set only via CreateReusableGlobalDictionary.
   bool global_dictionary = false;
+  bool sorted = false;
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
@@ -173,6 +174,10 @@ struct DictionaryVector {
     return downCast<DictionaryBuffer>(vector.Buffer())
       .GetEntry()
       .global_dictionary;
+  }
+  static bool IsSorted(const Vector& vector) {
+    return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+           downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
   static const Vector& GetCachedHashes(const Vector& input);
 };

@@ -20,7 +20,6 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -229,7 +228,7 @@ void HivePartitioning::ApplyFiltersToFileList(
   std::vector<OpenFileInfo> pruned_files;
   std::vector<bool> have_preserved_filter(filters.size(), false);
   std::vector<std::unique_ptr<Expression>> pruned_filters;
-  irs::containers::FlatHashSet<idx_t> filters_applied_to_files;
+  std::vector<bool> have_applied_filter(filters.size(), false);
   auto table_index = info.table_index;
 
   if ((!filter_info.filename_enabled && !filter_info.hive_enabled) ||
@@ -263,10 +262,9 @@ void HivePartitioning::ApplyFiltersToFileList(
         // filter evaluates to false
         should_prune_file = true;
         // convert the filter to a table filter.
-        if (filters_applied_to_files.find(j) ==
-            filters_applied_to_files.end()) {
+        if (!have_applied_filter[j]) {
           info.extra_info.file_filters += filter->ToString();
-          filters_applied_to_files.insert(j);
+          have_applied_filter[j] = true;
         }
       }
     }

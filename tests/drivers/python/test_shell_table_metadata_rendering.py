@@ -116,6 +116,20 @@ def test_qualified_show_tables(shell):
     result = test.run()
     result.check_stdout("t1")
 
+def test_a_table_beside_others_is_shown_once(shell):
+    columns = ', '.join(f'"a column with quite a long name {i}" INTEGER' for i in range(3))
+    test = (
+        ShellTest(shell)
+        .statement('.maxwidth 80')
+        .statement(f'CREATE TABLE first({columns})')
+        .statement(f'CREATE TABLE second({columns})')
+        .statement('CREATE TABLE narrow(i INTEGER)')
+        .statement('.tables')
+    )
+
+    result = test.run()
+    assert [result.stdout.count(table) for table in ('first', 'second', 'narrow')] == [1, 1, 1], result.stdout
+
 def test_tables_rendering_large_database(shell):
     test = (
         ShellTest(shell)

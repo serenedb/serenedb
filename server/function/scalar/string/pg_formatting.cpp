@@ -49,6 +49,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/time_zone_names.hpp"
@@ -56,13 +57,16 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/string.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
@@ -82,7 +86,6 @@ namespace civil = irs::civil;
 using civil::DigitRun;
 
 constexpr size_t kDchMaxItemSize = 32;
-constexpr int32_t kNumMaxItemSize = 8;
 constexpr int32_t kMaxRomanLength = 15;
 constexpr int32_t kHoursPerDay = 24;
 constexpr int32_t kMonthsPerYear = 12;
@@ -2543,7 +2546,7 @@ std::string ScientificDecimal(DecimalNumber number, int32_t scale) {
     number.scale = last;
   }
   RoundDecimal(number, std::max(scale, 0));
-  std::string out = number.negative ? "-" : "";
+  std::string out = number.negative ? "-" : " ";
   AppendUnsignedDecimal(out, number);
   out.push_back('e');
   out.push_back(exponent < 0 ? '-' : '+');
@@ -2672,6 +2675,12 @@ const char* LastRelevantDecimalDigit(const char* number) {
   return result;
 }
 
+constexpr size_t NumberBufferSize(size_t format_length) {
+  constexpr size_t kMaxItemSize = 8;
+  static_assert(2 * kMaxItemSize >= kMaxRomanLength);
+  return format_length * kMaxItemSize + 2;
+}
+
 class NumProcessor {
  public:
   NumProcessor(NumDesc& num, bool is_to_char, char* number, char* inout,
@@ -2688,13 +2697,6 @@ class NumProcessor {
                        int32_t sign) {
     if (_num.zero_start) {
       --_num.zero_start;
-    }
-    if (_num.Has(kNumEeee)) {
-      if (!_is_to_char) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("\"EEEE\" not supported for input"));
-      }
-      return _number;
     }
     if (_is_to_char) {
       _sign = sign;
@@ -3147,8 +3149,9 @@ struct NumberText {
   int32_t sign = 0;
 };
 
-void FitDigits(NumberText& text, const NumDesc& num, size_t pre_length) {
-  const auto length = static_cast<int32_t>(pre_length);
+void FitDigits(NumberText& text, const NumDesc& num, int32_t scale) {
+  const auto length =
+    static_cast<int32_t>(text.number.size() - scale - (scale != 0));
   if (length < num.pre) {
     text.out_pre_spaces = num.pre - length;
   } else if (length > num.pre) {
@@ -3157,77 +3160,34 @@ void FitDigits(NumberText& text, const NumDesc& num, size_t pre_length) {
   }
 }
 
-void SetSignedDigits(NumberText& text, std::string digits) {
-  text.sign = '+';
-  if (digits.starts_with('-')) {
-    text.sign = '-';
-    digits.erase(0, 1);
-  }
-  text.number = std::move(digits);
-}
-
 void SetInteger(NumberText& text, int64_t value, int32_t zeros = 0) {
   using Text = duckdb::NumberText;
   const auto magnitude = Text::Magnitude(value);
   const auto digits = Text::Digits(magnitude);
   text.sign = value < 0 ? '-' : '+';
-  text.number.resize(digits + zeros, '0');
-  Text::WriteUnsignedExact(magnitude, digits, text.number.data());
+  text.number.resize_and_overwrite(digits + zeros, [&](char* out, size_t size) {
+    auto* end = Text::WriteUnsignedExact(magnitude, digits, out);
+    std::fill_n(end, zeros, '0');
+    return size;
+  });
 }
 
-enum class FloatStyle : uint8_t {
-  kFixed,
-  kExponent,
-};
-
-std::string FormatFloat(double value, int32_t precision, FloatStyle style) {
-  if (std::isnan(value)) {
-    return "NaN";
-  }
-  std::string out;
-  if (std::signbit(value)) {
-    out.push_back('-');
-    value = -value;
-  } else if (style == FloatStyle::kExponent) {
-    out.push_back(' ');
-  }
-  if (std::isinf(value)) {
-    out.append("Infinity");
-    return out;
-  }
+std::string ScientificFloat(double value, int32_t precision) {
   constexpr int32_t kMaxPrecision = 350;
-  const auto digits = std::min(std::max(precision, 0), kMaxPrecision);
-  switch (style) {
-    case FloatStyle::kFixed: {
-      absl::StrAppendFormat(&out, "%.*f", digits, value);
-      break;
-    }
-    case FloatStyle::kExponent: {
-      absl::StrAppendFormat(&out, "%.*e", digits, value);
-      if (precision > digits) {
-        out.insert(out.rfind('e'), precision - digits, '0');
-      }
-      break;
-    }
+  const auto digits = std::min(precision, kMaxPrecision);
+  auto out = absl::StrFormat("% .*e", digits, value);
+  if (precision > digits) {
+    out.insert(out.rfind('e'), precision - digits, '0');
   }
   return out;
 }
 
-std::string SignedScientific(const DecimalNumber& number, int32_t scale) {
-  auto text = ScientificDecimal(number, scale);
-  if (!text.starts_with('-')) {
-    text.insert(text.begin(), ' ');
-  }
-  return text;
-}
-
 void AppendZeroFraction(NumberText& text, const NumDesc& num) {
-  const auto pre_length = text.number.size();
   if (num.post) {
     text.number.push_back('.');
     text.number.append(num.post, '0');
   }
-  FitDigits(text, num, pre_length);
+  FitDigits(text, num, num.post);
 }
 
 NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
@@ -3237,7 +3197,7 @@ NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
     return text;
   }
   if (num.Has(kNumEeee)) {
-    text.number = SignedScientific(number, num.post);
+    text.number = ScientificDecimal(std::move(number), num.post);
     return text;
   }
   if (num.Has(kNumMulti)) {
@@ -3247,7 +3207,7 @@ NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
   RoundDecimal(number, num.post);
   text.sign = number.negative ? '-' : '+';
   AppendUnsignedDecimal(text.number, number);
-  FitDigits(text, num, std::min(text.number.find('.'), text.number.size()));
+  FitDigits(text, num, number.scale);
   return text;
 }
 
@@ -3258,8 +3218,7 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
     return text;
   }
   if (num.Has(kNumEeee)) {
-    text.number =
-      FormatFloat(static_cast<double>(value), num.post, FloatStyle::kExponent);
+    text.number = ScientificFloat(value, num.post);
     return text;
   }
   int64_t shifted = value;
@@ -3291,7 +3250,7 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
   }
   if (num.Has(kNumEeee)) {
     text.number =
-      SignedScientific(DecimalFromText(absl::StrCat(value)), num.post);
+      ScientificDecimal(DecimalFromText(absl::StrCat(value)), num.post);
     return text;
   }
   if (num.Has(kNumMulti)) {
@@ -3312,7 +3271,6 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
 
 template<typename T>
 NumberText PrepareFloat(T value, NumDesc& num) {
-  constexpr int32_t max_digits = std::numeric_limits<T>::digits10;
   NumberText text;
   if (num.Has(kNumRoman)) {
     text.number = ToRoman(std::rint(value));
@@ -3324,7 +3282,7 @@ NumberText PrepareFloat(T value, NumDesc& num) {
       text.number[0] = ' ';
       text.number[num.pre + 1] = '.';
     } else {
-      text.number = FormatFloat(value, num.post, FloatStyle::kExponent);
+      text.number = ScientificFloat(value, num.post);
     }
     return text;
   }
@@ -3333,15 +3291,26 @@ NumberText PrepareFloat(T value, NumDesc& num) {
     scaled = value * static_cast<T>(std::pow(10.0, num.multi));
     num.pre += num.multi;
   }
-  const auto pre_digits = static_cast<int32_t>(
-    FormatFloat(std::fabs(scaled), 0, FloatStyle::kFixed).size());
-  if (pre_digits >= max_digits) {
-    num.post = 0;
-  } else if (pre_digits + num.post > max_digits) {
-    num.post = max_digits - pre_digits;
+  constexpr int32_t kMaxDigits = std::numeric_limits<T>::digits10;
+  const auto limit_precision = [&](int32_t digits) {
+    num.post = std::clamp(kMaxDigits - digits, 0, num.post);
+  };
+  text.sign = std::signbit(scaled) && !std::isnan(scaled) ? '-' : '+';
+  const bool finite = std::isfinite(scaled);
+  if (!finite) {
+    text.number = std::isnan(scaled) ? "NaN" : "Infinity";
+    limit_precision(static_cast<int32_t>(text.number.size()));
+  } else {
+    const auto magnitude = std::fabs(scaled);
+    if (num.post) {
+      constexpr auto kLimit = duckdb::kPowersOfTen<double>[kMaxDigits - 1];
+      const auto rounded = std::rint(std::min<double>(magnitude, kLimit));
+      limit_precision(
+        duckdb::NumberText::Digits(static_cast<uint64_t>(rounded)));
+    }
+    absl::StrAppendFormat(&text.number, "%.*f", num.post, magnitude);
   }
-  SetSignedDigits(text, FormatFloat(scaled, num.post, FloatStyle::kFixed));
-  FitDigits(text, num, std::min(text.number.find('.'), text.number.size()));
+  FitDigits(text, num, finite ? num.post : 0);
   return text;
 }
 
@@ -3531,9 +3500,8 @@ struct FormattingState final : duckdb::FunctionLocalState {
   FormatCache<WriteTemplate> write_templates;
   FormatCache<ReadTemplate> read_templates;
   FormatCache<ParsedFormat<NumKeyword>> number_formats;
-  std::string output;
   std::string input;
-  std::string number;
+  irs::ScratchVector<char> number;
   std::optional<SessionZone> zone;
   const duckdb::ICUDateFunc::BindData* bind_data = nullptr;
   std::optional<duckdb::ICUDateFunc::CalendarCacheState> named_zones;
@@ -3843,6 +3811,7 @@ template<typename T, typename Prepare>
 void NumberToChar(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result, Prepare prepare) {
   auto& local = GetFormattingState(state);
+  auto& heap = duckdb::StringVector::GetStringAllocator(result);
   const auto convert = [&](T value, std::string_view format,
                            const ParsedFormat<NumKeyword>& parsed) {
     if (format.empty()) {
@@ -3850,12 +3819,17 @@ void NumberToChar(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     auto num = parsed.num;
     auto text = prepare(value, num);
-    local.output.assign(
-      format.size() * kNumMaxItemSize + text.number.size() + 2, '\0');
-    NumProcessor processor{num, true, text.number.data(), local.output.data(),
-                           0};
-    return duckdb::StringVector::AddString(
-      result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+    if (num.Has(kNumEeee)) {
+      return heap.MakeString(text.number);
+    }
+    const auto max_size = NumberBufferSize(format.size());
+    return duckdb::StringVector::WriteToHeap(heap, max_size, [&](char* out) {
+      NumProcessor processor{num, true, text.number.data(), out, 0};
+      const auto size =
+        processor.Run(parsed.nodes, text.out_pre_spaces, text.sign).size();
+      SDB_ASSERT(size <= max_size);
+      return size;
+    });
   };
   auto& formats = args.data[1];
   if (formats.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
@@ -3918,8 +3892,12 @@ std::unique_ptr<duckdb::FunctionData> BindDecimalToChar(
 DecimalNumber ReadNumber(FormattingState& local,
                          const ParsedFormat<NumKeyword>& parsed, NumDesc& num,
                          std::string_view value, size_t format_length) {
+  if (num.Has(kNumEeee)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("\"EEEE\" not supported for input"));
+  }
   local.input.assign(value);
-  local.number.assign(format_length * kNumMaxItemSize + 2, '\0');
+  local.number.resize(NumberBufferSize(format_length));
   NumProcessor processor{num, false, local.number.data(), local.input.data(),
                          static_cast<int32_t>(value.size())};
   const auto digits = processor.Run(parsed.nodes, 0, 0);
@@ -3977,7 +3955,7 @@ uint8_t ToNumberScale(duckdb::BindScalarFunctionInput& input) {
   const auto value = BindTimeConstant(input, 0);
   if (value && !num.Has(kNumEeee) && !num.Has(kNumRoman)) {
     auto input_text = value->ToString();
-    std::string number(format_text.size() * kNumMaxItemSize + 2, '\0');
+    irs::ScratchVector<char> number(NumberBufferSize(format_text.size()));
     NumProcessor processor{num, false, number.data(), input_text.data(),
                            static_cast<int32_t>(input_text.size())};
     processor.Run(parsed.nodes, 0, 0);

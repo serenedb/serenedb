@@ -60,6 +60,9 @@ bool BaseUUID::FromString(std::string_view str, hugeint_t& result,
     return false;
   }
   std::array<char, 2 * sizeof(hugeint_t)> digits;
+  if (str.size() < digits.size()) {
+    return false;
+  }
   size_t count = 0;
   for (const char c : str) {
     if (c == '-') {

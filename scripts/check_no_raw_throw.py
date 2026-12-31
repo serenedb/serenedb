@@ -13,6 +13,8 @@ Sanctioned exceptions:
   - `throw std::bad_alloc`, `throw std::bad_array_new_length` -- a failed
     allocation, which reaches the client as out of memory
   - `throw ShellExitException`          -- how the shell leaves its commands
+  - `throw CudaException`               -- a failure of the GPU: the IVF build
+    catches it and finishes on the CPU, so it never reaches the client
   - allowlisted paths below, each a subsystem whose exceptions never reach
     the pg wire.
 """
@@ -30,7 +32,8 @@ ALLOWED_PATHS = (
 )
 
 THROW_RE = re.compile(r"\bthrow\b\s*(?P<rest>[^\s;]*)")
-ALLOWED_RE = re.compile(r"irs::ParameterNotResolved\b|std::bad_(alloc|array_new_length)\b|ShellExitException\b")
+ALLOWED_RE = re.compile(r"irs::ParameterNotResolved\b|std::bad_(alloc|array_new_length)\b|ShellExitException\b|"
+                        r"(cuda::)?CudaException\b")
 
 
 def check(source):

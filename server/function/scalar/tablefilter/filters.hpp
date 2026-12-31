@@ -48,6 +48,13 @@ struct SelectivityStats {
   void Update(idx_t accepted, idx_t processed);
   void FilterChanged();
   bool IsActive() const { return status == FilterStatus::ACTIVE; }
+  bool SkipIfPaused() {
+    if (IsActive()) {
+      return false;
+    }
+    Update(0, 0);
+    return true;
+  }
   double GetSelectivity() const;
 
   //! Configuration

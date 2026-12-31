@@ -142,8 +142,7 @@ void FilterOptional(SelectivityStats& stats, SelectionVector& sel, idx_t& count,
   if (count == 0) {
     return;
   }
-  if (!stats.IsActive()) {
-    stats.Update(0, 0);
+  if (stats.SkipIfPaused()) {
     return;
   }
   const auto before_count = count;

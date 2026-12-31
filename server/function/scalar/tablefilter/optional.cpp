@@ -55,32 +55,23 @@ static idx_t OptionalFilterSelect(DataChunk& args, ExpressionState& state,
 
 ScalarFunction OptionalFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
-  ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN,
-                      OptionalFilterFunction, TableFilterFunctions::Bind);
-  func.GetSignature().GetParameter(0).SetName("col");
-  func.SetSelectCallback(OptionalFilterSelect);
-  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(OptionalFilterScalarFun::FilterPrune);
-  func.SetSerializeCallback(OptionalFilterSerialize);
-  func.SetToStringCallback(TableFilterFunctionToString);
+  auto func =
+    MakeTableFilterFunction(NAME, input_type, nullptr, OptionalFilterSelect,
+                            FilterPrune, OptionalFilterSerialize);
+  func.SetFunctionCallback(OptionalFilterFunction);
   return func;
 }
 
 FilterPropagateResult OptionalFilterScalarFun::FilterPrune(
   const FunctionStatisticsPruneInput& input) {
-  if (!input.bind_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& data = downCast<OptionalFilterFunctionData>(*input.bind_data);
-  if (!data.child_filter_expr) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return ExpressionFilter::CheckExpressionStatistics(*data.child_filter_expr,
-                                                     *column_stats);
+  return PruneByColumn<OptionalFilterFunctionData>(
+    input, [](const OptionalFilterFunctionData& data,
+              const BaseStatistics& column_stats) {
+      return data.child_filter_expr
+               ? ExpressionFilter::CheckExpressionStatistics(
+                   *data.child_filter_expr, column_stats)
+               : FilterPropagateResult::NO_PRUNING_POSSIBLE;
+    });
 }
 
 std::string OptionalFilterScalarFun::ToString(

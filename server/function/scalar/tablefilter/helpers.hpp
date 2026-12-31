@@ -11,9 +11,13 @@
 
 #pragma once
 
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
+#include "server/function/scalar_function.hpp"
 #include "server/planner/filter/state.hpp"
 
 namespace duckdb {
@@ -22,12 +26,6 @@ struct SelectivityTrackingLocalState : public FunctionLocalState {
   SelectivityTrackingLocalState(idx_t n_vectors_to_check,
                                 float selectivity_threshold)
     : stats(n_vectors_to_check, selectivity_threshold) {}
-
-  void Update(idx_t accepted, idx_t processed) {
-    stats.Update(accepted, processed);
-  }
-
-  bool IsActive() const { return stats.IsActive(); }
 
   SelectivityStats stats;
 };
@@ -138,6 +136,29 @@ inline idx_t TranslateSelection(idx_t count,
   return local_true_count;
 }
 
+template<typename FIND>
+idx_t SelectFilteredRows(idx_t count,
+                         optional_ptr<const SelectionVector> input_sel,
+                         optional_ptr<SelectionVector> true_sel,
+                         optional_ptr<SelectionVector> false_sel,
+                         SelectionVector& scratch_sel, FIND&& find) {
+  auto& positions =
+    GetFilterResultSelection(count, input_sel, true_sel, scratch_sel);
+  const idx_t found = find(positions);
+  return TranslateSelection(count, input_sel, positions, found, true_sel,
+                            false_sel);
+}
+
+template<typename DATA, typename PRUNE>
+FilterPropagateResult PruneByColumn(const FunctionStatisticsPruneInput& input,
+                                    PRUNE&& prune) {
+  const auto* column_stats = input.ChildStats(0);
+  if (!input.bind_data || !column_stats) {
+    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  }
+  return prune(downCast<DATA>(*input.bind_data), *column_stats);
+}
+
 void TableFilterFunctionSerialize(Serializer& serializer,
                                   const optional_ptr<FunctionData> bind_data,
                                   const BoundScalarFunction& function);
@@ -150,5 +171,10 @@ std::string TableFilterFunctionToString(FunctionToStringInput& input);
 void OptionalFilterSerialize(Serializer& serializer,
                              const optional_ptr<FunctionData> bind_data,
                              const BoundScalarFunction& function);
+
+ScalarFunction MakeTableFilterFunction(
+  const char* name, const LogicalType& input_type, init_local_state_t init,
+  scalar_function_select_t select, propagate_filter_t prune,
+  function_serialize_t serialize = TableFilterFunctionSerialize);
 
 }  // namespace duckdb

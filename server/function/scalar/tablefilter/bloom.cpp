@@ -419,21 +419,19 @@ static idx_t BloomFilterSelect(DataChunk& args, ExpressionState& state,
   }
   D_ASSERT(local_state_ptr);
   auto& local_state = downCast<BloomFilterLocalState>(*local_state_ptr);
-  if (func_data.n_vectors_to_check != 0 && !local_state.IsActive()) {
-    local_state.Update(0, 0);
+  if (func_data.n_vectors_to_check != 0 && local_state.stats.SkipIfPaused()) {
     return SetAllTrueSelection(count, sel, true_sel, false_sel);
   }
-
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
-  auto approved_count = SelectBloomFilter(args.data[0], func_data, local_state,
-                                          result_true_sel, count);
-  approved_count = TranslateSelection(count, sel, result_true_sel,
-                                      approved_count, true_sel, false_sel);
-  if (func_data.n_vectors_to_check != 0) {
-    local_state.Update(approved_count, count);
-  }
-  return approved_count;
+  return SelectFilteredRows(
+    count, sel, true_sel, false_sel, local_state.result_sel,
+    [&](SelectionVector& positions) {
+      const auto found = SelectBloomFilter(args.data[0], func_data, local_state,
+                                           positions, count);
+      if (func_data.n_vectors_to_check != 0) {
+        local_state.stats.Update(found, count);
+      }
+      return found;
+    });
 }
 
 template<typename T>
@@ -474,46 +472,30 @@ static FilterPropagateResult TemplatedBloomFilterPrune(
 
 ScalarFunction BloomFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
-  ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN, nullptr,
-                      TableFilterFunctions::Bind);
-  func.GetSignature().GetParameter(0).SetName("col");
-  func.SetInitStateCallback(BloomFilterInitLocalState);
-  func.SetSelectCallback(BloomFilterSelect);
-  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(BloomFilterScalarFun::FilterPrune);
-  func.SetSerializeCallback(TableFilterFunctionSerialize);
-  func.SetToStringCallback(TableFilterFunctionToString);
-  return func;
+  return MakeTableFilterFunction(NAME, input_type, BloomFilterInitLocalState,
+                                 BloomFilterSelect, FilterPrune);
 }
 
 FilterPropagateResult BloomFilterScalarFun::FilterPrune(
   const FunctionStatisticsPruneInput& input) {
-  if (!input.bind_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& data = downCast<BloomFilterFunctionData>(*input.bind_data);
-  if (!data.filter || !data.filter->IsInitialized()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!data.filters_null_values) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const auto key_type = data.key_type.InternalType();
-  if (!TypeIsIntegral(key_type)) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return irs::Resolve<FixedWidthTypes>(key_type, [&]<typename T> {
-    if constexpr (NumericLimits<T>::IsIntegral() && !std::is_same_v<T, bool>) {
-      return TemplatedBloomFilterPrune<T>(data.filter->GetReadView(),
-                                          *column_stats);
-    } else {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-  });
+  return PruneByColumn<BloomFilterFunctionData>(
+    input, [](const BloomFilterFunctionData& data,
+              const BaseStatistics& column_stats) {
+      const auto key_type = data.key_type.InternalType();
+      if (!data.filter || !data.filter->IsInitialized() ||
+          !data.filters_null_values || !TypeIsIntegral(key_type)) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      return irs::Resolve<FixedWidthTypes>(key_type, [&]<typename T> {
+        if constexpr (NumericLimits<T>::IsIntegral() &&
+                      !std::is_same_v<T, bool>) {
+          return TemplatedBloomFilterPrune<T>(data.filter->GetReadView(),
+                                              column_stats);
+        } else {
+          return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+        }
+      });
+    });
 }
 
 ScalarFunction TableFilterBloomFilterFun::GetFunction() {

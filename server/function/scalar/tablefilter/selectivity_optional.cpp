@@ -106,11 +106,6 @@ struct SelectivityOptionalFilterLocalState : public FunctionLocalState {
     : stats(n_vectors_to_check, selectivity_threshold),
       executor(context, child_filter_expr) {}
 
-  bool IsActive() const { return stats.IsActive(); }
-  void Update(idx_t accepted, idx_t processed) {
-    stats.Update(accepted, processed);
-  }
-
   SelectivityStats stats;
   ExpressionExecutor executor;
   SelectionVector result_sel;
@@ -134,41 +129,33 @@ static idx_t SelectivityOptionalFilterSelect(
   optional_ptr<const SelectionVector> sel,
   optional_ptr<SelectionVector> true_sel,
   optional_ptr<SelectionVector> false_sel) {
+  const auto count = args.size();
   auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
   if (!local_state_ptr) {
-    return SetAllTrueSelection(args.size(), sel, true_sel, false_sel);
+    return SetAllTrueSelection(count, sel, true_sel, false_sel);
   }
   auto& local_state =
     downCast<SelectivityOptionalFilterLocalState>(*local_state_ptr);
-  auto count = args.size();
-  if (!local_state.IsActive()) {
-    local_state.Update(0, 0);
+  if (local_state.stats.SkipIfPaused()) {
     return SetAllTrueSelection(count, sel, true_sel, false_sel);
   }
-
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
-  auto approved_count =
-    local_state.executor.SelectExpression(args, result_true_sel);
-  approved_count = TranslateSelection(count, sel, result_true_sel,
-                                      approved_count, true_sel, false_sel);
-  local_state.Update(approved_count, count);
-  return approved_count;
+  return SelectFilteredRows(
+    count, sel, true_sel, false_sel, local_state.result_sel,
+    [&](SelectionVector& positions) {
+      const auto found = local_state.executor.SelectExpression(args, positions);
+      local_state.stats.Update(found, count);
+      return found;
+    });
 }
 
 ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
-  ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN, nullptr,
-                      TableFilterFunctions::Bind);
+  auto func = MakeTableFilterFunction(
+    NAME, input_type, SelectivityOptionalFilterInitLocalState,
+    SelectivityOptionalFilterSelect, OptionalFilterScalarFun::FilterPrune,
+    SelectivityOptionalFilterSerialize);
   // Construction refines this from the private row predicate.
   func.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
-  func.GetSignature().GetParameter(0).SetName("col");
-  func.SetInitStateCallback(SelectivityOptionalFilterInitLocalState);
-  func.SetSelectCallback(SelectivityOptionalFilterSelect);
-  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(OptionalFilterScalarFun::FilterPrune);
-  func.SetSerializeCallback(SelectivityOptionalFilterSerialize);
-  func.SetToStringCallback(TableFilterFunctionToString);
   return func;
 }
 

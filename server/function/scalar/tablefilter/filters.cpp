@@ -135,6 +135,24 @@ std::unique_ptr<Expression> CreateDynamicFilterExpression(
     BoundScalarFunction(function), std::move(arguments), std::move(bind_data));
 }
 
+ScalarFunction MakeTableFilterFunction(const char* name,
+                                       const LogicalType& input_type,
+                                       init_local_state_t init,
+                                       scalar_function_select_t select,
+                                       propagate_filter_t prune,
+                                       function_serialize_t serialize) {
+  ScalarFunction func(name, {input_type}, LogicalType::BOOLEAN, nullptr,
+                      TableFilterFunctions::Bind);
+  func.GetSignature().GetParameter(0).SetName("col");
+  func.SetInitStateCallback(init);
+  func.SetSelectCallback(select);
+  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  func.SetFilterPruneCallback(prune);
+  func.SetSerializeCallback(serialize);
+  func.SetToStringCallback(TableFilterFunctionToString);
+  return func;
+}
+
 std::string TableFilterFunctionToString(FunctionToStringInput& input) {
   // The single argument is the column reference; its ToString() is the column
   // name.

@@ -472,11 +472,6 @@ irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
   return node;
 }
 
-void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
-                irs::Filter::ptr target) {
-  NegateScoped(parent, info).Add(std::move(target));
-}
-
 namespace {
 
 std::unique_ptr<duckdb::Expression> NegatedComparison(

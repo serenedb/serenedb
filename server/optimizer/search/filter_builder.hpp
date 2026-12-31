@@ -256,9 +256,6 @@ inline BoolTarget NegateScoped(BoolTarget parent,
   return target;
 }
 
-void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
-                irs::Filter::ptr target);
-
 absl::Status MakeSearchFilter(
   irs::BooleanFilter& root,
   std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,

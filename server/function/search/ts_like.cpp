@@ -19,14 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
-#include "iresearch/search/filters/wildcard_ngram.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "server/function/scalar/string/pg_string.hpp"
+#include "server/function/search/ngram_pattern.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/planner/expression/cast.hpp"
 
@@ -58,34 +56,15 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
   CheckLikePattern(pattern);
   const bool bytes = ComparesBytes(column_info, func);
 
-  if (column_info.tokenizer.analyzer->type() ==
-      irs::Type<irs::analysis::WildcardTokenizer>::id()) {
-    auto& wf = AddMaybeNegated<irs::ByWildcardNGram>(parent, ctx, column_info);
-    wf.SetBoost(ctx.boost);
-    wf.SetScorer(&irs::ForceConstScore());
-    SetField(wf, column_info);
-    auto* opts = wf.mutable_options();
-    *opts = {
-      pattern,
-      irs::utils::downCast<irs::analysis::WildcardTokenizer>(
-        *column_info.tokenizer.analyzer.get()),
-      (column_info.tokenizer.features & irs::IndexFeatures::Pos) ==
-        irs::IndexFeatures::Pos,
-      bytes,
-    };
-    SDB_ASSERT(
-      irs::field_limits::valid(column_info.tokenizer.tokenizer_column));
-    opts->store_field_id = column_info.tokenizer.tokenizer_column;
+  if (AddNGramPattern(parent, ctx, column_info, bytes,
+                      std::string_view{pattern})) {
     return;
   }
-  auto wildcard = irs::CreateByWildcard(
-    column_info.field_id, TextOf(column_info),
-    irs::ViewCast<irs::byte_type>(std::string_view{pattern}), ctx.boost, bytes);
-  if (!ctx.negated) {
-    parent.Add(std::move(wildcard));
-    return;
-  }
-  AddNegated(parent, column_info, std::move(wildcard));
+  MaybeNegated(parent, ctx, column_info)
+    .Add(irs::CreateByWildcard(
+      column_info.field_id, TextOf(column_info),
+      irs::ViewCast<irs::byte_type>(std::string_view{pattern}), ctx.boost,
+      bytes));
 }
 
 }  // namespace sdb::connector

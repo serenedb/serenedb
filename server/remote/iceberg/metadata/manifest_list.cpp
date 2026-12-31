@@ -28,9 +28,9 @@
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "server/remote/iceberg/metadata/pending_manifest.hpp"
+#include "server/remote/iceberg/options.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
-#include "server/remote/iceberg/planning/metadata_io/manifest_list_reader.hpp"
-#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
+#include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
 #include "server/remote/iceberg/utils.hpp"
 
 namespace duckdb {
@@ -317,8 +317,9 @@ void WriteToFile(const IcebergTableMetadata& table_metadata,
 }  // namespace manifest_list
 
 void IcebergManifestList::LoadManifestFiles(
-  const IcebergSnapshotScanInfo& snapshot_info,
-  const IcebergTableMetadata& metadata, ClientContext& context,
+  std::string_view iceberg_path, const IcebergTableMetadata& metadata,
+  const IcebergSnapshotScanInfo& snapshot_info, ClientContext& context,
+  const IcebergOptions& options,
   std::vector<IcebergManifestListEntry>& result) {
   auto& snapshot = *snapshot_info.snapshot;
   if (!snapshot.manifests.empty()) {
@@ -340,13 +341,14 @@ void IcebergManifestList::LoadManifestFiles(
       ERR_MSG("Snapshot must contain either 'manifest-list' or 'manifests'"));
   }
 
-  auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context,
-                                         snapshot.manifest_list, result);
-  auto manifest_list_reader =
-    std::make_unique<manifest_list::ManifestListReader>(*scan);
-  while (!manifest_list_reader->Finished()) {
-    manifest_list_reader->Read();
-  }
+  AvroScan::ScanManifestList(
+    snapshot_info, metadata, context,
+    options.allow_moved_paths
+      ? IcebergUtils::GetFullPath(iceberg_path, metadata.location,
+                                  snapshot.manifest_list)
+      : snapshot.manifest_list,
+    result)
+    ->ReadAll();
 }
 
 std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(
@@ -365,33 +367,13 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(
   auto ret = std::make_unique<IcebergManifestList>(
     *snapshot.snapshot_id, *snapshot.sequence_number, snapshot.manifest_list);
 
-  if (!snapshot.manifests.empty()) {
-    LoadManifestFiles(snapshot_info, metadata, context, ret->manifest_entries);
-  } else {
-    auto manifest_list_full_path =
-      options.allow_moved_paths
-        ? IcebergUtils::GetFullPath(iceberg_path, metadata.location,
-                                    snapshot.manifest_list)
-        : snapshot.manifest_list;
-    auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context,
-                                           manifest_list_full_path,
-                                           ret->manifest_entries);
-    auto manifest_list_reader =
-      std::make_unique<manifest_list::ManifestListReader>(*scan);
-    while (!manifest_list_reader->Finished()) {
-      manifest_list_reader->Read();
-    }
-  }
-
-  //! Read all manifest files, producing 'manifest_entry' items
-  auto manifest_scan =
+  LoadManifestFiles(iceberg_path, metadata, snapshot_info, context, options,
+                    ret->manifest_entries);
+  if (!ret->manifest_entries.empty()) {
+    //! Read all manifest files, producing 'manifest_entry' items
     AvroScan::ScanManifest(snapshot_info, ret->manifest_entries, options,
-                           iceberg_path, metadata, context);
-  auto manifest_file_reader =
-    std::make_unique<manifest_file::ManifestReader>(*manifest_scan);
-
-  while (!manifest_file_reader->Finished()) {
-    manifest_file_reader->Read();
+                           iceberg_path, metadata, context)
+      ->ReadAll();
   }
   return ret;
 }

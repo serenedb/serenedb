@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -290,9 +291,11 @@ struct IcebergManifestList {
   }
 
  public:
-  static void LoadManifestFiles(const IcebergSnapshotScanInfo& snapshot_info,
+  static void LoadManifestFiles(std::string_view iceberg_path,
                                 const IcebergTableMetadata& metadata,
+                                const IcebergSnapshotScanInfo& snapshot_info,
                                 ClientContext& context,
+                                const IcebergOptions& options,
                                 std::vector<IcebergManifestListEntry>& result);
   static std::unique_ptr<IcebergManifestList> Load(
     const std::string& iceberg_path, const IcebergTableMetadata& metadata,

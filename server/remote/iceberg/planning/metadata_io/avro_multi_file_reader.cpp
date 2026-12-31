@@ -297,6 +297,7 @@ ReaderInitializeType IcebergAvroMultiFileReader::InitializeReader(
       absl::MutexLock manifest_guard(
         manifest_scan_info.GetManifestLock(file_idx));
       auto& manifest_list_entry = manifest_scan_info.manifest_files[file_idx];
+      manifest_list_entry.GetOrCreateManifestEntries();
       if (!manifest_list_entry.manifest_metadata) {
         auto manifest_path = manifest_list_entry.file.manifest_path.empty()
                                ? reader_data.reader->GetFileName()
@@ -369,13 +370,13 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
                                        metadata.iceberg_version);
 
       std::vector<IcebergManifestEntry> decoded_entries;
-      manifest_file::ManifestReader::ReadChunk(
-        output_chunk, manifest_scan_info.partition_field_id_to_type, input,
-        decoded_entries);
+      manifest_file::ReadChunk(output_chunk,
+                               manifest_scan_info.partition_field_id_to_type,
+                               input, decoded_entries);
 
       absl::MutexLock manifest_guard(
         manifest_scan_info.GetManifestLock(manifest_file_idx));
-      auto& manifest_entries = manifest_file.GetOrCreateManifestEntries();
+      auto& manifest_entries = manifest_file.GetManifestEntries();
       idx_t start_index = manifest_entries.size();
       if (manifest_scan_info.read_state) {
         //! Streaming consumers retain references into this vector after
@@ -403,8 +404,8 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
     case AvroScanInfoType::MANIFEST_LIST: {
       auto& manifest_scan_info =
         downCast<IcebergManifestListScanInfo>(*scan_info);
-      manifest_list::ManifestListReader::ReadChunk(
-        output_chunk, metadata.iceberg_version, manifest_scan_info.result);
+      manifest_list::ReadChunk(output_chunk, metadata.iceberg_version,
+                               manifest_scan_info.result);
       break;
     }
     default:

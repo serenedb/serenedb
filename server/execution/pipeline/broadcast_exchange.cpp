@@ -1359,6 +1359,7 @@ PipelineBroadcastExchange::FlushReadyBatches(
       }
     } catch (...) {
       Cancel();
+      Run(wakeups);
       throw;
     }
     Run(wakeups);

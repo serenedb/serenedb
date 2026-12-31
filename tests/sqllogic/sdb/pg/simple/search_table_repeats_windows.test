@@ -45,7 +45,7 @@ endloop
 
 foreach part (a,b) (a,c) (k,a) (k,c) (c,k,a) (w,a) (w,k) (z,a) (z,c,e)
 
-foreach rows a%7<>3 a>25000 b%5<>1 1000//(k+1)>20 1000//(k+1)<>7 w%7<>3 (a%7<>3)AND(1000//(k+1)<>7) z%7=0 z%7=1 (z)ISNULL 100//z>5 (e)ISNULL ((e)ISNULL)AND(k<100)
+foreach rows a%7<>3 a>25000 b%5<>1 1000//(k+1)>20 1000//(k+1)<>7 w%7<>3 (a%7<>3)AND(1000//(k+1)<>7) z%7=0 z%7=1 (z)ISNULL 100//z>5 (e)ISNULL ((e)ISNULL)AND(k<100) (100//(b-30000)<>7)AND(a<10000)
 
 query
 WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_window_rows WHERE ${rows}),

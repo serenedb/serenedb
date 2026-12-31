@@ -170,6 +170,7 @@ class FullScanner::Distinct {
 
   void LocateFilters(uint64_t& end) {
     _active = 0;
+    _can_throw = false;
     _filtered = nullptr;
     for (const auto& filter : _filters.Cols()) {
       if (!filter.nested) {
@@ -179,6 +180,7 @@ class FullScanner::Distinct {
         continue;
       }
       ++_active;
+      _can_throw |= filter.column_state->can_throw;
       for (auto& column : _returned) {
         if (absl::c_linear_search(filter.output_slots, column.slot)) {
           _filtered = &column;
@@ -213,9 +215,8 @@ class FullScanner::Distinct {
     }
     const auto& block =
       _filtered->reader->DataBlocks()[_filtered->window.block];
-    return !_filter->column_state->can_throw ||
-           (_active == 1 && !_has_deleted && !_filtered->patch &&
-            !block.statistics.CanHaveNull());
+    return !_can_throw || (_active == 1 && !_has_deleted && !_filtered->patch &&
+                           !block.statistics.CanHaveNull());
   }
 
   bool GivesList() const {
@@ -401,6 +402,7 @@ class FullScanner::Distinct {
   Returned* _filtered = nullptr;
   const irs::ColFilterChain::Col* _filter = nullptr;
   size_t _active = 0;
+  bool _can_throw = false;
   bool _by_mask = false;
   bool _has_deleted = false;
   uint64_t _blocks_begin = 0;

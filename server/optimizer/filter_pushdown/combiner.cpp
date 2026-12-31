@@ -424,6 +424,28 @@ static std::unique_ptr<ExpressionFilter> CreateOptionalExpressionFilter(
     CreateOptionalFilterExpression(std::move(child_expr), col_type));
 }
 
+static void PushComparison(TableFilterSet& table_filters,
+                           ProjectionIndex proj_index, const Expression& column,
+                           ExpressionType comparison_type, Value constant) {
+  table_filters.PushFilter(
+    proj_index, std::make_unique<ExpressionFilter>(CreateComparisonExpression(
+                  column, comparison_type, std::move(constant))));
+}
+
+static bool PushPrefixBounds(TableFilterSet& table_filters,
+                             ProjectionIndex proj_index,
+                             const Expression& column, std::string prefix) {
+  PushComparison(table_filters, proj_index, column,
+                 ExpressionType::COMPARE_GREATERTHANOREQUALTO, Value(prefix));
+  if (!irs::utf8_utils::FindNextLegalUtf8(prefix)) {
+    // could not find next legal utf8 string - skip upper bound
+    return false;
+  }
+  PushComparison(table_filters, proj_index, column,
+                 ExpressionType::COMPARE_LESSTHAN, Value(std::move(prefix)));
+  return true;
+}
+
 bool FilterCombiner::IsDenseRange(std::vector<Value>& in_list) {
   if (in_list.empty()) {
     return true;
@@ -500,10 +522,8 @@ FilterPushdownResult FilterCombiner::TryPushdownConstantFilter(
   D_ASSERT(constant_values.find(equiv_set) != constant_values.end());
   auto& constant_list = constant_values.find(equiv_set)->second;
   for (auto& constant_cmp : constant_list) {
-    auto filter_expr = CreateComparisonExpression(
-      expr, constant_cmp.comparison_type, constant_cmp.constant);
-    table_filters.PushFilter(
-      proj_index, std::make_unique<ExpressionFilter>(std::move(filter_expr)));
+    PushComparison(table_filters, proj_index, expr,
+                   constant_cmp.comparison_type, constant_cmp.constant);
   }
   equivalence_map.erase(filter_exp);
   return FilterPushdownResult::PUSHED_DOWN_FULLY;
@@ -639,23 +659,11 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(
     // empty prefix - skip
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto filter_idx = column_ref.Binding().column_index;
   //! Replace prefix with a set of comparisons
-  auto lower_bound = CreateComparisonExpression(
-    *func.GetChildren()[0], ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-    Value(prefix_string));
-  table_filters.PushFilter(
-    filter_idx, std::make_unique<ExpressionFilter>(std::move(lower_bound)));
-  if (irs::utf8_utils::FindNextLegalUtf8(prefix_string)) {
-    auto upper_bound = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_LESSTHAN,
-      Value(prefix_string));
-    table_filters.PushFilter(
-      filter_idx, std::make_unique<ExpressionFilter>(std::move(upper_bound)));
-    return FilterPushdownResult::PUSHED_DOWN_FULLY;
-  }
-  // could not find next legal utf8 string - skip upper bound
-  return FilterPushdownResult::NO_PUSHDOWN;
+  return PushPrefixBounds(table_filters, column_ref.Binding().column_index,
+                          column_ref, std::move(prefix_string))
+           ? FilterPushdownResult::PUSHED_DOWN_FULLY
+           : FilterPushdownResult::NO_PUSHDOWN;
 }
 
 static bool GetCaseInsensitivePrefixBounds(const std::string& prefix,
@@ -751,10 +759,8 @@ FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(
   if (equality && !case_insensitive) {
     //! If the LIKE has no special characters we can turn it into an equality
     //! and push that down
-    auto equal_filter = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_EQUAL, Value(prefix));
-    table_filters.PushFilter(
-      proj_index, std::make_unique<ExpressionFilter>(std::move(equal_filter)));
+    PushComparison(table_filters, proj_index, column_ref,
+                   ExpressionType::COMPARE_EQUAL, Value(std::move(prefix)));
     return FilterPushdownResult::PUSHED_DOWN_FULLY;
   }
   if (case_insensitive) {
@@ -763,33 +769,19 @@ FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(
     if (!GetCaseInsensitivePrefixBounds(prefix, min_prefix, max_prefix)) {
       return FilterPushdownResult::NO_PUSHDOWN;
     }
-    auto lower_bound = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-      Value(std::move(min_prefix)));
-    table_filters.PushFilter(
-      proj_index, std::make_unique<ExpressionFilter>(std::move(lower_bound)));
-    auto upper_bound = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_LESSTHAN,
-      Value(std::move(max_prefix)));
-    table_filters.PushFilter(
-      proj_index, std::make_unique<ExpressionFilter>(std::move(upper_bound)));
+    PushComparison(table_filters, proj_index, column_ref,
+                   ExpressionType::COMPARE_GREATERTHANOREQUALTO,
+                   Value(std::move(min_prefix)));
+    PushComparison(table_filters, proj_index, column_ref,
+                   ExpressionType::COMPARE_LESSTHAN,
+                   Value(std::move(max_prefix)));
     return FilterPushdownResult::PUSHED_DOWN_PARTIALLY;
   }
 
   //! We have a prefix - we can push down the prefix using a bound (x >= PREFIX
   //! AND x < next_prefix)
   // Note that we still need to execute the LIKE filter
-  auto lower_bound = CreateComparisonExpression(
-    *func.GetChildren()[0], ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-    Value(prefix));
-  table_filters.PushFilter(
-    proj_index, std::make_unique<ExpressionFilter>(std::move(lower_bound)));
-  if (irs::utf8_utils::FindNextLegalUtf8(prefix)) {
-    auto upper_bound = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_LESSTHAN, Value(prefix));
-    table_filters.PushFilter(
-      proj_index, std::make_unique<ExpressionFilter>(std::move(upper_bound)));
-  }
+  PushPrefixBounds(table_filters, proj_index, column_ref, std::move(prefix));
   return FilterPushdownResult::PUSHED_DOWN_PARTIALLY;
 }
 
@@ -821,10 +813,8 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
 
   if (values.size() == 1 && TypeSupportsConstantFilter(type)) {
     // col IN (literal) is equivalent to an equality comparison - push that down
-    auto bound_eq_comparison = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_EQUAL, first);
-    table_filters.PushFilter(proj_index, std::make_unique<ExpressionFilter>(
-                                           std::move(bound_eq_comparison)));
+    PushComparison(table_filters, proj_index, column_ref,
+                   ExpressionType::COMPARE_EQUAL, first);
     return FilterPushdownResult::PUSHED_DOWN_FULLY;
   }
 
@@ -841,16 +831,12 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
     // dense range! turn this into x >= min AND x <= max
     // IsDenseRange sorts in_list, so the front element is the min and the back
     // element is the max
-    auto lower_bound = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-      std::move(in_list.front()));
-    auto upper_bound = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_LESSTHANOREQUALTO,
-      std::move(in_list.back()));
-    table_filters.PushFilter(
-      proj_index, std::make_unique<ExpressionFilter>(std::move(lower_bound)));
-    table_filters.PushFilter(
-      proj_index, std::make_unique<ExpressionFilter>(std::move(upper_bound)));
+    PushComparison(table_filters, proj_index, column_ref,
+                   ExpressionType::COMPARE_GREATERTHANOREQUALTO,
+                   std::move(in_list.front()));
+    PushComparison(table_filters, proj_index, column_ref,
+                   ExpressionType::COMPARE_LESSTHANOREQUALTO,
+                   std::move(in_list.back()));
     return FilterPushdownResult::PUSHED_DOWN_FULLY;
   }
   const bool exact = in_list.size() <= ConstantInList::MAX_CONSTANTS &&

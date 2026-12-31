@@ -256,11 +256,8 @@ ColFilterStateCache::Entry& ColFilterStateCache::Find(
   return _entries.emplace_back(Entry{.filter = &filter});
 }
 
-std::optional<bool> ColFilterStateCache::FinishNotes() {
-  if (auto* const chain = std::exchange(_noting, nullptr)) {
-    return chain->FinishNotes();
-  }
-  return std::nullopt;
+bool ColFilterStateCache::WriteNotes() {
+  return std::exchange(_noting, nullptr)->FinishNotes();
 }
 
 void ColFilterChain::Bind(const irs::SegmentView& segment,

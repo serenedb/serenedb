@@ -138,7 +138,9 @@ enum class NullVerdict : uint8_t {
 class ColFilterStateCache {
  public:
   void Noting(ColFilterChain& chain) noexcept { _noting = &chain; }
-  std::optional<bool> FinishNotes();
+  std::optional<bool> FinishNotes() {
+    return _noting ? std::optional{WriteNotes()} : std::nullopt;
+  }
 
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
@@ -161,6 +163,7 @@ class ColFilterStateCache {
   };
 
   Entry& Find(const duckdb::TableFilter& filter);
+  bool WriteNotes();
 
   std::vector<Entry> _entries;
   ColFilterChain* _noting = nullptr;

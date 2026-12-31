@@ -225,27 +225,12 @@ bool FilterRecall::FindEmptyRowGroups(
   return empty != 0;
 }
 
-void FilterRecall::FinishUnit(std::optional<bool> learned) noexcept {
-  if (!learned || _every_row) {
-    return;
-  }
-  if (*learned) {
-    _futile.store(0, std::memory_order_relaxed);
-  } else {
-    _futile.fetch_add(1, std::memory_order_relaxed);
-  }
-}
-
-void FilterRecall::FinishSegment(uint32_t seg, bool asked_later) {
-  if (!Active()) {
-    return;
-  }
-  auto& known = _segments[seg].known;
-  if (const auto* rows = known.TryGet(); rows && _every_row) {
-    (*rows)->Complete();
+void FilterRecall::Release(Segment& segment, bool asked_later) {
+  if (const auto* known = segment.known.TryGet(); known && _every_row) {
+    (*known)->Complete();
   }
   if (!asked_later) {
-    known.Reset();
+    segment.known.Reset();
   }
 }
 

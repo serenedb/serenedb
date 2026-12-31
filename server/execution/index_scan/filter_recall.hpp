@@ -58,8 +58,17 @@ class FilterRecall {
     return Active() ? _segments[seg].empty_row_groups : 0;
   }
 
-  void FinishUnit(std::optional<bool> learned) noexcept;
-  void FinishSegment(uint32_t seg, bool asked_later);
+  void FinishUnit(std::optional<bool> learned) noexcept {
+    if (learned && !_every_row) {
+      *learned ? _futile.store(0, std::memory_order_relaxed)
+               : void(_futile.fetch_add(1, std::memory_order_relaxed));
+    }
+  }
+  void FinishSegment(uint32_t seg, bool asked_later) {
+    if (Active()) {
+      Release(_segments[seg], asked_later);
+    }
+  }
 
  private:
   struct Segment {
@@ -72,6 +81,7 @@ class FilterRecall {
     const irs::SegmentView& segment, uint32_t seg,
     std::span<const irs::ColFilterSpec> filters) const;
   bool TakesNotes() const noexcept;
+  void Release(Segment& segment, bool asked_later);
 
   std::vector<Segment> _segments;
   uint64_t _filter_bits = 0;

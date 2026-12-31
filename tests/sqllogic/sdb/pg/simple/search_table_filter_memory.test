@@ -541,7 +541,7 @@ fm_switch_2_on_2	1
 fm_switch_3_other_session_off	10
 fm_switch_4_this_session_on	1
 
-# A condition that fails on one row shows whether that row is still read. The rows that were deleted lie in other places than that row.
+# Rows are missing all over the table, and a condition fails on a row that the other one leaves out: no error, neither before nor after that row is known to have no match.
 
 statement ok
 CREATE TABLE fm_holes (id BIGINT, line TEXT, code TEXT) WITH (compaction_interval = 0);
@@ -555,11 +555,11 @@ VACUUM (FLUSH_TABLE) fm_holes;
 statement ok
 DELETE FROM fm_holes WHERE id % 1000 = 999;
 
-query error
+query
 SELECT id FROM fm_holes WHERE code::BIGINT > 0 AND line LIKE '%ne%dle%';
 ----
-db error: ERROR: Could not convert string 'x' to INT64 when casting from source column code
-
+id
+3000
 
 query
 SELECT count(*) AS n FROM fm_holes WHERE line LIKE '%ne%dle%';

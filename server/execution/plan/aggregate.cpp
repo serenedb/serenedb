@@ -312,63 +312,6 @@ bool PhysicalPlanGenerator::ReadsTextsOfAllGroups(
   return absl::c_linear_search(texts, true);
 }
 
-static bool KeepsFirstColumns(const PhysicalProjection& projection,
-                              const idx_t count) {
-  idx_t column = 0;
-  return absl::c_all_of(
-    std::span(projection.select_list).first(count),
-    [&](const std::unique_ptr<Expression>& expr) {
-      return expr->GetExpressionType() == ExpressionType::BOUND_REF &&
-             downCast<BoundReferenceExpression>(*expr).Index() == column++;
-    });
-}
-
-static void ReuseHashes(PhysicalOperator& child,
-                        PhysicalHashAggregate& group_by) {
-  auto& to = group_by.grouped_aggregate_data;
-  const auto count = to.GroupCount();
-  std::vector<std::reference_wrapper<PhysicalProjection>> between;
-  std::reference_wrapper<PhysicalOperator> source = child;
-  while (source.get().type == PhysicalOperatorType::PROJECTION) {
-    auto& projection = downCast<PhysicalProjection>(source.get());
-    if (!KeepsFirstColumns(projection, count)) {
-      return;
-    }
-    between.push_back(projection);
-    source = projection.children[0];
-  }
-  if (source.get().type != PhysicalOperatorType::HASH_GROUP_BY) {
-    return;
-  }
-  auto& below = downCast<PhysicalHashAggregate>(source.get());
-  auto& from = below.grouped_aggregate_data;
-  const auto has_one_set = [](const PhysicalHashAggregate& op) {
-    return op.groupings.size() == 1 &&
-           op.grouping_sets[0].size() == op.grouped_aggregate_data.GroupCount();
-  };
-  const auto is_constant_size = [](const LogicalType& type) {
-    return TypeIsConstantSize(type.InternalType());
-  };
-  if (group_by.distinct_collection_info || !has_one_set(group_by) ||
-      !has_one_set(below) || below.groupings[0].ReturnsTopGroups() ||
-      from.GroupCount() < count || from.GroupCount() > 2 * count ||
-      absl::c_all_of(to.group_types, is_constant_size) ||
-      !absl::c_all_of(std::span(from.group_types).subspan(count),
-                      is_constant_size)) {
-    return;
-  }
-  from.hashed_groups = count;
-  to.hash_column = below.types.size();
-  below.types.push_back(LogicalType::HASH);
-  for (; !between.empty(); between.pop_back()) {
-    auto& projection = between.back().get();
-    projection.select_list.push_back(std::make_unique<BoundReferenceExpression>(
-      LogicalType::HASH, to.hash_column.GetIndex()));
-    to.hash_column = projection.types.size();
-    projection.types.push_back(LogicalType::HASH);
-  }
-}
-
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   D_ASSERT(op.children.size() == 1);
 
@@ -440,7 +383,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   data.group_stats = std::move(op.group_stats);
   data.copies_texts =
     ReadsTextsOfAllGroups(downCast<PhysicalHashAggregate>(group_by));
-  ReuseHashes(plan, downCast<PhysicalHashAggregate>(group_by));
   group_by.children.push_back(plan);
   return group_by;
 }

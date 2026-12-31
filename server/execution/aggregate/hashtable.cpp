@@ -983,33 +983,15 @@ optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
-                                          const std::vector<idx_t>& filter,
-                                          optional_ptr<Vector> group_hashes) {
+                                          const std::vector<idx_t>& filter) {
   // check if we can use an optimized path that utilizes compressed vectors
   auto result = TryAddCompressedGroups(groups, payload, filter);
   if (result.IsValid()) {
     sink_count += groups.size();
     return result.GetIndex();
   }
-  if (!group_hashes) {
-    state.runs.Hash(groups, state.hashes);
-    return AddChunk(groups, state.runs, state.hashes, payload, filter);
-  }
-#ifdef DEBUG
-  Vector computed_hashes(LogicalType::HASH, groups.size());
-  groups.Hash(computed_hashes);
-  for (idx_t i = 0; i < groups.size(); i++) {
-    D_ASSERT(FlatVector::GetData<hash_t>(computed_hashes)[i] ==
-             FlatVector::GetData<hash_t>(*group_hashes)[i]);
-  }
-#endif
-  state.runs.Reduce(groups);
-  if (state.runs.count != groups.size()) {
-    VectorOperations::Copy(*group_hashes, state.hashes, state.runs.starts,
-                           state.runs.count, 0, 0);
-    group_hashes = state.hashes;
-  }
-  return AddChunk(groups, state.runs, *group_hashes, payload, filter);
+  state.runs.Hash(groups, state.hashes);
+  return AddChunk(groups, state.runs, state.hashes, payload, filter);
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, GroupRuns& runs,

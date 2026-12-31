@@ -60,11 +60,9 @@ hash_t CachedHashOp::Operation(hash_t input) {
   return input;
 }
 
-constexpr hash_t kCombineFactor = 0xd6e8feb86659fd93U;
-
 hash_t CombineHashScalar(hash_t a, hash_t b) {
   a ^= a >> 32;
-  a *= kCombineFactor;
+  a *= 0xd6e8feb86659fd93U;
   return a ^ b;
 }
 
@@ -671,25 +669,6 @@ void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                                  count);
   } else {
     CombineHashTypeSwitch<true>(hashes, input, &rsel, count);
-  }
-}
-
-void VectorOperations::UncombineHash(Vector& hashes, const Vector& last_hashes,
-                                     const idx_t count) {
-  static constexpr auto kInverse = [] {
-    auto inverse = kCombineFactor;
-    while (inverse * kCombineFactor != 1) {
-      inverse *= 2 - inverse * kCombineFactor;
-    }
-    return inverse;
-  }();
-  auto* IRS_RESTRICT const combined =
-    FlatVector::GetDataMutable<hash_t>(hashes);
-  const auto* IRS_RESTRICT const last =
-    FlatVector::GetData<hash_t>(last_hashes);
-  for (idx_t i = 0; i < count; i++) {
-    const auto mixed = (combined[i] ^ last[i]) * kInverse;
-    combined[i] = mixed ^ (mixed >> 32);
   }
 }
 

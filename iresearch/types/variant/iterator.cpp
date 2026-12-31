@@ -155,6 +155,18 @@ VariantNode VariantNode::ResolveShredded(
   return VariantNode(unshredded.InSameRow(overlay_value_index - 1));
 }
 
+bool VariantNode::IsMissing(const RecursiveUnifiedVectorFormat& node,
+                            idx_t index) {
+  if (node.children.size() <= UNTYPED_VALUE_INDEX ||
+      ShreddedIsValid(node.children[TYPED_VALUE_INDEX], index)) {
+    return false;
+  }
+  const auto& untyped = node.children[UNTYPED_VALUE_INDEX].unified;
+  const auto position = untyped.sel->get_index(index);
+  return untyped.validity.RowIsValid(position) &&
+         untyped.GetData<uint32_t>()[position] == 0;
+}
+
 //===--------------------------------------------------------------------===//
 // Shredded accessors
 //===--------------------------------------------------------------------===//
@@ -206,11 +218,6 @@ VariantDecimalData VariantNode::GetShreddedDecimal() const {
 //===--------------------------------------------------------------------===//
 // Nested accessors
 //===--------------------------------------------------------------------===//
-VariantObjectIterator VariantNode::GetObjectChildren(
-  VariantIterationOrder order) const {
-  return VariantObjectIterator(*this, order);
-}
-
 VariantNode VariantNode::GetField(const string_t& key) const {
   if (kind == Kind::SHREDDED) {
     const auto position =
@@ -252,73 +259,34 @@ VariantArrayIterator::VariantArrayIterator(
 //===--------------------------------------------------------------------===//
 // VariantObjectIterator
 //===--------------------------------------------------------------------===//
-VariantObjectIterator::VariantObjectIterator(const VariantNode& object,
-                                             VariantIterationOrder order)
+VariantObjectIterator::VariantObjectIterator(const VariantNode& object)
   : unshredded(object.unshredded),
-    order(order),
+    unshredded_fields(
+      object.unshredded,
+      object.kind == VariantNode::Kind::SHREDDED && !object.has_leftover
+        ? VariantNestedData{}
+        : object.unshredded.GetNestedData()),
     content(object.shredded_format),
-    shredded_index(object.shredded_index) {
-  //! Shredded object: the typed struct fields, followed by the leftover
-  //! (overlay) object's fields
-  const bool shredded = object.kind == VariantNode::Kind::SHREDDED;
-  typed_field_count = shredded ? content->children.size() : 0;
-  raw_count = typed_field_count;
-  if (!shredded || object.has_leftover) {
-    const auto nested = unshredded.GetNestedData();
-    base = nested.children_idx;
-    raw_count += nested.child_count;
-  }
+    shredded_index(object.shredded_index),
+    typed_field_count(object.kind == VariantNode::Kind::SHREDDED
+                        ? content->children.size()
+                        : 0) {}
 
-  if (order != VariantIterationOrder::LEXICOGRAPHIC) {
-    return;
-  }
-
-  //! Materialize all (non-missing) entries and sort them by key up-front
-  ordered_entries.reserve(raw_count);
-  for (idx_t raw_pos = 0; raw_pos < raw_count; raw_pos++) {
-    auto entry = RawEntry(raw_pos);
-    if (entry.value.IsMissing()) {
-      continue;
-    }
-    ordered_entries.push_back(entry);
-  }
-  SortVariantEntries(ordered_entries);
-}
-
-VariantObjectEntry<VariantNode> VariantObjectIterator::RawEntry(
-  idx_t raw_pos) const {
-  if (raw_pos < typed_field_count) {
-    //! A shredded (typed) field - struct fields preserve the (logical) index of
-    //! the parent
-    auto& name =
-      StructType::GetChildTypes(content->logical_type)[raw_pos].first;
-    return {string_t(name.c_str(), NumericCast<uint32_t>(name.size())),
-            VariantNode::ResolveShredded(unshredded, content->children[raw_pos],
-                                         shredded_index)};
-  }
-  //! A field of the unshredded object, or a leftover field from the overlay
-  const auto child_idx = base + (raw_pos - typed_field_count);
-  return {unshredded.GetChildKey(child_idx),
-          VariantNode(unshredded.GetChild(child_idx))};
+string_t VariantObjectIterator::TypedKey(idx_t position) const {
+  //! A shredded (typed) field - struct fields preserve the (logical) index of
+  //! the parent
+  const auto& name =
+    StructType::GetChildTypes(content->logical_type)[position].first;
+  return string_t(name.c_str(), NumericCast<uint32_t>(name.size()));
 }
 
 void VariantObjectIterator::Iterator::Load() {
-  if (parent.order == VariantIterationOrder::LEXICOGRAPHIC) {
-    //! Iterate the pre-sorted entries (missing fields were already filtered
-    //! out)
-    if (pos < parent.ordered_entries.size()) {
-      current = parent.ordered_entries[pos];
-    }
-    return;
-  }
-  //! INTERNAL order: lazily materialize, skipping missing entries (only
-  //! shredded typed fields can be "missing", i.e. absent for this row)
-  while (pos < parent.raw_count) {
-    current = parent.RawEntry(pos);
+  for (; pos < parent.size(); ++pos) {
+    current.value = parent.Value(pos);
     if (!current.value.IsMissing()) {
+      current.key = parent.Key(pos);
       return;
     }
-    ++pos;
   }
 }
 

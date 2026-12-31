@@ -49,6 +49,7 @@
 #include "iresearch/search/scorers/vector_similarity.hpp"
 #include "iresearch/search/top/doc_collector.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/vector/array.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
@@ -1042,7 +1043,88 @@ void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
   dir.Commit(writer);
 }
 
+template<irs::VectorMetric M>
+double PlainScore(std::span<const float> query, std::span<const float> row) {
+  double sum = 0;
+  for (size_t j = 0; j < query.size(); ++j) {
+    const double diff = double{query[j]} - row[j];
+    sum +=
+      M == irs::VectorMetric::L2Sqr ? -diff * diff : double{query[j]} * row[j];
+  }
+  return sum;
+}
+
+template<irs::VectorMetric M>
+void CheckEveryBatchSize(uint32_t d) {
+  constexpr size_t kRows = 200;
+  constexpr irs::score_t kFar = 1000.f;
+  const auto vectors = MakeDecayingVectors(kRows + 1, d, d);
+  const auto& query = vectors.back();
+  std::vector<float> base;
+  std::vector<float> norms(kRows);
+  for (size_t row = 0; row < kRows; ++row) {
+    base.insert(base.end(), vectors[row].begin(), vectors[row].end());
+    norms[row] = irs::NormL2Sqr(vectors[row].data(), d);
+  }
+  std::vector<float> tails(irs::HnswPanoramaLevels(d) + 1);
+  irs::HnswPanoramaTails(query.data(), d, tails.data());
+  const irs::HnswPanoramaDist<M> dist{.base = base.data(),
+                                      .d = d,
+                                      .q = query.data(),
+                                      .tails = tails.data(),
+                                      .norms = norms.data()};
+  std::vector<uint32_t> ids(kRows);
+  std::vector<double> want(kRows);
+  std::vector<irs::score_t> alone(kRows);
+  for (size_t i = 0; i < kRows; ++i) {
+    ids[i] = static_cast<uint32_t>(i * 37 % kRows);
+    want[i] = PlainScore<M>(query, vectors[ids[i]]);
+    dist.Batch({&ids[i], 1}, &alone[i], -kFar);
+  }
+  std::vector<irs::score_t> got(kRows);
+  for (size_t n = 1; n <= kRows; ++n) {
+    std::vector<irs::score_t> sorted(alone.begin(), alone.begin() + n);
+    absl::c_sort(sorted);
+    for (const auto threshold : {-kFar, sorted[n / 2], kFar}) {
+      dist.Batch(std::span{ids}.first(n), got.data(), threshold);
+      size_t dropped = 0;
+      for (size_t i = 0; i < n; ++i) {
+        const double tolerance = 1e-4 * (1 + std::abs(want[i]));
+        if (got[i] == irs::kHnswNoThreshold) {
+          ++dropped;
+          ASSERT_LE(want[i], threshold + tolerance)
+            << "d=" << d << " n=" << n << " row " << i;
+        } else {
+          ASSERT_EQ(got[i], alone[i])
+            << "d=" << d << " n=" << n << " row " << i;
+          ASSERT_NEAR(got[i], want[i], tolerance)
+            << "d=" << d << " n=" << n << " row " << i;
+        }
+      }
+      if (threshold == -kFar) {
+        ASSERT_EQ(dropped, 0U) << "d=" << d << " n=" << n;
+      } else if (threshold == kFar) {
+        ASSERT_EQ(dropped, d > irs::kHnswPanoramaLevel ? n : 0U)
+          << "d=" << d << " n=" << n;
+      }
+    }
+  }
+}
+
 }  // namespace
+
+TEST(HnswPanoramaDistTest, ScoresEveryBatchLikeAPlainScan) {
+  const auto detected = irs::gCpuFeatures;
+  const absl::Cleanup restore = [&] { irs::gCpuFeatures = detected; };
+  for (const auto& features : {detected, irs::CpuFeatures{}}) {
+    irs::gCpuFeatures = features;
+    SCOPED_TRACE(irs::vector_kernels::HasWide() ? "wide" : "base");
+    for (const uint32_t d : {63U, 64U, 65U, 128U, 129U, 768U}) {
+      CheckEveryBatchSize<irs::VectorMetric::L2Sqr>(d);
+      CheckEveryBatchSize<irs::VectorMetric::InnerProduct>(d);
+    }
+  }
+}
 
 TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
   constexpr uint32_t kD = 4 * irs::kHnswPanoramaLevel + 17;

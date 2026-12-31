@@ -47,6 +47,7 @@ add_library(
     execution/aggregate/group_pruning_test.cpp
     execution/collection/column_data_allocator_test.cpp
     execution/collection/column_data_collection_test.cpp
+    execution/collection/partitioned_column_data_test.cpp
     execution/collection/tuple_data_collection_test.cpp
     execution/cte/recursive_state_test.cpp
     execution/dml/row_id_deduplication_test.cpp
@@ -59,6 +60,7 @@ add_library(
     execution/index_scan/length_scan_test.cpp
     execution/index_scan/profile_test.cpp
     execution/index_scan/score_filter_test.cpp
+    execution/index_scan/small_batches_test.cpp
     execution/index_scan/units_test.cpp
     execution/join/ie_join_test.cpp
     execution/pipeline/progress_verifier_test.cpp
@@ -104,6 +106,7 @@ add_library(
     function/aggregate/aggregate_state_callbacks_test.cpp
     function/aggregate/aggregate_udf_test.cpp
     function/aggregate/arena_value_test.cpp
+    function/aggregate/sql_value_map_test.cpp
     function/ai/ai_test.cpp
     function/named_overload_test.cpp
     function/qualified_overload_test.cpp
@@ -159,6 +162,7 @@ add_library(
     optimizer/expression_type_serialization_test.cpp
     optimizer/filter_pushdown_alias_test.cpp
     optimizer/function_invocation_serialization_test.cpp
+    optimizer/join_order/join_relation_set_test.cpp
     optimizer/join_order_conflict_test.cpp
     optimizer/logical_plan_verification_test.cpp
     optimizer/optimizer_plan_test.cpp
@@ -168,6 +172,7 @@ add_library(
     optimizer/search/scorer_options_test.cpp
     optimizer/unchecked_cast_test.cpp
     optimizer/wide_query_shapes_test.cpp
+    parser/expression_map_test.cpp
     parser/literal_conversion_test.cpp
     parser/literal_test.cpp
     parser/ossfuzz_corpus_test.cpp
@@ -179,6 +184,8 @@ add_library(
     parser/statement_roundtrip_test.cpp
     parser/statement_test.cpp
     parser/value_roundtrip_test.cpp
+    planner/body_error_test.cpp
+    planner/expression_test.cpp
     planner/filter/codec_filter_test.cpp
     planner/filter/optional_filter_test.cpp
     planner/filter/selection_test.cpp
@@ -211,6 +218,7 @@ add_library(
     remote/files/s3_response_test.cpp
     remote/files/s3_upload_test.cpp
     remote/iceberg/deletes/delete_data_test.cpp
+    remote/iceberg/metadata/table_metadata_test.cpp
     remote/source_test.cpp
     remote/sql/writer_test.cpp
     remote/test_source.cpp
@@ -242,6 +250,7 @@ add_library(
     storage/log/log_entry_test.cpp
     storage/maintenance/compaction_claims_test.cpp
     storage/maintenance/merge_executor_test.cpp
+    storage/proposed_keys_test.cpp
     storage/row_batches_test.cpp
     storage/row_position_deduplicator_test.cpp
     storage/row_position_test.cpp

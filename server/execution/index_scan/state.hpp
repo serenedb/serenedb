@@ -67,6 +67,7 @@
 #include "server/execution/index_scan/offsets_collector.hpp"
 #include "server/execution/index_scan/plan.hpp"
 #include "server/execution/index_scan/profile.hpp"
+#include "server/execution/index_scan/small_batches.hpp"
 #include "server/execution/index_scan/source/index_source.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
@@ -815,6 +816,7 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   bool started = false;
   uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
+  std::unique_ptr<SmallBatches> small;
 
   void ReleasePlans() final { root = nullptr; }
 };

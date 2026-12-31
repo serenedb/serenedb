@@ -27,7 +27,7 @@
 #include <string_view>
 
 #include "iresearch/io/buffer/memory_budget.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
@@ -51,7 +51,7 @@ TEST(JsonValuesTest, MissingAndMismatchedValues) {
   EXPECT_FALSE(missing.GetBoolean());
   EXPECT_TRUE(missing.GetString().empty());
   EXPECT_FALSE(missing.GetMember("s").IsValid());
-  EXPECT_THROW(missing.ToString(), SerializationException);
+  EXPECT_THROW(missing.ToString(), irs::InternalError);
   EXPECT_TRUE(root.GetMember("nil").IsNull());
   const auto text = root.GetMember("s");
   EXPECT_FALSE(text.IsNull());
@@ -108,12 +108,12 @@ TEST(JsonValuesTest, InvalidNumbersAndUtf8NeedExplicitPermission) {
   constexpr std::string_view kInvalid = "a\xff";
   const auto long_invalid = absl::StrCat(std::string(70, 'b'), kInvalid);
   JSONStringWriter strict;
-  EXPECT_THROW(strict.Double(kNan), SerializationException);
-  EXPECT_THROW(strict.Double(kInfinity), SerializationException);
-  EXPECT_THROW(strict.String(kInvalid), SerializationException);
-  EXPECT_THROW(strict.String(long_invalid), SerializationException);
+  EXPECT_THROW(strict.Double(kNan), irs::NumericValueOutOfRange);
+  EXPECT_THROW(strict.Double(kInfinity), irs::NumericValueOutOfRange);
+  EXPECT_THROW(strict.String(kInvalid), irs::CharacterNotInRepertoire);
+  EXPECT_THROW(strict.String(long_invalid), irs::CharacterNotInRepertoire);
   strict.StartObject();
-  EXPECT_THROW(strict.Key(kInvalid), SerializationException);
+  EXPECT_THROW(strict.Key(kInvalid), irs::CharacterNotInRepertoire);
 
   JSONStringWriter writer{JSONWriteFlags::ALLOW_INF_AND_NAN |
                           JSONWriteFlags::ALLOW_INVALID_UNICODE};
@@ -165,7 +165,7 @@ TEST_F(JsonParserBudgetTest, OutOfMemoryIsNotAParseError) {
   JSONParseError error;
   EXPECT_THROW(
     parser.ParseAppend(document.data(), length, document.size(), error),
-    OutOfMemoryException);
+    irs::OutOfMemory);
   EXPECT_FALSE(error.HasError());
 }
 

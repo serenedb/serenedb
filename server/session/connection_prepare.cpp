@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -110,21 +111,18 @@ bool ConnectionContext::IsPreparedStatementHandle(std::string_view name) {
 }
 
 std::string ConnectionContext::NewHandle() {
-  std::string handle;
-  do {
-    handle = absl::StrCat(kHandlePrefix, ++_handles);
-  } while (prepared_statements.contains(handle));
-  return handle;
+  return absl::StrCat(kHandlePrefix, ++_handles);
 }
 
 std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::HandleOf(
   std::shared_ptr<duckdb::PreparedStatementEntry> entry) {
   auto lock = LockContext();
   auto handle = NewHandle();
-  auto plan = entry->plan;
-  prepared_statements.try_emplace(handle, std::move(entry));
+  while (!prepared_statements.try_emplace(handle, entry).second) {
+    handle = NewHandle();
+  }
   return std::make_unique<duckdb::PreparedStatement>(
-    shared_from_this(), std::move(handle), std::move(plan));
+    shared_from_this(), std::move(handle), entry->plan);
 }
 
 std::shared_ptr<duckdb::PreparedStatementEntry> ConnectionContext::AddUnplanned(
@@ -148,6 +146,9 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareInternal(
   ParameterTypes types, duckdb::optional_ptr<const duckdb::Identifier> name,
   bool failure_keeps_block) {
   auto handle = NewHandle();
+  while (prepared_statements.contains(handle)) {
+    handle = NewHandle();
+  }
   if (statement->type == duckdb::StatementType::TRANSACTION_STATEMENT) {
     AddUnplanned(duckdb::Identifier{handle}, std::move(statement));
   } else {
@@ -169,7 +170,7 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareInternal(
   SDB_ASSERT(entry != prepared_statements.end());
   auto prepared = entry->second;
   if (name && !prepared_statements.try_emplace(*name, prepared).second) {
-    prepared_statements.erase(handle);
+    prepared_statements.erase(entry);
     ThrowPreparedExists(*name);
   }
   return std::make_unique<duckdb::PreparedStatement>(
@@ -188,7 +189,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Replan(
     handle = entry;
     return prepared;
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 
@@ -206,7 +208,7 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareCustomPlan(
     }
     return prepared;
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(duckdb::ErrorData{ex});
+    return std::make_unique<duckdb::PreparedStatement>(irs::pg::ToSqlError(ex));
   }
 }
 
@@ -218,7 +220,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Prepare(
   try {
     return PrepareInternal(lock, std::move(statement), types, name);
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 
@@ -229,7 +232,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Prepare(
     InitialCleanup(lock);
     return PrepareInternal(lock, ParseStatement(query), types, nullptr);
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 

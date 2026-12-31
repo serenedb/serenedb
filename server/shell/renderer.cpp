@@ -11,22 +11,28 @@
 
 #include "server/shell/renderer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
 
 #include <algorithm>
 #include <cstring>
-#include <stdexcept>
+#include <span>
 
 #include "iresearch/runtime/log/storage.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/session/result/box_renderer.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"
@@ -697,22 +703,14 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   //! independent of the row order (which is arbitrary without ORDER BY) while
   //! it keeps counting duplicate rows.
   void HashChunk(duckdb::DataChunk& chunk) {
-    for (idx_t r = 0; r < chunk.size(); r++) {
-      duckdb::hash_t row_hash = 0;
-      for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-        auto& vector = chunk.data[c];
-        duckdb::hash_t value_hash;
-        if (duckdb::FlatVector::IsNull(vector, r)) {
-          value_hash = NULL_HASH;
-        } else {
-          auto& str = duckdb::FlatVector::GetData<duckdb::string_t>(vector)[r];
-          value_hash = duckdb::Hash(str.GetData(), str.GetSize());
-        }
-        // positional mix, so that swapping two columns changes the hash
-        row_hash = duckdb::Hash<uint64_t>(row_hash ^ value_hash);
-      }
-      result_hash += row_hash;
+    if (chunk.ColumnCount() == 0) {
+      return;
     }
+    duckdb::Vector hashes(duckdb::LogicalType::HASH, chunk.size());
+    chunk.Hash(hashes);
+    const std::span rows{duckdb::FlatVector::GetData<duckdb::hash_t>(hashes),
+                         chunk.size()};
+    result_hash = absl::c_accumulate(rows, result_hash);
   }
 
   std::string FormatRow(RowData& row) {
@@ -838,8 +836,6 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   const char* GetRowStart() override { return "| "; }
 
  private:
-  //! Hash of a NULL cell, distinct from any string's hash
-  static constexpr duckdb::hash_t NULL_HASH = 0x9E3779B97F4A7C15ULL;
   //! How many rows past the cap are still read (counted and hashed) before the
   //! query is stopped
   static constexpr idx_t LOOKAHEAD_ROWS = 100000;
@@ -1628,7 +1624,7 @@ class ModeDuckBoxRenderer : public ShellRenderer {
   std::unique_ptr<duckdb::ClientBoxRendererContext> render_context;
   std::unique_ptr<duckdb::BoxRendererState> render_state;
   std::unique_ptr<duckdb::ColumnDataCollectionWrapper> wrapper;
-  std::string error_str;
+  std::exception_ptr analyze_error;
 };
 
 ModeDuckBoxRenderer::ModeDuckBoxRenderer(ShellState& state)
@@ -1689,9 +1685,9 @@ void ModeDuckBoxRenderer::Analyze(RenderingQueryResult& result) {
       std::make_unique<duckdb::ClientBoxRendererContext>(*con.context);
     render_state =
       renderer.Prepare(*render_context, result.metadata.column_names, *wrapper);
-  } catch (std::exception& ex) {
+  } catch (...) {
     // store the error - throw on render
-    error_str = ex.what();
+    analyze_error = std::current_exception();
   }
 }
 
@@ -1726,14 +1722,14 @@ SuccessState ModeDuckBoxRenderer::RenderQueryResult(
   DuckBoxRenderer result_renderer(
     out, state, state.HighlightResults() && out.SupportsHighlight());
   try {
-    if (!error_str.empty()) {
-      throw std::runtime_error(error_str);
+    if (analyze_error) {
+      std::rethrow_exception(analyze_error);
     }
     render_state->Render(result_renderer);
     return SuccessState::SUCCESS;
   } catch (std::exception& ex) {
     result_renderer.RenderLayout(
-      absl::StrCat(duckdb::ErrorData(ex).Message(), "\n"));
+      absl::StrCat(irs::pg::FullMessage(irs::pg::ToSqlError(ex)), "\n"));
     return SuccessState::FAILURE;
   }
 }
@@ -1858,7 +1854,8 @@ std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
     case RenderMode::PSQL:
       return CreatePsqlRenderer(*this);
     default:
-      throw std::runtime_error("Unsupported mode for GetRenderer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported mode for GetRenderer"));
   }
 }
 

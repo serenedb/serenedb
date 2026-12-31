@@ -13,6 +13,8 @@
 
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -40,10 +42,10 @@ void DictionaryBuffer::VerifyInternal(const LogicalType& type,
   D_ASSERT(vector_type == VectorType::DICTIONARY_VECTOR);
   auto& child = GetEntry().data;
   if (type != child.GetType()) {
-    throw InternalException(
-      "Dictionary expression type mismatch - type %s does not match child type "
-      "%s",
-      type, child.GetType());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Dictionary expression type mismatch - type ", type.ToString(),
+              " does not match child type ", child.GetType().ToString()));
   }
   // consumers may read any entry in [0, dictionary size), not only the ones the
   // selection vector references - e.g. ColumnDataCollection copies the whole
@@ -80,21 +82,16 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceWithCache(
   idx_t count) {
   // dictionary vector: need to merge dictionaries
   // check if we have a cached entry
-  auto target_data = sel_vector.data();
-  auto cache_entry = cache.cache.find(target_data);
-  std::shared_ptr<VectorBuffer> result;
-  if (cache_entry != cache.cache.end()) {
+  auto& cached = cache.cache[sel_vector.data()];
+  if (cached) {
     // cached entry exists: use the cached selection vector with our dictionary
     // entry
-    auto& cached_dict = downCast<DictionaryBuffer>(*cache_entry->second);
-    result = std::make_shared<DictionaryBuffer>(cached_dict.GetSelVector(),
-                                                count, entry);
-  } else {
-    // no cached entry - perform the slice and store the result
-    result = Slice(type, sel, count);
-    cache.cache[target_data] = result;
+    return std::make_shared<DictionaryBuffer>(
+      downCast<DictionaryBuffer>(*cached).GetSelVector(), count, entry);
   }
-  return result;
+  // no cached entry - perform the slice and store the result
+  cached = Slice(type, sel, count);
+  return cached;
 }
 
 std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
@@ -102,7 +99,8 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
   // dictionary vector slice: slice the dictionary instead of stacking
   // dictionaries
   if (type.InternalType() == PhysicalType::STRUCT) {
-    throw InternalException("Struct vectors cannot be dictionary vectors");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Struct vectors cannot be dictionary vectors"));
   }
   auto count = end - offset;
   auto& sel_data = GetSelVector().sel_data();
@@ -130,7 +128,8 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
   // dictionary vector slice: slice the dictionary instead of stacking
   // dictionaries
   if (type.InternalType() == PhysicalType::STRUCT) {
-    throw InternalException("Struct vectors cannot be dictionary vectors");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Struct vectors cannot be dictionary vectors"));
   }
   auto sliced_dictionary = GetSelVector().Slice(sel, count);
   auto new_buffer = std::make_shared<DictionaryBuffer>(
@@ -140,8 +139,9 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
 
 Value DictionaryBuffer::GetValue(const LogicalType& type, idx_t index) const {
   if (index >= Size()) {
-    throw InternalException(
-      "DictionaryBuffer::GetValue out of range for selection vector");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("DictionaryBuffer::GetValue out of range for selection vector"));
   }
   auto resolved_index = sel_vector.get_index(index);
   return entry->data.GetValue(resolved_index);
@@ -195,8 +195,7 @@ const Vector* DictionaryVector::GetCachedHashes(const Vector& input,
                                                 idx_t count) {
   static constexpr idx_t VECTORS_PER_DICTIONARY =
     DEFAULT_ROW_GROUP_SIZE / STANDARD_VECTOR_SIZE;
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR ||
-      !CanCacheHashes(input)) {
+  if (!CanCacheHashes(input)) {
     return nullptr;
   }
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();

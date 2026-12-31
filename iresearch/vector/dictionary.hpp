@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -29,6 +31,7 @@ class DictionaryEntry {
   //! lifetime (stable id, no flat fall-through), making it a global dictionary.
   //! Set only via CreateReusableGlobalDictionary.
   bool global_dictionary = false;
+  bool sorted = false;
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
@@ -119,9 +122,9 @@ class SelectionDataHolder : public AuxiliaryDataHolder {
 struct DictionaryVector {
   static void VerifyDictionary(const Vector& vector) {
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      throw InternalException(
-        "Operation requires a dictionary vector but a non-dictionary vector "
-        "was encountered");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operation requires a dictionary vector but a "
+                              "non-dictionary vector was encountered"));
     }
   }
   static const SelectionVector& SelVector(const Vector& vector) {
@@ -171,6 +174,10 @@ struct DictionaryVector {
     return downCast<DictionaryBuffer>(vector.Buffer())
       .GetEntry()
       .global_dictionary;
+  }
+  static bool IsSorted(const Vector& vector) {
+    return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+           downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
   static const Vector* GetCachedHashes(const Vector& input, idx_t count);
 };

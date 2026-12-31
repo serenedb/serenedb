@@ -20,6 +20,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
 
@@ -494,16 +496,18 @@ static std::unique_ptr<FunctionData> TestAllTypesBind(
   auto entry = input.named_parameters.find("use_large_enum");
   if (entry != input.named_parameters.end()) {
     if (entry->second.IsNull()) {
-      throw InvalidInputException(
-        "Cannot use NULL as argument for use_large_enum");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("Cannot use NULL as argument for use_large_enum"));
     }
     use_large_enum = BooleanValue::Get(entry->second);
   }
   entry = input.named_parameters.find("use_large_bignum");
   if (entry != input.named_parameters.end()) {
     if (entry->second.IsNull()) {
-      throw InvalidInputException(
-        "Cannot use NULL as argument for use_large_bignum");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("Cannot use NULL as argument for use_large_bignum"));
     }
     use_large_bignum = BooleanValue::Get(entry->second);
   }

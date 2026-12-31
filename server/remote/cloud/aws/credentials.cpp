@@ -31,12 +31,16 @@
 #include <absl/time/clock.h>
 #include <unistd.h>
 
+#include <cerrno>
+#include <cstring>
 #include <vector>
 
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/object.hpp"
@@ -57,8 +61,9 @@ constexpr auto kTimeout = std::chrono::seconds{10};
 constexpr auto kProbeTimeout = std::chrono::seconds{1};
 constexpr uint32_t kMaxRoleDepth = 10;
 
-[[noreturn]] void Fail(std::string_view message) {
-  throw duckdb::IOException(message);
+[[noreturn]] void Fail(std::string_view message,
+                       int code = ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION) {
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message));
 }
 
 std::string Trim(std::string_view text) {
@@ -224,7 +229,9 @@ Credentials Container() {
       !file.empty()) {
     auto token = ReadFile(file);
     if (!token) {
-      Fail(absl::StrCat("Could not read the AWS token file \"", file, "\""));
+      THROW_SQL_ERROR(ERR_CODE(pg::ErrcodeForFileAccess(errno)),
+                      ERR_MSG("Could not read the AWS token file \"", file,
+                              "\": ", strerror(errno)));
     }
     authorization = Trim(*token);
   }
@@ -235,7 +242,8 @@ Credentials Container() {
   auto response = SendLocal(http::Method::Get, url, headers, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("Could not get AWS container credentials: ",
-                      Refused(http::Method::Get, url, response)));
+                      Refused(http::Method::Get, url, response)),
+         cloud::ErrcodeForRefusal(response));
   }
   return Require(ParseCredentialsJson(response.body), url);
 }
@@ -272,7 +280,8 @@ std::optional<Credentials> Instance() {
   auto roles = SendLocal(http::Method::Get, roles_url, headers, kTimeout);
   if (roles.status != 200) {
     Fail(absl::StrCat("Could not list the EC2 instance's IAM roles: ",
-                      Refused(http::Method::Get, roles_url, roles)));
+                      Refused(http::Method::Get, roles_url, roles)),
+         cloud::ErrcodeForRefusal(roles));
   }
   auto role =
     Trim(std::string_view{roles.body}.substr(0, roles.body.find('\n')));
@@ -284,7 +293,8 @@ std::optional<Credentials> Instance() {
   if (credentials.status != 200) {
     Fail(
       absl::StrCat("Could not get the EC2 instance's AWS credentials: ",
-                   Refused(http::Method::Get, roles_url + role, credentials)));
+                   Refused(http::Method::Get, roles_url + role, credentials)),
+      cloud::ErrcodeForRefusal(credentials));
   }
   return Require(ParseCredentialsJson(credentials.body), roles_url);
 }
@@ -294,8 +304,9 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
                         std::string_view profile, const http::Proxy& proxy) {
   auto token = ReadFile(std::string{token_file});
   if (!token) {
-    Fail(absl::StrCat("Could not read the AWS web identity token file \"",
-                      token_file, "\""));
+    THROW_SQL_ERROR(ERR_CODE(pg::ErrcodeForFileAccess(errno)),
+                    ERR_MSG("Could not read the AWS web identity token file \"",
+                            token_file, "\": ", strerror(errno)));
   }
   const auto endpoint = StsEndpoint(region, profile);
   auto url = absl::StrCat(
@@ -306,7 +317,8 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
   auto response = Send(proxy, http::Method::Get, url, {}, {}, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("AssumeRoleWithWebIdentity for ", role_arn,
-                      " failed: ", Describe(response)));
+                      " failed: ", Describe(response)),
+         cloud::ErrcodeForRefusal(response));
   }
   return Require(ParseAssumeRoleXml(response.body), endpoint);
 }
@@ -363,7 +375,8 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
   auto response = Send(proxy, http::Method::Post, url, headers, body, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("AssumeRole for ", role_arn,
-                      " failed: ", Describe(response)));
+                      " failed: ", Describe(response)),
+         cloud::ErrcodeForRefusal(response));
   }
   return Require(ParseAssumeRoleXml(response.body), endpoint);
 }
@@ -494,7 +507,8 @@ Credentials Sso(const Files& files, std::string_view profile,
   auto response = Send(proxy, http::Method::Get, url, headers, {}, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("SSO GetRoleCredentials for the AWS profile \"", profile,
-                      "\" failed: ", Describe(response)));
+                      "\" failed: ", Describe(response)),
+         cloud::ErrcodeForRefusal(response));
   }
   auto json = cloud::Json::Parse(response.body);
   const auto* role =
@@ -584,18 +598,18 @@ std::optional<Credentials> FromProfile(const Files& files,
   }
   auto role = files.Get(profile, "role_arn");
   if (!role.empty() && !role_override.empty()) {
-    throw duckdb::InvalidInputException(
-      "Ambiguous role arn. Role_arn '%s' defined in profile '%s'. Role_arn "
-      "'%s' defined in secret statement",
-      std::string{role}, std::string{profile}, std::string{role_override});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Ambiguous role arn. Role_arn '", role,
+                            "' defined in profile '", profile, "'. Role_arn '",
+                            role_override, "' defined in secret statement"));
   }
   auto external = files.Get(profile, "external_id");
   if (!external.empty() && !external_override.empty()) {
-    throw duckdb::InvalidInputException(
-      "Ambiguous external id. external_id '%s' defined in profile '%s'. "
-      "external_id '%s' defined in secret statement",
-      std::string{external}, std::string{profile},
-      std::string{external_override});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Ambiguous external id. external_id '", external,
+              "' defined in profile '", profile, "'. external_id '",
+              external_override, "' defined in secret statement"));
   }
   if (role.empty()) {
     role = role_override;
@@ -821,7 +835,7 @@ std::optional<Credentials> Provider::Fetch() {
     }
     try {
       return Instance();
-    } catch (...) {
+    } catch (const SqlError&) {
       return std::nullopt;
     }
   }
@@ -833,10 +847,11 @@ std::optional<Credentials> Provider::Fetch() {
     if (item != "env" && item != "config" && item != "sso" &&
         item != "process" && item != "web_identity" && item != "container" &&
         item != "instance" && item != "sts") {
-      throw duckdb::InvalidInputException(
-        "Unknown provider found while parsing AWS credential chain string: "
-        "'%s'",
-        std::string{item});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "Unknown provider found while parsing AWS credential chain string: '",
+          item, "'"));
     }
   }
   for (const auto item : items) {
@@ -865,19 +880,22 @@ std::optional<Credentials> Provider::Fetch() {
         if (ContainerConfigured()) {
           credentials = Container();
         } else if (items.size() == 1) {
-          throw duckdb::InvalidConfigurationException(
-            "Chain value 'container' requires container credentials to be "
-            "available: AWS_CONTAINER_CREDENTIALS_RELATIVE_URI or "
-            "AWS_CONTAINER_CREDENTIALS_FULL_URI must be set in the "
-            "environment (ECS and EKS Pod Identity set these automatically)");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Chain value 'container' requires container credentials to "
+                    "be available: AWS_CONTAINER_CREDENTIALS_RELATIVE_URI or "
+                    "AWS_CONTAINER_CREDENTIALS_FULL_URI must be set in the "
+                    "environment (ECS and EKS Pod Identity set these "
+                    "automatically)"));
         }
       } else if (item == "instance") {
         credentials = Instance();
       } else {
         if (_options.assume_role_arn.empty()) {
-          throw duckdb::InvalidConfigurationException(
-            "Chain value 'STS' is only supported with an ASSUME_ROLE_ARN "
-            "value. If the selected profile uses STS, add \"CHAIN 'config'\"");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Chain value 'STS' is only supported with an "
+                                  "ASSUME_ROLE_ARN value. If the selected "
+                                  "profile uses STS, add \"CHAIN 'config'\""));
         }
         auto source = SharedProvider({.proxy = _options.proxy})->Current();
         if (!source) {
@@ -896,11 +914,9 @@ std::optional<Credentials> Provider::Fetch() {
       if (credentials) {
         return credentials;
       }
-    } catch (const duckdb::InvalidInputException&) {
+    } catch (const DataException&) {
       throw;
-    } catch (const duckdb::InvalidConfigurationException&) {
-      throw;
-    } catch (...) {
+    } catch (const SqlError&) {
       if (!failure) {
         failure = std::current_exception();
       }

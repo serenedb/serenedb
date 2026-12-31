@@ -24,12 +24,12 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
 
 #include <bitset>
 #include <deque>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <ranges>
 #include <string>
@@ -42,19 +42,20 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/catalog/directory.hpp"
 #include "server/catalog/rights/rights.hpp"
@@ -327,12 +328,6 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
   }
 }
 
-struct KeyedRow {
-  irs::field_id field = 0;
-  duckdb::string_t key;
-  irs::doc_id_t doc = 0;
-};
-
 struct Duplicate {
   std::string key;
   bool repeated = false;
@@ -344,8 +339,8 @@ struct ArbitratedProbe {
   const ProposedKeys& proposed;
 
   bool Exists(std::string_view key) const {
-    return (proposed.Contains(MakeHashedKey(key)) ? unseen : existing)
-      .Exists(key);
+    const HashedKey hashed{key};
+    return (proposed.Contains(hashed) ? unseen : existing).Exists(hashed);
   }
 };
 
@@ -1407,31 +1402,25 @@ void AddOwnRows(KeyProbe& probe, const StoreWrites& w,
 
 class LockedWrites {
  public:
-  LockedWrites(irs::containers::NodeHashMap<catalog::Oid, StoreWrites>& writes,
+  LockedWrites(std::map<catalog::Oid, StoreWrites>& writes,
                const StoreWrites& own) ABSL_NO_THREAD_SAFETY_ANALYSIS
-    : _own{&own} {
-    _locked.reserve(writes.size());
-    for (auto& [store_id, w] : writes) {
-      _locked.push_back({.store_id = store_id, .writes = &w});
-    }
-    absl::c_sort(_locked, [](const Locked& lhs, const Locked& rhs) {
-      return lhs.store_id < rhs.store_id;
-    });
-    for (const auto& locked : _locked) {
-      if (locked.writes == _own) {
-        locked.writes->mutex.Lock();
+    : _writes{writes},
+      _own{&own} {
+    for (auto& w : std::views::values(_writes)) {
+      if (&w == _own) {
+        w.mutex.Lock();
       } else {
-        locked.writes->mutex.ReaderLock();
+        w.mutex.ReaderLock();
       }
     }
   }
 
   ~LockedWrites() ABSL_NO_THREAD_SAFETY_ANALYSIS {
-    for (const auto& locked : std::views::reverse(_locked)) {
-      if (locked.writes == _own) {
-        locked.writes->mutex.Unlock();
+    for (auto& w : std::views::values(_writes)) {
+      if (&w == _own) {
+        w.mutex.Unlock();
       } else {
-        locked.writes->mutex.ReaderUnlock();
+        w.mutex.ReaderUnlock();
       }
     }
   }
@@ -1440,13 +1429,8 @@ class LockedWrites {
   LockedWrites& operator=(const LockedWrites&) = delete;
 
  private:
-  struct Locked {
-    catalog::Oid store_id = 0;
-    StoreWrites* writes = nullptr;
-  };
-
+  std::map<catalog::Oid, StoreWrites>& _writes;
   const StoreWrites* _own;
-  std::vector<Locked> _locked;
 };
 
 // The rows of a table holding keys, as one transaction sees them: the latest
@@ -1967,9 +1951,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
                                conflict != KeyConflict::Unique);
     }
   }
-  for (const auto& row : keyed) {
-    w.buffered_keys.Add(row.field, row.key.AsView(), row.doc);
-  }
+  w.buffered_keys.Add(keyed);
   w.keyed_rows = rows;
   w.checked_segments = w.own_segments.size();
   if (replica) {
@@ -2113,18 +2095,18 @@ void ConflictArbiter::Encode(duckdb::DataChunk& chunk,
     for (const auto& arbiter : _arbiters) {
       scratch.encoders.emplace_back(_context, arbiter.key);
     }
+    scratch.hashes.emplace(duckdb::LogicalType::HASH, STANDARD_VECTOR_SIZE);
   }
-  scratch.keys.assign(count * width, {});
-  scratch.hashes.resize(count * width);
+  scratch.keys.assign(count * width, std::nullopt);
   for (size_t a = 0; a != width; ++a) {
-    const auto values =
-      scratch.encoders[a].Encode(chunk, column_ids).Values<duckdb::string_t>();
+    const auto& encoded = scratch.encoders[a].Encode(chunk, column_ids);
+    duckdb::VectorOperations::Hash(encoded, *scratch.hashes, count);
+    const auto keys = encoded.Values<duckdb::string_t>();
+    const auto hashes = scratch.hashes->Values<duckdb::hash_t>();
     for (duckdb::idx_t row = 0; row != count; ++row) {
-      if (const auto entry = values[row]; entry.IsValid()) {
-        const auto& value = entry.GetValue();
-        const auto key = value.AsView();
-        scratch.keys[row * width + a] = key;
-        scratch.hashes[row * width + a] = absl::HashOf(key);
+      if (const auto key = keys[row]; key.IsValid()) {
+        scratch.keys[row * width + a].emplace(key.GetValue(),
+                                              hashes.GetValueUnsafe(row));
       }
     }
   }
@@ -2148,9 +2130,8 @@ void ConflictArbiter::ForEachHolder(
     const auto& arbiter = _arbiters[a];
     rows.clear();
     for (duckdb::idx_t row = 0; row != count; ++row) {
-      if (const auto key = scratch.keys[row * width + a];
-          !found[row] && key.data()) {
-        rows.emplace_back(key, row);
+      if (const auto& key = scratch.keys[row * width + a]; key && !found[row]) {
+        rows.emplace_back(key->key.AsView(), row);
       }
     }
     absl::c_sort(rows);
@@ -2169,50 +2150,53 @@ void ConflictArbiter::ForEachHolder(
     if (!own) {
       continue;
     }
-    for (const auto& [key, row] : rows) {
+    for (const auto row : std::views::values(rows)) {
       if (found[row]) {
         continue;
       }
-      _w.buffered_keys.ForEach(arbiter.field, key, [&](irs::doc_id_t doc) {
-        if (doc >= _own->docs ||
-            (_own->removed && _own->removed->Contains(doc))) {
-          return true;
-        }
-        found.set(row);
-        visit(row, KeyHolder{.segment = _own->index, .doc = doc});
-        return false;
-      });
+      _w.buffered_keys.ForEach(
+        arbiter.field, *scratch.keys[row * width + a], [&](irs::doc_id_t doc) {
+          if (doc >= _own->docs ||
+              (_own->removed && _own->removed->Contains(doc))) {
+            return true;
+          }
+          found.set(row);
+          visit(row, KeyHolder{.segment = _own->index, .doc = doc});
+          return false;
+        });
     }
   }
 }
 
-bool ProposedKeys::Shard::Insert(std::string_view key, size_t hash) {
-  const auto [it, inserted] = keys.insert({
-    .key = duckdb::string_t{key},
-    .hash = hash,
+bool ProposedKeys::Shard::Insert(const HashedKey& key) {
+  bool is_new = false;
+  irs::containers::FindOrMake(keys, key, [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    is_new = true;
+    return HashedKey{heap.AddBlob(key.key.AsView()), key.hash};
   });
-  if (inserted) {
-    absl::Cleanup erase = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
-      keys.erase(it);
-    };
-    it->key = heap.AddBlob(key.data(), key.size());
-    std::move(erase).Cancel();
-  }
-  return inserted;
+  return is_new;
 }
 
 bool ProposedKeys::Contains(const HashedKey& key) const {
-  const auto& shard = _shards[ShardIndex(key.hash)];
+  const auto& shard = _shards[ShardIndex(key)];
   absl::ReaderMutexLock lock{&shard.mutex};
   return shard.keys.contains(key);
 }
 
-bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
+bool ConflictArbiter::Propose(Scratch& scratch, duckdb::idx_t row) {
   const auto width = _arbiters.size();
+  const auto keys = std::span{scratch.keys}.subspan(row * width, width);
+  if (scratch.rejecting != Scratch::kNone) {
+    const auto& key = keys[scratch.rejecting];
+    if (key && _arbiters[scratch.rejecting].proposed->Contains(*key)) {
+      return false;
+    }
+    scratch.rejecting = Scratch::kNone;
+  }
   absl::InlinedVector<ProposedKeys::Shard*, 4> shards;
   for (size_t a = 0; a != width; ++a) {
-    if (const auto at = row * width + a; scratch.keys[at].data()) {
-      shards.push_back(&_arbiters[a].proposed->Of(scratch.hashes[at]));
+    if (keys[a]) {
+      shards.push_back(&_arbiters[a].proposed->Of(*keys[a]));
     }
   }
   irs::containers::SortUnique(shards);
@@ -2224,25 +2208,31 @@ bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
       shard->mutex.unlock();
     }
   };
+  absl::InlinedVector<
+    std::pair<ProposedKeys::Shard*, ProposedKeys::Keys::iterator>, 4>
+    added;
+  added.reserve(width);
+  absl::Cleanup take_back = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    for (const auto& [shard, key] : added) {
+      shard->keys.erase(key);
+    }
+  };
   for (size_t a = 0; a != width; ++a) {
-    const auto at = row * width + a;
-    const auto key = scratch.keys[at];
-    if (key.data() && _arbiters[a]
-                        .proposed->Of(scratch.hashes[at])
-                        .keys.contains(HashedKey{
-                          .key = duckdb::string_t{key},
-                          .hash = scratch.hashes[at],
-                        })) {
+    if (!keys[a]) {
+      continue;
+    }
+    auto& shard = _arbiters[a].proposed->Of(*keys[a]);
+    const auto [key, is_new] = shard.keys.insert(*keys[a]);
+    if (!is_new) {
+      scratch.rejecting = a;
       return false;
     }
+    added.emplace_back(&shard, key);
   }
-  for (size_t a = 0; a != width; ++a) {
-    if (const auto at = row * width + a; scratch.keys[at].data()) {
-      _arbiters[a]
-        .proposed->Of(scratch.hashes[at])
-        .Insert(scratch.keys[at], scratch.hashes[at]);
-    }
+  for (const auto& [shard, key] : added) {
+    key->key = shard->heap.AddBlob(key->key.AsView());
   }
+  std::move(take_back).Cancel();
   return true;
 }
 
@@ -2251,11 +2241,14 @@ void ConflictArbiter::ProposeByShard(
   const std::bitset<STANDARD_VECTOR_SIZE>& skip, duckdb::idx_t count,
   absl::FunctionRef<void(duckdb::idx_t row, bool inserted)> proposed) {
   const auto width = _arbiters.size();
+  const auto key_of = [&](duckdb::idx_t row) -> const auto& {
+    return scratch.keys[row * width + arbiter];
+  };
   const auto proposes = [&](duckdb::idx_t row) {
-    return !skip[row] && scratch.keys[row * width + arbiter].data();
+    return !skip[row] && key_of(row);
   };
   const auto shard_of = [&](duckdb::idx_t row) {
-    return ProposedKeys::ShardIndex(scratch.hashes[row * width + arbiter]);
+    return ProposedKeys::ShardIndex(*key_of(row));
   };
   std::array<uint32_t, ProposedKeys::kShards + 1> starts{};
   for (duckdb::idx_t row = 0; row != count; ++row) {
@@ -2282,8 +2275,7 @@ void ConflictArbiter::ProposeByShard(
     auto& shard = keys.At(s);
     absl::MutexLock lock{&shard.mutex};
     for (auto i = starts[s]; i != starts[s + 1]; ++i) {
-      const auto at = rows[i] * width + arbiter;
-      proposed(rows[i], shard.Insert(scratch.keys[at], scratch.hashes[at]));
+      proposed(rows[i], shard.Insert(*key_of(rows[i])));
     }
   }
 }
@@ -2299,7 +2291,7 @@ duckdb::idx_t ConflictArbiter::Admit(
   std::bitset<STANDARD_VECTOR_SIZE> admit;
   if (_arbiters.size() == 1) {
     for (duckdb::idx_t row = 0; row != count; ++row) {
-      admit[row] = !held[row] && !scratch.keys[row].data();
+      admit[row] = !held[row] && !scratch.keys[row];
     }
     ProposeByShard(
       scratch, 0, held, count,
@@ -2562,19 +2554,20 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       continue;
     }
     const auto* parent = _transaction.Newest(spec.referenced_table);
-    if (parent) {
-      const auto it = w.referenced_checked.find(spec.key.field);
-      if (it != w.referenced_checked.end() &&
-          it->second == parent->RunningAs<Store>().State()) {
-        continue;
-      }
+    const auto checked = w.referenced_checked.find(spec.key.field);
+    const bool was_checked = checked != w.referenced_checked.end();
+    if (parent && was_checked &&
+        checked->second == parent->RunningAs<Store>().State()) {
+      continue;
     }
     duckdb::StringHeap heap;
     const auto keys = OwnKeys(w, spec.key.field, now(), heap);
     if (keys.empty()) {
       continue;
     }
-    w.referenced_checked.erase(spec.key.field);
+    if (was_checked) {
+      w.referenced_checked.erase(checked);
+    }
     const auto missing = w.missing_references.find(spec.key.field);
     CheckReferences(context, role, w, spec, keys,
                     [&](const duckdb::string_t& key, size_t) {

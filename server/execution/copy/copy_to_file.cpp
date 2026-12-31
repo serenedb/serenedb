@@ -13,8 +13,8 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/btree_map.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -39,10 +39,15 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
+#include "iresearch/types/value_map.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/sync/single_attempt.hpp"
@@ -71,52 +76,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Declarations
 //===--------------------------------------------------------------------===//
-
-//===--------------------------------------------------------------------===//
-// Utility Declarations
-//===--------------------------------------------------------------------===//
-struct VectorOfValuesHashFunction {
-  size_t operator()(std::span<const Value> values) const {
-    size_t result = 0;
-    for (auto& val : values) {
-      result = absl::HashOf(result, val.Hash());
-    }
-    return result;
-  }
-};
-
-struct VectorOfValuesEquality {
-  bool operator()(std::span<const Value> a, std::span<const Value> b) const {
-    if (a.size() != b.size()) {
-      return false;
-    }
-    for (idx_t i = 0; i < a.size(); i++) {
-      if (ValueOperations::DistinctFrom(a[i], b[i])) {
-        return false;
-      }
-    }
-    return true;
-  }
-};
-
-struct VectorOfValuesLess {
-  bool operator()(std::span<const Value> a, std::span<const Value> b) const {
-    const auto count = std::min(a.size(), b.size());
-    for (idx_t i = 0; i < count; i++) {
-      if (ValueOperations::DistinctLessThan(a[i], b[i])) {
-        return true;
-      }
-      if (ValueOperations::DistinctLessThan(b[i], a[i])) {
-        return false;
-      }
-    }
-    return a.size() < b.size();
-  }
-};
-
-template<typename T>
-using vector_of_value_map_t = irs::containers::FlatHashMap<
-  std::vector<Value>, T, VectorOfValuesHashFunction, VectorOfValuesEquality>;
 
 //===--------------------------------------------------------------------===//
 // Copy File State Types
@@ -428,8 +387,9 @@ class CopyFileLifecycleTask : public BaseExecutorTask {
     }
     auto error = lifecycle.GetError();
     if (!error) {
-      error = std::make_exception_ptr(
-        InternalException("COPY file task was cancelled before it could run"));
+      error = irs::MakeSqlError(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_QUERY_CANCELED),
+        ERR_MSG("COPY file task was cancelled before it could run")));
     }
     job->CompleteException(error);
   }
@@ -848,7 +808,8 @@ struct PartitionedCopyFlushAction {
 struct PartitionedCopyBatchState {
  private:
   void SetValues(std::vector<Value> values_p) {
-    D_ASSERT(!values || VectorOfValuesEquality{}(*values, values_p));
+    D_ASSERT(!values ||
+             absl::c_equal(*values, values_p, Value::NotDistinctFrom));
     if (!values) {
       values = std::move(values_p);
     }
@@ -916,7 +877,9 @@ struct PartitionedCopyBatchState {
 
   const std::vector<Value>& Values() const {
     if (!values) {
-      throw InternalException("Partitioned copy batch has no partition values");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Partitioned copy batch has no partition values"));
     }
     return *values;
   }
@@ -1152,11 +1115,19 @@ struct DelayedPartitionState {
   idx_t in_flight = 0;
 };
 
+struct PartitionValuesLess {
+  bool operator()(const std::vector<Value>& a,
+                  const std::vector<Value>& b) const {
+    return absl::c_lexicographical_compare(a, b,
+                                           ValueOperations::DistinctLessThan);
+  }
+};
+
 class DelayedPartitionBuffers {
  public:
   bool Has(const std::vector<Value>& values) ABSL_LOCKS_EXCLUDED(lock) {
     absl::MutexLock guard(lock);
-    return partitions.find(values) != partitions.end();
+    return partitions.contains(values);
   }
 
   bool Empty() const ABSL_LOCKS_EXCLUDED(lock) {
@@ -1176,13 +1147,16 @@ class DelayedPartitionBuffers {
     bool has_result = false;
     {
       absl::MutexLock guard(lock);
-      auto& state = partitions[values];
+      const auto partition = partitions.try_emplace(values).first;
+      auto& state = partition->second;
       state.Buffer(std::move(data));
       if (state.Ready(flush_threshold, force)) {
         result = state.Take(values);
         has_result = true;
       }
-      EraseIfInactive(values, state);
+      if (!state.Active()) {
+        partitions.erase(partition);
+      }
     }
 
     if (!has_result) {
@@ -1192,24 +1166,10 @@ class DelayedPartitionBuffers {
   }
 
   std::optional<DelayedPartitionFlush> TakeNext() ABSL_LOCKS_EXCLUDED(lock) {
-    DelayedPartitionFlush result;
-    {
-      absl::MutexLock guard(lock);
-      auto next = partitions.end();
-      for (auto entry = partitions.begin(); entry != partitions.end();
-           entry++) {
-        auto& state = entry->second;
-        if (!state.HasBufferedData() || state.InFlight()) {
-          continue;
-        }
-        if (next == partitions.end() ||
-            VectorOfValuesLess()(entry->first, next->first)) {
-          next = entry;
-        }
-      }
-      if (next != partitions.end()) {
-        result = next->second.Take(next->first);
-        return std::move(result);
+    absl::MutexLock guard(lock);
+    for (auto& [values, state] : partitions) {
+      if (state.HasBufferedData() && !state.InFlight()) {
+        return state.Take(values);
       }
     }
     return std::nullopt;
@@ -1243,16 +1203,10 @@ class DelayedPartitionBuffers {
   }
 
  private:
-  void EraseIfInactive(const std::vector<Value>& values,
-                       const DelayedPartitionState& state)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
-    if (!state.Active()) {
-      partitions.erase(values);
-    }
-  }
-
   mutable absl::Mutex lock;
-  vector_of_value_map_t<DelayedPartitionState> partitions ABSL_GUARDED_BY(lock);
+  absl::btree_map<std::vector<Value>, DelayedPartitionState,
+                  PartitionValuesLess>
+    partitions ABSL_GUARDED_BY(lock);
 };
 
 //===--------------------------------------------------------------------===//
@@ -1717,9 +1671,9 @@ static std::string EvaluatePartitionPath(ClientContext& context,
   executor.ExecuteExpression(partition_values, result);
   auto path = result.GetValue(0);
   if (path.IsNull()) {
-    throw InvalidInputException(
-      "PARTITION_PATH evaluated to NULL for partition %s",
-      PartitionValuesToString(op, values));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("PARTITION_PATH evaluated to NULL for partition ",
+                            PartitionValuesToString(op, values)));
   }
   return StringValue::Get(path);
 }
@@ -1747,28 +1701,21 @@ void CheckDirectory(FileSystem& fs, const std::string& file_path,
   if (overwrite_mode == CopyOverwriteMode::COPY_OVERWRITE) {
     fs.RemoveFiles(file_list);
   } else {
-    throw IOException(
-      "Directory \"%s\" is not empty! Enable OVERWRITE option to overwrite "
-      "files",
-      file_path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DUPLICATE_FILE),
+      ERR_MSG("Directory \"", file_path,
+              "\" is not empty! Enable OVERWRITE option to overwrite files"));
   }
 }
 
 template<typename T, typename ToValue>
 static Value SortedMap(const irs::containers::FlatHashMap<std::string, T>& map,
                        const LogicalType& type, ToValue to_value) {
-  std::vector<const std::pair<const std::string, T>*> entries;
-  entries.reserve(map.size());
-  for (const auto& entry : map) {
-    entries.push_back(&entry);
-  }
-  absl::c_sort(
-    entries, [](const auto* a, const auto* b) { return a->first < b->first; });
   std::vector<Value> keys;
   std::vector<Value> values;
-  keys.reserve(entries.size());
-  values.reserve(entries.size());
-  for (const auto* entry : entries) {
+  keys.reserve(map.size());
+  values.reserve(map.size());
+  for (const auto* entry : irs::containers::EntriesByKey(map)) {
     keys.emplace_back(entry->first);
     values.push_back(to_value(entry->second));
   }
@@ -1793,12 +1740,14 @@ static void FinalizeLifecycleFileState(ClientContext& context,
                                        FunctionData& bind_data,
                                        std::unique_ptr<GlobalFileState> state) {
   if (!function.copy_to_finalize) {
-    throw InternalException(
-      "COPY file lifecycle finalize requires a finalize callback");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("COPY file lifecycle finalize requires a finalize callback"));
   }
   if (!state || !state->data) {
-    throw InternalException(
-      "COPY file lifecycle finalize reached an empty file state");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("COPY file lifecycle finalize reached an empty file state"));
   }
   function.copy_to_finalize(context, bind_data, *state->data);
 }
@@ -2011,16 +1960,12 @@ PartitionWriteLease PartitionWriteManager::Acquire(
   PartitionWriteInfo* result;
   {
     absl::MutexLock guard(lock);
-    auto active_write_entry = active_writes.find(values);
-    if (active_write_entry != active_writes.end()) {
-      active_write_entry->second->active_writes++;
-      result = active_write_entry->second.get();
-    } else {
-      auto info = std::make_unique<PartitionWriteInfo>();
-      result = info.get();
-      info->active_writes = 1;
-      active_writes.emplace(values, std::move(info));
+    auto& info = active_writes[values];
+    if (!info) {
+      info = std::make_unique<PartitionWriteInfo>();
     }
+    info->active_writes++;
+    result = info.get();
   }
   return PartitionWriteLease(*this, *result);
 }
@@ -2035,20 +1980,20 @@ void PartitionWriteManager::ClaimDirectory(
   const std::string& directory) ABSL_NO_THREAD_SAFETY_ANALYSIS {
   D_ASSERT(reservation_lock.guard.owns_lock());
   D_ASSERT(!directory.empty());
-  auto claimed = partition_directories.find(values);
-  if (claimed != partition_directories.end() && claimed->second == directory) {
+  auto& claimed = partition_directories[values];
+  if (claimed == directory) {
     return;
   }
-  auto owner = directory_partitions.find(directory);
-  if (owner != directory_partitions.end()) {
-    throw InvalidInputException(
-      "PARTITION_PATH puts partitions (%s) and (%s) in the same directory "
-      "\"%s\"",
-      PartitionValuesToString(op, owner->second),
-      PartitionValuesToString(op, values), directory);
+  const auto [owner, is_free] =
+    directory_partitions.try_emplace(directory, values);
+  if (!is_free) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("PARTITION_PATH puts partitions (",
+                            PartitionValuesToString(op, owner->second),
+                            ") and (", PartitionValuesToString(op, values),
+                            ") in the same directory \"", directory, "\""));
   }
-  directory_partitions.emplace(directory, values);
-  partition_directories[values] = directory;
+  claimed = directory;
 }
 
 PartitionFileStateReservation PartitionWriteManager::ReserveFileState(
@@ -2070,10 +2015,9 @@ PartitionFileStateReservation PartitionWriteManager::ReserveFileState(
   if (UsePerPartitionFileOffsets(op)) {
     if (reason == FileCreationReason::SORTED_RUN_BOUNDARY ||
         reason == FileCreationReason::ROTATION) {
-      ++previous_partitions[values];
-    }
-    auto prev_offset = previous_partitions.find(values);
-    if (prev_offset != previous_partitions.end()) {
+      reservation.offset = ++previous_partitions[values];
+    } else if (const auto prev_offset = previous_partitions.find(values);
+               prev_offset != previous_partitions.end()) {
       reservation.offset = prev_offset->second;
     }
   } else {
@@ -2807,10 +2751,11 @@ void PartitionedCopyState::CreateTaskList() {
   const auto per_thread =
     aligned_scale * PartitionedCopyHashGroup::BinValue(aligned_count, threads);
   if (!per_thread) {
-    throw InternalException(
-      "No blocks per thread! %ld threads, %ld groups, %ld blocks, %ld hash "
-      "group",
-      threads, partition_blocks.size(), max_block.first, max_block.second);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("No blocks per thread! ", threads, " threads, ",
+              partition_blocks.size(), " groups, ", max_block.first,
+              " blocks, ", max_block.second, " hash group"));
   }
 
   for (const auto& b : partition_blocks) {
@@ -2876,8 +2821,10 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext& execution_context,
       hash_group.Flush(execution_context, interrupt, task);
       break;
     default:
-      throw InternalException(
-        "Invalid PartitionedCopyStage in PartitionedCopyState::ExecuteTask");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Invalid PartitionedCopyStage in PartitionedCopyState::ExecuteTask"));
   }
   for (const auto& values : FinishTask(task)) {
     partitioned_copy.TryFinalizePartitionWrite(values);
@@ -2994,8 +2941,10 @@ void PartitionedCopy::FinalizeState(PartitionedCopyState& state,
   if (finalize_result == SinkFinalizeType::BLOCKED) {
     // the flush runs the strategy's tasks itself, so there is nothing that
     // could resume it
-    throw InternalException(
-      "PartitionedCopy cannot resume a blocked sort strategy finalize");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "PartitionedCopy cannot resume a blocked sort strategy finalize"));
   }
   state.CreateTaskList();
 }
@@ -3445,13 +3394,15 @@ std::unique_ptr<ColumnDataCollection> PartitionedCopy::SortPartitionCollection(
 
     auto result = sort_strategy->GetColumnData(group_idx, source_input);
     if (!result || result->Count() != collection->Count()) {
-      throw InternalException("Failed to materialize delayed partition data");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to materialize delayed partition data"));
     }
     return result;
   }
 
-  throw InternalException(
-    "Failed to find delayed partition data after sorting");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Failed to find delayed partition data after sorting"));
 }
 
 PartitionedCopyCollectionSchema PartitionedCopy::GetPartitionCollectionSchema()
@@ -3563,9 +3514,10 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(
   // is remote.
   auto parsed_path = Path::FromString(partition_path);
   if (parsed_path.IsAbsolute() || FileSystem::IsRemoteFile(partition_path)) {
-    throw InvalidInputException(
-      "PARTITION_PATH must be relative to the COPY target, but got \"%s\"",
-      partition_path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("PARTITION_PATH must be relative to the COPY target, but got \"",
+              partition_path, "\""));
   }
   std::vector<std::string_view> components;
   for (const std::string_view component : absl::StrSplit(
@@ -3574,8 +3526,10 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(
       continue;
     }
     if (component == "..") {
-      throw InvalidInputException(
-        "PARTITION_PATH cannot contain \"..\", but got \"%s\"", partition_path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("PARTITION_PATH cannot contain \"..\", but got \"",
+                partition_path, "\""));
     }
     components.push_back(component);
     result.path = fs.JoinPath(result.path, component);
@@ -3583,9 +3537,10 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(
   }
   if (components.empty()) {
     // every partition needs a directory of its own
-    throw InvalidInputException(
-      "PARTITION_PATH evaluated to an empty path for partition %s",
-      PartitionValuesToString(partitioned_copy.op, values));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("PARTITION_PATH evaluated to an empty path for partition ",
+              PartitionValuesToString(partitioned_copy.op, values)));
   }
   result.relative_path = absl::StrJoin(components, "/");
   return result;
@@ -3616,8 +3571,10 @@ void PartitionedCopy::FlushPreparedPartitionRun(
     EnsureFreshPartitionFileForSortedRun(write_info, values);
     for (auto& batch : batches) {
       if (!batch) {
-        throw InternalException(
-          "Partitioned COPY reached FLUSH with a missing prepared batch");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Partitioned COPY reached FLUSH with a missing prepared batch"));
       }
       EnsureFreshPartitionFileForRotation(write_info, values);
       FlushPreparedPartitionBatch(values, write_info, std::move(batch));
@@ -3898,11 +3855,10 @@ void CopyToFileGlobalState::PrepareOutputDirectory() {
     if (op.overwrite_mode == CopyOverwriteMode::COPY_OVERWRITE) {
       fs.RemoveFile(op.file_path);
     } else {
-      throw IOException(
-        "Cannot write to \"%s\" - it exists and is a file, not a directory! "
-        "Enable "
-        "OVERWRITE option to overwrite the file",
-        op.file_path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FILE),
+                      ERR_MSG("Cannot write to \"", op.file_path,
+                              "\" - it exists and is a file, not a directory! "
+                              "Enable OVERWRITE option to overwrite the file"));
     }
   }
 
@@ -4075,10 +4031,11 @@ void PartitionFileOpenRequest::Run(CopyToFileGlobalState& copy_gstate) {
       auto redrawn_path = copy_gstate.op.filename_pattern.CreateFilename(
         fs, directory.path, copy_gstate.op.file_extension, offset);
       if (redrawn_path == output_path) {
-        throw IOException(
-          "Cannot APPEND to \"%s\": the file exists and drawing another {uuid} "
-          "for FILENAME_PATTERN creates the same path",
-          output_path);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_FILE),
+          ERR_MSG("Cannot APPEND to \"", output_path,
+                  "\": the file exists and drawing another {uuid} for "
+                  "FILENAME_PATTERN creates the same path"));
       }
       output_path = std::move(redrawn_path);
     }
@@ -4795,7 +4752,8 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
       break;
     }
     default:
-      throw NotImplementedException("Unknown CopyFunctionReturnType");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown CopyFunctionReturnType"));
   }
 
   return SourceResultType::FINISHED;

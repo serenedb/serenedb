@@ -406,6 +406,21 @@ duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
          : irs::analysis::ElementType(info.logical_type).id()};
 }
 
+irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
+  const FilterContext& ctx, std::string_view name,
+  const SearchColumnInfo& column_info, std::string_view call) {
+  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
+                                  FieldInput(column_info));
+  if (!wrapper) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG(call, "'", name, "'): tokenizer not found in catalog"),
+      ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY "
+               "or use 'keyword' for raw bytes."));
+  }
+  return wrapper;
+}
+
 bool TermsAreBytes(const SearchColumnInfo& info) {
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
   return (pool ? irs::analysis::PatternTermTypeOf(pool->Config())
@@ -499,21 +514,6 @@ void CollectNullableMarkers(const FilterContext& ctx,
     expr, [&](const duckdb::Expression& child) {
       CollectNullableMarkers(ctx, child, markers);
     });
-}
-
-irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
-  const FilterContext& ctx, std::string_view name,
-  const SearchColumnInfo& column_info) {
-  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
-                                  FieldInput(column_info));
-  if (!wrapper) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG("::tokenize('", name, "'): tokenizer not found in catalog"),
-      ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY "
-               "or use 'keyword' for raw bytes."));
-  }
-  return wrapper;
 }
 
 bool IsNullConstant(const duckdb::Expression& expr) {
@@ -2378,7 +2378,8 @@ bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
       ERR_MSG("::tokenize('keyword'): inner expression has unsupported "
               "shape"));
   }
-  auto wrapper = ResolveTokenizerOrThrow(ctx, tokenizer, column_info);
+  auto wrapper =
+    ResolveTokenizerOrThrow(ctx, tokenizer, column_info, "::tokenize(");
   auto sub_ctx = ctx.WithTokenizer(*wrapper);
   if (val) {
     // Don't recurse on a folded constant: its type still carries the
@@ -3424,8 +3425,8 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
     } else if (parts->tokenizer == irs::KeywordTokenizer::type_name()) {
       emit(sub_ctx.WithTokenizer(sub_ctx.identity));
     } else {
-      auto wrapper =
-        ResolveTokenizerOrThrow(ctx, parts->tokenizer, column_info);
+      auto wrapper = ResolveTokenizerOrThrow(ctx, parts->tokenizer, column_info,
+                                             "::tokenize(");
       emit(sub_ctx.WithTokenizer(*wrapper));
     }
   };

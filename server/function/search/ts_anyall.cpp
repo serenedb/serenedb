@@ -109,18 +109,8 @@ void FromTokenizeListInAnyAllOf(
     if (analyzer_name == irs::KeywordTokenizer::type_name()) {
       use_identity = true;
     } else {
-      override_wrapper = AcquireTokenizer(
-        ctx.client_context, ctx.scope, analyzer_name, FieldInput(column_info));
-      if (!override_wrapper) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-          ERR_MSG("ts_tokenize(text_array, '", analyzer_name,
-                  "'): tokenizer not found in catalog"),
-          ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY or use "
-                   "'",
-                   irs::KeywordTokenizer::type_name(),
-                   "' for raw bytes per element."));
-      }
+      override_wrapper = ResolveTokenizerOrThrow(
+        ctx, analyzer_name, column_info, "ts_tokenize(text_array, ");
     }
   }
 

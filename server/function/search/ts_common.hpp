@@ -44,6 +44,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/text_unit.hpp"
 #include "server/catalog/lookup.hpp"
+#include "server/catalog/tokenizer/pool.hpp"
 #include "server/function/search/ts_query_codec.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -251,6 +252,10 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
 void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info, std::string_view text);
 bool MatchesPhrases(const SearchColumnInfo& column_info);
+
+irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
+  const FilterContext& ctx, std::string_view name,
+  const SearchColumnInfo& column_info, std::string_view call);
 
 using TokenGroups = std::vector<std::vector<irs::bstring>>;
 

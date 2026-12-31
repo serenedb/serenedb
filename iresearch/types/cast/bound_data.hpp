@@ -12,10 +12,14 @@
 #pragma once
 
 #include <span>
+#include <string>
+#include <vector>
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
@@ -49,9 +53,23 @@ struct ChildCastData : public BoundCastData {
 struct ListCast {
   static bool ListToListCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters);
-  static void WriteText(const Vector& elements,
-                        const NestedChildText& child_text, Vector& result,
-                        idx_t count);
+
+  template<cast_function_t TO_LIST>
+  static bool ToVarcharCast(Vector& source, Vector& result, idx_t count,
+                            CastParameters& parameters) {
+    auto text = downCast<ChildCastData>(*parameters.cast_data).child_texts[0];
+    return NestedToVarcharCast::WriteRows(
+      source, result, count, [&](idx_t rows) {
+        if (!text.NeedsCast()) {
+          NestedToVarcharCast::WriteLists(source, text, result, rows);
+          return;
+        }
+        Vector strings(LogicalType::LIST(LogicalType::VARCHAR), rows);
+        TO_LIST(source, strings, rows, parameters);
+        text.is_string = true;
+        NestedToVarcharCast::WriteLists(strings, text, result, rows);
+      });
+  }
 };
 
 struct StructBoundCastData : public BoundCastData {
@@ -84,11 +102,12 @@ struct StructBoundCastData : public BoundCastData {
   std::vector<idx_t> target_indexes;
   std::vector<idx_t> target_null_indexes;
   std::vector<NestedChildText> child_texts;
+  std::vector<std::string> text_frame;
 
   static std::unique_ptr<BoundCastData> BindStructToStructCast(
     BindCastInput& input, const LogicalType& source, const LogicalType& target);
-  static std::unique_ptr<BoundCastData> BindChildTexts(
-    BindCastInput& input, const LogicalType& source);
+  static std::unique_ptr<BoundCastData> BindText(BindCastInput& input,
+                                                 const LogicalType& source);
   static std::unique_ptr<FunctionLocalState> InitStructCastLocalState(
     CastLocalStateParameters& parameters);
   //! The shared (positional/by-name) value cast - used by both the STRUCT and
@@ -107,6 +126,7 @@ struct StructBoundCastData : public BoundCastData {
       std::move(copy_info), target, source_indexes, target_indexes,
       target_null_indexes);
     copy->child_texts = child_texts;
+    copy->text_frame = text_frame;
     return std::move(copy);
   }
 };

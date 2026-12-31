@@ -24,13 +24,14 @@
 
 #include <cstring>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/rows/writer.hpp"
 #include "server/formats/values/serialize.hpp"
+#include "server/session/result/table_layout.hpp"
 #include "server/shell/renderer.hpp"
 #include "server/shell/state.hpp"
 
@@ -67,7 +68,7 @@ class PsqlCellLines {
     if (plain) {
       line.data = data + position;
       line.size = end - position;
-      line.width = ShellState::RenderLength(line.data, line.size);
+      line.width = ShellState::RenderLength({line.data, line.size});
     } else {
       Format(end, line);
     }
@@ -86,7 +87,7 @@ class PsqlCellLines {
         continue;
       }
       buffer.append(data + run_start, i - run_start);
-      width += ShellState::RenderLength(data + run_start, i - run_start);
+      width += ShellState::RenderLength({data + run_start, i - run_start});
       if (c == '\t') {
         do {
           buffer += ' ';
@@ -101,7 +102,7 @@ class PsqlCellLines {
       run_start = i + 1;
     }
     buffer.append(data + run_start, end - run_start);
-    width += ShellState::RenderLength(data + run_start, end - run_start);
+    width += ShellState::RenderLength({data + run_start, end - run_start});
     line.data = buffer.data();
     line.size = buffer.size();
     line.width = width;
@@ -255,24 +256,13 @@ class PsqlAlignedRenderer : public PsqlRenderer {
   }
 
   void RenderRule(PrintStream& out) {
+    static constexpr duckdb::LineStyle STYLES[] = {
+      {.start = "", .separator = " ", .end = "\n"},
+      {.start = "-", .separator = "-+-", .end = "-\n"},
+      {.start = "+-", .separator = "-+-", .end = "-+\n"},
+    };
     buffer.clear();
-    if (border == 1) {
-      buffer += '-';
-    } else if (border == 2) {
-      buffer += "+-";
-    }
-    for (idx_t c = 0; c < column_count; c++) {
-      buffer.append(column_widths[c], '-');
-      if (c + 1 < column_count) {
-        buffer += border == 0 ? " " : "-+-";
-      }
-    }
-    if (border == 2) {
-      buffer += "-+";
-    } else if (border == 1) {
-      buffer += '-';
-    }
-    buffer += '\n';
+    duckdb::AppendRule(buffer, STYLES[border], "-", column_widths, 0);
     out.Print(buffer);
   }
 
@@ -302,10 +292,9 @@ class PsqlAlignedRenderer : public PsqlRenderer {
         }
         if (has_line[c]) {
           auto& line = cell_lines[c];
-          auto spaces = column_widths[c] - line.width;
-          buffer.append(spaces / 2, ' ');
-          buffer.append(line.data, line.size);
-          buffer.append((spaces + 1) / 2, ' ');
+          duckdb::AppendAligned(buffer, {line.data, line.size}, line.width,
+                                column_widths[c],
+                                duckdb::ValueRenderAlignment::MIDDLE);
           has_line[c] = cells[c].Next(cell_lines[c]);
           more_lines = more_lines || has_line[c];
         } else {
@@ -476,10 +465,9 @@ class PsqlAlignedRenderer : public PsqlRenderer {
         if (border == 2) {
           buffer += ' ';
         }
-        buffer.append(header_line.data, header_line.size);
-        if (header_width > header_line.width) {
-          buffer.append(header_width - header_line.width, ' ');
-        }
+        duckdb::AppendAligned(buffer, {header_line.data, header_line.size},
+                              header_line.width, header_width,
+                              duckdb::ValueRenderAlignment::LEFT);
         header_complete = !header_lines.Next(header_line);
         if (border > 0 || header_multiline) {
           buffer += header_complete ? ' ' : '+';
@@ -707,13 +695,11 @@ class PsqlCsvRenderer : public PsqlRenderer {
       separator == '\\' || separator == '.' || field == "\\." ||
       specials.In(field) ||
       (!unambiguous && field == std::string_view(null_value, null_size));
-    if (!quote) {
+    if (quote) {
+      duckdb::AppendQuoted(&buffer, field, '"');
+    } else {
       buffer.append(field);
-      return;
     }
-    const idx_t at = buffer.size();
-    buffer.resize(at + field.size() + duckdb::CsvEscapes(field, '"', '"') + 2);
-    duckdb::CsvWriteQuoted(&buffer[at], field, '"', '"');
   }
 
   bool expanded;

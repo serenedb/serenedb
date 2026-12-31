@@ -38,6 +38,7 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -126,6 +127,15 @@ class PostingBatch
 
  public:
   using Base::kBlock;
+
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               const SegmentView& segment, const TermReader& field,
+               const ScoreArgs& args, IndexFeatures layout, bool bounds) {
+    static_assert(Scored);
+    SDB_ASSERT(!IsInline(meta));
+    this->OpenList(meta, doc_in, layout, bounds);
+    this->MakeScore(segment, field, args);
+  }
 
   doc_id_t Last() const noexcept { return _last; }
 

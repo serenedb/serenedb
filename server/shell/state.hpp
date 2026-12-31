@@ -470,29 +470,12 @@ struct ShellState {
   void StopInterruptWatcher();
 
   [[noreturn]] static void Exit(int exit_code);
-  static idx_t RenderLength(const char* str, idx_t str_len);
-  static idx_t RenderLength(duckdb::string_t str) {
-    return RenderLength(str.GetData(), str.GetSize());
-  }
-  static idx_t RenderLength(const std::string& str) {
-    return RenderLength(str.c_str(), str.size());
-  }
+  static idx_t RenderLength(std::string_view text);
   void SetBinaryMode();
   void SetTextMode();
   void SetTableName(const char* zName);
-  void Print(PrintOutput output, const char* str, idx_t len);
-  void Print(PrintOutput output, const char* str);
-  void Print(PrintOutput output, const std::string& str) {
-    Print(output, str.c_str(), str.size());
-  }
-  void Print(duckdb::string_t str) {
-    Print(PrintOutput::STDOUT, str.GetData(), str.GetSize());
-  }
-  void Print(const char* str) { Print(PrintOutput::STDOUT, str); }
-  void Print(const std::string& str) {
-    Print(PrintOutput::STDOUT, str.c_str(), str.size());
-  }
-  bool ColumnTypeIsInteger(const char* type);
+  void Print(PrintOutput output, std::string_view text);
+  void Print(std::string_view text) { Print(PrintOutput::STDOUT, text); }
   std::unique_ptr<ShellRenderer> GetRenderer();
   std::unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);
   SuccessState ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement,
@@ -672,7 +655,7 @@ struct ShellState {
   void HighlightSQL(std::string& sql);
   // Print a complete SQL statement directly to the output, applying syntax
   // highlighting when appropriate
-  void PrintSQL(const std::string& sql);
+  void PrintSQL(std::string sql);
   std::string ReadFileContents(FILE* f);
   std::string ReadFileContents(const std::string& filename);
 };

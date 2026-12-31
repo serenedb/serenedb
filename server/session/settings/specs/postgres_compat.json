@@ -1,0 +1,290 @@
+[
+  {
+    "name": "application_name",
+    "description": "Sets the application name to be reported in statistics and logs.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "archive_command",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "context": "internal"
+  },
+  {
+    "name": "archive_mode",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "off",
+    "context": "internal"
+  },
+  {
+    "name": "bytea_output",
+    "description": "Sets the output format for bytea.",
+    "type": "ENUM<irs::pg::ByteaOutput>",
+    "default_scope": "local",
+    "default_value": "hex",
+    "check": "OneOfEnum<irs::pg::ByteaOutput>",
+    "context": "user"
+  },
+  {
+    "name": "check_function_bodies",
+    "description": "Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "checkpoint_timeout",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "INTEGER",
+    "default_scope": "local",
+    "default_value": "300",
+    "context": "internal"
+  },
+  {
+    "name": "client_encoding",
+    "description": "Sets the client's character set encoding.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "UTF8",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "client_min_messages",
+    "description": "Sets the message levels that are sent to the client.",
+    "type": "ENUM<sdb::MessageLevel>",
+    "default_scope": "local",
+    "default_value": "notice",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "data_directory",
+    "description": "Shows the server directory.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "nullable": false,
+    "superuser_read": true,
+    "context": "internal"
+  },
+  {
+    "name": "DateStyle",
+    "description": "Sets the display format for date and time values.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "ISO, MDY",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "default_table_access_method",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "heap",
+    "check": "WarnNotEnforced",
+    "context": "user"
+  },
+  {
+    "name": "extra_float_digits",
+    "description": "Sets the number of digits displayed for floating-point values.",
+    "type": "INTEGER",
+    "reads_as": "int8_t",
+    "default_scope": "local",
+    "default_value": "1",
+    "check": "InRange<-15, 3>",
+    "context": "user"
+  },
+  {
+    "name": "idle_in_transaction_session_timeout",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "0",
+    "check": "WarnNotEnforced",
+    "context": "user"
+  },
+  {
+    "name": "in_hot_standby",
+    "description": "Shows whether hot standby is currently active.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "context": "internal"
+  },
+  {
+    "name": "integer_datetimes",
+    "description": "Shows whether datetimes are integer based.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "check": "WarnNotEnforced",
+    "context": "user"
+  },
+  {
+    "name": "IntervalStyle",
+    "description": "Sets the display format for interval values.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "postgres",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "lock_timeout",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "0",
+    "check": "WarnNotEnforced",
+    "context": "user"
+  },
+  {
+    "name": "max_identifier_length",
+    "description": "Shows the maximum identifier length. SereneDB keeps longer identifiers in full.",
+    "type": "INTEGER",
+    "default_scope": "local",
+    "default_function": true,
+    "context": "internal"
+  },
+  {
+    "name": "max_index_keys",
+    "description": "Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.",
+    "type": "INTEGER",
+    "default_scope": "local",
+    "default_value": "32",
+    "context": "internal"
+  },
+  {
+    "name": "max_parallel_workers_per_gather",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "INTEGER",
+    "default_scope": "local",
+    "default_value": "2",
+    "context": "user"
+  },
+  {
+    "name": "row_security",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "scram_iterations",
+    "description": "Sets the iteration count for SCRAM secret generation.",
+    "type": "INTEGER",
+    "default_scope": "local",
+    "default_value": "4096",
+    "check": "WarnNotEnforced",
+    "context": "user"
+  },
+  {
+    "name": "sdb_rendering",
+    "description": "The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.",
+    "type": "ENUM<sdb::Rendering>",
+    "default_scope": "local",
+    "default_value": "postgres",
+    "check": "OneOfEnum<sdb::Rendering>",
+    "context": "user"
+  },
+  {
+    "name": "server_encoding",
+    "description": "Shows the server (database) character set encoding.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "UTF8",
+    "context": "internal"
+  },
+  {
+    "name": "server_version",
+    "description": "Shows the server version.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_function": true,
+    "context": "internal"
+  },
+  {
+    "name": "server_version_num",
+    "description": "Shows the server version as an integer.",
+    "type": "INTEGER",
+    "default_scope": "local",
+    "default_function": true,
+    "context": "internal"
+  },
+  {
+    "name": "session_replication_role",
+    "description": "Sets the session's behavior for triggers and rewrite rules.",
+    "type": "ENUM<ReplicationRole>",
+    "default_scope": "local",
+    "default_value": "origin",
+    "check": "OneOfEnum<ReplicationRole>"
+  },
+  {
+    "name": "standard_conforming_strings",
+    "description": "Causes '...' strings to treat backslashes literally.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "check": "WarnNotEnforced",
+    "context": "user"
+  },
+  {
+    "name": "synchronize_seqscans",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "TimeZone",
+    "description": "Sets the time zone for displaying and interpreting time stamps.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "Etc/UTC",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "transaction_timeout",
+    "description": "Not used. Added for PostgreSQL compatibility only.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "0",
+    "check": "WarnNotEnforced",
+    "context": "user"
+  },
+  {
+    "name": "xmloption",
+    "description": "Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.",
+    "type": "ENUM<irs::pg::XmlOption>",
+    "default_scope": "local",
+    "default_value": "content",
+    "check": "OneOfEnum<irs::pg::XmlOption>",
+    "context": "user"
+  }
+]

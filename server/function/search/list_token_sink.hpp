@@ -38,12 +38,14 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
  public:
   ListTokenSink(duckdb::Vector& result, duckdb::VectorType type, uint32_t rows,
                 irs::TokenSink& writer)
-    : _result{result},
+    : _result{[&] -> duckdb::Vector& {
+        result.SetVectorType(type);
+        return result;
+      }()},
       _entries{
         duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result)},
       _validity{result.BufferMutable().GetValidityMask()},
       _writer{writer} {
-    _result.SetVectorType(type);
     duckdb::ListVector::SetListSize(_result, 0);
     std::fill_n(_entries, rows, duckdb::list_entry_t{0, 0});
     _writer.Discard();

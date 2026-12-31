@@ -989,27 +989,20 @@ AvroReader::AvroReader(AvroReaderGlobal& global_p)
   : global(global_p),
     header(global_p.source->header),
     window(*global_p.ranges),
-    decompressor(BufferAllocator::Get(global_p.context)) {
+    decompressor(BufferAllocator::Get(global_p.context)),
+    intake(window) {
   pushed_filters.Initialize(global.context, global.columns.filters);
   positions.resize(global.deferred * STANDARD_VECTOR_SIZE);
   targets.resize(global.fields.size());
-}
-
-AvroReader::~AvroReader() {
-  if (claimed && !loaded && global.ranges->Intake()) {
-    global.ranges->FailIntake();
-  }
-}
-
-bool AvroReader::Park(TableFunctionInput& input) {
-  return claimed && !loaded && !intake && global.ranges->Intake() &&
-         global.ranges->Park(range, input);
 }
 
 bool AvroReader::Claim() {
   claimed = false;
   if (!global.Claim(range)) {
     return false;
+  }
+  if (global.ranges->Intake()) {
+    intake.Reserve(range);
   }
   claimed = true;
   loaded = false;
@@ -1062,36 +1055,27 @@ void AvroReader::Load(optional_ptr<TableFunctionInput> input) {
 }
 
 void AvroReader::LoadIntake(optional_ptr<TableFunctionInput> input) {
-  if (!intake) {
-    intake.emplace(window);
-    if (!intake->Read(range, global.stream_bytes)) {
-      intake.reset();
-      claimed = false;
-      return;
-    }
-  }
-  const auto turn = intake->Claim(input);
+  const auto turn = intake.Take(global.stream_bytes, input);
   if (turn == RowTurn::PARKED) {
     return;
   }
-  absl::Cleanup done_intake = [this] { intake.reset(); };
   loaded = true;
   if (turn == RowTurn::ENDED) {
     claimed = false;
     return;
   }
-  const idx_t begin = intake->claim.begin;
+  const idx_t begin = intake.claim.begin;
   const idx_t read_to = window.Parted() ? window.PartsEnd() : window.read_to;
   idx_t end = CutBlocks(begin);
   if (read_to >= global.ranges->Size()) {
     end = read_to;
   } else if (end == begin) {
-    intake->CarryOn(RowSearch());
+    intake.CarryOn(RowSearch());
     global.Finish(range);
     claimed = false;
     return;
   }
-  intake->Cut(end);
+  intake.Cut(end);
   next_block = begin;
   range_end = end;
   searching = false;

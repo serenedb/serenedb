@@ -20,8 +20,8 @@
 
 #include <benchmark/benchmark.h>
 
-#include "iresearch/runtime/settings.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace {
 
@@ -34,7 +34,7 @@ void ByIndex(benchmark::State& state) {
   const auto& context = Context();
   for (auto _ : state) {
     benchmark::DoNotOptimize(
-      duckdb::Settings::Get<"sdb_levenshtein_max_terms", int32_t>(context));
+      duckdb::Settings::Get<duckdb::SdbLevenshteinMaxTermsSetting>(context));
   }
 }
 

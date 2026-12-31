@@ -11,8 +11,6 @@
 
 #include "server/formats/parquet/decoder/delta_length_byte_array.hpp"
 
-#include <memory>
-
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -32,10 +30,9 @@ namespace duckdb {
 class Vector;
 
 DeltaLengthByteArrayDecoder::DeltaLengthByteArrayDecoder(ColumnReader& reader)
-  : reader(reader), length_buffer(reader.encoding_buffers[0]) {}
-
-void DeltaLengthByteArrayDecoder::InitializePage() {
-  reads_lengths = reader.ReadsByteLengths();
+  : reader(reader),
+    length_buffer(reader.encoding_buffers[0]),
+    reads_lengths(reader.ReadsByteLengths()) {
   if (reader.Type().InternalType() != PhysicalType::VARCHAR && !reads_lengths) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Delta Length Byte Array encoding is only "
@@ -55,8 +52,6 @@ void DeltaLengthByteArrayDecoder::InitializePage() {
     total_string_length += length_data[i];
   }
   block.available(total_string_length);
-
-  length_idx = 0;
 }
 
 bool TouchesUtf8Boundary(const char* data, uint32_t len) {
@@ -68,9 +63,8 @@ bool TouchesUtf8Boundary(const char* data, uint32_t len) {
   return irs::utf8_utils::IsContinuation(first) || (last & 0x80) != 0;
 }
 
-void DeltaLengthByteArrayDecoder::Read(
-  std::shared_ptr<ResizeableBuffer>& block_ref, uint8_t* defines,
-  idx_t read_count, Vector& result, idx_t result_offset) {
+void DeltaLengthByteArrayDecoder::Read(uint8_t* defines, idx_t read_count,
+                                       Vector& result, idx_t result_offset) {
   if (reads_lengths) {
     if (defines) {
       ReadLengthsInternal<true>(defines, read_count, result, result_offset);
@@ -80,9 +74,9 @@ void DeltaLengthByteArrayDecoder::Read(
     return;
   }
   if (defines) {
-    ReadInternal<true>(block_ref, defines, read_count, result, result_offset);
+    ReadInternal<true>(defines, read_count, result, result_offset);
   } else {
-    ReadInternal<false>(block_ref, defines, read_count, result, result_offset);
+    ReadInternal<false>(defines, read_count, result, result_offset);
   }
 }
 
@@ -125,10 +119,11 @@ void DeltaLengthByteArrayDecoder::ReadLengthsInternal(
 }
 
 template<bool HAS_DEFINES>
-void DeltaLengthByteArrayDecoder::ReadInternal(
-  std::shared_ptr<ResizeableBuffer>& block_ref, uint8_t* const defines,
-  const idx_t read_count, Vector& result, const idx_t result_offset) {
-  auto& block = *block_ref;
+void DeltaLengthByteArrayDecoder::ReadInternal(uint8_t* const defines,
+                                               const idx_t read_count,
+                                               Vector& result,
+                                               const idx_t result_offset) {
+  auto& block = *reader.block;
   const auto length_data = reinterpret_cast<uint32_t*>(length_buffer.ptr);
 
   if constexpr (!HAS_DEFINES) {
@@ -193,7 +188,7 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
     string_column_reader.VerifyString(
       char_ptr_cast(start_ptr), NumericCast<uint32_t>(block.ptr - start_ptr));
   }
-  StringColumnReader::ReferenceBlock(result, block_ref);
+  StringColumnReader::ReferenceBlock(result, reader.block);
 }
 
 void DeltaLengthByteArrayDecoder::Skip(uint8_t* defines, idx_t skip_count) {

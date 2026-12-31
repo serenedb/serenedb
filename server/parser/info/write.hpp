@@ -64,8 +64,7 @@ class UpdateSetInfo {
 
   std::string ToString() const;
   std::unique_ptr<UpdateSetInfo> Copy() const;
-  static bool Equals(const std::unique_ptr<UpdateSetInfo>& left,
-                     const std::unique_ptr<UpdateSetInfo>& right);
+  bool Equals(const UpdateSetInfo& other) const;
 
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<UpdateSetInfo> Deserialize(Deserializer& deserializer);
@@ -80,8 +79,7 @@ class OnConflictInfo {
   static std::string_view ActionToString(OnConflictAction action) noexcept;
 
   std::unique_ptr<OnConflictInfo> Copy() const;
-  static bool Equals(const std::unique_ptr<OnConflictInfo>& left,
-                     const std::unique_ptr<OnConflictInfo>& right);
+  bool Equals(const OnConflictInfo& other) const;
 
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<OnConflictInfo> Deserialize(
@@ -97,7 +95,7 @@ class MergeIntoAction {
  public:
   std::string ToString() const;
   std::unique_ptr<MergeIntoAction> Copy() const;
-  static bool Equals(const MergeIntoAction& left, const MergeIntoAction& right);
+  bool Equals(const MergeIntoAction& other) const;
 
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<MergeIntoAction> Deserialize(

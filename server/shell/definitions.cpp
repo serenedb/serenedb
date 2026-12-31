@@ -284,7 +284,7 @@ void ShellState::Dump(std::span<const std::string> names) {
   }
 
   PrintSQL("BEGIN TRANSACTION;\n");
-  PrintSQL(dumped.before_rows);
+  PrintSQL(std::move(dumped.before_rows));
   const absl::Cleanup restore = [this, header = showHeader, before = mode,
                                  table = std::move(zDestTable)] mutable {
     showHeader = header;
@@ -298,7 +298,7 @@ void ShellState::Dump(std::span<const std::string> names) {
     zDestTable = std::move(table.insert_into);
     complete &= ExecuteSQL(table.read_from) == SuccessState::SUCCESS;
   }
-  PrintSQL(dumped.after_rows);
+  PrintSQL(std::move(dumped.after_rows));
   PrintSQL(complete ? "COMMIT;\n" : "ROLLBACK; -- due to errors\n");
 }
 
@@ -330,7 +330,7 @@ void ShellState::PrintDefinitions(std::optional<std::string_view> pattern,
     } else if (FormatSQL(create) != MetadataResult::SUCCESS) {
       continue;
     }
-    PrintSQL(create);
+    PrintSQL(std::move(create));
   }
 }
 

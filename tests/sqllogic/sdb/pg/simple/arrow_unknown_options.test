@@ -21,7 +21,7 @@ COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/arrow_unknown_options.arrows' (FORMAT 
 ----
 db error: ERROR: Unrecognized option "chunk_sizes" for arrows
 
-Candidate options: "chunk_size", "return_files", "return_stats", "row_group_size_bytes", "row_group_size"
+Candidate options: "chunk_size", "batch_size", "batch_size_bytes", "return_files", "return_stats"
 
 
 statement error

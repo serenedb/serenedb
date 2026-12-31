@@ -130,6 +130,35 @@ def test_a_table_beside_others_is_shown_once(shell):
     result = test.run()
     assert [result.stdout.count(table) for table in ('first', 'second', 'narrow')] == [1, 1, 1], result.stdout
 
+def test_table_frames(shell):
+    test = (
+        ShellTest(shell)
+        .statement('CREATE TABLE t1(a INTEGER NOT NULL, name VARCHAR NOT NULL)')
+        .statement('.tables')
+        .statement('DESCRIBE t1')
+    )
+
+    result = test.run()
+    result.check_stdout([
+        "── pg_temp ─── ",
+        "┌──────────────┐",
+        "│      t1      │",
+        "│              │",
+        "│ a    integer │",
+        "│ name varchar │",
+        "│              │",
+        "│    0 rows    │",
+        "└──────────────┘",
+    ])
+    result.check_stdout([
+        "┌───────────────────────┐",
+        "│          t1           │",
+        "│                       │",
+        "│ a    integer not null │",
+        "│ name varchar not null │",
+        "└───────────────────────┘",
+    ])
+
 def test_tables_rendering_large_database(shell):
     test = (
         ShellTest(shell)

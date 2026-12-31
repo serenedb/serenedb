@@ -2676,7 +2676,7 @@ TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
   std::vector<Identifier>& expected_names,
   std::vector<LogicalType>& expected_types, TableFunction single_file_function,
   TableFunctionMultiFileSettings settings,
-  std::initializer_list<BlockCodec> block_codecs) {
+  std::span<const BlockCodec> block_codecs) {
   auto info = input.info.Copy();
   TakeBlockCompressionOptions(info->options, block_codecs,
                               settings.reader_type);

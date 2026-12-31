@@ -3,7 +3,6 @@ target_sources(
     PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp
         arrow/ipc/array_stream.cpp
-        arrow/ipc/base_stream_reader.cpp
         arrow/ipc/codecs.cpp
         arrow/ipc/file_stream_reader.cpp
         arrow/ipc/stream_factory.cpp

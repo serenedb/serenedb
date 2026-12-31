@@ -61,9 +61,4 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPrepareStatement(
   return std::move(result);
 }
 
-std::vector<LogicalType> PEGTransformerFactory::TransformTypeList(
-  PEGTransformer& transformer, const std::vector<LogicalType>& type) {
-  return type;
-}
-
 }  // namespace duckdb

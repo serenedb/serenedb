@@ -82,64 +82,6 @@ std::string InsertQueryNode::ToString() const {
     SelectListToString(returning_list));
 }
 
-bool InsertQueryNode::Equals(const QueryNode* other_p) const {
-  if (this == other_p) {
-    return true;
-  }
-  if (!QueryNode::Equals(other_p)) {
-    return false;
-  }
-  auto& other = downCast<InsertQueryNode>(*other_p);
-  if (qualified_name != other.qualified_name || alias != other.alias) {
-    return false;
-  }
-  if (columns != other.columns) {
-    return false;
-  }
-  if (default_values != other.default_values) {
-    return false;
-  }
-  if (column_order != other.column_order || overriding != other.overriding) {
-    return false;
-  }
-  // compare select_statement
-  if (select_statement && other.select_statement) {
-    if (!select_statement->Equals(*other.select_statement)) {
-      return false;
-    }
-  } else if (select_statement || other.select_statement) {
-    return false;
-  }
-  return OnConflictInfo::Equals(on_conflict_info, other.on_conflict_info) &&
-         ParsedExpression::NamedListEquals(returning_list,
-                                           other.returning_list);
-}
-
-std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
-  auto result = std::make_unique<InsertQueryNode>();
-  result->qualified_name = qualified_name;
-  result->alias = alias;
-  result->reference = reference;
-  result->seen = seen;
-  result->node = node;
-  result->columns = columns;
-  result->default_values = default_values;
-  result->column_order = column_order;
-  result->overriding = overriding;
-  if (select_statement) {
-    result->select_statement =
-      downCast<SelectStatement>(select_statement->Copy());
-  }
-  for (auto& expr : returning_list) {
-    result->returning_list.push_back(expr->Copy());
-  }
-  if (on_conflict_info) {
-    result->on_conflict_info = on_conflict_info->Copy();
-  }
-  CopyProperties(*result);
-  return std::move(result);
-}
-
 optional_ptr<ExpressionListRef> InsertQueryNode::GetValuesList() const {
   if (!select_statement ||
       select_statement->node->type != QueryNodeType::SELECT_NODE ||

@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,13 +28,9 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "server/function/types/function.hpp"
+#include "server/function/types/xml_option.hpp"
 
 namespace irs::pg {
-
-enum class XmlOption : uint8_t {
-  Content,
-  Document,
-};
 
 std::optional<irs::pg::SqlErrorData> CheckXml(std::string_view text,
                                               XmlOption option);

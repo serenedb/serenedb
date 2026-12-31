@@ -21,6 +21,7 @@
 #include "server/network/pg/command_tag.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/info/alter.hpp"
@@ -110,14 +111,6 @@ duckdb::ObjectType TypeOf(const duckdb::CreateInfo& info) {
   using catalog::Kind;
   using duckdb::ObjectType;
   switch (info.kind) {
-    case Kind::Table:
-      return ObjectType::Table;
-    case Kind::View:
-      return ObjectType::View;
-    case Kind::Sequence:
-      return ObjectType::Sequence;
-    case Kind::Index:
-      return ObjectType::Index;
     case Kind::Type:
       return irs::utils::downCast<duckdb::CreateTypeInfo>(info).domain
                ? ObjectType::Domain
@@ -127,28 +120,11 @@ duckdb::ObjectType TypeOf(const duckdb::CreateInfo& info) {
                  catalog::FunctionDefinition::Type::Procedure
                ? ObjectType::Procedure
                : ObjectType::Function;
-    case Kind::Dictionary:
-      return ObjectType::Dictionary;
-    case Kind::Job:
-      return ObjectType::Job;
-    case Kind::Trigger:
-      return ObjectType::Trigger;
-    case Kind::Schema:
-      return ObjectType::Schema;
-    case Kind::Database:
-      return ObjectType::Database;
-    case Kind::Server:
-      return ObjectType::Server;
-    case Kind::Tablespace:
-      return ObjectType::Tablespace;
-    case Kind::Role:
-      return ObjectType::Role;
-    case Kind::Secret:
-      return ObjectType::Secret;
-    case Kind::Subscription:
-      return ObjectType::Subscription;
-    default:
-      SDB_UNREACHABLE();
+    default: {
+      const auto type = duckdb::ObjectTypeOf(info.kind);
+      SDB_ASSERT(duckdb::KindOf(type) == info.kind);
+      return type;
+    }
   }
 }
 

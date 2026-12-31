@@ -19,7 +19,6 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -33,15 +32,13 @@ namespace duckdb {
 std::map<idx_t, LogicalType> IcebergDataFile::GetFieldIdToTypeMapping(
   const IcebergSnapshotScanInfo& snapshot_info,
   const IcebergTableMetadata& metadata,
-  const irs::containers::FlatHashSet<int32_t>& partition_spec_ids) {
-  D_ASSERT(!partition_spec_ids.empty());
-  auto& partition_specs = metadata.GetPartitionSpecs();
+  std::span<const IcebergPartitionSpec* const> partition_specs) {
+  D_ASSERT(!partition_specs.empty());
   auto& schema = metadata.GetSchemaFromId(snapshot_info.schema_id);
 
   std::map<idx_t, LogicalType> partition_field_id_to_type;
-  for (auto& spec_id : partition_spec_ids) {
-    auto& partition_spec = partition_specs.at(spec_id);
-    auto& fields = partition_spec.GetFields();
+  for (const auto* partition_spec : partition_specs) {
+    auto& fields = partition_spec->GetFields();
 
     for (auto& field : fields) {
       auto type = IcebergPartitionConstants::GetType(field.source_id, schema,

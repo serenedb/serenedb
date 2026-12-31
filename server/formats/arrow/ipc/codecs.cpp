@@ -31,6 +31,11 @@
 namespace duckdb::ext_arrow {
 namespace {
 
+constexpr BlockCodec kBlockCodecs[] = {
+  BlockCodec::LZ4_FRAME,
+  BlockCodec::ZSTD,
+};
+
 ArrowIpcCompressionOptions FromCompression(const CopyCompression& compression) {
   ArrowIpcCompressionOptions result;
   if (compression.block) {
@@ -49,15 +54,13 @@ constexpr idx_t kParallelCompressBytes = 256 * 1024;
 ArrowIpcCompressionOptions ArrowIpcCompressionOptions::Parse(
   optional_ptr<const Value> compression, optional_ptr<const Value> level) {
   return FromCompression(ParseCompressionOptions(
-    compression, level, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD}, std::nullopt,
-    "Arrow IPC"));
+    compression, level, kBlockCodecs, std::nullopt, "Arrow IPC"));
 }
 
 ArrowIpcCompressionOptions ArrowIpcCompressionOptions::Parse(
   const identifier_map_t<std::vector<Value>>& options) {
   return FromCompression(
-    ParseCompressionOptions(options, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD},
-                            std::nullopt, "Arrow IPC"));
+    ParseCompressionOptions(options, kBlockCodecs, std::nullopt, "Arrow IPC"));
 }
 
 ArrowIpcBodyCompressor::ArrowIpcBodyCompressor(

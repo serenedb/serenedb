@@ -17,36 +17,7 @@
 #include "iresearch/utils/icu/datetime/astronomy.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
-
-static const int32_t CHINESE_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {1, 1, 83333, 83333},                    // ERA
-  {1, 1, 60, 60},                          // YEAR
-  {0, 0, 11, 11},                          // MONTH
-  {1, 1, 50, 55},                          // WEEK_OF_YEAR
-  {-1, -1, -1, -1},                        // WEEK_OF_MONTH
-  {1, 1, 29, 30},                          // DATE
-  {1, 1, 353, 385},                        // DAY_OF_YEAR
-  {-1, -1, -1, -1},                        // DAY_OF_WEEK
-  {-1, -1, 5, 5},                          // DAY_OF_WEEK_IN_MONTH
-  {-1, -1, -1, -1},                        // AM_PM
-  {-1, -1, -1, -1},                        // HOUR
-  {-1, -1, -1, -1},                        // HOUR_OF_DAY
-  {-1, -1, -1, -1},                        // MINUTE
-  {-1, -1, -1, -1},                        // SECOND
-  {-1, -1, -1, -1},                        // MILLISECOND
-  {-1, -1, -1, -1},                        // ZONE_OFFSET
-  {-1, -1, -1, -1},                        // DST_OFFSET
-  {-5000000, -5000000, 5000000, 5000000},  // YEAR_WOY
-  {-1, -1, -1, -1},                        // DOW_LOCAL
-  {-5000000, -5000000, 5000000, 5000000},  // EXTENDED_YEAR
-  {-1, -1, -1, -1},                        // JULIAN_DAY
-  {-1, -1, -1, -1},                        // MILLISECONDS_IN_DAY
-  {0, 0, 1, 1},                            // IS_LEAP_MONTH
-  {0, 0, 11, 12},                          // ORDINAL_MONTH
-};
+namespace duckdb::datetime {
 
 //! The Gregorian year that the extended years are counted from, and the one the
 //! sixty year cycles are counted from
@@ -63,42 +34,42 @@ static constexpr int32_t SYNODIC_GAP = 25;
 // The months of this calendar are identified by a month and a leap month flag
 // rather than by a number alone, so a set leap month flag has to select the day
 // of the month.
-static const int32_t CHINESE_DATE_1[] = {CAL_DATE, FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_2[] = {CAL_WEEK_OF_YEAR, CAL_DAY_OF_WEEK,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_3[] = {CAL_WEEK_OF_MONTH, CAL_DAY_OF_WEEK,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_4[] = {
-  CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK, FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_5[] = {CAL_WEEK_OF_YEAR, CAL_DOW_LOCAL,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_6[] = {CAL_WEEK_OF_MONTH, CAL_DOW_LOCAL,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_7[] = {
-  CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL, FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_8[] = {CAL_DAY_OF_YEAR,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_9[] = {
-  FieldCalendar::RESOLVE_REMAP | CAL_DATE, CAL_IS_LEAP_MONTH,
-  FieldCalendar::RESOLVE_STOP};
-static const int32_t* const CHINESE_DATE_GROUP_1[] = {
+constexpr int32_t CHINESE_DATE_1[] = {CAL_DATE, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_2[] = {CAL_WEEK_OF_YEAR, CAL_DAY_OF_WEEK,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_3[] = {CAL_WEEK_OF_MONTH, CAL_DAY_OF_WEEK,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_4[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_5[] = {CAL_WEEK_OF_YEAR, CAL_DOW_LOCAL,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_6[] = {CAL_WEEK_OF_MONTH, CAL_DOW_LOCAL,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_7[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_8[] = {CAL_DAY_OF_YEAR,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_9[] = {FieldCalendar::RESOLVE_REMAP | CAL_DATE,
+                                      CAL_IS_LEAP_MONTH,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* CHINESE_DATE_GROUP_1[] = {
   CHINESE_DATE_1, CHINESE_DATE_2, CHINESE_DATE_3, CHINESE_DATE_4,
   CHINESE_DATE_5, CHINESE_DATE_6, CHINESE_DATE_7, CHINESE_DATE_8,
   CHINESE_DATE_9, nullptr};
 
-static const int32_t CHINESE_DATE_10[] = {CAL_WEEK_OF_YEAR,
-                                          FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_11[] = {CAL_WEEK_OF_MONTH,
-                                          FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_12[] = {CAL_DAY_OF_WEEK_IN_MONTH,
-                                          FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_13[] = {
+constexpr int32_t CHINESE_DATE_10[] = {CAL_WEEK_OF_YEAR,
+                                       FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_11[] = {CAL_WEEK_OF_MONTH,
+                                       FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_12[] = {CAL_DAY_OF_WEEK_IN_MONTH,
+                                       FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_13[] = {
   FieldCalendar::RESOLVE_REMAP | CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
   FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_14[] = {
+constexpr int32_t CHINESE_DATE_14[] = {
   FieldCalendar::RESOLVE_REMAP | CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
   FieldCalendar::RESOLVE_STOP};
-static const int32_t* const CHINESE_DATE_GROUP_2[] = {
+constexpr const int32_t* CHINESE_DATE_GROUP_2[] = {
   CHINESE_DATE_10, CHINESE_DATE_11, CHINESE_DATE_12,
   CHINESE_DATE_13, CHINESE_DATE_14, nullptr};
 
@@ -107,11 +78,6 @@ static const FieldCalendar::ResolutionGroup CHINESE_DATE_PRECEDENCE[] = {
 
 FieldCalendar::ResolutionTable ChineseCalendar::GetDatePrecedence() const {
   return CHINESE_DATE_PRECEDENCE;
-}
-
-int32_t ChineseCalendar::HandleGetLimit(CalendarField field,
-                                        LimitType type) const {
-  return CHINESE_LIMITS[field][int32_t(type)];
 }
 
 //===--------------------------------------------------------------------===//
@@ -155,8 +121,8 @@ double ChineseCalendar::DaysToMillis(double days) const {
 }
 
 double ChineseCalendar::MillisToDays(double millis) const {
-  return FloorDiv::Divide(millis + double(GetAstronomerOffset(millis)),
-                          double(MILLIS_PER_DAY));
+  return std::floor((millis + double(GetAstronomerOffset(millis))) /
+                    double(MILLIS_PER_DAY));
 }
 
 //===--------------------------------------------------------------------===//
@@ -212,7 +178,7 @@ int32_t ChineseCalendar::WinterSolstice(int32_t gyear) const {
   }
   // search forward from the first of December, which is always before the
   // solstice
-  const auto millis = DaysToMillis(double(Grego::FieldsToDay(gyear, 11, 1)));
+  const auto millis = DaysToMillis(double(AnyCivilToDay(gyear, 12)));
   Astronomer astronomer(millis);
   const auto days =
     MillisToDays(astronomer.GetSunTime(Astronomer::WINTER_SOLSTICE, true));
@@ -364,8 +330,8 @@ void ChineseCalendar::HandleComputeFields(int32_t julian_day) {
   }
 
   const auto dom = days - month_info.this_moon + 1;
-  int32_t year_of_cycle;
-  auto cycle = FloorDiv::Divide(cycle_year - 1, 60, year_of_cycle);
+  auto year_of_cycle = DateTrunc::FloorMod(cycle_year - 1, 60);
+  auto cycle = DateTrunc::FloorDiv(cycle_year - 1, 60);
 
   auto new_year = NewYear(gyear);
   if (days < new_year) {
@@ -378,9 +344,8 @@ void ChineseCalendar::HandleComputeFields(int32_t julian_day) {
   year_of_cycle++;
   const auto doy = days - new_year + 1;
 
-  eyear = std::min(
-    std::max(eyear, HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MINIMUM)),
-    HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MAXIMUM));
+  static constexpr auto& YEARS = LIMITS[CAL_EXTENDED_YEAR];
+  eyear = std::clamp(eyear, YEARS.front(), YEARS.back());
 
   InternalSet(CAL_MONTH, month_info.month - 1);
   InternalSet(CAL_ORDINAL_MONTH, month_info.ordinal_month);
@@ -412,15 +377,8 @@ int32_t ChineseCalendar::HandleGetExtendedYear() {
 
 int64_t ChineseCalendar::ComputeMonthStart(int32_t eyear, int32_t month,
                                            bool is_leap_month) const {
-  // move a month outside of the year into range, adjusting the year with it
-  if (month < 0 || month > 11) {
-    const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-    if (years < std::numeric_limits<int32_t>::min() ||
-        years > std::numeric_limits<int32_t>::max()) {
-      Fail();
-      return 0;
-    }
-    eyear = int32_t(years);
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
 
   const auto new_year = NewYear(eyear);
@@ -428,8 +386,7 @@ int64_t ChineseCalendar::ComputeMonthStart(int32_t eyear, int32_t month,
   if (HasFailedInternal()) {
     return 0;
   }
-  int16_t unused_doy;
-  const auto month_year = Grego::DayToYear(new_moon, unused_doy);
+  const auto month_year = AnyDayToCivil(new_moon).year;
   const auto month_info = ComputeMonthInfo(month_year, new_moon);
   if (HasFailedInternal()) {
     return 0;
@@ -462,11 +419,6 @@ int32_t ChineseCalendar::GetMonthLength(int32_t eyear, int32_t month,
   }
   start = start - JULIAN_1970_CE + 1;
   return NewMoonNear(start + SYNODIC_GAP, true) - start;
-}
-
-int32_t ChineseCalendar::HandleGetMonthLength(int32_t eyear,
-                                              int32_t month) const {
-  return GetMonthLength(eyear, month, InternalGet(CAL_IS_LEAP_MONTH) == 1);
 }
 
 int32_t ChineseCalendar::GetActualMaximum(CalendarField field) {
@@ -535,5 +487,4 @@ void ChineseCalendar::AddChecked(CalendarField field, int32_t amount) {
   OffsetMonth(day - dom + 1, dom, amount);
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

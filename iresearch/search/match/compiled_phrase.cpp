@@ -28,6 +28,7 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/search/match/phrase_open_gap_matcher.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
@@ -89,7 +90,7 @@ TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
   }
   return MakeTermPredicate([separator = bstring{separator},
                             word = std::move(pattern)](bytes_view term) {
-    return term.find(separator) == bytes_view::npos && word->Accepts(term);
+    return !term.contains(separator) && word->Accepts(term);
   });
 }
 
@@ -127,6 +128,16 @@ void LayoutSlop(CompiledPhrase& phrase) {
   }
   detail::slop::BuildGroupPairs(
     n, [&](size_t i) { return groups[i]; }, slop.pairs);
+}
+
+PosAttr::value_t MaxSpanOf(const ByPhraseOptions& phrase) noexcept {
+  uint64_t widest = !phrase.empty();
+  for (const auto& info : phrase) {
+    widest += info.offs_max;
+  }
+  return widest > phrase.max_width()
+           ? detail::open_gap::SpanOf(phrase.max_width())
+           : pos_limits::eof();
 }
 
 void LayoutAutomaton(CompiledPhrase& phrase) {
@@ -265,9 +276,11 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
                                std::vector<std::vector<bstring>> expanded,
                                std::span<const PhraseWordStat> words)
   : slop{.max = phrase.slop()},
-    open{absl::c_any_of(phrase, [](const auto& info) {
-      return pos_limits::IsOpenGap(info.offs_max);
-    })} {
+    max_span{MaxSpanOf(phrase)},
+    open{phrase.max_width() != 0 ||
+         absl::c_any_of(phrase, [](const auto& info) {
+           return pos_limits::IsOpenGap(info.offs_max);
+         })} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
   SDB_ASSERT(!open || slop.max == 0);
   const auto n = static_cast<uint32_t>(WordCount(phrase));
@@ -345,7 +358,9 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
     }
     return;
   }
-  LayoutAutomaton(*this);
+  if (pos_limits::eof(max_span)) {
+    LayoutAutomaton(*this);
+  }
   anchor = AnchorOf(slots, words);
 }
 

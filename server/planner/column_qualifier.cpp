@@ -28,7 +28,10 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/search_path.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -152,7 +155,7 @@ void SpellField(Binder& binder, const LogicalType& type,
   if (is_recorded) {
     recorder->Name(field.node, field.parts_behind, Identifier{match.name});
   }
-  written = std::string{match.name};
+  written = match.name;
 }
 
 void ReplaceColumns(
@@ -441,7 +444,7 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveInBody(
 }
 
 ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
-  const ColumnRefExpression& column, ErrorData& error) {
+  const ColumnRefExpression& column, ColumnError& error) {
   auto& scope = _binder.bind_context;
   auto macro = _binder.macro_binding;
   const std::span<const Identifier> parts{column.ColumnNames()};
@@ -520,7 +523,8 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
     }
   }
   if (report_errors) {
-    error = scope.NotFound(QualifiedNameView{parts.first(best)}, parts[best]);
+    error = {.error = std::make_unique<irs::pg::SqlErrorData>(scope.NotFound(
+               QualifiedNameView{parts.first(best)}, parts[best]))};
   }
   return {};
 }
@@ -538,8 +542,25 @@ bool ColumnQualifier::IsColumnOfEnclosingTable(
          table.only->NameOf(Sought(column, table_parts));
 }
 
+ColumnError ColumnNotFound(const Identifier& name,
+                           std::vector<Identifier> similar) {
+  auto error = std::make_unique<irs::pg::SqlErrorData>(
+    similar.empty()
+      ? SQL_ERROR_DATA(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("Referenced column \"", name.GetIdentifierName(),
+                  "\" was not found because the FROM clause is missing"))
+      : SQL_ERROR_DATA(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("Referenced column \"", name.GetIdentifierName(),
+                  "\" not found in FROM clause!",
+                  StringUtil::CandidatesMessage(IdentifiersToStrings(similar),
+                                                "Candidate bindings"))));
+  return {.error = std::move(error), .similar = std::move(similar)};
+}
+
 ColumnQualifier::Resolved ColumnQualifier::Resolve(
-  const ColumnRefExpression& column, ErrorData& error) {
+  const ColumnRefExpression& column, ColumnError& error) {
   if (body_parameters) {
     return ResolveInBody(column);
   }
@@ -558,8 +579,7 @@ ColumnQualifier::Resolved ColumnQualifier::Resolve(
   }
   if (!resolved && report_errors) {
     const auto& name = column.GetColumnName();
-    error = ErrorData(BinderException::ColumnNotFound(
-      name, _binder.bind_context.GetSimilarBindings(name)));
+    error = ColumnNotFound(name, _binder.bind_context.GetSimilarBindings(name));
   }
   return resolved;
 }
@@ -699,12 +719,12 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ColumnOfRow(
   }
   auto& reference = *row[column.position].GetExpressionMutable();
   reference.node = field.node;
-  ErrorData error;
+  ColumnError error;
   return QualifyColumnName(downCast<ColumnRefExpression>(reference), error);
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(
-  ColumnRefExpression& column, ErrorData& error) {
+  ColumnRefExpression& column, ColumnError& error) {
   auto [qualified, name, used_parts] = Resolve(column, error);
   const bool parameter = column.MacroParameter().IsValid();
   if (!qualified) {
@@ -747,7 +767,7 @@ void ColumnQualifier::QualifyColumnNames(
       if (SpellLambdaParameter(column, lambda_params)) {
         return;
       }
-      ErrorData error;
+      ColumnError error;
       if (auto qualified = QualifyColumnName(column, error)) {
         replace(std::move(qualified));
       }
@@ -862,7 +882,7 @@ FoundFunctions ColumnQualifier::QualifyFunction(
     auto column = QualifierOf(_binder, function);
     std::unique_ptr<ParsedExpression> argument;
     if (!SpellLambdaParameter(*column, lambda_params)) {
-      ErrorData error;
+      ColumnError error;
       argument = QualifyColumnName(*column, error);
     }
     if (!argument) {

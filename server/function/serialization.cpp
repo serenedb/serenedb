@@ -25,8 +25,9 @@
 #include <algorithm>
 #include <utility>
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -51,15 +52,17 @@ catalog::Oid SchemaOf(const Function& function) {
 template<typename Function, typename Callback>
 void Write(Serializer& serializer, catalog::Oid schema,
            const Function& function, optional_ptr<FunctionData> bind_data,
-           Callback* write) {
+           Callback* write, bool reads = false) {
   serializer.WriteProperty(501, "arguments", function.GetArguments());
   serializer.WriteProperty(502, "name", function.GetName());
   serializer.WritePropertyWithDefault(503, "schema", schema, kDefaultSchema);
   serializer.WritePropertyWithDefault(504, "named_arguments",
                                       function.GetNamedArguments());
-  if (write) {
+  if (write || reads) {
     serializer.WriteObject(505, "function_data", [&](Serializer& object) {
-      write(object, bind_data, function);
+      if (write) {
+        write(object, bind_data, function);
+      }
     });
   }
 }
@@ -108,10 +111,10 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
   }
   auto& context = deserializer.Get<ClientContext&>();
   const auto& functions = object->template As<Definition>().functions;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen = ChooseOverload(context, name, functions, given, error);
   if (!chosen.IsValid()) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   const auto& definition = functions.GetFunctionByOffset(chosen.GetIndex());
 
@@ -149,14 +152,14 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
 void WriteFunction(Serializer& serializer, const BoundScalarFunction& function,
                    optional_ptr<FunctionData> bind_data) {
   Write(serializer, SchemaOf(function), function, bind_data,
-        function.GetSerializeCallback());
+        function.GetSerializeCallback(), function.GetDeserializeCallback());
 }
 
 void WriteFunction(Serializer& serializer,
                    const BoundAggregateFunction& function,
                    optional_ptr<FunctionData> bind_data) {
   Write(serializer, kDefaultSchema, function, bind_data,
-        function.GetSerializeCallback());
+        function.GetSerializeCallback(), function.GetDeserializeCallback());
 }
 
 void WriteFunction(Serializer& serializer, const BoundWindowFunction& function,
@@ -169,6 +172,12 @@ void WriteFunction(Serializer& serializer, const BoundTableFunction& function,
                    optional_ptr<FunctionData> bind_data) {
   Write(serializer, SchemaOf(function), function, bind_data,
         function.serialize);
+}
+
+std::unique_ptr<FunctionData> TakeReturnType(Deserializer& deserializer,
+                                             BoundScalarFunction& function) {
+  function.SetReturnType(deserializer.Get<const LogicalType&>());
+  return nullptr;
 }
 
 ResolvedFunction<BoundScalarFunction> ReadScalarFunction(

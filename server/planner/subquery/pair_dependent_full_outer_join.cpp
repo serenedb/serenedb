@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/window/functions.hpp"
@@ -155,8 +157,9 @@ static PairDependentJoinSide PreparePairDependentJoinSide(
     }
   }
   if (result.domain_positions.empty()) {
-    throw InternalException(
-      "Pair-dependent FULL OUTER join side has no domain bindings");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Pair-dependent FULL OUTER join side has no domain bindings"));
   }
   if (preserve_row_identity) {
     result.domain_positions.push_back(result.bindings.size() - 1);
@@ -323,17 +326,13 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
     std::move(right_with_match), std::move(final_conditions));
 
   std::vector<std::unique_ptr<Expression>> output_expressions;
-  for (idx_t i = 0; i < left_ref.payload_bindings.size(); i++) {
-    output_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-      left_side.types[i], left_ref.payload_bindings[i]));
-  }
-  for (idx_t i = 0; i < right_ref.payload_bindings.size(); i++) {
-    output_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-      right_side.types[i], right_ref.payload_bindings[i]));
-  }
+  AppendColumnRefs(output_expressions, left_ref.payload_bindings,
+                   left_side.types);
+  AppendColumnRefs(output_expressions, right_ref.payload_bindings,
+                   right_side.types);
   auto output = std::make_unique<LogicalProjection>(
-    binder.GenerateTableIndex(), std::move(output_expressions));
-  output->children.push_back(std::move(final_join));
+    binder.GenerateTableIndex(), std::move(output_expressions),
+    std::move(final_join));
   auto output_bindings = output->GetColumnBindings();
 
   PairDependentJoinPlan result;

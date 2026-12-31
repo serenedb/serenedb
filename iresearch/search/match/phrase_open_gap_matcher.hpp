@@ -32,6 +32,7 @@
 #include "iresearch/search/match/phrase_matcher.hpp"
 #include "iresearch/search/match/phrase_scaled_matcher.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -92,6 +93,10 @@ PosAttr::value_t SeekTo(Cursors& cur, size_t i, uint64_t target) {
            : pos_limits::eof();
 }
 
+constexpr PosAttr::value_t SpanOf(PosAttr::value_t max_width) noexcept {
+  return max_width != 0 ? max_width - 1 : pos_limits::eof();
+}
+
 template<typename Cursors, typename GapOf>
 bool Exists(Cursors& cur, size_t size, GapOf&& gap_of) {
   auto pos = cur.Start(0);
@@ -105,8 +110,8 @@ template<bool Offs, bool HasBoost, typename Cursors, typename GapOf,
          typename Collect>
 IRS_FORCE_INLINE MatchResult Match(Cursors& cur,
                                    std::span<Slot<HasBoost>> slots,
-                                   GapOf&& gap_of, bool early_exit,
-                                   Collect&& collect) {
+                                   GapOf&& gap_of, PosAttr::value_t max_span,
+                                   bool early_exit, Collect&& collect) {
   SDB_ASSERT(slots.size() > 1);
   const auto last = slots.size() - 1;
   PosAttr::value_t least_span = 0;
@@ -153,11 +158,13 @@ IRS_FORCE_INLINE MatchResult Match(Cursors& cur,
           std::min(prev.strongest.Boost(pos, gap.offs_max), cur.Boost(i));
       }
       if (i == last) {
-        counted = chain.start;
-        CountMatch(res, pos - chain.start - least_span, chain.boost);
-        collect(chain);
-        if (early_exit) {
-          break;
+        if (pos - chain.start <= max_span) {
+          counted = chain.start;
+          CountMatch(res, pos - chain.start - least_span, chain.boost);
+          collect(chain);
+          if (early_exit) {
+            break;
+          }
         }
       } else {
         slot.chain = chain;
@@ -194,7 +201,10 @@ class PhraseOpenGapMatcher
  public:
   using Traits = Base::Traits;
 
-  explicit PhraseOpenGapMatcher(size_t size) : Base{size}, _slots{size} {}
+  explicit PhraseOpenGapMatcher(size_t size, PosAttr::value_t max_width)
+    : Base{size},
+      _max_span{detail::open_gap::SpanOf(max_width)},
+      _slots{size} {}
 
   void Finish() {
     SDB_ASSERT(_pos.size() >= 2);
@@ -218,7 +228,7 @@ class PhraseOpenGapMatcher
       }
     }
     return this->Take(detail::open_gap::Match<Offs, HasBoost>(
-      cur, std::span{_slots.data(), _slots.size()}, gap_of, !HasFreq,
+      cur, std::span{_slots.data(), _slots.size()}, gap_of, _max_span, !HasFreq,
       [&](const detail::open_gap::Chain& chain) {
         if constexpr (Offs) {
           _occurrences.push_back(
@@ -244,8 +254,9 @@ class PhraseOpenGapMatcher
   }
 
  private:
-  containers::Fixed<detail::open_gap::Slot<HasBoost>, N> _slots;
+  PosAttr::value_t _max_span;
   bool _all_open = false;
+  containers::Fixed<detail::open_gap::Slot<HasBoost>, N> _slots;
 };
 
 template<typename Input, bool Offs, bool HasFreq, size_t N = 0>

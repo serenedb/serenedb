@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <deque>
 #include <utility>
 #include <vector>
@@ -20,7 +22,6 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -37,11 +38,9 @@
 namespace duckdb {
 
 class BaseTreeRenderer;
-class ExpressionExecutor;
 class ProfilingNode;
 class PhysicalOperator;
 class TreeRenderer;
-class SQLStatement;
 struct MetricsTimer;
 class OperatorProfiler;
 
@@ -87,7 +86,7 @@ class QueryProfiler {
                                   std::reference_wrapper<ProfilingNode>>;
 
  public:
-  explicit QueryProfiler(ClientContext& context);
+  explicit QueryProfiler(ClientContext& context_p) : context(context_p) {}
 
  public:
   bool IsEnabled() const;
@@ -126,12 +125,16 @@ class QueryProfiler {
   }
   //! Start a timer for a string-keyed metric (use the template overload when
   //! possible).
-  MetricsTimer StartTimerInternal(std::string key);
+  MetricsTimer StartTimerInternal(std::string key) {
+    return MetricsTimer(query_metrics, std::move(key), IsEnabled());
+  }
 
-  void StartExplainAnalyze();
+  void StartExplainAnalyze() { is_explain_analyze = true; }
 
   //! Adds the timings gathered by an OperatorProfiler to this query profiler
   void Flush(OperatorProfiler& profiler);
+  static void FlushOperator(ExecutionContext& context,
+                            const PhysicalOperator& op);
   //! Adds the top level query information to the global profiler.
   void SetBlockedTime(const double& blocked_thread_time);
   //! Record the peak bytes a streaming result buffered. Called just before the
@@ -143,7 +146,8 @@ class QueryProfiler {
   //! Render the framed query tree (total time + operator tree) into the given
   //! sink. Folding/expansion of the tree is controlled by the renderer
   //! (configured via the profiling renderer settings), not here.
-  void RenderQueryTree(BaseTreeRenderer& ss) const;
+  void RenderQueryTree(BaseTreeRenderer& ss,
+                       const ExplainParts& parts = {}) const;
 
   //! Render the profiler output as a string, formatted based on the given
   //! ProfilerPrintFormat (or the configured default profiler format when
@@ -167,17 +171,19 @@ class QueryProfiler {
     return JSONSanitize(std::string_view(text));
   }
   static std::string DrawPadded(std::string_view str, idx_t width);
-  std::string ToJSON() const;
+  std::string ToJSON(const ExplainParts& parts = {}) const;
   void WriteToFile(const char* path, std::string& info) const;
 
   //! Returns true if the last query produced a profiling tree (i.e. profiling
   //! was enabled and the query succeeded)
-  bool HasRoot() const;
+  bool HasRoot() const { return root != nullptr; }
 
  private:
   std::unique_ptr<ProfilingNode> CreateTree(const PhysicalOperator& root,
                                             const idx_t depth = 0);
-  void Render(const ProfilingNode& node, BaseTreeRenderer& str) const;
+  void RenderSummary(BaseTreeRenderer& ss) const;
+  void Render(const ProfilingNode& node, BaseTreeRenderer& str,
+              const ExplainParts& parts) const;
   //! Render the profiler output to a string via the given renderer (nullptr
   //! renders nothing), handling the disabled case. Used for the programmatic /
   //! string paths.
@@ -187,30 +193,20 @@ class QueryProfiler {
   //! terminal-print paths.
   void PrintProfilerOutput(optional_ptr<TreeRenderer> renderer) const;
 
- public:
-  //! Provides access to the root of the query tree, but ensures there are no
-  //! concurrent modifications This can be useful when implementing continuous
-  //! profiling or making customizations
-  void GetRootUnderLock(
-    const std::function<void(optional_ptr<ProfilingNode>)>& callback) {
-    absl::MutexLock guard(lock);
-    callback(root.get());
-  }
-
  private:
   ClientContext& context;
 
   //! Whether or not the query profiler is running
-  bool running;
+  bool running{false};
 
   //! Whether or not the query requires profiling
-  bool query_requires_profiling;
+  bool query_requires_profiling{false};
   //! Whether or not we are running as part of a explain_analyze query
-  bool is_explain_analyze;
+  bool is_explain_analyze{false};
   bool query_running = false;
   bool profiles_query = false;
   //! Whether root metrics have been finalized for output
-  bool metrics_finalized;
+  bool metrics_finalized{false};
   //! The lock used for accessing the global query profiler or flushing
   //! information to it from a thread
   mutable absl::Mutex lock;
@@ -229,7 +225,6 @@ class QueryProfiler {
   TreeMap tree_map;
 
  public:
-  const TreeMap& GetTreeMap() const { return tree_map; }
   //! Top-level query metrics (total/CPU time, bytes read/written, ...), for
   //! renderers that surface a query summary.
   const QueryMetrics& GetQueryMetrics() const { return query_metrics; }
@@ -251,7 +246,8 @@ class QueryProfiler {
   //! held).
   void ToLogInternal() const;
 
-  std::unique_ptr<QueryProfileResult> ToResultTree() const;
+  std::unique_ptr<QueryProfileResult> ToResultTree(
+    const ExplainParts& parts) const;
 
   //! Check whether or not an operator type requires query profiling. If none of
   //! the ops in a query require profiling no profiling information is output.

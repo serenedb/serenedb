@@ -16,8 +16,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/limits.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -58,13 +58,11 @@ Allocator& ArenaMemory(ParserOptions& options) {
 Parser::Parser(ParserOptions options_p)
   : options(options_p), parse_results(ArenaMemory(options)) {}
 
-Parser::~Parser() = default;
-
 Parser Parser::GetBuiltinParser() { return Parser(ParserOptions{}); }
 
-//! Throw a ParserException if `query` contains invalid UTF-8, so the tokenizer
-//! never reads past bad bytes (a bad-byte query can otherwise recurse the
-//! tokenizer -- see ossfuzz clusterfuzz-test-24).
+//! Throw if `query` contains invalid UTF-8, so the tokenizer never reads past
+//! bad bytes (a bad-byte query can otherwise recurse the tokenizer -- see
+//! ossfuzz clusterfuzz-test-24).
 void Parser::VerifyUTF8(std::string_view query) {
   irs::utf8_utils::UnicodeInvalidReason reason =
     irs::utf8_utils::UnicodeInvalidReason::InvalidUnicode;
@@ -78,9 +76,10 @@ void Parser::VerifyUTF8(std::string_view query) {
     reason == irs::utf8_utils::UnicodeInvalidReason::ByteMismatch
       ? "byte sequence mismatch"
       : "invalid unicode";
-  throw ParserException::SyntaxError(
-    query, absl::StrCat("Invalid UTF-8 in query (", reason_str, ")"),
-    optional_idx(NumericCast<idx_t>(invalid_pos)));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+    ERR_MSG("Invalid UTF-8 in query (", reason_str, ")"),
+    CURSOR_POS(QueryLocation(NumericCast<idx_t>(invalid_pos), 0)));
 }
 
 namespace {
@@ -231,8 +230,8 @@ static void VerifyStatementDepth(SQLStatement& statement,
   }
 }
 
-static ParserException SyntaxError(const TokenIterator& token_iterator,
-                                   idx_t max_token_index) {
+[[noreturn]] static void ThrowSyntaxError(const TokenIterator& token_iterator,
+                                          idx_t max_token_index) {
   auto error_token_idx = std::min(max_token_index, token_iterator.Size() - 1);
   // Walk back past the EOI sentinel so the error message names a real token.
   if (error_token_idx > 0 && token_iterator.GetToken(error_token_idx).type ==
@@ -240,10 +239,10 @@ static ParserException SyntaxError(const TokenIterator& token_iterator,
     error_token_idx--;
   }
   auto& error_token = token_iterator.GetToken(error_token_idx);
-  return ParserException::SyntaxError(
-    token_iterator.ToString(),
-    absl::StrCat("syntax error at or near \"", error_token.text, "\""),
-    QueryLocation(error_token.offset, error_token.text.size()));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG("syntax error at or near \"", error_token.text, "\""),
+    CURSOR_POS(QueryLocation(error_token.offset, error_token.text.size())));
 }
 
 std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
@@ -256,7 +255,7 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
       MatchStatement(CompiledGrammar::Base().GetMatchProgram(), token_iterator,
                      parse_results, max_token_index);
     if (!match_result) {
-      throw SyntaxError(token_iterator, max_token_index);
+      ThrowSyntaxError(token_iterator, max_token_index);
     }
     const auto statement_offset =
       Tokenizer::SkipWhitespace(query, next_statement_offset);
@@ -282,7 +281,7 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
       ExpressionDepthCheck check;
       VerifyStatementDepth(*statement, check);
     } else {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
         ExpressionDepthCheck measure;
         VerifyStatementDepth(*statement, measure);
@@ -296,9 +295,8 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
     return statement;
   }
   return nullptr;
-} catch (const OutOfMemoryException& ex) {
-  throw OutOfMemoryException("While parsing SQL: %s",
-                             ErrorData(ex).RawMessage());
+} catch (const irs::OutOfMemory& error) {
+  irs::pg::ThrowWithContext("While parsing SQL", error);
 }
 
 QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
@@ -330,7 +328,7 @@ QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
                  : QueryCompleteness::Incomplete;
       }
     }
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return QueryCompleteness::Complete;
   }
   return QueryCompleteness::Complete;

@@ -27,7 +27,8 @@ class ConjunctionExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::CONJUNCTION;
 
  public:
-  explicit ConjunctionExpression(ExpressionType type);
+  explicit ConjunctionExpression(ExpressionType type)
+    : ParsedExpression(type, ExpressionClass::CONJUNCTION) {}
   ConjunctionExpression(
     ExpressionType type,
     std::vector<std::unique_ptr<ParsedExpression>> children);
@@ -49,9 +50,12 @@ class ConjunctionExpression : public ParsedExpression {
   static std::unique_ptr<ParsedExpression> Conjoin(
     std::vector<std::unique_ptr<ParsedExpression>> predicates);
 
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return ToString<ConjunctionExpression, ParsedExpression>(*this);
+  }
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -60,7 +64,8 @@ class ConjunctionExpression : public ParsedExpression {
     Deserializer& deserializer);
 
  private:
-  ConjunctionExpression();
+  ConjunctionExpression()
+    : ParsedExpression(ExpressionType::INVALID, ExpressionClass::CONJUNCTION) {}
 
   void VerifyType(const Deserializer& deserializer) const;
 

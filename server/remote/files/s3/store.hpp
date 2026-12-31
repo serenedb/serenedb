@@ -66,7 +66,7 @@ class S3Store final : public Store {
   void Copy(std::string_view source, std::string_view target) final;
   bool MakeDirectory(std::string_view key) final;
 
-  UploadPolicy Policy() const final;
+  UploadPolicy Policy() const final { return Settings()->Policy(); }
   std::string UploadBegin(std::string_view key, bool checksum,
                           bool exclusive) final;
   UploadPart Upload(std::string_view key, std::string_view upload,

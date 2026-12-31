@@ -12,7 +12,8 @@
 #include "server/execution/dml/row_id_deduplicator.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 
 namespace duckdb {
@@ -23,7 +24,8 @@ RowIdDeduplicator::RowIdDeduplicator(ClientContext& context,
     addresses(LogicalType::POINTER),
     new_groups(STANDARD_VECTOR_SIZE) {
   if (row_id_types.empty()) {
-    throw InternalException("Cannot deduplicate an empty row ID");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot deduplicate an empty row ID"));
   }
   row_id_chunk.InitializeEmpty(row_id_types);
   hash_table = std::make_unique<GroupedAggregateHashTable>(
@@ -31,10 +33,6 @@ RowIdDeduplicator::RowIdDeduplicator(ClientContext& context,
 }
 
 RowIdDeduplicator::~RowIdDeduplicator() = default;
-
-LockedRowIdSet::LockedRowIdSet(ClientContext& context,
-                               std::vector<LogicalType> row_id_types)
-  : rows(context, std::move(row_id_types)) {}
 
 idx_t LockedRowIdSet::Register(DataChunk& input, idx_t row_id_start) {
   absl::MutexLock guard(lock);
@@ -45,13 +43,15 @@ idx_t RowIdDeduplicator::Register(DataChunk& input, idx_t row_id_start,
                                   optional_ptr<SelectionVector> sel) {
   if (row_id_start >= input.ColumnCount() ||
       input.ColumnCount() - row_id_start != row_id_types.size()) {
-    throw InternalException(
-      "Row ID column range does not match the deduplicator types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Row ID column range does not match the deduplicator types"));
   }
   for (idx_t i = 0; i < row_id_types.size(); i++) {
     auto& input_vector = input.data[row_id_start + i];
     if (input_vector.GetType() != row_id_types[i]) {
-      throw InternalException("Row ID type mismatch in deduplicator");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Row ID type mismatch in deduplicator"));
     }
     row_id_chunk.data[i].Reference(input_vector);
   }

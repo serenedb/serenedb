@@ -23,17 +23,13 @@ namespace duckdb {
 class BuiltinFunctions;
 struct LogicalType;
 struct FunctionData;
-class ScalarFunction;
-class AggregateFunction;
-class ClientContext;
-class Expression;
 class BindScalarFunctionInput;
 class BindAggregateFunctionInput;
 
-typedef std::unique_ptr<FunctionData> (*bind_scalar_function_t)(
-  BindScalarFunctionInput& input);
-typedef std::unique_ptr<FunctionData> (*bind_aggregate_function_t)(
-  BindAggregateFunctionInput& input);
+using bind_scalar_function_t =
+  std::unique_ptr<FunctionData> (*)(BindScalarFunctionInput& input);
+using bind_aggregate_function_t =
+  std::unique_ptr<FunctionData> (*)(BindAggregateFunctionInput& input);
 
 struct GeoTypes {
   static LogicalType POINT_2D();

@@ -39,11 +39,13 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -93,33 +95,33 @@ constexpr int kPointOnPolygon = std::numeric_limits<int>::max();
 constexpr size_t kMaxRecursion = 4096;
 constexpr int32_t kCirclePolygonPoints = 12;
 
+[[noreturn]] IRS_NO_INLINE void ThrowOverflow() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("value out of range: overflow"));
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowUnderflow() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("value out of range: underflow"));
+}
+
 double Add(double left, double right) {
   const auto result = left + right;
   if (std::isinf(result) && !std::isinf(left) && !std::isinf(right)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: overflow"));
+    ThrowOverflow();
   }
   return result;
 }
 
-double Sub(double left, double right) {
-  const auto result = left - right;
-  if (std::isinf(result) && !std::isinf(left) && !std::isinf(right)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: overflow"));
-  }
-  return result;
-}
+double Sub(double left, double right) { return Add(left, -right); }
 
 double Mul(double left, double right) {
   const auto result = left * right;
   if (std::isinf(result) && !std::isinf(left) && !std::isinf(right)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: overflow"));
+    ThrowOverflow();
   }
   if (result == 0.0 && left != 0.0 && right != 0.0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: underflow"));
+    ThrowUnderflow();
   }
   return result;
 }
@@ -131,12 +133,10 @@ double Div(double left, double right) {
   }
   const auto result = left / right;
   if (std::isinf(result) && !std::isinf(left)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: overflow"));
+    ThrowOverflow();
   }
   if (result == 0.0 && left != 0.0 && !std::isinf(right)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: underflow"));
+    ThrowUnderflow();
   }
   return result;
 }
@@ -180,8 +180,7 @@ double Hypot(double x, double y) {
   const auto ratio = y / x;
   const auto result = x * std::sqrt(1.0 + ratio * ratio);
   if (std::isinf(result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: overflow"));
+    ThrowOverflow();
   }
   return result;
 }
@@ -226,7 +225,7 @@ class PointsView {
  public:
   PointsView(const duckdb::RecursiveUnifiedVectorFormat& list,
              duckdb::idx_t index)
-    : _points{&list.children[0]}, _entry{ListEntry(list, index)} {}
+    : _points{list.children.data()}, _entry{ListEntry(list, index)} {}
 
   duckdb::idx_t Size() const { return _entry.length; }
 
@@ -318,17 +317,6 @@ std::vector<Point> MapPoints(const PointsView& points, Transform&& transform) {
   return result;
 }
 
-std::optional<duckdb::idx_t> Previous(duckdb::idx_t size, bool closed,
-                                      duckdb::idx_t i) {
-  if (i > 0) {
-    return i - 1;
-  }
-  if (!closed) {
-    return std::nullopt;
-  }
-  return size - 1;
-}
-
 // Points.
 
 Point ConstructPoint(double x, double y) { return {.x = x, .y = y}; }
@@ -416,6 +404,35 @@ bool PointVertical(const Point& left, const Point& right) {
 bool PointHorizontal(const Point& left, const Point& right) {
   return FpEq(left.y, right.y);
 }
+
+template<auto Fn>
+constexpr auto kSwapped =
+  []<typename R, typename A, typename B>(R (*)(const A&, const B&)) {
+    return +[](const B& b, const A& a) { return Fn(a, b); };
+  }(Fn);
+
+template<auto Fn>
+constexpr auto kWithoutPoint =
+  []<typename R, typename A, typename B>(R (*)(Point*, const A&, const B&)) {
+    return +[](const A& a, const B& b) { return Fn(nullptr, a, b); };
+  }(Fn);
+
+template<auto Fn>
+constexpr auto kPointOnly =
+  []<typename R, typename A, typename B>(R (*)(Point*, const A&, const B&)) {
+    return +[](const A& a, const B& b) -> std::optional<Point> {
+      Point result{};
+      const auto found = Fn(&result, a, b);
+      if constexpr (std::is_same_v<R, bool>) {
+        if (!found) {
+          return std::nullopt;
+        }
+      } else if (std::isnan(found)) {
+        return std::nullopt;
+      }
+      return result;
+    };
+  }(Fn);
 
 // Lines.
 
@@ -513,10 +530,6 @@ double LineClosestPoint(Point* result, const Line& line, const Point& point) {
   return PointDistance(closest, point);
 }
 
-bool LinesIntersect(const Line& l1, const Line& l2) {
-  return LineIntersect(nullptr, l1, l2);
-}
-
 bool LinesParallel(const Line& l1, const Line& l2) {
   return !LineIntersect(nullptr, l1, l2);
 }
@@ -570,14 +583,6 @@ double LineDistance(const Line& l1, const Line& l2) {
     ratio = Div(l1.b, l2.b);
   }
   return Div(std::fabs(Sub(l1.c, Mul(ratio, l2.c))), Hypot(l1.a, l1.b));
-}
-
-std::optional<Point> LineIntersection(const Line& l1, const Line& l2) {
-  Point result{};
-  if (!LineIntersect(&result, l1, l2)) {
-    return std::nullopt;
-  }
-  return result;
 }
 
 // Line segments.
@@ -689,10 +694,6 @@ double LsegClosestLseg(Point* result, const Lseg& on, const Lseg& to) {
   return distance;
 }
 
-bool LsegsIntersect(const Lseg& l1, const Lseg& l2) {
-  return LsegIntersectLseg(nullptr, l1, l2);
-}
-
 bool LsegsParallel(const Lseg& l1, const Lseg& l2) {
   return FpEq(LsegSlope(l1), LsegSlope(l2));
 }
@@ -713,21 +714,33 @@ bool LsegsDiffer(const Lseg& l1, const Lseg& l2) {
   return !PointEq(l1.p[0], l2.p[0]) || !PointEq(l1.p[1], l2.p[1]);
 }
 
-double LsegDistance(const Lseg& l1, const Lseg& l2) {
-  return LsegClosestLseg(nullptr, l1, l2);
+template<typename T, size_t N>
+std::optional<T> PartAt(const std::array<T, N>& parts, int64_t subscript) {
+  if (subscript < 0 || subscript >= static_cast<int64_t>(N)) {
+    return std::nullopt;
+  }
+  return parts[static_cast<size_t>(subscript)];
+}
+
+std::optional<double> PointPart(const Point& point, int64_t subscript) {
+  return PartAt(std::array{point.x, point.y}, subscript);
+}
+
+std::optional<double> LinePart(const Line& line, int64_t subscript) {
+  return PartAt(std::array{line.a, line.b, line.c}, subscript);
+}
+
+std::optional<Point> LsegPart(const Lseg& lseg, int64_t subscript) {
+  return PartAt(lseg.p, subscript);
+}
+
+std::optional<Point> BoxPart(const Box& box, int64_t subscript) {
+  return PartAt(std::array{box.high, box.low}, subscript);
 }
 
 Point LsegCenter(const Lseg& lseg) {
   const auto x = Div(Add(lseg.p[0].x, lseg.p[1].x), 2.0);
   return {.x = x, .y = Div(Add(lseg.p[0].y, lseg.p[1].y), 2.0)};
-}
-
-std::optional<Point> LsegIntersection(const Lseg& l1, const Lseg& l2) {
-  Point result{};
-  if (!LsegIntersectLseg(&result, l1, l2)) {
-    return std::nullopt;
-  }
-  return result;
 }
 
 // Boxes.
@@ -797,10 +810,6 @@ bool BoxContainsBox(const Box& outer, const Box& inner) {
          FpGe(outer.high.y, inner.high.y) && FpLe(outer.low.y, inner.low.y);
 }
 
-bool BoxContainedBy(const Box& inner, const Box& outer) {
-  return BoxContainsBox(outer, inner);
-}
-
 bool BoxBelowEq(const Box& b1, const Box& b2) {
   return FpLe(b1.high.y, b2.low.y);
 }
@@ -815,10 +824,9 @@ double BoxHeight(const Box& box) { return Sub(box.high.y, box.low.y); }
 
 double BoxArea(const Box& box) { return Mul(BoxWidth(box), BoxHeight(box)); }
 
-Point BoxCenter(const Box& box) {
-  const auto x = Div(Add(box.high.x, box.low.x), 2.0);
-  return {.x = x, .y = Div(Add(box.high.y, box.low.y), 2.0)};
-}
+Lseg BoxDiagonal(const Box& box) { return {.p = {box.high, box.low}}; }
+
+Point BoxCenter(const Box& box) { return LsegCenter(BoxDiagonal(box)); }
 
 double BoxDistance(const Box& b1, const Box& b2) {
   return PointDistance(BoxCenter(b1), BoxCenter(b2));
@@ -835,8 +843,6 @@ std::optional<Box> BoxIntersection(const Box& b1, const Box& b2) {
             .y = FloatMax(b1.low.y, b2.low.y)},
   };
 }
-
-Lseg BoxDiagonal(const Box& box) { return {.p = {box.high, box.low}}; }
 
 Box BoxAddPoint(const Box& box, const Point& point) {
   return {.high = PointAdd(box.high, point), .low = PointAdd(box.low, point)};
@@ -870,10 +876,6 @@ bool BoxContainsPoint(const Box& box, const Point& point) {
          box.high.y >= point.y && box.low.y <= point.y;
 }
 
-bool PointInBox(const Point& point, const Box& box) {
-  return BoxContainsPoint(box, point);
-}
-
 std::array<Lseg, 4> BoxSides(const Box& box) {
   const Point upper_left{.x = box.low.x, .y = box.high.y};
   const Point lower_right{.x = box.high.x, .y = box.low.y};
@@ -883,18 +885,13 @@ std::array<Lseg, 4> BoxSides(const Box& box) {
            {.p = {box.high, lower_right}}}};
 }
 
-double BoxClosestPoint(Point* result, const Box& box, const Point& point) {
-  if (BoxContainsPoint(box, point)) {
-    if (result) {
-      *result = point;
-    }
-    return 0.0;
-  }
+template<auto Closest, typename T>
+double ClosestOnSides(Point* result, const Box& box, const T& target) {
   const auto sides = BoxSides(box);
-  auto distance = LsegClosestPoint(result, sides[0], point);
+  auto distance = Closest(result, sides[0], target);
   for (size_t i = 1; i < sides.size(); ++i) {
     Point closest{};
-    const auto candidate = LsegClosestPoint(&closest, sides[i], point);
+    const auto candidate = Closest(&closest, sides[i], target);
     if (FloatLt(candidate, distance)) {
       distance = candidate;
       if (result) {
@@ -905,14 +902,18 @@ double BoxClosestPoint(Point* result, const Box& box, const Point& point) {
   return distance;
 }
 
+double BoxClosestPoint(Point* result, const Box& box, const Point& point) {
+  if (BoxContainsPoint(box, point)) {
+    if (result) {
+      *result = point;
+    }
+    return 0.0;
+  }
+  return ClosestOnSides<&LsegClosestPoint>(result, box, point);
+}
+
 bool BoxIntersectLseg(Point* result, const Box& box, const Lseg& lseg) {
-  const Box bounds{
-    .high = {.x = FloatMax(lseg.p[0].x, lseg.p[1].x),
-             .y = FloatMax(lseg.p[0].y, lseg.p[1].y)},
-    .low = {.x = FloatMin(lseg.p[0].x, lseg.p[1].x),
-            .y = FloatMin(lseg.p[0].y, lseg.p[1].y)},
-  };
-  if (!BoxOverlap(bounds, box)) {
+  if (!BoxOverlap(MakeBox(lseg.p[0], lseg.p[1]), box)) {
     return false;
   }
   if (result) {
@@ -930,29 +931,11 @@ double BoxClosestLseg(Point* result, const Box& box, const Lseg& lseg) {
   if (BoxIntersectLseg(result, box, lseg)) {
     return 0.0;
   }
-  const auto sides = BoxSides(box);
-  auto distance = LsegClosestLseg(result, sides[0], lseg);
-  for (size_t i = 1; i < sides.size(); ++i) {
-    Point closest{};
-    const auto candidate = LsegClosestLseg(&closest, sides[i], lseg);
-    if (FloatLt(candidate, distance)) {
-      distance = candidate;
-      if (result) {
-        *result = closest;
-      }
-    }
-  }
-  return distance;
+  return ClosestOnSides<&LsegClosestLseg>(result, box, lseg);
 }
 
 bool LineIntersectsBox(const Line& line, const Box& box) {
-  const Point upper_left{.x = box.low.x, .y = box.high.y};
-  const Point lower_right{.x = box.high.x, .y = box.low.y};
-  const std::array<Lseg, 4> sides{{{.p = {box.low, upper_left}},
-                                   {.p = {box.high, upper_left}},
-                                   {.p = {box.high, lower_right}},
-                                   {.p = {box.low, lower_right}}}};
-  return absl::c_any_of(sides, [&](const Lseg& side) {
+  return absl::c_any_of(BoxSides(box), [&](const Lseg& side) {
     return LsegIntersectLine(nullptr, side, line);
   });
 }
@@ -961,106 +944,25 @@ bool LsegInBox(const Lseg& lseg, const Box& box) {
   return BoxContainsPoint(box, lseg.p[0]) && BoxContainsPoint(box, lseg.p[1]);
 }
 
-bool LsegIntersectsBox(const Lseg& lseg, const Box& box) {
-  return BoxIntersectLseg(nullptr, box, lseg);
-}
-
 bool LsegOnLine(const Lseg& lseg, const Line& line) {
   return LineContainsPoint(line, lseg.p[0]) &&
          LineContainsPoint(line, lseg.p[1]);
 }
 
-bool LsegIntersectsLine(const Lseg& lseg, const Line& line) {
-  return LsegIntersectLine(nullptr, lseg, line);
-}
-
-bool PointOnLine(const Point& point, const Line& line) {
-  return LineContainsPoint(line, point);
-}
-
-bool PointOnLseg(const Point& point, const Lseg& lseg) {
-  return LsegContainsPoint(lseg, point);
-}
-
-// Distances and closest points between different kinds.
-
-double PointLineDistance(const Point& point, const Line& line) {
-  return LineClosestPoint(nullptr, line, point);
-}
-
-double LinePointDistance(const Line& line, const Point& point) {
-  return LineClosestPoint(nullptr, line, point);
-}
-
-double PointLsegDistance(const Point& point, const Lseg& lseg) {
-  return LsegClosestPoint(nullptr, lseg, point);
-}
-
-double LsegPointDistance(const Lseg& lseg, const Point& point) {
-  return LsegClosestPoint(nullptr, lseg, point);
-}
-
-double PointBoxDistance(const Point& point, const Box& box) {
-  return BoxClosestPoint(nullptr, box, point);
-}
-
-double BoxPointDistance(const Box& box, const Point& point) {
-  return BoxClosestPoint(nullptr, box, point);
-}
-
-double LsegLineDistance(const Lseg& lseg, const Line& line) {
-  return LsegClosestLine(nullptr, lseg, line);
-}
-
-double LineLsegDistance(const Line& line, const Lseg& lseg) {
-  return LsegClosestLine(nullptr, lseg, line);
-}
-
-double LsegBoxDistance(const Lseg& lseg, const Box& box) {
-  return BoxClosestLseg(nullptr, box, lseg);
-}
-
-double BoxLsegDistance(const Box& box, const Lseg& lseg) {
-  return BoxClosestLseg(nullptr, box, lseg);
-}
-
-template<auto Closest, typename Target, typename Source>
-std::optional<Point> ClosestPoint(const Target& target, const Source& source) {
-  Point result{};
-  if (std::isnan(Closest(&result, target, source))) {
-    return std::nullopt;
-  }
-  return result;
-}
-
-std::optional<Point> PointLineClosest(const Point& point, const Line& line) {
-  return ClosestPoint<&LineClosestPoint>(line, point);
-}
-
-std::optional<Point> PointLsegClosest(const Point& point, const Lseg& lseg) {
-  return ClosestPoint<&LsegClosestPoint>(lseg, point);
-}
-
-std::optional<Point> PointBoxClosest(const Point& point, const Box& box) {
-  return ClosestPoint<&BoxClosestPoint>(box, point);
-}
-
-std::optional<Point> LsegBoxClosest(const Lseg& lseg, const Box& box) {
-  return ClosestPoint<&BoxClosestLseg>(box, lseg);
-}
+// Closest points.
 
 std::optional<Point> LineLsegClosest(const Line& line, const Lseg& lseg) {
   if (LsegSlope(lseg) == LineSlope(line)) {
     return std::nullopt;
   }
-  return ClosestPoint<&LsegClosestLine>(lseg, line);
+  return kPointOnly<&LsegClosestLine>(lseg, line);
 }
 
 std::optional<Point> LsegLsegClosest(const Lseg& l1, const Lseg& l2) {
   if (LsegSlope(l1) == LsegSlope(l2)) {
     return std::nullopt;
   }
-  return ClosestPoint<&LsegClosestLseg>(l2, l1);
+  return kPointOnly<&LsegClosestLseg>(l2, l1);
 }
 
 // Points inside polygons and closed paths.
@@ -1135,6 +1037,43 @@ int PointInside(const Point& point, const PointsView& points) {
 
 // Paths.
 
+template<typename F>
+bool AnySegment(const PathView& path, F&& f) {
+  const auto& points = path.points;
+  SDB_ASSERT(points.Size() > 0);
+  auto previous = points[path.closed ? points.Size() - 1 : 0];
+  for (duckdb::idx_t i = path.closed ? 0 : 1; i < points.Size(); ++i) {
+    const auto current = points[i];
+    if (f(LsegThrough(previous, current))) {
+      return true;
+    }
+    previous = current;
+  }
+  return false;
+}
+
+template<typename F>
+void ForEachSegment(const PathView& path, F&& f) {
+  AnySegment(path, [&](const Lseg& segment) {
+    f(segment);
+    return false;
+  });
+}
+
+bool SegmentsIntersect(const PathView& p1, const PathView& p2) {
+  return AnySegment(p1, [&](const Lseg& first) {
+    return AnySegment(p2, [&](const Lseg& second) {
+      return LsegIntersectLseg(nullptr, first, second);
+    });
+  });
+}
+
+void KeepSmaller(std::optional<double>& smallest, double value) {
+  if (!smallest || FloatLt(value, *smallest)) {
+    smallest = value;
+  }
+}
+
 std::optional<double> PathArea(const PathView& path) {
   if (!path.closed) {
     return std::nullopt;
@@ -1168,72 +1107,33 @@ Path PathOpen(const PathView& path) {
 
 Box PointsBounds(const PointsView& points) {
   SDB_ASSERT(points.Size() > 0);
-  Box box{.high = points[0], .low = points[0]};
+  auto box = PointBox(points[0]);
   for (duckdb::idx_t i = 1; i < points.Size(); ++i) {
-    const auto point = points[i];
-    box.high.x = FloatMax(point.x, box.high.x);
-    box.high.y = FloatMax(point.y, box.high.y);
-    box.low.x = FloatMin(point.x, box.low.x);
-    box.low.y = FloatMin(point.y, box.low.y);
+    box = BoundBox(PointBox(points[i]), box);
   }
   return box;
 }
 
 bool PathsIntersect(const PathView& p1, const PathView& p2) {
-  if (!BoxOverlap(PointsBounds(p1.points), PointsBounds(p2.points))) {
-    return false;
-  }
-  for (duckdb::idx_t i = 0; i < p1.points.Size(); ++i) {
-    const auto previous = Previous(p1.points.Size(), p1.closed, i);
-    if (!previous) {
-      continue;
-    }
-    for (duckdb::idx_t j = 0; j < p2.points.Size(); ++j) {
-      const auto other = Previous(p2.points.Size(), p2.closed, j);
-      if (!other) {
-        continue;
-      }
-      if (LsegIntersectLseg(nullptr,
-                            {.p = {p1.points[*previous], p1.points[i]}},
-                            {.p = {p2.points[*other], p2.points[j]}})) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return BoxOverlap(PointsBounds(p1.points), PointsBounds(p2.points)) &&
+         SegmentsIntersect(p1, p2);
 }
 
 std::optional<double> PathDistance(const PathView& p1, const PathView& p2) {
   std::optional<double> result;
-  for (duckdb::idx_t i = 0; i < p1.points.Size(); ++i) {
-    const auto previous = Previous(p1.points.Size(), p1.closed, i);
-    if (!previous) {
-      continue;
-    }
-    for (duckdb::idx_t j = 0; j < p2.points.Size(); ++j) {
-      const auto other = Previous(p2.points.Size(), p2.closed, j);
-      if (!other) {
-        continue;
-      }
-      const auto distance =
-        LsegClosestLseg(nullptr, {.p = {p1.points[*previous], p1.points[i]}},
-                        {.p = {p2.points[*other], p2.points[j]}});
-      if (!result || FloatLt(distance, *result)) {
-        result = distance;
-      }
-    }
-  }
+  ForEachSegment(p1, [&](const Lseg& first) {
+    ForEachSegment(p2, [&](const Lseg& second) {
+      KeepSmaller(result, LsegClosestLseg(nullptr, first, second));
+    });
+  });
   return result;
 }
 
 double PathLength(const PathView& path) {
   double result = 0.0;
-  for (duckdb::idx_t i = 0; i < path.points.Size(); ++i) {
-    if (const auto previous = Previous(path.points.Size(), path.closed, i)) {
-      result =
-        Add(result, PointDistance(path.points[*previous], path.points[i]));
-    }
-  }
+  ForEachSegment(path, [&](const Lseg& segment) {
+    result = Add(result, LsegLength(segment));
+  });
   return result;
 }
 
@@ -1241,10 +1141,12 @@ std::optional<Path> PathConcat(const PathView& p1, const PathView& p2) {
   if (p1.closed || p2.closed) {
     return std::nullopt;
   }
-  auto points = MapPoints(p1.points, std::identity{});
+  std::vector<Point> points;
   points.reserve(p1.points.Size() + p2.points.Size());
-  for (duckdb::idx_t i = 0; i < p2.points.Size(); ++i) {
-    points.push_back(p2.points[i]);
+  for (const auto& part : {p1.points, p2.points}) {
+    for (duckdb::idx_t i = 0; i < part.Size(); ++i) {
+      points.push_back(part[i]);
+    }
   }
   return Path{.closed = false, .points = std::move(points)};
 }
@@ -1259,22 +1161,10 @@ Path PathMap(const PathView& path, const Point& point) {
 
 double PointPathDistance(const Point& point, const PathView& path) {
   std::optional<double> result;
-  for (duckdb::idx_t i = 0; i < path.points.Size(); ++i) {
-    const auto previous = Previous(path.points.Size(), path.closed, i);
-    if (!previous) {
-      continue;
-    }
-    const auto distance = LsegClosestPoint(
-      nullptr, {.p = {path.points[*previous], path.points[i]}}, point);
-    if (!result || FloatLt(distance, *result)) {
-      result = distance;
-    }
-  }
+  ForEachSegment(path, [&](const Lseg& segment) {
+    KeepSmaller(result, LsegClosestPoint(nullptr, segment, point));
+  });
   return result.value_or(0.0);
-}
-
-double PathPointDistance(const PathView& path, const Point& point) {
-  return PointPathDistance(point, path);
 }
 
 bool PointOnPath(const Point& point, const PathView& path) {
@@ -1293,10 +1183,6 @@ bool PointOnPath(const Point& point, const PathView& path) {
   return PointInside(point, points) != 0;
 }
 
-bool PathContainsPoint(const PathView& path, const Point& point) {
-  return PointOnPath(point, path);
-}
-
 Polygon PathPolygon(const PathView& path) {
   if (!path.closed) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1311,27 +1197,12 @@ int32_t PolygonPointCount(const PolygonView& polygon) {
   return static_cast<int32_t>(polygon.points.Size());
 }
 
+PathView Outline(const PolygonView& polygon) {
+  return {.closed = true, .points = polygon.points};
+}
+
 Box PolygonBounds(const PolygonView& polygon) {
-  const auto& points = polygon.points;
-  SDB_ASSERT(points.Size() > 0);
-  auto low = points[0];
-  auto high = low;
-  for (duckdb::idx_t i = 1; i < points.Size(); ++i) {
-    const auto point = points[i];
-    if (FloatLt(point.x, low.x)) {
-      low.x = point.x;
-    }
-    if (FloatGt(point.x, high.x)) {
-      high.x = point.x;
-    }
-    if (FloatLt(point.y, low.y)) {
-      low.y = point.y;
-    }
-    if (FloatGt(point.y, high.y)) {
-      high.y = point.y;
-    }
-  }
-  return {.high = high, .low = low};
+  return PointsBounds(polygon.points);
 }
 
 bool PolygonLeft(const PolygonView& a, const PolygonView& b) {
@@ -1399,27 +1270,15 @@ bool PolygonSame(const PolygonView& a, const PolygonView& b) {
   return false;
 }
 
+bool PolygonContainsPoint(const PolygonView& polygon, const Point& point) {
+  return PointInside(point, polygon.points) != 0;
+}
+
 bool PolygonsOverlap(const PolygonView& a, const PolygonView& b) {
-  if (!BoxOverlap(PolygonBounds(a), PolygonBounds(b))) {
-    return false;
-  }
-  const auto& pa = a.points;
-  const auto& pb = b.points;
-  auto previous_a = pa[pa.Size() - 1];
-  for (duckdb::idx_t ia = 0; ia < pa.Size(); ++ia) {
-    const auto current_a = pa[ia];
-    auto previous_b = pb[pb.Size() - 1];
-    for (duckdb::idx_t ib = 0; ib < pb.Size(); ++ib) {
-      const auto current_b = pb[ib];
-      if (LsegIntersectLseg(nullptr, {.p = {previous_a, current_a}},
-                            {.p = {previous_b, current_b}})) {
-        return true;
-      }
-      previous_b = current_b;
-    }
-    previous_a = current_a;
-  }
-  return PointInside(pa[0], pb) != 0 || PointInside(pb[0], pa) != 0;
+  return BoxOverlap(PolygonBounds(a), PolygonBounds(b)) &&
+         (SegmentsIntersect(Outline(a), Outline(b)) ||
+          PolygonContainsPoint(b, a.points[0]) ||
+          PolygonContainsPoint(a, b.points[0]));
 }
 
 bool LsegInsidePolygon(const Point& a, const Point& b, const PointsView& poly,
@@ -1475,68 +1334,36 @@ bool LsegInsidePolygon(const Point& a, const Point& b, const PointsView& poly,
     s.p[0] = s.p[1];
   }
   if (inside && !intersection) {
-    const auto x = Div(Add(t.p[0].x, t.p[1].x), 2.0);
-    inside =
-      PointInside({.x = x, .y = Div(Add(t.p[0].y, t.p[1].y), 2.0)}, poly) != 0;
+    inside = PointInside(LsegCenter(t), poly) != 0;
   }
   return inside;
 }
 
 bool PolygonContains(const PolygonView& outer, const PolygonView& inner) {
-  if (!BoxContainsBox(PolygonBounds(outer), PolygonBounds(inner))) {
-    return false;
-  }
-  const auto& points = inner.points;
-  auto previous = points[points.Size() - 1];
-  for (duckdb::idx_t i = 0; i < points.Size(); ++i) {
-    const auto current = points[i];
-    if (!LsegInsidePolygon(previous, current, outer.points, 0, 0)) {
-      return false;
-    }
-    previous = current;
-  }
-  return true;
-}
-
-bool PolygonContainedBy(const PolygonView& inner, const PolygonView& outer) {
-  return PolygonContains(outer, inner);
-}
-
-bool PolygonContainsPoint(const PolygonView& polygon, const Point& point) {
-  return PointInside(point, polygon.points) != 0;
-}
-
-bool PointInPolygon(const Point& point, const PolygonView& polygon) {
-  return PointInside(point, polygon.points) != 0;
+  return BoxContainsBox(PolygonBounds(outer), PolygonBounds(inner)) &&
+         !AnySegment(Outline(inner), [&](const Lseg& edge) {
+           return !LsegInsidePolygon(edge.p[0], edge.p[1], outer.points, 0, 0);
+         });
 }
 
 double PolygonDistance(const PolygonView& a, const PolygonView& b) {
   if (PolygonsOverlap(a, b)) {
     return 0.0;
   }
-  return *PathDistance({.closed = true, .points = a.points},
-                       {.closed = true, .points = b.points});
+  return *PathDistance(Outline(a), Outline(b));
 }
 
 double PointPolygonDistance(const Point& point, const PolygonView& polygon) {
-  const auto& points = polygon.points;
-  if (PointInside(point, points) != 0) {
+  if (PolygonContainsPoint(polygon, point)) {
     return 0.0;
   }
-  auto result = LsegClosestPoint(
-    nullptr, {.p = {points[0], points[points.Size() - 1]}}, point);
-  for (duckdb::idx_t i = 0; i + 1 < points.Size(); ++i) {
-    const auto distance =
-      LsegClosestPoint(nullptr, {.p = {points[i], points[i + 1]}}, point);
-    if (FloatLt(distance, result)) {
-      result = distance;
-    }
-  }
-  return result;
-}
-
-double PolygonPointDistance(const PolygonView& polygon, const Point& point) {
-  return PointPolygonDistance(point, polygon);
+  const auto& points = polygon.points;
+  std::optional<double> result = LsegClosestPoint(
+    nullptr, LsegThrough(points[0], points[points.Size() - 1]), point);
+  ForEachSegment({.closed = false, .points = points}, [&](const Lseg& segment) {
+    KeepSmaller(result, LsegClosestPoint(nullptr, segment, point));
+  });
+  return *result;
 }
 
 Circle PolygonCircle(const PolygonView& polygon) {
@@ -1603,10 +1430,6 @@ bool CircleOverRight(const Circle& c1, const Circle& c2) {
   return FpGe(Sub(c1.center.x, c1.radius), Sub(c2.center.x, c2.radius));
 }
 
-bool CircleContainedBy(const Circle& c1, const Circle& c2) {
-  return FpLe(PointDistance(c1.center, c2.center), Sub(c2.radius, c1.radius));
-}
-
 bool CircleContains(const Circle& c1, const Circle& c2) {
   return FpLe(PointDistance(c1.center, c2.center), Sub(c1.radius, c2.radius));
 }
@@ -1661,27 +1484,15 @@ bool CircleContainsPoint(const Circle& circle, const Point& point) {
   return PointDistance(circle.center, point) <= circle.radius;
 }
 
-bool PointInCircle(const Point& point, const Circle& circle) {
-  return PointDistance(circle.center, point) <= circle.radius;
-}
-
 double PointCircleDistance(const Point& point, const Circle& circle) {
   const auto result = Sub(PointDistance(point, circle.center), circle.radius);
   return result < 0.0 ? 0.0 : result;
-}
-
-double CirclePointDistance(const Circle& circle, const Point& point) {
-  return PointCircleDistance(point, circle);
 }
 
 double CirclePolygonDistance(const Circle& circle, const PolygonView& polygon) {
   const auto result =
     Sub(PointPolygonDistance(circle.center, polygon), circle.radius);
   return result < 0.0 ? 0.0 : result;
-}
-
-double PolygonCircleDistance(const PolygonView& polygon, const Circle& circle) {
-  return CirclePolygonDistance(circle, polygon);
 }
 
 Point CircleCenter(const Circle& circle) { return circle.center; }
@@ -1691,7 +1502,7 @@ Circle MakeCircle(const Point& center, double radius) {
 }
 
 Box CircleBox(const Circle& circle) {
-  const auto delta = Div(circle.radius, std::sqrt(2.0));
+  const auto delta = Div(circle.radius, std::numbers::sqrt2);
   const auto high_x = Add(circle.center.x, delta);
   const auto low_x = Sub(circle.center.x, delta);
   const auto high_y = Add(circle.center.y, delta);
@@ -1763,11 +1574,7 @@ class Input {
 
   bool AtEnd() const { return Peek() == '\0'; }
 
-  void SkipSpaces() {
-    while (absl::ascii_isspace(static_cast<unsigned char>(Peek()))) {
-      ++_pos;
-    }
-  }
+  void SkipSpaces() { _pos = irs::SkipSpaces(_text, _pos); }
 
   bool Consume(char c) {
     if (Peek() != c) {
@@ -1848,10 +1655,7 @@ class Input {
       }
       ++_pos;
     } else if (Peek() == '(') {
-      auto next = _pos + 1;
-      while (absl::ascii_isspace(static_cast<unsigned char>(At(next)))) {
-        ++next;
-      }
+      const auto next = irs::SkipSpaces(_text, _pos + 1);
       delimited = At(next) == '(' || _text.rfind('(') == _pos;
       if (delimited) {
         _pos = next;
@@ -1881,10 +1685,7 @@ class Input {
   }
 
   bool DoubleParenthesis() {
-    auto next = _pos + 1;
-    while (absl::ascii_isspace(static_cast<unsigned char>(At(next)))) {
-      ++next;
-    }
+    const auto next = irs::SkipSpaces(_text, _pos + 1);
     if (Peek() != '(' || At(next) != '(') {
       return false;
     }
@@ -2094,7 +1895,7 @@ void StoreDouble(uint8_t* data, double value) {
 }
 
 template<typename T>
-bool RecvFixed(std::string_view data, T& value) {
+bool Recv(std::string_view data, T& value) {
   std::array<double, sizeof(T) / sizeof(double)> fields{};
   if (data.size() != sizeof(fields)) {
     return false;
@@ -2123,20 +1924,6 @@ bool RecvPoints(std::string_view data, std::vector<Point>& points) {
     data.remove_prefix(sizeof(Point));
   }
   return true;
-}
-
-bool Recv(std::string_view data, Point& value) {
-  return RecvFixed(data, value);
-}
-
-bool Recv(std::string_view data, Line& value) { return RecvFixed(data, value); }
-
-bool Recv(std::string_view data, Lseg& value) { return RecvFixed(data, value); }
-
-bool Recv(std::string_view data, Box& value) { return RecvFixed(data, value); }
-
-bool Recv(std::string_view data, Circle& value) {
-  return RecvFixed(data, value);
 }
 
 bool Recv(std::string_view data, Path& value) {
@@ -2251,7 +2038,7 @@ void Write(Writer& writer, const Circle& circle) {
 }
 
 template<typename T>
-void SendFixed(const T& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
+void Send(const T& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
   const auto fields =
     std::bit_cast<std::array<double, sizeof(T) / sizeof(double)>>(value);
   auto* out = alloc(sizeof(fields));
@@ -2272,26 +2059,6 @@ void SendPoints(const PointsView& points, uint8_t* out) {
   }
 }
 
-void Send(const Point& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
-  SendFixed(value, alloc);
-}
-
-void Send(const Line& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
-  SendFixed(value, alloc);
-}
-
-void Send(const Lseg& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
-  SendFixed(value, alloc);
-}
-
-void Send(const Box& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
-  SendFixed(value, alloc);
-}
-
-void Send(const Circle& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
-  SendFixed(value, alloc);
-}
-
 void Send(const PathView& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
   auto* out = alloc(1 + sizeof(int32_t) + value.points.Size() * sizeof(Point));
   *out = value.closed ? 1 : 0;
@@ -2305,50 +2072,35 @@ void Send(const PolygonView& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
 
 // Kinds.
 
+template<typename VALUE, typename VIEW = VALUE>
+struct KindOf {
+  using Value = VALUE;
+  using View = VIEW;
+};
+
 template<Geometric K>
 struct Kind;
 
 template<>
-struct Kind<Geometric::Point> {
-  using Value = Point;
-  using View = Point;
-};
+struct Kind<Geometric::Point> : KindOf<Point> {};
 
 template<>
-struct Kind<Geometric::Line> {
-  using Value = Line;
-  using View = Line;
-};
+struct Kind<Geometric::Line> : KindOf<Line> {};
 
 template<>
-struct Kind<Geometric::Lseg> {
-  using Value = Lseg;
-  using View = Lseg;
-};
+struct Kind<Geometric::Lseg> : KindOf<Lseg> {};
 
 template<>
-struct Kind<Geometric::Box> {
-  using Value = Box;
-  using View = Box;
-};
+struct Kind<Geometric::Box> : KindOf<Box> {};
 
 template<>
-struct Kind<Geometric::Path> {
-  using Value = Path;
-  using View = PathView;
-};
+struct Kind<Geometric::Path> : KindOf<Path, PathView> {};
 
 template<>
-struct Kind<Geometric::Polygon> {
-  using Value = Polygon;
-  using View = PolygonView;
-};
+struct Kind<Geometric::Polygon> : KindOf<Polygon, PolygonView> {};
 
 template<>
-struct Kind<Geometric::Circle> {
-  using Value = Circle;
-  using View = Circle;
-};
+struct Kind<Geometric::Circle> : KindOf<Circle> {};
 
 Path ToValue(const PathView& path) {
   return {.closed = path.closed,
@@ -2544,6 +2296,12 @@ struct Sql<int32_t> {
 };
 
 template<>
+struct Sql<int64_t> {
+  using Arg = ScalarArg<int64_t>;
+  static duckdb::LogicalType Type() { return duckdb::LogicalType::BIGINT; }
+};
+
+template<>
 struct Sql<bool> {
   static duckdb::LogicalType Type() { return duckdb::LogicalType::BOOLEAN; }
 };
@@ -2685,6 +2443,7 @@ void RegisterPointFunctions(Functions& functions) {
   Add(functions, "point", Function<&CircleCenter>());
   Add(functions, "point", Function<&LsegCenter>());
   Add(functions, "point", Function<&PolygonCenter>());
+  Add(functions, "array_extract", Function<&PointPart>());
   Add(functions, "slope", Function<&PointSlope>());
   Add(functions, "isvertical", Function<&PointVertical>());
   Add(functions, "ishorizontal", Function<&PointHorizontal>());
@@ -2703,39 +2462,52 @@ void RegisterPointFunctions(Functions& functions) {
   Operator(functions, "?-", "point_horiz", Function<&PointHorizontal>());
   Operator(functions, "~=", "point_eq", Function<&PointEq>());
   Add(functions, "point_ne", Function<&PointNe>());
-  Operator(functions, "<@", "on_pl", Function<&PointOnLine>());
-  Operator(functions, "<@", "on_ps", Function<&PointOnLseg>());
-  Operator(functions, "<@", "on_pb", Function<&PointInBox>());
+  Operator(functions, "<@", "on_pl", Function<kSwapped<&LineContainsPoint>>());
+  Operator(functions, "<@", "on_ps", Function<kSwapped<&LsegContainsPoint>>());
+  Operator(functions, "<@", "on_pb", Function<kSwapped<&BoxContainsPoint>>());
   Operator(functions, "<@", "on_ppath", Function<&PointOnPath>());
-  Operator(functions, "<@", "pt_contained_poly", Function<&PointInPolygon>());
-  Operator(functions, "<@", "pt_contained_circle", Function<&PointInCircle>());
-  Operator(functions, "<->", "dist_pl", Function<&PointLineDistance>());
-  Operator(functions, "<->", "dist_ps", Function<&PointLsegDistance>());
-  Operator(functions, "<->", "dist_pb", Function<&PointBoxDistance>());
+  Operator(functions, "<@", "pt_contained_poly",
+           Function<kSwapped<&PolygonContainsPoint>>());
+  Operator(functions, "<@", "pt_contained_circle",
+           Function<kSwapped<&CircleContainsPoint>>());
+  Operator(functions, "<->", "dist_pl",
+           Function<kSwapped<kWithoutPoint<&LineClosestPoint>>>());
+  Operator(functions, "<->", "dist_ps",
+           Function<kSwapped<kWithoutPoint<&LsegClosestPoint>>>());
+  Operator(functions, "<->", "dist_pb",
+           Function<kSwapped<kWithoutPoint<&BoxClosestPoint>>>());
   Operator(functions, "<->", "dist_ppath", Function<&PointPathDistance>());
   Operator(functions, "<->", "dist_ppoly", Function<&PointPolygonDistance>());
   Operator(functions, "<->", "dist_pc", Function<&PointCircleDistance>());
-  Operator(functions, "##", "close_pl", Function<&PointLineClosest>());
-  Operator(functions, "##", "close_ps", Function<&PointLsegClosest>());
-  Operator(functions, "##", "close_pb", Function<&PointBoxClosest>());
+  Operator(functions, "##", "close_pl",
+           Function<kSwapped<kPointOnly<&LineClosestPoint>>>());
+  Operator(functions, "##", "close_ps",
+           Function<kSwapped<kPointOnly<&LsegClosestPoint>>>());
+  Operator(functions, "##", "close_pb",
+           Function<kSwapped<kPointOnly<&BoxClosestPoint>>>());
 }
 
 void RegisterLineFunctions(Functions& functions) {
   Add(functions, "line", Function<&LineThrough>());
+  Add(functions, "array_extract", Function<&LinePart>());
   Add(functions, "isvertical", Function<&LineVertical>());
   Add(functions, "ishorizontal", Function<&LineHorizontal>());
   Add(functions, "isparallel", Function<&LinesParallel>());
   Add(functions, "isperp", Function<&LinesPerpendicular>());
-  Operator(functions, "?#", "line_intersect", Function<&LinesIntersect>());
+  Operator(functions, "?#", "line_intersect",
+           Function<kWithoutPoint<&LineIntersect>>());
   Operator(functions, "?||", "line_parallel", Function<&LinesParallel>());
   Operator(functions, "?-|", "line_perp", Function<&LinesPerpendicular>());
   Operator(functions, "?|", "line_vertical", Function<&LineVertical>());
   Add(functions, "line_horizontal", Function<&LineHorizontal>());
   Add(functions, "line_eq", Function<&LinesEqual>());
   Operator(functions, "<->", "line_distance", Function<&LineDistance>());
-  Operator(functions, "#", "line_interpt", Function<&LineIntersection>());
-  Operator(functions, "<->", "dist_lp", Function<&LinePointDistance>());
-  Operator(functions, "<->", "dist_ls", Function<&LineLsegDistance>());
+  Operator(functions, "#", "line_interpt",
+           Function<kPointOnly<&LineIntersect>>());
+  Operator(functions, "<->", "dist_lp",
+           Function<kWithoutPoint<&LineClosestPoint>>());
+  Operator(functions, "<->", "dist_ls",
+           Function<kSwapped<kWithoutPoint<&LsegClosestLine>>>());
   Operator(functions, "##", "close_ls", Function<&LineLsegClosest>());
   Operator(functions, "?#", "inter_lb", Function<&LineIntersectsBox>());
 }
@@ -2743,13 +2515,15 @@ void RegisterLineFunctions(Functions& functions) {
 void RegisterLsegFunctions(Functions& functions) {
   Add(functions, "lseg", Function<&LsegThrough>());
   Add(functions, "lseg", Function<&BoxDiagonal>());
+  Add(functions, "array_extract", Function<&LsegPart>());
   Add(functions, "length", Function<&LsegLength>());
   Add(functions, "isvertical", Function<&LsegVertical>());
   Add(functions, "ishorizontal", Function<&LsegHorizontal>());
   Add(functions, "isparallel", Function<&LsegsParallel>());
   Add(functions, "isperp", Function<&LsegsPerpendicular>());
   Operator(functions, "@-@", "lseg_length", Function<&LsegLength>());
-  Operator(functions, "?#", "lseg_intersect", Function<&LsegsIntersect>());
+  Operator(functions, "?#", "lseg_intersect",
+           Function<kWithoutPoint<&LsegIntersectLseg>>());
   Operator(functions, "?||", "lseg_parallel", Function<&LsegsParallel>());
   Operator(functions, "?-|", "lseg_perp", Function<&LsegsPerpendicular>());
   Operator(functions, "?|", "lseg_vertical", Function<&LsegVertical>());
@@ -2764,18 +2538,26 @@ void RegisterLsegFunctions(Functions& functions) {
       Function<&CompareMeasures<Lseg, &LsegLength, &FpGt>>());
   Add(functions, "lseg_ge",
       Function<&CompareMeasures<Lseg, &LsegLength, &FpGe>>());
-  Operator(functions, "<->", "lseg_distance", Function<&LsegDistance>());
+  Operator(functions, "<->", "lseg_distance",
+           Function<kWithoutPoint<&LsegClosestLseg>>());
   Operator(functions, "@@", "lseg_center", Function<&LsegCenter>());
-  Operator(functions, "#", "lseg_interpt", Function<&LsegIntersection>());
-  Operator(functions, "<->", "dist_sp", Function<&LsegPointDistance>());
-  Operator(functions, "<->", "dist_sl", Function<&LsegLineDistance>());
-  Operator(functions, "<->", "dist_sb", Function<&LsegBoxDistance>());
+  Operator(functions, "#", "lseg_interpt",
+           Function<kPointOnly<&LsegIntersectLseg>>());
+  Operator(functions, "<->", "dist_sp",
+           Function<kWithoutPoint<&LsegClosestPoint>>());
+  Operator(functions, "<->", "dist_sl",
+           Function<kWithoutPoint<&LsegClosestLine>>());
+  Operator(functions, "<->", "dist_sb",
+           Function<kSwapped<kWithoutPoint<&BoxClosestLseg>>>());
   Operator(functions, "##", "close_lseg", Function<&LsegLsegClosest>());
-  Operator(functions, "##", "close_sb", Function<&LsegBoxClosest>());
+  Operator(functions, "##", "close_sb",
+           Function<kSwapped<kPointOnly<&BoxClosestLseg>>>());
   Operator(functions, "<@", "on_sl", Function<&LsegOnLine>());
   Operator(functions, "<@", "on_sb", Function<&LsegInBox>());
-  Operator(functions, "?#", "inter_sl", Function<&LsegIntersectsLine>());
-  Operator(functions, "?#", "inter_sb", Function<&LsegIntersectsBox>());
+  Operator(functions, "?#", "inter_sl",
+           Function<kWithoutPoint<&LsegIntersectLine>>());
+  Operator(functions, "?#", "inter_sb",
+           Function<kSwapped<kWithoutPoint<&BoxIntersectLseg>>>());
 }
 
 void RegisterBoxFunctions(Functions& functions) {
@@ -2783,6 +2565,7 @@ void RegisterBoxFunctions(Functions& functions) {
   Add(functions, "box", Function<&MakeBox>());
   Add(functions, "box", Function<&PolygonBounds>());
   Add(functions, "box", Function<&CircleBox>());
+  Add(functions, "array_extract", Function<&BoxPart>());
   Add(functions, "area", Function<&BoxArea>());
   Add(functions, "width", Function<&BoxWidth>());
   Add(functions, "height", Function<&BoxHeight>());
@@ -2800,7 +2583,8 @@ void RegisterBoxFunctions(Functions& functions) {
   Operator(functions, "&<|", "box_overbelow", Function<&BoxOverBelow>());
   Operator(functions, "|>>", "box_above", Function<&BoxAbove>());
   Operator(functions, "|&>", "box_overabove", Function<&BoxOverAbove>());
-  Operator(functions, "<@", "box_contained", Function<&BoxContainedBy>());
+  Operator(functions, "<@", "box_contained",
+           Function<kSwapped<&BoxContainsBox>>());
   Operator(functions, "@>", "box_contain", Function<&BoxContainsBox>());
   Operator(functions, "<^", "box_below_eq", Function<&BoxBelowEq>());
   Operator(functions, ">^", "box_above_eq", Function<&BoxAboveEq>());
@@ -2817,8 +2601,10 @@ void RegisterBoxFunctions(Functions& functions) {
   Operator(functions, "*", "box_mul", Function<&BoxMulPoint>());
   Division(functions, "box_div", Function<&BoxDivPoint>());
   Operator(functions, "@>", "box_contain_pt", Function<&BoxContainsPoint>());
-  Operator(functions, "<->", "dist_bp", Function<&BoxPointDistance>());
-  Operator(functions, "<->", "dist_bs", Function<&BoxLsegDistance>());
+  Operator(functions, "<->", "dist_bp",
+           Function<kWithoutPoint<&BoxClosestPoint>>());
+  Operator(functions, "<->", "dist_bs",
+           Function<kWithoutPoint<&BoxClosestLseg>>());
 }
 
 void RegisterPathFunctions(Functions& functions) {
@@ -2839,8 +2625,10 @@ void RegisterPathFunctions(Functions& functions) {
   Operator(functions, "-", "path_sub_pt", Function<&PathMap<&PointSub>>());
   Operator(functions, "*", "path_mul_pt", Function<&PathMap<&PointMul>>());
   Division(functions, "path_div_pt", Function<&PathMap<&PointDiv>>());
-  Operator(functions, "@>", "path_contain_pt", Function<&PathContainsPoint>());
-  Operator(functions, "<->", "dist_pathp", Function<&PathPointDistance>());
+  Operator(functions, "@>", "path_contain_pt",
+           Function<kSwapped<&PointOnPath>>());
+  Operator(functions, "<->", "dist_pathp",
+           Function<kSwapped<&PointPathDistance>>());
   Add(functions, "path_n_lt", Function<&ComparePointCounts<std::less<>{}>>());
   Add(functions, "path_n_le",
       Function<&ComparePointCounts<std::less_equal<>{}>>());
@@ -2870,13 +2658,16 @@ void RegisterPolygonFunctions(Functions& functions) {
   Operator(functions, "~=", "poly_same", Function<&PolygonSame>());
   Operator(functions, "&&", "poly_overlap", Function<&PolygonsOverlap>());
   Operator(functions, "@>", "poly_contain", Function<&PolygonContains>());
-  Operator(functions, "<@", "poly_contained", Function<&PolygonContainedBy>());
+  Operator(functions, "<@", "poly_contained",
+           Function<kSwapped<&PolygonContains>>());
   Operator(functions, "@>", "poly_contain_pt",
            Function<&PolygonContainsPoint>());
   Operator(functions, "<->", "poly_distance", Function<&PolygonDistance>());
   Operator(functions, "@@", "poly_center", Function<&PolygonCenter>());
-  Operator(functions, "<->", "dist_polyp", Function<&PolygonPointDistance>());
-  Operator(functions, "<->", "dist_polyc", Function<&PolygonCircleDistance>());
+  Operator(functions, "<->", "dist_polyp",
+           Function<kSwapped<&PointPolygonDistance>>());
+  Operator(functions, "<->", "dist_polyc",
+           Function<kSwapped<&CirclePolygonDistance>>());
 }
 
 void RegisterCircleFunctions(Functions& functions) {
@@ -2893,7 +2684,8 @@ void RegisterCircleFunctions(Functions& functions) {
   Operator(functions, "<<", "circle_left", Function<&CircleLeft>());
   Operator(functions, ">>", "circle_right", Function<&CircleRight>());
   Operator(functions, "&>", "circle_overright", Function<&CircleOverRight>());
-  Operator(functions, "<@", "circle_contained", Function<&CircleContainedBy>());
+  Operator(functions, "<@", "circle_contained",
+           Function<kSwapped<&CircleContains>>());
   Operator(functions, "@>", "circle_contain", Function<&CircleContains>());
   Operator(functions, "<<|", "circle_below", Function<&CircleBelow>());
   Operator(functions, "|>>", "circle_above", Function<&CircleAbove>());
@@ -2918,7 +2710,8 @@ void RegisterCircleFunctions(Functions& functions) {
   Operator(functions, "<->", "circle_distance", Function<&CircleDistance>());
   Operator(functions, "@>", "circle_contain_pt",
            Function<&CircleContainsPoint>());
-  Operator(functions, "<->", "dist_cpoint", Function<&CirclePointDistance>());
+  Operator(functions, "<->", "dist_cpoint",
+           Function<kSwapped<&PointCircleDistance>>());
   Operator(functions, "<->", "dist_cpoly", Function<&CirclePolygonDistance>());
   Operator(functions, "@@", "circle_center", Function<&CircleCenter>());
 }
@@ -2991,20 +2784,20 @@ std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
                                                     std::string_view text,
                                                     duckdb::Vector& result,
                                                     duckdb::idx_t row) {
-  return irs::Resolve(
-    kind, [&]<Geometric K>() -> std::optional<irs::pg::SqlErrorData> {
-      typename geo::Kind<K>::Value value{};
-      if (auto error = geo::Parse(text, value)) {
-        return error;
-      }
-      geo::StoreValue(result, row, value);
-      return std::nullopt;
-    });
+  return irs::Resolve(kind,
+                      [&]<Geometric K> -> std::optional<irs::pg::SqlErrorData> {
+                        typename geo::Kind<K>::Value value{};
+                        if (auto error = geo::Parse(text, value)) {
+                          return error;
+                        }
+                        geo::StoreValue(result, row, value);
+                        return std::nullopt;
+                      });
 }
 
 bool RecvGeometric(Geometric kind, std::string_view data,
                    duckdb::Vector& result, duckdb::idx_t row) {
-  return irs::Resolve(kind, [&]<Geometric K>() {
+  return irs::Resolve(kind, [&]<Geometric K> {
     typename geo::Kind<K>::Value value{};
     if (!geo::Recv(data, value) || geo::Check(value)) {
       return false;
@@ -3028,9 +2821,9 @@ void WriteText(const duckdb::RecursiveUnifiedVectorFormat& value,
 
 GeometricText GeometricTextOf(Geometric kind, int8_t extra_float_digits) {
   const auto digits = duckdb::PostgresFloatDigits<double>(extra_float_digits);
-  return irs::Resolve(kind, [&]<Geometric K>() {
+  return irs::Resolve(kind, [&]<Geometric K> {
     return irs::Resolve(
-      duckdb::PostgresFloatShortest(extra_float_digits), [&]<bool kShortest>() {
+      duckdb::PostgresFloatShortest(extra_float_digits), [&]<bool kShortest> {
         return GeometricText{geo::WriteText<K, kShortest>, digits};
       });
   });
@@ -3040,7 +2833,7 @@ void SendGeometric(Geometric kind,
                    const duckdb::RecursiveUnifiedVectorFormat& value,
                    duckdb::idx_t index,
                    absl::FunctionRef<uint8_t*(size_t)> alloc) {
-  irs::Resolve(kind, [&]<Geometric K>() {
+  irs::Resolve(kind, [&]<Geometric K> {
     geo::Send(geo::Read<typename geo::Kind<K>::View>(value, index), alloc);
   });
 }

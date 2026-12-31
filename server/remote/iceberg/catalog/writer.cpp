@@ -50,6 +50,7 @@
 #include "server/remote/iceberg/deletes/deletion_vector.hpp"
 #include "server/remote/iceberg/file_writer.hpp"
 #include "server/remote/iceberg/logging.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/planning/multi_file_list.hpp"
 #include "server/remote/iceberg/statistics/data_file_stats.hpp"
 
@@ -240,8 +241,7 @@ class IcebergSink final : public catalog::RemoteSink {
       roaring::api::roaring64_bitmap_or_inplace(&rows,
                                                 deletes->invalid_rows.get());
       if (deletes->type == duckdb::IcebergDeleteType::DELETION_VECTOR) {
-        absl::c_copy(deletes->source_files,
-                     std::back_inserter(_files.replaced));
+        _files.replaced.append_range(deletes->source_files);
       }
     }
   }
@@ -427,9 +427,12 @@ uint64_t AddWrittenFiles(duckdb::ClientContext& context,
         const auto it =
           absl::c_find(partitions, duckdb::StringValue::Get(pair[0]));
         SDB_ASSERT(it != partitions.end());
+        const auto& field = spec.fields[it - partitions.begin()];
         file.partition_info.push_back({
-          spec.fields[it - partitions.begin()].partition_field_id,
-          pair[1].IsNull() ? Value{} : Value{duckdb::StringValue::Get(pair[1])},
+          field.partition_field_id,
+          pair[1].DefaultCastAs(field.transform.GetSerializedType(
+            duckdb::IcebergPartitionConstants::GetSourceType(field, schema,
+                                                             metadata))),
         });
       }
     }

@@ -70,9 +70,7 @@ static void RenderRecursive(JSONStringWriter& writer, RenderTree& tree, idx_t x,
   writer.EndArray();
   writer.Key("extra_info");
   writer.StartObject();
-  for (auto& it : node.extra_text) {
-    auto& key = it.first;
-    auto& value = it.second;
+  for (auto& [key, value] : node.extra_text) {
     writer.Key(key);
     if (value.IsStructured()) {
       RenderExplainNode(writer, value.Structured());
@@ -108,13 +106,7 @@ void JSONTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
                                       BaseTreeRenderer& ss) {
   // the JSON profiler output is the full query profile result tree (including
   // query-level metrics)
-  ss << profiler.ToJSON();
-}
-
-std::string JSONTreeRenderer::RenderProfilerDisabled() {
-  return R"({
-    "result": "disabled"
-})";
+  ss << profiler.ToJSON(parts);
 }
 
 }  // namespace duckdb

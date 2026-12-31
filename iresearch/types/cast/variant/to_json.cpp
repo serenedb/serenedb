@@ -28,11 +28,14 @@
 #include "iresearch/types/cast/variant/json_writer.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/temporal_cast.hpp"
 #include "iresearch/types/text/timestamp.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/variant/visitor.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "simdutf.h"
@@ -69,8 +72,9 @@ struct JSONConverterBase {
   static void WriteString(std::string_view text, VariantJSONWriter& json) {
     if constexpr (TEXT) {
       if (!simdutf::validate_utf8(text.data(), text.size())) {
-        throw SerializationException(
-          "Failed to write JSON: a string is not valid UTF-8");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+          ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
       }
       json.Writer().Raw(text);
     } else {
@@ -84,133 +88,85 @@ struct JSONConverterBase {
                 [&](char* out) { return out + CAST::Write(value, out); });
   }
 
-  template<typename T>
-  static void WriteZoned(const T& value, VariantJSONWriter& json) {
-    json.Scalar(TIMESTAMP_TZ_TEXT_MAX, !TEXT, [&](char* out) {
-      return WriteDuckDBTimestampTz(value, json.Zone(), out);
-    });
-  }
-
   static void VisitNull(VariantJSONWriter& json) { json.Writer().Null(); }
 
   static void VisitBoolean(bool val, VariantJSONWriter& json) {
     json.Writer().Boolean(val);
   }
 
-  template<typename T>
-  static void VisitInteger(T val, VariantJSONWriter& json) {
-    if constexpr (std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> ||
-                  std::is_same_v<T, int32_t> || std::is_same_v<T, int64_t> ||
-                  std::is_same_v<T, uint8_t> || std::is_same_v<T, uint16_t> ||
-                  std::is_same_v<T, uint32_t>) {
-      json.Writer().SignedInteger(val);
-    } else if constexpr (std::is_same_v<T, uint64_t>) {
-      json.Writer().UnsignedInteger(val);
+  template<VariantLogicalType ID, typename T>
+  static void VisitFixed(T val, VariantJSONWriter& json) {
+    if constexpr (ID == VariantLogicalType::UUID) {
+      json.Scalar(UUID::STRING_SIZE, !TEXT, [&](char* out) {
+        BaseUUID::ToString(val, out);
+        return out + UUID::STRING_SIZE;
+      });
     } else if constexpr (std::is_same_v<T, hugeint_t>) {
       json.Scalar(NumberText::SLACK, false,
                   [&](char* out) { return NumberText::WriteSigned(val, out); });
-    } else {
+    } else if constexpr (std::is_same_v<T, uhugeint_t>) {
       json.Scalar(NumberText::SLACK, false, [&](char* out) {
         return NumberText::WriteUnsigned(val, out);
       });
+    } else if constexpr (std::is_same_v<T, uint64_t>) {
+      json.Writer().UnsignedInteger(val);
+    } else if constexpr (std::is_integral_v<T>) {
+      json.Writer().SignedInteger(val);
+    } else if constexpr (std::is_same_v<T, float>) {
+      json.Writer().Float(val);
+    } else if constexpr (std::is_same_v<T, double>) {
+      json.Writer().Double(val);
+    } else if constexpr (std::is_same_v<T, date_t>) {
+      WriteText<DateToStringCast>(val, json);
+    } else if constexpr (std::is_same_v<T, dtime_tz_t>) {
+      WriteText<TimeTzToStringCast>(val, json);
+    } else if constexpr (TemporalCast::IS_TIME<T>) {
+      WriteText<TimeToStringCast>(val, json);
+    } else if constexpr (std::is_same_v<T, interval_t>) {
+      json.Scalar(IntervalToStringCast::MAX_LENGTH, !TEXT, [&](char* out) {
+        return out + IntervalToStringCast::Format(val, out);
+      });
+    } else if constexpr (TemporalCast::IS_TIMESTAMP_WITH_ZONE<T>) {
+      json.Scalar(TIMESTAMP_TZ_TEXT_MAX, !TEXT, [&](char* out) {
+        return WriteDuckDBTimestampTz(val, json.Zone(), out);
+      });
+    } else if constexpr (T::PRECISION < timestamp_t::PRECISION) {
+      WriteText<TimestampToStringCast>(Cast::Operation<T, timestamp_t>(val),
+                                       json);
+    } else {
+      WriteText<TimestampToStringCast>(val, json);
     }
   }
 
-  static void VisitTime(dtime_t val, VariantJSONWriter& json) {
-    WriteText<TimeToStringCast>(val, json);
-  }
-
-  static void VisitTimeNanos(dtime_ns_t val, VariantJSONWriter& json) {
-    WriteText<TimeToStringCast>(val, json);
-  }
-
-  static void VisitTimeTZ(dtime_tz_t val, VariantJSONWriter& json) {
-    WriteText<TimeTzToStringCast>(val, json);
-  }
-
-  static void VisitTimestampSec(timestamp_sec_t val, VariantJSONWriter& json) {
-    VisitTimestamp(Cast::Operation<timestamp_sec_t, timestamp_t>(val), json);
-  }
-
-  static void VisitTimestampMs(timestamp_ms_t val, VariantJSONWriter& json) {
-    VisitTimestamp(Cast::Operation<timestamp_ms_t, timestamp_t>(val), json);
-  }
-
-  static void VisitTimestamp(timestamp_t val, VariantJSONWriter& json) {
-    WriteText<TimestampToStringCast>(val, json);
-  }
-
-  static void VisitTimestampNanos(timestamp_ns_t val, VariantJSONWriter& json) {
-    WriteText<TimestampToStringCast>(val, json);
-  }
-
-  static void VisitTimestampTZ(timestamp_tz_t val, VariantJSONWriter& json) {
-    WriteZoned(val, json);
-  }
-
-  static void VisitTimestampTZNanos(timestamp_tz_ns_t val,
-                                    VariantJSONWriter& json) {
-    WriteZoned(val, json);
-  }
-
-  static void VisitFloat(float val, VariantJSONWriter& json) {
-    json.Writer().Float(val);
-  }
-
-  static void VisitDouble(double val, VariantJSONWriter& json) {
-    json.Writer().Double(val);
-  }
-
-  static void VisitUUID(hugeint_t val, VariantJSONWriter& json) {
-    json.Scalar(UUID::STRING_SIZE, !TEXT, [&](char* out) {
-      BaseUUID::ToString(val, out);
-      return out + UUID::STRING_SIZE;
-    });
-  }
-
-  static void VisitDate(date_t val, VariantJSONWriter& json) {
-    WriteText<DateToStringCast>(val, json);
-  }
-
-  static void VisitInterval(interval_t val, VariantJSONWriter& json) {
-    json.Scalar(IntervalToStringCast::MAX_LENGTH, !TEXT, [&](char* out) {
-      return out + IntervalToStringCast::Format(val, out);
-    });
-  }
-
-  static void VisitString(const string_t& str, VariantJSONWriter& json) {
-    WriteString(std::string_view(str.GetData(), str.GetSize()), json);
-  }
-
-  static void VisitBlob(const string_t& str, VariantJSONWriter& json) {
-    const auto size = 2 + 2 * str.GetSize();
-    const auto buffer = json.ScalarBuffer(size);
-    Blob::ToHex(str.AsView(), buffer);
-    WriteString(std::string_view(buffer, size), json);
-  }
-
-  static void VisitBignum(const string_t& str, VariantJSONWriter& json) {
-    json.Writer().Raw(Bignum::BignumToVarchar(bignum_t(str)));
-  }
-
-  static void VisitGeometry(const string_t& str, VariantJSONWriter& json) {
-    auto& writer = json.Writer();
-    char* cursor = writer.RawSpace(Geometry::TextBound(str) + 2);
-    if constexpr (!TEXT) {
-      *cursor++ = '"';
+  template<VariantLogicalType ID>
+  static void VisitText(const string_t& str, VariantJSONWriter& json) {
+    if constexpr (ID == VariantLogicalType::VARCHAR) {
+      WriteString(str.AsView(), json);
+    } else if constexpr (ID == VariantLogicalType::BLOB) {
+      const auto size = 2 + 2 * str.GetSize();
+      const auto buffer = json.ScalarBuffer(size);
+      Blob::ToHex(str.AsView(), buffer);
+      WriteString(std::string_view(buffer, size), json);
+    } else if constexpr (ID == VariantLogicalType::BIGNUM) {
+      json.Writer().Raw(Bignum::BignumToVarchar(bignum_t(str)));
+    } else if constexpr (ID == VariantLogicalType::GEOMETRY) {
+      auto& writer = json.Writer();
+      char* cursor = writer.RawSpace(Geometry::TextBound(str) + 2);
+      if constexpr (!TEXT) {
+        *cursor++ = '"';
+      }
+      cursor = Geometry::WriteText(str, cursor);
+      if constexpr (!TEXT) {
+        *cursor++ = '"';
+      }
+      writer.RawEnd(cursor);
+    } else {
+      static_assert(ID == VariantLogicalType::BITSTRING);
+      const auto size = Bit::BitLength(str);
+      const auto buffer = json.ScalarBuffer(size);
+      Bit::ToString(str, buffer);
+      WriteString(std::string_view(buffer, size), json);
     }
-    cursor = Geometry::WriteText(str, cursor);
-    if constexpr (!TEXT) {
-      *cursor++ = '"';
-    }
-    writer.RawEnd(cursor);
-  }
-
-  static void VisitBitstring(const string_t& str, VariantJSONWriter& json) {
-    const auto size = Bit::BitLength(str);
-    const auto buffer = json.ScalarBuffer(size);
-    Bit::ToString(str, buffer);
-    WriteString(std::string_view(buffer, size), json);
   }
 
   template<typename T>
@@ -219,19 +175,12 @@ struct JSONConverterBase {
     const auto fraction = static_cast<uint8_t>(scale);
     json.Scalar(NumberText::SLACK, false, [&](char* out) {
       if constexpr (std::is_same_v<T, hugeint_t>) {
-        return NumberText::WriteDecimal<hugeint_t>(
-          val, static_cast<uint8_t>(width), fraction, out);
+        return NumberText::WriteDecimal(val, fraction, out);
       } else {
         return NumberText::WriteDecimalWith<NumberText::Default>(val, fraction,
                                                                  out);
       }
     });
-  }
-
-  static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                           VariantJSONWriter&) {
-    throw InternalException("VariantLogicalType(%s) not handled",
-                            magic_enum::enum_name(type_id));
   }
 };
 
@@ -307,11 +256,6 @@ struct NodeJSONConverter : JSONConverterBase<TEXT> {
 
 }  // namespace
 
-VariantJSONWriter::VariantJSONWriter(optional_ptr<ClientContext> context_p)
-  : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
-
-VariantJSONWriter::~VariantJSONWriter() = default;
-
 const TimestampTzZone* VariantJSONWriter::Zone() {
   if (!has_zone) {
     zone = context ? context->TimeZone() : nullptr;
@@ -353,7 +297,7 @@ std::optional<string_t> VariantJSONWriter::Into(StringHeap& target,
     JSONWriteToHeap(target, 2 * blob_size, writer, result, [&] {
       try {
         visit();
-      } catch (SerializationException&) {
+      } catch (const irs::CharacterNotInRepertoire&) {
         return false;
       }
       return true;

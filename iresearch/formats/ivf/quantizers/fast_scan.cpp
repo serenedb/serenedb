@@ -18,9 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -28,9 +30,7 @@ namespace {
 float TableMin(const float* tab, size_t n) noexcept {
   auto min = static_cast<float>(HUGE_VAL);
   for (size_t i = 0; i < n; i++) {
-    if (tab[i] < min) {
-      min = tab[i];
-    }
+    min = std::min(min, tab[i]);
   }
   return min;
 }
@@ -38,9 +38,7 @@ float TableMin(const float* tab, size_t n) noexcept {
 float TableMax(const float* tab, size_t n) noexcept {
   auto max = static_cast<float>(-HUGE_VAL);
   for (size_t i = 0; i < n; i++) {
-    if (tab[i] > max) {
-      max = tab[i];
-    }
+    max = std::max(max, tab[i]);
   }
   return max;
 }

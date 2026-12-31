@@ -86,7 +86,7 @@ uint8_t ParseFlags(std::string_view text) {
 template<typename Traits, bool kFlags>
 void ConstructRange(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   const ScalarArg<T> lowers{args.data[0]};
   const ScalarArg<T> uppers{args.data[1]};
   std::optional<ScalarArg<duckdb::string_t>> texts;
@@ -116,7 +116,7 @@ void ConstructRange(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 template<typename Traits>
 bool Finish(duckdb::Vector& vector, duckdb::idx_t row, uint8_t flags) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   auto& children = duckdb::StructVector::GetEntries(vector);
   const auto value = [&](duckdb::idx_t child, uint8_t infinite) {
     return flags & (kRangeEmpty | infinite)
@@ -157,7 +157,7 @@ bool StorageToRange(duckdb::Vector& source, duckdb::Vector& result,
 
 template<typename Traits>
 void RegisterRangeType(duckdb::CastFunctionSet& casts, Functions& functions) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   using R = RangeArg<T>;
   const auto range = Traits::Type();
   const auto element = ElementType(range);
@@ -289,13 +289,8 @@ bool HasAllFields(const duckdb::RecursiveUnifiedVectorFormat& range,
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<RangeCastState>();
-  const auto& element =
-    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
-  if (element.HasInitLocalState()) {
-    duckdb::CastLocalStateParameters element_parameters{parameters,
-                                                        element.GetCastData()};
-    state->element = element.InitLocalState(element_parameters);
-  }
+  state->element = irs::utils::downCast<RangeCastData>(*parameters.cast_data)
+                     .element.InitChildState(parameters);
   return state;
 }
 

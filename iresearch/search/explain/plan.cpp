@@ -111,21 +111,6 @@ struct Constant {
   score_t scale = 1;
 };
 
-uint32_t ConstantFreq(const SegmentView& segment, const TermReader& field,
-                      const detail::ScoreArgs& args) {
-  if (args.scorer->Constant({
-        .segment = segment,
-        .field = field.meta(),
-        .doc_attrs = detail::NoAttributes(),
-        .fetcher = *args.fetcher,
-        .stats = args.stats,
-        .boost = args.boost,
-      })) {
-    return 0;
-  }
-  return 1;
-}
-
 Constant ConstantOf(const detail::PostingClause& clause,
                     const SegmentView& segment, const detail::ScoreArgs& args) {
   const auto& meta = clause.state.cookie;
@@ -133,7 +118,8 @@ Constant ConstantOf(const detail::PostingClause& clause,
   if (meta.docs_count == 1) {
     return {.field = &field, .freq = detail::FreqOf(field) ? meta.freq : 1};
   }
-  return {.field = &field, .freq = ConstantFreq(segment, field, args)};
+  return {.field = &field,
+          .freq = detail::ScorerConstant(segment, field, args) ? 0U : 1U};
 }
 
 using Planner = absl::AnyInvocable<probe::Node::ptr()>;
@@ -360,7 +346,7 @@ class Builder {
     SDB_ASSERT(clause.state.reader);
     const auto& field = *clause.state.reader;
     const auto args = clause.Args(&_fetcher);
-    const bool scored = args.stats != nullptr;
+    const bool scored = args.stats;
     const auto* stats = StatsOf(_stats, args.stats);
     auto subject = SubjectOf(stats, &field);
     if (subject.terms.empty()) {
@@ -370,7 +356,7 @@ class Builder {
       }
     }
     return LeafPart{[clause, segment = &_segment, scoring = Scoring(),
-                     scored]() -> probe::Node::ptr {
+                     scored] -> probe::Node::ptr {
                       if (scored) {
                         return probe::Family::MakePosting(
                           clause, *segment,
@@ -391,15 +377,9 @@ class Builder {
   }
 
   LeafPart MakeLeaf(const QueryBuilder& query) {
-    const auto record = query.Stats(Scoring());
-    const detail::ScoreArgs args{
-      .scorer = record.scorer,
-      .stats = record.stats,
-      .fetcher = &_fetcher,
-      .boost = query.Boost(),
-    };
-    const auto* stats = StatsOf(_stats, record.stats);
-    const bool scored = record.stats != nullptr;
+    const auto args = detail::ArgsOf(query, Scoring());
+    const auto* stats = StatsOf(_stats, args.stats);
+    const bool scored = args.stats;
     const TermReader* reader = nullptr;
     score_t scale = 1;
     Subject subject;
@@ -412,6 +392,7 @@ class Builder {
             .field = reader->meta().id,
             .dict = reader->meta().dict,
             .slop = phrase.slop,
+            .max_width = phrase.max_width,
             .phrase = std::move(words),
           };
         } else {
@@ -433,9 +414,10 @@ class Builder {
     }
     Constant constant;
     if (scored && reader) {
-      constant = {.field = reader,
-                  .freq = ConstantFreq(_segment, *reader, args),
-                  .scale = scale};
+      constant = {
+        .field = reader,
+        .freq = detail::ScorerConstant(_segment, *reader, args) ? 0U : 1U,
+        .scale = scale};
     }
     return LeafPart{[&query, scoring = Scoring(), scored] {
                       return query.PlanProbe(

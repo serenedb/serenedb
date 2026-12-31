@@ -34,12 +34,6 @@
 
 namespace duckdb {
 
-#if DUCKDB_NUMBER_TEXT_SIMD
-using WideWriter = NumberText::Mixed;
-#else
-using WideWriter = NumberText::Portable;
-#endif
-
 #if defined(__x86_64__)
 DUCKDB_IFMA_TARGET static char* WriteUnsignedIfma(NumberText::Wide value,
                                                   char* out) {
@@ -57,7 +51,7 @@ char* NumberText::WriteUnsigned(uhugeint_t value, char* out) {
     return WriteUnsignedIfma({value.upper, value.lower}, out);
   }
 #endif
-  return WriteUnsignedWith<WideWriter>({value.upper, value.lower}, out);
+  return WriteUnsignedWith<NumberText::Mixed>({value.upper, value.lower}, out);
 }
 
 char* NumberText::WriteSigned(hugeint_t value, char* out) {
@@ -66,24 +60,8 @@ char* NumberText::WriteSigned(hugeint_t value, char* out) {
     return WriteSignedIfma(value, out);
   }
 #endif
-  return WriteSignedWith<WideWriter>(value, out);
+  return WriteSignedWith<NumberText::Mixed>(value, out);
 }
-
-template<typename T>
-char* NumberText::WriteDecimal(T value, uint8_t width, uint8_t scale,
-                               char* out) {
-  return WriteDecimalWith<Default>(value, scale, out);
-}
-
-template char* NumberText::WriteDecimal<int16_t>(int16_t value, uint8_t width,
-                                                 uint8_t scale, char* out);
-template char* NumberText::WriteDecimal<int32_t>(int32_t value, uint8_t width,
-                                                 uint8_t scale, char* out);
-template char* NumberText::WriteDecimal<int64_t>(int64_t value, uint8_t width,
-                                                 uint8_t scale, char* out);
-template char* NumberText::WriteDecimal<hugeint_t>(hugeint_t value,
-                                                   uint8_t width, uint8_t scale,
-                                                   char* out);
 
 #if defined(__x86_64__)
 template<typename FORM, typename T>

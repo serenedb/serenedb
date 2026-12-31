@@ -37,22 +37,17 @@ class BoundLambdaRefExpression : public Expression {
   const ColumnBinding& Binding() const { return binding; }
   ColumnBinding& BindingMutable() { return binding; }
   idx_t LambdaIndex() const { return lambda_idx; }
-  idx_t& LambdaIndexMutable() { return lambda_idx; }
   idx_t Depth() const { return depth; }
   idx_t& DepthMutable() { return depth; }
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
 
   std::string ToString() const override;
 
   bool Equals(const BaseExpression& other) const override;
-  using Expression::Hash;
+  void HashNode(absl::Hasher& hasher) const override;
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
-
- protected:
-  hash_t NodeHash() const override;
 
  private:
   //! Column index set by the binder, used to generate the final

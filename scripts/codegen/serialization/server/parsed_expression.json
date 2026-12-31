@@ -6,7 +6,27 @@
       "type"
     ],
     "includes": [
-      "server/parser/expression/list.hpp",
+      "server/parser/expression/array_operator.hpp",
+      "server/parser/expression/between.hpp",
+      "server/parser/expression/case.hpp",
+      "server/parser/expression/cast.hpp",
+      "server/parser/expression/collate.hpp",
+      "server/parser/expression/columnref.hpp",
+      "server/parser/expression/comparison.hpp",
+      "server/parser/expression/conjunction.hpp",
+      "server/parser/expression/constant.hpp",
+      "server/parser/expression/default.hpp",
+      "server/parser/expression/function.hpp",
+      "server/parser/expression/lambda.hpp",
+      "server/parser/expression/lambdaref.hpp",
+      "server/parser/expression/operator.hpp",
+      "server/parser/expression/parameter.hpp",
+      "server/parser/expression/pattern.hpp",
+      "server/parser/expression/positional_reference.hpp",
+      "server/parser/expression/star.hpp",
+      "server/parser/expression/subquery.hpp",
+      "server/parser/expression/type.hpp",
+      "server/parser/expression/window.hpp",
       "server/parser/result_modifier.hpp",
       "server/parser/text_form.hpp",
       "iresearch/utils/meta/down_cast.hpp"
@@ -48,29 +68,25 @@
         "type": "uint32_t",
         "property": "query_location.length",
         "default": "0",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       },
       {
         "name": "scope",
         "type": "uint16_t",
         "serialize_skip": true,
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       },
       {
         "name": "parts_behind",
         "type": "uint16_t",
         "serialize_skip": true,
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       },
       {
         "name": "node",
         "type": "uint32_t",
         "serialize_skip": true,
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       }
     ],
     "text": [
@@ -146,6 +162,23 @@
         "type": "ParsedExpression*",
         "accessor_mut": "UpperBoundMutable()",
         "accessor": "UpperBound()"
+      },
+      {
+        "id": 203,
+        "name": "symmetric",
+        "type": "bool",
+        "accessor": "Symmetric()"
+      }
+    ],
+    "text": [
+      "input",
+      "lower",
+      "upper",
+      {
+        "name": "symmetric",
+        "type": "bool",
+        "property": "symmetric",
+        "optional": true
       }
     ]
   },
@@ -250,14 +283,12 @@
       {
         "name": "macro_parameter",
         "type": "optional_idx",
-        "serialize_skip": true,
-        "hash_skip": true
+        "serialize_skip": true
       },
       {
         "name": "macro_argument",
         "type": "bool",
-        "serialize_skip": true,
-        "hash_skip": true
+        "serialize_skip": true
       },
       {
         "name": "resolved",
@@ -417,8 +448,7 @@
         "id": 202,
         "name": "reference",
         "type": "Reference",
-        "default": "Reference()",
-        "hash_skip": true
+        "default": "Reference()"
       },
       {
         "id": 207,
@@ -586,8 +616,7 @@
         "id": 208,
         "name": "exclude_list",
         "type": "qualified_column_set_t",
-        "default": "qualified_column_set_t()",
-        "hash_skip": true
+        "default": "qualified_column_set_t()"
       },
       {
         "id": 209,
@@ -627,14 +656,12 @@
       {
         "name": "per_call",
         "type": "bool",
-        "serialize_skip": true,
-        "hash_skip": true
+        "serialize_skip": true
       },
       {
         "name": "of_body",
         "type": "bool",
-        "serialize_skip": true,
-        "hash_skip": true
+        "serialize_skip": true
       }
     ],
     "verify": "VerifyChild"
@@ -653,8 +680,7 @@
         "id": 201,
         "name": "reference",
         "type": "Reference",
-        "default": "Reference()",
-        "hash_skip": true
+        "default": "Reference()"
       },
       {
         "id": 204,
@@ -796,8 +822,7 @@
         "id": 201,
         "name": "reference",
         "type": "Reference",
-        "default": "Reference()",
-        "hash_skip": true
+        "default": "Reference()"
       },
       {
         "id": 202,
@@ -810,8 +835,7 @@
         "id": 203,
         "name": "bound_type",
         "type": "LogicalType",
-        "default": "LogicalType::INVALID",
-        "hash_skip": true
+        "default": "LogicalType::INVALID"
       }
     ],
     "text": [

@@ -29,13 +29,15 @@
 #include <cstddef>
 #include <optional>
 
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/plan_uses.hpp"
+#include "server/catalog/rights/rights.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/view.hpp"
@@ -73,7 +75,7 @@ const SecretProvider& ProviderOf(std::string_view type,
 }
 
 SecretValues::Ptr Fetch(duckdb::ClientContext* context, std::string_view name,
-                        SecretDefinition definition) {
+                        SecretDefinition definition, bool creating = false) {
   const auto& provider = ProviderOf(definition.type, definition.provider);
   duckdb::CreateSecretInput input{
     .type{std::move(definition.type)},
@@ -81,6 +83,7 @@ SecretValues::Ptr Fetch(duckdb::ClientContext* context, std::string_view name,
     .name{name},
     .scope = std::move(definition.scope),
     .options = std::move(definition.options),
+    .creating = creating,
   };
   if (context) {
     return provider.create(*context, input);
@@ -138,7 +141,8 @@ void LogRenewed(const duckdb::ClientContext* context,
                 const duckdb::KeyValueSecret& renewed) {
   const auto logger = context ? context->logger : duckdb::Logger::Of(nullptr);
   DUCKDB_LOG_DEBUG(logger, "Successfully refreshed secret: %s, new key_id: %s",
-                   renewed.GetName(), renewed.TryGetValue("key_id").ToString());
+                   duckdb::SQLQuotedIdentifier::ToString(renewed.GetName()),
+                   renewed.TryGetValue("key_id").ToString());
 }
 
 SecretValues::Ptr SecretValues::Known() const {
@@ -148,7 +152,7 @@ SecretValues::Ptr SecretValues::Known() const {
 
 SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
                                     const Object& secret) {
-  if (auto known = Known()) {
+  if (auto known = Known(); known && !known->pending) {
     return RenewInTime(std::move(known),
                        [&](const duckdb::KeyValueSecret& seen) {
                          return Renew(context, secret, seen);
@@ -156,7 +160,7 @@ SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
   }
   const duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{_mutex};
-  if (!_values) {
+  if (!_values || _values->pending) {
     _values = Fetch(context, secret.header.name, secret.As<SecretDefinition>());
   }
   return _values;
@@ -189,14 +193,14 @@ SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
       _values = std::move(renewed);
       LogRenewed(context, *_values);
     }
-  } catch (const std::exception& ex) {
-    auto error = irs::pg::ToSqlError(ex);
+  } catch (const irs::SqlError& ex) {
+    auto error = ex.Error();
     error.errmsg = absl::StrCat(
       "Exception thrown while trying to refresh secret \"", secret.header.name,
       "\". To fix this, please recreate or remove the secret and try again. "
       "Error: '",
       error.errmsg, "'");
-    THROW_SQL_ERROR_FROM_DATA(std::move(error));
+    irs::ThrowSqlError(std::move(error));
   }
   _values->WaitWithRenewal();
   return _values;
@@ -213,7 +217,7 @@ SecretValues::Ptr RenewInTime(
     if (auto renewed = renew(*known)) {
       return renewed;
     }
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     if (known->Expiration() <= absl::Now()) {
       throw;
     }
@@ -236,7 +240,9 @@ ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
           return;
         }
         const auto length = MatchedLength(definition.scope, path);
-        if (length && (!best || *length > longest)) {
+        if (length && (!best || *length > longest) &&
+            (whose != SecretsOf::Granted ||
+             ConnectionContext::Get(*context).MayUse(*object))) {
           best = &object;
           longest = *length;
         }
@@ -291,6 +297,30 @@ ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                   ERR_MSG("persistent secret \"", name, "\" does not exist"),
                   ERR_HINT(kPersistentHint));
+}
+
+bool MayUseSecretFor(duckdb::ClientContext& context, const RoleAccess& role,
+                     std::string_view path) {
+  if (!duckdb::FileSystem::IsRemoteFile(path) ||
+      duckdb::HasRemoteParentFolder(path)) {
+    return false;
+  }
+  auto& connection = ConnectionContext::Get(context);
+  bool found = false;
+  connection.Transaction().SecretsNow()->ForEachIn(
+    0, NameSet::Secrets, [&](std::string_view, const ObjectPtr& secret) {
+      const auto& scope = secret->As<SecretDefinition>().scope;
+      if (found || MatchedLength(scope, path).value_or(0) == 0 ||
+          !Check(connection.View(), role, *secret, AclMode::Usage)) {
+        return;
+      }
+      found = true;
+      if (auto* uses = connection.Uses()) {
+        uses->NoteObject(*secret);
+        uses->NoteRight(role, *secret, AclMode::Usage);
+      }
+    });
+  return found;
 }
 
 std::string WhySecretIsUnused(duckdb::ClientContext* context,
@@ -369,7 +399,7 @@ SecretDefinition BindSecret(std::string_view type, std::string_view provider,
 
 ObjectPtr MakeSecret(duckdb::ClientContext& context, Header header,
                      SecretDefinition definition) {
-  auto values = Fetch(&context, header.name, definition);
+  auto values = Fetch(&context, header.name, definition, /*creating=*/true);
   definition.scope = values->GetScope();
   for (const auto& [option, value] : definition.options) {
     if (values->redact_keys.contains(option)) {

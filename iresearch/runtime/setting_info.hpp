@@ -98,6 +98,10 @@ struct ConfigurationOption {
     return !get_global && !get_local && !to_stored;
   }
 
+  uint32_t StoredIndex() const noexcept {
+    return to_stored ? stored_as : index;
+  }
+
   std::string_view name;
   std::string_view description;
   LogicalType type;

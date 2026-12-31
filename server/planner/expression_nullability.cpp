@@ -25,7 +25,12 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 
@@ -58,7 +63,7 @@ static bool BecomesNull(const Expression& expr,
 
 bool ExpressionBecomesNull(
   const Expression& expr,
-  const std::function<bool(const BoundColumnRefExpression&)>&
+  absl::FunctionRef<bool(const BoundColumnRefExpression&)>
     column_becomes_null) {
   return BecomesNull(expr, [&](const Expression& child) {
     return child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
@@ -66,10 +71,9 @@ bool ExpressionBecomesNull(
   });
 }
 
-bool ExpressionCanThrow(
-  ClientContext& context, const Expression& expr,
-  const std::function<bool(const BoundColumnRefExpression&)>&
-    column_becomes_null) {
+bool ExpressionCanThrow(ClientContext& context, const Expression& expr,
+                        absl::FunctionRef<bool(const BoundColumnRefExpression&)>
+                          column_becomes_null) {
   if (!expr.CanThrow()) {
     return false;
   }
@@ -84,12 +88,41 @@ bool ExpressionCanThrow(
          });
 }
 
-NotNullExpressionAnalyzer::NotNullExpressionAnalyzer(
-  ClientContext& context_p, optional_ptr<LogicalOperator> plan_root_p,
-  bool through_expressions)
-  : context(context_p),
-    plan_root(plan_root_p),
-    through_expressions(through_expressions) {}
+bool ConditionIsNotTrue(
+  const Expression& condition,
+  absl::FunctionRef<bool(const Expression&)> is_null,
+  absl::FunctionRef<bool(const Expression&)> is_not_true) {
+  switch (condition.GetExpressionType()) {
+    case ExpressionType::CONJUNCTION_AND:
+      return ExpressionIterator::AnyChild(
+        condition, [&](const Expression& child) {
+          return ConditionIsNotTrue(child, is_null, is_not_true);
+        });
+    case ExpressionType::CONJUNCTION_OR:
+      return !ExpressionIterator::AnyChild(
+        condition, [&](const Expression& child) {
+          return !ConditionIsNotTrue(child, is_null, is_not_true);
+        });
+    case ExpressionType::OPERATOR_IS_NOT_NULL:
+      return ExpressionIterator::AnyChild(condition, is_null);
+    default:
+      return is_not_true(condition);
+  }
+}
+
+bool ConditionsAreNotTrue(
+  std::span<const JoinCondition> conditions,
+  absl::FunctionRef<bool(const Expression&)> is_null,
+  absl::FunctionRef<bool(const Expression&)> is_not_true) {
+  return absl::c_any_of(conditions, [&](const JoinCondition& condition) {
+    if (!condition.IsComparison()) {
+      return ConditionIsNotTrue(condition.GetJoinExpression(), is_null,
+                                is_not_true);
+    }
+    return !ComparisonAcceptsNulls(condition.GetComparisonType()) &&
+           (is_null(condition.GetLHS()) || is_null(condition.GetRHS()));
+  });
+}
 
 static bool GetColumnRefBinding(const Expression& expr,
                                 ColumnBinding& binding) {
@@ -116,45 +149,22 @@ static bool IsNullWith(const Expression& expr, const Expression& operand,
 
 static bool FilterRejectsNull(const Expression& filter, const Expression& expr,
                               bool through_expressions) {
-  if (filter.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    auto& conjunction = downCast<BoundConjunctionExpression>(filter);
-    for (auto& child : conjunction.GetChildren()) {
-      if (FilterRejectsNull(*child, expr, through_expressions)) {
-        return true;
-      }
-    }
-    return false;
-  }
-  if (filter.GetExpressionType() == ExpressionType::CONJUNCTION_OR) {
-    auto& conjunction = downCast<BoundConjunctionExpression>(filter);
-    if (conjunction.GetChildren().empty()) {
+  const auto is_null = [&](const Expression& operand) {
+    return IsNullWith(operand, expr, through_expressions);
+  };
+  return ConditionIsNotTrue(filter, is_null, [&](const Expression& condition) {
+    if (!BoundComparisonExpression::IsComparison(condition) ||
+        ComparisonAcceptsNulls(condition.GetExpressionType())) {
       return false;
     }
-    for (auto& child : conjunction.GetChildren()) {
-      if (!FilterRejectsNull(*child, expr, through_expressions)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  if (filter.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
-    auto& op = downCast<BoundOperatorExpression>(filter);
-    return !op.GetChildren().empty() &&
-           IsNullWith(*op.GetChildren()[0], expr, through_expressions);
-  }
-  if (!BoundComparisonExpression::IsComparison(filter) ||
-      ComparisonAcceptsNulls(filter.GetExpressionType())) {
-    return false;
-  }
-  auto& comparison = downCast<BoundFunctionExpression>(filter);
-  return IsNullWith(BoundComparisonExpression::Left(comparison), expr,
-                    through_expressions) ||
-         IsNullWith(BoundComparisonExpression::Right(comparison), expr,
-                    through_expressions);
+    auto& comparison = downCast<BoundFunctionExpression>(condition);
+    return is_null(BoundComparisonExpression::Left(comparison)) ||
+           is_null(BoundComparisonExpression::Right(comparison));
+  });
 }
 
-static bool JoinOutputPreservesChildNonNullability(JoinType join_type,
-                                                   idx_t child_idx) {
+bool JoinOutputPreservesChildNonNullability(JoinType join_type,
+                                            idx_t child_idx) {
   switch (join_type) {
     case JoinType::INNER:
       return child_idx < 2;
@@ -181,7 +191,7 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(
     return nullptr;
   }
   std::vector<std::reference_wrapper<LogicalOperator>> operators;
-  operators.push_back(*plan_root);
+  operators.emplace_back(*plan_root);
   while (!operators.empty()) {
     auto& op = operators.back().get();
     operators.pop_back();
@@ -190,7 +200,7 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(
       return downCast<LogicalCTE>(op);
     }
     for (auto& child : op.children) {
-      operators.push_back(*child);
+      operators.emplace_back(*child);
     }
   }
   return nullptr;

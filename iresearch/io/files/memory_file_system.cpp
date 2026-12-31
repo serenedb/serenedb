@@ -20,19 +20,19 @@
 
 #include "iresearch/io/files/memory_file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include <cerrno>
 #include <cstring>
 #include <vector>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -76,20 +76,17 @@ std::string DirectoryPrefix(std::string_view directory) {
                                   : absl::StrCat(directory, "/");
 }
 
-irs::containers::FlatHashMap<std::string, std::string> ErrnoInfo(int error) {
-  return {{"errno", absl::StrCat(error)}};
-}
-
 [[noreturn]] void ThrowMissing(const char* verb, const std::string& path) {
-  throw IOException(ErrnoInfo(ENOENT),
-                    "Cannot %s file \"%s\": No such file or directory", verb,
-                    path);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                  ERR_MSG("Cannot ", verb, " file \"", path,
+                          "\": No such file or directory"));
 }
 
 void RequireClosed(const MemoryFile& file, const char* verb) {
   if (!file.closed.load(std::memory_order_acquire)) {
-    throw IOException("Cannot %s file \"%s\": it is still open for writing",
-                      verb, file.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
+                    ERR_MSG("Cannot ", verb, " file \"", file.path,
+                            "\": it is still open for writing"));
   }
 }
 
@@ -196,7 +193,7 @@ class MemoryFileHandle : public FileHandle {
  public:
   MemoryFileHandle(MemoryFileSystem& fs, std::shared_ptr<MemoryFile> file_p,
                    FileOpenFlags flags)
-    : FileHandle(fs, file_p->path, flags), file(std::move(file_p)) {}
+    : FileHandle(fs, file_p->path, std::move(flags)), file(std::move(file_p)) {}
 
   void Close() override {}
 
@@ -227,27 +224,12 @@ class MemoryFileMapping : public MemoryMappedFile {
 
 }  // namespace
 
-MemoryFileSystem::MemoryFileSystem(MemoryFileBacking backing_p)
-  : backing(backing_p) {}
-
-MemoryFileSystem::~MemoryFileSystem() = default;
-
 std::string_view MemoryFileSystem::Normalize(std::string_view path) {
   const auto prefix = strlen(PREFIX);
   while (path.size() > prefix && path.back() == '/') {
     path.remove_suffix(1);
   }
   return path;
-}
-
-bool MemoryFileSystem::CanHandleFile(const std::string& fpath) {
-  return absl::StartsWith(fpath, PREFIX);
-}
-
-std::string MemoryFileSystem::GetName() const { return "MemoryFileSystem"; }
-
-std::string MemoryFileSystem::PathSeparator(const std::string& path) {
-  return "/";
 }
 
 std::shared_ptr<MemoryFile> MemoryFileSystem::Find(std::string_view path) {
@@ -297,9 +279,10 @@ std::unique_ptr<FileHandle> MemoryFileSystem::OpenFile(
   const std::string& path, FileOpenFlags flags,
   optional_ptr<FileOpener> opener) {
   if (flags.OpenForWriting()) {
-    throw NotImplementedException(
-      "Files under %s are written through OpenFileWriter: \"%s\"", PREFIX,
-      path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Files under ", PREFIX, " are written through OpenFileWriter: \"",
+              path, "\""));
   }
   auto file = FindExisting(path, "open", flags.ReturnNullIfNotExists());
   if (!file) {
@@ -312,18 +295,18 @@ std::unique_ptr<MemoryMappedFile> MemoryFileSystem::MemoryMapFile(
   const OpenFileInfo& path, FileOpenFlags flags, const MMapOptions& options,
   optional_ptr<FileOpener> opener) {
   if (flags.OpenForWriting()) {
-    throw NotImplementedException("Files under %s are mapped read-only",
-                                  PREFIX);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Files under ", PREFIX, " are mapped read-only"));
   }
   auto file = FindExisting(path.path, "open", flags.ReturnNullIfNotExists());
   if (!file) {
     return nullptr;
   }
   if (file->blocks) {
-    throw NotImplementedException(
-      "\"%s\" is held in external file cache blocks, which are read with "
-      "OpenBlockFile",
-      path.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("\"", path.path,
+                            "\" is held in external file cache blocks, which "
+                            "are read with OpenBlockFile"));
   }
   RequireClosed(*file, "map");
   const auto size = file->size.load(std::memory_order_relaxed);
@@ -409,9 +392,10 @@ void MemoryFileSystem::Read(FileHandle& handle_p, void* buffer,
   const auto size = file.size.load(std::memory_order_acquire);
   const auto bytes = NumericCast<idx_t>(nr_bytes);
   if (location + bytes > size) {
-    throw IOException(
-      "Could not read %llu bytes at %llu from \"%s\": it has %llu bytes", bytes,
-      location, handle.path, size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Could not read ", bytes, " bytes at ", location, " from \"",
+              handle.path, "\": it has ", size, " bytes"));
   }
   if (bytes == 0) {
     return;
@@ -456,13 +440,9 @@ timestamp_t MemoryFileSystem::GetLastModifiedTime(FileHandle& handle) {
   return downCast<MemoryFileHandle>(handle).file->created;
 }
 
-FileType MemoryFileSystem::GetFileType(FileHandle& handle) {
-  return FileType::FILE_TYPE_REGULAR;
-}
-
 FileExistence MemoryFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   const auto prefix = DirectoryPrefix(Normalize(directory));
   absl::MutexLock guard(lock);
   for (const auto& entry : files) {
@@ -472,9 +452,6 @@ FileExistence MemoryFileSystem::TryDirectoryExists(
   }
   return FileExistence::MISSING;
 }
-
-void MemoryFileSystem::CreateDirectory(const std::string& directory,
-                                       optional_ptr<FileOpener> opener) {}
 
 void MemoryFileSystem::RemoveDirectory(const std::string& directory,
                                        optional_ptr<FileOpener> opener) {
@@ -492,7 +469,7 @@ void MemoryFileSystem::RemoveDirectory(const std::string& directory,
 
 bool MemoryFileSystem::ListFiles(
   const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
+  absl::FunctionRef<void(const std::string&, bool)> callback,
   FileOpener* opener) {
   const auto prefix = DirectoryPrefix(Normalize(directory));
   std::vector<std::pair<std::string, bool>> entries;
@@ -519,18 +496,12 @@ bool MemoryFileSystem::ListFiles(
   return !entries.empty();
 }
 
-FileExistence MemoryFileSystem::TryFileExists(const std::string& filename,
-                                              optional_ptr<FileOpener> opener,
-                                              optional_ptr<ErrorData> error) {
-  return Find(filename) ? FileExistence::EXISTS : FileExistence::MISSING;
-}
-
 void MemoryFileSystem::RemoveFile(const std::string& filename,
                                   optional_ptr<FileOpener> opener) {
   if (!TryRemoveFile(filename, opener)) {
-    throw IOException(ErrnoInfo(ENOENT),
-                      "Could not remove file \"%s\": No such file or directory",
-                      filename);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                    ERR_MSG("Could not remove file \"", filename,
+                            "\": No such file or directory"));
   }
 }
 
@@ -554,9 +525,5 @@ void MemoryFileSystem::Seek(FileHandle& handle, idx_t location) {
 idx_t MemoryFileSystem::SeekPosition(FileHandle& handle) {
   return downCast<MemoryFileHandle>(handle).position;
 }
-
-bool MemoryFileSystem::CanSeek() { return true; }
-
-bool MemoryFileSystem::OnDiskFile(FileHandle& handle) { return false; }
 
 }  // namespace duckdb

@@ -27,8 +27,10 @@
 #include <vector>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include "server/network/pg/protocol.hpp"
 
 namespace irs::pg {
@@ -50,14 +52,17 @@ struct Diagnostic {
   std::string_view context;
 };
 
+template<typename Visit>
+void ForEachField(std::string_view body, Visit&& visit) {
+  WireReader reader{body};
+  while (const auto field = reader.Read<char>()) {
+    visit(field, reader.Text());
+  }
+}
+
 Diagnostic ParseDiagnostic(std::string_view body) {
   Diagnostic result;
-  while (body.size() > 1) {
-    const char field = body.front();
-    body.remove_prefix(1);
-    const auto end = body.find('\0');
-    const auto value = body.substr(0, end);
-    body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
+  ForEachField(body, [&](char field, std::string_view value) {
     switch (field) {
       case 'S':
         result.severity = value;
@@ -86,50 +91,15 @@ Diagnostic ParseDiagnostic(std::string_view body) {
       default:
         break;
     }
-  }
+  });
   return result;
-}
-
-size_t CharLength(std::string_view text, size_t at) {
-  const auto lead = static_cast<uint8_t>(text[at]);
-  size_t length = 1;
-  if ((lead & 0xE0) == 0xC0) {
-    length = 2;
-  } else if ((lead & 0xF0) == 0xE0) {
-    length = 3;
-  } else if ((lead & 0xF8) == 0xF0) {
-    length = 4;
-  }
-  return std::min(length, text.size() - at);
-}
-
-int CharWidth(std::string_view text, size_t at, size_t length) {
-  if (length == 1) {
-    return 1;
-  }
-  int size = static_cast<int>(length);
-  const auto codepoint =
-    irs::utf8_utils::Utf8ToCodepoint(text.data() + at, size, length);
-  return codepoint >= 0 &&
-             irs::utf8_utils::CharWidth(static_cast<uint32_t>(codepoint)) == 2
-           ? 2
-           : 1;
-}
-
-int TextWidth(std::string_view text) {
-  int width = 0;
-  for (size_t at = 0; at < text.size();) {
-    const auto length = CharLength(text, at);
-    width += CharWidth(text, at, length);
-    at += length;
-  }
-  return width;
 }
 
 void AppendPosition(std::string& out, std::string_view query, int location) {
   if (--location < 0) {
     return;
   }
+  const auto bytes = irs::ViewCast<irs::byte_type>(query);
   std::vector<size_t> offsets;
   std::vector<int> columns;
   size_t offset = 0;
@@ -154,9 +124,9 @@ void AppendPosition(std::string& out, std::string_view query, int location) {
         break;
       }
     }
-    const auto length = CharLength(query, offset);
-    column += CharWidth(query, offset, length);
-    offset += length;
+    const auto codepoint =
+      utf8_utils::DecodeReplacing(bytes.data(), bytes.size(), offset);
+    column += utf8_utils::CharWidth(codepoint) == 2 ? 2 : 1;
   }
   if (end < 0) {
     end = character;
@@ -190,9 +160,9 @@ void AppendPosition(std::string& out, std::string_view query, int location) {
   if (begin_cut) {
     out += "...";
   }
-  const int indent = TextWidth(std::string_view{out}.substr(prefix_start)) +
-                     columns[location] - columns[begin];
   const auto text_start = out.size();
+  const auto indent = text_start - prefix_start +
+                      static_cast<size_t>(columns[location] - columns[begin]);
   out.append(query.substr(offsets[begin], offsets[end] - offsets[begin]));
   std::replace(out.begin() + static_cast<ptrdiff_t>(text_start), out.end(),
                '\t', ' ');
@@ -200,7 +170,7 @@ void AppendPosition(std::string& out, std::string_view query, int location) {
     out += "...";
   }
   out += '\n';
-  out.append(static_cast<size_t>(indent), ' ');
+  out.append(indent, ' ');
   out += "^\n";
 }
 
@@ -242,11 +212,13 @@ FrameResult ParseFrame(std::string_view input, FrameKind kind,
   };
 }
 
+void ThrowMalformed(std::string_view message) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                  ERR_MSG("malformed ", message, " message"));
+}
+
 uint32_t StartupCode(std::string_view payload) noexcept {
-  if (payload.size() < 4) {
-    return 0;
-  }
-  return absl::big_endian::Load32(payload.data());
+  return WireReader{payload}.Read<uint32_t>();
 }
 
 void WriteEmptyFrame(duckdb::message::Buffer& out, char type) {
@@ -381,19 +353,12 @@ void WriteExecute(duckdb::message::Buffer& out, std::string_view portal,
 }
 
 SqlErrorData ParseErrorResponse(std::string_view body) {
-  SqlErrorData error;
-  error.errcode = ERRCODE_INTERNAL_ERROR;
-  while (body.size() > 1) {
-    const char field = body.front();
-    body.remove_prefix(1);
-    const auto end = body.find('\0');
-    const auto value = body.substr(0, end);
-    body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
+  SqlErrorData error{.errcode = ERRCODE_INTERNAL_ERROR, .remote = true};
+  ForEachField(body, [&](char field, std::string_view value) {
     switch (field) {
       case 'C':
-        if (value.size() == 5) {
-          error.errcode =
-            MAKE_SQLSTATE(value[0], value[1], value[2], value[3], value[4]);
+        if (const auto errcode = PackSqlState(value)) {
+          error.errcode = errcode;
         }
         break;
       case 'M':
@@ -411,7 +376,7 @@ SqlErrorData ParseErrorResponse(std::string_view body) {
       default:
         break;
     }
-  }
+  });
   return error;
 }
 

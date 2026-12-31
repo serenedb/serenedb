@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The tabular Islamic (Hijri) calendar: twelve alternating months of 30 and 29
 //! days, with the last month gaining a day in eleven years of every thirty year
@@ -30,6 +29,19 @@ class IslamicCivilCalendar : public FieldCalendar {
   }
 
  protected:
+  static constexpr auto LIMITS = LimitsOf({
+    .era = {0, 0, 0, 0},
+    .year = {1, 1, 5000000, 5000000},
+    .month = {0, 0, 11, 11},
+    .week_of_year = {1, 1, 50, 51},
+    // 31 rather than 30 to work around a calendar implementation bug
+    .date = {1, 1, 29, 31},
+    .day_of_year = {1, 1, 354, 355},
+    .day_of_week_in_month = {-1, -1, 5, 5},
+    .extended_year = {1, 1, 5000000, 5000000},
+    .ordinal_month = {0, 0, 11, 11},
+  });
+
   IslamicCivilCalendar(const IslamicCivilCalendar& other) = default;
 
   //! The Julian day that the epoch falls on. The civil calendar starts on the
@@ -39,14 +51,15 @@ class IslamicCivilCalendar : public FieldCalendar {
   virtual int64_t YearStart(int32_t year) const;
   //! The day a 0-based month starts on, counted from the epoch
   virtual int64_t MonthStart(int32_t year, int32_t month) const;
+  //! Sets the fields of a day, counted from the epoch, that falls in a month
+  void SetDay(int64_t days, int32_t year, int32_t month);
 
   int64_t HandleComputeMonthStart(int32_t eyear, int32_t month,
                                   bool use_month) const override;
   int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override;
   int32_t HandleGetYearLength(int32_t eyear) const override;
   void HandleComputeFields(int32_t julian_day) override;
-  int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
 //! The tabular Islamic calendar reckoned from the Thursday rather than the
@@ -132,5 +145,4 @@ class IslamicUmalquraCalendar : public IslamicCivilCalendar {
   void HandleComputeFields(int32_t julian_day) override;
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

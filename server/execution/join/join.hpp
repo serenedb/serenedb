@@ -27,14 +27,19 @@ class PhysicalJoin : public CachingPhysicalOperator {
  public:
   PhysicalJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
                PhysicalOperatorType type, JoinType join_type,
-               idx_t estimated_cardinality);
+               idx_t estimated_cardinality)
+    : CachingPhysicalOperator(physical_plan, type, op.types,
+                              estimated_cardinality),
+      join_type(join_type) {}
 
   JoinType join_type;
 
  public:
   bool EmptyResultIfRHSIsEmpty() const;
+  OperatorResultType JoinEmptyRight(
+    DataChunk& left, DataChunk& result, bool has_null = false,
+    optional_ptr<const std::vector<idx_t>> left_columns = nullptr) const;
 
-  static bool HasNullValues(DataChunk& chunk);
   static void ConstructSemiJoinResult(DataChunk& left, DataChunk& result,
                                       bool found_match[]);
   static void ConstructAntiJoinResult(DataChunk& left, DataChunk& result,
@@ -51,7 +56,9 @@ class PhysicalJoin : public CachingPhysicalOperator {
  public:
   static void BuildJoinPipelines(Pipeline& current, MetaPipeline& meta_pipeline,
                                  PhysicalOperator& op, bool build_rhs = true);
-  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override {
+    PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
+  }
   std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources()
     const override;
 

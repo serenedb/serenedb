@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -168,10 +169,7 @@ SubscriptionDefinition::SynchronousCommit ParseSynchronousCommit(
     magic_enum::enum_cast<SubscriptionDefinition::SynchronousCommit>(
       text, magic_enum::case_insensitive);
   if (!level) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"synchronous_commit\": \"", text,
-              "\""));
+    duckdb::Settings::ThrowInvalidValue("synchronous_commit", text);
   }
   return *level;
 }
@@ -200,13 +198,7 @@ uint64_t ParseSkip(const Value& value) {
   if (absl::EqualsIgnoreCase(text, "none")) {
     return 0;
   }
-  const auto lsn = irs::pg::ParseLsn(text);
-  if (!lsn) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type pg_lsn: \"", text, "\""));
-  }
-  return *lsn;
+  return irs::pg::RequireLsn(text);
 }
 
 SubscriptionOptions ParseOptions(const sdb::catalog::Options& options,
@@ -278,10 +270,10 @@ void CheckConnection(std::string_view connection, bool must_use_password) {
   const auto options = [&] {
     try {
       return irs::pg::ConnInfoValues(connection);
-    } catch (const irs::SqlException& ex) {
+    } catch (const irs::SqlError& ex) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("invalid connection string syntax: ", ex.message()));
+        ERR_MSG("invalid connection string syntax: ", ex.Message()));
     }
   }();
   if (must_use_password &&
@@ -313,8 +305,8 @@ PublisherResult Call(ClientContext& context, const Object& subscription,
   try {
     publisher = sdb::replication::PublisherOf(
       sdb::ConnectionContext::Get(context).View().Stored(), subscription);
-  } catch (const irs::SqlException& ex) {
-    return {.error = ex.error()};
+  } catch (const irs::SqlError& ex) {
+    return {.error = ex.Error()};
   }
   return sdb::replication::CallPublisher(context, publisher.connection,
                                          subscription.header.name,
@@ -722,7 +714,7 @@ void ChangePublications(SubscriptionDefinition& definition,
   }
   if (current.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
       ERR_MSG("cannot drop all the publications from a subscription"));
   }
 }
@@ -745,7 +737,7 @@ void Skip(ClientContext& context, const Object& subscription, uint64_t lsn) {
 void Enable(ClientContext& context, const Object& subscription, bool enable) {
   if (enable && subscription.As<SubscriptionDefinition>().slot.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("cannot enable subscription that does not have a slot name"));
   }
   sdb::ConnectionContext::Get(context).Transaction().Advance(
@@ -815,7 +807,7 @@ void AlterSubscription(ClientContext& context, Oid oid,
       }
       if (!enabled) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
           ERR_MSG("ALTER SUBSCRIPTION with refresh is not allowed for disabled "
                   "subscriptions"),
           ERR_HINT("Use ALTER SUBSCRIPTION ... SET PUBLICATION ... WITH "
@@ -826,7 +818,7 @@ void AlterSubscription(ClientContext& context, Oid oid,
       break;
     case RefreshPublication:
       if (!enabled) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                         ERR_MSG("ALTER SUBSCRIPTION ... REFRESH is not allowed "
                                 "for disabled subscriptions"));
       }
@@ -872,7 +864,7 @@ BoundStatement BindCreateSubscription(Binder& binder,
   auto definition = std::make_shared<SubscriptionDefinition>();
   definition->connection = info.connection;
   definition->publications = info.publications;
-  definition->slot = std::string{info.name.name};
+  definition->slot = info.name.name;
   SetOptions(*definition, options);
   const Change change{binder.context, binder.GetRunScope().get()};
   const auto oid = change.NewOid(false);

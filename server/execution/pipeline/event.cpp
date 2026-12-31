@@ -14,18 +14,12 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
-
-Event::Event(Executor& executor_p)
-  : executor(executor_p),
-    finished_tasks(0),
-    total_tasks(0),
-    finished_dependencies(0),
-    total_dependencies(0),
-    finished(false) {}
 
 void Event::CompleteDependency() {
   idx_t current_finished = ++finished_dependencies;
@@ -61,7 +55,7 @@ void Event::AddDependency(Event& event) {
   total_dependencies++;
   event.parents.push_back(std::weak_ptr<Event>(shared_from_this()));
 #ifdef DEBUG
-  event.parents_raw.push_back(*this);
+  event.parents_raw.emplace_back(*this);
 #endif
 }
 
@@ -81,8 +75,6 @@ void Event::FinishTask() {
   }
 }
 
-ClientContext& Event::GetClientContext() { return executor.context; }
-
 void Event::InsertEvent(std::shared_ptr<Event> replacement_event) {
   replacement_event->parents = std::move(parents);
 #ifdef DEBUG
@@ -97,7 +89,8 @@ std::shared_ptr<Event> Event::LastInsertedEvent() const {
   for (auto event = this; !event->parents.empty(); event = last.get()) {
     last = event->parents.back().lock();
     if (!last) {
-      throw InterruptException();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                      ERR_MSG(irs::pg::kCanceledByUser));
     }
   }
   return last;

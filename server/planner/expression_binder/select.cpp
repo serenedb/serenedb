@@ -11,22 +11,15 @@
 
 #include "server/planner/expression_binder/select.hpp"
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/binder.hpp"
-#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/query_node/select.hpp"
 
 namespace duckdb {
-
-SelectBinder::SelectBinder(Binder& binder, ClientContext& context,
-                           BoundSelectNode& node)
-  : BaseSelectBinder(binder, context, node) {}
-
-bool SelectBinder::KeepsUnknownType() const {
-  const auto parameters = binder.GetParameters();
-  return binder.IsRoot() && parameters && parameters->assumes_result_types;
-}
 
 BindResult SelectBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -53,14 +46,17 @@ bool SelectBinder::TryResolveAliasReference(
 
   const auto alias_index = item.position;
   if (alias_index >= node.bound_column_count) {
-    const BinderException undefined(
-      "Column %s referenced that exists in the SELECT clause - but this column "
-      "cannot be referenced before it is defined",
-      alias_name);
-    result =
-      BindInEnclosingScope(colref, depth, expr_ptr, ErrorData(undefined));
+    const auto undefined = SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Column ", SQLQuotedIdentifier::ToString(alias_name),
+              " referenced that exists in the SELECT clause - but this column "
+              "cannot be referenced before it is defined"),
+      CURSOR_POS(colref));
+    result = BindInEnclosingScope(
+      colref, depth, expr_ptr,
+      {.error = std::make_unique<irs::pg::SqlErrorData>(undefined)});
     if (result.HasError()) {
-      throw undefined;
+      irs::ThrowSqlError(undefined);
     }
     return true;
   }
@@ -79,11 +75,12 @@ bool SelectBinder::TryResolveAliasReference(
     return true;
   }
   if (node.bind_state.AliasHasSubquery(alias_index)) {
-    throw BinderException(colref,
-                          "Alias %s referenced in a SELECT clause - but the "
-                          "expression has a subquery. This is "
-                          "not yet supported.",
-                          alias_name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(alias_name),
+              " referenced in a SELECT clause - but the expression has a "
+              "subquery. This is not yet supported."),
+      CURSOR_POS(colref));
   }
   auto copied_unbound = node.bind_state.BindAlias(alias_index);
   ShareAliasReferences(copied_unbound, node.bind_state);

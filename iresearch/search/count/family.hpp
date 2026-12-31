@@ -24,9 +24,9 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/search/count/boolean_bitset.hpp"
 #include "iresearch/search/count/boolean_window.hpp"
 #include "iresearch/search/count/make.hpp"
-#include "iresearch/search/count/plan.hpp"
 #include "iresearch/search/count/walk.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
@@ -36,37 +36,8 @@
 
 namespace irs::count {
 
-struct Family : detail::RootFamily<Context> {
-  using Result = Root::ptr;
-  using DocsContext = Context;
-
-  template<typename Node, typename... Args>
-  static Result Docs(const Context& ctx, Args&&... args) {
-    return MakeShape<Walk, Node>(ctx, std::forward<Args>(args)...);
-  }
-
-  static constexpr bool kWindowBatches = true;
-  static constexpr bool kWindowNodes = true;
+struct Family : detail::DocsRootFamily<Context, Walk, BooleanWindow> {
   static constexpr bool kWindowLeadDrains = false;
-  static constexpr double kSparseLeadCost = 1.0;
-  static constexpr bool kWindowLeadRefills = true;
-
-  template<typename Lead, typename Others, typename Optional, typename Excludes,
-           typename... Args>
-  static Result MakeWindow(const Context& ctx, ScoreMergeType, utils::Empty,
-                           Args&&... args) {
-    return MakeShape<BooleanWindow, Lead, Others, Optional, Excludes>(
-      ctx, std::piecewise_construct, std::forward<Args>(args)...);
-  }
-
-  template<typename Lead, typename Probes, typename Optional, typename Excludes,
-           typename... Args>
-  static Result MakeSparse(const Context& ctx, ScoreMergeType, utils::Empty,
-                           Args&&... args) {
-    return MakeShape<Walk,
-                     lead::BooleanSparse<Lead, Probes, Optional, Excludes>>(
-      ctx, std::piecewise_construct, std::forward<Args>(args)...);
-  }
 
   static Result PlanChild(const QueryBuilder& child, const Context& ctx,
                           ScoreMergeType) {
@@ -79,10 +50,6 @@ struct Family : detail::RootFamily<Context> {
 
   static Result MakeAll(const SegmentView& segment, const Context& ctx,
                         ScoreMergeType, score_t score);
-
-  static detail::TableFilter* BitsetTable(const Context& ctx) noexcept {
-    return ctx.table;
-  }
 
   static Result Make(const MultiTermQuery& query, const Context& ctx);
 

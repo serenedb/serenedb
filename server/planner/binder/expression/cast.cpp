@@ -25,7 +25,7 @@ namespace {
 //! registered for it
 bool TakesLambdaSource(const LogicalType& type) {
   auto& casts = CastFunctionSet::Get();
-  const auto source = FunctionSignature::LambdaSourceType();
+  const auto& source = FunctionSignature::LambdaSourceType();
   return casts.HasExactRegisteredCast(source, type) &&
          casts.ImplicitCastCost(source, type) >= 0;
 }
@@ -36,7 +36,7 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   if (HoldsLambda(expr.Child())) {
     auto target_type = binder.BindLogicalType(expr.TargetType(), true);
     if (TakesLambdaSource(target_type)) {
-      ErrorData error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
       auto child = BindLambdaSource(expr.ChildMutable(), depth, error);
       if (!child) {
         return BindResult(std::move(error));

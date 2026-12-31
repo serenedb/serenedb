@@ -15,63 +15,38 @@
 
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/optimizer/join_order/cardinality_estimator.hpp"
 #include "server/optimizer/join_order/cost_model.hpp"
 #include "server/optimizer/join_order/plan_enumerator.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/planner/operator/join_type.hpp"
-#include "server/planner/operator/list.hpp"
 
 namespace duckdb {
 
 static std::optional<RelationStats> CombineReorderableStats(
   const std::vector<ColumnBinding>& bindings,
   const std::vector<RelationStats>& relation_stats) {
-  RelationStats result;
-  result.cardinality = 0;
-  result.stats_initialized = true;
+  idx_t cardinality = 0;
   std::string table_name;
   for (auto& stats : relation_stats) {
     if (!stats.stats_initialized) {
       return {};
     }
-    result.cardinality = std::max(result.cardinality, stats.cardinality);
+    cardinality = std::max(cardinality, stats.cardinality);
     absl::StrAppend(&table_name, table_name.empty() ? "" : " joined with ",
                     stats.table_name.GetIdentifierName());
   }
-  result.table_name = Identifier(std::move(table_name));
-  std::vector<RelationColumnLookup> lookups;
-  lookups.reserve(relation_stats.size());
-  for (auto& stats : relation_stats) {
-    lookups.emplace_back(stats);
-  }
-  for (auto& binding : bindings) {
-    optional_ptr<const RelationColumnStats> source;
-    for (auto& lookup : lookups) {
-      source = lookup.GetColumnStats(binding);
-      if (source) {
-        break;
-      }
-    }
-    if (!source) {
-      return {};
-    }
-    result.columns.emplace_back(binding, source->distinct_count, source->name);
-  }
-  result.Verify(bindings);
-  return result;
+  const std::vector<std::reference_wrapper<const RelationStats>> relations(
+    relation_stats.begin(), relation_stats.end());
+  return RelationStatisticsHelper::OutputStats(
+    Identifier(std::move(table_name)), cardinality, bindings, relations);
 }
 
 JoinOrderOptimizer::JoinOrderOptimizer(ClientContext& context)
   : JoinOrderOptimizer(context, std::make_shared<CTEScopes>()) {}
-
-JoinOrderOptimizer::JoinOrderOptimizer(ClientContext& context,
-                                       std::shared_ptr<CTEScopes> cte_scopes_p)
-  : context(context),
-    cte_scopes(std::move(cte_scopes_p)),
-    query_graph_manager(context),
-    recursive_cte_indexes(cte_scopes->recursive_cte_indexes) {}
 
 JoinOrderOptimizer JoinOrderOptimizer::CreateChildOptimizer() {
   JoinOrderOptimizer child_optimizer(context, cte_scopes);
@@ -154,15 +129,12 @@ bool JoinOrderOptimizer::AddMaterializedCTEStats(TableIndex index,
     .second;
 }
 
-void JoinOrderOptimizer::RemoveMaterializedCTEStats(TableIndex index) {
-  cte_scopes->materialized_cte_stats.erase(index);
-}
-
 RelationStats JoinOrderOptimizer::GetMaterializedCTEStats(TableIndex index) {
   auto it = cte_scopes->materialized_cte_stats.find(index);
   if (it == cte_scopes->materialized_cte_stats.end()) {
-    throw InternalException(
-      "Unable to find materialized CTE stats with index %llu", index.index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unable to find materialized CTE stats with index ",
+                            index.index));
   }
   return it->second;
 }

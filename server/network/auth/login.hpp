@@ -56,10 +56,6 @@ struct LoginPeer {
 
 bool IsRoleMember(std::string_view member, std::string_view group);
 
-std::optional<uint32_t> PeerUid(int fd);
-
-std::string LocalUserName(uint32_t uid);
-
 std::vector<std::string> ReloadAuthConfig();
 
 bool CertificateMatches(const hba::Rule& rule, const PeerCertificate& cert,
@@ -81,6 +77,9 @@ RoleLogin ReadRoleLogin(std::string_view user);
 std::optional<Credential> CredentialOf(std::string_view user);
 
 irs::pg::ScramVerifier MockScram(std::string_view user);
+
+bool PasswordMatches(hba::Method method, std::string_view user,
+                     std::string_view password);
 
 class LoginMark final {
  public:
@@ -104,7 +103,7 @@ enum class LoginStatus : uint8_t {
   kNoCertificateStore,
   kNoCertificate,
   kFailed,
-  kAnswered,
+  kClosed,
 };
 
 struct LoginResult {

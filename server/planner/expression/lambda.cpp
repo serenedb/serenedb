@@ -18,13 +18,6 @@
 
 namespace duckdb {
 
-BoundLambdaExpression::BoundLambdaExpression(
-  ExpressionType type_p, LogicalType return_type_p,
-  std::shared_ptr<Expression> lambda_expr_p, idx_t parameter_count_p)
-  : Expression(type_p, ExpressionClass::BOUND_LAMBDA, std::move(return_type_p)),
-    lambda_expr(std::move(lambda_expr_p)),
-    parameter_count(parameter_count_p) {}
-
 std::string BoundLambdaExpression::ToString() const {
   if (parameter_names.empty()) {
     // we do not know the parameter names, e.g. for an internally synthesized
@@ -41,17 +34,15 @@ bool BoundLambdaExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   auto& other = downCast<BoundLambdaExpression>(other_p);
-  if (lambda_expr != other.lambda_expr &&
-      !Expression::Equals(*lambda_expr, *other.lambda_expr)) {
-    return false;
-  }
-  if (!Expression::ListEquals(captures, other.captures)) {
-    return false;
-  }
-  if (parameter_count != other.parameter_count) {
-    return false;
-  }
-  return true;
+  return parameter_count == other.parameter_count &&
+         (lambda_expr == other.lambda_expr ||
+          Expression::Equals(*lambda_expr, *other.lambda_expr)) &&
+         Expression::ListEquals(captures, other.captures);
+}
+
+void BoundLambdaExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(parameter_count, *lambda_expr, captures);
 }
 
 std::unique_ptr<Expression> BoundLambdaExpression::Copy() const {

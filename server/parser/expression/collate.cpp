@@ -13,7 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 namespace duckdb {
 
@@ -24,9 +24,6 @@ CollateExpression::CollateExpression(std::string collation_p,
   D_ASSERT(child);
   this->child = std::move(child);
 }
-
-CollateExpression::CollateExpression()
-  : ParsedExpression(ExpressionType::COLLATE, ExpressionClass::COLLATE) {}
 
 std::string CollateExpression::ToString() const {
   return absl::StrCat(child->ToString(), " COLLATE ",

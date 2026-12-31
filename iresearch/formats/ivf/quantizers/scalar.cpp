@@ -24,6 +24,8 @@
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -50,19 +52,11 @@ struct Sq8LevelRows {
 constexpr size_t kSq8LevelRows = 64;
 constexpr size_t kSq8LevelRowsAhead = 8;
 
-void Sq8FetchLines(const void* from, size_t bytes) noexcept {
-  const auto first = reinterpret_cast<uintptr_t>(from) & ~uintptr_t{63};
-  const auto last = reinterpret_cast<uintptr_t>(from) + bytes - 1;
-  for (auto line = first; line <= last; line += 64) {
-    __builtin_prefetch(reinterpret_cast<const void*>(line), 0, 3);
-  }
-}
-
 void Sq8FetchLevel(const Sq8Levels& lv, const uint8_t* code,
                    uint32_t k) noexcept {
   const uint32_t b = k * lv.width;
   if (b < lv.d) {
-    Sq8FetchLines(code + b, std::min(lv.d, b + lv.width) - b);
+    PrefetchLines(code + b, std::min(lv.d - b, lv.width));
   }
 }
 
@@ -70,7 +64,7 @@ void Sq8FetchRow(const Sq8Levels& lv, const Sq8LevelRows& rows,
                  size_t i) noexcept {
   Sq8FetchLevel(lv, rows.codes[i], 0);
   Sq8FetchLevel(lv, rows.codes[i], 1);
-  Sq8FetchLines(rows.tails[i], rows.tail_stride * sizeof(float));
+  PrefetchLines(rows.tails[i], rows.tail_stride * sizeof(float));
 }
 
 template<typename F>
@@ -594,21 +588,23 @@ class ScalarQuantizerReader final : public QuantizerReader {
     if constexpr (M == VectorMetric::L2Sqr) {
       _error_unit = static_cast<float>(steps / (3.0 * static_cast<double>(d)));
       return;
-    }
-    double var = weighted / 12.0;
-    if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
-        IntIp(_weights) && unit > 0) {
-      const double t = _weights.int_dot_scale / unit;
-      const double mid = _weights.int_sum_scale / unit;
-      double rounding = 0;
-      for (size_t j = 0; j < d; ++j) {
-        const double src = uniform ? double{_query[j]} : double{_weights.a[j]};
-        const double e = _weights.uq[j] * t + mid - src;
-        rounding += e * e;
+    } else {
+      double var = weighted / 12.0;
+      if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
+          IntIp(_weights) && unit > 0) {
+        const double t = _weights.int_dot_scale / unit;
+        const double mid = _weights.int_sum_scale / unit;
+        double rounding = 0;
+        for (size_t j = 0; j < d; ++j) {
+          const double src =
+            uniform ? double{_query[j]} : double{_weights.a[j]};
+          const double e = _weights.uq[j] * t + mid - src;
+          rounding += e * e;
+        }
+        var += unit * unit * (255.0 * 255.0 / 3.0) * rounding;
       }
-      var += unit * unit * (255.0 * 255.0 / 3.0) * rounding;
+      _error_unit = static_cast<float>(std::sqrt(var));
     }
-    _error_unit = static_cast<float>(std::sqrt(var));
   }
 
   void Train(bool integer) {

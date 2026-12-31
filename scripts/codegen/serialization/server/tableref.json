@@ -3,7 +3,18 @@
     "class": "TableRef",
     "class_type": "type",
     "includes": [
-      "server/parser/tableref/list.hpp",
+      "server/parser/tableref/base_table.hpp",
+      "server/parser/tableref/bound_ref_wrapper.hpp",
+      "server/parser/tableref/column_data.hpp",
+      "server/parser/tableref/empty.hpp",
+      "server/parser/tableref/expression_list.hpp",
+      "server/parser/tableref/file_ref.hpp",
+      "server/parser/tableref/join.hpp",
+      "server/parser/tableref/match_recognize.hpp",
+      "server/parser/tableref/pivot.hpp",
+      "server/parser/tableref/show.hpp",
+      "server/parser/tableref/subquery.hpp",
+      "server/parser/tableref/table_function.hpp",
       "server/parser/text_form.hpp"
     ],
     "members": [
@@ -33,9 +44,7 @@
         "name": "query_location_length",
         "type": "uint32_t",
         "property": "query_location.length",
-        "default": "0",
-        "equals_skip": true,
-        "hash_skip": true
+        "default": "0"
       }
     ]
   },

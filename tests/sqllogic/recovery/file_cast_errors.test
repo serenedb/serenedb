@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS v) TO '${__TEST_DIR__}/fce_1.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY (SELECT 'two' AS v) TO '${__TEST_DIR__}/fce_2.parquet' (FORMAT parquet);
+
+
+statement error
+SELECT sum(v) FROM read_parquet(['${__TEST_DIR__}/fce_1.parquet', '${__TEST_DIR__}/fce_2.parquet']);
+----
+db error: ERROR: Error while reading file "<slt:ignore>/fce_2.parquet": failed to cast column "v" from type VARCHAR to INTEGER: Could not convert string 'two' to INT32
+
+In file "<slt:ignore>/fce_2.parquet" the column "v" has type VARCHAR, but we are trying to read it as type INTEGER.
+This can happen when reading multiple Parquet files. The schema information is taken from the first Parquet file by default. Possible solutions:
+* Enable the union_by_name=True option to combine the schema of all Parquet files
+* Use a COPY statement to automatically derive types from an existing table.
+
+
+statement ok
+SET sdb_faults = 'file_cast_out_of_memory';
+
+
+statement error
+SELECT sum(v) FROM read_parquet(['${__TEST_DIR__}/fce_1.parquet', '${__TEST_DIR__}/fce_2.parquet']);
+----
+db error: ERROR: intentional debug error
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement ok
+RESET sdb_faults;

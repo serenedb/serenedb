@@ -32,7 +32,8 @@ enum class EqualityPropagation : uint8_t {
 //! enable dynamic execution-time filter pushdown
 class JoinFilterPushdownOptimizer : public LogicalOperatorVisitor {
  public:
-  explicit JoinFilterPushdownOptimizer(Optimizer& optimizer);
+  explicit JoinFilterPushdownOptimizer(Optimizer& optimizer)
+    : optimizer(optimizer) {}
 
  public:
   void Optimize(LogicalOperator& op);
@@ -57,7 +58,7 @@ class JoinFilterPushdownOptimizer : public LogicalOperatorVisitor {
 
   static bool IsFiltering(
     const LogicalOperator& op,
-    reference_map_t<const LogicalOperator, bool>& filtering);
+    reference_memo_t<const LogicalOperator, bool>& filtering);
 
  private:
   void CollectCTEFilters(LogicalOperator& op);
@@ -71,7 +72,7 @@ class JoinFilterPushdownOptimizer : public LogicalOperatorVisitor {
 
  private:
   Optimizer& optimizer;
-  reference_map_t<const LogicalOperator, bool> filtering;
+  reference_memo_t<const LogicalOperator, bool> filtering;
   reference_map_t<LogicalComparisonJoin, std::vector<JoinFilterPushdownFilter>>
     cte_filters;
 };

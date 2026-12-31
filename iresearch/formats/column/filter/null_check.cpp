@@ -27,7 +27,7 @@ class NullFilterExecutor final : public FilterExecutor {
     UnifiedVectorFormat vdata;
     vector.ToUnifiedFormat(vdata);
     if (vdata.validity.CannotHaveNull()) {
-      if (IS_NULL) {
+      if constexpr (IS_NULL) {
         approved_tuple_count = 0;
         sel.Initialize(result_sel);
       }

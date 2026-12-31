@@ -12,17 +12,36 @@
 #include "server/execution/copy/output_lifecycle.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 
-CopyOutputLifecycle::CopyOutputLifecycle(ClientContext& context_p)
-  : context(context_p) {}
+CopyOutputFile::CopyOutputFile(ClientContext& context,
+                               const std::string& target,
+                               CopyTempFile temp_file)
+  : _context(context), _target(target) {
+  auto& fs = FileSystem::GetFileSystem(context);
+  if (temp_file == CopyTempFile::Always ||
+      (temp_file == CopyTempFile::IfFileExists && fs.FileExists(target))) {
+    _temporary =
+      fs.JoinPath(StringUtil::GetFilePath(target),
+                  absl::StrCat("tmp_", StringUtil::GetFileName(target)));
+  }
+}
+
+void CopyOutputFile::MoveToTarget() const {
+  if (!_temporary.empty()) {
+    FileSystem::GetFileSystem(_context).MoveFile(_temporary, _target);
+  }
+}
 
 CopyOutputLifecycle::~CopyOutputLifecycle() {
   try {
@@ -74,16 +93,14 @@ void CopyOutputLifecycle::Cleanup() {
     }
   }
 
-  absl::c_sort(directories_to_remove,
-               [](const std::string& left, const std::string& right) {
-                 if (left.size() != right.size()) {
-                   return left.size() > right.size();
-                 }
-                 return left < right;
-               });
-  directories_to_remove.erase(
-    std::ranges::unique(directories_to_remove).begin(),
-    directories_to_remove.end());
+  irs::containers::SortUnique(
+    directories_to_remove,
+    [](const std::string& left, const std::string& right) {
+      if (left.size() != right.size()) {
+        return left.size() > right.size();
+      }
+      return left < right;
+    });
   for (auto& directory : directories_to_remove) {
     try {
       fs.RemoveDirectoryExtended(directory, {RemoveDirectoryMode::SINGLE});

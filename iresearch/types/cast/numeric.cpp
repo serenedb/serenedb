@@ -17,10 +17,12 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/statistics.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/numeric_cast.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/types/uuid.hpp"
 
 namespace duckdb {
 
@@ -63,9 +65,8 @@ template<typename SRC, typename DST>
 static BoundCastInfo GetNumericCast() {
   auto result = BoundCastInfo(
     &VectorCastHelpers::TryCastLoop<SRC, DST, duckdb::NumericTryCast>);
-  if constexpr (std::is_integral<SRC>::value && std::is_integral<DST>::value &&
-                !std::is_same<SRC, bool>::value &&
-                !std::is_same<DST, bool>::value) {
+  if constexpr (std::is_integral_v<SRC> && std::is_integral_v<DST> &&
+                !std::is_same_v<SRC, bool> && !std::is_same_v<DST, bool>) {
     result.SetStatisticsCallback(PropagateNumericCastStatistics<SRC, DST>);
   }
   return result;
@@ -93,7 +94,7 @@ template<typename ARCH, typename SRC>
     }
     const SRC value = values[idx];
     bool negative = false;
-    if constexpr (std::is_signed<SRC>::value && !ARCH::NON_NEGATIVE) {
+    if constexpr (std::is_signed_v<SRC> && !ARCH::NON_NEGATIVE) {
       negative = value < 0;
     }
     const uint64_t magnitude = NumberText::Magnitude(value);
@@ -126,63 +127,38 @@ static bool IntegerToVarchar(Vector& source, Vector& result, idx_t count,
   return true;
 }
 
+static bool UHugeintToUUID(Vector& source, Vector& result, idx_t count,
+                           CastParameters&) {
+  UnaryExecutor::Execute<uhugeint_t, hugeint_t>(
+    source, result, count,
+    [](uhugeint_t input) { return BaseUUID::FromUHugeint(input); });
+  return true;
+}
+
 template<typename SRC>
-static BoundCastInfo InternalNumericCastSwitch(const LogicalType& source,
-                                               const LogicalType& target) {
-  // now switch on the result type
+static BoundCastInfo NumericToOther(const LogicalType& source,
+                                    const LogicalType& target) {
   switch (target.id()) {
-    case LogicalTypeId::BOOLEAN:
-      return GetNumericCast<SRC, bool>();
-    case LogicalTypeId::TINYINT:
-      return GetNumericCast<SRC, int8_t>();
-    case LogicalTypeId::SMALLINT:
-      return GetNumericCast<SRC, int16_t>();
-    case LogicalTypeId::INTEGER:
-      return GetNumericCast<SRC, int32_t>();
-    case LogicalTypeId::BIGINT:
-      return GetNumericCast<SRC, int64_t>();
-    case LogicalTypeId::UTINYINT:
-      return GetNumericCast<SRC, uint8_t>();
-    case LogicalTypeId::USMALLINT:
-      return GetNumericCast<SRC, uint16_t>();
-    case LogicalTypeId::UINTEGER:
-      return GetNumericCast<SRC, uint32_t>();
-    case LogicalTypeId::UBIGINT:
-      return GetNumericCast<SRC, uint64_t>();
-    case LogicalTypeId::HUGEINT:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<SRC, hugeint_t,
-                                        duckdb::NumericTryCast>);
-    case LogicalTypeId::UHUGEINT:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<SRC, uhugeint_t,
-                                        duckdb::NumericTryCast>);
-    case LogicalTypeId::FLOAT:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<SRC, float, duckdb::NumericTryCast>);
-    case LogicalTypeId::DOUBLE:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<SRC, double, duckdb::NumericTryCast>);
     case LogicalTypeId::DECIMAL:
       return BoundCastInfo(&VectorCastHelpers::ToDecimalCast<SRC>);
     case LogicalTypeId::VARCHAR:
-      if constexpr (std::is_integral<SRC>::value &&
-                    !std::is_same<SRC, bool>::value) {
+      if constexpr (std::is_integral_v<SRC> && !std::is_same_v<SRC, bool>) {
         return BoundCastInfo(&IntegerToVarchar<SRC>);
+      } else {
+        return BoundCastInfo(
+          &VectorCastHelpers::StringCast<SRC, duckdb::StringCast>);
       }
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<SRC, duckdb::StringCast>);
     case LogicalTypeId::BIT:
       return BoundCastInfo(
         &VectorCastHelpers::StringCast<SRC, duckdb::NumericTryCastToBit>);
     case LogicalTypeId::BIGNUM:
       return Bignum::NumericToBignumCastSwitch(source);
     case LogicalTypeId::UUID:
-      if (source.id() == LogicalTypeId::UHUGEINT) {
-        return BoundCastInfo(&VectorCastHelpers::TemplatedCastLoop<
-                             SRC, hugeint_t, duckdb::CastFromUHugeintToUUID>);
+      if constexpr (std::is_same_v<SRC, uhugeint_t>) {
+        return BoundCastInfo(&UHugeintToUUID);
+      } else {
+        return DefaultCasts::TryVectorNullCast;
       }
-      return DefaultCasts::TryVectorNullCast;
     default:
       return DefaultCasts::TryVectorNullCast;
   }
@@ -191,37 +167,12 @@ static BoundCastInfo InternalNumericCastSwitch(const LogicalType& source,
 BoundCastInfo DefaultCasts::NumericCastSwitch(BindCastInput& input,
                                               const LogicalType& source,
                                               const LogicalType& target) {
-  switch (source.id()) {
-    case LogicalTypeId::BOOLEAN:
-      return InternalNumericCastSwitch<bool>(source, target);
-    case LogicalTypeId::TINYINT:
-      return InternalNumericCastSwitch<int8_t>(source, target);
-    case LogicalTypeId::SMALLINT:
-      return InternalNumericCastSwitch<int16_t>(source, target);
-    case LogicalTypeId::INTEGER:
-      return InternalNumericCastSwitch<int32_t>(source, target);
-    case LogicalTypeId::BIGINT:
-      return InternalNumericCastSwitch<int64_t>(source, target);
-    case LogicalTypeId::UTINYINT:
-      return InternalNumericCastSwitch<uint8_t>(source, target);
-    case LogicalTypeId::USMALLINT:
-      return InternalNumericCastSwitch<uint16_t>(source, target);
-    case LogicalTypeId::UINTEGER:
-      return InternalNumericCastSwitch<uint32_t>(source, target);
-    case LogicalTypeId::UBIGINT:
-      return InternalNumericCastSwitch<uint64_t>(source, target);
-    case LogicalTypeId::HUGEINT:
-      return InternalNumericCastSwitch<hugeint_t>(source, target);
-    case LogicalTypeId::UHUGEINT:
-      return InternalNumericCastSwitch<uhugeint_t>(source, target);
-    case LogicalTypeId::FLOAT:
-      return InternalNumericCastSwitch<float>(source, target);
-    case LogicalTypeId::DOUBLE:
-      return InternalNumericCastSwitch<double>(source, target);
-    default:
-      throw InternalException(
-        "NumericCastSwitch called with non-numeric argument");
-  }
+  return irs::Resolve<LogicalNumericAndBoolTypes>(
+    source.id(), [&]<typename SRC> {
+      return irs::ResolveOr<LogicalNumericAndBoolTypes>(
+        target.id(), []<typename DST> { return GetNumericCast<SRC, DST>(); },
+        [&] { return NumericToOther<SRC>(source, target); });
+    });
 }
 
 }  // namespace duckdb

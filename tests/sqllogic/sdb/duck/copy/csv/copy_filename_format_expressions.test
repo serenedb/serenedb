@@ -1,0 +1,86 @@
+control substitution on
+
+statement count 3
+COPY (SELECT * FROM (VALUES (1, NULL::VARCHAR), (2, 'NA'), (3, 'a,b')) AS src(id, s) ORDER BY id)
+TO ('${__TEST_DIR__}/markers' || '.csv.gz') (HEADER 't'::BOOLEAN, NULL ['NA'], FORCE_QUOTE (s));
+
+
+query
+SELECT starts_with(hex(content), '1F8B08') AS gzip FROM read_blob('${__TEST_DIR__}/markers.csv.gz');
+----
+gzip
+t
+
+
+statement ok
+CREATE TABLE dst(id INTEGER, s VARCHAR);
+
+
+statement count 3
+COPY dst FROM ('${__TEST_DIR__}/markers' || '.csv.gz')
+    (HEADER true, NULL 'NA', ALLOW_QUOTED_NULLS false);
+
+
+query
+SELECT id, s FROM dst ORDER BY id;
+----
+id	s
+1	NULL
+2	NA
+3	a,b
+
+
+statement count 3
+COPY (SELECT * FROM dst ORDER BY id) TO ('${__TEST_DIR__}/nulls.csv' || '.zst') (HEADER 'f'::BOOLEAN);
+
+
+query
+SELECT starts_with(hex(content), '28B52FFD') AS zstd FROM read_blob('${__TEST_DIR__}/nulls.csv.zst');
+----
+zstd
+t
+
+
+query
+SELECT id, s FROM read_csv('${__TEST_DIR__}/nulls.csv.zst', header = false, auto_detect = false,
+    columns = {'id': 'INTEGER', 's': 'VARCHAR'}) ORDER BY id;
+----
+id	s
+1	NULL
+2	NA
+3	a,b
+
+
+statement error
+COPY dst FROM '${__TEST_DIR__}/nulls.csv.zst' (FORMAT CSV, REJECTS_LINE_SIZE_LIMIT -1);
+----
+db error: ERROR: Unsupported parameter for REJECTS_LINE_SIZE_LIMIT: cannot be negative
+
+
+statement count 1
+COPY (SELECT 7 AS id, NULL::VARCHAR AS payload) TO ('${__TEST_DIR__}/default' || '.');
+
+
+query
+SELECT content FROM read_text('${__TEST_DIR__}/default.');
+----
+content
+7\t\\N\n
+
+
+statement error
+COPY dst TO '${__TEST_DIR__}/sort.csv' (FORMAT CSV, FORCE_QUOTE (s NULLS LAST));
+----
+db error: ERROR: ORDER BY modifiers are only supported in the ORDER BY option
+
+
+statement error
+COPY dst TO '${__TEST_DIR__}/parts.csv' (FORMAT CSV, PARTITION_PATH (id NULLS LAST));
+----
+db error: ERROR: PARTITION_PATH expects a single expression
+
+
+statement error
+COPY dst TO '${__TEST_DIR__}/invalid.csv' (FORMAT (1 + 1));
+----
+db error: ERROR: Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'

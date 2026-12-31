@@ -69,6 +69,7 @@ Using the CLI client, the statement is executed as follows.
 
 <SqlLogicTest id="reference/sql/prepared-statements/example_007" />
 
+The SQL text passed to `query()` can introduce parameters at execution time. If the supplied arguments leave a parameter’s type unresolved, execution fails with `Not all parameters were bound`.
 
 ### Declared Parameter Types
 
@@ -88,6 +89,9 @@ An execution of a prepared statement skips parsing, and it runs the plan the sta
 - **Schema and session changes.** A statement is planned again by its first execution after a change to something that it uses: a table, an index, a view, a function or a type, the owner of a view or a `SECURITY DEFINER` function, or what one of its names leads to, for example because a new table comes first on the `search_path`, or because the role now has a right to an object that the name passed over. The same happens after the session changes its `search_path`, its role or the current database, or a setting that took part in the plan, such as `TimeZone`, `integer_overflow`, `default_collation`, `default_null_order` or `default_order`. That execution's plan is kept in turn. Changes to other objects, in the same database or another one, leave the plan as it is. A statement prepared through the extended query protocol is planned again by the Bind or Describe before its next execution.
 - **Values.** The values the index takes over are read at execution, so one plan serves them all: the query vector, a full-text query, the conditions the index answers, `LIMIT` and `OFFSET`. A parameter in a condition the index cannot answer, one that is itself an operand of `AND` or `OR`, and any parameter of a statement that calls `ts_dict_agg` or `ts_offsets` is planned with its value, on every execution.
 - **Functions.** A statement that calls a function whose value holds for the whole query, such as `now()`, is planned on every execution. So is one that passes a parameter where a function needs the value before it sees the first row, such as the format in `strftime(ts, $1)` or the file in `read_parquet($1)`. The columns of `read_parquet($1)` depend on the file, so a driver that asks for the columns before it sends the values, such as asyncpg, can't read that statement. Write the file name into the statement there. Where only the type of a column depends on the value, as it does for the format in `strptime(s, $1)`, such a driver gets the column as text.
+- **Files.** A statement whose planning looks at files is planned on every execution, so it always works with the files as they are then: one that takes its columns from a file, such as a `SELECT` from `read_csv`, `read_parquet` or `iceberg_scan`, or one that lists files with `glob`.
+
+Drivers such as JDBC, Npgsql and psycopg send a query they run once together with its execution, without waiting for an answer in between. The files such a query reads are listed and opened once, as for a query sent as plain text. Only `COPY ... FROM $1` and a `PIVOT` over a file whose name is a parameter read that file twice. When another statement runs in between, or the client asks for an answer first with a Sync or Flush message, the execution lists and opens the files again and reads them as they are then.
 
 An `EXECUTE` with a value that keeps its own type, such as an `INTEGER` for a `NUMERIC` parameter, plans the statement again for that execution. Declare the parameter's type or cast the value; client drivers that send typed parameters are not affected.
 

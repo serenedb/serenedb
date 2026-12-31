@@ -20,8 +20,6 @@
 
 #include "server/remote/cloud/azure/credentials.hpp"
 
-#include <absl/base/no_destructor.h>
-#include <absl/functional/function_ref.h>
 #include <absl/random/random.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -30,21 +28,25 @@
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
-#include <absl/synchronization/mutex.h>
 #include <openssl/bio.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
 #include <openssl/x509.h>
 
+#include <cerrno>
+#include <cstring>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/object.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/string/url.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/remote/cloud/command.hpp"
 
 namespace irs::azure {
@@ -52,11 +54,12 @@ namespace {
 
 constexpr std::string_view kResource = "https://storage.azure.com";
 constexpr std::string_view kAssertionType =
-  "urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer";
+  "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
-[[noreturn]] void Unavailable(std::string_view source, std::string_view why) {
-  throw duckdb::IOException("%s is unavailable: %s", std::string{source},
-                            std::string{why});
+[[noreturn]] void Unavailable(
+  std::string_view source, std::string_view why,
+  int code = ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION) {
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(source, " is unavailable: ", why));
 }
 
 http::Options Defaults() { return cloud::TokenOptions(http::Options{}); }
@@ -66,49 +69,27 @@ std::string TokenUrl(std::string_view tenant) {
   if (authority.empty()) {
     authority = "https://login.microsoftonline.com";
   }
-  while (!authority.empty() && authority.back() == '/') {
-    authority.pop_back();
-  }
-  return absl::StrCat(authority, "/", tenant, "/oauth2/v2.0/token");
+  return absl::StrCat(url::WithoutSlashes(authority), "/", tenant,
+                      "/oauth2/v2.0/token");
 }
 
 cloud::Token Exchange(const http::Proxy& proxy, std::string_view tenant,
-                      std::string_view client, std::string_view credential,
+                      std::string_view client,
+                      std::span<const http::Header> credential,
                       std::string_view source) {
-  const auto body = absl::StrCat(
-    "grant_type=client_credentials&client_id=", cloud::FormEncode(client),
-    "&scope=", cloud::FormEncode(kStorageScope), credential);
+  std::string body;
+  url::AppendParameter(body, "grant_type", "client_credentials");
+  url::AppendParameter(body, "client_id", client);
+  url::AppendParameter(body, "scope", kStorageScope);
+  for (const auto& [name, value] : credential) {
+    url::AppendParameter(body, name, value);
+  }
   auto options = Defaults();
   options.proxy = proxy;
   return cloud::ParseToken(
     cloud::Post(options, TokenUrl(tenant), "application/x-www-form-urlencoded",
                 body, {}),
     source, "access_token");
-}
-
-std::shared_ptr<cloud::TokenSource> Shared(
-  std::string name, const http::Proxy& proxy,
-  absl::FunctionRef<std::shared_ptr<cloud::TokenSource>()> make) {
-  using Key = std::pair<std::string, http::Proxy>;
-  static absl::NoDestructor<absl::Mutex> mutex;
-  static absl::NoDestructor<
-    containers::NodeHashMap<Key, std::weak_ptr<cloud::TokenSource>>>
-    sources;
-  const Key key{std::move(name), proxy};
-  {
-    absl::MutexLock lock{mutex.get()};
-    if (auto source = (*sources)[key].lock()) {
-      return source;
-    }
-  }
-  auto source = make();
-  absl::MutexLock lock{mutex.get()};
-  auto& slot = (*sources)[key];
-  if (auto existing = slot.lock()) {
-    return existing;
-  }
-  slot = source;
-  return source;
 }
 
 class Secret final : public cloud::TokenSource {
@@ -122,8 +103,8 @@ class Secret final : public cloud::TokenSource {
 
  protected:
   std::optional<cloud::Token> Fetch() final {
-    return Exchange(_proxy, _tenant, _client,
-                    absl::StrCat("&client_secret=", cloud::FormEncode(_secret)),
+    const http::Header credential[] = {{"client_secret", _secret}};
+    return Exchange(_proxy, _tenant, _client, credential,
                     absl::StrCat("Microsoft Entra ID for client ", _client));
   }
 
@@ -136,15 +117,54 @@ class Secret final : public cloud::TokenSource {
 
 class Certificate final : public cloud::TokenSource {
  public:
-  Certificate(std::string tenant, std::string client, const std::string& path,
+  Certificate(std::string tenant, std::string client, std::string path,
               http::Proxy proxy)
     : _tenant{std::move(tenant)},
       _client{std::move(client)},
+      _path{std::move(path)},
       _proxy{std::move(proxy)} {
-    auto content = ReadFile(path);
+    Read();
+  }
+
+ protected:
+  std::optional<cloud::Token> Fetch() final {
+    const auto [key, thumbprint] = Read();
+    const auto now = cloud::UnixNow();
+    const auto url = TokenUrl(_tenant);
+    absl::BitGen random;
+    const auto id =
+      absl::StrFormat("%016x%016x", absl::Uniform<uint64_t>(random),
+                      absl::Uniform<uint64_t>(random));
+    const auto header = absl::StrCat(R"({"alg":"RS256","typ":"JWT","x5t":")",
+                                     thumbprint, R"("})");
+    const auto client = duckdb::JSONStringWriter::EscapedString(_client);
+    const auto claims =
+      absl::StrCat(R"({"aud":)", duckdb::JSONStringWriter::EscapedString(url),
+                   R"(,"iss":)", client, R"(,"sub":)", client, R"(,"jti":")",
+                   id, R"(","nbf":)", now, R"(,"exp":)", now + 600, "}");
+    const auto assertion = cloud::SignedJwt(header, claims, key);
+    const http::Header credential[] = {
+      {"client_assertion_type", kAssertionType},
+      {"client_assertion", assertion},
+    };
+    return Exchange(_proxy, _tenant, _client, credential,
+                    absl::StrCat("Microsoft Entra ID for client ", _client));
+  }
+
+ private:
+  struct Pair {
+    std::string key;
+    std::string thumbprint;
+  };
+
+  //! The certificate may be renewed while the server runs, so the file is read
+  //! for every token
+  Pair Read() const {
+    auto content = ReadFile(_path);
     if (!content) {
-      throw duckdb::IOException("Could not read the client certificate '%s'",
-                                path);
+      THROW_SQL_ERROR(ERR_CODE(pg::ErrcodeForFileAccess(errno)),
+                      ERR_MSG("Could not read the client certificate '", _path,
+                              "': ", strerror(errno)));
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> bio{
       BIO_new_mem_buf(content->data(), static_cast<int>(content->size())),
@@ -153,10 +173,11 @@ class Certificate final : public cloud::TokenSource {
                                                             &X509_free};
     std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{nullptr,
                                                             &EVP_PKEY_free};
+    Pair result;
     if (absl::StrContains(*content, "-----BEGIN")) {
       certificate.reset(
         PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr));
-      _key = *content;
+      result.key = *std::move(content);
     } else {
       std::unique_ptr<PKCS12, decltype(&PKCS12_free)> bundle{
         d2i_PKCS12_bio(bio.get(), nullptr), &PKCS12_free};
@@ -172,14 +193,14 @@ class Certificate final : public cloud::TokenSource {
                                  nullptr, nullptr);
         char* data = nullptr;
         const auto size = BIO_get_mem_data(out.get(), &data);
-        _key.assign(data, static_cast<size_t>(size));
+        result.key.assign(data, static_cast<size_t>(size));
       }
     }
-    if (!certificate || _key.empty()) {
-      throw duckdb::InvalidConfigurationException(
-        "The client certificate '%s' needs a certificate and its private key "
-        "in PEM or an unencrypted PKCS#12 file",
-        path);
+    if (!certificate || result.key.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("The client certificate '", _path,
+                              "' needs a certificate and its private key in "
+                              "PEM or an unencrypted PKCS#12 file"));
     }
     const auto size = i2d_X509(certificate.get(), nullptr);
     std::string der;
@@ -191,39 +212,14 @@ class Certificate final : public cloud::TokenSource {
       });
     Sha1 hash;
     hash.Update(der);
-    _thumbprint = absl::WebSafeBase64Escape(AsChars(hash.Finish()));
+    result.thumbprint = absl::WebSafeBase64Escape(AsChars(hash.Finish()));
+    return result;
   }
 
- protected:
-  std::optional<cloud::Token> Fetch() final {
-    const auto now = cloud::UnixNow();
-    const auto url = TokenUrl(_tenant);
-    absl::BitGen random;
-    const auto id =
-      absl::StrFormat("%016x%016x", absl::Uniform<uint64_t>(random),
-                      absl::Uniform<uint64_t>(random));
-    const auto header = absl::StrCat(R"({"alg":"RS256","typ":"JWT","x5t":")",
-                                     _thumbprint, R"("})");
-    const auto claims = absl::StrCat(
-      R"({"aud":")", url, R"(","iss":")", _client, R"(","sub":")", _client,
-      R"(","jti":")", id, R"(","nbf":)", now, R"(,"exp":)", now + 600, "}");
-    auto assertion = absl::StrCat(absl::WebSafeBase64Escape(header), ".",
-                                  absl::WebSafeBase64Escape(claims));
-    absl::StrAppend(
-      &assertion, ".",
-      absl::WebSafeBase64Escape(cloud::SignRs256(_key, assertion)));
-    return Exchange(_proxy, _tenant, _client,
-                    absl::StrCat("&client_assertion_type=", kAssertionType,
-                                 "&client_assertion=", assertion),
-                    absl::StrCat("Microsoft Entra ID for client ", _client));
-  }
-
- private:
   std::string _tenant;
   std::string _client;
+  std::string _path;
   http::Proxy _proxy;
-  std::string _key;
-  std::string _thumbprint;
 };
 
 class Workload final : public cloud::TokenSource {
@@ -242,15 +238,18 @@ class Workload final : public cloud::TokenSource {
     }
     auto assertion = ReadFile(file);
     if (!assertion) {
+      const int error = errno;
       Unavailable("Workload identity",
-                  absl::StrCat("cannot read the token file '", file, "'"));
+                  absl::StrCat("cannot read the token file '", file,
+                               "': ", strerror(error)),
+                  pg::ErrcodeForFileAccess(error));
     }
-    return Exchange(
-      _proxy, tenant, client,
-      absl::StrCat("&client_assertion_type=", kAssertionType,
-                   "&client_assertion=",
-                   cloud::FormEncode(absl::StripAsciiWhitespace(*assertion))),
-      "Microsoft Entra ID for the workload identity");
+    const http::Header credential[] = {
+      {"client_assertion_type", kAssertionType},
+      {"client_assertion", absl::StripAsciiWhitespace(*assertion)},
+    };
+    return Exchange(_proxy, tenant, client, credential,
+                    "Microsoft Entra ID for the workload identity");
   }
 
  private:
@@ -271,36 +270,33 @@ class ManagedSource final : public cloud::TokenSource {
     std::vector<http::Header> headers;
     std::string body;
     if (!endpoint.empty() && !header.empty()) {
-      url = absl::StrCat(endpoint, "?api-version=2019-08-01&resource=",
-                         cloud::FormEncode(kResource),
-                         Select("client_id", "principal_id", "mi_res_id"));
+      url = absl::StrCat(endpoint, "?api-version=2019-08-01");
+      url::AppendParameter(url, "resource", kResource);
+      AppendIdentity(url, "client_id", "principal_id", "mi_res_id");
       headers.push_back({"X-IDENTITY-HEADER", header});
     } else if (!endpoint.empty() && !cloud::Env("IMDS_ENDPOINT").empty()) {
       Unavailable("Managed identity",
-                  "Azure Arc managed identities are not supported");
+                  "Azure Arc managed identities are not supported",
+                  ERRCODE_FEATURE_NOT_SUPPORTED);
     } else if (!msi.empty() && !cloud::Env("MSI_SECRET").empty()) {
-      url = absl::StrCat(
-        msi, "?api-version=2017-09-01&resource=", cloud::FormEncode(kResource),
-        Select("clientid", "principal_id", "mi_res_id"));
+      url = absl::StrCat(msi, "?api-version=2017-09-01");
+      url::AppendParameter(url, "resource", kResource);
+      AppendIdentity(url, "clientid", "principal_id", "mi_res_id");
       headers.push_back({"secret", cloud::Env("MSI_SECRET")});
     } else if (!msi.empty()) {
       url = msi;
-      body = absl::StrCat("resource=", cloud::FormEncode(kResource));
+      url::AppendParameter(body, "resource", kResource);
       headers.push_back({"Metadata", "true"});
     } else {
       auto host = cloud::Env("AZURE_POD_IDENTITY_AUTHORITY_HOST");
       if (host.empty()) {
         host = "http://169.254.169.254";
       }
-      while (!host.empty() && host.back() == '/') {
-        host.pop_back();
-      }
-      url =
-        absl::StrCat(host,
-                     "/metadata/identity/oauth2/token?api-version=2018-02-01"
-                     "&resource=",
-                     cloud::FormEncode(kResource),
-                     Select("client_id", "object_id", "msi_res_id"));
+      url = absl::StrCat(url::WithoutSlashes(host),
+                         "/metadata/identity/oauth2/token"
+                         "?api-version=2018-02-01");
+      url::AppendParameter(url, "resource", kResource);
+      AppendIdentity(url, "client_id", "object_id", "msi_res_id");
       headers.push_back({"Metadata", "true"});
       options.connect_timeout = std::chrono::seconds{1};
       options.retries = 1;
@@ -311,30 +307,25 @@ class ManagedSource final : public cloud::TokenSource {
         : cloud::Post(options, url, "application/x-www-form-urlencoded", body,
                       headers);
     if (response.status == 0) {
-      Unavailable(
-        "Managed identity",
-        absl::StrCat("the endpoint did not answer: ", response.error));
+      Unavailable("Managed identity",
+                  absl::StrCat("the endpoint did not answer: ", response.error),
+                  ERRCODE_CONNECTION_FAILURE);
     }
     return cloud::ParseToken(response, "the managed identity endpoint",
                              "access_token");
   }
 
  private:
-  std::string Select(std::string_view client, std::string_view object,
-                     std::string_view resource) const {
+  void AppendIdentity(std::string& url, std::string_view client,
+                      std::string_view object,
+                      std::string_view resource) const {
     if (!_identity.client_id.empty()) {
-      return absl::StrCat("&", client, "=",
-                          cloud::FormEncode(_identity.client_id));
+      url::AppendParameter(url, client, _identity.client_id);
+    } else if (!_identity.object_id.empty()) {
+      url::AppendParameter(url, object, _identity.object_id);
+    } else if (!_identity.resource_id.empty()) {
+      url::AppendParameter(url, resource, _identity.resource_id);
     }
-    if (!_identity.object_id.empty()) {
-      return absl::StrCat("&", object, "=",
-                          cloud::FormEncode(_identity.object_id));
-    }
-    if (!_identity.resource_id.empty()) {
-      return absl::StrCat("&", resource, "=",
-                          cloud::FormEncode(_identity.resource_id));
-    }
-    return {};
   }
 
   Identity _identity;
@@ -400,11 +391,12 @@ class Environment final : public cloud::TokenSource {
 
 class Chained final : public cloud::TokenSource {
  public:
-  Chained(
-    std::string name,
-    std::vector<std::pair<std::string, std::shared_ptr<cloud::TokenSource>>>
-      sources)
-    : _name{std::move(name)}, _sources{std::move(sources)} {}
+  struct Named {
+    std::string name;
+    std::shared_ptr<cloud::TokenSource> source;
+  };
+
+  explicit Chained(std::vector<Named> sources) : _sources{std::move(sources)} {}
 
  protected:
   std::optional<cloud::Token> Fetch() final {
@@ -415,49 +407,43 @@ class Chained final : public cloud::TokenSource {
           return *token;
         }
         errors.push_back(absl::StrCat(name, ": no token"));
-      } catch (const std::exception& ex) {
-        errors.push_back(
-          absl::StrCat(name, ": ", duckdb::ErrorData{ex}.RawMessage()));
+      } catch (const SqlError& ex) {
+        errors.push_back(absl::StrCat(name, ": ", ex.Message()));
       }
     }
-    throw duckdb::IOException(
-      "No Azure credential of the chain '%s' provided a token: %s", _name,
-      absl::StrJoin(errors, "; "));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+      ERR_MSG("No Azure credential of the chain '",
+              absl::StrJoin(_sources, ";",
+                            [](std::string* out, const Named& source) {
+                              absl::StrAppend(out, source.name);
+                            }),
+              "' provided a token: ", absl::StrJoin(errors, "; ")));
   }
 
  private:
-  std::string _name;
-  std::vector<std::pair<std::string, std::shared_ptr<cloud::TokenSource>>>
-    _sources;
+  std::vector<Named> _sources;
 };
 
 std::shared_ptr<cloud::TokenSource> Item(std::string_view item,
                                          const http::Proxy& proxy) {
   if (item == "cli") {
-    return Shared("cli", {}, [] {
-      return std::shared_ptr<cloud::TokenSource>{std::make_shared<Cli>()};
-    });
+    return std::make_shared<Cli>();
   }
   if (item == "workload_identity") {
-    return Shared("workload", proxy, [&] {
-      return std::shared_ptr<cloud::TokenSource>{
-        std::make_shared<Workload>(proxy)};
-    });
+    return std::make_shared<Workload>(proxy);
   }
   if (item == "managed_identity") {
     return azure::Managed({});
   }
   if (item == "env") {
-    return Shared("env", proxy, [&] {
-      return std::shared_ptr<cloud::TokenSource>{
-        std::make_shared<Environment>(proxy)};
-    });
+    return std::make_shared<Environment>(proxy);
   }
   if (item == "default") {
     return Chain("env;workload_identity;managed_identity;cli", proxy);
   }
-  throw duckdb::InvalidInputException("Unknown credential provider found: %s",
-                                      std::string{item});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unknown credential provider found: ", item));
 }
 
 }  // namespace
@@ -466,55 +452,34 @@ std::shared_ptr<cloud::TokenSource> ClientSecret(std::string_view tenant,
                                                  std::string_view client,
                                                  std::string_view secret,
                                                  const http::Proxy& proxy) {
-  return Shared(
-    absl::StrCat("secret\n", tenant, "\n", client, "\n", secret), proxy, [&] {
-      return std::shared_ptr<cloud::TokenSource>{std::make_shared<Secret>(
-        std::string{tenant}, std::string{client}, std::string{secret}, proxy)};
-    });
+  return std::make_shared<Secret>(std::string{tenant}, std::string{client},
+                                  std::string{secret}, proxy);
 }
 
 std::shared_ptr<cloud::TokenSource> ClientCertificate(
   std::string_view tenant, std::string_view client, std::string_view path,
   const http::Proxy& proxy) {
-  return Shared(
-    absl::StrCat("certificate\n", tenant, "\n", client, "\n", path), proxy,
-    [&] {
-      return std::shared_ptr<cloud::TokenSource>{std::make_shared<Certificate>(
-        std::string{tenant}, std::string{client}, std::string{path}, proxy)};
-    });
+  return std::make_shared<Certificate>(std::string{tenant}, std::string{client},
+                                       std::string{path}, proxy);
 }
 
 std::shared_ptr<cloud::TokenSource> Managed(const Identity& identity) {
-  return Shared(absl::StrCat("managed\n", identity.client_id, "\n",
-                             identity.object_id, "\n", identity.resource_id),
-                {}, [&] {
-                  return std::shared_ptr<cloud::TokenSource>{
-                    std::make_shared<ManagedSource>(identity)};
-                });
+  return std::make_shared<ManagedSource>(identity);
 }
 
 std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain,
                                           const http::Proxy& proxy) {
-  std::vector<std::string> items;
-  for (const auto item : absl::StrSplit(chain, ';', absl::SkipWhitespace{})) {
-    items.emplace_back(absl::StripAsciiWhitespace(item));
-    Item(items.back(), proxy);
+  std::vector<Chained::Named> sources;
+  for (const auto part : absl::StrSplit(chain, ';', absl::SkipWhitespace{})) {
+    const auto item = absl::StripAsciiWhitespace(part);
+    sources.emplace_back(std::string{item}, Item(item, proxy));
   }
-  if (items.empty()) {
-    throw duckdb::InvalidInputException(
-      "The Azure credential chain '%s' names no provider", std::string{chain});
+  if (sources.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The Azure credential chain '", chain, "' names no provider"));
   }
-  auto name = absl::StrJoin(items, ";");
-  return Shared(absl::StrCat("chain\n", name), proxy, [&] {
-    std::vector<std::pair<std::string, std::shared_ptr<cloud::TokenSource>>>
-      sources;
-    sources.reserve(items.size());
-    for (const auto& item : items) {
-      sources.emplace_back(item, Item(item, proxy));
-    }
-    return std::shared_ptr<cloud::TokenSource>{
-      std::make_shared<Chained>(std::move(name), std::move(sources))};
-  });
+  return std::make_shared<Chained>(std::move(sources));
 }
 
 }  // namespace irs::azure

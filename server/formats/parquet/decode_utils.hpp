@@ -12,6 +12,8 @@
 #pragma once
 
 #include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "server/formats/parquet/resizable_buffer.hpp"
@@ -28,11 +30,11 @@ class ParquetDecodeUtils {
 
   static void CheckWidth(const uint8_t width) {
     if (width > BITPACK_MAX_WIDTH) {
-      throw InvalidInputException(
-        "The width (%d) of the bitpacked data exceeds the supported max width "
-        "(%d), "
-        "the file might be corrupted.",
-        width, BITPACK_MAX_WIDTH);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("The width (", width,
+                ") of the bitpacked data exceeds the supported max width (",
+                BITPACK_MAX_WIDTH, "), the file might be corrupted."));
     }
   }
 
@@ -40,11 +42,12 @@ class ParquetDecodeUtils {
   static void CheckWidthOf(const uint8_t width) {
     CheckWidth(width);
     if (width > sizeof(T) * BITPACK_DLEN) {
-      throw IOException(
-        "The width (%d) of the bitpacked data exceeds the maximum width (%d) "
-        "for "
-        "the target type, the file might be corrupted.",
-        width, sizeof(T) * BITPACK_DLEN);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("The width (", width,
+                ") of the bitpacked data exceeds the maximum width (",
+                sizeof(T) * BITPACK_DLEN,
+                ") for the target type, the file might be corrupted."));
     }
   }
 
@@ -101,9 +104,10 @@ class ParquetDecodeUtils {
                                const bitpacking_width_t width) {
     CheckWidthOf<T>(width);
     if (count % BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE != 0) {
-      throw InvalidInputException(
-        "Aligned bitpacking count must be a multiple of %llu",
-        BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Aligned bitpacking count must be a multiple of ",
+                BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE));
     }
     CheckAvailable(src, 0, count, width);
     BitpackingPrimitives::UnPackBuffer<T>(data_ptr_cast(dst), src.ptr, count,
@@ -112,25 +116,9 @@ class ParquetDecodeUtils {
   }
 
   //===--------------------------------------------------------------------===//
-  // Zigzag and varint, through EncodingUtil
+  // Varint, through EncodingUtil
   //===--------------------------------------------------------------------===//
  public:
-  template<typename UNSIGNED>
-  static
-    typename std::enable_if<std::is_unsigned<UNSIGNED>::value,
-                            typename std::make_signed<UNSIGNED>::type>::type
-    ZigzagToInt(UNSIGNED x) {
-    return EncodingUtil::ZigZagDecode(x);
-  }
-
-  template<typename SIGNED>
-  static
-    typename std::enable_if<std::is_signed<SIGNED>::value,
-                            typename std::make_unsigned<SIGNED>::type>::type
-    IntToZigzag(SIGNED x) {
-    return EncodingUtil::ZigZagEncode(x);
-  }
-
   template<typename T>
   static T VarintDecode(ByteBuffer& buf) {
     buf.available(1);
@@ -144,7 +132,8 @@ class ParquetDecodeUtils {
       EncodingUtil::TryDecodeUnsignedLEB128(buf.ptr, buf.len, result);
     if (size == 0) {
       buf.available(EncodingUtil::MaxLEB128Size<T>());
-      throw std::runtime_error("Varint-decoding found too large number");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Varint-decoding found too large number"));
     }
     buf.unsafe_inc(size);
     return result;

@@ -58,6 +58,7 @@ struct Route {
   std::string prefix;
 };
 
+bool IsHostName(std::string_view name);
 bool ReservedScheme(std::string_view scheme);
 std::optional<Route> MatchBuiltin(std::string_view url);
 std::optional<Route> Match(std::string_view url,
@@ -76,7 +77,7 @@ struct Endpoint {
   static Endpoint Parse(std::string_view text, bool https);
 
   bool Empty() const noexcept { return host.empty(); }
-  bool Address() const noexcept;
+  bool Address() const;
   bool DefaultPort() const noexcept {
     return port == 0 || port == (https ? 443 : 80);
   }

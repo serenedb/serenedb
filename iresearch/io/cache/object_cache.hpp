@@ -50,20 +50,7 @@ namespace object_cache {
 
 using Key = std::pair<irs::TypeInfo::type_id, std::string>;
 using KeyView = std::pair<irs::TypeInfo::type_id, std::string_view>;
-
-struct KeyHash {
-  using is_transparent = void;
-
-  size_t operator()(KeyView key) const noexcept { return absl::HashOf(key); }
-};
-
-struct KeyEqual {
-  using is_transparent = void;
-
-  bool operator()(KeyView lhs, KeyView rhs) const noexcept {
-    return lhs == rhs;
-  }
-};
+using KeyHash = absl::TransparentHash<Key, KeyView>;
 
 }  // namespace object_cache
 
@@ -132,7 +119,7 @@ class GlobalObjectCache final {
   std::shared_ptr<T> GetOrCreate(const Handle& target,
                                  std::string_view key = {}, Args&&... args) {
     return std::static_pointer_cast<T>(GetOrCreatePersistent(
-      target, {irs::Type<T>::id(), key}, [&]() -> std::shared_ptr<void> {
+      target, {irs::Type<T>::id(), key}, [&] -> std::shared_ptr<void> {
         return std::make_shared<T>(std::forward<Args>(args)...);
       }));
   }
@@ -164,10 +151,16 @@ class GlobalObjectCache final {
   idx_t GetMaxMemory() const { return max_memory.load(); }
   idx_t GetCurrentMemory() const { return current_memory.load(); }
   std::optional<idx_t> ExplicitMaxMemory() const;
-  void SetMaxMemory(idx_t max_memory);
+  void SetMaxMemory(idx_t bytes) {
+    UpdateMaxMemory(bytes, LimitMode::Explicit);
+  }
   void SetMaxMemory(std::optional<idx_t> max_memory);
-  void SetAutomaticMaxMemory(idx_t maximum_memory);
-  void FollowMemoryLimit(idx_t maximum_memory);
+  void SetAutomaticMaxMemory(idx_t maximum_memory) {
+    UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Automatic);
+  }
+  void FollowMemoryLimit(idx_t maximum_memory) {
+    UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Follow);
+  }
 
  private:
   enum class LimitMode : uint8_t {

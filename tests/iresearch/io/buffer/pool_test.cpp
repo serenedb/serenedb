@@ -51,7 +51,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/heap.hpp"
@@ -123,7 +123,7 @@ TEST_F(BufferPoolTest, TagsSpanBudgetsWithoutChangingTheirLimits) {
   EXPECT_EQ(&first, pool.TryCharge(first, MemoryTag::COLUMN_DATA, 1).full);
   EXPECT_FALSE(pool.TryCharge(second, MemoryTag::HASH_TABLE, 2 * kMiB));
   EXPECT_THROW(pool.Charge(second, MemoryTag::COLUMN_DATA, kKiB),
-               duckdb::OutOfMemoryException);
+               irs::OutOfMemory);
   EXPECT_EQ(3 * kMiB, first.Used());
   EXPECT_EQ(2 * kMiB, second.Used());
   EXPECT_EQ(5 * kMiB, root.Used());
@@ -273,6 +273,32 @@ TEST(SharedBudgetTest, ConcurrentChargesStayWithinTheLimit) {
   EXPECT_EQ(0, budget.Used());
 }
 
+TEST(SharedBudgetTest, ARefusedLimitRefusesNoCharge) {
+  constexpr size_t kRounds = 200'000;
+  SharedBudget budget{8 * kMiB};
+  ASSERT_FALSE(budget.TryCharge(kMiB));
+  std::atomic_bool done = false;
+  size_t refused = 0;
+  {
+    const std::jthread charges{[&] {
+      for (size_t round = 0; round != kRounds; ++round) {
+        if (budget.TryCharge(kMiB)) {
+          ++refused;
+        } else {
+          budget.Free(kMiB);
+        }
+      }
+      done = true;
+    }};
+    while (!done) {
+      ASSERT_NE(0, budget.TrySetLimit(kKiB));
+    }
+  }
+  EXPECT_EQ(0, refused);
+  EXPECT_EQ(8 * kMiB, budget.Limit());
+  budget.Free(kMiB);
+}
+
 TEST(LocalBudgetTest, GrowsItsReserveByWhatItHoldsUpToAStep) {
   constexpr auto kTag = MemoryTag::EXTENSION;
   auto& pool = BufferPool::Get();
@@ -302,7 +328,7 @@ TEST(LocalBudgetTest, TakesOnlyItsShortfallAtTheLimit) {
     budget.Charge(3 * kMiB / 2);
     budget.Charge(kMiB / 2);
     EXPECT_EQ(2 * kMiB, account.Used());
-    EXPECT_THROW(budget.Charge(1), duckdb::OutOfMemoryException);
+    EXPECT_THROW(budget.Charge(1), irs::OutOfMemory);
     EXPECT_EQ(2 * kMiB, account.Used());
     budget.Free(2 * kMiB);
   }
@@ -422,13 +448,35 @@ TEST(OwningStringMapTest, FailedInsertionReturnsTheCopiedKey) {
   EXPECT_EQ(0, budget.Used());
 }
 
+TEST(OwningStringMapTest, AKeyThatCannotBeCopiedIsNotInserted) {
+  struct Full final : duckdb::AllocatorBase {
+    duckdb::data_ptr_t AllocateData(duckdb::idx_t) final {
+      throw std::bad_alloc();
+    }
+    void FreeData(duckdb::data_ptr_t, duckdb::idx_t) final {}
+  };
+  Full full;
+  duckdb::Allocator allocator;
+  const duckdb::string_t key{"a key longer than the inline capacity"};
+  const auto check = [&](auto&& map) {
+    EXPECT_THROW((void)map.GetOrCreate(key, full), std::bad_alloc);
+    EXPECT_TRUE(map.empty());
+    EXPECT_EQ(0, map.GetOrCreate(key, allocator));
+    EXPECT_NE(key.GetData(), map.begin()->first.GetData());
+    EXPECT_EQ(key, map.begin()->first);
+    EXPECT_EQ(1, map.size());
+  };
+  check(duckdb::OwningStringMap<int>{allocator});
+  check(duckdb::OrderedOwningStringMap<int>{allocator});
+}
+
 TEST(AllocatorTest, ZeroSizeReallocationKeepsTheOriginalBufferOnFailure) {
   SharedBudget budget;
   duckdb::Allocator counted{&budget};
   for (auto* allocator : {&counted, &duckdb::Allocator::DefaultAllocator()}) {
     auto data = allocator->Allocate(kKiB);
     data.get()[0] = 42;
-    EXPECT_THROW(data.Reallocate(0), duckdb::InternalException);
+    EXPECT_THROW(data.Reallocate(0), irs::InternalError);
     EXPECT_EQ(kKiB, data.GetSize());
     EXPECT_EQ(42, data.get()[0]);
   }
@@ -494,18 +542,18 @@ TEST_F(BufferPoolTest, ARefusedAllocationChangesNothing) {
   auto& pool = BufferPool::Get();
   auto& allocator = duckdb::BufferAllocator::Get();
   const auto used = pool.GetUsedMemory();
-  EXPECT_THROW(allocator.AllocateData(8 * kMiB), duckdb::OutOfMemoryException);
+  EXPECT_THROW(allocator.AllocateData(8 * kMiB), irs::OutOfMemory);
   EXPECT_EQ(used, pool.GetUsedMemory());
 
   auto data = allocator.Allocate(2 * kMiB);
   data.get()[0] = 42;
-  EXPECT_THROW(data.Reallocate(8 * kMiB), duckdb::OutOfMemoryException);
+  EXPECT_THROW(data.Reallocate(8 * kMiB), irs::OutOfMemory);
   EXPECT_EQ(2 * kMiB, data.GetSize());
   EXPECT_EQ(42, data.get()[0]);
   EXPECT_EQ(used + 2 * kMiB, pool.GetUsedMemory());
 
   EXPECT_THROW(allocator.AllocateData(duckdb::Allocator::MAXIMUM_ALLOC_SIZE),
-               duckdb::InternalException);
+               irs::InternalError);
   EXPECT_EQ(used + 2 * kMiB, pool.GetUsedMemory());
 }
 
@@ -519,13 +567,13 @@ TEST_F(BufferPoolTest, AFailedMallocGivesBackItsCharge) {
   data.get()[0] = 42;
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   ASSERT_TRUE(duckdb::FaultPoints::Arm("unpooled_allocation_failure"));
-  EXPECT_THROW(data.Reallocate(2 * kKiB), duckdb::OutOfMemoryException);
+  EXPECT_THROW(data.Reallocate(2 * kKiB), irs::OutOfMemory);
   EXPECT_EQ(kKiB, data.GetSize());
   EXPECT_EQ(42, data.get()[0]);
   EXPECT_EQ(kKiB, account.Used());
   EXPECT_EQ(tagged + kKiB, pool.GetTagMemory(MemoryTag::ALLOCATOR));
   data.Reset();
-  EXPECT_THROW(allocator.Allocate(kKiB), duckdb::OutOfMemoryException);
+  EXPECT_THROW(allocator.Allocate(kKiB), irs::OutOfMemory);
   EXPECT_EQ(0, account.Used());
   EXPECT_EQ(tagged, pool.GetTagMemory(MemoryTag::ALLOCATOR));
 }
@@ -573,7 +621,7 @@ TEST_F(BufferPoolTest, LoweringTheLimitReclaimsBeforeRetrying) {
   pool.SetLimit(target, "");
   EXPECT_TRUE(block->GetMemory().IsUnloaded());
   EXPECT_EQ(target, pool.GetMaxMemory());
-  EXPECT_THROW(pool.SetLimit(kMiB, ""), duckdb::OutOfMemoryException);
+  EXPECT_THROW(pool.SetLimit(kMiB, ""), irs::OutOfMemory);
   EXPECT_EQ(target, pool.GetMaxMemory());
 }
 
@@ -882,7 +930,7 @@ TEST_F(BufferPoolTest, AHandleOutlivingItsScopeFindsAndKeepsNothing) {
   }
   EXPECT_FALSE(cache.Get<std::string>(handle));
   EXPECT_THROW(cache.GetOrCreate<std::string>(handle),
-               duckdb::ConnectionException);
+               irs::ObjectNotInPrerequisiteState);
   cache.Put(handle, "late", std::make_shared<CachedObject>(kKiB));
   EXPECT_EQ(0, cache.GetEntryCount(handle));
 }
@@ -924,7 +972,7 @@ TEST_F(BufferPoolTest, ATemporaryFileErrorFailsTheReclaim) {
   try {
     EvictFor(kMiB);
     ADD_FAILURE() << "the reclaim succeeded";
-  } catch (const duckdb::OutOfMemoryException& e) {
+  } catch (const irs::OutOfMemory& e) {
     EXPECT_TRUE(absl::StrContains(e.what(), "failed to free")) << e.what();
   }
   EXPECT_FALSE(block->GetMemory().IsUnloaded());
@@ -932,8 +980,7 @@ TEST_F(BufferPoolTest, ATemporaryFileErrorFailsTheReclaim) {
 
 TEST_F(BufferPoolTest, ABufferLargerThanTheLimitIsRefusedAndASmallOneEvicts) {
   auto& pool = BufferPool::Get();
-  EXPECT_THROW(MakeBlock(pool.GetMaxMemory() + 1, true),
-               duckdb::OutOfMemoryException);
+  EXPECT_THROW(MakeBlock(pool.GetMaxMemory() + 1, true), irs::OutOfMemory);
   const MemoryLimit limit{2 * kMiB};
   std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
   while (pool.GetMaxMemory() - pool.GetUsedMemory() > 128 * kKiB) {
@@ -990,7 +1037,7 @@ TEST_F(BufferPoolTest, ASessionLimitCapsOnlyItsSession) {
   try {
     duckdb::BufferAllocator::Get(context).Allocate(kMiB);
     ADD_FAILURE() << "the session passed its limit";
-  } catch (const duckdb::OutOfMemoryException& e) {
+  } catch (const irs::OutOfMemory& e) {
     EXPECT_TRUE(absl::StrContains(e.what(), "3.0 MiB used by this session"))
       << e.what();
   }
@@ -1017,7 +1064,7 @@ TEST_F(BufferPoolTest, ALimitAboveTheServersLeavesTheServerLimit) {
   try {
     duckdb::BufferAllocator::Get(con).Allocate(pool.GetMaxMemory() + 1);
     ADD_FAILURE() << "the session passed the server's limit";
-  } catch (const duckdb::OutOfMemoryException& e) {
+  } catch (const irs::OutOfMemory& e) {
     EXPECT_FALSE(absl::StrContains(e.what(), "by this session")) << e.what();
   }
   EXPECT_EQ(0, budget.Used());
@@ -1050,8 +1097,8 @@ TEST_F(BufferPoolTest, AFullSessionEvictsOnlyItsOwnBlocks) {
   EXPECT_FALSE(foreign->GetMemory().IsUnloaded());
   EXPECT_LE(3 * kMiB, budget.Used());
   EXPECT_GE(4 * kMiB, budget.Used());
-  EXPECT_THROW(allocate(con, 2 * kMiB), duckdb::OutOfMemoryException);
-  EXPECT_THROW(allocate(con, 5 * kMiB), duckdb::OutOfMemoryException);
+  EXPECT_THROW(allocate(con, 2 * kMiB), irs::OutOfMemory);
+  EXPECT_THROW(allocate(con, 5 * kMiB), irs::OutOfMemory);
 }
 
 TEST_F(BufferPoolTest, MissingMemoryCountsTheLimitOfTheSession) {
@@ -1098,7 +1145,7 @@ TEST_F(BufferPoolTest, ALowerSessionLimitAppliesToTheNextAllocation) {
   auto held = duckdb::BufferAllocator::Get(context).Allocate(4 * kMiB);
   context.memory->budget.SetLimit(2 * kMiB);
   EXPECT_THROW(duckdb::BufferAllocator::Get(context).Allocate(kMiB),
-               duckdb::OutOfMemoryException);
+               irs::OutOfMemory);
   held.Reset();
   EXPECT_EQ(kMiB,
             duckdb::BufferAllocator::Get(context).Allocate(kMiB).GetSize());
@@ -1206,7 +1253,7 @@ TEST_F(BufferPoolTest, AllocatedDataRetainsItsBudgetWithoutTheAllocator) {
   moved.Reallocate(2 * kMiB);
   EXPECT_EQ(2 * kMiB, child.Used());
   EXPECT_EQ(before + 2 * kMiB, root.Used());
-  EXPECT_THROW(moved.Reallocate(3 * kMiB), duckdb::OutOfMemoryException);
+  EXPECT_THROW(moved.Reallocate(3 * kMiB), irs::OutOfMemory);
   EXPECT_EQ(2 * kMiB, moved.GetSize());
   moved.Reset();
   EXPECT_EQ(0, child.Used());
@@ -1288,7 +1335,7 @@ TEST_F(BufferPoolTest, ReservationFollowsItsBudgetAcrossMovesAndThreads) {
   EXPECT_EQ(columns, pool.GetTagMemory(MemoryTag::COLUMN_DATA));
   EXPECT_EQ(hashes + kMiB, pool.GetTagMemory(MemoryTag::HASH_TABLE));
   EXPECT_EQ(before + kMiB, pool.GetUsedMemory());
-  EXPECT_THROW(target.Resize(3 * kMiB), duckdb::OutOfMemoryException);
+  EXPECT_THROW(target.Resize(3 * kMiB), irs::OutOfMemory);
   EXPECT_EQ(kMiB, target.Size());
   EXPECT_EQ(kMiB, child.Used());
   std::jthread worker{[reservation = std::move(target), &child]() mutable {
@@ -1393,7 +1440,7 @@ TEST_F(BufferPoolTest, SpillFailureFallsBackToTheObjectCache) {
   const duckdb::GlobalObjectCache::Scope scope;
   const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "other", std::make_shared<CachedObject>(kMiB));
-  EXPECT_THROW(EvictFor(kMiB, target), duckdb::OutOfMemoryException);
+  EXPECT_THROW(EvictFor(kMiB, target), irs::ConfigurationLimitExceeded);
   EXPECT_FALSE(cache.Get<CachedObject>(target, "other"));
   EXPECT_FALSE(block->GetMemory().IsUnloaded());
 }
@@ -1414,7 +1461,7 @@ TEST_F(BufferPoolTest, BlocksAndCachesCloseWhileOthersEvictThem) {
           const auto pin = irs::Runtime::Get().Buffers().Allocate(
             MemoryTag::EXTENSION, 2 * kMiB);
           ++allocated;
-        } catch (const duckdb::OutOfMemoryException&) {
+        } catch (const irs::OutOfMemory&) {
         }
       }
     });
@@ -1438,7 +1485,7 @@ TEST_F(BufferPoolTest, BlocksAndCachesCloseWhileOthersEvictThem) {
         const auto pin =
           buffers.CompleteLoad(memory, buffers.PrepareLoad(memory, kMiB / 2));
         blocks.push_back(std::move(block));
-      } catch (const duckdb::OutOfMemoryException&) {
+      } catch (const irs::OutOfMemory&) {
       }
       duckdb::GlobalObjectCache::Get().Put(
         duckdb::GlobalObjectCache::Handle{scope}, absl::StrCat("closing", i),
@@ -1472,7 +1519,7 @@ TEST_F(BufferPoolTest, ParallelAllocationsStayWithinTheLimit) {
           try {
             data = duckdb::BufferAllocator::Get().Allocate(5 * kMiB);
             ++succeeded;
-          } catch (const duckdb::OutOfMemoryException&) {
+          } catch (const irs::OutOfMemory&) {
           }
           if (pool.GetUsedMemory() > pool.GetMaxMemory()) {
             exceeded = true;
@@ -1503,7 +1550,7 @@ TEST_F(BufferPoolTest, MemoryOfACachedObjectServesAllThreads) {
           cache.Put(target, "object", std::make_shared<CachedObject>(kObject));
           try {
             duckdb::BufferAllocator::Get().Allocate(kMiB);
-          } catch (const duckdb::OutOfMemoryException&) {
+          } catch (const irs::OutOfMemory&) {
             ++refused;
           }
         }
@@ -1527,7 +1574,7 @@ TEST_F(BufferPoolTest, ParallelAllocationsThatCannotFitFail) {
         for (size_t round = 0; round != kRounds; ++round) {
           try {
             duckdb::BufferAllocator::Get().Allocate(16 * kMiB);
-          } catch (const duckdb::OutOfMemoryException&) {
+          } catch (const irs::OutOfMemory&) {
             ++refused;
           }
         }
@@ -1738,7 +1785,7 @@ TEST_F(BufferPoolTest, AFullSessionFailsWhileAnotherEvicts) {
   EXPECT_EQ(std::future_status::ready,
             refused.wait_for(std::chrono::seconds{10}));
   ReleaseParked();
-  EXPECT_THROW((void)refused.get(), duckdb::OutOfMemoryException);
+  EXPECT_THROW((void)refused.get(), irs::OutOfMemory);
   EXPECT_EQ(3 * kMiB, evictor.get().GetSize());
   EXPECT_TRUE(block->GetMemory().IsUnloaded());
 }
@@ -2021,10 +2068,9 @@ TEST_F(ArenaAllocatorTest, GrowthAndAlignmentCannotWrap) {
   *data = 42;
   const auto size = arena.AllocationSize();
   constexpr auto huge = std::numeric_limits<uint64_t>::max();
-  EXPECT_THROW(arena.Allocate(huge), duckdb::InternalException);
-  EXPECT_THROW(arena.AllocateAligned(huge), duckdb::InternalException);
-  EXPECT_THROW(arena.ReallocateAligned(data, 1, huge),
-               duckdb::InternalException);
+  EXPECT_THROW(arena.Allocate(huge), irs::InternalError);
+  EXPECT_THROW(arena.AllocateAligned(huge), irs::InternalError);
+  EXPECT_THROW(arena.ReallocateAligned(data, 1, huge), irs::InternalError);
   EXPECT_EQ(size, _account.Used());
   EXPECT_EQ(1, arena.SizeInBytes());
   EXPECT_EQ(42, *data);

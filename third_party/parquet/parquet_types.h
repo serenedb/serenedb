@@ -3,8 +3,8 @@
 #pragma once
 
 #include "server/formats/arena_span.hpp"
+#include "server/formats/parquet/thrift/compact_reader.hpp"
 #include "server/formats/parquet/thrift/compact_writer.hpp"
-#include "server/formats/parquet/thrift/view.hpp"
 #include "windows_compatibility.h"
 
 #include <cstdint>
@@ -462,6 +462,7 @@ struct LogicalType {
 		bool VARIANT = false;
 		bool GEOMETRY = false;
 		bool GEOGRAPHY = false;
+		bool operator==(const Isset&) const = default;
 	} __isset;
 	void __set_STRING(StringType value_p) {
 		STRING = value_p;
@@ -976,6 +977,7 @@ struct RowGroup {
 	int64_t file_offset {};
 	int64_t total_compressed_size {};
 	int16_t ordinal {};
+	uint64_t first_row {};
 	struct Isset {
 		bool sorting_columns = false;
 		bool file_offset = false;

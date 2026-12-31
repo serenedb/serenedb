@@ -19,6 +19,8 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -35,7 +37,8 @@ using JSONPathType = JSONCommon::JSONPathType;
 JSONPathType JSONReadFunctionData::CheckPath(const Value& path_val,
                                              std::string& path, idx_t& len) {
   if (path_val.IsNull()) {
-    throw BinderException("JSON path cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("JSON path cannot be NULL"));
   }
   const auto path_str_val = path_val.DefaultCastAs(LogicalType::VARCHAR);
   auto path_str = path_str_val.GetValueUnsafe<string_t>();
@@ -60,7 +63,7 @@ JSONPathType JSONReadFunctionData::CheckPath(const Value& path_val,
     }
     len = path.length();
     if (*path.c_str() == '$') {
-      path_type = JSONCommon::ValidatePath(path.c_str(), len, true);
+      path_type = JSONCommon::ValidatePath(path.c_str(), len);
     }
   }
   return path_type;
@@ -75,7 +78,7 @@ JSONReadFunctionData::JSONReadFunctionData(bool constant, std::string path_p,
   if (!constant) {
     return;
   }
-  JSONCommon::ParsePath(path.c_str(), len, false, false, parsed);
+  JSONCommon::ParsePath(path.c_str(), len, false, parsed);
   tree.Add(parsed.steps, 0);
 }
 
@@ -120,13 +123,9 @@ JSONReadManyFunctionData::JSONReadManyFunctionData(
   std::vector<std::string> paths_p, std::vector<idx_t> lens_p)
   : paths(std::move(paths_p)), lens(std::move(lens_p)), parsed(paths.size()) {
   for (idx_t i = 0; i < paths.size(); i++) {
-    JSONCommon::ParsePath(paths[i].c_str(), lens[i], false, false, parsed[i]);
+    JSONCommon::ParsePath(paths[i].c_str(), lens[i], false, parsed[i]);
     tree.Add(parsed[i].steps, i);
   }
-}
-
-std::unique_ptr<FunctionData> JSONReadManyFunctionData::Copy() const {
-  return std::make_unique<JSONReadManyFunctionData>(paths, lens);
 }
 
 bool JSONReadManyFunctionData::Equals(const FunctionData& other_p) const {
@@ -149,8 +148,10 @@ std::unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(
     lens.push_back(0);
     if (JSONReadFunctionData::CheckPath(path_val, paths.back(), lens.back()) ==
         JSONPathType::WILDCARD) {
-      throw BinderException(
-        "Cannot have wildcards in JSON path when supplying multiple paths");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Cannot have wildcards in JSON path when supplying multiple paths"));
     }
   }
 
@@ -174,11 +175,11 @@ ArenaAllocator& JSONFunctionLocalState::Results(Vector& strings) {
 
 const JSONPathTree& JSONFunctionLocalState::RowTree(const string_t& path,
                                                     bool integral) {
-  if (JSONCommon::ParsePath(path.GetData(), path.GetSize(), integral, false,
+  if (JSONCommon::ParsePath(path.GetData(), path.GetSize(), integral,
                             row_path) == JSONPathType::WILDCARD) {
-    throw InvalidInputException(
-      "JSON path cannot contain wildcards if the path is not a constant "
-      "parameter");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("JSON path cannot contain wildcards if the path is "
+                            "not a constant parameter"));
   }
   row_tree.Clear();
   row_tree.Add(row_path.steps, 0);
@@ -214,12 +215,6 @@ const TimestampTzZone* JSONFunctionLocalState::Zone(ClientContext& context) {
   return zone.get();
 }
 
-std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::Init(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  return std::make_unique<JSONFunctionLocalState>(state.GetContext());
-}
-
 std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(
   CastLocalStateParameters& parameters) {
   return parameters.context
@@ -249,7 +244,7 @@ std::vector<ScalarFunctionSet> JSONFunctions::GetScalarFunctions() {
   functions.push_back(GetArrayFunction());
   functions.push_back(GetObjectFunction());
   AddAliases({"to_json", "json_quote"}, GetToJSONFunction(), functions);
-  functions.push_back(ScalarFunctionSet(GetJSONCopyToJSONFunction()));
+  functions.emplace_back(GetJSONCopyToJSONFunction());
   functions.push_back(GetArrayToJSONFunction());
   functions.push_back(GetRowToJSONFunction());
   functions.push_back(GetMergePatchFunction());
@@ -333,7 +328,8 @@ static bool CastVarcharToJSON(Vector& source, Vector& result, idx_t count,
       if (!lstate.parser.IsValid(data, length, error)) {
         if (success) {
           HandleCastError::AssignError(
-            JSONCommon::FormatParseError(data, length, error), parameters);
+            JSONCommon::FormatParseError(data, length, error), parameters,
+            ERRCODE_INVALID_TEXT_REPRESENTATION);
           success = false;
         }
         return std::nullopt;
@@ -415,10 +411,9 @@ static std::optional<list_entry_t> CastArrayLiteralToJSONList(
   auto& child = ListVector::GetChildMutable(result);
   idx_t end = current_size;
   std::string error_message;
-  if (!VectorStringToList::SplitStringList(input, end, child, parameters)) {
-    error_message = absl::StrCat("Type VARCHAR with value '", input.AsView(),
-                                 "' can't be cast to the destination type ",
-                                 result.GetType().ToString());
+  NestedTextParts parts(child);
+  if (!SplitListText(input, ',', end, parts, parameters)) {
+    error_message = MalformedNestedText(input, result.GetType());
   }
   const auto elements = FlatVector::GetData<string_t>(child);
   for (idx_t i = current_size; error_message.empty() && i < end; i++) {
@@ -435,7 +430,8 @@ static std::optional<list_entry_t> CastArrayLiteralToJSONList(
       FlatVector::SetNull(child, i, false);
     }
     if (success) {
-      HandleCastError::AssignError(error_message, parameters);
+      HandleCastError::AssignError(error_message, parameters,
+                                   ERRCODE_INVALID_TEXT_REPRESENTATION);
       success = false;
     }
     return std::nullopt;
@@ -467,7 +463,7 @@ static bool CastVarcharToJSONList(Vector& source, Vector& result, idx_t count,
             HandleCastError::AssignError(
               JSONCommon::FormatParseError(input.GetData(), input.GetSize(),
                                            error),
-              parameters);
+              parameters, ERRCODE_INVALID_TEXT_REPRESENTATION);
           } else {
             const bool truncated = input.GetSize() > 50;
             HandleCastError::AssignError(
@@ -475,7 +471,7 @@ static bool CastVarcharToJSONList(Vector& source, Vector& result, idx_t count,
                 "Cannot cast to list of JSON. Input \"",
                 input.AsView().substr(0, truncated ? 47 : input.GetSize()),
                 truncated ? "...\"" : "\""),
-              parameters);
+              parameters, ERRCODE_INVALID_PARAMETER_VALUE);
           }
           success = false;
         }

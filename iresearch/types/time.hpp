@@ -24,8 +24,6 @@ namespace duckdb {
 //! type.
 class Time {
  public:
-  static dtime_t FromCString(const char* buf, idx_t len, bool strict = false,
-                             optional_ptr<int32_t> nanos = nullptr);
   static bool TryConvertTime(const char* buf, idx_t len, idx_t& pos,
                              dtime_t& result, bool strict = false,
                              optional_ptr<int32_t> nanos = nullptr);
@@ -48,9 +46,9 @@ class Time {
   static idx_t FieldsEnd(const char* buf, idx_t len);
 
   //! Convert a UTC offset to ±HH[:MM]
-  static std::string ToUTCOffset(int hour_offset, int minute_offset);
   static constexpr idx_t UTC_OFFSET_MAX_LENGTH = 1 + 2 + 1 + 2 + 1 + 2;
   static idx_t WriteUTCOffset(int32_t offset_secs, char* data);
+  static std::string UTCOffsetText(int32_t offset_secs);
 
   static dtime_t FromTime(int32_t hour, int32_t minute, int32_t second,
                           int32_t microseconds = 0);
@@ -69,7 +67,7 @@ class Time {
                       int32_t& out_sec, int32_t& out_micros);
 
   static std::string ConversionError(std::string_view str);
-  static std::string ConversionError(string_t str);
+  static int ConversionErrcode(std::string_view str);
 
   static dtime_t FromTimeMs(int64_t time_ms);
   static dtime_t FromTimeNs(int64_t time_ns);

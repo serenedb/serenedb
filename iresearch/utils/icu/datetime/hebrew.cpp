@@ -13,39 +13,10 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
-
-static const int32_t HEBREW_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {0, 0, 0, 0},                            // ERA
-  {-5000000, -5000000, 5000000, 5000000},  // YEAR
-  {0, 0, 12, 12},                          // MONTH
-  {1, 1, 51, 56},                          // WEEK_OF_YEAR
-  {-1, -1, -1, -1},                        // WEEK_OF_MONTH
-  {1, 1, 29, 30},                          // DATE
-  {1, 1, 353, 385},                        // DAY_OF_YEAR
-  {-1, -1, -1, -1},                        // DAY_OF_WEEK
-  {-1, -1, 5, 5},                          // DAY_OF_WEEK_IN_MONTH
-  {-1, -1, -1, -1},                        // AM_PM
-  {-1, -1, -1, -1},                        // HOUR
-  {-1, -1, -1, -1},                        // HOUR_OF_DAY
-  {-1, -1, -1, -1},                        // MINUTE
-  {-1, -1, -1, -1},                        // SECOND
-  {-1, -1, -1, -1},                        // MILLISECOND
-  {-1, -1, -1, -1},                        // ZONE_OFFSET
-  {-1, -1, -1, -1},                        // DST_OFFSET
-  {-5000000, -5000000, 5000000, 5000000},  // YEAR_WOY
-  {-1, -1, -1, -1},                        // DOW_LOCAL
-  {-5000000, -5000000, 5000000, 5000000},  // EXTENDED_YEAR
-  {-1, -1, -1, -1},                        // JULIAN_DAY
-  {-1, -1, -1, -1},                        // MILLISECONDS_IN_DAY
-  {-1, -1, -1, -1},                        // IS_LEAP_MONTH
-  {0, 0, 11, 12},                          // ORDINAL_MONTH
-};
+namespace duckdb::datetime {
 
 //! The length of every month in a deficient, a normal and a complete year
-static const int8_t HEBREW_MONTH_LENGTH[][3] = {
+constexpr int8_t HEBREW_MONTH_LENGTH[][3] = {
   {30, 30, 30},  // Tishri
   {29, 29, 30},  // Heshvan
   {29, 30, 30},  // Kislev
@@ -62,7 +33,7 @@ static const int8_t HEBREW_MONTH_LENGTH[][3] = {
 };
 
 //! The day every month ends on in a year without a leap month
-static const int16_t HEBREW_MONTH_START[][3] = {
+constexpr int16_t HEBREW_MONTH_START[][3] = {
   {0, 0, 0},        // (the day before the year starts)
   {30, 30, 30},     // Tishri
   {59, 59, 60},     // Heshvan
@@ -80,7 +51,7 @@ static const int16_t HEBREW_MONTH_START[][3] = {
 };
 
 //! The day every month ends on in a year with a leap month
-static const int16_t HEBREW_LEAP_MONTH_START[][3] = {
+constexpr int16_t HEBREW_LEAP_MONTH_START[][3] = {
   {0, 0, 0},        // (the day before the year starts)
   {30, 30, 30},     // Tishri
   {59, 59, 60},     // Heshvan
@@ -124,7 +95,8 @@ static int32_t MonthsInYear(int32_t year) {
 //! on certain days of the week, so the start of the year is postponed to avoid
 //! them.
 static int64_t StartOfYear(int32_t year, bool& failed) {
-  const auto months = FloorDiv::Divide(235 * int64_t(year) - 234, int64_t(19));
+  const auto months =
+    DateTrunc::FloorDiv(235 * int64_t(year) - 234, int64_t(19));
   auto fraction = months * MONTH_FRACT + BAHARAD;
   auto day = months * 29LL + fraction / DAY_PARTS;
   fraction = fraction % DAY_PARTS;
@@ -171,11 +143,6 @@ static int32_t YearType(int32_t year, bool& failed) {
     default:
       return 1;
   }
-}
-
-int32_t HebrewCalendar::HandleGetLimit(CalendarField field,
-                                       LimitType type) const {
-  return HEBREW_LIMITS[field][int32_t(type)];
 }
 
 void HebrewCalendar::AddChecked(CalendarField field, int32_t amount) {
@@ -331,13 +298,6 @@ int32_t HebrewCalendar::HandleGetYearLength(int32_t eyear) const {
   return length;
 }
 
-int32_t HebrewCalendar::HandleGetExtendedYear() {
-  if (NewerField(CAL_EXTENDED_YEAR, CAL_YEAR) == CAL_EXTENDED_YEAR) {
-    return InternalGet(CAL_EXTENDED_YEAR, 1);
-  }
-  return InternalGet(CAL_YEAR, 1);
-}
-
 void HebrewCalendar::HandleComputeFields(int32_t julian_day) {
   const auto days = int64_t(julian_day) - HEBREW_EPOCH;
   if (days > std::numeric_limits<int32_t>::max() ||
@@ -350,8 +310,8 @@ void HebrewCalendar::HandleComputeFields(int32_t julian_day) {
   // parts of a day are whole numbers, so the estimate is exact rather than the
   // nearest a double can hold.
   const auto months =
-    FloorDiv::Divide(days * int64_t(DAY_PARTS), int64_t(MONTH_PARTS));
-  auto year = int32_t(FloorDiv::Divide(19 * months + 234, int64_t(235)) + 1);
+    DateTrunc::FloorDiv(days * int64_t(DAY_PARTS), int64_t(MONTH_PARTS));
+  auto year = int32_t(DateTrunc::FloorDiv(19 * months + 234, int64_t(235)) + 1);
 
   auto failure = false;
   auto year_start = StartOfYear(year, failure);
@@ -386,9 +346,8 @@ void HebrewCalendar::HandleComputeFields(int32_t julian_day) {
   const auto dom = doy - month_start[month][type];
 
   InternalSet(CAL_ERA, 0);
-  year = std::min(
-    std::max(year, HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MINIMUM)),
-    HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MAXIMUM));
+  static constexpr auto& YEARS = LIMITS[CAL_EXTENDED_YEAR];
+  year = std::clamp(year, YEARS.front(), YEARS.back());
   InternalSet(CAL_YEAR, year);
   InternalSet(CAL_EXTENDED_YEAR, year);
   // the ordinal month skips the leap month in the years that do not have one
@@ -399,5 +358,4 @@ void HebrewCalendar::HandleComputeFields(int32_t julian_day) {
   InternalSet(CAL_DAY_OF_YEAR, doy);
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

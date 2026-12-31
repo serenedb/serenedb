@@ -1,0 +1,17 @@
+control substitution on
+
+
+statement error
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', version = '1', version_name_format = '%s%s%d');
+----
+db error: ERROR: Invalid 'version_name_format' '%s%s%d': the version and the compression suffix are each a '%s' in it
+
+
+statement error
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', version = '1', version_name_format = 'v%s%s.metadata.json%');
+----
+db error: ERROR: Invalid 'version_name_format' 'v%s%s.metadata.json%': the version and the compression suffix are each a '%s' in it
+
+
+statement error (22023)
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', version = '1', version_name_format = '%s%s%d');

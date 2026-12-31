@@ -21,8 +21,8 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
-#include <util/utf.h>
 
 #include <algorithm>
 #include <optional>
@@ -47,6 +47,7 @@
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/distance/string/units.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -274,7 +275,7 @@ struct ParserContext {
   }
 
   irs::ByPhrase& EndPhrase() {
-    SDB_ASSERT(phrase != nullptr);
+    SDB_ASSERT(phrase);
     auto& f = *phrase;
     phrase = nullptr;
     f.options().CheckWidth();
@@ -453,7 +454,7 @@ struct ParserContext {
   }
 
   void AddNGram(std::string_view word) {
-    SDB_ASSERT(ngram != nullptr);
+    SDB_ASSERT(ngram);
     const auto text = Unescape(word);
     const auto tokens = Tokens(text);
     auto& ngrams = ngram->mutable_options()->ngrams;
@@ -466,7 +467,7 @@ struct ParserContext {
   }
 
   irs::ByNGramSimilarity& EndNGram() {
-    SDB_ASSERT(ngram != nullptr);
+    SDB_ASSERT(ngram);
     auto& f = *ngram;
     ngram = nullptr;
     _built_is_blank = f.options().ngrams.empty();
@@ -659,7 +660,8 @@ struct ParserContext {
 
   void RequirePair(std::string_view name) {
     if (fn_terms.size() != 2) {
-      THROW_SQL_ERROR(ERR_MSG("`", name,
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("`", name,
                               "` is supported over two terms, where what it "
                               "bounds is a distance rather than a total"));
     }
@@ -678,19 +680,6 @@ struct ParserContext {
     return EndPhrase();
   }
 
-  static uint32_t Hex(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-      return static_cast<uint32_t>(c - '0');
-    }
-    if (c >= 'a' && c <= 'f') {
-      return static_cast<uint32_t>(c - 'a') + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-      return static_cast<uint32_t>(c - 'A') + 10;
-    }
-    return 16;
-  }
-
   static irs::bstring Unescape(std::string_view word) {
     irs::bstring out;
     out.reserve(word.size());
@@ -700,28 +689,24 @@ struct ParserContext {
         continue;
       }
       const auto next = word[++i];
-      if (next != 'u' || i + 4 >= word.size()) {
-        out += static_cast<irs::byte_type>(next);
-        continue;
-      }
-      uint32_t code = 0;
-      size_t digits = 0;
-      for (; digits != 4; ++digits) {
-        const auto digit = Hex(word[i + 1 + digits]);
-        if (digit > 15) {
-          break;
-        }
-        code = code * 16 + digit;
-      }
-      if (digits != 4) {
+      auto code =
+        next == 'u' ? irs::ReadHexDigits(word.substr(i + 1), 4) : std::nullopt;
+      if (!code) {
         out += static_cast<irs::byte_type>(next);
         continue;
       }
       i += 4;
-      const re2::Rune rune = code;
-      char utf8[re2::UTFmax];
-      out.append(reinterpret_cast<const irs::byte_type*>(utf8),
-                 re2::runetochar(utf8, &rune));
+      if (irs::utf8_utils::IsHighSurrogate(*code) &&
+          word.substr(i + 1).starts_with("\\u")) {
+        const auto low = irs::ReadHexDigits(word.substr(i + 3), 4);
+        if (low && irs::utf8_utils::IsLowSurrogate(*low)) {
+          code = irs::utf8_utils::JoinSurrogates(*code, *low);
+          i += 6;
+        }
+      }
+      irs::utf8_utils::AppendChar32(out, irs::utf8_utils::IsSurrogate(*code)
+                                           ? irs::utf8_utils::kReplacementChar32
+                                           : *code);
     }
     return out;
   }
@@ -752,7 +737,7 @@ struct ParserContext {
 
   template<typename Part>
   Part& Emplace() {
-    SDB_ASSERT(phrase != nullptr);
+    SDB_ASSERT(phrase);
     auto* options = phrase->mutable_options();
     auto& part = has_gap ? options->push_back<Part>(offs_min, offs_max)
                          : options->push_back<Part>();
@@ -777,6 +762,7 @@ struct ParserContext {
     }
     if (built->type() != irs::Type<irs::ByTerm>::id()) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("a fuzziness applies to a term or a phrase, not to this"));
     }
     auto& term = irs::utils::downCast<irs::ByTerm>(*built);
@@ -838,6 +824,7 @@ struct ParserContext {
 
   irs::Filter& AddFieldExists() {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("field existence queries (`field:*`) are not supported"),
       ERR_HINT("A `*` on its own asks whether the field exists. A prefix is "
                "`term*`, a fuzzy prefix `term*~N`."));
@@ -854,7 +841,8 @@ struct ParserContext {
 
   void RequireTerms(std::string_view name) const {
     if (!fn_other.empty()) {
-      THROW_SQL_ERROR(ERR_MSG("`", name, "` over ", fn_other,
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("`", name, "` over ", fn_other,
                               " is not supported: it would ask where the "
                               "matches lie, and only terms can be answered "
                               "for here"));
@@ -902,15 +890,14 @@ struct ParserContext {
 
   irs::Filter& EndFnMaxWidth(int width) {
     RequireTerms("fn:maxwidth");
-    RequirePair("fn:maxwidth");
-    if (width < 2) {
-      THROW_SQL_ERROR(ERR_MSG("`fn:maxwidth` needs a width of at least two"));
-    }
-    return FnPhrase(1, static_cast<size_t>(width) - 1);
+    auto& f = FnPhrase(1, irs::pos_limits::kOpenGap);
+    f.mutable_options()->LimitWidth(static_cast<irs::PosAttr::value_t>(width));
+    return f;
   }
 
   void Unsupported(std::string_view name) {
-    THROW_SQL_ERROR(ERR_MSG("`", name, "` is not supported"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("`", name, "` is not supported"));
   }
 
   irs::ByEditDistance& AddFuzzy(std::string_view value, bool has_value,
@@ -921,7 +908,8 @@ struct ParserContext {
   irs::ByEditDistance& AddFnFuzzy(std::string_view value, int edits) {
     constexpr int kMaxEdits = 3;
     if (edits > kMaxEdits) {
-      THROW_SQL_ERROR(ERR_MSG("`fn:fuzzyTerm` allows at most ", kMaxEdits,
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("`fn:fuzzyTerm` allows at most ", kMaxEdits,
                               " edits, got ", edits));
     }
     return AddFuzzyTerm(Normalize(value), edits);

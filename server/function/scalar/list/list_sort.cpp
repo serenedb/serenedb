@@ -20,8 +20,12 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -337,7 +341,7 @@ void AppendElements(ClientContext& context, Vector& result, const Vector& child,
   if (can_have_null) {
     validity.EnsureWritable();
   }
-  VisitPhysicalType<true>(type, [&]<typename T>() {
+  irs::Resolve<PrimitiveTypes>(type, [&]<typename T> IRS_FORCE_INLINE {
     const auto* const from = UnifiedVectorFormat::GetData<T>(format);
     auto* const to = FlatVector::GetDataMutable<T>(target);
     const auto copy = [&](const idx_t begin, const idx_t end) {
@@ -425,35 +429,6 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
   ListVector::SetListSize(result, result_offset + total);
 }
 
-static std::unique_ptr<FunctionData> ListSortBind(
-  ClientContext& context, BoundScalarFunction& bound_function,
-  std::span<std::unique_ptr<Expression>> arguments, OrderType order,
-  OrderByNullType null_order) {
-  LogicalType child_type;
-  if (arguments[0]->GetReturnType() == LogicalTypeId::UNKNOWN) {
-    bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
-    bound_function.SetReturnType(LogicalType::SQLNULL);
-    child_type = bound_function.GetReturnType();
-    return std::make_unique<ListSortBindData>(order, null_order, false,
-                                              bound_function.GetReturnType(),
-                                              child_type, context);
-  }
-
-  arguments[0] =
-    BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
-  if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
-    throw BinderException("list_sort can only operate on LISTs");
-  }
-  child_type = ListType::GetChildType(arguments[0]->GetReturnType());
-
-  bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
-  bound_function.SetReturnType(arguments[0]->GetReturnType());
-
-  return std::make_unique<ListSortBindData>(order, null_order, false,
-                                            bound_function.GetReturnType(),
-                                            child_type, context);
-}
-
 template<typename T>
 static T GetOrder(const Value& order_value, T if_true, T if_false) {
   if (order_value.type().id() == LogicalTypeId::BOOLEAN &&
@@ -501,74 +476,62 @@ static ListOrder TakeOrder(BindScalarFunctionInput& input) {
                              nulls_first ? "NULLS FIRST" : "NULLS LAST"}) {
       arguments.push_back(
         std::make_unique<BoundConstantExpression>(Value(text)));
-      types.push_back(LogicalType::VARCHAR);
+      types.emplace_back(LogicalType::VARCHAR);
     }
   }
   function.SetNamedArguments(arguments.size(), {});
   return result;
 }
 
-static std::unique_ptr<FunctionData> ListGradeUpBind(
-  BindScalarFunctionInput& input) {
+static std::unique_ptr<FunctionData> BindSort(BindScalarFunctionInput& input,
+                                              const ListOrder& orders,
+                                              bool is_grade_up) {
   auto& context = input.GetClientContext();
-  auto& bound_function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  const auto [order, null_order] = TakeOrder(input);
-
-  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
-    bound_function.SetReturnType(LogicalType::SQLNULL);
+  auto& function = input.GetBoundFunction();
+  auto& list = input.GetArguments()[0];
+  const auto bind_data = [&](const LogicalType& child_type) {
     return std::make_unique<ListSortBindData>(
-      order, null_order, true, bound_function.GetReturnType(),
-      bound_function.GetReturnType(), context);
+      orders.order, orders.nulls, is_grade_up, function.GetReturnType(),
+      child_type, context);
+  };
+  if (list->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+    function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
+    function.SetReturnType(LogicalType::SQLNULL);
+    return bind_data(LogicalType::SQLNULL);
   }
-
-  arguments[0] =
-    BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
-  if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
-    throw BinderException("list_grade_up can only operate on LISTs");
+  list = BoundCastExpression::AddArrayCastToList(context, std::move(list));
+  const auto& type = list->GetReturnType();
+  if (type.id() != LogicalTypeId::LIST) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG(is_grade_up ? "list_grade_up" : "list_sort",
+                            " can only operate on LISTs"));
   }
-
-  bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
-  bound_function.SetReturnType(LogicalType::LIST(LogicalTypeId::BIGINT));
-  auto child_type = ListType::GetChildType(arguments[0]->GetReturnType());
-  return std::make_unique<ListSortBindData>(order, null_order, true,
-                                            bound_function.GetReturnType(),
-                                            child_type, context);
+  function.GetArguments()[0] = type;
+  function.SetReturnType(is_grade_up ? LogicalType::LIST(LogicalType::BIGINT)
+                                     : type);
+  return bind_data(ListType::GetChildType(type));
 }
 
-static std::unique_ptr<FunctionData> ListNormalSortBind(
+template<bool GRADE_UP>
+static std::unique_ptr<FunctionData> ListSortBind(
   BindScalarFunctionInput& input) {
-  const auto [order, null_order] = TakeOrder(input);
-  return ListSortBind(input.GetClientContext(), input.GetBoundFunction(),
-                      input.GetArguments(), order, null_order);
+  const auto orders = TakeOrder(input);
+  return BindSort(input, orders, GRADE_UP);
 }
 
 static std::unique_ptr<FunctionData> ListReverseSortBind(
   BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
-  auto& bound_function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  auto order = OrderType::ORDER_DEFAULT;
-  auto null_order = OrderByNullType::ORDER_DEFAULT;
-
-  if (arguments.size() == 2) {
-    null_order = GetOrder(input.GetConstant(1), OrderByNullType::NULLS_FIRST,
-                          OrderByNullType::NULLS_LAST);
+  ListOrder orders;
+  if (input.GetArguments().size() == 2) {
+    orders.nulls = GetOrder(input.GetConstant(1), OrderByNullType::NULLS_FIRST,
+                            OrderByNullType::NULLS_LAST);
   }
-  order = ResolveOrder(context, order);
-  switch (order) {
-    case OrderType::ASCENDING:
-      order = OrderType::DESCENDING;
-      break;
-    case OrderType::DESCENDING:
-      order = OrderType::ASCENDING;
-      break;
-    default:
-      throw InternalException("Unexpected order type in list reverse sort");
-  }
-  null_order = ResolveNullOrder(context, order, null_order);
-  return ListSortBind(context, bound_function, arguments, order, null_order);
+  orders.order = ResolveOrder(context, orders.order) == OrderType::ASCENDING
+                   ? OrderType::DESCENDING
+                   : OrderType::ASCENDING;
+  orders.nulls = ResolveNullOrder(context, orders.order, orders.nulls);
+  return BindSort(input, orders, /*is_grade_up=*/false);
 }
 
 static std::unique_ptr<ParsedExpression> ListSortUnbind(
@@ -620,91 +583,58 @@ static std::unique_ptr<ParsedExpression> ListSortUnbind(
   return FunctionExpression::Builtin("cast_to_type", std::move(result));
 }
 
-static void SetListSortCallbacks(ScalarFunction& function) {
-  function.SetInitStateCallback(ListSortInitLocalState);
-  function.SetUnbindCallback(ListSortUnbind);
-  function.SetSerializeCallback(ListSortBindData::Serialize);
-  function.SetDeserializeCallback(ListSortBindData::Deserialize);
+using SortOptions =
+  std::initializer_list<std::pair<std::string_view, LogicalType>>;
+
+static ScalarFunctionSet SortFunctions(
+  const LogicalType& return_type, bind_scalar_function_t bind,
+  std::initializer_list<SortOptions> overloads) {
+  ScalarFunctionSet functions;
+  for (const auto& options : overloads) {
+    ScalarFunction sort({}, return_type, ListSortFunction, bind, nullptr,
+                        ListSortInitLocalState);
+    sort.GetSignature().AddParameter(
+      "list", LogicalType::LIST(LogicalType::TEMPLATE("T")));
+    for (const auto& [name, type] : options) {
+      sort.GetSignature().AddParameter(name, type);
+    }
+    sort.SetUnbindCallback(ListSortUnbind);
+    sort.SetSerializeCallback(ListSortBindData::Serialize);
+    sort.SetDeserializeCallback(ListSortBindData::Deserialize);
+    functions.AddFunction(std::move(sort));
+  }
+  return functions;
 }
 
 ScalarFunctionSet ListSortFun::GetFunctions() {
-  ScalarFunctionSet list_sort;
-  const auto add =
-    [&](
-      std::initializer_list<std::pair<std::string_view, LogicalType>> orders) {
-      ScalarFunction sort({}, LogicalType::LIST(LogicalType::TEMPLATE("T")),
-                          ListSortFunction, ListNormalSortBind);
-      sort.GetSignature().AddParameter(
-        "list", LogicalType::LIST(LogicalType::TEMPLATE("T")));
-      for (const auto& [name, type] : orders) {
-        sort.GetSignature().AddParameter(name, type);
-      }
-      SetListSortCallbacks(sort);
-      list_sort.AddFunction(std::move(sort));
-    };
-  add({});
-  add({{"sort_order", LogicalType::VARCHAR}});
-  add({{"sort_order", LogicalType::VARCHAR},
-       {"null_order", LogicalType::VARCHAR}});
-  add({{"descending", LogicalType::BOOLEAN}});
-  add({{"descending", LogicalType::BOOLEAN},
-       {"nulls_first", LogicalType::BOOLEAN}});
-  return list_sort;
+  return SortFunctions(LogicalType::LIST(LogicalType::TEMPLATE("T")),
+                       ListSortBind</*GRADE_UP=*/false>,
+                       {
+                         {},
+                         {{"sort_order", LogicalType::VARCHAR}},
+                         {{"sort_order", LogicalType::VARCHAR},
+                          {"null_order", LogicalType::VARCHAR}},
+                         {{"descending", LogicalType::BOOLEAN}},
+                         {{"descending", LogicalType::BOOLEAN},
+                          {"nulls_first", LogicalType::BOOLEAN}},
+                       });
 }
 
 ScalarFunctionSet ListGradeUpFun::GetFunctions() {
-  // one parameter: list
-  ScalarFunction sort({}, LogicalType::LIST(LogicalType::BIGINT),
-                      ListSortFunction, ListGradeUpBind);
-  sort.GetSignature().AddParameter(
-    "list", LogicalType::LIST(LogicalType::TEMPLATE("T")));
-
-  // two parameters: list, order
-  ScalarFunction sort_order({}, LogicalType::LIST(LogicalType::BIGINT),
-                            ListSortFunction, ListGradeUpBind);
-  sort_order.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::TEMPLATE("T")))
-    .AddParameter("sort_order", LogicalType::VARCHAR);
-
-  // three parameters: list, order, null order
-  ScalarFunction sort_orders({}, LogicalType::LIST(LogicalType::BIGINT),
-                             ListSortFunction, ListGradeUpBind);
-  sort_orders.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::TEMPLATE("T")))
-    .AddParameter("sort_order", LogicalType::VARCHAR)
-    .AddParameter("null_order", LogicalType::VARCHAR);
-  SetListSortCallbacks(sort);
-  SetListSortCallbacks(sort_order);
-  SetListSortCallbacks(sort_orders);
-
-  ScalarFunctionSet list_grade_up;
-  list_grade_up.AddFunction(sort);
-  list_grade_up.AddFunction(sort_order);
-  list_grade_up.AddFunction(sort_orders);
-  return list_grade_up;
+  return SortFunctions(LogicalType::LIST(LogicalType::BIGINT),
+                       ListSortBind</*GRADE_UP=*/true>,
+                       {
+                         {},
+                         {{"sort_order", LogicalType::VARCHAR}},
+                         {{"sort_order", LogicalType::VARCHAR},
+                          {"null_order", LogicalType::VARCHAR}},
+                       });
 }
 
 ScalarFunctionSet ListReverseSortFun::GetFunctions() {
-  // one parameter: list
-  ScalarFunction sort_reverse({}, LogicalType::LIST(LogicalType::TEMPLATE("T")),
-                              ListSortFunction, ListReverseSortBind);
-  sort_reverse.GetSignature().AddParameter(
-    "list", LogicalType::LIST(LogicalType::TEMPLATE("T")));
-
-  // two parameters: list, null order
-  ScalarFunction sort_reverse_null_order(
-    {}, LogicalType::LIST(LogicalType::TEMPLATE("T")), ListSortFunction,
-    ListReverseSortBind);
-  sort_reverse_null_order.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::TEMPLATE("T")))
-    .AddParameter("null_order", LogicalType::VARCHAR);
-  SetListSortCallbacks(sort_reverse);
-  SetListSortCallbacks(sort_reverse_null_order);
-
-  ScalarFunctionSet list_reverse_sort;
-  list_reverse_sort.AddFunction(sort_reverse);
-  list_reverse_sort.AddFunction(sort_reverse_null_order);
-  return list_reverse_sort;
+  return SortFunctions(LogicalType::LIST(LogicalType::TEMPLATE("T")),
+                       ListReverseSortBind,
+                       {{}, {{"null_order", LogicalType::VARCHAR}}});
 }
 
 }  // namespace duckdb

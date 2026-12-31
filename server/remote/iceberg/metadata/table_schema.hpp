@@ -50,11 +50,11 @@ class IcebergTableSchema {
   std::shared_ptr<IcebergTableSchema> Copy() const;
   std::shared_ptr<IcebergTableSchema> RemoveColumn(
     const std::string& name, optional_idx& column_id) const;
-  const LogicalType& GetColumnTypeFromFieldId(idx_t field_id) const;
+  const LogicalType& GetColumnTypeFromFieldId(idx_t field_id) const {
+    return GetColumnByFieldId(field_id).type;
+  }
 
   bool Equals(const IcebergTableSchema& other) const;
-  void GetFieldIdValues(child_list_t<Value>& values) const;
-  Value GetFieldIds() const;
 
  private:
   void InvalidateSourceIdMap();

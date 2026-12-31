@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
@@ -42,8 +43,8 @@ class InsertionOrderPreservingMap {
   using key_type = K;
   using mapped_type = V;
   using value_type = std::pair<K, V>;
-  using iterator = typename std::vector<value_type>::iterator;
-  using const_iterator = typename std::vector<value_type>::const_iterator;
+  using iterator = std::vector<value_type>::iterator;
+  using const_iterator = std::vector<value_type>::const_iterator;
 
   auto begin(this auto& self) noexcept { return self._entries.begin(); }
   auto end(this auto& self) noexcept { return self._entries.end(); }
@@ -116,21 +117,14 @@ class InsertionOrderPreservingMap {
   }
 
   void erase(const_iterator entry) {
-    const auto position = static_cast<size_t>(entry - _entries.cbegin());
-    _index.erase(_index.find(Probe{_entries, entry->first}));
-    for (const auto& slot : _index) {
-      if (slot.position > position) {
-        --slot.position;
-      }
-    }
-    _entries.erase(entry);
+    EraseSlot(_index.find(Probe{_entries, entry->first}));
   }
   size_t erase(std::string_view key) {
-    const auto entry = find(key);
-    if (entry == end()) {
+    const auto slot = _index.find(Probe{_entries, key});
+    if (slot == _index.end()) {
       return 0;
     }
-    erase(const_iterator{entry});
+    EraseSlot(slot);
     return 1;
   }
 
@@ -146,17 +140,11 @@ class InsertionOrderPreservingMap {
 
   struct Probe {
     Probe(const std::vector<value_type>& entries, std::string_view key)
-      : entries{entries}, key{key}, hash{absl::Hash<std::string_view>{}(key)} {}
+      : entries{entries}, key{key}, hash{absl::HashOf(key)} {}
 
     const std::vector<value_type>& entries;
     std::string_view key;
     size_t hash;
-  };
-
-  struct Hash {
-    using is_transparent = void;
-
-    size_t operator()(const auto& slot) const noexcept { return slot.hash; }
   };
 
   struct Equal {
@@ -170,8 +158,22 @@ class InsertionOrderPreservingMap {
     }
   };
 
+  using Index =
+    irs::containers::FlatHashSet<Slot, irs::containers::KeptHash, Equal>;
+
+  void EraseSlot(typename Index::iterator slot) {
+    const auto position = slot->position;
+    _index.erase(slot);
+    for (const auto& other : _index) {
+      if (other.position > position) {
+        --other.position;
+      }
+    }
+    _entries.erase(_entries.begin() + static_cast<ptrdiff_t>(position));
+  }
+
   std::vector<value_type> _entries;
-  irs::containers::FlatHashSet<Slot, Hash, Equal> _index;
+  Index _index;
 };
 
 }  // namespace duckdb

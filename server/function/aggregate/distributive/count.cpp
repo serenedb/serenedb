@@ -11,7 +11,9 @@
 
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -32,10 +34,12 @@ struct BaseCountFunction {
     STATE repeated_count;
     if (!TryMultiplyOperator::Operation(source, static_cast<STATE>(count),
                                         repeated_count)) {
-      throw OutOfRangeException("Overflow in repeated aggregate state combine");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Overflow in repeated aggregate state combine"));
     }
     if (!TryAddOperator::Operation(target, repeated_count, target)) {
-      throw OutOfRangeException("Overflow in repeated aggregate state combine");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Overflow in repeated aggregate state combine"));
     }
   }
 
@@ -70,7 +74,7 @@ struct CountFunction : public BaseCountFunction {
 
   static bool IgnoreNull() { return true; }
 
-  static inline void CountFlatLoop(STATE** __restrict states,
+  static inline void CountFlatLoop(STATE** IRS_RESTRICT states,
                                    const ValidityMask& mask, idx_t count) {
     if (mask.CanHaveNull()) {
       idx_t base_idx = 0;
@@ -106,7 +110,7 @@ struct CountFunction : public BaseCountFunction {
   }
   using STATE_PTR = STATE* const*;
 
-  static inline void CountScatterLoop(STATE_PTR __restrict states,
+  static inline void CountScatterLoop(STATE_PTR IRS_RESTRICT states,
                                       const SelectionVector& isel,
                                       const SelectionVector& ssel,
                                       ValidityMask& mask, idx_t count) {
@@ -237,35 +241,6 @@ struct CountFunction : public BaseCountFunction {
                        *sdata.sel, idata.validity, count);
     }
   }
-
-  static inline void CountFlatUpdateLoop(STATE& result,
-                                         const ValidityMask& mask,
-                                         idx_t count) {
-    idx_t base_idx = 0;
-    auto entry_count = ValidityMask::EntryCount(count);
-    for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-      auto validity_entry = mask.GetValidityEntry(entry_idx);
-      idx_t next =
-        std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-      if (ValidityMask::AllValid(validity_entry)) {
-        // all valid
-        result += UnsafeNumericCast<STATE>(next - base_idx);
-        base_idx = next;
-      } else if (ValidityMask::NoneValid(validity_entry)) {
-        // nothing valid: skip all
-        base_idx = next;
-        continue;
-      } else {
-        // partially valid: need to check individual elements for validity
-        idx_t start = base_idx;
-        for (; base_idx < next; base_idx++) {
-          if (ValidityMask::RowIsValid(validity_entry, base_idx - start)) {
-            result++;
-          }
-        }
-      }
-    }
-  }
 };
 
 AggregateStateLayout GetCountStateType(AggregateLayoutInput& input) {
@@ -302,6 +277,8 @@ AggregateFunction CountFunctionBase::GetFunction() {
   fun.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
   fun.SetName("count");
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  fun.SetCollationHandling(
+    FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS);
   fun.SetStructStateExport(GetCountStateType);
   fun.SetStatisticsCallback(CountPropagateStats);
   return fun;

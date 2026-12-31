@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <functional>
 #include <optional>
 #include <type_traits>
 
@@ -48,14 +47,14 @@ struct UnaryLambdaWrapper {
   static inline RESULT_TYPE Operation(const INPUT_TYPE& input,
                                       ValidityMask& mask, idx_t idx,
                                       DATA_TYPE& data) {
-    if constexpr (std::is_same<decltype(data(input)),
-                               std::optional<RESULT_TYPE>>::value) {
+    if constexpr (std::is_same_v<decltype(data(input)),
+                                 std::optional<RESULT_TYPE>>) {
       auto result = data(input);
-      if (!result.has_value()) {
+      if (!result) {
         mask.SetInvalid(idx);
         return RESULT_TYPE();
       }
-      return result.value();
+      return *result;
     } else {
       return data(input);
     }
@@ -141,8 +140,7 @@ struct UnaryExecutor {
  private:
   struct ExecutePolicy {
     static constexpr bool SPECIALIZE_FLAT = true;
-    static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = false;
-    static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = false;
+    static constexpr bool SPECIALIZE_GENERIC_SELECTIONS = false;
     static constexpr bool PRESERVE_RESULT_VALIDITY = true;
   };
 
@@ -195,14 +193,14 @@ struct UnaryExecutor {
       input, result, count, no_data, FunctionErrors::CAN_THROW_RUNTIME_ERROR);
   }
 
-  template<typename INPUT_TYPE, typename RESULT_TYPE,
-           typename FUNC = std::function<RESULT_TYPE(INPUT_TYPE)>>
+  template<typename INPUT_TYPE, typename RESULT_TYPE, typename FUNC>
   static void Execute(
     const Vector& input, Vector& result, idx_t count, FUNC fun,
     FunctionErrors errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
+    RequireInlineCall<FUNC>();
     constexpr bool adds_nulls =
-      std::is_same<std::invoke_result_t<FUNC&, INPUT_TYPE>,
-                   std::optional<RESULT_TYPE>>::value;
+      std::is_same_v<std::invoke_result_t<FUNC&, INPUT_TYPE>,
+                     std::optional<RESULT_TYPE>>;
     ExecuteInternal<adds_nulls, INPUT_TYPE, RESULT_TYPE, UnaryLambdaWrapper,
                     FUNC>(input, result, count, fun, errors);
   }
@@ -229,8 +227,7 @@ struct UnaryExecutor {
     Execute<INPUT_TYPE, RESULT_TYPE, OP>(input, result, input.size());
   }
 
-  template<typename INPUT_TYPE, typename RESULT_TYPE,
-           typename FUNC = std::function<RESULT_TYPE(INPUT_TYPE)>>
+  template<typename INPUT_TYPE, typename RESULT_TYPE, typename FUNC>
   static void Execute(
     const Vector& input, Vector& result, FUNC fun,
     FunctionErrors errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
@@ -251,10 +248,11 @@ struct UnaryExecutor {
     ExecuteString<INPUT_TYPE, RESULT_TYPE, OP>(input, result, input.size());
   }
 
-  template<typename INPUT_TYPE, typename FUNC = std::function<bool(INPUT_TYPE)>>
+  template<typename INPUT_TYPE, typename FUNC>
   static idx_t Select(const Vector& input, const SelectionVector* sel,
                       idx_t count, FUNC fun, SelectionVector* true_sel,
                       SelectionVector* false_sel) {
+    RequireInlineCall<FUNC>();
     std::array<ScalarExecutor::VectorRef, 1> inputs = {{input}};
     UnarySelectAdapter<INPUT_TYPE, FUNC> adapter(fun);
     return ScalarExecutor::Select<SelectPolicy, decltype(adapter), INPUT_TYPE>(

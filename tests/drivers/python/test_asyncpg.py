@@ -265,6 +265,14 @@ async def test_a_statement_that_reads_a_parameter_keeps_its_columns(conn):
             0.5,
         )
     ] == [(2, 1.5)]
+    assert [
+        tuple(r)
+        for r in await conn.fetch(
+            "SELECT price * $1 AS product, round($1::NUMERIC, 2) AS rounded "
+            "FROM value_columns WHERE id = 1",
+            None,
+        )
+    ] == [(None, None)]
 
 
 @pytest.mark.asyncio

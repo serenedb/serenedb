@@ -26,8 +26,8 @@
 
 #include <algorithm>
 #include <array>
-#include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,7 +49,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -152,7 +152,7 @@ std::vector<irs::field_id> StoredColumns(const search::IndexConfig& config) {
   std::vector<irs::field_id> columns;
   for (const auto& [id, field] : config.fields) {
     if (field.IsStored()) {
-      columns.push_back(id);
+      columns.push_back(field.IsTermDict() ? id : config.ColumnOf(id));
     }
     if (field.HasTextDictionary() &&
         irs::field_limits::valid(field.synthetic_column) &&
@@ -199,7 +199,7 @@ ColumnPlan PlanColumns(const Rewrite& rewrite,
     }
     for (const auto& key : sink.ConstraintKeys()) {
       plan.scanned.insert(key.Key().columns.begin(), key.Key().columns.end());
-      absl::c_move(key.ExpressionReads(), std::back_inserter(reads));
+      reads.append_range(std::views::as_rvalue(key.ExpressionReads()));
     }
     for (const auto& read : reads) {
       plan.scanned.insert(read.column);
@@ -218,7 +218,7 @@ void AddComputed(const Rewrite& rewrite, RowSource& source,
   auto& allocator = duckdb::Allocator::Get(rewrite.context);
   const auto visible = types.size();
   auto input_types = types;
-  input_types.push_back(duckdb::LogicalType::BOOLEAN);
+  input_types.emplace_back(duckdb::LogicalType::BOOLEAN);
   source.input.InitializeEmpty(input_types);
   source.executor.emplace(rewrite.context);
   std::vector<duckdb::LogicalType> added_types;
@@ -471,7 +471,8 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
 
 class KeepPlan {
  public:
-  KeepPlan(const Rewrite& rewrite, const search::Layout& layout)
+  KeepPlan(const Rewrite& rewrite, const search::Layout& before,
+           const search::Layout& layout)
     : _layout{layout},
       _part{rewrite.added.empty() ? irs::SegmentPart::Columns
                                   : irs::SegmentPart::Index} {
@@ -481,8 +482,13 @@ class KeepPlan {
     const auto& config = *layout.Config();
     _stored = StoredColumns(config);
     for (const auto column : rewrite.column_ids) {
-      if (config.GetColumnOptions(column).distinct !=
-          irs::DistinctStats::None) {
+      const auto options = config.GetColumnOptions(column);
+      if (before.HasColumn(column)) {
+        const auto known = before.Config()->GetColumnOptions(column);
+        _changes_codec |= options.compression != known.compression ||
+                          options.compression_level != known.compression_level;
+      }
+      if (options.distinct != irs::DistinctStats::None) {
         _distinct.push_back(column);
       }
     }
@@ -500,6 +506,9 @@ class KeepPlan {
     const auto kinds = segment.Files().kinds;
     if (_part == irs::SegmentPart::Index) {
       return (kinds & irs::kIndexFiles) != 0 && HoldsTerms(*entry.holds);
+    }
+    if (_changes_codec) {
+      return false;
     }
     if ((kinds & irs::kColumnFiles) == 0 || !HoldsColumns(*entry.holds)) {
       return false;
@@ -543,6 +552,7 @@ class KeepPlan {
 
   const search::Layout& _layout;
   irs::SegmentPart _part;
+  bool _changes_codec = false;
   std::vector<irs::field_id> _stored;
   std::vector<irs::field_id> _distinct;
 };
@@ -807,9 +817,10 @@ class GroupRewrite {
       _layout{*stale.layout},
       _group{std::move(group)},
       _part{part},
-      _in_order{absl::c_any_of(rewrite.added, [](const NewColumn& column) {
-        return column.value->IsParallelUnsafe();
-      })} {
+      _in_order{IsParallelUnsafe(rewrite.context, *_layout.Config()) ||
+                absl::c_any_of(rewrite.added, [](const NewColumn& column) {
+                  return column.value->IsParallelUnsafe();
+                })} {
     MakeSlices();
     Assign();
   }
@@ -1092,7 +1103,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
       });
     });
   }
-  transaction.ClaimLayout(table, change);
+  const auto before = transaction.ClaimLayout(table, change);
   const Rewrite rewrite{context, table, added, progress};
   auto& store = *rewrite.store;
   const auto hidden = HiddenIn(rewrite);
@@ -1115,7 +1126,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
                                static_cast<int64_t>(stale->live));
       counted = true;
     }
-    const KeepPlan keep{rewrite, *stale->layout};
+    const KeepPlan keep{rewrite, *before, *stale->layout};
     if (keep.Part() == irs::SegmentPart::Columns) {
       stale->version->Open();
     }

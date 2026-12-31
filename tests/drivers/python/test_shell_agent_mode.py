@@ -1,5 +1,6 @@
 # fmt: off
 
+import json
 import os
 import re
 import pytest
@@ -74,6 +75,15 @@ def test_empty_result(shell):
     result = test.run()
     result.check_stdout("| a:INTEGER |\n|---|\n0 rows")
 
+def test_pivot_whose_columns_come_from_the_data(shell):
+    test = (
+        agent_shell(shell)
+        .statement("CREATE TABLE sold AS SELECT 'k' || i % 2 AS kind, i FROM range(4) t(i)")
+        .statement("PIVOT sold ON kind USING sum(i)")
+    )
+    result = test.run()
+    result.check_stdout("| k0:HUGEINT | k1:HUGEINT |\n|---|---|\n| 2 | 4 |")
+
 def test_no_agent_flag(shell):
     test = agent_shell(shell).add_argument("-no-agent").statement(FIFTY_ROWS)
     result = test.run()
@@ -104,7 +114,7 @@ def test_output_mode_flag_plain_errors(shell):
     result = test.run()
     assert result.status_code == 1
     result.check_stderr("LINE 1:")
-    assert "exception_type" not in result.stderr
+    assert "sqlstate" not in result.stderr
     # the agent chose its format itself - no exit hint either
     assert "hint:" not in result.stderr
 
@@ -142,32 +152,31 @@ def test_json_error(shell):
     test = agent_shell(shell).statement("SELECT foo FROM (SELECT 1 AS bar)")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"Binder"')
-    result.check_stderr('"exception_message":"Referenced column \\"foo\\" not found in FROM clause!')
-    result.check_stderr('"position":"7"')
-    # the LINE/caret block is gone, and so is the candidates field (the message already lists them)
-    assert "LINE 1" not in result.stderr
-    assert "^^^" not in result.stderr
-    assert '"candidates"' not in result.stderr
+    error = json.loads(result.stderr.splitlines()[-1])
+    assert error == {
+        "sqlstate": "42703",
+        "message": 'Referenced column "foo" not found in FROM clause!\nCandidate bindings: "bar"',
+        "position": 7,
+        "length": 3,
+    }
 
 def test_json_parser_error(shell):
     test = agent_shell(shell).statement("SELEC 1")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"Parser"')
+    result.check_stderr('"sqlstate":"42601"')
 
 def test_json_shell_error(shell):
     # errors raised by the shell itself (not the engine) are JSON too
     test = agent_shell(shell).statement(".nonsense")
     result = test.run()
-    result.check_stderr('"exception_type":"Invalid Input"')
-    result.check_stderr('"exception_message":"Unknown Command Error: Unrecognized command \'nonsense\'')
+    result.check_stderr('{"message":"Unknown Command Error: Unrecognized command \'nonsense\'')
 
 def test_error_without_agent(shell):
     test = ShellTest(shell).statement("SELECT foo FROM (SELECT 1 AS bar)")
     result = test.run()
     result.check_stderr("LINE 1:")
-    assert "exception_type" not in result.stderr
+    assert "sqlstate" not in result.stderr
 
 def test_compact_explain(shell):
     test = agent_shell(shell).statement("EXPLAIN SELECT count(*) FROM range(10) r JOIN range(5) s ON r.range = s.range")
@@ -236,6 +245,16 @@ def test_estimate_on_stderr(shell):
     result.check_stderr("estimate: ~2000000 rows read (range ~2000000)\n")
     result.check_stderr("estimate: ~2000010 rows read (t ~2000000, range ~10), ~1 rows returned")
 
+def test_estimate_of_a_pivot_that_finds_its_own_values(shell):
+    test = (
+        agent_shell(shell)
+        .statement("CREATE TABLE t AS SELECT range // 2 AS i, range % 2 AS k FROM range(2000000)")
+        .statement("SELECT count(*) FROM (PIVOT t ON k USING count(*))")
+    )
+    result = test.run()
+    result.check_stdout("| count:BIGINT |\n|---|\n| 1000000 |")
+    result.check_stderr("estimate: ~2000000 rows read (t ~2000000), ~1 rows returned")
+
 def test_no_estimate_for_small_reads(shell):
     # the line is there to decide whether to wait; a small read is noise
     test = agent_shell(shell).statement("SELECT count(*) FROM range(100000)")
@@ -294,7 +313,7 @@ def test_tables_compact(shell):
 def test_json_error_has_the_hint(shell):
     result = agent_shell(shell).statement("CREATE SCHEMA s").run()
     assert result.status_code == 1
-    result.check_stderr('"exception_message":"this session has no database"')
+    result.check_stderr('"message":"this session has no database"')
     result.check_stderr('"hint":"Make one with CREATE DATABASE')
 
 def test_preamble_on_stderr(shell):
@@ -462,15 +481,14 @@ def test_timeout_is_a_json_error(shell):
     )
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"INTERRUPT"')
-    result.check_stderr("Query exceeded maximum execution time")
+    result.check_stderr('{"sqlstate":"57014","message":"canceling statement due to statement timeout"}')
 
 def test_streamed_error_is_reported(shell):
     # an error raised while the result streams (after the header went out) is reported, not swallowed
     test = agent_shell(shell).statement("SELECT (1 / (r - 5))::INTEGER AS x FROM range(10) t(r)")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"Divide by Zero"')
+    result.check_stderr('"sqlstate":"22012"')
     assert "rows" not in result.stdout
 
 def test_exit_hint_after_failure(shell):
@@ -499,14 +517,14 @@ def test_no_exit_hint_in_agent_mode(shell):
     test = agent_shell(shell).statement("SELEC 1")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"Parser"')
+    result.check_stderr('"sqlstate":"42601"')
     assert "hint:" not in result.stderr
 
 def test_streamed_error_without_agent(shell):
     test = ShellTest(shell).add_argument("-csv").statement("SELECT (1 / (r - 5))::INTEGER AS x FROM range(10) t(r)")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr("Divide by Zero Error")
+    result.check_stderr("Error: Division by zero")
 
 def test_agent_mode_environment_on(shell):
     # SDB_AGENT_MODE=1 forces agent mode without any agent marker

@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <utility>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -21,8 +23,10 @@
 #include "server/execution/window/streaming_window.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/window_function.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/expression/window_bounds.hpp"
 #include "server/planner/operator/window.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -67,56 +71,17 @@ bool HasDegenerateFrameCase1(ClientContext& client,
   return true;
 }
 
-bool HasDegenerateFrameCase2(BoundWindowExpression& wexpr) {
-  switch (wexpr.WindowStart()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  switch (wexpr.WindowEnd()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  return wexpr.WindowExclude() == WindowExcludeMode::TIES;
-}
-
-bool HasDegenerateFrameCase3(BoundWindowExpression& wexpr) {
-  switch (wexpr.WindowStart()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-  switch (wexpr.WindowEnd()) {
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      break;
-    default:
-      return false;
-  }
-
-  // TODO: Model UCC for ordering
-  return false;
-}
-
-bool HasDegenerateFrameCase4(BoundWindowExpression& wexpr) {
-  // TODO: Model UCC for partitioning
-  return false;
+bool HasDegenerateFrameCase2(const BoundWindowExpression& wexpr) {
+  const auto exclude = wexpr.WindowExclude();
+  return (exclude == WindowExcludeMode::TIES ||
+          (exclude == WindowExcludeMode::GROUP && wexpr.AggregateFunction())) &&
+         HasPeerBounds(wexpr);
 }
 
 bool HasDegenerateFrame(ClientContext& client, BoundWindowExpression& wexpr) {
   // From https://www.vldb.org/pvldb/vol19/p3525-lindner.pdf §4 Frame Analysis
-  const bool case_iv = HasDegenerateFrameCase4(wexpr);
-  const bool case_i_iv = case_iv || HasDegenerateFrameCase1(client, wexpr) ||
-                         HasDegenerateFrameCase2(wexpr) ||
-                         HasDegenerateFrameCase3(wexpr);
-  if (!case_i_iv) {
+  if (!HasDegenerateFrameCase1(client, wexpr) &&
+      !HasDegenerateFrameCase2(wexpr)) {
     return false;
   }
 
@@ -134,15 +99,9 @@ bool HasDegenerateFrame(ClientContext& client, BoundWindowExpression& wexpr) {
   WindowBoundsSet bounds;
   wfunc.GetBoundsCallback()(bounds, wexpr);
 
-  // Functions that ignore the frame can only use case iv
   const bool uses_frame = bounds.count(WindowBounds::FRAME_BEGIN) ||
                           bounds.count(WindowBounds::FRAME_END);
-  if (!uses_frame || wfunc.window_enum == ExpressionType::WINDOW_FILL) {
-    return case_iv;
-  }
-
-  // Everything else can use cases i-iv
-  return case_i_iv;
+  return uses_frame && wfunc.window_enum != ExpressionType::WINDOW_FILL;
 }
 
 };  // namespace
@@ -174,12 +133,22 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   std::vector<idx_t> streaming_windows;
   std::vector<idx_t> partitioned_windows;
   std::vector<idx_t> degenerate_frames;
+  std::vector<std::pair<idx_t, idx_t>> repeated_windows;
+  expression_map_t<idx_t> known_windows;
   std::vector<Columns> partitioned_columns;
   for (idx_t expr_idx = 0; expr_idx < op.expressions.size(); expr_idx++) {
     auto& wexpr = downCast<BoundWindowExpression>(*op.expressions[expr_idx]);
+    const auto first_of = [&] {
+      return wexpr.IsVolatile()
+               ? expr_idx
+               : known_windows.try_emplace(ExpressionKey(wexpr), expr_idx)
+                   .first->second;
+    };
     Columns partition_columns;
     if (HasDegenerateFrame(context, wexpr)) {
       degenerate_frames.emplace_back(expr_idx);
+    } else if (const auto first = first_of(); first != expr_idx) {
+      repeated_windows.emplace_back(expr_idx, first);
     } else if (can_stream &&
                PhysicalStreamingWindow::IsStreamingFunction(context, wexpr)) {
       streaming_windows.push_back(expr_idx);
@@ -197,9 +166,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   // Streaming takes priority over partitioning
   const bool has_streaming = !streaming_windows.empty();
   if (has_streaming) {
-    for (auto& expr_idx : partitioned_windows) {
-      blocking_windows.emplace_back(expr_idx);
-    }
+    blocking_windows.append_range(partitioned_windows);
     partitioned_windows.clear();
   }
 
@@ -243,8 +210,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
     std::vector<idx_t> matching;
     std::vector<idx_t> unprocessed;
     for (const auto& expr_idx : remaining) {
-      D_ASSERT(op.expressions[expr_idx]->GetExpressionClass() ==
-               ExpressionClass::BOUND_WINDOW);
       auto& wexpr = downCast<BoundWindowExpression>(*op.expressions[expr_idx]);
 
       // Just record the first one (it defines the partition)
@@ -258,25 +223,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
         downCast<BoundWindowExpression>(*op.expressions[over_idx]);
       if (!over_expr.PartitionsAreEquivalent(wexpr)) {
         unprocessed.emplace_back(expr_idx);
-        continue;
-      }
-
-      // CSE Elimination: Search for a previous match (volatile expressions must
-      // not be deduplicated)
-      bool cse = false;
-      if (!wexpr.IsVolatile()) {
-        for (idx_t i = 0; i < matching.size(); ++i) {
-          const auto match_idx = matching[i];
-          auto& match_expr =
-            downCast<BoundWindowExpression>(*op.expressions[match_idx]);
-          if (wexpr.Equals(match_expr)) {
-            projection_map[input_width + expr_idx] = output_pos + i;
-            cse = true;
-            break;
-          }
-        }
-      }
-      if (cse) {
         continue;
       }
 
@@ -302,6 +248,10 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
     }
 
     window_expressions.emplace_back(std::move(matching));
+  }
+  for (const auto& [expr_idx, first] : repeated_windows) {
+    const auto position = projection_map.at(input_width + first);
+    projection_map.emplace(input_width + expr_idx, position);
   }
 
   // Build the window operators

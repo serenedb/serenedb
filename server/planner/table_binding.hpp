@@ -106,12 +106,15 @@ struct Binding {
   bool TryGetBindingIndex(const Identifier& column_name,
                           column_t& column_index) const;
   column_t GetBindingIndex(const Identifier& column_name) const;
-  bool HasMatchingBinding(const Identifier& column_name) const;
+  bool HasMatchingBinding(const Identifier& column_name) const {
+    return name_index.Contains(column_name);
+  }
   const Identifier* NameOf(const SoughtColumn& sought) const;
   NameMatch OtherSpelling(const SoughtColumn& sought) const;
   void AddColumnAlias(const Identifier& column_alias, column_t column_index);
 
-  virtual ErrorData ColumnNotFoundError(const Identifier& column_name) const;
+  virtual irs::pg::SqlErrorData ColumnNotFoundError(
+    const Identifier& column_name) const;
   virtual BindResult Bind(ColumnRefExpression& colref, idx_t depth);
   virtual const sdb::catalog::Relation* GetRelation() const { return nullptr; }
   virtual ColumnSource SourceOf(column_t column) const;
@@ -210,7 +213,8 @@ struct TableBinding final : public Binding {
   }
 
   BindResult Bind(ColumnRefExpression& colref, idx_t depth) final;
-  ErrorData ColumnNotFoundError(const Identifier& column_name) const final;
+  irs::pg::SqlErrorData ColumnNotFoundError(
+    const Identifier& column_name) const final;
   const sdb::catalog::Relation* GetRelation() const final {
     return relation ? &*relation : nullptr;
   }
@@ -251,7 +255,9 @@ struct DummyBinding final : public Binding {
 
   const Identifier* FindParameter(const Identifier& name) const;
   const Identifier* FindParameter(const ColumnRefExpression& written,
-                                  size_t part) const;
+                                  size_t part) const {
+    return FindParameter(written.ColumnNames()[part]);
+  }
   bool IsQualifier(const ColumnRefExpression& written) const;
   std::unique_ptr<ParsedExpression> ParamToArg(ColumnRefExpression& col_ref);
 
@@ -263,12 +269,12 @@ struct DummyBinding final : public Binding {
 enum class CTEType : uint8_t {
   CAN_BE_REFERENCED,
   CANNOT_BE_REFERENCED,
+  OUTSIDE_RECURSIVE_TERM,
 };
 struct CTEBinding;
 
 struct CTEBindState {
   CTEBindState(Binder& parent_binder, CommonTableExpressionInfo& cte);
-  ~CTEBindState();
 
   bool IsBound() const { return !!query_binder; }
   void Bind(CTEBinding& binding);
@@ -286,12 +292,21 @@ struct CTEBinding final : public Binding {
   static constexpr auto TYPE = BindingType::CTE;
 
   CTEBinding(QualifiedName alias, std::vector<LogicalType> types,
-             ColumnNames names, TableIndex index, CTEType type);
+             ColumnNames names, TableIndex index, CTEType type)
+    : Binding{TYPE, std::move(alias), std::move(types), std::move(names),
+              index},
+      cte_type{type} {}
   CTEBinding(QualifiedName alias, std::shared_ptr<CTEBindState> bind_state,
-             TableIndex index);
+             TableIndex index)
+    : Binding{TYPE, std::move(alias), {}, {}, index},
+      cte_type{CTEType::CAN_BE_REFERENCED},
+      bind_state{std::move(bind_state)} {}
 
   bool CanBeReferenced() const {
     return cte_type == CTEType::CAN_BE_REFERENCED;
+  }
+  bool IsOutsideRecursiveTerm() const {
+    return cte_type == CTEType::OUTSIDE_RECURSIVE_TERM;
   }
   bool IsReferenced() const { return reference_count > 0; }
   void Reference();

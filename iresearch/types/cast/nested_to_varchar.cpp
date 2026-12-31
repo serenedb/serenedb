@@ -11,6 +11,10 @@
 
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 
+#include <memory>
+#include <optional>
+#include <vector>
+
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/variant/iterator.hpp"
@@ -30,84 +34,58 @@ namespace {
 constexpr NestedChildText AS_IS{VectorCastHelpers::CalculateStringLength,
                                 VectorCastHelpers::WriteString};
 constexpr NestedChildText QUOTED{
-  VectorCastHelpers::CalculateEscapedStringLength<false>,
-  VectorCastHelpers::WriteEscapedString<false>};
+  VectorCastHelpers::CalculateEscapedStringLength,
+  VectorCastHelpers::WriteEscapedString};
 
-struct QuotedChildCastData : public BoundCastData {
-  QuotedChildCastData(BoundCastInfo child_cast_p,
-                      std::vector<NestedChildText> member_texts_p)
-    : child_cast(std::move(child_cast_p)),
-      member_texts(std::move(member_texts_p)) {}
-
-  BoundCastInfo child_cast;
-  std::vector<NestedChildText> member_texts;
-
-  std::unique_ptr<BoundCastData> Copy() const override {
-    return std::make_unique<QuotedChildCastData>(child_cast.Copy(),
-                                                 member_texts);
-  }
+struct ChildTextRule {
+  LogicalTypeId type = LogicalTypeId::VARCHAR;
+  NestedChildText text = AS_IS;
+  std::vector<ChildTextRule> members;
 };
 
-std::unique_ptr<FunctionLocalState> InitQuotedChildLocalState(
-  CastLocalStateParameters& parameters) {
-  auto& child_cast =
-    downCast<QuotedChildCastData>(*parameters.cast_data).child_cast;
-  if (!child_cast.HasInitLocalState()) {
-    return nullptr;
+ChildTextRule BindChildTextRule(BindCastInput& input, const LogicalType& type) {
+  ChildTextRule rule{.type = type.id()};
+  switch (type.id()) {
+    case LogicalTypeId::VARIANT:
+      break;
+    case LogicalTypeId::UNION:
+      for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
+        rule.members.push_back(
+          BindChildTextRule(input, UnionType::GetMemberType(type, i)));
+      }
+      break;
+    default:
+      rule.text = VectorCastHelpers::BindChildText(input, type);
+      break;
   }
-  CastLocalStateParameters child_parameters(parameters,
-                                            child_cast.GetCastData());
-  return child_cast.InitLocalState(child_parameters);
+  return rule;
 }
 
-template<typename TextOfRow>
-bool CastAndQuote(Vector& source, Vector& result, idx_t count,
-                  CastParameters& parameters, TextOfRow&& text_of_row) {
-  auto& child_cast =
-    downCast<QuotedChildCastData>(*parameters.cast_data).child_cast;
-  Vector texts(LogicalType::VARCHAR, count);
-  CastParameters child_parameters(parameters, child_cast.GetCastData(),
-                                  parameters.local_state);
-  const bool all_ok = child_cast.Cast(source, texts, count, child_parameters);
-  auto values = texts.Values<string_t>();
-  auto writer = FlatVector::Writer<string_t>(result, count);
-  for (idx_t row = 0; row < count; row++) {
-    auto value = values[row];
-    if (!value.IsValid()) {
-      writer.WriteNull();
-      continue;
+class ChildTexts {
+ public:
+  ChildTexts(const Vector& values, const ChildTextRule& rule)
+    : _rule{rule}, _validity{values}, _members(rule.members.size()) {
+    if (rule.type == LogicalTypeId::VARIANT) {
+      _variants.emplace(values);
+    } else if (rule.type == LogicalTypeId::UNION) {
+      _tags.emplace(UnionVector::GetTags(values));
+      for (idx_t i = 0; i < _members.size(); i++) {
+        _members[i].emplace(UnionVector::GetMember(values, i), rule.members[i]);
+      }
     }
-    const NestedChildText text = text_of_row(row);
-    const auto& string = value.GetValue();
-    bool needs_quotes;
-    auto& written = writer.WriteEmptyString(text.length(string, needs_quotes));
-    text.write(written.GetDataWriteable(), string, needs_quotes);
-    written.Finalize();
   }
-  return all_ok;
-}
 
-bool QuotedUnionCast(Vector& source, Vector& result, idx_t count,
-                     CastParameters& parameters) {
-  auto& member_texts =
-    downCast<QuotedChildCastData>(*parameters.cast_data).member_texts;
-  std::vector<VectorValidityIterator> members;
-  members.reserve(member_texts.size());
-  for (idx_t i = 0; i < member_texts.size(); i++) {
-    members.emplace_back(UnionVector::GetMember(source, i));
-  }
-  const auto tags = UnionVector::GetTags(source).Values<union_tag_t>();
-  return CastAndQuote(source, result, count, parameters, [&](idx_t row) {
-    const auto tag = tags[row].GetValue();
-    return members[tag].IsValid(row) ? member_texts[tag] : AS_IS;
-  });
-}
-
-bool QuotedVariantCast(Vector& source, Vector& result, idx_t count,
-                       CastParameters& parameters) {
-  const VectorIterator<VectorVariantType> variants(source);
-  return CastAndQuote(source, result, count, parameters, [&](idx_t row) {
-    const auto value = variants[row];
+  NestedChildText Of(idx_t row) const {
+    if (!_validity.IsValid(row)) {
+      return AS_IS;
+    }
+    if (_tags) {
+      return _members[(*_tags)[row].GetValue()]->Of(row);
+    }
+    if (!_variants) {
+      return _rule.text;
+    }
+    const auto value = (*_variants)[row];
     if (value.IsNull() || value.IsMissing()) {
       return AS_IS;
     }
@@ -116,7 +94,57 @@ bool QuotedVariantCast(Vector& source, Vector& result, idx_t count,
                type == VariantLogicalType::ARRAY
              ? AS_IS
              : QUOTED;
-  });
+  }
+
+ private:
+  const ChildTextRule& _rule;
+  VectorValidityIterator _validity;
+  std::optional<VectorIterator<union_tag_t>> _tags;
+  std::optional<VectorIterator<VectorVariantType>> _variants;
+  std::vector<std::optional<ChildTexts>> _members;
+};
+
+struct QuotedChildCastData : public BoundCastData {
+  QuotedChildCastData(BoundCastInfo child_cast_p, ChildTextRule rule_p)
+    : child_cast(std::move(child_cast_p)), rule(std::move(rule_p)) {}
+
+  BoundCastInfo child_cast;
+  ChildTextRule rule;
+
+  std::unique_ptr<BoundCastData> Copy() const override {
+    return std::make_unique<QuotedChildCastData>(child_cast.Copy(), rule);
+  }
+};
+
+std::unique_ptr<FunctionLocalState> InitQuotedChildLocalState(
+  CastLocalStateParameters& parameters) {
+  return downCast<QuotedChildCastData>(*parameters.cast_data)
+    .child_cast.InitChildState(parameters);
+}
+
+bool QuotedChildCast(Vector& source, Vector& result, idx_t count,
+                     CastParameters& parameters) {
+  auto& [child_cast, rule] =
+    downCast<QuotedChildCastData>(*parameters.cast_data);
+  const ChildTexts child_texts{source, rule};
+  Vector texts(LogicalType::VARCHAR, count);
+  CastParameters child_parameters(parameters, child_cast.GetCastData(),
+                                  parameters.local_state);
+  const bool all_ok = child_cast.Cast(source, texts, count, child_parameters);
+  const auto values = texts.Values<string_t>();
+  NestedTextRows rows(result, count);
+  for (idx_t row = 0; row < count; row++) {
+    const auto value = values[row];
+    if (!value.IsValid()) {
+      rows.WriteNull();
+      continue;
+    }
+    const auto child_text = child_texts.Of(row);
+    rows.Write(1, [&](auto& text) IRS_FORCE_INLINE {
+      text.Value(0, child_text, true, value.GetValue());
+    });
+  }
+  return all_ok;
 }
 
 }  // namespace
@@ -124,24 +152,14 @@ bool QuotedVariantCast(Vector& source, Vector& result, idx_t count,
 void NestedToVarcharCast::WrapChildCast(BindCastInput& input,
                                         const LogicalType& child_type,
                                         BoundCastInfo& child_cast) {
-  if (child_type.id() == LogicalTypeId::VARIANT) {
-    auto data = std::make_unique<QuotedChildCastData>(
-      std::move(child_cast), std::vector<NestedChildText>{});
-    child_cast = BoundCastInfo(QuotedVariantCast, std::move(data),
-                               InitQuotedChildLocalState);
-  } else if (child_type.id() == LogicalTypeId::UNION) {
-    std::vector<NestedChildText> member_texts;
-    const auto count = UnionType::GetMemberCount(child_type);
-    member_texts.reserve(count);
-    for (idx_t i = 0; i < count; i++) {
-      member_texts.push_back(VectorCastHelpers::BindChildText(
-        input, UnionType::GetMemberType(child_type, i)));
-    }
-    auto data = std::make_unique<QuotedChildCastData>(std::move(child_cast),
-                                                      std::move(member_texts));
-    child_cast = BoundCastInfo(QuotedUnionCast, std::move(data),
-                               InitQuotedChildLocalState);
+  if (child_type.id() != LogicalTypeId::VARIANT &&
+      child_type.id() != LogicalTypeId::UNION) {
+    return;
   }
+  auto data = std::make_unique<QuotedChildCastData>(
+    std::move(child_cast), BindChildTextRule(input, child_type));
+  child_cast =
+    BoundCastInfo(QuotedChildCast, std::move(data), InitQuotedChildLocalState);
 }
 
 void NestedToVarcharCast::WrapChildCasts(

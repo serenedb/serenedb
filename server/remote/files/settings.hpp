@@ -24,8 +24,10 @@
 #include <string_view>
 
 #include "iresearch/io/files/opener.hpp"
-#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "server/network/http/client.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::httpfs {
 
@@ -36,16 +38,14 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
                           std::string_view path,
                           std::span<const char* const> secret_types);
 
-template<typename T>
-T Setting(duckdb::optional_ptr<duckdb::FileOpener> opener, const char* name,
-          T fallback) {
-  duckdb::Value value;
-  if (duckdb::FileOpener::TryGetCurrentSetting(opener, name, value) &&
-      !value.IsNull()) {
-    return value.GetValue<T>();
-  }
-  return fallback;
+template<typename S>
+S::RETURN_TYPE Setting(duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  const auto context = duckdb::FileOpener::TryGetClientContext(opener);
+  return context ? duckdb::Settings::Get<S>(*context)
+                 : duckdb::Settings::Get<S>(Runtime::Get().Config());
 }
+
+bool OpensAnyFile(duckdb::optional_ptr<duckdb::FileOpener> opener);
 
 void ApplyEnvironment(duckdb::RuntimeConfig& config);
 

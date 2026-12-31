@@ -15,13 +15,13 @@
 
 #include <algorithm>
 #include <memory>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -48,26 +48,8 @@ struct ParquetColumnSchema;
 StructColumnReader::StructColumnReader(
   const ParquetReader& reader, const ParquetColumnSchema& schema,
   std::vector<std::unique_ptr<ColumnReader>> child_readers_p)
-  : ColumnReader(reader, schema), child_readers(std::move(child_readers_p)) {
+  : GroupColumnReader(reader, schema, std::move(child_readers_p)) {
   D_ASSERT(Type().InternalType() == PhysicalType::STRUCT);
-  for (auto& child : child_readers) {
-    if (child) {
-      child->SetParent(*this);
-    }
-  }
-}
-
-void StructColumnReader::InitializeRead(idx_t row_group_idx_p,
-                                        idx_t row_group_num_rows,
-                                        const ArenaSpan<ColumnChunk>& columns,
-                                        ThriftFileTransport& transport_p) {
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    child->InitializeRead(row_group_idx_p, row_group_num_rows, columns,
-                          transport_p);
-  }
 }
 
 idx_t StructColumnReader::Read(ColumnReaderInput& input, Vector& result) {
@@ -75,7 +57,8 @@ idx_t StructColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   D_ASSERT(StructType::GetChildTypes(Type()).size() == struct_entries.size());
 
   if (pending_skips > 0) {
-    throw InternalException("StructColumnReader cannot have pending skips");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("StructColumnReader cannot have pending skips"));
   }
   auto& num_values = input.num_values;
   auto& define_out = input.define_out;
@@ -99,7 +82,8 @@ idx_t StructColumnReader::Read(ColumnReaderInput& input, Vector& result) {
     if (!read_count.IsValid()) {
       read_count = child_num_values;
     } else if (read_count.GetIndex() != child_num_values) {
-      throw std::runtime_error("Struct child row count mismatch");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Struct child row count mismatch"));
     }
   }
   if (!read_count.IsValid()) {
@@ -117,70 +101,6 @@ idx_t StructColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   FlatVector::SetSize(result, count_t(read_count.GetIndex()));
 
   return read_count.GetIndex();
-}
-
-void StructColumnReader::Skip(idx_t num_values) {
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    child->Skip(num_values);
-  }
-}
-
-void StructColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
-                                          bool allow_merge) {
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    child->RegisterPrefetch(transport, allow_merge);
-  }
-}
-
-void StructColumnReader::GatherColumnChunks(
-  irs::containers::FlatHashSet<idx_t>& column_chunks) const {
-  for (const auto& child : child_readers) {
-    if (child) {
-      child->GatherColumnChunks(column_chunks);
-    }
-  }
-}
-
-static bool TypeHasExactRowCount(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::MAP:
-      return false;
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE:
-      for (auto& kv : StructType::GetChildTypes(type)) {
-        if (TypeHasExactRowCount(kv.second)) {
-          return true;
-        }
-      }
-      return false;
-    default:
-      return true;
-  }
-}
-
-idx_t StructColumnReader::GroupRowsAvailable() {
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    if (TypeHasExactRowCount(child->Type())) {
-      return child->GroupRowsAvailable();
-    }
-  }
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    return child->GroupRowsAvailable();
-  }
-  throw InternalException("No projected columns in struct?");
 }
 
 }  // namespace duckdb

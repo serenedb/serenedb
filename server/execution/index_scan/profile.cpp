@@ -32,7 +32,7 @@
 #include <utility>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/string_format.hpp"
+#include "server/function/scalar/string/string_format.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -100,7 +100,7 @@ T Read(const std::atomic<T>& counter) {
 
 void AddTiming(Info& info, std::string_view key, uint64_t ticks) {
   if (ticks != 0) {
-    info[std::string{key}] = Timing(ticks);
+    info[key] = Timing(ticks);
   }
 }
 
@@ -197,13 +197,13 @@ Info ScanProfile::Render() const {
      Read(columns.rows.calls) != 0);
   auto nodes = _checks.nodes;
   if (draws_duals) {
-    nodes.insert(nodes.end(), _checks.duals.begin(), _checks.duals.end());
+    nodes.append_range(_checks.duals);
     info["Index or Column Filter"] = duckdb::ExplainValue{};
   }
   if (!nodes.empty()) {
     for (const std::string_view key :
          {"Table Filter", "Row Filter", "Dynamic Column Filter"}) {
-      info[std::string{key}] = duckdb::ExplainValue{};
+      info[key] = duckdb::ExplainValue{};
     }
   }
   info["Index Filter Prepare"] =

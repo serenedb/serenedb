@@ -21,6 +21,8 @@
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/marked_name.hpp"
@@ -47,10 +49,6 @@ TokenClass Tokenizer::GetTokenClass(TokenType type, std::string_view text) {
       return TokenClass::OTHER;
   }
 }
-
-TokenizerBehavior::TokenizerBehavior(std::string_view sql,
-                                     std::vector<MatcherToken>& tokens)
-  : sql(sql), tokens(tokens) {}
 
 Tokenizer::Tokenizer(const PEGKeywordHelper& keyword_helper_p)
   : keyword_helper(keyword_helper_p),
@@ -124,7 +122,8 @@ TokenType Tokenizer::TokenizeStateToType(TokenizeState state) {
     case TokenizeState::DOLLAR_QUOTED_STRING:
       return TokenType::STRING_LITERAL;
     default:
-      throw InternalException("Unknown token type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown token type"));
   }
 }
 
@@ -377,10 +376,7 @@ static idx_t SkipToSpecial(std::string_view sql, idx_t pos,
   return std::min<idx_t>(FindSpecial(sql, pos, match), sql.size() - 1);
 }
 
-static idx_t UnicodeTokenEnd(std::string_view sql, idx_t start, idx_t end) {
-  if (!HasUnicodePrefix(sql.substr(start))) {
-    return end;
-  }
+static idx_t UnicodeTokenEnd(std::string_view sql, idx_t end) {
   constexpr std::string_view keyword = "UESCAPE";
   auto rest = absl::StripLeadingAsciiWhitespace(sql.substr(end));
   if (!absl::StartsWithIgnoreCase(rest, keyword)) {
@@ -426,6 +422,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
   auto state = TokenizeState::STANDARD;
   idx_t last_pos = 0;
   bool escape_string = false;
+  bool unicode_string = false;
   bool continues_string = false;
   idx_t string_end = sql.size();
   char quoted_identifier_delimiter = '"';
@@ -450,6 +447,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             last_pos = i;
             continues_string = ContinuesString(behavior, string_end, i);
             escape_string &= continues_string;
+            unicode_string &= continues_string;
             break;
           case StandardByteClass::QUOTED_IDENTIFIER:
             state = TokenizeState::QUOTED_IDENTIFIER;
@@ -575,6 +573,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
               last_pos = i;
               continues_string = false;
               escape_string = false;
+              unicode_string = true;
               i += 2;
               break;
             }
@@ -585,6 +584,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
               last_pos = i;
               continues_string = false;
               escape_string = c == 'E' || c == 'e';
+              unicode_string = false;
               i++;
               break;
             }
@@ -725,11 +725,14 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             // escaped - skip escape
             i++;
           } else {
-            i = UnicodeTokenEnd(sql, last_pos, i + 1) - 1;
+            const auto quote = i;
+            if (unicode_string) {
+              i = UnicodeTokenEnd(sql, i + 1) - 1;
+            }
             behavior.PushToken(last_pos, i + 1, TokenType::STRING_LITERAL);
             behavior.tokens.back().continues_string = continues_string;
             last_pos = i + 1;
-            string_end = last_pos;
+            string_end = i == quote ? last_pos : sql.size();
             state = TokenizeState::STANDARD;
           }
         }
@@ -742,7 +745,9 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
             // escaped - skip escape
             i++;
           } else {
-            i = UnicodeTokenEnd(sql, last_pos, i + 1) - 1;
+            if (HasUnicodePrefix(sql.substr(last_pos))) {
+              i = UnicodeTokenEnd(sql, i + 1) - 1;
+            }
             behavior.PushToken(last_pos, i + 1, TokenType::IDENTIFIER);
             last_pos = i + 1;
             state = TokenizeState::STANDARD;
@@ -813,7 +818,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
         break;
       }
       default:
-        throw InternalException("unrecognized tokenize state");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("unrecognized tokenize state"));
     }
   }
 
@@ -840,10 +846,6 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
 void TokenizerBehavior::OnStatementEnd(idx_t pos) {
   // Default: Do nothing
 }
-
-void TokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {}
-
-void TokenizerBehavior::OnMarkedName(idx_t start) {}
 
 void TokenizerBehavior::OnLastToken(TokenizeState state,
                                     std::string_view last_word,

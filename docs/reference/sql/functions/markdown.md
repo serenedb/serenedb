@@ -30,7 +30,7 @@ These functions take Markdown text: a `MARKDOWN` value, such as the `content` th
 
 ## Extracting Content
 
-Each of these functions returns a `LIST` with a `STRUCT` per element it finds. `line_number` counts the lines of the whole text, frontmatter included.
+Each of these functions returns a `LIST` with a `STRUCT` per element it finds. `line_number` counts the lines of the whole text, frontmatter included. The `text` of a link and the `alt_text` of an image are plain, without the formatting inside them.
 
 | Function                           | Elements and their fields                                                                                                                                       |
 | :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |

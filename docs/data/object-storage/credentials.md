@@ -78,7 +78,7 @@ The next query uses the second key. Statements that are running take the new key
 
 ## Secrets for different paths {#creating-multiple-secrets-for-the-same-service-type}
 
-`SCOPE` is the beginning of the paths that a secret serves. When several secrets of a type match a path, the longest scope wins. Here, a second secret serves one folder of the bucket. `which_secret` takes a path and a secret type, and returns the secret for that path:
+`SCOPE` is the beginning of the paths that a secret serves. When several secrets of a type match a path, the longest scope wins. `which_secret` matches the secret type without regard to case and compares the path exactly as written. In this example, a second secret serves one folder of the bucket.
 
 <SqlLogicTest id="data/object-storage/credentials/scopes" />
 
@@ -115,6 +115,7 @@ What other sessions use, or what runs outside of a session, needs a persistent s
 - Tables and indexes in an object store: see [Object store credentials](../../operate/storage.md#object-store-credentials).
 - [Foreign servers](#postgres-secrets) made with `CREATE SERVER`. `ATTACH` belongs to the session and finds its secrets too.
 - The default secret that `SET GLOBAL` names for the [AI functions](../../reference/sql/functions/ai.md#default-secret).
+- Roles that are not superusers, which use a secret once they are [granted `USAGE` on it](#grant-usage).
 
 `CREATE OR REPLACE PERSISTENT SECRET` replaces a persistent secret. Without the word `PERSISTENT`, the statement creates a temporary secret with the same name. Your session then uses this one, and all other sessions still use the persistent one.
 
@@ -159,19 +160,38 @@ When a temporary and a persistent secret have the same name, `DROP SECRET` remov
 
 ## Who uses secrets {#who-uses-secrets}
 
-Files and URLs are read and written with secrets only for a superuser. The requests of other roles go out without secrets, also when the role may [read or write server files](../../operate/security/privileges.md#server-files-and-urls). After `SET ROLE`, the role that it names counts:
+Files and URLs are read and written with every secret for a superuser, and for another role with the persistent secrets that it has [`USAGE`](#grant-usage) on. Its other requests go out without secrets, also when the role may [read or write server files](../../operate/security/privileges.md#server-files-and-urls). After `SET ROLE`, the role that it names counts:
 
 | Statement | Secrets it uses |
 |---|---|
-| A query or a `COPY` | For a superuser, the persistent ones and those of the session. None for another role |
-| A query on a view | The persistent ones when the view's owner is a superuser, otherwise none. With [`security_invoker`](../../reference/sql/statements/create-view.md#give-access-through-a-view), those of the role that runs the query |
-| An SQL function | Those of the role that calls it. With [`SECURITY DEFINER`](../../reference/sql/statements/create-macro.md#sql-functions), the persistent ones when the function's owner is a superuser, otherwise none |
+| A query or a `COPY` | For a superuser, the persistent ones and those of the session. For another role, the persistent ones it has `USAGE` on |
+| A query on a view | The persistent ones that the view's owner may use. With [`security_invoker`](../../reference/sql/statements/create-view.md#give-access-through-a-view), those of the role that runs the query |
+| An SQL function | Those of the role that calls it. With [`SECURITY DEFINER`](../../reference/sql/statements/create-macro.md#sql-functions), the persistent ones that the function's owner may use |
 | A query on a [foreign server](../../reference/sql/statements/create-server.md) | The persistent ones when the server's owner is a superuser, otherwise none |
 | An AI function | For every role, the [default secret of the server](../../reference/sql/functions/ai.md#default-secret). Another secret only for a superuser |
 
-To share private files without sharing the key, a superuser creates a view over them and grants `SELECT` on it: see [Who can read and write](./index.md#who-can-read-and-write).
+When files of several roles meet in one statement, such as those of a view and of the role that queries it, the statement uses only the secrets that each of these roles may use.
+
+To share private files without sharing the key, a superuser grants `USAGE` on the secret, or creates a view over the files and grants `SELECT` on it: see [Who can read and write](./index.md#who-can-read-and-write).
 
 AWS keys from the server's environment are not secrets. They also sign the `s3://` requests of other roles that may read or write server files: see [The server's own credentials](#the-servers-own-credentials).
+
+### Let a role use a secret {#grant-usage}
+
+`GRANT USAGE ON SECRET` lets a role read and write the paths that begin with the `SCOPE` of a persistent secret, with this secret:
+
+<SqlLogicTest id="data/object-storage/credentials/grant" />
+
+The role needs no other right, and gets none: a path outside of the scope and a server file stay closed to it, and it can't read the key. `REVOKE` takes the access back:
+
+<SqlLogicTest id="data/object-storage/credentials/revoke" />
+
+- Give the secret a `SCOPE`. Without one, the grant on an `s3`, `r2`, `gcs`, `azure` or `huggingface` secret opens every path of its type, and the grant on another secret opens none.
+- What the role may do with the files is up to the store. For a role that should only read, use a key that can only read.
+- The longest scope wins among the secrets that the role has `USAGE` on.
+- `CREATE OR REPLACE PERSISTENT SECRET` keeps the grants. A temporary secret can't be granted.
+- The requests carry the credentials of the secret or none, never [those of the server](#the-servers-own-credentials).
+- A redirect of an `http://` or `https://` URL is not followed.
 
 ## Keeping keys out of scripts
 
@@ -225,9 +245,7 @@ STS, SSO and the SSO token service are reached at `AWS_ENDPOINT_URL_STS`, `AWS_E
 
 Credentials that expire are fetched again five minutes before they do, so a server keeps working on them for as long as it runs, background work included. A fetch that fails is tried again 10 seconds after it ends; until then, requests use the credentials the server has while they last, and fail with the error of the fetch after that. Setting `s3_access_key_id` or `s3_secret_access_key`, even to an empty string, or turning `enable_global_s3_configuration` off, stops the server from using them. The keys are not settings, so `current_setting('s3_access_key_id')` does not show them.
 
-Credentials that expire are fetched again five minutes before they do, so a server keeps working on them for as long as it runs, background work included. A fetch that fails is tried again 10 seconds after it ends; until then, requests use the credentials the server has while they last, and fail with the error of the fetch after that. Setting `s3_access_key_id` or `s3_secret_access_key`, even to an empty string, or turning `enable_global_s3_configuration` off, stops the server from using them. The keys are not settings, so `current_setting('s3_access_key_id')` does not show them.
-
-Every role that may read or write server files reads and writes `s3://` paths with these credentials: superusers and the members of `pg_read_server_files` and `pg_write_server_files`. `SET GLOBAL enable_global_s3_configuration = off` stops this in every session until a [restart](../../reference/settings.md#change-a-setting).
+Every role that may read or write server files reads and writes `s3://` paths with these credentials: superusers and the members of `pg_read_server_files` and `pg_write_server_files`. A role that opens a path only through a [grant on a secret](#grant-usage) doesn't. `SET GLOBAL enable_global_s3_configuration = off` stops this in every session until a [restart](../../reference/settings.md#change-a-setting).
 
 The environment also gives the defaults of the region (`AWS_REGION` or `AWS_DEFAULT_REGION`) and, for S3-compatible stores, of the endpoint (`SDB_S3_ENDPOINT`), of TLS (`SDB_S3_USE_SSL`) and of the URL style (`SDB_S3_URL_STYLE`). A [server directory on an object store](../../operate/upgrades.md#server-directory) is read with these credentials, since the server needs them before it reads its secrets.
 
@@ -244,7 +262,7 @@ A secret with `PROVIDER credential_chain` finds credentials the way the server f
 | `ASSUME_ROLE_ARN`, `EXTERNAL_ID`, `SESSION_NAME` | A role to assume with the credentials the chain found first; needs a `CHAIN`. |
 | `WEB_IDENTITY_TOKEN_FILE` | The token file of the `web_identity` source, in place of `AWS_WEB_IDENTITY_TOKEN_FILE`. |
 | `REGION` | Defaults to `AWS_REGION`, `AWS_DEFAULT_REGION` or the profile's `region`. |
-| `VALIDATION` | `'exists'` (default) fails `CREATE SECRET` when no source gives credentials; `'none'` creates the secret anyway. |
+| `VALIDATION` | `'exists'` (default) fails `CREATE SECRET` when no source gives credentials; `'none'` creates the secret without looking for them, which its first use does. |
 | `REFRESH` | `'auto'` (default) runs the chain again five minutes before the stored credentials expire, and when a request with them is refused; `'none'` keeps them. |
 
 The options of `CONFIG` secrets that are not about keys (`ENDPOINT`, `URL_STYLE`, `USE_SSL`, `KMS_KEY_ID`, `SSE_C_KEY`, ...) work as well, and so does `ENDPOINT` from the profile's `services` section. With `REFRESH 'auto'` the secret keeps working past the lifetime of temporary credentials, background work included; `sdb_secrets()` shows when the stored ones expire as `expiration_epoch_ms`.

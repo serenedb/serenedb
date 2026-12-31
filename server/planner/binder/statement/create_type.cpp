@@ -203,10 +203,8 @@ std::unique_ptr<LogicalOperator> PlanLabels(Binder& binder,
     std::make_unique<BoundColumnRefExpression>(
       type, query.plan->GetColumnBindings().front()),
     LogicalType::VARCHAR));
-  auto projection = std::make_unique<LogicalProjection>(
-    binder.GenerateTableIndex(), std::move(labels));
-  projection->children.push_back(std::move(query.plan));
-  return projection;
+  return std::make_unique<LogicalProjection>(
+    binder.GenerateTableIndex(), std::move(labels), std::move(query.plan));
 }
 
 }  // namespace
@@ -301,7 +299,7 @@ BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info) {
             : absl::c_find_if(domain.checks, [&](const DomainCheck& check) {
                 return check.oid == part;
               })->name;
-        name = std::string{rename.new_name};
+        name = rename.new_name;
         return std::nullopt;
       },
     },

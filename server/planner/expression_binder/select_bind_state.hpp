@@ -35,7 +35,7 @@ struct SelectBindState {
   //! the binding might change the expressions (e.g. when a * clause is present)
   std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
   std::vector<std::unique_ptr<ParsedExpression>> unbound_groups;
-  parsed_expression_map_t<ProjectionIndex> group_map;
+  SubexpressionMap<ParsedExpression, ProjectionIndex> group_map;
   NameIndex group_alias_map;
   irs::containers::FlatHashMap<ProjectionIndex, ProjectionIndex>
     collated_groups;
@@ -47,7 +47,10 @@ struct SelectBindState {
   idx_t ItemAt(Binder& binder, idx_t position) const;
   void NoteItem(Binder& binder, idx_t item) const;
   bool HasAlias(const Binder& binder, const ColumnRefExpression& written) const;
-  NameMatch FindAlias(Binder& binder, const ColumnRefExpression& written) const;
+  NameMatch FindAlias(Binder& binder,
+                      const ColumnRefExpression& written) const {
+    return TakeItem(binder, written, AliasOf(binder, written));
+  }
   NameMatch FindOutputExactly(Binder& binder,
                               const ColumnRefExpression& written) const;
   NameMatch FindOutput(Binder& binder,
@@ -62,12 +65,16 @@ struct SelectBindState {
   }
 
   void SetExpressionIsVolatile(idx_t index);
-  void SetExpressionHasSubquery(idx_t index);
+  void SetExpressionHasSubquery(idx_t index) {
+    subquery_expressions.insert(index);
+  }
 
-  bool AliasHasSubquery(idx_t index) const;
+  bool AliasHasSubquery(idx_t index) const {
+    return subquery_expressions.find(index) != subquery_expressions.end();
+  }
 
   void AddExpandedColumn(idx_t expand_count);
-  void AddRegularColumn();
+  void AddRegularColumn() { AddExpandedColumn(1); }
   ProjectionIndex GetFinalIndex(idx_t index) const;
 
  private:

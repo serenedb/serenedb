@@ -43,8 +43,10 @@
 #include <ranges>
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/static_strings.hpp"
 
@@ -132,20 +134,7 @@ constexpr std::string_view kDefaultRules =
 
 template<typename Entry, size_t N>
 const Entry* Find(const Entry (&table)[N], std::string_view name) {
-  const auto* found = absl::c_find_if(
-    table, [&](const Entry& entry) { return entry.name == name; });
-  return found == std::end(table) ? nullptr : found;
-}
-
-template<typename T>
-bool ParseNumber(std::string_view text, T& value) {
-  const auto* end = text.data() + text.size();
-  const auto [last, ec] = fast_float::from_chars(text.data(), end, value);
-  return ec == std::errc{} && last == end;
-}
-
-bool ParsePort(std::string_view text, uint16_t& port) {
-  return ParseNumber(text, port) && port != 0;
+  return irs::FindBy(table, &Entry::name, name);
 }
 
 ip::address PrefixMask(bool v4, uint32_t prefix) {
@@ -193,8 +182,12 @@ bool ParseLdapUrl(std::string_view url, LdapOptions& ldap, std::string& error) {
     error = absl::StrCat("unsupported LDAP URL scheme: ", scheme);
     return false;
   }
-  if (parsed->has_port() && !ParsePort(parsed->get_port(), ldap.port)) {
-    return fail();
+  if (parsed->has_port()) {
+    const auto port = irs::ParsePort(parsed->get_port());
+    if (!port) {
+      return fail();
+    }
+    ldap.port = *port;
   }
   ldap.scheme = scheme;
   if (std::string_view host = parsed->get_hostname(); !host.empty()) {
@@ -256,10 +249,12 @@ bool ParseLdapOption(LdapOptions& ldap, std::string_view name,
     return true;
   }
   if (name == "ldapport") {
-    if (!ParsePort(value, ldap.port)) {
+    const auto port = irs::ParsePort(value);
+    if (!port) {
       error = absl::StrCat("invalid LDAP port number: \"", value, "\"");
       return false;
     }
+    ldap.port = *port;
     return true;
   }
   ldap.*(Find(kLdapStrings, name)->field) = std::move(value);
@@ -301,10 +296,12 @@ bool ParseRadiusOption(RadiusOptions& radius, std::string_view name,
   }
   radius.ports.resize(items.size());
   for (size_t i = 0; i < items.size(); ++i) {
-    if (!ParsePort(items[i], radius.ports[i])) {
+    const auto port = irs::ParsePort(items[i]);
+    if (!port) {
       error = absl::StrCat("invalid RADIUS port number: \"", value, "\"");
       return false;
     }
+    radius.ports[i] = *port;
   }
   return true;
 }
@@ -645,8 +642,9 @@ bool ParseLine(AuthFileLine& line, Rule& rule, std::string& error) {
         return false;
       }
       const std::string name = token.value.substr(0, eq);
-      token.value.erase(0, eq + 1);
-      if (!ParseOption(rule, name, std::move(token.value), error)) {
+      auto& value = name == "jwt_jwks_path" ? token.written : token.value;
+      value.erase(0, eq + 1);
+      if (!ParseOption(rule, name, std::move(value), error)) {
         return false;
       }
     }
@@ -799,7 +797,7 @@ Ruleset ParseLive(std::string_view text, std::string_view file,
                               super, " 127.0.0.1/32 trust\n", "host all ",
                               super, " ::1/128 trust\n"))
       .rules;
-  absl::c_move(user.rules, std::back_inserter(rules));
+  rules.append_range(std::views::as_rvalue(user.rules));
   user.rules = std::move(rules);
   return user;
 }
@@ -877,7 +875,7 @@ std::vector<std::string> RenderOptions(const Rule& rule) {
   if (rule.method == Method::Jwt) {
     const auto& jwt = rule.jwt;
     if (!jwt.jwks_path.empty()) {
-      options.push_back(absl::StrCat("jwt_jwks_path=", jwt.jwks_path));
+      options.push_back(absl::StrCat("jwt_jwks_path=", ToUtf8(jwt.jwks_path)));
     }
     if (!jwt.jwks_url.empty()) {
       options.push_back(absl::StrCat("jwt_jwks_url=", jwt.jwks_url));
@@ -921,12 +919,13 @@ std::optional<Subnet> ParseSubnet(std::string_view text) {
     return std::nullopt;
   }
   const uint32_t width = address.is_v4() ? 32 : 128;
-  uint32_t prefix = width;
-  if (slash != std::string_view::npos &&
-      (!ParseNumber(text.substr(slash + 1), prefix) || prefix > width)) {
+  const auto prefix = slash == std::string_view::npos
+                        ? width
+                        : irs::ParseNumber<uint32_t>(text.substr(slash + 1));
+  if (!prefix || *prefix > width) {
     return std::nullopt;
   }
-  return Subnet{address, PrefixMask(address.is_v4(), prefix)};
+  return Subnet{address, PrefixMask(address.is_v4(), *prefix)};
 }
 
 bool Contains(const Subnet& subnet, const ip::address& address) {
@@ -984,13 +983,10 @@ Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
 const Rule* FirstRule(std::span<const Rule> rules, const ClientInfo& client,
                       HostLookup& host, MembershipFn is_member,
                       absl::FunctionRef<bool(const Rule& rule)> wanted) {
-  for (const auto& rule : rules) {
-    if (wanted(rule) && ConnectionMatches(rule, client, host) &&
-        DatabaseMatches(rule.databases, client, is_member)) {
-      return &rule;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(rules, [&](const auto& rule) {
+    return wanted(rule) && ConnectionMatches(rule, client, host) &&
+           DatabaseMatches(rule.databases, client, is_member);
+  });
 }
 
 Ruleset Parse(std::string_view text, std::string_view file,
@@ -1017,7 +1013,7 @@ Ruleset Parse(std::string_view text, std::string_view file,
     ruleset.token_rules |=
       rule.method == Method::Oauth || rule.method == Method::Jwt;
   }
-  ruleset.files = std::move(tokenized.files);
+  ruleset.files = ToUtf8(std::move(tokenized.files));
   return ruleset;
 }
 

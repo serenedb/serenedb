@@ -17,6 +17,8 @@
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/multi_file/file_columns.hpp"
 #include "server/formats/multi_file/table_function.hpp"
@@ -47,8 +49,6 @@ struct ReadSingleParquetFileData : public TableFunctionData {
   //! (e.g. their length for strlen)
   irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions;
-
-  bool SupportStatementCache() const override { return false; }
 
   std::unique_ptr<FunctionData> Copy() const override {
     return std::make_unique<ReadSingleParquetFileData>(*this);
@@ -242,9 +242,9 @@ ReadSingleParquetFileInitGlobal(ClientContext& context,
     // after the ones the file has
     auto virtual_entry = virtual_column_types.find(virtual_id);
     if (virtual_entry == virtual_column_types.end()) {
-      throw InternalException(
-        "Unsupported virtual column id %d for read_single_parquet_file",
-        virtual_id);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported virtual column id ", virtual_id,
+                              " for read_single_parquet_file"));
     }
     const auto local_id = reader.columns.size();
     reader.column_ids.push_back(MultiFileLocalColumnId(local_id));
@@ -306,9 +306,10 @@ ReadSingleParquetFileInitGlobal(ClientContext& context,
     // order
     for (auto row_group : *file_input.partitions) {
       if (row_group >= reader.NumRowGroups()) {
-        throw InvalidInputException(
-          "\"%s\" has fewer row groups than when the query was planned",
-          parquet_data.file.path);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+          ERR_MSG("\"", parquet_data.file.path,
+                  "\" has fewer row groups than when the query was planned"));
       }
     }
     result->state.row_group_order =
@@ -489,9 +490,11 @@ static void ReadSingleParquetFileFunction(ClientContext& context,
         }
         break;
       default:
-        throw InternalException(
-          "Unexpected result type %s scanning a parquet file",
-          magic_enum::enum_name(scan_result.GetResultType()));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unexpected result type ",
+                  magic_enum::enum_name(scan_result.GetResultType()),
+                  " scanning a parquet file"));
     }
     if (gstate.CanRemoveFilterColumns()) {
       output.ReferenceColumns(scanned, gstate.projection_ids);
@@ -512,7 +515,7 @@ static void ReadSingleParquetFileLookup(ClientContext& context,
     std::vector<idx_t> output_to_scan_col(output.ColumnCount());
     absl::c_iota(output_to_scan_col, 0);
     lstate.lookup = std::make_unique<ParquetLookupCursor>(
-      context, reader, output.GetTypes(), std::move(output_to_scan_col));
+      context, output.GetTypes(), std::move(output_to_scan_col));
   }
   ParquetLookupRows(context, reader, gstate.state, *lstate.lookup,
                     input.pk_lookups, input.pk_survivors, output);
@@ -610,14 +613,7 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(
   }
   const idx_t idx = column_id.GetPrimaryIndex();
   // Don't do pushdown of strlen to hive and filename columns
-  for (const auto& partition :
-       bind_data.reader_bind.hive_partitioning_indexes) {
-    if (partition.index == idx) {
-      return false;
-    }
-  }
-  if (bind_data.reader_bind.filename_idx.IsValid() &&
-      bind_data.reader_bind.filename_idx.GetIndex() == idx) {
+  if (bind_data.reader_bind.IsPathColumn(idx)) {
     return false;
   }
   auto& reader = downCast<TableFunctionFileReader>(*bind_data.initial_reader);

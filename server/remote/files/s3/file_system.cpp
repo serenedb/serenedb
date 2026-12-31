@@ -20,13 +20,17 @@
 
 #include "server/remote/files/s3/file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/cache/validation.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/remote/files/glob.hpp"
 #include "server/remote/files/settings.hpp"
 #include "server/remote/files/upload.hpp"
@@ -41,17 +45,14 @@ std::string_view VersionName(VersionKind kind) {
 
 void ReadOnly(const Version& version) {
   if (version.IsSet()) {
-    throw duckdb::NotImplementedException(
-      "%s is only supported for reading",
-      std::string{VersionName(version.kind)});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(VersionName(version.kind), " is only supported for reading"));
   }
 }
 
 std::string DirectoryPath(std::string_view directory) {
-  while (!directory.empty() && directory.back() == '/') {
-    directory.remove_suffix(1);
-  }
-  return absl::StrCat(directory, "/");
+  return absl::StrCat(url::WithoutSlashes(directory), "/");
 }
 
 std::string Fingerprint(const S3Store& store) {
@@ -95,11 +96,6 @@ std::string Fingerprint(const S3Store& store) {
 }  // namespace
 
 S3FileSystem::Target S3FileSystem::Open(
-  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  return Open(path, opener, Resolve(opener, path));
-}
-
-S3FileSystem::Target S3FileSystem::Open(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener,
   Config config) {
   auto object = ParseObject(path, config);
@@ -130,12 +126,13 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     ReadOnly(object.version);
   }
   if (flags.OpenForReading() && flags.OpenForWriting()) {
-    throw duckdb::NotImplementedException(
-      "Cannot open an HTTP file for both reading and writing");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cannot open an HTTP file for both reading and writing"));
   }
   if (flags.OpenForAppending()) {
-    throw duckdb::NotImplementedException(
-      "Cannot open an HTTP file for appending");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot open an HTTP file for appending"));
   }
   if (file.extended_info) {
     const auto& options = file.extended_info->options;
@@ -152,18 +149,20 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     const auto& options = file.extended_info->options;
     for (const auto kind :
          {VersionKind::S3VersionId, VersionKind::GcsGeneration}) {
-      auto entry = options.find(std::string{VersionName(kind)});
+      auto entry = options.find(VersionName(kind));
       if (entry == options.end()) {
         continue;
       }
       if (kind == VersionKind::GcsGeneration &&
           store->Settings()->route.kind != Kind::Gcs) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation is only supported for GCS URLs");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("gcs_generation is only supported for GCS URLs"));
       }
       if (handle->meta.version.IsSet()) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation and s3_version_id cannot be combined");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("gcs_generation and s3_version_id cannot be combined"));
       }
       handle->meta.version = ParseVersion(kind, entry->second.ToString());
     }
@@ -181,12 +180,12 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     auto config = UploadConfig::Create(
       store->Policy(),
       duckdb::RuntimeConfig::ParseMemoryLimit(
-        Setting<std::string>(opener, "s3_uploader_max_filesize", "80GB")),
-      Setting<uint64_t>(opener, "s3_uploader_max_parts_per_file", 10000));
+        Setting<duckdb::S3UploaderMaxFilesizeSetting>(opener)),
+      Setting<duckdb::S3UploaderMaxPartsPerFileSetting>(opener));
     config.parts_in_flight = static_cast<uint32_t>(
-      Setting<uint64_t>(opener, "s3_uploader_parts_in_flight", kPartsInFlight));
+      Setting<duckdb::S3UploaderPartsInFlightSetting>(opener));
     config.checksum =
-      config.checksum && Setting(opener, "s3_upload_checksum", true);
+      config.checksum && Setting<duckdb::S3UploadChecksumSetting>(opener);
     config.exclusive = flags.ExclusiveCreate();
     handle->upload =
       std::make_unique<Upload>(store, handle->key, _buffers, config);
@@ -231,10 +230,10 @@ void S3FileSystem::CopyFile(const std::string& source,
                             const std::string& target,
                             duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!CanHandleFile(target)) {
-    throw duckdb::NotImplementedException(
-      "%s: CopyFile copies \"%s\" only to an object of the same store, not to "
-      "\"%s\"",
-      GetName(), source, target);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(GetName(), ": CopyFile copies \"", source,
+                            "\" only to an object of the same store, not to \"",
+                            target, "\""));
   }
   Forget(target);
   auto [object, store] = Open(target, opener);
@@ -271,7 +270,7 @@ bool S3FileSystem::CreateDirectoryExtended(
 bool S3FileSystem::List(
   const std::string& directory, bool recursive, bool markers,
   duckdb::optional_ptr<duckdb::FileOpener> opener,
-  const std::function<void(duckdb::OpenFileInfo&)>& callback) {
+  absl::FunctionRef<void(duckdb::OpenFileInfo&)> callback) {
   const auto path = DirectoryPath(directory);
   auto [object, store] = Open(path, opener);
   return ListDirectory(*store, object.key, recursive, markers, opener,
@@ -282,15 +281,19 @@ void S3FileSystem::RemoveDirectory(
   const std::string& directory,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const auto path = DirectoryPath(directory);
-  std::vector<std::string> paths;
-  List(path, true, true, opener,
-       [&](duckdb::OpenFileInfo& file) { paths.push_back(path + file.path); });
-  RemoveFiles(paths, opener);
+  auto [object, store] = Open(path, opener);
+  std::vector<std::string> keys;
+  ListDirectory(*store, object.key, true, true, opener,
+                [&](duckdb::OpenFileInfo& file) {
+                  Forget(path + file.path);
+                  keys.push_back(object.key + file.path);
+                });
+  store->DeleteMany(keys);
 }
 
 duckdb::FileExistence S3FileSystem::TryDirectoryExists(
   const std::string& directory, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     const auto path = DirectoryPath(directory);
     auto [object, store] = Open(path, opener);
@@ -305,37 +308,29 @@ duckdb::FileExistence S3FileSystem::TryDirectoryExists(
     store->List(object.key, false, {}, 1, page);
     return page.objects.empty() ? duckdb::FileExistence::MISSING
                                 : duckdb::FileExistence::EXISTS;
-  } catch (std::exception& ex) {
+  } catch (const SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
-}
-
-bool S3FileSystem::ListFilesExtended(
-  const std::string& directory,
-  const std::function<void(duckdb::OpenFileInfo& info)>& callback,
-  duckdb::optional_ptr<duckdb::FileOpener> opener,
-  const duckdb::ListFilesOptions& options) {
-  return List(directory, options.recursive, false, opener, callback);
 }
 
 std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
   const std::string& path, const duckdb::FileGlobInput&,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
-    throw duckdb::InternalException("Cannot S3 Glob without FileOpener");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot S3 Glob without FileOpener"));
   }
   auto config = Resolve(opener, path);
-  if (config.compatibility ||
-      Display(path, config).find_first_of("*[\\") == std::string::npos) {
+  if (config.compatibility || !IsGlob(Display(path, config))) {
     return std::make_unique<duckdb::SimpleMultiFileList>(
       std::vector<duckdb::OpenFileInfo>{duckdb::OpenFileInfo{path}});
   }
   const auto prefix = config.route.prefix;
   auto [object, store] = Open(path, opener, std::move(config));
   if (object.version.IsSet()) {
-    throw duckdb::NotImplementedException(
-      "The %s parameter cannot be used with glob patterns",
-      std::string{VersionName(object.version.kind)});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("The ", VersionName(object.version.kind),
+                            " parameter cannot be used with glob patterns"));
   }
   ListTarget target{
     .store = store,

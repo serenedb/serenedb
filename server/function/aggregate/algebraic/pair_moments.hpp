@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/validity_mask.hpp"
@@ -50,11 +51,40 @@ struct PairMoments {
     const double dx = x - mean_x;
     mean_y += dy / n;
     mean_x += dx / n;
-    const double square_y = dy * (y - mean_y);
-    const double square_x = dx * (x - mean_x);
+    const double rest_y = y - mean_y;
+    const double rest_x = x - mean_x;
+    const double square_y = dy * rest_y;
+    const double square_x = dx * rest_x;
     squares_y += square_y;
     squares_x += square_x;
-    products += dx * (y - mean_y);
+    products = std::isnan(rest_x) ? rest_x : products + dx * rest_y;
+  }
+
+  void Merge(const PairMoments& other) {
+    if (count == 0) {
+      *this = other;
+      return;
+    }
+    if (other.count == 0) {
+      return;
+    }
+    const auto own_rows = static_cast<double>(count);
+    const auto other_rows = static_cast<double>(other.count);
+    const auto rows = static_cast<double>(count + other.count);
+    const double dy = other.mean_y - mean_y;
+    const double dx = other.mean_x - mean_x;
+    //  Schubert and Gertz SSDBM 2018, equation 21
+    squares_y =
+      other.squares_y + squares_y + dy * dy * other_rows * own_rows / rows;
+    squares_x =
+      other.squares_x + squares_x + dx * dx * other_rows * own_rows / rows;
+    products =
+      other.products + products + dx * dy * other_rows * own_rows / rows;
+    mean_y = std::fma(other_rows / rows, dy, mean_y);
+    mean_x = std::fma(other_rows / rows, dx, mean_x);
+    sum_y += other.sum_y;
+    sum_x += other.sum_x;
+    count += other.count;
   }
 };
 
@@ -77,18 +107,25 @@ struct PairAggregate {
     OP::SetMoments(state, moments);
   }
 
+  template<typename STATE, typename>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    auto moments = OP::Moments(target);
+    moments.Merge(OP::Moments(source));
+    OP::SetMoments(target, moments);
+  }
+
   template<typename A_TYPE, typename B_TYPE, typename STATE>
   static void BatchUpdate(STATE& state, const A_TYPE* y, const B_TYPE* x,
                           const SelectionVector& ysel,
                           const SelectionVector& xsel,
                           const ValidityMask& yvalidity,
                           const ValidityMask& xvalidity, idx_t count,
-                          AggregateInputData& aggr_input_data) {
+                          AggregateInputData&) {
     const auto add = [&](const double* batch_y, const double* batch_x,
                          idx_t rows) {
-      STATE batch;
-      OP::SetMoments(batch, OP::BatchMoments(batch_y, batch_x, rows));
-      OP::template Combine<STATE, OP>(batch, state, aggr_input_data);
+      auto moments = OP::Moments(state);
+      moments.Merge(OP::BatchMoments(batch_y, batch_x, rows));
+      OP::SetMoments(state, moments);
     };
     const bool all_valid =
       yvalidity.CannotHaveNull() && xvalidity.CannotHaveNull();
@@ -115,5 +152,16 @@ struct PairAggregate {
     }
   }
 };
+
+template<typename STATE, typename OP, typename RESULT = double>
+AggregateFunction MakePairAggregate() {
+  auto result =
+    AggregateFunction::BinaryAggregate<STATE, double, double, RESULT, OP>(
+      LogicalType::DOUBLE, LogicalType::DOUBLE,
+      PrimitiveToLogicalType<RESULT>());
+  result.GetSignature().GetParameter(0).SetName("y");
+  result.GetSignature().GetParameter(1).SetName("x");
+  return result;
+}
 
 }  // namespace duckdb

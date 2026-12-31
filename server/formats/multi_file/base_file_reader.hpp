@@ -20,6 +20,8 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/scan/state.hpp"
@@ -100,25 +102,31 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
   virtual bool UseExpressionMap() const { return false; }
   //! Adds a virtual column to be projected at the end
   virtual void AddVirtualColumn(column_t virtual_column_id) {
-    throw InternalException("Reader %s does not support AddVirtualColumn",
-                            GetReaderType());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Reader ", GetReaderType(),
+                            " does not support AddVirtualColumn"));
   }
 
  public:
   virtual std::shared_ptr<BaseUnionData> GetUnionData(idx_t file_idx);
   //! Get statistics for a specific column
-  virtual std::unique_ptr<BaseStatistics> GetStatistics(ClientContext& context,
-                                                        const Identifier& name);
+  virtual std::unique_ptr<BaseStatistics> GetStatistics(
+    ClientContext& context, const Identifier& name) {
+    return nullptr;
+  }
   //! Get statistics for a virtual column the reader produces (e.g. the row
   //! number of every row within the file)
   virtual std::unique_ptr<BaseStatistics> GetVirtualColumnStatistics(
-    ClientContext& context, column_t virtual_column_id);
+    ClientContext& context, column_t virtual_column_id) {
+    return nullptr;
+  }
   //! Prepare reader for scanning
-  virtual void PrepareReader(ClientContext& context, GlobalTableFunctionState&);
+  virtual void PrepareReader(ClientContext& context,
+                             GlobalTableFunctionState&) {}
   //! Called after opening when the scan is driven by read-ahead, lets the
   //! reader pre-open scan resources
   virtual void PrepareReadAhead(ClientContext& context,
-                                GlobalTableFunctionState&);
+                                GlobalTableFunctionState&) {}
 
   virtual bool NeedsLocalState(const LocalTableFunctionState& lstate) const {
     return false;
@@ -133,9 +141,8 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
                                  LocalTableFunctionState& lstate) = 0;
   //! Prepare a scan - called after TryInitializeScan succeeds - this is done
   //! without any lock held
-  virtual void PrepareScan(ClientContext& context,
-                           GlobalTableFunctionState& gstate,
-                           LocalTableFunctionState& lstate);
+  virtual void PrepareScan(ClientContext&, GlobalTableFunctionState&,
+                           LocalTableFunctionState&) {}
   //! Function to schedule IO tasks, if Reader supports that
   virtual AsyncResult ScheduleIO(ClientContext& context,
                                  GlobalTableFunctionState& gstate,
@@ -152,16 +159,18 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
                       DataChunk& chunk);
   //! Finish scanning a given file
   virtual void FinishFile(ClientContext& context,
-                          GlobalTableFunctionState& gstate);
+                          GlobalTableFunctionState& gstate) {}
   //! Get progress within a given file
-  virtual double GetProgressInFile(ClientContext& context);
+  virtual double GetProgressInFile(ClientContext& context) { return 0; }
   //! Get reader metadata, if available
   virtual InsertionOrderPreservingMap<Value> GetMetadata() const;
   //! The partitions of the file (e.g. its row groups) with the statistics of
   //! their columns, as get_partition_stats lists them - returns false when the
   //! reader cannot list them, or cannot read a given set of them
   virtual bool ListPartitions(ClientContext& context,
-                              std::vector<PartitionStatistics>& result);
+                              std::vector<PartitionStatistics>& result) {
+    return false;
+  }
   //! Read only these partitions of the file (indexes into ListPartitions), in
   //! this order - called before the reader is prepared, and only on readers
   //! whose GetPartitionStats lists the partitions
@@ -189,8 +198,10 @@ class BaseUnionData {
   virtual optional_idx TryGetCardinalityEstimate() const {
     return optional_idx();
   }
-  virtual std::unique_ptr<BaseStatistics> GetStatistics(ClientContext& context,
-                                                        const Identifier& name);
+  virtual std::unique_ptr<BaseStatistics> GetStatistics(
+    ClientContext& context, const Identifier& name) {
+    return nullptr;
+  }
 };
 
 }  // namespace duckdb

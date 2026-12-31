@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -21,7 +22,9 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -35,17 +38,17 @@
 #include "server/formats/parquet/crypto.hpp"
 #include "server/formats/parquet/decimal_utils.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
+#include "server/formats/parquet/decoder/buffered_impl.hpp"
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/file_metadata_cache.hpp"
+#include "server/formats/parquet/fixed_bytes.hpp"
 #include "server/formats/parquet/float16.hpp"
 #include "server/formats/parquet/reader.hpp"
 #include "server/formats/parquet/reader/boolean.hpp"
 #include "server/formats/parquet/reader/callback.hpp"
-#include "server/formats/parquet/reader/interval.hpp"
 #include "server/formats/parquet/reader/null.hpp"
 #include "server/formats/parquet/reader/string.hpp"
 #include "server/formats/parquet/reader/templated.hpp"
-#include "server/formats/parquet/reader/uuid.hpp"
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/formats/parquet/timestamp.hpp"
@@ -54,10 +57,8 @@
 namespace duckdb {
 
 class Allocator;
-struct hugeint_t;
 
 using duckdb_parquet::CompressionCodec;
-using duckdb_parquet::ConvertedType;
 using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
 using duckdb_parquet::Type;
@@ -66,7 +67,6 @@ ColumnReader::ColumnReader(const ParquetReader& reader,
                            const ParquetColumnSchema& schema_p)
   : column_schema(schema_p),
     reader(reader),
-    page_rows_available(0),
     dictionary_decoder(*this),
     delta_binary_packed_decoder(*this),
     rle_decoder(*this),
@@ -76,11 +76,7 @@ ColumnReader::ColumnReader(const ParquetReader& reader,
     aad_crypto_metadata(reader.allocator),
     header_arena(reader.allocator) {}
 
-ColumnReader::~ColumnReader() = default;
-
 Allocator& ColumnReader::GetAllocator() { return reader.allocator; }
-
-const ParquetReader& ColumnReader::Reader() { return reader; }
 
 void ColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
                                     bool allow_merge) {
@@ -91,9 +87,8 @@ void ColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
 }
 
 std::unique_ptr<BaseStatistics> ColumnReader::Stats(
-  idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) {
-  return Schema().Stats(*reader.GetFileMetadata(), reader.parquet_options,
-                        row_group_idx_p, columns);
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) {
+  return Schema().Stats(row_group, row_group_idx, reader.parquet_options);
 }
 
 std::unique_ptr<BaseStatistics> ColumnReader::PageStats(
@@ -128,37 +123,39 @@ idx_t ColumnReader::FileOffset() const {
   auto min_offset = std::numeric_limits<idx_t>::max();
   if (chunk->meta_data.__isset.dictionary_page_offset) {
     if (chunk->meta_data.dictionary_page_offset < 0) {
-      throw InvalidInputException(
-        "Failed to read file \"%s\": metadata is corrupt. Column has invalid "
-        "dictionary page offset (%lld)",
-        reader.GetFileName(), chunk->meta_data.dictionary_page_offset);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Failed to read file \"", reader.GetFileName(),
+                              "\": metadata is corrupt. Column has invalid "
+                              "dictionary page offset (",
+                              chunk->meta_data.dictionary_page_offset, ")"));
     }
     min_offset = std::min<idx_t>(
       min_offset, NumericCast<idx_t>(chunk->meta_data.dictionary_page_offset));
   }
   if (chunk->meta_data.__isset.index_page_offset) {
     if (chunk->meta_data.index_page_offset < 0) {
-      throw InvalidInputException(
-        "Failed to read file \"%s\": metadata is corrupt. Column has invalid "
-        "index page offset (%lld)",
-        reader.GetFileName(), chunk->meta_data.index_page_offset);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG(
+          "Failed to read file \"", reader.GetFileName(),
+          "\": metadata is corrupt. Column has invalid index page offset (",
+          chunk->meta_data.index_page_offset, ")"));
     }
     min_offset = std::min<idx_t>(
       min_offset, NumericCast<idx_t>(chunk->meta_data.index_page_offset));
   }
   if (chunk->meta_data.data_page_offset < 0) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": metadata is corrupt. Column has invalid "
-      "data page offset (%lld)",
-      reader.GetFileName(), chunk->meta_data.data_page_offset);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Failed to read file \"", reader.GetFileName(),
+              "\": metadata is corrupt. Column has invalid data page offset (",
+              chunk->meta_data.data_page_offset, ")"));
   }
   min_offset = std::min<idx_t>(
     min_offset, NumericCast<idx_t>(chunk->meta_data.data_page_offset));
 
   return min_offset;
 }
-
-idx_t ColumnReader::GroupRowsAvailable() { return group_rows_available; }
 
 bool ColumnReader::AllValuesAreNull() const {
   // for repeated columns the null_count/num_values statistics do not reliably
@@ -178,26 +175,23 @@ bool ColumnReader::AllValuesAreNull() const {
 
 void ColumnReader::PlainSkip(ByteBuffer& plain_data, uint8_t* defines,
                              idx_t num_values) {
-  throw NotImplementedException("PlainSkip not implemented");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("PlainSkip not implemented"));
 }
 
 void ColumnReader::Plain(ByteBuffer& plain_data, uint8_t* defines,
                          idx_t num_values,  // NOLINT
                          idx_t result_offset, Vector& result) {
-  throw NotImplementedException("Plain not implemented");
-}
-
-void ColumnReader::Plain(std::shared_ptr<ResizeableBuffer>& plain_data,
-                         uint8_t* defines, idx_t num_values,
-                         idx_t result_offset, Vector& result) {
-  Plain(*plain_data, defines, num_values, result_offset, result);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Plain not implemented"));
 }
 
 void ColumnReader::PlainSelect(std::shared_ptr<ResizeableBuffer>& plain_data,
                                uint8_t* defines, idx_t num_values,
                                Vector& result, const SelectionVector& sel,
                                idx_t count, idx_t result_offset) {
-  throw NotImplementedException("PlainSelect not implemented");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("PlainSelect not implemented"));
 }
 
 void ColumnReader::InitializeRead(idx_t row_group_idx_p,
@@ -211,18 +205,19 @@ void ColumnReader::InitializeRead(idx_t row_group_idx_p,
   D_ASSERT(chunk);
 
   if (chunk->crypto_metadata.__isset.ENCRYPTION_WITH_COLUMN_KEY) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": the column \"%s\" is encrypted with a key "
-      "of its own, which is not supported",
-      Reader().GetFileName(), Schema().name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+              "\": the column \"", Schema().name,
+              "\" is encrypted with a key of its own, which is not supported"));
   }
   D_ASSERT(chunk->__isset.meta_data);
 
   if (chunk->__isset.file_path) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": Only inlined data files are supported (no "
-      "references)",
-      Reader().GetFileName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+              "\": Only inlined data files are supported (no references)"));
   }
 
   if (const auto& crypto = reader.metadata->crypto_metadata) {
@@ -233,17 +228,19 @@ void ColumnReader::InitializeRead(idx_t row_group_idx_p,
     is_encrypted = ParquetCrypto::EncryptsColumn(
       aad_crypto_metadata.unique_file_identifier, *chunk);
   } else if (chunk->__isset.crypto_metadata) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": the column \"%s\" is encrypted and the "
-      "footer of the file isn't, which is not supported",
-      Reader().GetFileName(), Schema().name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                            "\": the column \"", Schema().name,
+                            "\" is encrypted and the footer of the file isn't, "
+                            "which is not supported"));
   }
 
   if (chunk->meta_data.data_page_offset < 0) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": metadata is corrupt. Column has invalid "
-      "data page offset (%lld)",
-      Reader().GetFileName(), chunk->meta_data.data_page_offset);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+              "\": metadata is corrupt. Column has invalid data page offset (",
+              chunk->meta_data.data_page_offset, ")"));
   }
   // ugh. sometimes there is an extra offset for the dict. sometimes it's wrong.
   chunk_read_offset = NumericCast<idx_t>(chunk->meta_data.data_page_offset);
@@ -390,9 +387,9 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
   // some basic sanity check
   if (page_hdr.compressed_page_size < 0 ||
       page_hdr.uncompressed_page_size < 0) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": Page sizes must be >= 0",
-      Reader().GetFileName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                            "\": Page sizes must be >= 0"));
   }
 
   if (PageIsFilteredOut(page_hdr, filter, filter_state)) {
@@ -427,10 +424,10 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
       PlainPage(*block);
       auto dictionary_size = page_hdr.dictionary_page_header.num_values;
       if (dictionary_size < 0) {
-        throw InvalidInputException(
-          "Failed to read file \"%s\": Invalid dictionary page header "
-          "(num_values < 0)",
-          Reader().GetFileName());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                  "\": Invalid dictionary page header (num_values < 0)"));
       }
       dictionary_decoder.InitializeDictionary(dictionary_size, filter_state,
                                               HasDefines());
@@ -442,8 +439,6 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
   }
   ResetPage();
 }
-
-void ColumnReader::ResetPage() {}
 
 void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   D_ASSERT(page_hdr.type == PageType::DATA_PAGE_V2);
@@ -463,10 +458,12 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
         NumericCast<uint32_t>(page_hdr.uncompressed_page_size)) {
       // LCOV_EXCL_START
       const auto& file_name = Reader().GetFileName();
-      throw InvalidInputException(
-        "Parquet file (%s) corrupted: uncompressed page size mismatch "
-        "(expected %d, actual: %d)",
-        file_name, page_hdr.uncompressed_page_size, page_body_size);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Parquet file (", file_name,
+                ") corrupted: uncompressed page size mismatch (expected ",
+                page_hdr.uncompressed_page_size, ", actual: ", page_body_size,
+                ")"));
       // LCOV_EXCL_STOP
     }
     ReadData(block->ptr, page_body_size, page_hdr.type);
@@ -481,11 +478,11 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   if (page_hdr.data_page_header_v2.repetition_levels_byte_length < 0 ||
       page_hdr.data_page_header_v2.definition_levels_byte_length < 0) {
     // LCOV_EXCL_START
-    throw InvalidInputException(
-      "Failed to read file \"%s\": header inconsistency, "
-      "repetition_levels_byte_length and "
-      "definition_levels_byte_length must be >= 0",
-      Reader().GetFileName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+              "\": header inconsistency, repetition_levels_byte_length and "
+              "definition_levels_byte_length must be >= 0"));
     // LCOV_EXCL_STOP
   }
   uint64_t uncompressed_bytes =
@@ -495,20 +492,21 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   if (uncompressed_bytes >
       static_cast<uint64_t>(page_hdr.uncompressed_page_size)) {
     // LCOV_EXCL_START
-    throw InvalidInputException(
-      "Failed to read file \"%s\": header inconsistency, "
-      "uncompressed_page_size needs to be larger than "
-      "repetition_levels_byte_length + definition_levels_byte_length",
-      Reader().GetFileName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "Failed to read file \"", Reader().GetFileName(),
+        "\": header inconsistency, uncompressed_page_size needs to be larger "
+        "than repetition_levels_byte_length + definition_levels_byte_length"));
     // LCOV_EXCL_STOP
   }
   if (page_body_size < uncompressed_bytes) {
     // LCOV_EXCL_START
-    throw InvalidInputException(
-      "Failed to read file \"%s\": header inconsistency, compressed_page_size "
-      "is smaller than "
-      "repetition_levels_byte_length + definition_levels_byte_length",
-      Reader().GetFileName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+              "\": header inconsistency, compressed_page_size is smaller than "
+              "repetition_levels_byte_length + definition_levels_byte_length"));
     // LCOV_EXCL_STOP
   }
 
@@ -529,11 +527,10 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
       static_cast<uint64_t>(page_hdr.uncompressed_page_size) >
         uncompressed_bytes) {
     // LCOV_EXCL_START
-    throw InvalidInputException(
-      "Failed to read file \"%s\": header inconsistency, compressed_page_size "
-      "is too small for the "
-      "declared value region",
-      Reader().GetFileName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                            "\": header inconsistency, compressed_page_size is "
+                            "too small for the declared value region"));
     // LCOV_EXCL_STOP
   }
 
@@ -573,10 +570,11 @@ uint32_t ColumnReader::PageBodySize(const PageHeader& page_hdr) const {
   // is written by Arrow Arrow adds the bytes for encryption (len + nonce +
   // tag) to the compressed page size
   if (size < ParquetCrypto::FRAMING_BYTES) {
-    throw InvalidInputException(
-      "Parquet file (%s) corrupted: compressed page size %d is smaller than "
-      "its encryption framing",
-      reader.GetFileName(), page_hdr.compressed_page_size);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Parquet file (", reader.GetFileName(),
+                            ") corrupted: compressed page size ",
+                            page_hdr.compressed_page_size,
+                            " is smaller than its encryption framing"));
   }
   return size - ParquetCrypto::FRAMING_BYTES;
 }
@@ -595,10 +593,12 @@ void ColumnReader::PreparePage(PageHeader& page_hdr) {
         NumericCast<uint32_t>(page_hdr.uncompressed_page_size)) {
       // LCOV_EXCL_START
       const auto& file_name = Reader().GetFileName();
-      throw InvalidInputException(
-        "Parquet file (%s) corrupted: uncompressed page size mismatch "
-        "(expected %d, actual: %d)",
-        file_name, page_hdr.uncompressed_page_size, compressed_page_size);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Parquet file (", file_name,
+                ") corrupted: uncompressed page size mismatch (expected ",
+                page_hdr.uncompressed_page_size,
+                ", actual: ", compressed_page_size, ")"));
       // LCOV_EXCL_STOP
     }
     ReadData(block->ptr, compressed_page_size, page_hdr.type);
@@ -620,37 +620,40 @@ void ColumnReader::DecompressInternal(CompressionCodec::type codec,
                                       const_data_ptr_t src, idx_t src_size,
                                       data_ptr_t dst, idx_t dst_size) {
   if (codec == CompressionCodec::UNCOMPRESSED) {
-    throw InternalException("Parquet data unexpectedly uncompressed");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Parquet data unexpectedly uncompressed"));
   }
   BlockCodec block_codec;
   if (!TryGetParquetBlockCodec(codec, block_codec)) {  // LCOV_EXCL_START
-    throw InvalidInputException(
-      "Failed to read file \"%s\": Unsupported compression codec \"%s\". "
-      "Supported "
-      "options are uncompressed, brotli, gzip, lz4_raw, snappy or zstd",
-      Reader().GetFileName(), duckdb_parquet::to_string(codec));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                            "\": Unsupported compression codec \"",
+                            duckdb_parquet::to_string(codec),
+                            "\". Supported options are uncompressed, brotli, "
+                            "gzip, lz4_raw, snappy or zstd"));
   }  // LCOV_EXCL_STOP
   std::string error;
   if (!decompressor.TryDecompress(block_codec, src, src_size, dst, dst_size,
                                   error)) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": %s decompression failure: %s",
-      Reader().GetFileName(), duckdb_parquet::to_string(codec), error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                            "\": ", duckdb_parquet::to_string(codec),
+                            " decompression failure: ", error));
   }
 }
 
 void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
   if (page_hdr.type == PageType::DATA_PAGE &&
       !page_hdr.__isset.data_page_header) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": Missing data page header from data page",
-      Reader().GetFileName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                            "\": Missing data page header from data page"));
   }
   if (page_hdr.type == PageType::DATA_PAGE_V2 &&
       !page_hdr.__isset.data_page_header_v2) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": Missing data page header from data page v2",
-      Reader().GetFileName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                            "\": Missing data page header from data page v2"));
   }
 
   bool is_v1 = page_hdr.type == PageType::DATA_PAGE;
@@ -666,8 +669,7 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
       is_v1 ? block->read<uint32_t>() : v2_header.repetition_levels_byte_length;
     block->available(rep_length);
     repeated_decoder = std::make_unique<RleBpDecoder>(
-      block->ptr, rep_length,
-      RleBpDecoder::ComputeBitWidthFromMaxValue(MaxRepeat()));
+      block->ptr, rep_length, std::bit_width(MaxRepeat()));
     block->inc(rep_length);
   } else if (is_v2 && v2_header.repetition_levels_byte_length > 0) {
     block->inc(v2_header.repetition_levels_byte_length);
@@ -678,8 +680,7 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
       is_v1 ? block->read<uint32_t>() : v2_header.definition_levels_byte_length;
     block->available(def_length);
     defined_decoder = std::make_unique<RleBpDecoder>(
-      block->ptr, def_length,
-      RleBpDecoder::ComputeBitWidthFromMaxValue(MaxDefine()));
+      block->ptr, def_length, std::bit_width(MaxDefine()));
     block->inc(def_length);
   } else if (is_v2 && v2_header.definition_levels_byte_length > 0) {
     block->inc(v2_header.definition_levels_byte_length);
@@ -724,9 +725,9 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
       break;
 
     default:
-      throw InvalidInputException(
-        "Failed to read file \"%s\": Unsupported page encoding",
-        Reader().GetFileName());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                              "\": Unsupported page encoding"));
   }
 }
 
@@ -792,10 +793,8 @@ void ColumnReader::ReadData(idx_t read_now, data_ptr_t define_out,
   }
   if (page_is_filtered_out) {
     // page is filtered out - emit NULL for any rows
-    auto& validity = FlatVector::ValidityMutable(result);
-    for (idx_t i = 0; i < read_now; i++) {
-      validity.SetInvalid(result_offset + i);
-    }
+    FlatVector::ValidityMutable(result).SetInvalidRange(
+      result_offset, result_offset + read_now);
     page_rows_available -= read_now;
     return;
   }
@@ -810,9 +809,7 @@ void ColumnReader::ReadData(idx_t read_now, data_ptr_t define_out,
       // we own the entire vector - emit a constant NULL
       ConstantVector::SetNull(result, count_t(read_now));
     } else {
-      for (idx_t i = 0; i < read_now; i++) {
-        FlatVector::SetNull(result, result_offset + i, true);
-      }
+      FlatVector::SetNulls(result, result_offset, result_offset + read_now);
     }
     page_rows_available -= read_now;
     return;
@@ -907,10 +904,10 @@ void ColumnReader::Select(ColumnReaderInput& input, Vector& result,
   }
   const auto rows_read = Read(input, result);
   if (rows_read != num_values) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": column \"%s\" has %llu rows instead of "
-      "%llu",
-      Reader().GetFileName(), Schema().name, rows_read, num_values);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Failed to read file \"", Reader().GetFileName(),
+                            "\": column \"", Schema().name, "\" has ",
+                            rows_read, " rows instead of ", num_values));
   }
 }
 
@@ -1039,8 +1036,6 @@ void ColumnReader::ApplyFilter(Vector& v, const TableFilter& filter,
                                          approved_tuple_count);
 }
 
-void ColumnReader::Skip(idx_t num_values) { pending_skips += num_values; }
-
 void ColumnReader::ApplyPendingSkips(data_ptr_t define_out,
                                      data_ptr_t repeat_out) {
   if (pending_skips == 0) {
@@ -1105,27 +1100,18 @@ void ColumnReader::ApplyPendingSkips(data_ptr_t define_out,
 template<typename T>
 static std::unique_ptr<ColumnReader> CreateDecimalReader(
   const ParquetReader& reader, const ParquetColumnSchema& schema) {
-  switch (schema.type.InternalType()) {
-    case PhysicalType::INT16:
+  return irs::ResolveOr<DecimalTypes>(
+    schema.type.InternalType(),
+    [&]<typename V> -> std::unique_ptr<ColumnReader> {
       return std::make_unique<
-        TemplatedColumnReader<int16_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT32:
-      return std::make_unique<
-        TemplatedColumnReader<int32_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT64:
-      return std::make_unique<
-        TemplatedColumnReader<int64_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT128:
-      return std::make_unique<
-        TemplatedColumnReader<hugeint_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    default:
-      throw NotImplementedException(
-        "Unimplemented internal type for CreateDecimalReader");
-  }
+        TemplatedColumnReader<V, TemplatedParquetValueConversion<T>>>(reader,
+                                                                      schema);
+    },
+    [&] {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented internal type for CreateDecimalReader"));
+    });
 }
 
 static_assert(ParquetTimestampLogicalType(ParquetExtraTypeInfo::UNIT_NS) !=
@@ -1155,6 +1141,14 @@ static_assert(ParquetTimeLogicalType(ParquetExtraTypeInfo::UNIT_MS) !=
               LogicalTypeId::TIME_NS);
 static_assert(ParquetTimeLogicalType(ParquetExtraTypeInfo::UNIT_MICROS) !=
               LogicalTypeId::TIME_NS);
+
+static hugeint_t ParquetBytesToUUID(const ParquetUUIDBytes& input) {
+  return BaseUUID::FromBlob(input.bytes);
+}
+
+static interval_t ParquetBytesToInterval(const ParquetIntervalBytes& input) {
+  return Interval::FromMonthDayMillis(input.bytes);
+}
 
 std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
   const ParquetReader& reader, const ParquetColumnSchema& schema) {
@@ -1216,7 +1210,8 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
           return std::make_unique<TemplatedColumnReader<
             int64_t, TemplatedParquetValueConversion<int64_t>>>(reader, schema);
         default:
-          throw InternalException("TIMESTAMP requires type info");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("TIMESTAMP requires type info"));
       }
     case LogicalTypeId::TIMESTAMP_NS:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
@@ -1225,7 +1220,8 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
           return std::make_unique<TemplatedColumnReader<
             int64_t, TemplatedParquetValueConversion<int64_t>>>(reader, schema);
         default:
-          throw InternalException("TIMESTAMP_NS requires type info");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("TIMESTAMP_NS requires type info"));
       }
     case LogicalTypeId::TIME:
       switch (schema.type_info) {
@@ -1238,7 +1234,8 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
             CallbackColumnReader<int64_t, dtime_t, ParquetIntToTime>>(reader,
                                                                       schema);
         default:
-          throw InternalException("TIME requires type info");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("TIME requires type info"));
       }
     case LogicalTypeId::TIME_NS:
       switch (schema.type_info) {
@@ -1247,7 +1244,8 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
             CallbackColumnReader<int64_t, dtime_ns_t, ParquetIntToTimeNs>>(
             reader, schema);
         default:
-          throw InternalException("TIME requires type info");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("TIME requires type info"));
       }
     case LogicalTypeId::TIME_TZ:
       switch (schema.type_info) {
@@ -1264,7 +1262,8 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
             CallbackColumnReader<int64_t, dtime_tz_t, ParquetIntToTimeNsTZ>>(
             reader, schema);
         default:
-          throw InternalException("TIME_TZ requires type info");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("TIME_TZ requires type info"));
       }
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR:
@@ -1279,19 +1278,24 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
         case ParquetExtraTypeInfo::DECIMAL_BYTE_ARRAY:
           return ParquetDecimalUtils::CreateReader(reader, schema);
         default:
-          throw NotImplementedException(
-            "Unrecognized Parquet type for Decimal");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                          ERR_MSG("Unrecognized Parquet type for Decimal"));
       }
     case LogicalTypeId::UUID:
-      return std::make_unique<UUIDColumnReader>(reader, schema);
+      return std::make_unique<
+        CallbackColumnReader<ParquetUUIDBytes, hugeint_t, ParquetBytesToUUID>>(
+        reader, schema);
     case LogicalTypeId::INTERVAL:
-      return std::make_unique<IntervalColumnReader>(reader, schema);
+      return std::make_unique<CallbackColumnReader<
+        ParquetIntervalBytes, interval_t, ParquetBytesToInterval>>(reader,
+                                                                   schema);
     case LogicalTypeId::SQLNULL:
       return std::make_unique<NullColumnReader>(reader, schema);
     default:
       break;
   }
-  throw NotImplementedException(schema.type.ToString());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(schema.type.ToString()));
 }
 
 }  // namespace duckdb

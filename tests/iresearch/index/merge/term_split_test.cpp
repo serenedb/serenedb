@@ -50,7 +50,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/search/scorers/bm25.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
 #include "tests/iresearch/index/merge/support/parallel_merge.hpp"
@@ -214,7 +214,7 @@ class StepRecorder {
 class TermSplitTest : public ::testing::Test {
  protected:
   void Open(std::vector<irs::SortKey> sort = {}) {
-    _writer = OpenWriter(_dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE,
+    _writer = OpenWriter(_dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE,
                                              SketchedColumns, std::move(sort)));
   }
 
@@ -362,7 +362,7 @@ class TermSplitTest : public ::testing::Test {
   tests::Reader _reader;
   irs::FunctionFieldOptions _field_options{SketchedColumns,
                                            tests::MakeNormColumnIdProvider(),
-                                           DEFAULT_ROW_GROUP_SIZE,
+                                           duckdb::DEFAULT_ROW_GROUP_SIZE,
                                            {}};
   irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
@@ -796,7 +796,7 @@ TEST_F(TermSplitTest, AThrowingStepFailsItsStatementAndLeavesNoPartFiles) {
                                 }
                                 return true;
                               }),
-      std::runtime_error);
+      irs::InternalError);
     EXPECT_EQ(std::vector<std::string>{}, out.Files());
     EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
   }
@@ -836,7 +836,7 @@ TEST_F(TermSplitTest, AnInterruptedStatementLeavesNoPartFiles) {
                                          }
                                          return true;
                                        }),
-               duckdb::InterruptException);
+               irs::QueryCanceled);
   EXPECT_GE(running_steps, after.load());
   EXPECT_EQ(std::vector<std::string>{}, out.Files());
   EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
@@ -876,7 +876,7 @@ TEST_F(TermSplitTest, AnInterruptStopsTheStatementAtTheEndOfItsStep) {
                                 }
                                 return true;
                               }),
-      duckdb::InterruptException);
+      irs::QueryCanceled);
     EXPECT_EQ(recorder.RestOfStep(interrupt_at - 1), after);
     EXPECT_EQ(std::vector<std::string>{}, out.Files());
   }
@@ -919,7 +919,7 @@ TEST_F(TermSplitTest, ParkedTasksWakeWhenTheUnitRunningAloneFails) {
         });
       };
       if (throws) {
-        EXPECT_THROW(std::ignore = merge(), std::runtime_error);
+        EXPECT_THROW(std::ignore = merge(), irs::InternalError);
       } else {
         EXPECT_EQ(nullptr, merge());
       }
@@ -1020,6 +1020,63 @@ TEST_F(TermSplitTest, ASplitFieldLeftWithOneTermMatchesTheOracle) {
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
 }
 
+TEST_F(TermSplitTest, ASparseSplitFieldInAnInputWithDeletesMatchesTheOracle) {
+  Open();
+  for (size_t s = 0; s != 4; ++s) {
+    auto batch = _writer->Session();
+    for (size_t n = 0; n != 5000; ++n) {
+      auto doc = batch.Insert();
+      tests::StringField id{"id", Key(absl::StrCat("s", s, "-"), n)};
+      id.id = kIdField;
+      tests::InsertField(doc, id);
+      if (n % 4 != 0) {
+        tests::StringField tag{"tag", Key(absl::StrCat("t", s, "-"), n)};
+        tag.id = kTagField;
+        tests::InsertField(doc, tag);
+      }
+    }
+    _writer->Commit(batch);
+  }
+  std::vector<std::string> removed;
+  for (size_t n = 0; n < 5000; n += 3) {
+    removed.push_back(Key("s1-", n));
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  const auto inputs = Snapshot();
+  ASSERT_TRUE(absl::c_any_of(inputs, [](const irs::SegmentView* input) {
+    return input->HasDeletes() &&
+           input->Field(kTagField)->docs_count() != input->Docs();
+  }));
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs);
+  ASSERT_TRUE(PreparePlan(plan, 4));
+  EXPECT_LE(2, TermParts(plan)[kTagField]);
+  ASSERT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
+TEST_F(TermSplitTest, AMergeWithoutLiveDocsSplitsNoTerms) {
+  Open();
+  AddSegments(12);
+  const auto inputs = Snapshot();
+  const auto live_out = MemoryDir();
+  auto& live = MakePlan(live_out, inputs);
+  ASSERT_TRUE(PreparePlan(live, 8));
+  ASSERT_FALSE(TermParts(live).empty());
+  std::vector<std::shared_ptr<const irs::SegmentView>> deleted;
+  std::vector<const irs::SegmentView*> views;
+  for (const auto* input : inputs) {
+    views.push_back(deleted.emplace_back(AllDeleted(*input)).get());
+  }
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, views);
+  ASSERT_TRUE(PreparePlan(plan, 8));
+  EXPECT_EQ(0, plan.Docs());
+  EXPECT_TRUE(TermParts(plan).empty());
+  EXPECT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+}
+
 TEST_F(TermSplitTest, CutsBalanceTermCountsWhateverTheTermLengths) {
   const std::vector<size_t> sizes{40000, 12000, 3000, 500, 1};
   std::mt19937_64 rng{7};
@@ -1114,8 +1171,8 @@ TEST_F(TermSplitTest, NumbersSplitUnlessTheyBuildRangeLevels) {
 }
 
 TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
-  _writer = OpenWriter(
-    _dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, IvfColumns, {}, IvfAnns()));
+  _writer = OpenWriter(_dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                           IvfColumns, {}, IvfAnns()));
   const auto type =
     duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kVectorDim);
   std::mt19937_64 rng{17};
@@ -1139,8 +1196,8 @@ TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
   }
   const auto inputs = Snapshot();
   const irs::FunctionFieldOptions ivf_options{
-    IvfColumns, tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
-    IvfAnns()};
+    IvfColumns, tests::MakeNormColumnIdProvider(),
+    duckdb::DEFAULT_ROW_GROUP_SIZE, IvfAnns()};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, nullptr, {}, true, nullptr, &ivf_options);
   ASSERT_TRUE(PreparePlan(plan, 4));

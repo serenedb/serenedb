@@ -15,7 +15,8 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/statistics/base.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -74,6 +75,17 @@ static bool BoundCastCanThrow(const BoundCastInfo& bound_cast,
   return BoundCastExpression::CastCanThrow(source_type, target_type, try_cast);
 }
 
+template<typename FUNC>
+static void SetCastProperties(FUNC& function, const BoundCastInfo& bound_cast,
+                              const LogicalType& source_type,
+                              const LogicalType& target_type, bool try_cast) {
+  if (BoundCastCanThrow(bound_cast, source_type, target_type, try_cast)) {
+    function.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
+  }
+  SetCastNullHandling(function, target_type);
+  function.SetParallelUnsafe(bound_cast.IsParallelUnsafe());
+}
+
 struct CastFunctionData : public FunctionData {
   CastFunctionData(LogicalType source_type_p, LogicalType target_type_p,
                    BoundCastInfo bound_cast_p, bool try_cast_p,
@@ -129,9 +141,10 @@ void CastFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   parameters.source_location = child.GetQueryLocation();
   if (!cast_data.bound_cast.Cast(source, result, count, parameters) &&
       !cast_data.try_cast) {
-    throw InternalException("Casting %s to %s failed without an error",
-                            cast_data.source_type.ToString(),
-                            cast_data.target_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Casting ", cast_data.source_type.ToString(), " to ",
+              cast_data.target_type.ToString(), " failed without an error"));
   }
 }
 
@@ -139,9 +152,6 @@ static std::unique_ptr<FunctionLocalState> CastInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
   auto& cast_data = downCast<CastFunctionData>(*bind_data);
-  if (!cast_data.bound_cast.HasInitLocalState()) {
-    return nullptr;
-  }
   auto context_ptr = state.root.executor->HasContext()
                        ? &state.root.executor->GetContext()
                        : nullptr;
@@ -153,7 +163,8 @@ static std::unique_ptr<FunctionLocalState> CastInitLocalState(
 
 static std::unique_ptr<FunctionData> BindCastFun(
   BindScalarFunctionInput& input) {
-  throw InvalidInputException("Cast function cannot be called directly");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Cast function cannot be called directly"));
 }
 
 static std::unique_ptr<BaseStatistics> CastPropagateStatistics(
@@ -195,10 +206,7 @@ static std::unique_ptr<FunctionData> CastFunctionDeserialize(
   auto bound_cast =
     is_default_cast ? BindDefaultCastScalarFunction(source_type, target_type)
                     : BindCastScalarFunction(context, source_type, target_type);
-  if (BoundCastCanThrow(bound_cast, source_type, target_type, try_cast)) {
-    function.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
-  }
-  SetCastNullHandling(function, target_type);
+  SetCastProperties(function, bound_cast, source_type, target_type, try_cast);
   return std::make_unique<CastFunctionData>(
     source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
 }
@@ -228,17 +236,12 @@ static std::unique_ptr<Expression> CreateCastExpression(
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(child));
 
-  auto can_throw =
-    BoundCastCanThrow(bound_cast, source_type, target_type, try_cast);
-  auto function_data = std::make_unique<CastFunctionData>(
-    source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
-
   auto scalar_function = CastFun::GetFunction();
   scalar_function.SetReturnType(target_type);
-  if (can_throw) {
-    scalar_function.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
-  }
-  SetCastNullHandling(scalar_function, target_type);
+  SetCastProperties(scalar_function, bound_cast, source_type, target_type,
+                    try_cast);
+  auto function_data = std::make_unique<CastFunctionData>(
+    source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
 
   BoundScalarFunction bound_function(scalar_function);
   bound_function.GetArguments() = {source_type};
@@ -286,26 +289,6 @@ bool BoundCastExpression::CanThrowBesidesAnnotations(const Expression& expr) {
            downCast<BoundFunctionExpression>(expr).NodeCanThrow() &&
            !AnnotatesPredicate(expr)) ||
           ExpressionIterator::AnyChild(expr, CanThrowBesidesAnnotations));
-}
-
-const Expression& BoundCastExpression::Child(
-  const BoundFunctionExpression& cast_expr) {
-  return *cast_expr.GetChildren()[0];
-}
-
-std::unique_ptr<Expression>& BoundCastExpression::ChildMutable(
-  BoundFunctionExpression& cast_expr) {
-  return cast_expr.GetChildrenMutable()[0];
-}
-
-const LogicalType& BoundCastExpression::TargetType(
-  const BoundFunctionExpression& cast_expr) {
-  return cast_expr.GetReturnType();
-}
-
-LogicalType BoundCastExpression::SourceType(
-  const BoundFunctionExpression& cast_expr) {
-  return Child(cast_expr).GetReturnType();
 }
 
 bool BoundCastExpression::IsTryCast(const BoundFunctionExpression& cast_expr) {

@@ -56,44 +56,6 @@ bool IsRoleMember(std::string_view member, std::string_view group) {
   return other && access && access->BelongsTo(other->header.oid);
 }
 
-std::optional<uint32_t> PeerUid(int fd) {
-#if defined(__APPLE__)
-  uid_t uid = 0;
-  gid_t gid = 0;
-  if (getpeereid(fd, &uid, &gid) != 0) {
-    return std::nullopt;
-  }
-  return uid;
-#else
-  ucred credentials{};
-  socklen_t length = sizeof(credentials);
-  if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) != 0) {
-    return std::nullopt;
-  }
-  return credentials.uid;
-#endif
-}
-
-std::string LocalUserName(uint32_t uid) {
-  passwd entry{};
-  passwd* found = nullptr;
-  std::string buffer;
-  for (size_t size = 1024; size <= size_t{1} << 20; size *= 2) {
-    buffer.resize_and_overwrite(size, [](char*, size_t n) { return n; });
-    const int error =
-      getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &found);
-    if (error == ERANGE) {
-      continue;
-    }
-    if (error == 0 && found) {
-      return found->pw_name;
-    }
-    break;
-  }
-  SDB_INFO(GENERAL, "local user with ID ", uid, " does not exist");
-  return {};
-}
-
 std::vector<std::string> ReloadAuthConfig() {
   std::vector<std::string> errors;
   const auto reload = [&](std::string_view setting,
@@ -252,6 +214,19 @@ std::optional<Credential> CredentialOf(std::string_view user) {
 irs::pg::ScramVerifier MockScram(std::string_view user) {
   return MockScramVerifier(user,
                            backup::PositionSource::Instance().GetMockNonce());
+}
+
+bool PasswordMatches(hba::Method method, std::string_view user,
+                     std::string_view password) {
+  const auto credential = CredentialOf(user);
+  const bool usable =
+    credential && (method != hba::Method::Scram || credential->scram);
+  const auto verify = [&](const Credential& stored) {
+    return VerifyCleartext(stored, user, password);
+  };
+  const bool matches =
+    usable ? verify(*credential) : verify({.scram = MockScram(user)});
+  return usable && matches;
 }
 
 LoginMark::LoginMark()

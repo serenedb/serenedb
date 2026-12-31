@@ -11,14 +11,34 @@
 
 #include "server/planner/expression/expression.hpp"
 
-#include "iresearch/types/hash.hpp"
+#include <absl/container/inlined_vector.h>
+
 #include "iresearch/types/statistics/base.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "server/parser/expression_util.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 
 namespace duckdb {
+namespace {
+
+bool IsNeverFoldable(ExpressionClass expression_class) {
+  switch (expression_class) {
+    case ExpressionClass::BOUND_AGGREGATE:
+    case ExpressionClass::BOUND_COLUMN_REF:
+    case ExpressionClass::BOUND_DEFAULT:
+    case ExpressionClass::BOUND_LAMBDA_REF:
+    case ExpressionClass::BOUND_PARAMETER:
+    case ExpressionClass::BOUND_REF:
+    case ExpressionClass::BOUND_SUBQUERY:
+    case ExpressionClass::BOUND_UNNEST:
+    case ExpressionClass::BOUND_WINDOW:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
 
 Expression::Expression(ExpressionType type, ExpressionClass expression_class,
                        LogicalType return_type)
@@ -51,7 +71,9 @@ bool Expression::IsScalar() const {
 }
 
 bool Expression::IsVolatile() const {
-  return IsVolatile([](const Expression& child) { return child.IsVolatile(); });
+  return IsNodeVolatile() ||
+         ExpressionIterator::AnyChild(
+           *this, [](const Expression& child) { return child.IsVolatile(); });
 }
 
 bool Expression::IsConsistent() const {
@@ -95,35 +117,19 @@ bool Expression::PropagatesNullValues() const {
   });
 }
 
-bool Expression::IsNeverFoldable(ExpressionClass expression_class) {
-  switch (expression_class) {
-    case ExpressionClass::BOUND_AGGREGATE:
-    case ExpressionClass::BOUND_COLUMN_REF:
-    case ExpressionClass::BOUND_DEFAULT:
-    case ExpressionClass::BOUND_LAMBDA_REF:
-    case ExpressionClass::BOUND_PARAMETER:
-    case ExpressionClass::BOUND_REF:
-    case ExpressionClass::BOUND_SUBQUERY:
-    case ExpressionClass::BOUND_UNNEST:
-    case ExpressionClass::BOUND_WINDOW:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool Expression::IsFoldable() const {
-  if (ExpressionIterator::AnyChild(*this, [](const Expression& child) {
-        if (!IsNeverFoldable(child.GetExpressionClass())) {
-          return false;
-        }
-        D_ASSERT(!child.IsFoldable());
-        return true;
-      })) {
-    return false;
+  // level by level, because a column tends to be near the top of an expression
+  // however deep it is
+  absl::InlinedVector<const Expression*, 16> nodes{this};
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto& node = *nodes[i];
+    if (IsNeverFoldable(node.GetExpressionClass()) || node.IsNodeVolatile()) {
+      return false;
+    }
+    ExpressionIterator::EnumerateChildren(
+      node, [&](const Expression& child) { nodes.push_back(&child); });
   }
-  return ExpressionIterator::AllChild(
-    *this, [](const Expression& child) { return child.IsFoldable(); });
+  return true;
 }
 
 bool Expression::HasParameter() const {
@@ -140,9 +146,20 @@ hash_t Expression::Hash() const {
   return Hash([](const Expression& child) { return child.Hash(); });
 }
 
-hash_t Expression::NodeHash() const {
-  return CombineHash(duckdb::Hash<uint32_t>(static_cast<uint32_t>(type)),
-                     return_type.Hash());
+void Expression::HashNode(absl::Hasher& hasher) const {
+  hasher.Add(type, return_type);
+}
+
+idx_t Expression::CountNodes(const idx_t limit) const {
+  idx_t nodes = 1;
+  if (nodes > limit) {
+    return nodes;
+  }
+  ExpressionIterator::AnyChild(*this, [&](const Expression& child) {
+    nodes += child.CountNodes(limit - nodes);
+    return nodes > limit;
+  });
+  return nodes;
 }
 
 bool Expression::Equals(const std::unique_ptr<Expression>& left,

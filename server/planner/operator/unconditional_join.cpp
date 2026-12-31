@@ -23,25 +23,15 @@ LogicalUnconditionalJoin::LogicalUnconditionalJoin(
   children.push_back(std::move(right));
 }
 
-std::vector<ColumnBinding> LogicalUnconditionalJoin::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalUnconditionalJoin::GetBindingChild() {
-  return children[0].get();
-}
-
 void LogicalUnconditionalJoin::DeriveColumnBindings(
   std::vector<ColumnBinding>& bindings) {
   auto right_bindings = children[1]->GetColumnBindings();
-  bindings.insert(bindings.end(), right_bindings.begin(), right_bindings.end());
+  bindings.append_range(right_bindings);
 }
 
 void LogicalUnconditionalJoin::ResolveTypes() {
-  types.insert(types.end(), children[0]->types.begin(),
-               children[0]->types.end());
-  types.insert(types.end(), children[1]->types.begin(),
-               children[1]->types.end());
+  types.append_range(children[0]->types);
+  types.append_range(children[1]->types);
 }
 
 }  // namespace duckdb

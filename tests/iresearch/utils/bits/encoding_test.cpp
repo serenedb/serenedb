@@ -21,13 +21,14 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <cstring>
 #include <random>
 
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/utils/bits/swar.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -109,7 +110,7 @@ TEST(encoding_test,
   ASSERT_EQ(0, EncodingUtil::TryDecodeUnsignedLEB128(bytes.data(), bytes.size(),
                                                      decoded));
   ASSERT_THROW(EncodingUtil::DecodeUnsignedLEB128(bytes.data(), decoded),
-               duckdb::IOException);
+               irs::DataCorrupted);
   bytes[1] = 0x01;
   uint8_t small;
   ASSERT_EQ(2, EncodingUtil::TryDecodeUnsignedLEB128(bytes.data(), bytes.size(),
@@ -176,6 +177,12 @@ void CheckDecimal(std::mt19937_64& random,
     const bool fits = value >= minimum && value <= maximum;
     const auto bytes = BigEndian(value);
     const auto* end = bytes.data() + bytes.size();
+    if (T exact; fits && duckdb::Hugeint::TryCast(value, exact)) {
+      uint8_t shortest[sizeof(hugeint_t)];
+      const auto size = Decimal::EncodeShortest(exact, shortest);
+      ASSERT_EQ(MinimalSize(value, end), size) << value.ToString();
+      ASSERT_EQ(0, std::memcmp(end - size, shortest, size)) << value.ToString();
+    }
     for (idx_t size = MinimalSize(value, end); size <= bytes.size();
          size += 1 + random() % 4) {
       T decoded;

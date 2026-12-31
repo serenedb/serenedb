@@ -34,10 +34,11 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/network/http/client_settings.hpp"
 #include "server/remote/cloud/aws/credentials.hpp"
@@ -146,15 +147,17 @@ duckdb::Value OptionsToStruct(const duckdb::CreateSecretInput& input) {
 
 bool Refreshes(const duckdb::CreateSecretInput& input, bool fallback) {
   const auto text = Option(input, "refresh");
-  const auto value = absl::AsciiStrToLower(text);
-  if (value.empty()) {
+  if (text.empty()) {
     return fallback;
   }
-  if (value == "auto" || value == "true" || value == "on" || value == "1") {
+  if (absl::EqualsIgnoreCase(text, "auto")) {
     return true;
   }
-  if (value == "none" || value == "false" || value == "off" || value == "0") {
+  if (absl::EqualsIgnoreCase(text, "none")) {
     return false;
+  }
+  if (bool refresh = false; duckdb::TryCastStringBool(text, refresh, false)) {
+    return refresh;
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -265,12 +268,15 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateFromChain(
       "statement, adding a region to your profile in ~/.aws/config or "
       "configure the AWS_REGION or AWS_DEFAULT_REGION environment variables.");
   }
-  const auto credentials = aws::SharedProvider(options)->Current();
+  const bool pending = input.creating && validation == "none";
+  const auto credentials =
+    pending ? nullptr : aws::SharedProvider(options)->Current();
   if (!credentials && validation != "none") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(ChainError(options)));
   }
   auto secret = MakeSecret(input);
+  secret->pending = pending;
   auto& values = secret->secret_map;
   if (!options.region.empty()) {
     values.try_emplace("region", options.region);

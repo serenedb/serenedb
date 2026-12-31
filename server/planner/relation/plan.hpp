@@ -45,6 +45,7 @@
 #include "server/planner/tableref/at_clause.hpp"
 #include "server/storage/column_segment_info.hpp"
 #include "server/storage/keys/conflict_target.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::connector {
 

@@ -1543,7 +1543,7 @@ std::vector<KeyProbe::Segment> OwnSegments(const StoreWrites& w,
   return segments;
 }
 
-// The keys of the rows of `w` under `field` that are not committed yet.
+// The references under `spec` of the rows of `w` that are not committed yet.
 std::vector<duckdb::string_t> OwnReferences(const StoreWrites& w,
                                             const KeySpec& spec,
                                             const LiveSegments& live,

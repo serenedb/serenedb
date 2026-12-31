@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/copy/batch_copy_to_file.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -29,12 +31,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op) {
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
                                                     PhysicalOperator& plan) {
-  if (op.use_tmp_file) {
-    auto& fs = FileSystem::GetFileSystem(context);
-    auto path = StringUtil::GetFilePath(op.file_path);
-    auto base = StringUtil::GetFileName(op.file_path);
-    op.file_path = fs.JoinPath(path, absl::StrCat("tmp_", base));
-  }
   bool preserve_insertion_order =
     PhysicalPlanGenerator::PreserveInsertionOrder(context, plan);
   bool supports_batch_index =
@@ -49,8 +45,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
       op.partition_output || !op.partition_columns.empty() ||
       !op.order_columns.empty()) {
     if (op.preserve_order == PreserveOrderType::PRESERVE_ORDER) {
-      throw InvalidInputException(
-        "PRESERVE_ORDER is not supported with these parameters");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("PRESERVE_ORDER is not supported with these parameters"));
     }
     // hive-partitioning/per-thread output does not care about insertion order,
     // and does not support batch indexes
@@ -64,8 +61,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
   }
   if (mode == CopyFunctionExecutionMode::BATCH_COPY_TO_FILE) {
     if (!supports_batch_index) {
-      throw InternalException(
-        "BATCH_COPY_TO_FILE can only be used if batch indexes are supported");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("BATCH_COPY_TO_FILE can only be used if batch "
+                              "indexes are supported"));
     }
     // batched copy to file
     auto& copy = Make<PhysicalBatchCopyToFile>(
@@ -73,7 +71,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
 
     auto& cast_copy = downCast<PhysicalBatchCopyToFile>(copy);
     cast_copy.file_path = op.file_path;
-    cast_copy.use_tmp_file = op.use_tmp_file;
+    cast_copy.temp_file = op.temp_file;
     cast_copy.children.push_back(plan);
     cast_copy.return_type = op.return_type;
     cast_copy.write_empty_file = op.write_empty_file;
@@ -90,7 +88,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
 
   auto& cast_copy = downCast<PhysicalCopyToFile>(copy);
   cast_copy.file_path = op.file_path;
-  cast_copy.use_tmp_file = op.use_tmp_file;
+  cast_copy.temp_file = op.temp_file;
   cast_copy.overwrite_mode = op.overwrite_mode;
   cast_copy.filename_pattern = op.filename_pattern;
   cast_copy.file_extension = op.file_extension;

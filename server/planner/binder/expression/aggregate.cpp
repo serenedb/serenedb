@@ -19,6 +19,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/binder.hpp"
@@ -37,17 +39,17 @@
 namespace duckdb {
 
 void FunctionalDependencies::AddValue(const Expression& expression) {
-  dependencies[expression.Hash()].push_back({expression, true});
+  dependencies[{expression.Hash()}].push_back({expression, true});
 }
 
 void FunctionalDependencies::AddKey(const Expression& expression) {
   const bool same_value =
     !TypeVisitor::EqualValuesCanDiffer(expression.GetReturnType());
-  dependencies[expression.Hash()].push_back({expression, same_value});
+  dependencies[{expression.Hash()}].push_back({expression, same_value});
 }
 
 void FunctionalDependencies::Remove(const Expression& expression) {
-  auto entry = dependencies.find(expression.Hash());
+  auto entry = dependencies.find(irs::containers::HashKey{expression.Hash()});
   D_ASSERT(entry != dependencies.end());
   auto& candidates = entry->second;
   for (idx_t i = 0; i < candidates.size(); i++) {
@@ -87,7 +89,7 @@ hash_t FunctionalDependencies::Visit(const Expression& expression,
   if (is_computed) {
     return hash;
   }
-  auto entry = dependencies.find(hash);
+  auto entry = dependencies.find(irs::containers::HashKey{hash});
   if (entry != dependencies.end()) {
     for (auto& known : entry->second) {
       if (expression.Equals(known.expression)) {
@@ -116,8 +118,9 @@ static Value NegatePercentileValue(const Value& v, const bool desc) {
 
   const auto frac = v.GetValue<double>();
   if (frac < 0 || frac > 1) {
-    throw BinderException(
-      "PERCENTILEs can only take parameters in the range [0, 1]");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("PERCENTILEs can only take parameters in the range [0, 1]"));
   }
 
   if (!desc) {
@@ -163,7 +166,8 @@ static void NegatePercentileFractions(ClientContext& context,
       values.push_back(NegatePercentileValue(element_val, desc));
     }
     if (values.empty()) {
-      throw BinderException("Empty list in percentile not allowed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Empty list in percentile not allowed"));
     }
     bound = std::make_unique<BoundConstantExpression>(Value::LIST(values));
   } else {
@@ -181,24 +185,29 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
                          depth);
   }
   if (inside_try) {
-    throw BinderException(
-      "aggregates are not allowed inside the TRY expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_GROUPING_ERROR),
+      ERR_MSG("aggregates are not allowed inside the TRY expression"),
+      CURSOR_POS(aggr));
   }
   // PG-compat: report "nested" before the FILTER-specific message. The
   // canonical PG error for `COUNT(x) FILTER (WHERE SUM(y) > 5)` is
   // "aggregate function calls cannot be nested", not the FILTER-specific
   // variant DuckDB introduced.
   if (inside_aggregate) {
-    throw BinderException(aggr, "aggregate function calls cannot be nested");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+                    ERR_MSG("aggregate function calls cannot be nested"),
+                    CURSOR_POS(aggr));
   }
   if (inside_aggregate_filter) {
-    throw BinderException(aggr,
-                          "aggregate functions are not allowed in FILTER");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+                    ERR_MSG("aggregate functions are not allowed in FILTER"),
+                    CURSOR_POS(aggr));
   }
   // first bind the child of the aggregate expression (if any)
   this->bound_aggregate = true;
   std::unique_ptr<Expression> bound_filter;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 
   inside_aggregate_filter = true;
   this->inside_aggregate = true;
@@ -251,13 +260,14 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
           auto order_by_non_integer_literal =
             Settings::Get<OrderByNonIntegerLiteralSetting>(context);
           if (!order_by_non_integer_literal) {
-            throw BinderException(
-              *order.expression,
-              "ORDER BY non-integer literal has no effect.\n* SET "
-              "order_by_non_integer_literal=true to "
-              "allow this behavior.\n\nPerhaps you misplaced ORDER BY; ORDER "
-              "BY must appear "
-              "after all regular arguments of the aggregate.");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_SYNTAX_ERROR),
+              ERR_MSG(
+                "ORDER BY non-integer literal has no effect.\n* SET "
+                "order_by_non_integer_literal=true to allow this "
+                "behavior.\n\nPerhaps you misplaced ORDER BY; ORDER BY must "
+                "appear after all regular arguments of the aggregate."),
+              CURSOR_POS(*order.expression));
           }
         }
       }
@@ -265,7 +275,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     }
   }
 
-  if (!error.HasError() && ordered_set_agg && !bound_arguments.empty()) {
+  if (!error && ordered_set_agg && !bound_arguments.empty()) {
     NegatePercentileFractions(
       context, bound_arguments.back(),
       negate_fractions &&
@@ -274,7 +284,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
 
   inside_aggregate = false;
   TruncateBoundColumns(initial_bound_column_count);
-  if (error.HasError()) {
+  if (error) {
     // the arguments decided that this level owns the aggregate, so a child that
     // does not bind here is an error
     return BindResult(std::move(error));
@@ -332,9 +342,10 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     }
 
     if (!in_args) {
-      throw BinderException(
-        "In a DISTINCT aggregate, ORDER BY expressions must appear in the "
-        "argument list");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                      ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions "
+                              "must appear in the argument list"),
+                      CURSOR_POS(aggr));
     }
   }
 
@@ -345,20 +356,19 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     aggr.Distinct() ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT);
   // No function found, throw an error
   if (!aggregate) {
-    error.AddQueryLocation(aggr);
-    error.Throw();
+    SetLocation(*error, aggr);
+    irs::ThrowSqlError(std::move(*error));
   }
 
   // If the function cannot be used as an aggregate, but can be used as a window
   // function, throw a specific error message
   if (!aggregate->Function().CanAggregate() &&
       aggregate->Function().CanWindow()) {
-    auto msg =
-      absl::StrCat("Function ", SQLQuotedIdentifier::ToString(func.header.name),
-                   " can only be used as a window function");
-    error = BinderException(msg);
-    error.AddQueryLocation(aggr);
-    error.Throw();
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("Function ", SQLQuotedIdentifier::ToString(func.header.name),
+              " can only be used as a window function"),
+      CURSOR_POS(aggr));
   }
 
   // attach the ORDER BY before the state export: an ordered aggregate's
@@ -369,17 +379,12 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   }
 
   // check for all the aggregates if this aggregate already exists
-  ProjectionIndex aggr_index;
-  auto entry = node.aggregate_map.find(*aggregate);
-  if (entry == node.aggregate_map.end()) {
+  const auto [entry, inserted] = node.aggregate_map.try_emplace(
+    ExpressionKey(*aggregate), node.aggregates.size());
+  const auto aggr_index = entry->second;
+  if (inserted) {
     // new aggregate: insert into aggregate list
-    auto& aggr_ref = *aggregate;
-    aggr_index =
-      ColumnBinding::PushExpression(node.aggregates, std::move(aggregate));
-    node.aggregate_map[aggr_ref] = aggr_index;
-  } else {
-    // duplicate aggregate: simplify refer to this aggregate
-    aggr_index = entry->second;
+    node.aggregates.push_back(std::move(aggregate));
   }
   auto& bound_aggr = *node.aggregates[aggr_index];
 

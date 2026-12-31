@@ -12,6 +12,8 @@
 #include <cctype>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -61,9 +63,10 @@ std::unique_ptr<FunctionData> StrfTimeBindFunction(
     std::string error =
       StrTimeFormat::ParseFormatSpecifier(format_string, format);
     if (!error.empty()) {
-      throw InvalidInputException(*format_arg,
-                                  "Failed to parse format specifier %s: %s",
-                                  format_string, error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                      ERR_MSG("Failed to parse format specifier ",
+                              format_string, ": ", error),
+                      CURSOR_POS(*format_arg));
     }
   }
   return std::make_unique<StrfTimeBindData>(format, format_string, is_null);
@@ -180,8 +183,9 @@ struct StrpTimeFunction {
           return StrpTimeResult<T>(result);
         }
       }
-      throw InvalidInputException(
-        result.FormatError(input.AsView(), info.formats[0].format_specifier));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                      ERR_MSG(result.FormatError(
+                        input.AsView(), info.formats[0].format_specifier)));
     });
   }
 
@@ -225,9 +229,10 @@ struct StrpTimeFunction {
       std::string error =
         StrTimeFormat::ParseFormatSpecifier(format_string, format);
       if (!error.empty()) {
-        throw InvalidInputException(*arguments[0],
-                                    "Failed to parse format specifier %s: %s",
-                                    format_string, error);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                        ERR_MSG("Failed to parse format specifier ",
+                                format_string, ": ", error),
+                        CURSOR_POS(*arguments[0]));
       }
       if (format.HasFormatSpecifier(StrTimeSpecifier::NANOSECOND_PADDED)) {
         if (format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET)) {
@@ -247,8 +252,9 @@ struct StrpTimeFunction {
     } else if (format_value.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
       const auto& children = ListValue::GetChildren(format_value);
       if (children.empty()) {
-        throw InvalidInputException(*arguments[0],
-                                    "strptime format list must not be empty");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("strptime format list must not be empty"),
+                        CURSOR_POS(*arguments[0]));
       }
       std::vector<std::string> format_strings;
       std::vector<StrpTimeFormat> formats;
@@ -261,9 +267,10 @@ struct StrpTimeFunction {
         std::string error =
           StrTimeFormat::ParseFormatSpecifier(format_string, format);
         if (!error.empty()) {
-          throw InvalidInputException(*arguments[0],
-                                      "Failed to parse format specifier %s: %s",
-                                      format_string, error);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                          ERR_MSG("Failed to parse format specifier ",
+                                  format_string, ": ", error),
+                          CURSOR_POS(*arguments[0]));
         }
         has_offset =
           has_offset || format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET);
@@ -292,8 +299,9 @@ struct StrpTimeFunction {
       }
       return std::make_unique<StrpTimeBindData>(formats, format_strings);
     } else {
-      throw InvalidInputException(*arguments[0],
-                                  "strptime format must be a string");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("strptime format must be a string"),
+                      CURSOR_POS(*arguments[0]));
     }
   }
 };

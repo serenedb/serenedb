@@ -38,7 +38,7 @@
 
 namespace duckdb {
 
-void ParsedExpressionIterator::EnumerateChildren(
+IRS_NO_INLINE void ParsedExpressionIterator::EnumerateChildren(
   const ParsedExpression& expression,
   absl::FunctionRef<void(const ParsedExpression& child)> callback) {
   StackDepth::Check();
@@ -47,7 +47,7 @@ void ParsedExpressionIterator::EnumerateChildren(
   }
 }
 
-void ParsedExpressionIterator::EnumerateChildren(
+IRS_NO_INLINE void ParsedExpressionIterator::EnumerateChildren(
   ParsedExpression& expr,
   absl::FunctionRef<void(ParsedExpression& child)> callback) {
   EnumerateChildren(expr, [&](std::unique_ptr<ParsedExpression>& child) {
@@ -56,7 +56,7 @@ void ParsedExpressionIterator::EnumerateChildren(
   });
 }
 
-void ParsedExpressionIterator::EnumerateChildren(
+IRS_NO_INLINE void ParsedExpressionIterator::EnumerateChildren(
   ParsedExpression& expr,
   absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)> callback) {
   StackDepth::Check();
@@ -201,8 +201,8 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
     case TableReferenceType::INVALID:
     case TableReferenceType::CTE:
     case TableReferenceType::BOUND_TABLE_REF:
-      throw NotImplementedException(
-        "TableRef type not implemented for traversal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("TableRef type not implemented for traversal"));
   }
   ref_callback(ref);
 }
@@ -373,8 +373,8 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     default:
-      throw NotImplementedException(
-        "QueryNode type not implemented for traversal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("QueryNode type not implemented for traversal"));
   }
 
   if (!node.modifiers.empty()) {

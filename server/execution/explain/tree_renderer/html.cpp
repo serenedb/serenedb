@@ -219,7 +219,7 @@ static std::string HighlightSQL(const std::string& sql) {
   std::vector<SimplifiedToken> tokens;
   try {
     tokens = Parser::Tokenize(sql);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     // tokenization can throw on invalid SQL - fall back to escaped plain text
     return HTML_ESCAPER.Escaped(sql);
   }
@@ -286,7 +286,7 @@ void HTMLTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
     query_timings.emplace_back(entry.first,
                                static_cast<double>(entry.second) / 1e9);
   }
-  has_query_metrics = true;
+  has_query_metrics = parts.summary;
   profiler.RenderProfilingNodeTree(*this, ss);
 }
 

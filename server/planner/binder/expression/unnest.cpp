@@ -17,6 +17,9 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -27,6 +30,7 @@
 #include "server/parser/expression/star.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/column_qualifier.hpp"
+#include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -151,7 +155,8 @@ void ThrowIfUnnestInLambda(const BoundUnnestMap& unnests,
   for (auto& [_, unnest] : unnests) {
     if (unnest.index == column_binding.table_index &&
         column_binding.column_index < unnest.expressions.size()) {
-      throw BinderException("UNNEST in lambda expressions is not supported");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("UNNEST in lambda expressions is not supported"));
     }
   }
 }
@@ -166,19 +171,14 @@ static void AddUnnestExpression(Binder& binder, BoundUnnestMap& unnests,
                                 std::unique_ptr<BoundUnnestExpression> result,
                                 TableIndex& unnest_table_index,
                                 ProjectionIndex& unnest_column_index) {
-  auto entry = unnests.find(current_level);
-  if (entry == unnests.end()) {
-    BoundUnnestNode unnest_node;
+  const auto [entry, is_new] = unnests.try_emplace(current_level);
+  auto& unnest_node = entry->second;
+  if (is_new) {
     unnest_node.index = binder.GenerateTableIndex();
-    unnest_table_index = unnest_node.index;
-    unnest_column_index =
-      ColumnBinding::PushExpression(unnest_node.expressions, std::move(result));
-    unnests.emplace(current_level, std::move(unnest_node));
-  } else {
-    unnest_table_index = entry->second.index;
-    unnest_column_index = ColumnBinding::PushExpression(
-      entry->second.expressions, std::move(result));
   }
+  unnest_table_index = unnest_node.index;
+  unnest_column_index =
+    ColumnBinding::PushExpression(unnest_node.expressions, std::move(result));
 }
 
 enum class StructUnnestHandling : uint8_t {
@@ -217,21 +217,25 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
                               bool root_expression) {
   // bind the children of the function expression
   if (depth > 0) {
-    return BindResult(BinderException(
-      function, "UNNEST() for correlated expressions is not supported yet"));
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("UNNEST() for correlated expressions is not supported yet"),
+      CURSOR_POS(function));
   }
 
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   if (function.GetArguments().empty()) {
-    return BindResult(
-      BinderException(function, "UNNEST() requires at least one argument"));
+    return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("UNNEST() requires at least one argument"),
+                      CURSOR_POS(function));
   }
 
   if (function.Distinct() || function.Filter() ||
       !function.OrderBy()->orders.empty()) {
-    throw InvalidInputException(
-      "\"DISTINCT\", \"FILTER\", and \"ORDER BY\" are not "
-      "applicable to \"UNNEST\"");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("\"DISTINCT\", \"FILTER\", and \"ORDER BY\" are "
+                            "not applicable to \"UNNEST\""),
+                    CURSOR_POS(function));
   }
 
   // All unnamed args are list args (come first), named args are keyword params
@@ -241,8 +245,9 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
     num_list_args++;
   }
   if (num_list_args == 0) {
-    return BindResult(
-      BinderException(function, "UNNEST() requires at least one argument"));
+    return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("UNNEST() requires at least one argument"),
+                      CURSOR_POS(function));
   }
 
   // Parse keyword arguments (recursive, max_depth, keep_parent_names)
@@ -251,36 +256,46 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
   bool keep_parent_names = false;
   for (idx_t i = num_list_args; i < args.size(); i++) {
     if (args[i].GetExpression().HasParameter()) {
-      throw ParameterNotAllowedException(
-        "Parameter not allowed in unnest parameter");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Parameter not allowed in unnest parameter"),
+                      CURSOR_POS(args[i].GetExpression()));
     }
     auto alias = absl::AsciiStrToLower(args[i].GetName().GetIdentifierName());
     auto const_child =
       expression_binder.BindChild(args[i].GetExpressionMutable(), depth, error);
-    if (error.HasError()) {
+    if (error) {
       return BindResult(std::move(error));
     }
     if (!const_child->IsFoldable()) {
-      throw BinderException(
-        function, "UNNEST parameter \"%s\" must be a constant", alias);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+        ERR_MSG("UNNEST parameter \"", alias, "\" must be a constant"),
+        CURSOR_POS(function));
     }
     auto value =
       ExpressionExecutor::EvaluateScalar(context, *const_child, true);
     if (value.IsNull()) {
-      throw BinderException(function, "UNNEST parameter \"%s\" cannot be NULL",
-                            alias);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("UNNEST parameter \"", alias, "\" cannot be NULL"),
+        CURSOR_POS(function));
     }
     if (alias == "recursive") {
       recursive = value.GetValue<bool>();
     } else if (alias == "max_depth") {
       max_depth_opt = value.GetValue<uint32_t>();
       if (max_depth_opt.GetIndex() == 0) {
-        throw BinderException("UNNEST cannot have a max depth of 0");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("UNNEST cannot have a max depth of 0"),
+                        CURSOR_POS(function));
       }
     } else if (alias == "keep_parent_names") {
       keep_parent_names = value.GetValue<bool>();
     } else {
-      throw BinderException("Unsupported parameter \"%s\" for unnest", alias);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+        ERR_MSG("Unsupported parameter \"", alias, "\" for unnest"),
+        CURSOR_POS(function));
     }
   }
   idx_t max_depth = max_depth_opt.IsValid() ? max_depth_opt.GetIndex()
@@ -292,14 +307,17 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
   // (PG-compatible)
   if (num_list_args > 1) {
     if (!root_expression) {
-      return BindResult(
-        BinderException(function,
-                        "UNNEST() with multiple arguments can only be applied "
-                        "as the root element of a SELECT expression"));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("UNNEST() with multiple arguments can only be applied as the "
+                "root element of a SELECT expression"),
+        CURSOR_POS(function));
     }
     if (max_depth != 1) {
-      return BindResult(BinderException(
-        function, "recursive unnest is not supported with multiple arguments"));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("recursive unnest is not supported with multiple arguments"),
+        CURSOR_POS(function));
     }
     std::vector<std::unique_ptr<Expression>> result_exprs;
     for (idx_t i = 0; i < num_list_args; i++) {
@@ -310,7 +328,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
         bound_child = expression_binder.BindChild(
           args[i].GetExpressionMutable(), depth, error);
       }
-      if (error.HasError()) {
+      if (error) {
         return BindResult(std::move(error));
       }
       bound_child = BoundCastExpression::AddArrayCastToList(
@@ -320,7 +338,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
       LogicalType return_type;
       switch (child_type.id()) {
         case LogicalTypeId::UNKNOWN:
-          throw ParameterNotResolvedException();
+          throw irs::ParameterNotResolved{};
         case LogicalTypeId::LIST:
           return_type = ListType::GetChildType(child_type);
           break;
@@ -328,10 +346,12 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
           return_type = child_type;
           break;
         default:
-          return BindResult(BinderException(
-            function,
-            "UNNEST() can only be applied to lists, arrays and NULL, not %s",
-            child_type.ToString()));
+          return BIND_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+            ERR_MSG(
+              "UNNEST() can only be applied to lists, arrays and NULL, not ",
+              child_type.ToString()),
+            CURSOR_POS(function));
       }
 
       auto unnest_result = std::make_unique<BoundUnnestExpression>(return_type);
@@ -358,32 +378,34 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
                                         : std::vector<Identifier>{};
   auto child =
     expression_binder.BindChild(args[0].GetExpressionMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   child = BoundCastExpression::AddArrayCastToList(context, std::move(child));
   auto& child_type = child->GetReturnType();
 
   if (outer_unnest_level > 0) {
-    throw BinderException(
-      function,
-      "Nested UNNEST calls are not supported - use UNNEST(x, recursive := "
-      "true) to unnest multiple levels");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Nested UNNEST calls are not supported - use UNNEST(x, recursive "
+              ":= true) to unnest multiple levels"),
+      CURSOR_POS(function));
   }
 
   switch (child_type.id()) {
     case LogicalTypeId::UNKNOWN:
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case LogicalTypeId::LIST:
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:
     case LogicalTypeId::SQLNULL:
       break;
     default:
-      return BindResult(BinderException(
-        function,
-        "UNNEST() can only be applied to lists, structs and NULL, not %s",
-        child_type.ToString()));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+        ERR_MSG("UNNEST() can only be applied to lists, structs and NULL, not ",
+                child_type.ToString()),
+        CURSOR_POS(function));
   }
 
   idx_t list_unnests;
@@ -415,14 +437,16 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
   }
   if (struct_unnests > 0 && struct_handling == StructUnnestHandling::REJECT) {
     child = std::move(unnest_expr);
-    return BindResult(BinderException(function, struct_error));
+    return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(struct_error), CURSOR_POS(function));
   }
   if (struct_unnests > 0 && !root_expression) {
     child = std::move(unnest_expr);
-    return BindResult(
-      BinderException(function,
-                      "UNNEST() on a struct column can only be applied as the "
-                      "root element of a SELECT expression"));
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("UNNEST() on a struct column can only be applied as the root "
+              "element of a SELECT expression"),
+      CURSOR_POS(function));
   }
   // perform all LIST unnests
   auto return_type = child_type;
@@ -474,17 +498,20 @@ static BindResult BindRowsOfCall(ExpressionBinder& expression_binder,
                                  const FunctionExpression& call, idx_t depth,
                                  Rows&& rows_of_call) {
   if (depth > 0) {
-    return BindResult(BinderException(
-      call, "UNNEST() for correlated expressions is not supported yet"));
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("UNNEST() for correlated expressions is not supported yet"),
+      CURSOR_POS(call));
   }
   if (unnest_level > 0) {
-    throw BinderException(
-      call,
-      "Nested UNNEST calls are not supported - use UNNEST(x, recursive := "
-      "true) to unnest multiple levels");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Nested UNNEST calls are not supported - use UNNEST(x, recursive "
+              ":= true) to unnest multiple levels"),
+      CURSOR_POS(call));
   }
   auto rows = rows_of_call();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::unique_ptr<Expression> list;
   {
     unnest_level++;
@@ -510,7 +537,9 @@ static BindResult BindRowsOfCall(ExpressionBinder& expression_binder,
 BindResult SelectBinder::BindUnnest(FunctionExpression& function, idx_t depth,
                                     bool root_expression) {
   if (inside_window || inside_aggregate || inside_try) {
-    return BindResult(BinderException(function, UnsupportedUnnestMessage()));
+    return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(UnsupportedUnnestMessage()),
+                      CURSOR_POS(function));
   }
   UnnestBinder unnest_binder(
     *this, binder, context, node.unnests.SelectList(), unnest_level,
@@ -521,7 +550,8 @@ BindResult SelectBinder::BindUnnest(FunctionExpression& function, idx_t depth,
 
 BindResult SelectBinder::BindSet(FunctionExpression& call, idx_t depth) {
   if (inside_window || inside_aggregate || inside_try) {
-    return BindResult(BinderException(call, UnsupportedUnnestMessage()));
+    return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(UnsupportedUnnestMessage()), CURSOR_POS(call));
   }
   const bool is_item = item == &call;
   auto& unnests = node.unnests.SelectList();
@@ -529,6 +559,9 @@ BindResult SelectBinder::BindSet(FunctionExpression& call, idx_t depth) {
       depth == 0 && bound != unnests.end()) {
     for (const auto& known : bound->second.calls) {
       if (!(is_item && known.is_volatile) && known.written->Equals(call)) {
+        if (auto recorder = binder.GetRecorder()) {
+          recorder->SameAs(call, *known.written);
+        }
         auto result = known.value->Copy();
         if (!call.GetAlias().empty()) {
           result->SetAlias(call.GetAlias());
@@ -557,16 +590,16 @@ BindResult SelectBinder::BindStar(StarExpression& expr, idx_t depth,
     return ExpressionBinder::BindStar(expr, depth, root_expression);
   }
   auto parsed = expr.Expression()->Copy();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto struct_expr = BindChild(expr.ExpressionMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   if (!StructType::IsStruct(struct_expr->GetReturnType())) {
-    return BindResult(BinderException(
-      expr,
-      "Cannot extract field from expression \"%s\" because it is not a struct",
-      expr.ToString()));
+    return BIND_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                      ERR_MSG("Cannot extract field from expression \"",
+                              expr.ToString(), "\" because it is not a struct"),
+                      CURSOR_POS(expr));
   }
   const auto row_names = RowNames(*parsed);
   if (row_names.empty()) {
@@ -588,7 +621,7 @@ BindResult SelectBinder::BindStar(StarExpression& expr, idx_t depth,
     if (!source) {
       auto copy = parsed->Copy();
       source = BindChild(copy, depth, error);
-      if (error.HasError()) {
+      if (error) {
         return BindResult(std::move(error));
       }
     }
@@ -607,7 +640,9 @@ BindResult SelectBinder::BindStar(StarExpression& expr, idx_t depth,
 BindResult GroupBinder::BindUnnest(FunctionExpression& function, idx_t depth,
                                    bool root_expression) {
   if (inside_try) {
-    return BindResult(BinderException(function, UnsupportedUnnestMessage()));
+    return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(UnsupportedUnnestMessage()),
+                      CURSOR_POS(function));
   }
   UnnestBinder unnest_binder(
     *this, binder, context, node.unnests.GroupBy(), unnest_level,
@@ -618,7 +653,8 @@ BindResult GroupBinder::BindUnnest(FunctionExpression& function, idx_t depth,
 
 BindResult GroupBinder::BindSet(FunctionExpression& call, idx_t depth) {
   if (inside_try) {
-    return BindResult(BinderException(call, UnsupportedUnnestMessage()));
+    return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(UnsupportedUnnestMessage()), CURSOR_POS(call));
   }
   return BindRowsOfCall(*this, node.unnests.GroupBy(), unnest_level, call,
                         depth, [&] { return RowsOfCall(call, depth); });

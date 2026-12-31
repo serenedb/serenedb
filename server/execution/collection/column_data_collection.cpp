@@ -21,6 +21,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -970,9 +972,11 @@ ColumnDataCopyFunction ColumnDataCollection::GetCopyFunction(
           break;
         }
         default:
-          throw InternalException(
-            "Unsupported type %s for ColumnDataCollection::GetCopyFunction",
-            magic_enum::enum_name(type.InternalType()));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unsupported type ",
+                    magic_enum::enum_name(type.InternalType()),
+                    " for ColumnDataCollection::GetCopyFunction"));
       }
     });
   result.function = function;
@@ -1244,8 +1248,9 @@ Value ColumnDataCollection::GetValue(idx_t column, idx_t index) const {
   DataChunk chunk;
   InitializeScanChunk(state, chunk);
   if (!Seek(index, state, chunk)) {
-    throw InternalException(
-      "ColumnDataCollection::GetValue - row %llu is out of range", index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ColumnDataCollection::GetValue - row ", index,
+                            " is out of range"));
   }
   return chunk.GetValue(0, index - state.current_row_index);
 }
@@ -1258,8 +1263,10 @@ void ColumnDataCollection::Combine(ColumnDataCollection& other) {
     return;
   }
   if (types != other.types) {
-    throw InternalException(
-      "Attempting to combine ColumnDataCollections with mismatching types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to combine ColumnDataCollections with mismatching types"));
   }
   this->count += other.count;
   segments.append_range(std::views::as_rvalue(other.segments));
@@ -1269,8 +1276,10 @@ void ColumnDataCollection::Combine(ColumnDataCollection& other) {
 
 void ColumnDataCollection::Swap(ColumnDataCollection& other) {
   if (types != other.types) {
-    throw InternalException(
-      "Attempting to swap ColumnDataCollections with mismatching types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to swap ColumnDataCollections with mismatching types"));
   }
   std::swap(allocator, other.allocator);
   std::swap(types, other.types);
@@ -1304,7 +1313,8 @@ void ColumnDataCollection::FetchChunk(idx_t chunk_idx,
       return;
     }
   }
-  throw InternalException("Failed to find chunk in ColumnDataCollection");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Failed to find chunk in ColumnDataCollection"));
 }
 
 //===--------------------------------------------------------------------===//
@@ -1418,6 +1428,9 @@ void ColumnDataCollection::Serialize(Serializer& serializer) const {
 
 std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
   Deserializer& deserializer) {
+  if (deserializer.IsText()) {
+    deserializer.ThrowInvalid("A statement can't hold a collection of rows");
+  }
   auto types =
     deserializer.ReadProperty<std::vector<LogicalType>>(100, "types");
   auto values =

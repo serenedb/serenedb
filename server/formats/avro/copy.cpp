@@ -31,6 +31,8 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -241,8 +243,8 @@ struct JSONSchemaGenerator {
       return;
     }
     if (it->second.empty()) {
-      throw InvalidInputException(
-        "FIELD_IDS can not be provided without a value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("FIELD_IDS can not be provided without a value"));
     }
     field_ids = FieldID::Parse(it->second[0], names, types, "list");
   }
@@ -253,15 +255,15 @@ struct JSONSchemaGenerator {
       return;
     }
     if (it->second.empty()) {
-      throw InvalidInputException(
-        "ROOT_NAME can not be provided without a value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("ROOT_NAME can not be provided without a value"));
     }
     auto& value = it->second[0];
     if (value.type().id() != LogicalTypeId::VARCHAR) {
-      throw InvalidInputException(
-        "'ROOT_NAME' is expected to be provided as VARCHAR, this is used for "
-        "the name "
-        "of the top level 'record'");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("'ROOT_NAME' is expected to be provided as VARCHAR, this is "
+                "used for the name of the top level 'record'"));
     }
     root_name = value.GetValue<std::string>();
   }
@@ -296,21 +298,21 @@ struct JSONSchemaGenerator {
  private:
   void VerifyAvroName(const std::string& name) {
     if (!IsAvroIdentifier(name)) {
-      throw InvalidInputException(
-        "'%s' is not a valid Avro identifier\nThe identifier has to match the "
-        "regex: [A-Za-z_][A-Za-z0-9_]*",
-        name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_NAME),
+        ERR_MSG("'", name,
+                "' is not a valid Avro identifier\nThe identifier has to match "
+                "the regex: [A-Za-z_][A-Za-z0-9_]*"));
     }
   }
 
   void VerifyNamedSchemaUniqueness(const std::string& name) {
     auto res = named_schemas.insert(name);
     if (!res.second) {
-      throw BinderException(
-        "Avro schema by the name of '%s' already exists, names of 'record', "
-        "'enum' and "
-        "'fixed' types have to be distinct",
-        name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG("Avro schema by the name of '", name,
+                              "' already exists, names of 'record', 'enum' and "
+                              "'fixed' types have to be distinct"));
     }
   }
 
@@ -328,7 +330,8 @@ struct JSONSchemaGenerator {
       return name;
     }
     if (name.empty()) {
-      throw InvalidInputException("Cannot sanitize an empty Avro field name");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+                      ERR_MSG("Cannot sanitize an empty Avro field name"));
     }
     std::string result;
     result.reserve(name.size());
@@ -347,10 +350,10 @@ struct JSONSchemaGenerator {
     }
     auto entry = field_names.emplace(result, name);
     if (!entry.second) {
-      throw BinderException(
-        "SANITIZE_FIELD_NAMES maps both '%s' and '%s' to '%s' in the same Avro "
-        "record",
-        entry.first->second, name, result);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                      ERR_MSG("SANITIZE_FIELD_NAMES maps both '",
+                              entry.first->second, "' and '", name, "' to '",
+                              result, "' in the same Avro record"));
     }
     return result;
   }
@@ -492,10 +495,11 @@ void VerifyFieldNames(const AvroWriteSchema& schema) {
   for (auto& child : schema.children) {
     if (schema.type.id() == LogicalTypeId::STRUCT &&
         !IsAvroIdentifier(child.field)) {
-      throw InvalidInputException(
-        "Invalid Avro identifier \"%s\": field names have to match the regex "
-        "[A-Za-z_][A-Za-z0-9_]*, or set SANITIZE_FIELD_NAMES",
-        child.field);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_NAME),
+        ERR_MSG("Invalid Avro identifier \"", child.field,
+                "\": field names have to match the regex "
+                "[A-Za-z_][A-Za-z0-9_]*, or set SANITIZE_FIELD_NAMES"));
     }
     VerifyFieldNames(child);
   }
@@ -508,7 +512,8 @@ std::vector<std::pair<std::string, std::string>> ParseMetadata(
     return {};
   }
   if (it->second.empty()) {
-    throw InvalidInputException("METADATA can not be provided without a value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("METADATA can not be provided without a value"));
   }
   return CopyOptionKeyValues(it->second[0], "METADATA", false);
 }
@@ -986,7 +991,8 @@ std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(
     schema.type.InternalType(),
     [&]<typename T> { return CreateAvroDecimalEncoder<T>(schema); },
     [&] {
-      throw NotImplementedException("Unsupported decimal physical type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported decimal physical type"));
     });
 }
 
@@ -1078,8 +1084,9 @@ const AvroTypeInfo& AvroTypeOf(const LogicalType& type) {
     case LogicalTypeId::MAP:
       return MAP;
     default:
-      throw NotImplementedException(
-        "Can't convert logical type '%s' to Avro type", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Can't convert logical type '", type.ToString(),
+                              "' to Avro type"));
   }
 }
 
@@ -1180,9 +1187,10 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
       }
     }
     if (column) {
-      throw InvalidInputException(
-        "Cannot insert NULL to non-nullable field of type %s",
-        magic_enum::enum_name(column->RejectedType(row).id()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+        ERR_MSG("Cannot insert NULL to non-nullable field of type ",
+                magic_enum::enum_name(column->RejectedType(row).id())));
     }
   }
 

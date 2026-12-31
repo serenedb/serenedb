@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -43,10 +44,9 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -129,7 +129,6 @@ struct AlpRdDictionary {
   uint8_t left_bit_width = 0;
   uint8_t actual_dictionary_size = 0;
   uint16_t left_parts_dict[kMaxDictionarySize] = {};
-  containers::FlatHashMap<uint16_t, uint16_t> left_parts_dict_map;
 };
 
 double EstimateCompressionSize(uint8_t right_bit_width, uint8_t left_bit_width,
@@ -233,12 +232,6 @@ double FindBestDictionary(std::span<const alp::ExactType<T>> values,
   for (idx_t dict_idx = 0; dict_idx < actual_dictionary_size; ++dict_idx) {
     dictionary.left_parts_dict[dict_idx] =
       static_cast<uint16_t>(left_parts[dict_idx].hash);
-    dictionary.left_parts_dict_map.try_emplace(
-      dictionary.left_parts_dict[dict_idx], static_cast<uint16_t>(dict_idx));
-  }
-  for (idx_t i = actual_dictionary_size + 1; i < left_parts.size(); ++i) {
-    dictionary.left_parts_dict_map.try_emplace(
-      static_cast<uint16_t>(left_parts[i].hash), static_cast<uint16_t>(i));
   }
   dictionary.left_bit_width = LeftBitWidth(actual_dictionary_size);
   dictionary.right_bit_width =
@@ -470,12 +463,39 @@ class AlpRdCompressionState {
            kExceptionsCountSize;
   }
 
+  void EncodeLeftParts(std::span<const uint16_t> left_parts,
+                       uint16_t* IRS_RESTRICT left_codes) {
+    const uint16_t exception = _dictionary.actual_dictionary_size;
+    std::array<uint16_t, kMaxDictionarySize> dictionary;
+    dictionary.fill(_dictionary.left_parts_dict[0]);
+    std::copy_n(_dictionary.left_parts_dict, exception, dictionary.begin());
+    uint16_t exceptions = 0;
+    for (size_t i = 0; i < left_parts.size(); ++i) {
+      auto code = exception;
+      for (uint16_t k = kMaxDictionarySize; k-- != 0;) {
+        code = left_parts[i] == dictionary[k] ? k : code;
+      }
+      left_codes[i] = code;
+      exceptions += code == exception;
+    }
+    _exceptions_count = exceptions;
+    if (exceptions == 0) {
+      return;
+    }
+    size_t at = 0;
+    for (size_t i = 0; i < left_parts.size(); ++i) {
+      _exceptions[at] = left_parts[i];
+      _exceptions_positions[at] = static_cast<uint16_t>(i);
+      at += left_codes[i] == exception;
+    }
+  }
+
   void CompressVectorData() {
     ABSL_CACHELINE_ALIGNED uint64_t right_parts[kVectorSize];
     ABSL_CACHELINE_ALIGNED uint16_t left_parts[kVectorSize];
+    ABSL_CACHELINE_ALIGNED uint16_t left_codes[kVectorSize];
     const auto right_bit_width = _dictionary.right_bit_width;
     const auto left_bit_width = _dictionary.left_bit_width;
-    const auto actual_dictionary_size = _dictionary.actual_dictionary_size;
 
     for (idx_t i = 0; i < _vector_idx; ++i) {
       const Exact tmp = _input_vector[i];
@@ -483,27 +503,14 @@ class AlpRdCompressionState {
       left_parts[i] = static_cast<uint16_t>(tmp >> right_bit_width);
     }
 
-    _exceptions_count = 0;
-    for (idx_t i = 0; i < _vector_idx; ++i) {
-      const auto dictionary_key = left_parts[i];
-      const auto it = _dictionary.left_parts_dict_map.find(dictionary_key);
-      const uint16_t dictionary_index =
-        it == _dictionary.left_parts_dict_map.end() ? actual_dictionary_size
-                                                    : it->second;
-      left_parts[i] = dictionary_index;
-      if (dictionary_index >= actual_dictionary_size) {
-        _exceptions[_exceptions_count] = dictionary_key;
-        _exceptions_positions[_exceptions_count] = static_cast<uint16_t>(i);
-        ++_exceptions_count;
-      }
-    }
+    EncodeLeftParts({left_parts, _vector_idx}, left_codes);
 
     _right_bit_packed_size = duckdb::BitpackingPrimitives::GetRequiredSize(
       _vector_idx, right_bit_width);
     _left_bit_packed_size = duckdb::BitpackingPrimitives::GetRequiredSize(
       _vector_idx, left_bit_width);
     duckdb::BitpackingPrimitives::PackBuffer<uint16_t, false>(
-      reinterpret_cast<duckdb::data_ptr_t>(_left_parts_encoded), left_parts,
+      reinterpret_cast<duckdb::data_ptr_t>(_left_parts_encoded), left_codes,
       _vector_idx, left_bit_width);
     duckdb::BitpackingPrimitives::PackBuffer<uint64_t, false>(
       reinterpret_cast<duckdb::data_ptr_t>(_right_parts_encoded), right_parts,

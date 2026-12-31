@@ -26,6 +26,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_buffer_manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system/time_point.hpp"
@@ -35,7 +37,7 @@ namespace {
 
 ABSL_CONST_INIT absl::Mutex gAwaitMutex{absl::kConstInit};
 
-bool DeadlinePassed(const optional_idx& deadline) {
+bool DeadlinePassed(optional_idx deadline) {
   return deadline.IsValid() &&
          static_cast<idx_t>(TimePoint::Now()) >= deadline.GetIndex();
 }
@@ -120,10 +122,12 @@ void ClientContext::SuppressInterrupts() {
 
 void ClientContext::InterruptCheck() const {
   if (IsInterrupted()) {
-    throw InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
   }
   if (DeadlinePassed(Deadline())) {
-    throw InterruptException(InterruptException::TIMEOUT_MESSAGE);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kStatementTimeout));
   }
 }
 

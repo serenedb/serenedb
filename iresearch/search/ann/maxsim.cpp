@@ -34,6 +34,7 @@
 #include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/match/vector_slots.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -166,7 +167,7 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
   size_t group = 0;
   uint32_t first = 0;
   for (const auto end : group_ends) {
-    _reached.clear();
+    containers::EmptyFor(_reached, _reached.size());
     score_t base = 0;
     uint32_t incomplete = 0;
     for (auto v = first; v < end; ++v) {
@@ -182,7 +183,7 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
         hits = hits.first(collector.K());
       }
       score_t lowest = std::numeric_limits<score_t>::max();
-      _best.clear();
+      containers::EmptyFor(_best, hits.size());
       for (const auto& hit : hits) {
         lowest = std::min(lowest, hit.score);
         for (const auto doc : entries->RowsOf(hit.doc)) {

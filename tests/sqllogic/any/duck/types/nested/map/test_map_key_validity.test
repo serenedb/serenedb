@@ -40,3 +40,16 @@ query
 SELECT count(*), sum(cardinality(map(range(i % 50), range(i % 50)))) FROM range(20000) t(i)
 ----
 20000	490000
+
+# a map with more keys
+
+statement error Map keys must be unique
+SELECT map(range(40) || [17], range(41))
+
+statement error Map keys must be unique
+SELECT map(list_transform(range(40), lambda x: 'a key of some length ' || x % 39), range(40))
+
+query
+SELECT count(*), sum(cardinality(map(range(i, i + 40), range(40)))) FROM range(1000) t(i)
+----
+1000	40000

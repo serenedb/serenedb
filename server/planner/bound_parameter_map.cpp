@@ -34,16 +34,12 @@ LogicalType BoundParameterMap::GetReturnType(const Identifier& identifier) {
 
 std::shared_ptr<BoundParameterData> BoundParameterMap::CreateOrGetData(
   const Identifier& identifier) {
-  auto entry = parameters.find(identifier);
-  if (entry == parameters.end()) {
-    // no entry yet: create a new one
-    auto data = std::make_shared<BoundParameterData>();
+  auto& data = parameters[identifier];
+  if (!data) {
+    data = std::make_shared<BoundParameterData>();
     data->return_type = GetReturnType(identifier);
-
-    CreateNewParameter(identifier.GetIdentifierName(), data);
-    return data;
   }
-  return entry->second;
+  return data;
 }
 
 std::unique_ptr<BoundParameterExpression>
@@ -76,13 +72,6 @@ BoundParameterMap::BindParameterExpression(ParameterExpression& expr) {
 
   bound_expr->SetReturnType(identifier_type);
   return bound_expr;
-}
-
-void BoundParameterMap::CreateNewParameter(
-  const std::string& id,
-  const std::shared_ptr<BoundParameterData>& param_data) {
-  D_ASSERT(!parameters.count(id));
-  parameters.emplace(id, param_data);
 }
 
 }  // namespace duckdb

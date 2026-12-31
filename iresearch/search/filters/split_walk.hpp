@@ -39,22 +39,21 @@ template<typename Words, typename Collect>
 void SplitWalk(const PrepareContext& ctx, const AutomatonOptions& pattern,
                const TermReader& field, Words& words, Collect&& collect) {
   constexpr size_t kMaxPattern = 2048;
-  constexpr uint32_t kAskLoads = 64;
-  constexpr uint32_t kPartLoads = 256;
+  constexpr uint32_t kLoads = 64;
   SDB_ASSERT(!ctx.client == !ctx.unprepared);
   uint64_t loads = 0;
   uint64_t parts = 0;
   TermBlocks rest;
   const auto budget = [&](uint32_t passed, TermBlocks left) {
     const auto more = loads * (left.end - left.begin) / passed;
-    loads += kAskLoads;
-    if (more < 2 * kPartLoads ||
+    loads += kLoads;
+    if (more < 8 * kLoads ||
         ctx.unprepared->load(std::memory_order_relaxed) >=
           duckdb::TaskScheduler::QueryThreads(*ctx.client) ||
         !Runtime::Get().Scheduler().HasFreeWorkers()) {
-      return kAskLoads;
+      return kLoads;
     }
-    parts = more / kPartLoads;
+    parts = more / kLoads;
     rest = left;
     return uint32_t{0};
   };

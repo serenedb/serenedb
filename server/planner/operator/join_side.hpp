@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"

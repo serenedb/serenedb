@@ -1,0 +1,33 @@
+statement ok
+PREPARE caster_mic AS
+SELECT write_log('Pudge hooks a creep', disable_logging := $1, level := $2, scope := $3,
+                 log_type := $4, return_value := {'hero': 'Pudge', 'accuracy': 0}) AS replay;
+
+query
+EXECUTE caster_mic(true, 'info', 'connection', 'pord weather');
+----
+replay
+(Pudge,0)
+
+statement error
+EXECUTE caster_mic(1, 'info', 'connection', 'pord weather');
+----
+db error: ERROR: write_log: 'disable_logging' argument must be a boolean
+
+
+statement error
+EXECUTE caster_mic(true, 322, 'connection', 'pord weather');
+----
+db error: ERROR: write_log: 'level' argument must be a string
+
+
+statement error
+EXECUTE caster_mic(true, 'info', false, 'pord weather');
+----
+db error: ERROR: write_log: 'scope' argument must be a string
+
+
+statement error
+EXECUTE caster_mic(true, 'info', 'connection', ['Chinchopa']);
+----
+db error: ERROR: write_log: 'log_type' argument must be a string

@@ -198,60 +198,46 @@ void Result::ClearRows() noexcept {
   _described = false;
 }
 
-void Result::Describe(std::string_view payload) {
+bool Result::Describe(std::string_view payload) {
   ClearRows();
   _described = true;
-  if (payload.size() < 2) {
-    return;
-  }
-  const auto count = absl::big_endian::Load16(payload.data());
-  payload.remove_prefix(2);
+  WireReader message{payload};
+  const auto count = message.Read<uint16_t>();
   _fields.reserve(count);
   for (uint16_t i = 0; i != count; ++i) {
-    const auto end = payload.find('\0');
-    if (end == std::string_view::npos || payload.size() < end + 1 + 18) {
-      return;
-    }
     auto& field = _fields.emplace_back();
-    field.name = payload.substr(0, end);
-    const char* at = payload.data() + end + 1;
-    field.table = absl::big_endian::Load32(at);
-    field.column = static_cast<int16_t>(absl::big_endian::Load16(at + 4));
-    field.type = absl::big_endian::Load32(at + 6);
-    field.size = static_cast<int16_t>(absl::big_endian::Load16(at + 10));
-    field.modifier = static_cast<int32_t>(absl::big_endian::Load32(at + 12));
-    field.format = static_cast<int16_t>(absl::big_endian::Load16(at + 16));
-    payload.remove_prefix(end + 1 + 18);
+    field.name = message.Text();
+    if (!message.Read(field.table, field.column, field.type, field.size,
+                      field.modifier, field.format)) {
+      return false;
+    }
   }
+  return message.Ok();
 }
 
 bool Result::AddRow(std::string_view payload) {
-  if (payload.size() < 2 ||
-      absl::big_endian::Load16(payload.data()) != _fields.size()) {
+  WireReader message{payload};
+  const auto count = message.Read<uint16_t>();
+  if (count != _fields.size()) {
     return false;
   }
   _row_starts.push_back(_data.size());
   _data.append(payload);
-  size_t at = 2;
-  for (size_t i = 0; i != _fields.size(); ++i) {
-    if (payload.size() - at < 4) {
-      return false;
-    }
-    const auto size =
-      static_cast<int32_t>(absl::big_endian::Load32(payload.data() + at));
-    at += 4;
+  for (uint16_t i = 0; i != count; ++i) {
+    const auto size = message.Read<int32_t>();
     if (size < 0) {
       _cells.push_back({0, -1});
       continue;
     }
-    if (payload.size() - at < static_cast<size_t>(size)) {
+    const auto value = message.Take(static_cast<size_t>(size));
+    if (!message.Ok()) {
       return false;
     }
-    _cells.push_back({static_cast<uint32_t>(at), size});
-    at += static_cast<size_t>(size);
+    _cells.push_back(
+      {static_cast<uint32_t>(value.data() - payload.data()), size});
   }
   ++_rows;
-  return true;
+  return message.Ok();
 }
 
 Connection::Connection() : _stream{AsyncRuntime::Get().IoPool().Next()} {}
@@ -782,7 +768,7 @@ bool Connection::Connect(const ConnInfo& conninfo,
     _conninfo->user = UserName(::geteuid());
   }
   if (const auto problem = CheckConnInfo(*_conninfo); !problem.empty()) {
-    ClientError(ERRCODE_CONNECTION_FAILURE, std::string{problem});
+    ClientError(ERRCODE_CONNECTION_FAILURE, problem);
     return false;
   }
   const auto account = _watched ? _watched->GetSchedulerAccount() : nullptr;
@@ -844,6 +830,11 @@ bool Connection::Begin() {
 
 bool Connection::Collect(std::string_view query, Result* result,
                          std::vector<Result>* results, char* copy) {
+  const auto broken = [&](std::string_view problem) {
+    _broken = true;
+    ClientError(ERRCODE_PROTOCOL_VIOLATION, problem);
+    return false;
+  };
   bool statement_rows = false;
   for (;;) {
     char type = 0;
@@ -856,17 +847,14 @@ bool Connection::Collect(std::string_view query, Result* result,
         if (results) {
           result = &results->emplace_back();
         }
-        if (result) {
-          result->Describe(payload);
+        if (result && !result->Describe(payload)) {
+          return broken("insufficient data in \"T\" message");
         }
         statement_rows = true;
         break;
       case PQ_MSG_DATA_ROW:
         if (result && !result->AddRow(payload)) {
-          _broken = true;
-          ClientError(ERRCODE_PROTOCOL_VIOLATION,
-                      "unexpected field count in \"D\" message");
-          return false;
+          return broken("unexpected field count in \"D\" message");
         }
         break;
       case PQ_MSG_COMMAND_COMPLETE:
@@ -879,13 +867,12 @@ bool Connection::Collect(std::string_view query, Result* result,
         statement_rows = false;
         break;
       case PQ_MSG_PARAMETER_DESCRIPTION:
-        if (result && payload.size() >= 2) {
-          const auto count = absl::big_endian::Load16(payload.data());
-          result->_parameter_types.clear();
-          for (size_t i = 0; i != count && 2 + (i + 1) * 4 <= payload.size();
-               ++i) {
-            result->_parameter_types.push_back(
-              absl::big_endian::Load32(payload.data() + 2 + i * 4));
+        if (result) {
+          WireReader message{payload};
+          result->_parameter_types =
+            message.ReadList<uint32_t>(message.Read<uint16_t>());
+          if (!message.Ok()) {
+            return broken("insufficient data in \"t\" message");
           }
         }
         break;

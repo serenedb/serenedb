@@ -128,8 +128,11 @@ TEST(ExpressionTypeSerializationTest,
 }
 
 void RegisterCopyString(BuiltinFunctions& loader) {
-  ScalarFunction function("copy_string", {LogicalType::VARCHAR},
-                          LogicalType::VARCHAR, ScalarFunction::NopFunction);
+  ScalarFunction function(
+    "copy_string", {LogicalType::VARCHAR}, LogicalType::VARCHAR,
+    [](DataChunk& args, ExpressionState&, Vector& result) {
+      result.Reference(args.data[0]);
+    });
   function.SetBindCallback(
     [](BindScalarFunctionInput&) -> std::unique_ptr<FunctionData> {
       return std::make_unique<ReplacementBindData>(false);

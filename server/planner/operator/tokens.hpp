@@ -48,6 +48,7 @@ class LogicalRecursiveCTE;
 class LogicalMaterializedCTE;
 class LogicalSetOperation;
 class LogicalSample;
+class LogicalSpatialJoin;
 class LogicalSecureView;
 class LogicalSet;
 class LogicalReset;

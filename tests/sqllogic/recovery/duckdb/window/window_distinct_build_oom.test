@@ -8,23 +8,26 @@ SET threads = 4;
 
 statement ok
 CREATE TABLE t AS
-	SELECT p, j, lpad((p * 521 + j)::VARCHAR, 20, '0') AS s
+	SELECT p, j, lpad(((p * 521 + j) % 20000)::VARCHAR, 20, '0') AS s
 	FROM range(257) parts(p), range(521) rows(j);
 
-# The distinct sort tree keeps a running aggregate state per row and tree level,
-# so this limit is hit while the tree is being built in parallel.
+# The values repeat further back than a frame is wide, so the distinct sort tree
+# keeps a running aggregate state per row and tree level, and this limit is hit
+# while the tree is being built in parallel.
 # The threads waiting for the level that can no longer complete must rethrow the error
 # instead of spinning forever.
 statement ok
 SET memory_limit = '1GB';
 
-# DUCKDB_ERROR: Out of Memory
 statement error
 SELECT sum(length(x))
 FROM (
-	SELECT string_agg(DISTINCT s, '|') OVER (PARTITION BY p ORDER BY j ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS x
+	SELECT string_agg(DISTINCT s, '|') OVER (ORDER BY p, j ROWS BETWEEN 1023 PRECEDING AND CURRENT ROW) AS x
 	FROM t
 );
+----
+<REGEX>:(?s).*failed to allocate data of size.*
+
 
 # The aggregator still works afterwards in the same connection
 query

@@ -13,7 +13,6 @@
 
 #include <variant>
 
-#include "iresearch/utils/containers/reference_map.hpp"
 #include "server/execution/aggregate/distinct_aggregate_data.hpp"
 #include "server/execution/aggregate/group_top_n_table.hpp"
 #include "server/execution/aggregate/grouped_aggregate_data.hpp"
@@ -134,7 +133,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
   std::vector<idx_t> non_distinct_filter;
   std::vector<idx_t> distinct_filter;
 
-  reference_map_t<const Expression, size_t> filter_indexes;
+  std::vector<column_t> payload_columns;
 
  public:
   // Source interface

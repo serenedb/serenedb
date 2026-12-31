@@ -27,6 +27,7 @@
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 
@@ -158,8 +159,8 @@ void DelimitedTokenizer::FastFillValue(TokenSink& sink,
     if (quotes != 0) [[unlikely]] {
       delims &= (uint32_t{1} << std::countr_zero(quotes)) - 1;
     }
-    classify::VisitSetBits(
-      delims, [&](uint32_t bit) IRS_FORCE_INLINE { emit(base + bit); });
+    ForEachSetBit(delims,
+                  [&](uint32_t bit) IRS_FORCE_INLINE { emit(base + bit); });
     return quotes != 0;
   };
 

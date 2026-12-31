@@ -11,6 +11,8 @@
 
 #include "server/formats/copy/async_file_writer.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstring>
 #include <exception>
 
@@ -69,20 +71,11 @@ AsyncFileWriter::AsyncFileWriter(QueryContext context_p, FileSystem& fs_p,
     path(path_p),
     local_in_place(local_in_place_p) {
   handle = fs.OpenFile(path, open_flags | FileLockType::WRITE_LOCK);
-
-  try {
-    ManagedAsyncWriteStreamTarget& target = *this;
-    write_queue =
-      std::make_unique<ManagedAsyncWriteStreamQueue>(client_context, target);
-  } catch (...) {
-    auto error = std::current_exception();
-    try {
-      handle->AbortWrite();
-    } catch (...) {  // NOLINT
-    }
-    handle.reset();
-    std::rethrow_exception(error);
-  }
+  absl::Cleanup abort = [&] { handle->AbortWriteQuietly(); };
+  ManagedAsyncWriteStreamTarget& target = *this;
+  write_queue =
+    std::make_unique<ManagedAsyncWriteStreamQueue>(client_context, target);
+  std::move(abort).Cancel();
 }
 
 AsyncFileWriter::~AsyncFileWriter() {

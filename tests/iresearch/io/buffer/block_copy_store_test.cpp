@@ -70,6 +70,23 @@ struct Copies {
 
 class BlockCopyStoreTest : public TestBase {};
 
+TEST_F(BlockCopyStoreTest, ParsesOnlyTheNamesItWrites) {
+  const duckdb::BlockCopyName name{0x0123456789ABCDEF, 0x00000000FEDCBA98};
+  const auto text = name.ToString();
+  EXPECT_EQ(text, "0123456789abcdef00000000fedcba98");
+  duckdb::BlockCopyName parsed;
+  ASSERT_TRUE(duckdb::BlockCopyName::TryParse(text, parsed));
+  EXPECT_EQ(parsed, name);
+  for (const std::string_view other :
+       {"", "0123456789abcdef00000000fedcba9",
+        "0123456789abcdef00000000fedcba980", "0123456789ABCDEF00000000FEDCBA98",
+        "0123456789abcdeF00000000fedcba98", "0123456789abcdeg00000000fedcba98",
+        "00000000000000000000000000000000"}) {
+    EXPECT_FALSE(duckdb::BlockCopyName::TryParse(other, parsed)) << other;
+  }
+  EXPECT_EQ(parsed, name);
+}
+
 TEST_F(BlockCopyStoreTest, DiskSpaceOfCopiesServesAllThreads) {
   constexpr size_t kThreads = 4;
   constexpr size_t kSpace = 4 * kThreads * kBytes;

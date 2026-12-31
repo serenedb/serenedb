@@ -66,6 +66,7 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
@@ -2582,9 +2583,7 @@ int32_t RoundToInt32(DecimalNumber number) {
 
 DecimalNumber NumericInput(std::string_view text) {
   if (!absl::c_any_of(text, absl::ascii_isdigit)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type numeric: \"", text, "\""));
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("numeric", text));
   }
   return DecimalFromText(text.front() == '-' ? text : text.substr(1));
 }

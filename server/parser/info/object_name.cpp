@@ -23,9 +23,29 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <array>
+#include <cstdint>
+#include <limits>
+#include <magic_enum/magic_enum.hpp>
+#include <ranges>
+#include <utility>
+
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
+
+ObjectType ObjectTypeOf(sdb::catalog::Kind kind) noexcept {
+  static constexpr auto kTypes = [] {
+    std::array<ObjectType, std::numeric_limits<uint8_t>::max() + 1> types;
+    types.fill(ObjectType::Table);
+    for (const auto type :
+         std::views::reverse(magic_enum::enum_values<ObjectType>())) {
+      types[std::to_underlying(KindOf(type))] = type;
+    }
+    return types;
+  }();
+  return kTypes[std::to_underlying(kind)];
+}
 
 std::string ObjectName::ToString() const {
   auto text = name.ToString();

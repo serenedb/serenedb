@@ -11,10 +11,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
 #include <span>
 #include <utility>
 
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_count.hpp"
@@ -258,16 +258,14 @@ std::optional<RegexLiteral> RegexLiteral::FromPattern(const re2::RE2& pattern) {
       (parts[0]->parse_flags() & re2::Regexp::FoldCase) != 0) {
     return std::nullopt;
   }
-  std::string text;
-  const auto append = [&](re2::Rune rune) {
-    irs::utf8_utils::AppendChar32(text, static_cast<uint32_t>(rune));
-  };
-  if (parts[0]->op() == re2::kRegexpLiteral) {
-    append(parts[0]->rune());
-  } else if (parts[0]->op() == re2::kRegexpLiteralString) {
-    std::for_each_n(parts[0]->runes(), parts[0]->nrunes(), append);
-  } else {
+  re2::Rune single;
+  const auto runes = irs::LiteralRunes(*parts[0], single);
+  if (runes.empty()) {
     return std::nullopt;
+  }
+  std::string text;
+  for (const auto rune : runes) {
+    irs::utf8_utils::AppendChar32(text, static_cast<uint32_t>(rune));
   }
   return RegexLiteral(std::move(text), at_start, at_end);
 }

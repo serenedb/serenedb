@@ -32,9 +32,6 @@ class AggregateReuseOptimizer : public LogicalOperatorVisitor {
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 
  private:
-  std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expression,
-    std::unique_ptr<Expression>* expression_ptr) override;
   bool TryReuseSemiAggregate(std::unique_ptr<LogicalOperator>& op);
   bool TryReuseMaterializedAggregate(std::unique_ptr<LogicalOperator>& op);
 

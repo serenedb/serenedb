@@ -101,6 +101,7 @@ struct ListVector {
   static void Append(Vector& target, const Vector& source, idx_t source_size);
   static void Append(Vector& target, const Vector& source,
                      const SelectionVector& sel, idx_t source_size);
+  static idx_t AppendList(Vector& vector, idx_t row, idx_t count);
   //! Returns information to only copy a section of a list child vector
   static ConsecutiveChildListInfo GetConsecutiveChildListInfo(
     const Vector& list, idx_t offset, idx_t count);

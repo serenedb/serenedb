@@ -22,7 +22,6 @@
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
-#include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/function/scalar/map/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/planner/expression/function.hpp"
@@ -32,23 +31,13 @@ namespace {
 
 struct MapConcatInput {
   explicit MapConcatInput(const Vector& map)
-    : map(map), entries(map.Values<list_entry_t>()) {}
-
-  const VectorIterator<string_t>& SortKeys() {
-    if (!sort_keys) {
-      auto& keys = MapVector::GetKeys(map);
-      sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(),
-                                          *sort_key_data);
-      sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
-    }
-    return *sort_keys;
-  }
+    : map(map),
+      entries(map.Values<list_entry_t>()),
+      key_texts(MapVector::GetKeys(map)) {}
 
   const Vector& map;
   VectorIterator<list_entry_t> entries;
-  std::unique_ptr<Vector> sort_key_data;
-  std::unique_ptr<VectorIterator<string_t>> sort_keys;
+  MapKeyTexts key_texts;
 };
 
 struct MapConcatSource {
@@ -169,7 +158,7 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
         indexed = true;
         row_keys.Start(KeysOfRow(inputs, row));
         known.clear();
-        auto& first_keys = inputs[first.GetIndex()].SortKeys();
+        const auto& first_keys = inputs[first.GetIndex()].key_texts.Get();
         for (idx_t position = row_start; position < key_sources.size();
              position++) {
           const auto& key = first_keys[key_sources[position].index].GetValue();
@@ -178,7 +167,7 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
           }
         }
       }
-      auto& keys = inputs[i].SortKeys();
+      const auto& keys = inputs[i].key_texts.Get();
       for (idx_t k = 0; k < list.length; k++) {
         const auto index = list.offset + k;
         const auto& key = keys[index].GetValue();

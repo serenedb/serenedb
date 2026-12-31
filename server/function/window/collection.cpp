@@ -188,7 +188,7 @@ void WindowCursor::CopyRows(const idx_t col_idx, const idx_t* rows,
     Seek(rows[i]);
     const auto target_offset = i;
     idx_t n = 0;
-    for (; i < count && RowIsVisible(rows[i]); ++i) {
+    for (; i < count && state.Contains(rows[i]); ++i) {
       copied.set_index(n++, RowOffset(rows[i]));
     }
     VectorOperations::Copy(chunk.data[col_idx], target, copied, n, 0,

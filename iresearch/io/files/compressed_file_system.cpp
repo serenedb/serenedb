@@ -11,6 +11,7 @@
 
 #include "iresearch/io/files/compressed_file_system.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
 
@@ -180,8 +181,8 @@ std::unique_ptr<PiecedFile> CreatePiecedFile(
 }
 
 CompressedFile::CompressedFile(CompressedFileSystem& fs,
-                               std::unique_ptr<FileHandle> child_handle_p,
-                               const std::string& path) try
+                               std::unique_ptr<FileHandle>&& child_handle_p,
+                               const std::string& path)
   : FileHandle(fs, path, child_handle_p->GetFlags()),
     compressed_fs(fs),
     child_handle(std::move(child_handle_p)) {
@@ -189,16 +190,6 @@ CompressedFile::CompressedFile(CompressedFileSystem& fs,
   // the bytes there instead of double-counting the uncompressed bytes that pass
   // through this wrapper handle.
   track_io = false;
-
-} catch (...) {
-  auto error = std::current_exception();
-  if (child_handle_p) {
-    try {
-      child_handle_p->AbortWrite();
-    } catch (...) {  // NOLINT
-    }
-  }
-  std::rethrow_exception(error);
 }
 
 CompressedFile::~CompressedFile() {
@@ -480,6 +471,19 @@ void CompressedFile::AbortCompressedWrite() {
   if (error) {
     std::rethrow_exception(error);
   }
+}
+
+std::unique_ptr<FileHandle> CompressedFileSystem::OpenCompressedFile(
+  QueryContext context, std::unique_ptr<FileHandle> handle, bool write) {
+  absl::Cleanup abort = [&] {
+    if (handle) {
+      handle->AbortWriteQuietly();
+    }
+  };
+  const auto& path = handle->path;
+  auto file = std::make_unique<CompressedFile>(*this, std::move(handle), path);
+  file->Initialize(context, write);
+  return file;
 }
 
 int64_t CompressedFileSystem::Read(FileHandle& handle, void* buffer,

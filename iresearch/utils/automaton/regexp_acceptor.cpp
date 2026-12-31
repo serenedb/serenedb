@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
 #include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
@@ -175,17 +176,14 @@ void AppendPieces(re2::Regexp* re, std::vector<re2::Regexp*>& pieces) {
 bool ExactRunes(re2::Regexp* re, std::vector<re2::Rune>& runes) {
   switch (re->op()) {
     case re2::kRegexpLiteral:
+    case re2::kRegexpLiteralString: {
       if ((re->parse_flags() & re2::Regexp::FoldCase) != 0) {
         return false;
       }
-      runes.push_back(re->rune());
+      re2::Rune single;
+      runes.append_range(LiteralRunes(*re, single));
       return true;
-    case re2::kRegexpLiteralString:
-      if ((re->parse_flags() & re2::Regexp::FoldCase) != 0) {
-        return false;
-      }
-      runes.insert(runes.end(), re->runes(), re->runes() + re->nrunes());
-      return true;
+    }
     case re2::kRegexpCharClass:
       if (re->cc()->size() != 1 ||
           re->cc()->begin()->lo != re->cc()->begin()->hi) {
@@ -236,13 +234,13 @@ ByteSet RequiredBytesOf(re2::Regexp* re, size_t depth) {
   const int flags = re->parse_flags();
   switch (re->op()) {
     case re2::kRegexpLiteral:
-      AddRune(out, re->rune(), flags);
-      break;
-    case re2::kRegexpLiteralString:
-      for (int i = 0; i != re->nrunes(); ++i) {
-        AddRune(out, re->runes()[i], flags);
+    case re2::kRegexpLiteralString: {
+      re2::Rune single;
+      for (const auto rune : LiteralRunes(*re, single)) {
+        AddRune(out, rune, flags);
       }
       break;
+    }
     case re2::kRegexpCharClass:
       if (re->cc()->size() == 1) {
         AddRune(out, re->cc()->begin()->lo, flags & ~re2::Regexp::FoldCase);

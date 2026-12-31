@@ -168,29 +168,7 @@ void AsyncFileWriter::WriteDataInternal(const_data_ptr_t buffer,
     RegisterWrite(std::move(owned_buffer));
     return;
   }
-
-  idx_t offset = 0;
-  while (offset < write_size) {
-    std::unique_ptr<CopiedAsyncWriteBuffer> sealed_buffer;
-    idx_t sealed_buffer_offset = 0;
-    if (!copied_buffer) {
-      copied_buffer_offset = total_written;
-      copied_buffer = std::make_unique<CopiedAsyncWriteBuffer>(
-        client_context, AsyncWriteConfig::COPIED_BUFFER_CAPACITY);
-    }
-    auto append_size =
-      std::min(write_size - offset, copied_buffer->Remaining());
-    copied_buffer->Append(buffer + offset, append_size);
-    total_written += append_size;
-    offset += append_size;
-    if (copied_buffer->Remaining() == 0) {
-      sealed_buffer_offset = copied_buffer_offset;
-      sealed_buffer = std::move(copied_buffer);
-    }
-    if (sealed_buffer) {
-      RegisterStagedWrite(std::move(sealed_buffer), sealed_buffer_offset);
-    }
-  }
+  Stage(buffer, write_size);
 }
 
 void AsyncFileWriter::WriteData(std::unique_ptr<AsyncWriteBuffer> buffer) {
@@ -274,27 +252,23 @@ void AsyncFileWriter::WriteDataSynchronously(data_ptr_t buffer,
     }
     return;
   }
+  Stage(buffer, write_size);
+}
 
-  idx_t input_offset = 0;
-  while (input_offset < write_size) {
-    std::unique_ptr<CopiedAsyncWriteBuffer> sealed_buffer;
-    idx_t sealed_buffer_offset = 0;
+void AsyncFileWriter::Stage(const_data_ptr_t buffer, idx_t write_size) {
+  while (write_size > 0) {
     if (!copied_buffer) {
       copied_buffer_offset = total_written;
       copied_buffer = std::make_unique<CopiedAsyncWriteBuffer>(
         client_context, AsyncWriteConfig::COPIED_BUFFER_CAPACITY);
     }
-    auto append_size =
-      std::min(write_size - input_offset, copied_buffer->Remaining());
-    copied_buffer->Append(buffer + input_offset, append_size);
+    const auto append_size = std::min(write_size, copied_buffer->Remaining());
+    copied_buffer->Append(buffer, append_size);
     total_written += append_size;
-    input_offset += append_size;
+    buffer += append_size;
+    write_size -= append_size;
     if (copied_buffer->Remaining() == 0) {
-      sealed_buffer_offset = copied_buffer_offset;
-      sealed_buffer = std::move(copied_buffer);
-    }
-    if (sealed_buffer) {
-      RegisterStagedWrite(std::move(sealed_buffer), sealed_buffer_offset);
+      SealCopiedBuffer();
     }
   }
 }

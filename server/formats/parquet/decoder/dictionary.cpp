@@ -39,14 +39,15 @@
 namespace duckdb {
 
 DictionaryDecoder::DictionaryDecoder(ColumnReader& reader)
-  : reader(reader),
-    offset_buffer(reader.encoding_buffers[0]),
-    valid_sel(STANDARD_VECTOR_SIZE),
-    dictionary_selection_vector(STANDARD_VECTOR_SIZE) {}
+  : reader(reader), offset_buffer(reader.encoding_buffers[0]) {}
 
 void DictionaryDecoder::InitializeDictionary(
   idx_t new_dictionary_size, optional_ptr<TableFilterState> filter_state,
   bool has_defines) {
+  if (!valid_sel.IsSet()) {
+    valid_sel.Initialize(STANDARD_VECTOR_SIZE);
+    dictionary_selection_vector.Initialize(STANDARD_VECTOR_SIZE);
+  }
   dictionary_size = new_dictionary_size;
   filter_cache.reset();
   filter_rejects_null = false;
@@ -76,8 +77,7 @@ void DictionaryDecoder::InitializePage() {
   // where is it otherwise??
   auto& block = reader.block;
   auto dict_width = block->read<uint8_t>();
-  dict_decoder =
-    std::make_unique<RleBpDecoder>(block->ptr, block->len, dict_width);
+  dict_decoder.emplace(block->ptr, block->len, dict_width);
   block->inc(block->len);
 }
 

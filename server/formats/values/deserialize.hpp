@@ -48,10 +48,10 @@
 
 namespace irs::pg {
 
-// Lazily-built, per-context cache of a record type's field deserializers --
-// the deserialize twin of serialize's TypesSerializationCache. Defined below
-// (needs DeserializationFunction); held by pointer so DeserializeContext stays
-// a trivial aggregate when no record types are decoded.
+// Lazily-built, per-context cache of a record type's field deserializers.
+// Defined below (needs DeserializationFunction); held by pointer so
+// DeserializeContext stays a trivial aggregate when no record types are
+// decoded.
 struct RecordDeserializers;
 
 struct InputFailure {
@@ -277,9 +277,8 @@ bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
 
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the
-// same type can need both a text and a binary decoder set. The deserialize twin
-// of serialize's TypesSerializationCache; children only ever decode into
-// vectors, so the value type is fixed to VectorSink.
+// same type can need both a text and a binary decoder set. Children only ever
+// decode into vectors, so the value type is fixed to VectorSink.
 struct RecordDeserializers {
   irs::containers::NodeHashMap<uintptr_t,
                                std::vector<DeserializationFunction<VectorSink>>>

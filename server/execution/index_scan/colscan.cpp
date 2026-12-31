@@ -36,6 +36,8 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     l.full_scanners.resize(reader.size());
   }
   const auto read_share = l.scanner ? l.scanner->ReadShare() : 0;
+  const auto pause =
+    l.scanner ? l.scanner->PauseFrom(l.doc_cursor) : MaskPause{};
   if (l.scanner && l.scanner_seg != l.unit.seg && !g.Ordered()) {
     l.full_scanners[l.scanner_seg].reset();
   }
@@ -48,7 +50,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
       l.filter_states, g.Bind().share_payloads, read_share,
-      g.distinct_hint ? &l.unread_codes : nullptr);
+      g.distinct_hint ? &l.unread_codes : nullptr, pause);
   }
   l.scanner = slot.get();
 }

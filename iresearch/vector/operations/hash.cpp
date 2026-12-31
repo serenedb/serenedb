@@ -684,47 +684,32 @@ const hash_t* TextHashes(Column& column, const sel_t* rows, idx_t begin,
   return out;
 }
 
-void StoreHashes(const Column& column, const sel_t* rows, idx_t begin,
-                 idx_t count, const hash_t* hashes) {
-  auto* const kept = column.kept;
-  const auto* validity = column.validity;
-  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
-    ForEachRow(column, rows, begin, count,
-               [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
-                 if (!kNulls || IsValid(validity, row)) {
-                   std::atomic_ref{kept[row]}.store(hashes[i],
-                                                    std::memory_order_relaxed);
-                 }
-               });
-  });
-}
-
 const hash_t* KeptHashes(Column& column, const sel_t* rows, idx_t begin,
                          idx_t count, hash_t* out) {
   auto* const kept = column.kept;
   const auto load = [&](idx_t from, idx_t size) IRS_FORCE_INLINE {
-    idx_t unknown = 0;
+    bool known = true;
     ForEachRow(
       column, rows, from, size, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
         out[i] = std::atomic_ref{kept[row]}.load(std::memory_order_relaxed);
-        unknown += out[i] == 0;
+        known &= out[i] != 0;
       });
-    return unknown;
+    return known;
   };
-  const bool are_new = load(begin + count - 1, 1) != 0;
-  const auto unknown = are_new ? count : load(begin, count);
-  if (unknown > count / 2) {
-    TextHashes(column, rows, begin, count, out);
-    StoreHashes(column, rows, begin, count, out);
-    return out;
+  if (load(begin + count - 1, 1) && load(begin, count)) {
+    return WithNulls(column, rows, begin, count, out);
   }
-  for (idx_t i = 0; unknown != 0 && i < count; ++i) {
-    if (out[i] == 0) {
-      TextHashes(column, rows, begin + i, 1, out + i);
-      StoreHashes(column, rows, begin + i, 1, out + i);
-    }
-  }
-  return WithNulls(column, rows, begin, count, out);
+  TextHashes(column, rows, begin, count, out);
+  const auto* validity = column.validity;
+  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+    ForEachRow(
+      column, rows, begin, count, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+        if (!kNulls || IsValid(validity, row)) {
+          std::atomic_ref{kept[row]}.store(out[i], std::memory_order_relaxed);
+        }
+      });
+  });
+  return out;
 }
 
 void LoadInto(Load load, Column& column, const sel_t* rows, idx_t begin,
@@ -1234,10 +1219,9 @@ void SetHashes(Column& column, Load load) {
   column.hashes = load;
 }
 
-std::shared_ptr<CachedTexts> KeepHashes(Column& column, const Vector& values,
-                                        idx_t rows) {
+std::shared_ptr<CachedTexts> KeepHashes(Column& column, const Vector& values) {
   auto texts = values.Buffer().GetCachedTexts();
-  auto* kept = texts ? texts->HashesFor(rows) : nullptr;
+  auto* kept = texts ? texts->Hashes() : nullptr;
   if (kept) {
     column.kept =
       kept + (ValuesOf<string_t>(column) -
@@ -1435,7 +1419,7 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
   column.data = FlatVector::GetData(*values);
   column.validity = values->Buffer().GetValidityMask().GetData();
   SetLoads(column, vector, rows, room);
-  room.Hold(KeepHashes(column, *values, rows.count));
+  room.Hold(KeepHashes(column, *values));
   if (vector_type == VectorType::CONSTANT_VECTOR) {
     LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word);
     LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash);
@@ -1463,7 +1447,7 @@ bool HashFlat(const Vector& vector, Vector& hashes, idx_t count) {
   if (!SetFlatLoads(column, vector.GetType().InternalType())) {
     return false;
   }
-  const auto held = KeepHashes(column, vector, count);
+  const auto held = KeepHashes(column, vector);
   hashes.SetVectorType(VectorType::FLAT_VECTOR);
   FlatVector::SetSize(hashes, count_t(count));
   LoadInto(column.hashes, column, nullptr, 0, count,

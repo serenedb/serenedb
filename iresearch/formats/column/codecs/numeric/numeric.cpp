@@ -1123,7 +1123,8 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
 template<typename R>
 MaskedRows MaskPassing(const ColumnSegment& segment, ColumnScanState& state,
                        uint32_t first_bit, uint32_t bits,
-                       duckdb::TableFilterState& filter_state, uint64_t* mask) {
+                       duckdb::TableFilterState& filter_state,
+                       const uint64_t* asked, uint64_t* mask) {
   auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
   auto& frames = scan.frames;
   const auto& type = segment.stats.GetType();
@@ -1154,6 +1155,23 @@ MaskedRows MaskPassing(const ColumnSegment& segment, ColumnScanState& state,
         }
         return {.known_until = std::min(until, end), .same_until = until};
       }
+    }
+  }
+  if (asked) {
+    constexpr uint64_t kRunsPerAsked = 4;
+    const auto frame = frames.FrameOf(row);
+    const auto begin = frame == 0 ? 0 : frames.EndRow(frame - 1);
+    const auto rows = uint64_t{bits} - first_bit;
+    const auto runs =
+      frames.RunsIn(frame) * rows / (frames.EndRow(frame) - begin);
+    const auto pays = [&] {
+      const auto wanted = CountBitRange(asked, first_bit, bits);
+      return filter_state.executor->FiltersMasks()
+               ? rows / kWalkedRunRows + kRunsPerAsked * wanted
+               : wanted;
+    };
+    if (kWalkedRunRows * runs > rows && runs > pays()) {
+      return {};
     }
   }
   frames.Seek(row);
@@ -1199,9 +1217,10 @@ MaskedRows MaskChanges(ColumnScanState& state, uint32_t first_bit,
 template<typename R>
 MaskedRows FilterMask(const ColumnSegment& segment, ColumnScanState& state,
                       uint32_t first_bit, uint32_t bits,
-                      duckdb::TableFilterState* filter_state, uint64_t* mask) {
+                      duckdb::TableFilterState* filter_state,
+                      const uint64_t* asked, uint64_t* mask) {
   return filter_state ? MaskPassing<R>(segment, state, first_bit, bits,
-                                       *filter_state, mask)
+                                       *filter_state, asked, mask)
                       : MaskChanges<R>(state, first_bit, bits, mask);
 }
 

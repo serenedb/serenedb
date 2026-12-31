@@ -43,18 +43,50 @@ using WindowBits = std::array<uint64_t, kWindowWords>;
 struct ColumnChanges {
   WindowBits values;
   std::array<uint64_t, kWindowWords + 1> valid;
+  uint64_t valid_begin = 0;
+  uint64_t valid_end = 0;
   bool has_nulls = false;
 };
 
 struct DistinctState {
+  ColumnChanges& Changes() {
+    if (!changes) {
+      changes = std::make_unique<ColumnChanges>();
+    }
+    return *changes;
+  }
+
   codecs::CodesPlace* unread_codes = nullptr;
   uint64_t listed_until = 0;
   std::unique_ptr<ColumnChanges> changes;
 };
 
+struct RunWork {
+  static constexpr uint64_t kChangeCost = 18;
+  static constexpr uint64_t kKeptRowCost = 38;
+  static constexpr uint64_t kPlainRowCost = 5;
+  static constexpr uint64_t kPlainLiveRowCost = 160;
+  static constexpr uint64_t kPlainLiveCostPerRow = 30;
+  static constexpr uint64_t kHeadStart = 56;
+
+  bool Pays() const noexcept {
+    const auto windows = kChangeCost * changes + kKeptRowCost * kept;
+    const auto plain =
+      kPlainRowCost * rows +
+      std::min(kPlainLiveRowCost * live, kPlainLiveCostPerRow * rows);
+    return windows <= plain + kHeadStart;
+  }
+
+  uint64_t rows = 0;
+  uint64_t live = 0;
+  uint64_t changes = 0;
+  uint64_t kept = 0;
+};
+
 class RunWindow {
   static constexpr uint32_t kBits = BitsRequired<uint64_t>();
-  static constexpr uint64_t kRowsPerLiveRow = 32;
+  static constexpr uint32_t kListedRows = 4;
+  static constexpr uint32_t kListPad = 8;
 
  public:
   using PickedBits = std::array<uint64_t, STANDARD_VECTOR_SIZE / kBits + 1>;
@@ -93,9 +125,7 @@ class RunWindow {
     }
   }
 
-  bool RunsPay() const noexcept { return _runs_pay; }
-
-  void Keep(const uint64_t* live = nullptr) noexcept {
+  void Keep(const uint64_t* live, RunWork& work) noexcept {
     const auto last = static_cast<uint32_t>(_end - _begin) - 1;
     if (_filled == 0) {
       _filled = Words();
@@ -110,13 +140,21 @@ class RunWindow {
     last_word &= TailMask(last + 1);
     SetBit(last_word, last % kBits);
     _ends[0] &= HeadMask(_row - _begin);
-    const auto rows = _end - _row;
-    const auto live_rows = live ? Narrow(live) : rows;
+    _leaves_out = false;
+    if (live) {
+      work.changes += CountBits(_ends.data(), _words);
+      work.live += Narrow(live);
+    }
     for (size_t word = 0; word != _words; ++word) {
       _before[word + 1] = _before[word] + std::popcount(_ends[word]);
     }
-    _runs_pay = 8 * _before[_words] <= 5 * live_rows + 8 &&
-                kRowsPerLiveRow * live_rows >= rows;
+    const auto kept = _before[_words];
+    if (live) {
+      work.kept += kept;
+    } else {
+      const auto rows = _end - _row;
+      work = {.rows = rows, .live = rows, .changes = kept, .kept = kept};
+    }
     if ((last_word >> last % kBits & 1) == 0) {
       _next = _end;
     }
@@ -132,6 +170,7 @@ class RunWindow {
       _to = _from;
       return false;
     }
+    ListRows();
     return true;
   }
 
@@ -142,6 +181,7 @@ class RunWindow {
     return {
       .mask = {_ends.data() + _from, _to - _from},
       .count = Count(),
+      .listed = {_rows.data(), _listed},
     };
   }
 
@@ -161,8 +201,23 @@ class RunWindow {
   }
 
  private:
+  void ListRows() noexcept {
+    const auto rows_per_word = _leaves_out ? kListedRows : 1;
+    _listed = Count() < rows_per_word * (_to - _from) ? Count() : 0;
+    if (_listed == 0) {
+      return;
+    }
+    auto* rows = _rows.data();
+    for (auto word = _from; word < _to; word += kBits) {
+      rows = MaterializeWords(
+        static_cast<duckdb::sel_t>((word - _from) * kBits), _ends.data() + word,
+        std::min<size_t>(_to - word, kBits), rows);
+    }
+  }
+
   uint64_t Narrow(const uint64_t* live) noexcept {
     uint64_t live_rows = 0;
+    uint64_t left_out = 0;
     auto asked = HeadMask(_row - _begin);
     unsigned long long carry = 0;
     for (size_t word = 0; word != _words; ++word) {
@@ -170,9 +225,11 @@ class RunWindow {
       const auto rows = live[word] & std::exchange(asked, ~uint64_t{0});
       const auto reached =
         __builtin_addcll(rows & inside, inside, carry, &carry);
+      left_out |= _ends[word] & ~(rows | reached);
       _ends[word] &= rows | reached;
       live_rows += std::popcount(rows);
     }
+    _leaves_out = left_out != 0;
     return live_rows;
   }
 
@@ -184,9 +241,11 @@ class RunWindow {
   size_t _words = 0;
   size_t _from = 0;
   size_t _to = 0;
-  bool _runs_pay = false;
+  bool _leaves_out = false;
+  uint32_t _listed = 0;
   WindowBits _ends;
   std::array<uint32_t, kWindowWords + 1> _before;
+  std::array<duckdb::sel_t, STANDARD_VECTOR_SIZE + kListPad> _rows;
 };
 
 }  // namespace irs

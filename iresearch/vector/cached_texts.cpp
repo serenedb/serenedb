@@ -25,18 +25,15 @@
 
 namespace duckdb {
 
-hash_t* CachedTexts::HashesFor(const idx_t rows) {
+hash_t* CachedTexts::Hashes() {
   if (auto* made = kept.load(std::memory_order_acquire)) {
     return made;
   }
-  const auto count = dictionary->data.size();
-  const auto vectors =
-    (row_count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
-  if (4 * rows * vectors < count ||
-      keeps.exchange(true, std::memory_order_relaxed)) {
+  if (keeps.exchange(true, std::memory_order_relaxed)) {
     return nullptr;
   }
   auto& objects = GlobalObjectCache::Get();
+  const auto count = dictionary->data.size();
   const auto bytes = count * sizeof(hash_t);
   if (!objects.CanAdmit(cache, bytes) ||
       !objects.Grow(cache, key, *this, bytes)) {

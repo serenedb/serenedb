@@ -3596,7 +3596,7 @@ template<typename T>
 struct RunsColumn {
   static constexpr irs::field_id kField = 1;
   static constexpr uint32_t kRowGroup = 60 * STANDARD_VECTOR_SIZE;
-  static constexpr uint64_t kRows = 2 * kRowGroup;
+  static constexpr uint64_t kRows = 3 * kRowGroup;
 
   RunsColumn(duckdb::CompressionType codec, duckdb::LogicalType value_type,
              T (*value_of_run)(uint64_t), uint64_t null_every = 0)
@@ -3624,7 +3624,7 @@ struct RunsColumn {
   }
 
   static uint64_t RunOf(uint64_t row) {
-    return row < kRowGroup ? row / 40 : row / 9;
+    return row < kRowGroup ? row / 40 : row < 2 * kRowGroup ? row / 9 : row / 2;
   }
   bool IsNull(uint64_t row) const { return nulls != 0 && row % nulls < 3; }
   const irs::ColumnReader& Column() const { return *reader->Column(kField); }
@@ -3651,7 +3651,7 @@ template<typename T>
 void CheckValuesOfRuns(const RunsColumn<T>& runs,
                        duckdb::CompressionType codec) {
   const auto& col = runs.Column();
-  ASSERT_EQ(col.DataBlocks().size(), 2);
+  ASSERT_EQ(col.DataBlocks().size(), runs.kRows / runs.kRowGroup);
   for (const duckdb::idx_t most :
        {duckdb::idx_t{STANDARD_VECTOR_SIZE}, duckdb::idx_t{2047},
         duckdb::idx_t{700}, duckdb::idx_t{1}}) {
@@ -3724,8 +3724,9 @@ void CheckWindowsOfRuns(const RunsColumn<T>& runs) {
         last_run_is_live = true;
       }
     }
-    window.Keep(every_row ? nullptr : live.data());
-    ASSERT_TRUE(!every_row || window.RunsPay());
+    irs::RunWork work;
+    window.Keep(every_row ? nullptr : live.data(), work);
+    ASSERT_TRUE(!every_row || work.Pays());
     size_t given = 0;
     while (!window.Take(0) &&
            window.Take(rng() % 2 == 0 ? STANDARD_VECTOR_SIZE : 100)) {
@@ -3761,7 +3762,8 @@ void CheckWindowsOfRuns(const RunsColumn<T>& runs) {
 template<typename T>
 void CheckFilteredRuns(const RunsColumn<T>& runs,
                        const tests::ColumnFilter& filter,
-                       const std::function<bool(const duckdb::Value&)>& keep) {
+                       const std::function<bool(const duckdb::Value&)>& keep,
+                       bool& declined) {
   const auto& col = runs.Column();
   const auto filter_state = filter.State();
   auto state = col.InitScan(runs.reader->Ctx());
@@ -3777,11 +3779,21 @@ void CheckFilteredRuns(const RunsColumn<T>& runs,
       continue;
     }
     irs::WindowBits asked;
-    absl::c_generate(asked, [&] { return rng() | rng(); });
+    const bool few = rng() % 2 == 0;
+    absl::c_generate(asked, [&] {
+      return few ? rng() & rng() & rng() & rng() & rng() & rng()
+                 : rng() | rng();
+    });
     auto live = asked;
+    const bool may_decline = rng() % 2 == 0;
     const auto masked =
       col.FilterMask(state, row, row % 64, static_cast<uint32_t>(end - begin),
-                     live.data(), *filter_state);
+                     live.data(), *filter_state, may_decline);
+    if (may_decline && masked.known_until == 0) {
+      ASSERT_EQ(live, asked);
+      declined = true;
+      continue;
+    }
     ASSERT_GT(masked.known_until, row);
     ASSERT_LE(masked.known_until, end);
     ASSERT_LE(masked.known_until, masked.same_until);
@@ -3805,7 +3817,8 @@ void CheckFilteredRuns(const RunsColumn<T>& runs,
 }
 
 template<typename T>
-void CheckRuns(const duckdb::LogicalType& type, T (*value_of)(uint64_t)) {
+void CheckRuns(const duckdb::LogicalType& type, bool& declined,
+               T (*value_of)(uint64_t)) {
   using enum duckdb::ExpressionType;
   for (const auto codec :
        {COMPRESSION_RLE, COMPRESSION_COL_RLE_LZ4, COMPRESSION_COL_RLE_ZSTD}) {
@@ -3827,7 +3840,8 @@ void CheckRuns(const duckdb::LogicalType& type, T (*value_of)(uint64_t)) {
       const auto one = duckdb::Value::CreateValue(value_of(5000));
       const auto check = [&](const tests::ColumnFilter& filter,
                              const auto& keep) {
-        ASSERT_NO_FATAL_FAILURE(CheckFilteredRuns(runs, filter, keep));
+        ASSERT_NO_FATAL_FAILURE(
+          CheckFilteredRuns(runs, filter, keep, declined));
       };
       ASSERT_NO_FATAL_FAILURE(
         check(tests::Compared(COMPARE_GREATERTHAN, low),
@@ -3846,21 +3860,24 @@ void CheckRuns(const duckdb::LogicalType& type, T (*value_of)(uint64_t)) {
 }
 
 TEST_F(ColumnReaderTest, RunsAreGivenOncePerRun) {
-  CheckRuns<int64_t>(duckdb::LogicalType::BIGINT, [](uint64_t run) {
+  bool declined = false;
+  CheckRuns<int64_t>(duckdb::LogicalType::BIGINT, declined, [](uint64_t run) {
     return static_cast<int64_t>(run * 7919 % 5003) * 1000;
   });
-  CheckRuns<int32_t>(duckdb::LogicalType::INTEGER, [](uint64_t run) {
+  CheckRuns<int32_t>(duckdb::LogicalType::INTEGER, declined, [](uint64_t run) {
     return static_cast<int32_t>(run) - 70000;
   });
-  CheckRuns<int16_t>(duckdb::LogicalType::SMALLINT, [](uint64_t run) {
+  CheckRuns<int16_t>(duckdb::LogicalType::SMALLINT, declined, [](uint64_t run) {
     return static_cast<int16_t>(run % 1009);
   });
-  CheckRuns<double>(duckdb::LogicalType::DOUBLE, [](uint64_t run) {
+  CheckRuns<double>(duckdb::LogicalType::DOUBLE, declined, [](uint64_t run) {
     return static_cast<double>(run % 3001) / 7;
   });
-  CheckRuns<duckdb::hugeint_t>(duckdb::LogicalType::HUGEINT, [](uint64_t run) {
-    return duckdb::hugeint_t{int64_t{1} << 20, run * 7919 % 5003 * 1000003};
-  });
+  CheckRuns<duckdb::hugeint_t>(
+    duckdb::LogicalType::HUGEINT, declined, [](uint64_t run) {
+      return duckdb::hugeint_t{int64_t{1} << 20, run * 7919 % 5003 * 1000003};
+    });
+  EXPECT_TRUE(declined);
 }
 
 TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {

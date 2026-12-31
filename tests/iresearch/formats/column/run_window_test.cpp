@@ -112,6 +112,10 @@ void CheckKept(irs::RunWindow& window, const Expected& expected,
     const auto chosen = window.Rows();
     ASSERT_EQ(chosen.count, count);
     const auto first = window.Taken(bits) - bits.data();
+    ASSERT_EQ(chosen.listed.size(), chosen.listed.empty() ? 0 : count);
+    for (size_t i = 0; i != chosen.listed.size(); ++i) {
+      ASSERT_EQ(first * kBits + chosen.listed[i], kept[given + i]) << i;
+    }
     auto row = kept.begin() + given;
     for (size_t word = 0; word != chosen.mask.size(); ++word) {
       irs::ForEachSetBit(chosen.mask[word], [&](uint32_t bit) {
@@ -171,7 +175,8 @@ TEST(RunWindowTest, KeepsOneRowOfEachRunLikeAWalkByRow) {
             }
           };
           ASSERT_NO_FATAL_FAILURE(open());
-          window.Keep(lives.data());
+          irs::RunWork work{.rows = end - first};
+          window.Keep(lives.data(), work);
           const auto each = KeepByRow(ends, nullptr, first, end, opened);
           const auto live_runs = KeepByRow(ends, &lives, first, end, opened);
           uint64_t live_rows = 0;
@@ -179,15 +184,15 @@ TEST(RunWindowTest, KeepsOneRowOfEachRunLikeAWalkByRow) {
             live_rows += IsSet(lives, row);
           }
           const auto kept = live_runs.kept.size();
+          ASSERT_EQ(work.kept, kept);
+          ASSERT_EQ(work.changes, each.kept.size());
           if (end % kBits == 0) {
-            ASSERT_EQ(window.RunsPay(), 8 * kept <= 5 * live_rows + 8 &&
-                                          32 * live_rows >= end - first);
+            ASSERT_EQ(work.live, live_rows);
           }
           ASSERT_NO_FATAL_FAILURE(CheckKept(window, live_runs, bits, room));
           ASSERT_NO_FATAL_FAILURE(open());
-          window.Keep();
-          ASSERT_EQ(window.RunsPay(),
-                    8 * each.kept.size() <= 5 * (end - first) + 8);
+          window.Keep(nullptr, work);
+          ASSERT_EQ(work.Pays(), 8 * each.kept.size() <= 5 * (end - first) + 8);
           ASSERT_NO_FATAL_FAILURE(CheckKept(window, each, bits, room));
         }
       }

@@ -52,7 +52,7 @@ class FullScanner::Distinct {
     const irs::SegmentView& segment,
     std::span<const irs::ColumnstoreProjection> projections,
     std::vector<irs::codecs::CodesPlace>& unread_codes,
-    irs::ColFilterChain& filters, irs::ReadContext& ctx) {
+    irs::ColFilterChain& filters, irs::ReadContext& ctx, MaskPause pause) {
     unread_codes.resize(projections.size());
     std::vector<Returned> returned;
     returned.reserve(projections.size());
@@ -86,10 +86,12 @@ class FullScanner::Distinct {
     std::unique_ptr<Distinct> distinct{new Distinct{filters, ctx}};
     distinct->_deleted = segment.Deleted();
     distinct->_returned = std::move(returned);
+    distinct->_pause = pause;
     return distinct;
   }
 
   uint64_t ResumesAt() const noexcept { return _resume_at; }
+  MaskPause Pause() const noexcept { return _pause; }
 
   std::optional<irs::codecs::DistinctScan> Scan(
     uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
@@ -101,8 +103,9 @@ class FullScanner::Distinct {
     end = std::min(end, _blocks_end);
     const bool goes_on = _join && row < _join->live_end;
     const bool lists = !goes_on && GivesList();
-    if (!lists && !_by_mask) {
-      _resume_at = end;
+    const bool by_mask = _by_mask && row >= _pause.end;
+    if (!lists && !by_mask) {
+      WaitUntil(end);
       return std::nullopt;
     }
     if (!_returned.empty() && !_returned.front().state) {
@@ -117,12 +120,14 @@ class FullScanner::Distinct {
     if (lists) {
       scanned = ScanValues(row, end, most, output, read_ahead);
     }
-    if (scanned) {
-      _pause = 0;
-    } else if (_by_mask) {
+    if (!scanned && by_mask) {
       scanned = ScanWindows(row, end, most, output, read_ahead);
-    } else {
-      _resume_at = end;
+      if (row + scanned->rows < _pause.end) {
+        WaitUntil(_blocks_end);
+      }
+    }
+    if (!scanned) {
+      WaitUntil(end);
       return std::nullopt;
     }
     for (auto& column : _returned) {
@@ -138,6 +143,7 @@ class FullScanner::Distinct {
 
  private:
   static constexpr auto kBits = irs::BitsRequired<uint64_t>();
+  static constexpr size_t kDeadWords = 16;
 
   struct Returned {
     const irs::ColumnReader* reader;
@@ -153,12 +159,14 @@ class FullScanner::Distinct {
 
   struct Join {
     irs::RunWindow window;
+    irs::RunWork work;
     irs::WindowBits live;
     uint64_t live_begin = 0;
     uint64_t live_end = 0;
     Returned* filtered = nullptr;
     const irs::ColFilterChain::Col* filter = nullptr;
     uint64_t filtered_end = 0;
+    uint64_t stretch_end = 0;
   };
 
   Distinct(irs::ColFilterChain& filters, irs::ReadContext& ctx)
@@ -283,10 +291,11 @@ class FullScanner::Distinct {
     auto& window = _join->window;
     irs::codecs::DistinctScan scanned;
     for (auto at = row;
-         at < end && at >= _resume_at && scanned.values < most;) {
+         at < end && at >= _pause.end && scanned.values < most;) {
       if (at != window.Row()) {
         if (const auto next = OpenWindow(at, end, most); next != at) {
           at = next;
+          JudgeWork(at);
           scanned.rows = at - row;
           continue;
         }
@@ -308,15 +317,7 @@ class FullScanner::Distinct {
         }
       }
       at = window.Next();
-      if (window.RunsPay()) {
-        _pause = 0;
-      } else if (at >= _join->live_end) {
-        if (window.Row() < _join->live_end) {
-          at = _join->live_end;
-        }
-        _resume_at = at + _pause;
-        _pause = 2 * _pause + at - window.Row();
-      }
+      JudgeWork(at);
       scanned.rows = at - row;
     }
     for (const auto* column : _changing) {
@@ -328,9 +329,30 @@ class FullScanner::Distinct {
     return scanned;
   }
 
+  void WaitUntil(uint64_t row) {
+    _resume_at = _by_mask ? std::min(row, _pause.end) : row;
+  }
+
+  void JudgeWork(uint64_t row) {
+    auto& work = _join->work;
+    if (row < _join->live_end || work.rows == 0) {
+      return;
+    }
+    const bool paid = std::exchange(_runs_pay, work.Pays());
+    if (!_runs_pay) {
+      _pause.end = row + _pause.length;
+      _pause.length = 2 * _pause.length + work.rows;
+    } else if (work.live == work.rows) {
+      _pause.length = 0;
+    } else if (paid) {
+      _pause.length /= 2;
+    }
+    work = {};
+  }
+
   uint64_t OpenWindow(uint64_t row, uint64_t end, duckdb::idx_t most) {
     auto& window = _join->window;
-    const auto rows = window.RunsPay() ? 8 * most : STANDARD_VECTOR_SIZE;
+    const auto rows = _runs_pay ? 8 * most : STANDARD_VECTOR_SIZE;
     uint64_t* live = nullptr;
     if (_has_deleted || _active != 0) {
       if (row >= _join->live_end) {
@@ -355,14 +377,32 @@ class FullScanner::Distinct {
       if (_join->filter) {
         window.CutAt(_join->filtered_end);
       }
-      if (irs::CountBits(live, window.Words()) == 0) {
-        return std::max(window.End(), dead_until);
+      if (row >= _join->stretch_end) {
+        const auto first =
+          window.Begin() + irs::NextSetBit(live, row % kBits, window.Words());
+        if (first >= window.End()) {
+          return std::max(window.End(), dead_until);
+        }
+        if (first - row >= kBits) {
+          return first;
+        }
+        size_t words = 1;
+        for (size_t word = 1;
+             word < window.Words() && word < words + kDeadWords; ++word) {
+          if (live[word] != 0) {
+            words = word + 1;
+          }
+        }
+        window.CutAt(window.Begin() + words * kBits -
+                     std::countl_zero(live[words - 1]));
+        _join->stretch_end = window.End();
       }
+      window.CutAt(_join->stretch_end);
     }
     for (auto* column : _changing) {
       column->reader->MarkChanges(*column->state, window);
     }
-    window.Keep(live);
+    window.Keep(live, _join->work);
     return row;
   }
 
@@ -375,6 +415,7 @@ class FullScanner::Distinct {
                                                      irs::kWindowRows));
     _join->live_begin = begin;
     _join->live_end = end;
+    _join->work = {.rows = end - row};
     if (_has_deleted) {
       live.fill(0);
       _deleted->Words(begin / kBits, live);
@@ -410,10 +451,20 @@ class FullScanner::Distinct {
   uint64_t _blocks_end = 0;
   std::unique_ptr<Join> _join;
   uint64_t _resume_at = 0;
-  uint64_t _pause = 0;
+  MaskPause _pause;
+  bool _runs_pay = false;
 };
 
 FullScanner::~FullScanner() = default;
+
+MaskPause FullScanner::PauseFrom(uint64_t row) const noexcept {
+  if (!_distinct) {
+    return {};
+  }
+  auto pause = _distinct->Pause();
+  pause.end = row + std::max(pause.end, _scanned_end) - _scanned_end;
+  return pause;
+}
 
 FullScanner::FullScanner(
   const irs::SegmentView& segment,
@@ -421,7 +472,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads, double read_share,
-  std::vector<irs::codecs::CodesPlace>* unread_codes)
+  std::vector<irs::codecs::CodesPlace>* unread_codes, MaskPause pause)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -482,8 +533,8 @@ FullScanner::FullScanner(
 
   _filters.FinishBind();
   if (unread_codes) {
-    _distinct =
-      Distinct::TryCreate(segment, projections, *unread_codes, _filters, *_ctx);
+    _distinct = Distinct::TryCreate(segment, projections, *unread_codes,
+                                    _filters, *_ctx, pause);
     if (_distinct) {
       _distinct_from = 0;
     }

@@ -5528,8 +5528,9 @@ TEST(ColNumericKernelsTest, SelectsTheValueOfEveryChosenRow) {
           std::array<uint64_t, kWords> ended{};
           std::array<uint64_t, kWords> chosen{};
           std::vector<U> values{static_cast<U>(Mix(longest))};
+          std::vector<duckdb::sel_t> rows;
           std::vector<U> expected;
-          for (size_t row = 0; row != kWords * 64; ++row) {
+          for (duckdb::sel_t row = 0; row != kWords * 64; ++row) {
             const bool ends = Mix(row * 131 + longest) % longest == 0;
             const bool is_chosen = row / 64 < skipped_from
                                      ? ends || Mix(row + one_in) % 9 == 0
@@ -5537,6 +5538,7 @@ TEST(ColNumericKernelsTest, SelectsTheValueOfEveryChosenRow) {
             ended[row / 64] |= uint64_t{ends} << row % 64;
             chosen[row / 64] |= uint64_t{is_chosen} << row % 64;
             if (is_chosen) {
+              rows.push_back(row);
               expected.push_back(values.back());
             }
             if (ends) {
@@ -5544,13 +5546,19 @@ TEST(ColNumericKernelsTest, SelectsTheValueOfEveryChosenRow) {
             }
           }
           values.resize(values.size() + irs::codecs::numeric::kRunPad);
-          std::vector<U> out(expected.size() + 1, U{0x5a});
-          const auto runs = irs::codecs::numeric::SelectRuns(
-            ended.data(), chosen, expected.size(), values.data(), out.data());
-          EXPECT_EQ(runs, irs::CountBits(ended.data(), kWords));
-          EXPECT_EQ(out.back(), U{0x5a});
-          out.pop_back();
-          EXPECT_EQ(out, expected);
+          for (const bool listed : {false, true}) {
+            std::vector<U> out(expected.size() + 1, U{0x5a});
+            const auto runs =
+              listed
+                ? irs::codecs::numeric::SelectRows(
+                    ended.data(), kWords, values.data(), 0, rows, 0, out.data())
+                : irs::codecs::numeric::SelectRuns(ended.data(), chosen,
+                                                   values.data(), out.data());
+            EXPECT_EQ(runs, irs::CountBits(ended.data(), kWords));
+            EXPECT_EQ(out.back(), U{0x5a});
+            out.pop_back();
+            EXPECT_EQ(out, expected);
+          }
         }
       }
     }

@@ -11,7 +11,10 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/reference_map.hpp"
+#include <memory>
+#include <span>
+#include <vector>
+
 #include "server/optimizer/join_order/join_relation_set.hpp"
 #include "server/optimizer/relation_statistics/helper.hpp"
 
@@ -20,7 +23,7 @@ namespace duckdb {
 class FilterInfo;
 class JoinPredicateModel;
 struct CardinalityEstimatorState;
-struct CompositeJoinPairStats;
+struct CompositeJoinPair;
 struct DenomInfo;
 struct DenominatorState;
 struct FilterInfoWithTotalDomains;
@@ -53,7 +56,7 @@ class CardinalityEstimator {
   void AddRelationNamesToRelationStats(std::vector<RelationStats>& stats);
 
  private:
-  double GetNumerator(JoinRelationSet& set);
+  double GetNumerator(const JoinRelationSet& set) const;
   DenomInfo GetDenominator(JoinRelationSet& set);
   void ProcessDenominatorEdge(FilterInfoWithTotalDomains& edge,
                               JoinRelationSet& requested_set,
@@ -68,7 +71,7 @@ class CardinalityEstimator {
                                  JoinRelationSet& edge_right_set,
                                  bool can_increment_existing_join,
                                  DenominatorState& state);
-  void MergeDenominatorSubgraphs(const std::vector<idx_t>& subgraph_connections,
+  void MergeDenominatorSubgraphs(std::span<const idx_t> subgraph_connections,
                                  FilterInfoWithTotalDomains& edge,
                                  DenominatorState& state);
   void MergeDisconnectedDenominatorSubgraphs(DenominatorState& state);
@@ -97,23 +100,16 @@ class CardinalityEstimator {
                                     Subgraph2Denominator& left,
                                     Subgraph2Denominator& right,
                                     FilterInfoWithTotalDomains& filter);
-  bool ApplyJoinIncrement(
-    double& target_denom, FilterInfoWithTotalDomains& edge,
-    reference_map_t<JoinRelationSet, CompositeJoinPairStats>&
-      inner_join_pair_stats,
-    reference_set_t<JoinRelationSet>& capped_join_pairs, JoinRelationSet& scope,
-    optional_ptr<JoinRelationSet> join_pair = nullptr);
-  bool ApplyJoinPairCap(
-    double& target_denom, JoinRelationSet& join_pair,
-    reference_map_t<JoinRelationSet, CompositeJoinPairStats>&
-      inner_join_pair_stats,
-    reference_set_t<JoinRelationSet>& capped_join_pairs);
-  bool ApplyCompositeJoinPairCaps(
-    double& target_denom, JoinRelationSet& scope,
-    reference_map_t<JoinRelationSet, CompositeJoinPairStats>&
-      inner_join_pair_stats,
-    reference_set_t<JoinRelationSet>& capped_join_pairs);
-  double GetJoinPairCap(JoinRelationSet& join_pair);
+  void RegisterCompositeJoinPair(FilterInfoWithTotalDomains& edge,
+                                 DenominatorState& denominator);
+  bool ApplyJoinIncrement(double& target_denom,
+                          FilterInfoWithTotalDomains& edge,
+                          const JoinRelationSet& scope,
+                          DenominatorState& denominator);
+  bool ApplyJoinPairCap(double& target_denom, CompositeJoinPair& pair) const;
+  void ApplyCompositeJoinPairCaps(double& target_denom,
+                                  const JoinRelationSet& scope,
+                                  DenominatorState& denominator) const;
 
   JoinRelationSet& UpdateNumeratorRelations(Subgraph2Denominator left,
                                             Subgraph2Denominator right,

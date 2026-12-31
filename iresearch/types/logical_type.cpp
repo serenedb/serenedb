@@ -12,6 +12,7 @@
 #include "iresearch/types/logical_type.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
@@ -29,7 +30,6 @@
 #include "iresearch/types/cast/rules.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/geometry.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/oid.hpp"
@@ -222,6 +222,51 @@ struct BuiltinTypeInfos {
                                        [sizeof(LogicalTypeInfo)];
 };
 
+uint32_t HashOfType(LogicalTypeId id, const LogicalTypeInfo& info) {
+  absl::Hasher hasher;
+  hasher.Add(id, info.oid);
+  if (sdb::catalog::IsBuiltin(info.oid)) {
+    switch (info.type) {
+      case LogicalTypeInfoType::DECIMAL_TYPE_INFO: {
+        const auto& decimal = downCast<DecimalTypeInfo>(info);
+        hasher.Add(decimal.width, decimal.scale);
+        break;
+      }
+      case LogicalTypeInfoType::LIST_TYPE_INFO:
+        hasher.Add(downCast<ListTypeInfo>(info).child_type);
+        break;
+      case LogicalTypeInfoType::STRUCT_TYPE_INFO:
+        hasher.Add(downCast<StructTypeInfo>(info).child_types);
+        break;
+      case LogicalTypeInfoType::ARRAY_TYPE_INFO: {
+        const auto& array = downCast<ArrayTypeInfo>(info);
+        hasher.Add(array.child_type, array.size);
+        break;
+      }
+      case LogicalTypeInfoType::ENUM_TYPE_INFO: {
+        const auto& enumeration = downCast<EnumTypeInfo>(info);
+        if (const auto size = enumeration.GetDictSize(); size != 0) {
+          const auto* values =
+            FlatVector::GetData<string_t>(enumeration.GetValuesInsertOrder());
+          hasher.Add(size, values[0], values[size - 1]);
+        }
+        break;
+      }
+      case LogicalTypeInfoType::ANY_TYPE_INFO: {
+        const auto& any = downCast<AnyTypeInfo>(info);
+        hasher.Add(any.target_type, any.cast_score);
+        break;
+      }
+      case LogicalTypeInfoType::TEMPLATE_TYPE_INFO:
+        hasher.Add(downCast<TemplateTypeInfo>(info).template_name);
+        break;
+      default:
+        break;
+    }
+  }
+  return static_cast<uint32_t>(hasher.Hash());
+}
+
 }  // namespace
 
 const LogicalTypeInfo* LogicalType::TryGetBuiltinTypeInfo(
@@ -236,6 +281,7 @@ const LogicalTypeInfo* LogicalType::TryGetBuiltinTypeInfo(
                      LogicalTypeInfo(LogicalTypeInfoType::INVALID_TYPE_INFO);
       if (TryGetBuiltinPhysicalType(builtin_id, info.physical_type)) {
         info.id = builtin_id;
+        info.hash = HashOfType(builtin_id, info);
         info.immortal = true;
         result.infos[i] = &info;
       }
@@ -269,6 +315,7 @@ const LogicalTypeInfo& LogicalType::AdoptNewTypeInfo(
                     ERR_MSG("Invalid LogicalType ", static_cast<uint8_t>(id)));
   }
   type_info->id = id;
+  type_info->hash = HashOfType(id, *type_info);
   type_info->ref_count = 1;
   return *type_info.release();
 }
@@ -287,11 +334,6 @@ LogicalType LogicalType::CreateImmortal(
   LogicalTypeId id, std::unique_ptr<LogicalTypeInfo> type_info) {
   type_info->immortal = true;
   return LogicalType(id, std::move(type_info));
-}
-
-hash_t LogicalType::Hash() const {
-  return duckdb::Hash<uint64_t>(static_cast<uint64_t>(Oid()) << 8 |
-                                static_cast<uint8_t>(id()));
 }
 
 bool LogicalType::HasParameters() const {
@@ -1267,9 +1309,8 @@ void LogicalType::Verify() const {
         } else {
           // check for duplicate struct names
           all_empty = false;
-          auto existing_entry = child_names.find(entry.first);
-          D_ASSERT(existing_entry == child_names.end());
-          child_names.insert(entry.first);
+          const bool is_new = child_names.insert(entry.first).second;
+          D_ASSERT(is_new);
         }
         entry.second.Verify();
       }
@@ -2078,10 +2119,11 @@ bool LogicalType::operator==(const LogicalType& rhs) const {
   if (RefersToSameObject(type_info_, rhs.type_info_)) {
     return true;
   }
-  if (id() != rhs.id()) {
+  if (type_info_.get().hash != rhs.type_info_.get().hash) {
+    D_ASSERT(id() != rhs.id() || !EqualTypeInfo(rhs));
     return false;
   }
-  return EqualTypeInfo(rhs);
+  return id() == rhs.id() && EqualTypeInfo(rhs);
 }
 
 }  // namespace duckdb

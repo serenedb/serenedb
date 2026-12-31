@@ -33,6 +33,7 @@
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/projection_index.hpp"
+#include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/scope.hpp"
@@ -73,12 +74,6 @@ struct TableFunctionFileBindInfo;
 struct TableFunctionFileBindInput;
 struct TableFunctionFileInitInput;
 enum class TablePartitionInfo : uint8_t;
-
-enum class TableFunctionParallelism : uint8_t {
-  SELF_MANAGED_PARALLELISM,
-  SEQUENTIAL,
-  FORCE_SINGLE_THREADED,
-};
 
 enum class TableFunctionInitialization : uint8_t {
   INITIALIZE_ON_EXECUTE,
@@ -411,8 +406,6 @@ class BaseTableFunction {
     OrderPreservationType::INSERTION_ORDER;
   TableFunctionInitialization global_initialization =
     TableFunctionInitialization::INITIALIZE_ON_EXECUTE;
-  TableFunctionParallelism parallelism =
-    TableFunctionParallelism::SELF_MANAGED_PARALLELISM;
 };
 
 class TableFunction : public BaseTableFunction, public SimpleFunction {

@@ -148,13 +148,10 @@ SequenceDefinition NewSequence(const duckdb::SequenceOptions& options) {
 }
 
 void RequireIdentityType(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-      return;
-    default:
-      ThrowInvalid("identity column type must be smallint, integer, or bigint");
+  using enum duckdb::LogicalTypeId;
+  if (type.IsDomain() ||
+      !(type.id() == SMALLINT || type.id() == INTEGER || type.id() == BIGINT)) {
+    ThrowInvalid("identity column type must be smallint, integer, or bigint");
   }
 }
 

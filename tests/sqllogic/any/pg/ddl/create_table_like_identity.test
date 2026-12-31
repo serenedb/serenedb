@@ -95,3 +95,39 @@ id
 
 statement ok
 DROP TABLE cli_identity, cli_all, cli_defaults, cli_but;
+
+
+# The sequence of the source counts further than its column
+statement ok
+CREATE TABLE cli_short (id SMALLINT GENERATED ALWAYS AS IDENTITY, down INT GENERATED ALWAYS AS IDENTITY (INCREMENT BY -1));
+
+
+statement ok
+ALTER SEQUENCE cli_short_id_seq AS BIGINT START WITH 32767;
+
+
+statement ok
+ALTER SEQUENCE cli_short_down_seq AS BIGINT MINVALUE -5000000000;
+
+
+statement ok
+CREATE TABLE cli_long (LIKE cli_short INCLUDING IDENTITY);
+
+
+query
+SELECT seqrelid::regclass::TEXT AS sequence, seqtypid::regtype AS type, seqstart, seqincrement, seqmin, seqmax FROM pg_sequence WHERE seqrelid::regclass::TEXT LIKE 'cli_long%' ORDER BY 1;
+----
+sequence	type	seqstart	seqincrement	seqmin	seqmax
+cli_long_down_seq	bigint	-1	-1	-5000000000	-1
+cli_long_id_seq	bigint	32767	1	1	9223372036854775807
+
+
+query
+INSERT INTO cli_long DEFAULT VALUES RETURNING *;
+----
+id	down
+32767	-1
+
+
+statement ok
+DROP TABLE cli_short, cli_long;

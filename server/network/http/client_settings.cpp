@@ -47,7 +47,7 @@ void ParseProxy(std::string_view value, Proxy& proxy) {
     value.remove_prefix(7);
   }
   const auto colon = value.find(':');
-  proxy.host = std::string{value.substr(0, colon)};
+  proxy.host = value.substr(0, colon);
   proxy.port = 80;
   if (colon == std::string_view::npos) {
     return;

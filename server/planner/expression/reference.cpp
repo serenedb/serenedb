@@ -31,11 +31,6 @@ BoundReferenceExpression::BoundReferenceExpression(LogicalType type,
   : BoundReferenceExpression(Identifier(), std::move(type), index) {}
 
 std::string BoundReferenceExpression::ToString() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat("#", index, " (", return_type.ToString(), ")");
-  }
-#endif
   if (!alias.empty()) {
     return alias.GetIdentifierName();
   }

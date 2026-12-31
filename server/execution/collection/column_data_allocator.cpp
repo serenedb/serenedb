@@ -20,8 +20,10 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 

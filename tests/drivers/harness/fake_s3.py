@@ -23,7 +23,8 @@ server while the request is held. POST is any request with a body that is not S3
 appended to `posts`, and the answer is the object at its path, or 400. `missing` replaces the body
 of the answer for an object that does not exist. While `session_tokens` is set, a request whose
 X-Amz-Security-Token is not one of them is refused with 400 ExpiredToken, as a store refuses a
-request signed with an expired session token.
+request signed with an expired session token. `signers` counts the requests by the access key ID
+that signed them, an unsigned one as "".
 
 A CRC32C checksum sent with an upload is checked as S3 checks it: the body of
 a PUT or a part up to 1 MiB against its own checksum, and a
@@ -55,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import collections
 import contextlib
 import hashlib
 import json
@@ -175,6 +177,7 @@ class FakeS3(FakeStore):
         self.throttle_kind: str | None = None
         self.throttled = threading.Event()
         self.session_tokens: set[str] | None = None
+        self.signers: collections.Counter[str] = collections.Counter()
         self.put_error: str | None = None
         self.missing: bytes | None = None
         self.posts: list[bytes] = []
@@ -182,6 +185,7 @@ class FakeS3(FakeStore):
         self.stalling: tuple[str, str] | None = None
         self.stalled = threading.Event()
         self.release = threading.Event()
+        self.answers_stalled = False
         self.log: list[dict] | None = None
         self.trace: list[dict] | None = None
         self.keep_alive = True
@@ -238,11 +242,12 @@ class FakeS3(FakeStore):
         with self.lock:
             del self.objects[(bucket, key)]
 
-    def stall(self, kind: str, key: str) -> None:
+    def stall(self, kind: str, key: str, answer: bool = False) -> None:
         self.stalled.clear()
         self.release.clear()
         with self.lock:
             self.stalling = (kind, key)
+            self.answers_stalled = answer
 
     def stats(self) -> dict:
         with self.lock:
@@ -266,8 +271,10 @@ class _Handler(Handler):
     def parse_request(self) -> bool:
         if not super().parse_request():
             return False
+        signature = self.headers.get("Authorization", "").partition("Credential=")[2]
         with self.fake.lock:
             if not self.fake.silent:
+                self.fake.signers[signature.partition("/")[0]] += 1
                 return True
             self.fake.unanswered.append(f"{self.command} {self.path}")
         self.close_connection = True
@@ -388,8 +395,11 @@ class _Handler(Handler):
             if stalling is None or stalling[0] != kind or stalling[1] not in key:
                 return False
             self.fake.stalling = None
+            answer = self.fake.answers_stalled
         self.fake.stalled.set()
         self.fake.release.wait(120)
+        if answer:
+            return False
         self.close_connection = True
         return True
 

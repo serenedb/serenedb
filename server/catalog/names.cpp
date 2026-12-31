@@ -274,8 +274,6 @@ std::string_view NounOf(Kind kind) noexcept {
       return "setting";
     case Kind::DefaultPrivileges:
       return "default privileges";
-    case Kind::Secret:
-      return "secret";
     case Kind::Origin:
       return "replication origin";
     case Kind::Job:

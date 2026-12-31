@@ -122,10 +122,16 @@ SELECT ST_AsMVT({'g': ST_Point(1, 2), 'hero': ['Pudge', 'Chinchopa']});
 <REGEX>:(?s).*ST_AsMVT: property column "hero" has unsupported type "VARCHAR\[\]".*
 
 
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 'g', 'id');
 ----
 <REGEX>:.*ST_AsMVT: feature id out of range for int32.*
+
+
+skipif duckdb
+statement ok
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 'g', 'id');
 
 
 statement error

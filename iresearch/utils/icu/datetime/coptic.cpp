@@ -18,12 +18,13 @@ namespace duckdb::datetime {
 int64_t CopticEthiopicCalendar::HandleComputeMonthStart(int32_t eyear,
                                                         int32_t month,
                                                         bool) const {
-  const auto year = int64_t(eyear) + FloorDiv::Divide(month, 13, month);
+  const auto year = int64_t(eyear) + DateTrunc::FloorDiv(month, 13);
   return int64_t(epoch_offset)  // the day the first year starts on
          + 365 * year           // the whole years
-         + FloorDiv::Divide(year, int64_t(4))  // their leap days
-         + 30 * month  // the whole months, which are all thirty days long
-         - 1;          // the day before the first of the month
+         + DateTrunc::FloorDiv(year, int64_t(4))  // their leap days
+         // the whole months, which are all thirty days long
+         + 30 * DateTrunc::FloorMod(month, 13) -
+         1;  // the day before the first of the month
 }
 
 void CopticEthiopicCalendar::HandleComputeFields(int32_t julian_day) {
@@ -35,8 +36,8 @@ void CopticEthiopicCalendar::HandleComputeFields(int32_t julian_day) {
   }
 
   // the calendar repeats every four years, which are 1461 days
-  int32_t remainder;
-  const auto cycles = FloorDiv::Divide(int32_t(days), 1461, remainder);
+  const auto cycles = DateTrunc::FloorDiv(int32_t(days), 1461);
+  const auto remainder = DateTrunc::FloorMod(int32_t(days), 1461);
   const auto eyear = 4 * cycles + (remainder / 365 - remainder / 1460);
   // the last day of a leap year is the sixth day of the thirteenth month
   auto doy = (remainder == 1460) ? 365 : (remainder % 365);

@@ -836,6 +836,10 @@ bool TaskScheduler::YieldsDisk() noexcept {
          scheduler_class == SchedulerClass::BACKGROUND;
 }
 
+int64_t TaskScheduler::BlockedTicks() {
+  return current_worker ? current_worker->blocked_ticks : 0;
+}
+
 bool TaskScheduler::ShouldYield() {
   auto worker = current_worker;
   if (!worker) {

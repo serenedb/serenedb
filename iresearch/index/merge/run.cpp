@@ -32,6 +32,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 
 namespace irs {
 namespace {
@@ -117,6 +118,7 @@ duckdb::SourceResultType MergeRun::Step(
       return _blocked.BlockSource(interrupt);
     }
     _works = true;
+    _width = 1;
   }
   absl::Cleanup rest = [&]() noexcept {
     Guard guard{_blocked.lock};
@@ -135,12 +137,26 @@ bool MergeRun::Rests(Clock::time_point now) const {
   return _works || _rests_until > now + MergeAdmission::kParked;
 }
 
+void MergeRun::Resize(bool computed) {
+  const size_t width = _width;
+  if (!computed) {
+    _width = std::max<size_t>(width, 2) - 1;
+  } else if (width < _threads) {
+    _width = width + 1;
+    _waker->Wake();
+  }
+}
+
 duckdb::SourceResultType MergeRun::Work(
   Worker& worker, const duckdb::InterruptState& interrupt) {
   if (!worker.item) {
     Guard guard{_blocked.lock};
     if (_plan.Aborted() || _stages.Done()) {
       return duckdb::SourceResultType::FINISHED;
+    }
+    auto& memory = _plan.Memory();
+    if (memory.Units() >= _width) {
+      return _blocked.BlockSource(interrupt);
     }
     const auto next = _stages.Pick();
     if (!next) {
@@ -151,7 +167,6 @@ duckdb::SourceResultType MergeRun::Work(
       }
       return _blocked.BlockSource(interrupt);
     }
-    auto& memory = _plan.Memory();
     memory.Request(memory.Demand(_stages.Memory(*next), _threads));
     SDB_IF_FAILURE("irs::ExecuteMerge::NoMemory") { memory.SetReservation(0); }
     const bool idle = memory.Units() == 0;
@@ -177,8 +192,12 @@ duckdb::SourceResultType MergeRun::Work(
   if (!worker.item) {
     worker.item = StartStageUnit(_plan, worker.unit, _threads);
   }
+  const auto begin = duckdb::TimePoint::Now();
+  const auto blocked = duckdb::TaskScheduler::BlockedTicks();
   const bool more = worker.item->Step();
   std::move(failed).Cancel();
+  Resize(2 * (duckdb::TaskScheduler::BlockedTicks() - blocked) <
+         duckdb::TimePoint::Now() - begin);
   if (_plan.Memory().TakeReleased()) {
     _waker->Wake();
     _admission->Wake();

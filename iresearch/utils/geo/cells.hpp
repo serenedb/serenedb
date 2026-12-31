@@ -116,8 +116,7 @@ class StoredCells {
   size_t MostCells() const noexcept;
 
   CellOptions _options;
-  FaceCoverer _face;
-  S2RegionCoverer _coverer;
+  ShapeCoverer _coverer;
   GlobeShape _shape;
   std::vector<S2CellId> _cells;
   S2CellId _point = S2CellId::None();

@@ -49,6 +49,11 @@ constexpr double ShorterTurn(double from, double to) noexcept {
   return degrees < kWestmost ? (to - kWestmost) - (from - kEastmost) : degrees;
 }
 
+template<typename Position>
+double DegreesBetween(const Position& from, const Position& to) noexcept {
+  return std::abs(ShorterTurn(Wrapped(from.longitude), Wrapped(to.longitude)));
+}
+
 struct Longitudes {
   static constexpr Longitudes All() noexcept { return {kWestmost, kEastmost}; }
 

@@ -22,7 +22,9 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/debug/assert.hpp"
@@ -31,8 +33,7 @@
 
 namespace irs::geo {
 
-class EdgeTree {
- public:
+struct EdgeTreeParts {
   static constexpr uint32_t kFanout = 8;
 
   struct Leaf {
@@ -53,7 +54,28 @@ class EdgeTree {
     Node left;
     Node right;
   };
+};
 
+template<typename OnLeaf>
+bool AnyLeafOf(uint32_t run, uint32_t first, uint32_t size, bool connected,
+               OnLeaf&& on_leaf) {
+  const auto edges = connected ? size - 1 : size;
+  for (uint32_t edge = 0; edge < edges; edge += EdgeTreeParts::kFanout) {
+    if (on_leaf(EdgeTreeParts::Leaf{
+          .first = first + edge,
+          .run = run,
+          .edges = std::min(EdgeTreeParts::kFanout, edges - edge),
+          .connected = connected,
+        })) {
+      return true;
+    }
+  }
+  return false;
+}
+
+template<typename BoxType>
+class EdgeTreeOf : public EdgeTreeParts {
+ public:
   void Clear() noexcept {
     _leaves.clear();
     _boxes.clear();
@@ -62,15 +84,43 @@ class EdgeTree {
     _is_scattered = false;
   }
 
-  void Add(uint32_t run, uint32_t first, uint32_t size, bool connected,
-           const double* xs, const double* ys);
-  void Add(uint32_t run, const Box& box) {
-    _leaves.push_back(
-      {.first = run, .run = run, .edges = 1, .connected = false});
-    _boxes.push_back(box);
+  template<typename BoxOfVertices>
+  void AddRun(uint32_t run, uint32_t first, uint32_t size, bool connected,
+              BoxOfVertices&& box_of) {
+    const auto first_leaf = _leaves.size();
+    AnyLeafOf(run, first, size, connected, [&](const Leaf& leaf) {
+      _leaves.push_back(leaf);
+      _boxes.push_back(
+        box_of(leaf.first, leaf.first + leaf.edges + (connected ? 1 : 0)));
+      return false;
+    });
     ++_runs;
+    if (!connected) {
+      SplitScattered(first_leaf, box_of);
+    }
   }
-  void Finish();
+
+  template<typename OrderOf>
+  void FinishBy(OrderOf&& order_of) {
+    if (_runs > kFanout || _is_scattered) {
+      OrderLeaves(order_of(std::span<const BoxType>{_boxes}));
+    }
+    _levels.assign(1, 0);
+    auto first = uint32_t{0};
+    auto count = static_cast<uint32_t>(_boxes.size());
+    while (count > 1) {
+      _levels.push_back(first + count);
+      for (uint32_t at = 0; at < count; at += kFanout) {
+        auto box = BoxType::Nothing();
+        for (auto child = at; child != std::min(at + kFanout, count); ++child) {
+          box.Add(_boxes[first + child]);
+        }
+        _boxes.push_back(box);
+      }
+      first += count;
+      count = static_cast<uint32_t>(_boxes.size()) - first;
+    }
+  }
 
   bool IsEmpty() const noexcept { return _leaves.empty(); }
 
@@ -78,7 +128,7 @@ class EdgeTree {
     return {static_cast<uint32_t>(_levels.size()) - 1, 0};
   }
 
-  const Box& BoxOf(const Node& node) const noexcept {
+  const BoxType& BoxOf(const Node& node) const noexcept {
     return _boxes[_levels[node.level] + node.at];
   }
 
@@ -122,7 +172,7 @@ class EdgeTree {
   }
 
   template<typename Meets, typename OnLeaves>
-  static void Join(const EdgeTree& left, const EdgeTree& right,
+  static void Join(const EdgeTreeOf& left, const EdgeTreeOf& right,
                    std::vector<Pair>& open, Meets&& meets,
                    OnLeaves&& on_leaves) {
     const bool same = &left == &right;
@@ -161,15 +211,72 @@ class EdgeTree {
     }
   }
 
+ protected:
+  void AddLeaf(const Leaf& leaf, const BoxType& box) {
+    _leaves.push_back(leaf);
+    _boxes.push_back(box);
+    ++_runs;
+  }
+
  private:
-  void SplitScattered(size_t first_leaf, const double* xs, const double* ys);
-  void OrderLeaves();
+  template<typename BoxOfVertices>
+  void SplitScattered(size_t first_leaf, BoxOfVertices&& box_of) {
+    constexpr size_t kFewest = 8;
+    constexpr double kMostScattered = 4;
+    const auto leaves = _leaves.size() - first_leaf;
+    if (leaves < kFewest) {
+      return;
+    }
+    auto bounds = BoxType::Nothing();
+    double reach = 0;
+    for (auto at = first_leaf; at != _boxes.size(); ++at) {
+      bounds.Add(_boxes[at]);
+      reach += _boxes[at].Reach();
+    }
+    if (reach <= kMostScattered * std::sqrt(leaves) * bounds.Reach()) {
+      return;
+    }
+    const auto run = _leaves[first_leaf].run;
+    const auto first = _leaves[first_leaf].first;
+    const auto end = _leaves.back().first + _leaves.back().edges;
+    _leaves.resize(first_leaf);
+    _boxes.resize(first_leaf);
+    for (auto vertex = first; vertex != end; ++vertex) {
+      _leaves.push_back(
+        {.first = vertex, .run = run, .edges = 1, .connected = false});
+      _boxes.push_back(box_of(vertex, vertex + 1));
+    }
+    _is_scattered = true;
+  }
+
+  void OrderLeaves(std::span<const uint32_t> order) {
+    std::vector<Leaf> leaves;
+    std::vector<BoxType> boxes;
+    leaves.reserve(order.size());
+    boxes.reserve(order.size());
+    for (const auto leaf : order) {
+      leaves.push_back(_leaves[leaf]);
+      boxes.push_back(_boxes[leaf]);
+    }
+    _leaves.swap(leaves);
+    _boxes.swap(boxes);
+  }
 
   std::vector<Leaf> _leaves;
-  std::vector<Box> _boxes;
+  std::vector<BoxType> _boxes;
   std::vector<uint32_t> _levels;
   uint32_t _runs = 0;
   bool _is_scattered = false;
+};
+
+class EdgeTree : public EdgeTreeOf<Box> {
+ public:
+  void Add(uint32_t run, uint32_t first, uint32_t size, bool connected,
+           const double* xs, const double* ys);
+  void Add(uint32_t run, const Box& box) {
+    AddLeaf({.first = run, .run = run, .edges = 1, .connected = false}, box);
+  }
+  void Finish();
 };
 
 struct EdgeAt {

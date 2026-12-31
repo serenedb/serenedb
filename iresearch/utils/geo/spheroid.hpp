@@ -100,6 +100,8 @@ class Spheroid {
   double Distance(const Position& from, const Position& to) const noexcept;
   void Distances(std::span<const Point> from, std::span<const Point> to,
                  double* lengths) const noexcept;
+  void Lengths(const double* xs, const double* ys, size_t edges,
+               double* lengths) const noexcept;
 
   double SecondEccentricity2() const noexcept { return _ep2; }
   double A3(double expansion) const noexcept;
@@ -140,6 +142,14 @@ class Spheroid {
     double length;
     double doubt;
   };
+
+  struct Chord {
+    double length;
+    bool is_short;
+  };
+
+  Chord Across(const Position& from, const Position& to,
+               double degrees) const noexcept;
 
   Estimate Estimated(const Turn& from, const Turn& to,
                      double turn) const noexcept;

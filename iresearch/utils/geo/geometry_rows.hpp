@@ -202,6 +202,7 @@ struct LineColumns {
   const duckdb::list_entry_t* lines;
   const double* xs;
   const double* ys;
+  bool has_heights;
 };
 
 inline duckdb::GeometryShape ShapeOf(const duckdb::string_t& blob) {

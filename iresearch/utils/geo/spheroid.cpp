@@ -568,32 +568,94 @@ IRS_FORCE_INLINE Spheroid::Estimate Spheroid::Estimated(
   };
 }
 
+IRS_FORCE_INLINE Spheroid::Chord Spheroid::Across(
+  const Position& from, const Position& to, double degrees) const noexcept {
+  constexpr double kMostDegrees = 1;
+  const auto half = degrees * kRadian / 2;
+  const auto half2 = Square(half);
+  const auto sine =
+    half * (1 - half2 / 6 * (1 - half2 / 20 * (1 - half2 / 42)));
+  const auto east2 = 4 * from.reduced.cos * to.reduced.cos * Square(sine);
+  const auto north2 = Square(from.reduced.cos - to.reduced.cos) +
+                      Square(_f1 * (from.reduced.sin - to.reduced.sin));
+  const auto chord2 = east2 + north2;
+  const auto stretch = (from.stretch + to.stretch) / 2;
+  const auto bend = (east2 + north2 / Square(_f1 * stretch)) / stretch;
+  const auto chord = std::sqrt(chord2);
+  const auto turned = bend / (chord == 0 ? 1 : chord);
+  return {
+    .length = _a * chord * (1 + Square(turned) / 24),
+    .is_short = std::max(degrees, std::abs(from.latitude - to.latitude)) <=
+                  kMostDegrees &&
+                chord2 <= Square(kShortChord),
+  };
+}
+
 double Spheroid::Distance(const Position& from,
                           const Position& to) const noexcept {
-  constexpr double kMostDegrees = 1;
-  const auto degrees =
-    std::abs(ShorterTurn(Wrapped(from.longitude), Wrapped(to.longitude)));
-  const auto turn = degrees * kRadian;
-  if (degrees <= kMostDegrees &&
-      std::abs(from.latitude - to.latitude) <= kMostDegrees) {
-    const auto half = turn / 2;
-    const auto half2 = Square(half);
-    const auto sine =
-      half * (1 - half2 / 6 * (1 - half2 / 20 * (1 - half2 / 42)));
-    const auto east2 = 4 * from.reduced.cos * to.reduced.cos * Square(sine);
-    const auto north2 = Square(from.reduced.cos - to.reduced.cos) +
-                        Square(_f1 * (from.reduced.sin - to.reduced.sin));
-    const auto chord2 = east2 + north2;
-    if (chord2 <= Square(kShortChord)) {
-      const auto stretch = (from.stretch + to.stretch) / 2;
-      const auto bend = (east2 + north2 / Square(_f1 * stretch)) / stretch;
-      const auto chord = std::sqrt(chord2);
-      return chord == 0 ? 0 : _a * chord * (1 + Square(bend / chord) / 24);
-    }
+  const auto degrees = DegreesBetween(from, to);
+  if (const auto chord = Across(from, to, degrees); chord.is_short) {
+    return chord.length;
   }
-  const auto [length, doubt] = Estimated(from.reduced, to.reduced, turn);
+  const auto [length, doubt] =
+    Estimated(from.reduced, to.reduced, degrees * kRadian);
   return doubt < kCertain ? length
                           : Connect(from, to, /*with_area=*/false).length;
+}
+
+void Spheroid::Lengths(const double* __restrict xs, const double* __restrict ys,
+                       size_t edges,
+                       double* __restrict lengths) const noexcept {
+  constexpr size_t kAtOnce = 64;
+  constexpr double kShortDegrees = kShortChord / kRadian;
+  const auto spheroid = *this;
+  std::array<bool, kAtOnce> are_short;
+  std::array<double, kAtOnce> estimates;
+  std::array<double, kAtOnce> doubts;
+  for (; edges != 0;) {
+    const auto count = std::min(edges, kAtOnce);
+    size_t shorts = 0;
+    for (size_t at = 0; at != count; ++at) {
+      const auto reach =
+        Square(ShorterTurn(xs[at], xs[at + 1])) + Square(ys[at + 1] - ys[at]);
+      are_short[at] = reach <= Square(kShortDegrees);
+      shorts += are_short[at];
+    }
+    if (shorts != 0) {
+      auto from = spheroid.At(xs[0], ys[0]);
+      for (size_t at = 0; at != count; ++at) {
+        const auto to = spheroid.At(xs[at + 1], ys[at + 1]);
+        lengths[at] =
+          spheroid.Across(from, to, DegreesBetween(from, to)).length;
+        from = to;
+      }
+    }
+    if (shorts != count) {
+      auto from = spheroid.At(xs[0], ys[0]);
+      for (size_t at = 0; at != count; ++at) {
+        const auto to = spheroid.At(xs[at + 1], ys[at + 1]);
+        const auto [length, doubt] = spheroid.Estimated(
+          from.reduced, to.reduced, DegreesBetween(from, to) * kRadian);
+        estimates[at] = length;
+        doubts[at] = doubt;
+        from = to;
+      }
+      const auto shortest = 2 * kShortChord * _a;
+      for (size_t at = 0; at != count; ++at) {
+        if (are_short[at]) {
+          continue;
+        }
+        lengths[at] =
+          doubts[at] < kCertain && estimates[at] >= shortest
+            ? estimates[at]
+            : Distance(At(xs[at], ys[at]), At(xs[at + 1], ys[at + 1]));
+      }
+    }
+    xs += count;
+    ys += count;
+    lengths += count;
+    edges -= count;
+  }
 }
 
 template<typename From>
@@ -608,10 +670,8 @@ IRS_FORCE_INLINE void Spheroid::Fill(const From& from,
     for (size_t at = 0; at != count; ++at) {
       const Position start = from(spheroid, begin + at);
       const auto end = spheroid.At(to[begin + at].x, to[begin + at].y);
-      const auto degrees =
-        std::abs(ShorterTurn(Wrapped(start.longitude), Wrapped(end.longitude)));
-      const auto [length, doubt] =
-        spheroid.Estimated(start.reduced, end.reduced, degrees * kRadian);
+      const auto [length, doubt] = spheroid.Estimated(
+        start.reduced, end.reduced, DegreesBetween(start, end) * kRadian);
       lengths[begin + at] = length;
       doubts[at] = doubt;
     }

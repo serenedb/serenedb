@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <s2/s2coords.h>
+#include <s2/s2edge_clipping.h>
 
 #include <algorithm>
 #include <array>
@@ -107,8 +108,7 @@ void CellRange::AddTo(std::vector<S2CellId>& cells, int level) const {
   const auto shift = kDepth - level;
   for (auto i = i_low >> shift; i <= i_high >> shift; ++i) {
     for (auto j = j_low >> shift; j <= j_high >> shift; ++j) {
-      cells.push_back(
-        S2CellId::FromFaceIJ(face, i << shift, j << shift).parent(level));
+      cells.push_back(CellOf(face, i << shift, j << shift).parent(level));
     }
   }
 }
@@ -137,7 +137,7 @@ bool FaceVertices::Read(std::span<const S2Point> points) {
   return true;
 }
 
-CellRange FaceVertices::RangeOf(const Box& box) const noexcept {
+CellRange FaceVertices::RangeOf(int face, const Box& box) noexcept {
   const auto index = [](double at) { return S2::STtoIJ(S2::UVtoST(at)); };
   return {.face = face,
           .i_low = index(box.low.x - kRounding),
@@ -146,7 +146,7 @@ CellRange FaceVertices::RangeOf(const Box& box) const noexcept {
           .j_high = index(box.high.y + kRounding)};
 }
 
-void FaceCoverer::Split(Candidate& candidate) {
+void ShapeCoverer::Split(Candidate& candidate) {
   const auto side = 1U << candidate.step;
   const auto size = 1 << (CellRange::kDepth - candidate.level - candidate.step);
   Lines xs;
@@ -172,18 +172,15 @@ void FaceCoverer::Split(Candidate& candidate) {
     const auto at = static_cast<uint32_t>(std::countr_zero(lowest));
     const Point middle{(xs[at / side] + xs[at / side + 1]) / 2,
                        (ys[at % side] + ys[at % side + 1]) / 2};
-    if (_locator
-          .Locate(_runs, _vertices.us.data(), _vertices.vs.data(),
-                  _vertices.bounds, middle)
-          .Merged() != Location::Exterior) {
+    if (IsInside(candidate.face, middle)) {
       candidate.inside |= area;
     }
     free &= ~area;
   }
 }
 
-void FaceCoverer::Add(Candidate& candidate, const CellOptions& options,
-                      std::vector<S2CellId>& cells) {
+void ShapeCoverer::Add(Candidate& candidate, const CellOptions& options,
+                       std::vector<S2CellId>& cells) {
   const auto level_mod = options.level_mod();
   const bool is_coarse = candidate.level < options.min_level();
   candidate.step = is_coarse ? 1 : level_mod;
@@ -210,22 +207,85 @@ void FaceCoverer::Add(Candidate& candidate, const CellOptions& options,
   _open.push_back(candidate);
 }
 
-bool FaceCoverer::Cover(const CellRange& range, std::span<const Run> runs,
-                        const CellOptions& options, size_t most,
-                        std::vector<S2CellId>& cells) {
-  constexpr uint64_t kFewest = 4;
-  const auto wanted = static_cast<size_t>(options.max_cells());
-  auto level = range.LevelFor(options);
-  while (range.CountAt(level) > std::max<uint64_t>(wanted, kFewest)) {
-    --level;
-  }
-  cells.clear();
-  _open.clear();
-  _pieces.clear();
+void ShapeCoverer::ReadOnOneFace(const GlobeShape& shape) {
+  _is_on_one_face = true;
+  _runs.assign(shape.Runs().begin(), shape.Runs().end());
   _locator.Clear();
-  _runs.assign(runs.begin(), runs.end());
-  _has_areas = absl::c_any_of(_runs, &Run::IsRing);
+  for (const auto& run : _runs) {
+    const auto apart = run.role == Role::Point ? 0U : 1U;
+    for (auto at = run.first; at + apart != run.first + run.size; ++at) {
+      _sources.push_back({.from = at, .to = at + apart});
+    }
+  }
+  _sheets.push_back({.face = _vertices.face,
+                     .bounds = _vertices.bounds,
+                     .first_piece = 0,
+                     .pieces = static_cast<uint32_t>(_sources.size())});
+}
 
+void ShapeCoverer::AddClipped(int face, const S2Point& from,
+                              const S2Point& to) {
+  R2Point start;
+  R2Point end;
+  if (!S2::ClipToPaddedFace(from, to, face, kRounding, &start, &end)) {
+    return;
+  }
+  const auto at = static_cast<uint32_t>(_vertices.us.size());
+  for (const auto& point : {start, end}) {
+    _vertices.us.push_back(point.x());
+    _vertices.vs.push_back(point.y());
+    _sheets.back().bounds.Add(Point{point.x(), point.y()});
+  }
+  _sources.push_back({.from = at, .to = at + 1});
+}
+
+void ShapeCoverer::ReadOnFaces(const GlobeShape& shape) {
+  _is_on_one_face = false;
+  _shape = &shape;
+  _vertices.us.clear();
+  _vertices.vs.clear();
+  for (int face = 0; face != S2CellId::kNumFaces; ++face) {
+    _sheets.push_back({.face = face,
+                       .bounds = Box::Nothing(),
+                       .first_piece = static_cast<uint32_t>(_sources.size()),
+                       .pieces = 0});
+    for (const auto& run : shape.Runs()) {
+      const auto apart = run.role == Role::Point ? 0U : 1U;
+      for (auto at = run.first; at + apart != run.first + run.size; ++at) {
+        AddClipped(face, shape.At(at), shape.At(at + apart));
+      }
+    }
+    auto& sheet = _sheets.back();
+    sheet.pieces = static_cast<uint32_t>(_sources.size()) - sheet.first_piece;
+    if (sheet.pieces == 0) {
+      const auto middle = S2::FaceUVtoXYZ(face, 0, 0);
+      if (_has_areas && shape.Contains(middle.Normalize())) {
+        sheet.bounds = {{-1, -1}, {1, 1}};
+      } else {
+        _sheets.pop_back();
+      }
+    }
+  }
+}
+
+bool ShapeCoverer::IsInside(int face, const Point& middle) {
+  if (_is_on_one_face) {
+    return _locator
+             .Locate(_runs, _vertices.us.data(), _vertices.vs.data(),
+                     _vertices.bounds, middle)
+             .Merged() != Location::Exterior;
+  }
+  return _shape->Contains(
+    S2::FaceUVtoXYZ(face, middle.x, middle.y).Normalize());
+}
+
+void ShapeCoverer::Begin(const Sheet& sheet, const CellOptions& options,
+                         uint64_t wanted, std::vector<S2CellId>& cells) {
+  const auto range = FaceVertices::RangeOf(sheet.face, sheet.bounds);
+  auto level = range.LevelFor(options);
+  while (range.CountAt(level) > wanted) {
+    level -= level > options.min_level() ? options.level_mod() : 1;
+  }
   const auto shift = CellRange::kDepth - level;
   const auto size = 1 << shift;
   for (auto i = range.i_low & -size; i <= range.i_high; i += size) {
@@ -233,20 +293,54 @@ bool FaceCoverer::Cover(const CellRange& range, std::span<const Run> runs,
       const auto box =
         Box{{LineAt(i), LineAt(j)}, {LineAt(i + size), LineAt(j + size)}}.Grown(
           kRounding);
-      Candidate candidate{.i = i, .j = j, .level = level};
+      Candidate candidate{.face = sheet.face, .i = i, .j = j, .level = level};
       Begin(candidate);
-      for (const auto& run : _runs) {
-        const auto apart = run.role == Role::Point ? 0U : 1U;
-        for (auto at = run.first; at + apart != run.first + run.size; ++at) {
-          if (Box::Of(_vertices.At(at), _vertices.At(at + apart)).Meets(box)) {
-            _pieces.push_back({.from = at, .to = at + apart});
-          }
+      for (const auto& piece :
+           std::span{_sources}.subspan(sheet.first_piece, sheet.pieces)) {
+        if (Box::Of(_vertices.At(piece.from), _vertices.At(piece.to))
+              .Meets(box)) {
+          _pieces.push_back(Piece{piece});
         }
       }
       Add(candidate, options, cells);
     }
   }
+}
 
+bool ShapeCoverer::Cover(const GlobeShape& shape, const CellOptions& options,
+                         size_t most, std::vector<S2CellId>& cells) {
+  constexpr uint64_t kFewest = 4;
+  constexpr int kSmallLevel = 10;
+  cells.clear();
+  _sheets.clear();
+  _sources.clear();
+  _pieces.clear();
+  _open.clear();
+  _has_areas = shape.HasAreas();
+  if (_vertices.Read(shape.Points())) {
+    const auto range = FaceVertices::RangeOf(_vertices.face, _vertices.bounds);
+    if (const auto level = range.LevelFor(options);
+        level >= std::max(kSmallLevel, options.min_level()) &&
+        range.CountAt(level) <= most) {
+      range.AddTo(cells, level);
+      return true;
+    }
+    ReadOnOneFace(shape);
+  } else {
+    ReadOnFaces(shape);
+  }
+  const auto wanted =
+    std::max<uint64_t>(static_cast<uint64_t>(options.max_cells()), kFewest);
+  for (const auto& sheet : _sheets) {
+    Begin(sheet, options, std::max<uint64_t>(wanted / _sheets.size(), 1),
+          cells);
+  }
+  return Refine(options, most, cells);
+}
+
+bool ShapeCoverer::Refine(const CellOptions& options, size_t most,
+                          std::vector<S2CellId>& cells) {
+  const auto wanted = static_cast<size_t>(options.max_cells());
   while (!_open.empty()) {
     if (cells.size() + _open.size() > most) {
       return false;
@@ -274,6 +368,7 @@ bool FaceCoverer::Cover(const CellRange& range, std::span<const Run> runs,
       const auto at = std::countr_zero(left);
       const auto bit = uint64_t{1} << at;
       Candidate child{
+        .face = parent.face,
         .i = parent.i + (at >> parent.step) * child_size,
         .j = parent.j + (at & ((1 << parent.step) - 1)) * child_size,
         .level = child_level,

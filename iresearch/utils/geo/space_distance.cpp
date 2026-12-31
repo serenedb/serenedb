@@ -95,7 +95,7 @@ class Search {
         if (IsDone()) {
           return Found();
         }
-        if (left.box.SquaredGap(right.box) < _nearest.squared) {
+        if (left.box.SquaredDistance(right.box) < _nearest.squared) {
           Compare(left, right);
         }
       }
@@ -124,7 +124,7 @@ class Search {
         if (IsDone()) {
           return;
         }
-        if (face.box.SquaredGap(leaf.box) < _nearest.squared) {
+        if (face.box.SquaredDistance(leaf.box) < _nearest.squared) {
           Cross(faces, face, edges, leaf, swapped);
         }
       }
@@ -316,7 +316,7 @@ double SpaceDistance::BetweenTimed(const SpaceShape& left,
     const auto own_next = own.connected ? 1U : 0U;
     for (const auto& other : right.Leaves()) {
       const auto other_next = other.connected ? 1U : 0U;
-      if (own.box.SquaredGap(other.box) >= nearest) {
+      if (own.box.SquaredDistance(other.box) >= nearest) {
         continue;
       }
       for (uint32_t i = own.first; i != own.first + own.edges; ++i) {

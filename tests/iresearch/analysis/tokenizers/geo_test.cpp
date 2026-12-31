@@ -25,9 +25,7 @@
 #include <s2/s2latlng.h>
 #include <s2/s2loop.h>
 #include <s2/s2polygon.h>
-#include <s2/s2region_coverer.h>
 #include <s2/s2region_term_indexer.h>
-#include <s2/s2shape_index_region.h>
 
 #include <algorithm>
 #include <bit>
@@ -301,7 +299,7 @@ TEST(GeoTokenizerTest, ShapesHaveTheCellsOfTheirCovering) {
   };
   constexpr std::string_view kOutside[] = {
     "LINESTRING(0 0, 0 9, 9 9, 9 0)",
-    "MULTIPOLYGON(((0 0, 9 0, 9 9, 0 0)), ((40 0, 49 0, 49 9, 40 0)))",
+    "MULTIPOLYGON(((0 0, 9 0, 9 9, 0 0)), ((30 0, 39 0, 39 9, 30 0)))",
     "MULTIPOINT(0 0, 10 0, 20 5)",
     "POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 8 1, 8 8, 1 8, 1 1))",
   };
@@ -315,15 +313,11 @@ TEST(GeoTokenizerTest, ShapesHaveTheCellsOfTheirCovering) {
       shape.Read(irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)});
       const auto cells = options.Cells(false);
       const auto covering = [&] {
-        irs::geo::FaceCoverer coverer;
+        irs::geo::ShapeCoverer coverer;
         std::vector<S2CellId> found;
-        if (const auto range = coverer.Read(shape.Points())) {
-          EXPECT_TRUE(coverer.Cover(*range, shape.Runs(), cells, 1000, found));
-          absl::c_sort(found);
-          return S2CellUnion::FromVerbatim(std::move(found));
-        }
-        return S2RegionCoverer{cells}.GetCovering(
-          MakeS2ShapeIndexRegion(&shape.Index()));
+        EXPECT_TRUE(coverer.Cover(shape, cells, 1000, found));
+        absl::c_sort(found);
+        return S2CellUnion::FromVerbatim(std::move(found));
       }();
       auto expected =
         InBytes(S2RegionTermIndexer{cells}.GetIndexTermsForCanonicalCovering(

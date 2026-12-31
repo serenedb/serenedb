@@ -25,6 +25,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -33,6 +34,8 @@
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/constant.hpp"
 
 namespace irs::geo {
 namespace {
@@ -327,19 +330,30 @@ class OnGlobe {
       _with_heights{with_heights} {}
 
   double LengthOf(const Vertices& line) const noexcept {
-    if (line.size() < 2) {
-      return 0;
-    }
-    double length = 0;
+    constexpr idx_t kAtOnce = 64;
+    std::array<double, kAtOnce + 1> xs;
+    std::array<double, kAtOnce + 1> ys;
+    std::array<double, kAtOnce> lengths;
     const bool has_heights = _with_heights && line.Has(2);
-    auto from = _globe.At(line.X(0), line.Y(0));
-    for (idx_t at = 1; at != line.size(); ++at) {
-      const auto to = _globe.At(line.X(at), line.Y(at));
-      const auto distance = _globe.Distance(from, to);
-      const auto height =
-        has_heights ? line.At(2, at) - line.At(2, at - 1) : 0.0;
-      length += height == 0 ? distance : std::hypot(distance, height);
-      from = to;
+    double length = 0;
+    for (idx_t begin = 0; begin + 1 < line.size(); begin += kAtOnce) {
+      const auto edges = std::min(kAtOnce, line.size() - 1 - begin);
+      WithXY(line, [&](auto x, auto y) IRS_FORCE_INLINE {
+        for (idx_t at = 0; at != edges + 1; ++at) {
+          xs[at] = x(begin + at);
+          ys[at] = y(begin + at);
+        }
+      });
+      _globe.Lengths(xs.data(), ys.data(), edges, lengths.data());
+      if (has_heights) {
+        for (idx_t at = 0; at != edges; ++at) {
+          const auto climb =
+            line.At(2, begin + at + 1) - line.At(2, begin + at);
+          lengths[at] =
+            climb == 0 ? lengths[at] : std::hypot(lengths[at], climb);
+        }
+      }
+      length += SumOf(edges, [&](idx_t at) { return lengths[at]; });
     }
     return length;
   }
@@ -411,14 +425,7 @@ void MeasureRows(Measure measure, const Of& of, const duckdb::Vector& rows,
 
 template<bool kHasHoles, typename OfLine>
 void SumOverLines(const LineColumns& columns, idx_t count,
-                  duckdb::Vector& result, OfLine&& of_line) {
-  const auto of = [&](const duckdb::list_entry_t& line) {
-    const auto* xs = columns.xs + line.offset;
-    const auto* ys = columns.ys + line.offset;
-    return of_line(
-      line.length, [xs](idx_t at) { return xs[at]; },
-      [ys](idx_t at) { return ys[at]; });
-  };
+                  duckdb::Vector& result, OfLine&& of) {
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   ResultColumn<double> out{result};
   for (idx_t row = 0; row != count; ++row) {
@@ -443,6 +450,79 @@ void SumOverLines(const LineColumns& columns, idx_t count,
   duckdb::FlatVector::SetSize(result, count);
 }
 
+template<typename OfLine>
+auto WithCoordinates(const LineColumns& columns, OfLine&& of_line) {
+  return [&columns, of_line](const duckdb::list_entry_t& line) {
+    const auto* xs = columns.xs + line.offset;
+    const auto* ys = columns.ys + line.offset;
+    return of_line(
+      line.length, [xs](idx_t at) { return xs[at]; },
+      [ys](idx_t at) { return ys[at]; });
+  };
+}
+
+struct Stretch {
+  uint64_t begin = std::numeric_limits<uint64_t>::max();
+  uint64_t end = 0;
+  uint64_t used = 0;
+};
+
+Stretch VerticesOf(const LineColumns& columns, idx_t count) noexcept {
+  Stretch stretch;
+  const auto add = [&](const duckdb::list_entry_t& line) {
+    if (line.length != 0) {
+      stretch.begin = std::min(stretch.begin, line.offset);
+      stretch.end = std::max(stretch.end, line.offset + line.length);
+      stretch.used += line.length;
+    }
+  };
+  for (idx_t row = 0; row != count; ++row) {
+    const auto at = columns.rows.sel->get_index(row);
+    if (!columns.rows.validity.RowIsValid(at)) {
+      continue;
+    }
+    const auto& parts = columns.parts[at];
+    if (!columns.lines) {
+      add(parts);
+      continue;
+    }
+    for (idx_t line = 0; line != parts.length; ++line) {
+      add(columns.lines[parts.offset + line]);
+    }
+  }
+  return stretch;
+}
+
+template<typename Globe>
+bool SumLengths(const Globe& globe, const LineColumns& columns, idx_t count,
+                duckdb::Vector& result) {
+  constexpr uint64_t kMostUnused = 2;
+  const auto [begin, end, used] = VerticesOf(columns, count);
+  if (used == 0 || end - begin > kMostUnused * used) {
+    return false;
+  }
+  ScratchVector<double> lengths(end - begin);
+  globe.Lengths(columns.xs + begin, columns.ys + begin, end - begin - 1,
+                lengths.data());
+  SumOverLines</*kHasHoles=*/false>(
+    columns, count, result, [&](const duckdb::list_entry_t& line) {
+      const auto* own = lengths.data() + (line.offset - begin);
+      return line.length < 2
+               ? 0
+               : SumOf(line.length - 1, [&](idx_t at) { return own[at]; });
+    });
+  return true;
+}
+
+std::optional<bool> ConstantOf(std::span<const duckdb::Vector> args) {
+  const auto& flag = args[1];
+  if (flag.GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR ||
+      duckdb::ConstantVector::IsNull(flag)) {
+    return std::nullopt;
+  }
+  return *duckdb::ConstantVector::GetData<bool>(flag);
+}
+
 }  // namespace
 
 void MeasureOnPlane(Measure measure, const duckdb::Vector& rows, idx_t count,
@@ -453,14 +533,17 @@ void MeasureOnPlane(Measure measure, const duckdb::Vector& rows, idx_t count,
   if (!lines || are_areas != (measure != Measure::Length)) {
     MeasureRows(measure, Plane{}, rows, count, result);
   } else if (measure == Measure::Area) {
-    SumOverLines</*kHasHoles=*/true>(*lines, count, result,
-                                     [](idx_t size, auto x, auto y) {
-                                       return std::abs(AreaOfRing(size, x, y));
-                                     });
+    SumOverLines</*kHasHoles=*/true>(
+      *lines, count, result,
+      WithCoordinates(*lines, [](idx_t size, auto x, auto y) {
+        return std::abs(AreaOfRing(size, x, y));
+      }));
   } else {
     SumOverLines</*kHasHoles=*/false>(
       *lines, count, result,
-      [](idx_t size, auto x, auto y) { return LengthOfLine(size, x, y); });
+      WithCoordinates(*lines, [](idx_t size, auto x, auto y) {
+        return LengthOfLine(size, x, y);
+      }));
   }
 }
 
@@ -473,6 +556,17 @@ void MeasureOnGlobe(Measure measure, const Spheroid& spheroid,
                     std::span<const duckdb::Vector> args, idx_t count,
                     duckdb::Vector& result) {
   const Sphere sphere{spheroid.MeanRadius()};
+  if (const auto use_spheroid = ConstantOf(args);
+      measure == Measure::Length && use_spheroid) {
+    const GeometryRows rows{args[0]};
+    const auto lines = rows.Lines();
+    if (lines && lines->type != duckdb::GeometryType::POLYGON &&
+        !lines->has_heights &&
+        (*use_spheroid ? SumLengths(spheroid, *lines, count, result)
+                       : SumLengths(sphere, *lines, count, result))) {
+      return;
+    }
+  }
   const SpheroidSurface spheroid_ground{spheroid};
   const AuthalicSphere sphere_ground{spheroid};
   const OnGlobe on_spheroid{spheroid, spheroid_ground, spheroid.Surface()};

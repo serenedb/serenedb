@@ -296,6 +296,7 @@ add_library(
     utils/geo/cells_test.cpp
     utils/geo/coordinate_system_test.cpp
     utils/geo/elementary_test.cpp
+    utils/geo/globe_distance_test.cpp
     utils/geo/globe_test.cpp
     utils/geo/plane_test.cpp
     utils/geo/s2_headers_test.cpp

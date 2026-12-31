@@ -30,6 +30,9 @@ ST_NDims({g}); ST_Zmflag({g}); ST_HasZ({g}); ST_HasM({g}); ST_XMin({g}); ST_XMax
 ST_ZMin({g}); ST_ZMax({g}); ST_MMin({g}); ST_MMax({g}); Box2D({g}); Box3D({g}); ST_Hilbert({g}); ST_MemSize({g});
 ST_IsEmpty({g}); ST_IsClosed({g}); ST_IsValid({g}); ST_IsSimple({g}); ST_IsCollection({g}); ST_IsPolygonCW({g});
 ST_IsPolygonCCW({g}); ST_MinimumClearance({g})"""
+ON_GLOBE = """
+ST_Length({g}::geography); ST_Length({g}::geography, false); ST_Perimeter({g}::geography); ST_Perimeter({g}::geography, false);
+ST_Area({g}::geography); ST_Area({g}::geography, false); ST_Distance({g}::geography, 'POINT(1 1)'::geography)"""
 SHAPED = """
 ST_Centroid({g}); ST_Envelope({g}); ST_ConvexHull({g}); ST_Normalize({g}); ST_Reverse({g}); ST_FlipCoordinates({g});
 ST_Force2D({g}); ST_Force3DZ({g}, 1); ST_Force3DM({g}, 1); ST_Force4D({g}, 1, 2); ST_ForceCollection({g});
@@ -250,8 +253,8 @@ t.statement("CHECKPOINT")
 
 for name, (kind, axes) in tables.items():
     t.section(f"{name}: one shape.")
-    check(name, TEXTS + ";" + NUMBERS + ";" + SHAPED + (";" + OWN[kind] if kind else ""))
-    check(name, TEXTS + ";" + NUMBERS, where=" WHERE id % 3 = 1")
+    check(name, TEXTS + ";" + NUMBERS + ";" + ON_GLOBE + ";" + SHAPED + (";" + OWN[kind] if kind else ""))
+    check(name, TEXTS + ";" + NUMBERS + ";" + ON_GLOBE, where=" WHERE id % 3 = 1")
 for name, (kind, axes) in tables.items():
     if axes not in ("xy", "xyz"):
         continue

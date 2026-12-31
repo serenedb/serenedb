@@ -30,10 +30,12 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/globe_frame.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/relate.hpp"
+#include "iresearch/utils/geo/space_box.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
@@ -47,6 +49,11 @@ Point DegreesOf(const S2Point& point) noexcept;
 
 class GlobeShape;
 
+class SpaceTree : public EdgeTreeOf<SpaceBox> {
+ public:
+  void Finish();
+};
+
 class GlobeDrawing {
  public:
   static bool Shows(const GlobeFrame& frame, const S2Point& point) noexcept {
@@ -58,9 +65,9 @@ class GlobeDrawing {
   const RelateShape& Shape() const noexcept { return _shape; }
   double LargestStretch() const noexcept { return _largest_stretch; }
 
- private:
   static constexpr double kLeastUp = 0.5;
 
+ private:
   ScratchVector<Point> _points;
   RelateShape _shape;
   double _largest_stretch = 1;
@@ -71,6 +78,11 @@ class GlobeShape {
   struct Portrait {
     GlobeFrame frame;
     GlobeDrawing drawing;
+  };
+
+  struct Cap {
+    S2Point center;
+    double least_up;
   };
 
   class Layer final : public S2Shape {
@@ -172,6 +184,8 @@ class GlobeShape {
   }
 
   const MutableS2ShapeIndex& Index() const;
+  const SpaceTree& Tree() const;
+  SpaceBox BoxOf(uint32_t begin, uint32_t end, bool connected) const noexcept;
   const Portrait* Drawn() const;
   bool IsDrawn() const noexcept { return _drawn == Drawing::Done; }
   uint32_t CountUse() const noexcept {
@@ -197,6 +211,7 @@ class GlobeShape {
     }
   }
   void SettleRuns() const;
+  const Cap& Around() const;
   bool OrientRing(const Run& ring) const;
 
   mutable std::vector<Run> _runs;
@@ -205,12 +220,14 @@ class GlobeShape {
   mutable std::vector<Point> _degrees;
   mutable std::vector<double> _heights;
   mutable std::vector<Layer> _layers;
-  mutable MutableS2ShapeIndex _index;
+  mutable std::unique_ptr<MutableS2ShapeIndex> _index;
+  mutable SpaceTree _tree;
+  mutable std::optional<Cap> _around;
   mutable Portrait _portrait;
   mutable uint32_t _located = 0;
   mutable uint32_t _uses = 0;
   mutable Drawing _drawn = Drawing::None;
-  mutable bool _has_index = false;
+  mutable bool _has_tree = false;
   mutable uint32_t _edges = 0;
   mutable bool _is_settled = true;
   mutable bool _has_areas = false;

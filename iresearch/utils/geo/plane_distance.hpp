@@ -31,6 +31,7 @@
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/nearest_edge.hpp"
+#include "iresearch/utils/geo/nearest_leaves.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 
@@ -62,13 +63,7 @@ class PlaneDistance {
   static Nearest Farthest(const PlaneShape& left, const PlaneShape& right);
 
  private:
-  struct Pair {
-    double bound;
-    EdgeTree::Node left;
-    EdgeTree::Node right;
-  };
-
-  std::vector<Pair> _pairs;
+  std::vector<LeafPair> _pairs;
 };
 
 class DistanceToPoint {

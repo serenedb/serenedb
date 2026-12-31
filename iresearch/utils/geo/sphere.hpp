@@ -62,20 +62,22 @@ class Sphere {
 
   IRS_FORCE_INLINE double Distance(const Position& from,
                                    const Position& to) const noexcept {
-    const auto degrees =
-      std::abs(ShorterTurn(Wrapped(from.longitude), Wrapped(to.longitude)));
-    return GreatArc{from.height, to.height, degrees * kRadian}.length * _radius;
+    return GreatArc{from.height, to.height, DegreesBetween(from, to) * kRadian}
+             .length *
+           _radius;
   }
 
   void Distances(std::span<const Point> from, std::span<const Point> to,
                  double* lengths) const noexcept;
+  void Lengths(const double* xs, const double* ys, size_t edges,
+               double* lengths) const noexcept;
 
  private:
   double _radius;
 };
 
-inline double AreaToEquator(double turn, const Turn& from,
-                            const Turn& to) noexcept {
+IRS_FORCE_INLINE inline double AreaToEquator(double turn, const Turn& from,
+                                             const Turn& to) noexcept {
   const auto half = Turn::OfDegrees(turn / 2);
   const auto from_part = 1 + from.cos;
   const auto to_part = 1 + to.cos;

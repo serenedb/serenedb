@@ -21,14 +21,15 @@
 #pragma once
 
 #include <s2/s1chord_angle.h>
-#include <s2/s2closest_edge_query.h>
 
 #include <cmath>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/nearest_edge.hpp"
+#include "iresearch/utils/geo/nearest_leaves.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/relate.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
@@ -187,7 +188,7 @@ class GlobeDistance {
   std::optional<SeenTogether> See(const GlobeShape& left,
                                   const GlobeShape& right);
 
-  S2ClosestEdgeQuery _query;
+  std::vector<LeafPair> _pairs;
   GlobeDrawing _drawing;
   PlaneDistance _in_plane;
   NearestEdge _nearest_edge;

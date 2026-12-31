@@ -212,6 +212,17 @@ void Sphere::Distances(std::span<const Point> from, std::span<const Point> to,
   }
 }
 
+void Sphere::Lengths(const double* __restrict xs, const double* __restrict ys,
+                     size_t edges, double* __restrict lengths) const noexcept {
+  const auto sphere = *this;
+  auto from = sphere.At(xs[0], ys[0]);
+  for (size_t at = 0; at != edges; ++at) {
+    const auto to = sphere.At(xs[at + 1], ys[at + 1]);
+    lengths[at] = sphere.Distance(from, to);
+    from = to;
+  }
+}
+
 double BulgeOf(double turn) noexcept {
   constexpr double kFactor = kRadian / 14;
   return std::abs(turn) <= kQuarterTurn ? turn * turn * kFactor : kPole;

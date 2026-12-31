@@ -28,36 +28,10 @@
 #include <vector>
 
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/space_box.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
-
-struct SpacePoint {
-  friend SpacePoint operator+(const SpacePoint& a,
-                              const SpacePoint& b) noexcept {
-    return {a.x + b.x, a.y + b.y, a.z + b.z};
-  }
-  friend SpacePoint operator-(const SpacePoint& a,
-                              const SpacePoint& b) noexcept {
-    return {a.x - b.x, a.y - b.y, a.z - b.z};
-  }
-  friend SpacePoint operator*(double factor, const SpacePoint& a) noexcept {
-    return {factor * a.x, factor * a.y, factor * a.z};
-  }
-
-  double Dot(const SpacePoint& other) const noexcept {
-    return x * other.x + y * other.y + z * other.z;
-  }
-  SpacePoint Cross(const SpacePoint& other) const noexcept {
-    return {y * other.z - z * other.y, z * other.x - x * other.z,
-            x * other.y - y * other.x};
-  }
-  double Length() const noexcept { return std::sqrt(Dot(*this)); }
-
-  double x;
-  double y;
-  double z;
-};
 
 struct TimedPoint {
   friend TimedPoint operator+(const TimedPoint& a,
@@ -78,46 +52,6 @@ struct TimedPoint {
 
   SpacePoint place;
   double m;
-};
-
-struct SpaceBox {
-  static constexpr SpaceBox Nothing() noexcept {
-    constexpr auto kInfinity = std::numeric_limits<double>::infinity();
-    return {{kInfinity, kInfinity, kInfinity},
-            {-kInfinity, -kInfinity, -kInfinity}};
-  }
-
-  void Add(const SpacePoint& point) noexcept {
-    low = {std::min(low.x, point.x), std::min(low.y, point.y),
-           std::min(low.z, point.z)};
-    high = {std::max(high.x, point.x), std::max(high.y, point.y),
-            std::max(high.z, point.z)};
-  }
-
-  double SquaredGap(const SpaceBox& other) const noexcept {
-    const auto gap = [](double low, double high, double other_low,
-                        double other_high) {
-      const auto apart = std::max(low - other_high, other_low - high);
-      return apart > 0 ? apart * apart : 0;
-    };
-    return gap(low.x, high.x, other.low.x, other.high.x) +
-           gap(low.y, high.y, other.low.y, other.high.y) +
-           gap(low.z, high.z, other.low.z, other.high.z);
-  }
-
-  double SquaredReach(const SpaceBox& other) const noexcept {
-    const auto reach = [](double low, double high, double other_low,
-                          double other_high) {
-      const auto most = std::max(high - other_low, other_high - low);
-      return most * most;
-    };
-    return reach(low.x, high.x, other.low.x, other.high.x) +
-           reach(low.y, high.y, other.low.y, other.high.y) +
-           reach(low.z, high.z, other.low.z, other.high.z);
-  }
-
-  SpacePoint low;
-  SpacePoint high;
 };
 
 enum class SpaceAxes : uint8_t {

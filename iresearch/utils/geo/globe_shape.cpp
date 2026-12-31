@@ -21,6 +21,7 @@
 #include "iresearch/utils/geo/globe_shape.hpp"
 
 #include <absl/algorithm/container.h>
+#include <s2/s2cell_id.h>
 #include <s2/s2contains_point_query.h>
 #include <s2/s2loop_measures.h>
 #include <s2/s2shapeutil_contains_brute_force.h>
@@ -30,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <compare>
 #include <complex>
 #include <limits>
 #include <numbers>
@@ -37,6 +39,7 @@
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -146,6 +149,32 @@ struct ShownRuns {
 };
 
 }  // namespace
+
+void SpaceTree::Finish() {
+  FinishBy([](std::span<const SpaceBox> boxes) {
+    struct Place {
+      auto operator<=>(const Place&) const = default;
+
+      uint64_t cell;
+      uint32_t leaf;
+    };
+    std::vector<Place> places;
+    places.reserve(boxes.size());
+    for (const auto& [low, high] : boxes) {
+      const auto middle = low + high;
+      places.push_back(
+        {.cell = S2CellId{S2Point{middle.x, middle.y, middle.z}}.id(),
+         .leaf = static_cast<uint32_t>(places.size())});
+    }
+    ordering::UnstableSort(std::span{places});
+    std::vector<uint32_t> order;
+    order.reserve(places.size());
+    for (const auto& place : places) {
+      order.push_back(place.leaf);
+    }
+    return order;
+  });
+}
 
 bool GlobeDrawing::Draw(const GlobeShape& shape, const GlobeFrame& frame) {
   const auto points = shape.Points();
@@ -297,10 +326,10 @@ S2Shape::Edge GlobeShape::Layer::chain_edge(int chain_id, int offset) const {
 }
 
 void GlobeShape::Read(const GeometryRow& row) {
-  if (_has_index) {
-    _index.Clear();
-    _has_index = false;
-  }
+  _index.reset();
+  _tree.Clear();
+  _has_tree = false;
+  _around.reset();
   _layers.clear();
   _runs.clear();
   _first_edges.clear();
@@ -461,32 +490,79 @@ bool GlobeShape::OrientRing(const Run& ring) const {
 }
 
 const MutableS2ShapeIndex& GlobeShape::Index() const {
-  if (!_has_index) {
+  if (!_index) {
+    _index = std::make_unique<MutableS2ShapeIndex>();
     for (const auto& layer : Layers()) {
-      _index.Add(std::make_unique<S2WrappedShape>(&layer));
+      _index->Add(std::make_unique<S2WrappedShape>(&layer));
     }
-    _has_index = true;
   }
-  return _index;
+  return *_index;
 }
 
-const GlobeShape::Portrait* GlobeShape::Drawn() const {
-  if (_drawn == Drawing::None) {
+SpaceBox GlobeShape::BoxOf(uint32_t begin, uint32_t end,
+                           bool connected) const noexcept {
+  constexpr double kRounding = 1e-15;
+  auto box = SpaceBox::Nothing();
+  double longest = 0;
+  for (auto at = begin; at != end; ++at) {
+    const auto& point = _points[at];
+    box.Add(SpacePoint{point.x(), point.y(), point.z()});
+    if (connected && at != begin) {
+      longest = std::max(longest, (point - _points[at - 1]).Norm2());
+    }
+  }
+  const auto bulge = 1 - std::sqrt(std::max(1 - longest / 4, 0.0));
+  return box.Grown(bulge + kRounding);
+}
+
+const SpaceTree& GlobeShape::Tree() const {
+  if (!_has_tree) {
+    const auto runs = Runs();
+    for (uint32_t at = 0; at != runs.size(); ++at) {
+      const auto& run = runs[at];
+      const bool connected = run.role != Role::Point;
+      _tree.AddRun(at, run.first, run.size, connected,
+                   [&](uint32_t begin, uint32_t end) {
+                     return BoxOf(begin, end, connected);
+                   });
+    }
+    _tree.Finish();
+    _has_tree = true;
+  }
+  return _tree;
+}
+
+const GlobeShape::Cap& GlobeShape::Around() const {
+  if (!_around) {
     S2Point sum{0, 0, 0};
     for (const auto& point : _points) {
       sum += point;
     }
-    _portrait.frame = GlobeFrame{sum.Normalize()};
-    _drawn = _portrait.drawing.Draw(*this, _portrait.frame) ? Drawing::Done
-                                                            : Drawing::TooLarge;
+    _around = {.center = sum.Normalize(), .least_up = 1};
+    for (const auto& point : _points) {
+      _around->least_up =
+        std::min(_around->least_up, point.DotProd(_around->center));
+    }
+  }
+  return *_around;
+}
+
+const GlobeShape::Portrait* GlobeShape::Drawn() const {
+  if (_drawn == Drawing::None) {
+    const auto& [center, least_up] = Around();
+    _portrait.frame = GlobeFrame{center};
+    _drawn = least_up > GlobeDrawing::kLeastUp &&
+                 _portrait.drawing.Draw(*this, _portrait.frame)
+               ? Drawing::Done
+               : Drawing::TooLarge;
   }
   return _drawn == Drawing::Done ? &_portrait : nullptr;
 }
 
 void GlobeShape::PrepareToShare() const {
+  Tree();
   if (const auto* const portrait = Drawn()) {
     portrait->drawing.Shape().PrepareToShare();
-    Index();
   } else {
     Index().ForceBuild();
   }
@@ -501,6 +577,13 @@ int GlobeShape::Dimension() const {
 }
 
 bool GlobeShape::Contains(const S2Point& point) const {
+  if (_drawn == Drawing::None) {
+    constexpr double kSlack = 1e-14;
+    const auto& [center, least_up] = Around();
+    if (least_up > 0 && point.DotProd(center) < least_up - kSlack) {
+      return false;
+    }
+  }
   if (const auto* const portrait = Drawn()) {
     const auto& [frame, drawing] = *portrait;
     const auto& shape = drawing.Shape().Shape();
@@ -512,7 +595,7 @@ bool GlobeShape::Contains(const S2Point& point) const {
   }
   constexpr uint32_t kLocatedDirectly = 4;
   constexpr uint32_t kFewEdges = 32;
-  if (_has_index || (_edges > kFewEdges && ++_located > kLocatedDirectly)) {
+  if (_index || (_edges > kFewEdges && ++_located > kLocatedDirectly)) {
     return MakeS2ContainsPointQuery(
              &Index(), S2ContainsPointQueryOptions{S2VertexModel::CLOSED})
       .Contains(point);

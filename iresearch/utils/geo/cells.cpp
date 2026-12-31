@@ -27,7 +27,6 @@
 #include <s2/s2closest_edge_query.h>
 #include <s2/s2latlng_rect.h>
 #include <s2/s2shape_index_buffered_region.h>
-#include <s2/s2shape_index_region.h>
 
 #include <algorithm>
 #include <array>
@@ -500,7 +499,7 @@ class FaceEdges {
 
   std::vector<S2CellId> Around() const {
     std::vector<S2CellId> cells;
-    _vertices.RangeOf(_bounds).AddFewTo(cells);
+    FaceVertices::RangeOf(_vertices.face, _bounds).AddFewTo(cells);
     return cells;
   }
 
@@ -682,8 +681,7 @@ int PlaneCells::ScaleOf(const Box& box) noexcept {
 }
 
 S2CellId PlaneCells::At(int scale, const Point& point) noexcept {
-  return S2CellId::FromFaceIJ(scale, IndexOf(scale, point.x),
-                              IndexOf(scale, point.y));
+  return CellOf(scale, IndexOf(scale, point.x), IndexOf(scale, point.y));
 }
 
 Box PlaneCells::BoxOf(S2CellId cell) noexcept {
@@ -731,9 +729,7 @@ CellOptions GeoOptions::Cells(bool points_only) const {
 }
 
 StoredCells::StoredCells(const CellOptions& options, Space space)
-  : _options{options}, _space{space} {
-  *_coverer.mutable_options() = options;
-}
+  : _options{options}, _space{space} {}
 
 size_t StoredCells::MostCells() const noexcept {
   constexpr size_t kPerWanted = 4;
@@ -784,7 +780,7 @@ StoredCells::Kind StoredCells::ReadOnGlobe(const GeometryRow& row) {
     if (!std::isfinite(point.at[0]) || !std::isfinite(point.at[1])) {
       return Kind::Anywhere;
     }
-    _point = S2CellId{PointAt({point.at[0], point.at[1]})};
+    _point = CellOf(PointAt({point.at[0], point.at[1]}));
     return Kind::Point;
   }
   if (const auto ranges = RangesOf<2>(row); !FiniteBoxOf(ranges)) {
@@ -792,29 +788,18 @@ StoredCells::Kind StoredCells::ReadOnGlobe(const GeometryRow& row) {
   }
   _shape.Read(row);
   if (_shape.IsPoint()) {
-    _point = S2CellId{_shape.At(0)};
+    _point = CellOf(_shape.At(0));
     return Kind::Point;
   }
   if (const auto centroid = CentroidOnGlobe(_shape)) {
     const auto point = PointAt(*centroid);
-    _point = _shape.Contains(point) ? S2CellId::None() : S2CellId{point};
+    _point = _shape.Contains(point) ? S2CellId::None() : CellOf(point);
   }
-  if (const auto range = _face.Read(_shape.Points())) {
-    constexpr int kSmallLevel = 10;
-    if (const auto level = range->LevelFor(_options);
-        level >= std::max(kSmallLevel, _options.min_level()) &&
-        range->CountAt(level) <= MostCells()) {
-      _cells.clear();
-      range->AddTo(_cells, level);
-    } else if (!_face.Cover(*range, _shape.Runs(), _options, MostCells(),
-                            _cells)) {
-      return Kind::Anywhere;
-    }
-    ordering::UnstableSort(std::span{_cells});
-    return Kind::Cells;
+  if (!_coverer.Cover(_shape, _options, MostCells(), _cells)) {
+    return Kind::Anywhere;
   }
-  _coverer.GetCovering(MakeS2ShapeIndexRegion(&_shape.Index()), &_cells);
-  return _cells.size() > MostCells() ? Kind::Anywhere : Kind::Cells;
+  ordering::UnstableSort(std::span{_cells});
+  return Kind::Cells;
 }
 
 CellSearch::CellSearch(const CellOptions& options, const Asked& asked,

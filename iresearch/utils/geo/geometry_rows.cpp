@@ -81,7 +81,8 @@ std::optional<LineColumns> GeometryRows::Lines() const {
                      .parts = arrays.lists[0],
                      .lines = has_lines ? arrays.lists[1] : nullptr,
                      .xs = arrays.axes[0],
-                     .ys = arrays.axes[1]};
+                     .ys = arrays.axes[1],
+                     .has_heights = duckdb::HasZ(arrays.layout.vertex)};
 }
 
 std::optional<GeometryRows::Spans> GeometryRows::Shapes::SpansOf(

@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <string_view>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -37,16 +39,6 @@
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 
 namespace duckdb {
-
-static std::vector<Identifier> GenerateInternalColumnNames(
-  idx_t column_count, std::string_view prefix) {
-  std::vector<Identifier> result;
-  result.reserve(column_count);
-  for (idx_t i = 0; i < column_count; i++) {
-    result.emplace_back(absl::StrCat(prefix, i));
-  }
-  return result;
-}
 
 // FULL OUTER pair-dependent predicates use the paper's D_R x D_S construction.
 // Each side is projected to the bindings referenced by the predicate and
@@ -131,7 +123,7 @@ static std::unique_ptr<LogicalOperator> AddRowIdentity(
 
 static PairDependentJoinSide PreparePairDependentJoinSide(
   Binder& binder, std::unique_ptr<LogicalOperator> source,
-  const column_binding_set_t& domain_bindings, const std::string& name_prefix,
+  const column_binding_set_t& domain_bindings, std::string_view name_prefix,
   bool preserve_row_identity) {
   source->ResolveOperatorTypes();
   PairDependentJoinSide result;
@@ -142,7 +134,8 @@ static PairDependentJoinSide PreparePairDependentJoinSide(
   }
   result.bindings = source->GetColumnBindings();
   result.types = source->types;
-  result.names = GenerateInternalColumnNames(result.types.size(), name_prefix);
+  result.names =
+    LogicalCTERef::GenerateColumnNames(name_prefix, result.types.size());
   result.cte_index = binder.GenerateTableIndex();
   result.source = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
                                                     std::move(source));
@@ -261,10 +254,10 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
 
   auto left_side =
     PreparePairDependentJoinSide(binder, std::move(left), left_references,
-                                 "__duckdb_full_l_", preserve_row_identity);
+                                 "__duckdb_full_l", preserve_row_identity);
   auto right_side =
     PreparePairDependentJoinSide(binder, std::move(right), right_references,
-                                 "__duckdb_full_r_", preserve_row_identity);
+                                 "__duckdb_full_r", preserve_row_identity);
   auto left_domain = CreatePairDependentDomain(binder, left_side);
   auto right_domain = CreatePairDependentDomain(binder, right_side);
 

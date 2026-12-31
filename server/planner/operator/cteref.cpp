@@ -15,6 +15,16 @@
 
 namespace duckdb {
 
+std::vector<Identifier> LogicalCTERef::GenerateColumnNames(
+  std::string_view prefix, idx_t column_count) {
+  std::vector<Identifier> result;
+  result.reserve(column_count);
+  for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
+    result.emplace_back(absl::StrCat(prefix, "_", col_idx));
+  }
+  return result;
+}
+
 InsertionOrderPreservingMap<std::string> LogicalCTERef::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;
   result["CTE Index"] = absl::StrCat(cte_index.index);

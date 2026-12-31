@@ -21,7 +21,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/aggregate_state.hpp"
-#include "server/optimizer/aggregate_rewrite_helper.hpp"
 #include "server/optimizer/cte_inlining.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/binder.hpp"
@@ -209,7 +208,7 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
   if (!aggregate_input) {
     const auto types = input->types;
     const auto names =
-      AggregateRewriteHelper::GenerateColumnNames("window_input", types.size());
+      LogicalCTERef::GenerateColumnNames("window_input", types.size());
     const auto read_shared_input = [&] {
       return std::make_unique<LogicalCTERef>(
         optimizer.binder.GenerateTableIndex(), cte_index, types, names);

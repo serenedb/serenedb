@@ -157,8 +157,8 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
 
   op->children[0]->ResolveOperatorTypes();
   auto input_types = op->children[0]->types;
-  auto input_names = AggregateRewriteHelper::GenerateColumnNames(
-    "__grouping_sets_input", input_types.size());
+  auto input_names = LogicalCTERef::GenerateColumnNames("__grouping_sets_input",
+                                                        input_types.size());
   auto input_bindings = op->children[0]->GetColumnBindings();
   const auto cte_index = optimizer.binder.GenerateTableIndex();
 

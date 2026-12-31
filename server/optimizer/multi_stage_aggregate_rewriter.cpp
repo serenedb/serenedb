@@ -32,6 +32,7 @@
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/materialized_cte.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/result_modifier.hpp"
@@ -444,7 +445,7 @@ BranchResult CreateRewriteBranch(
   input->ResolveOperatorTypes();
   auto input_types = input->types;
   auto input_bindings = input->GetColumnBindings();
-  auto input_names = AggregateRewriteHelper::GenerateColumnNames(
+  auto input_names = LogicalCTERef::GenerateColumnNames(
     "__aggregate_rewrite_input", input_types.size());
   optional_idx input_cte_index;
   if (input_consumers > 1) {
@@ -557,7 +558,7 @@ BranchResult CreateRewriteBranch(
       output.bindings.emplace_back(stage.aggregate_index,
                                    ProjectionIndex(aggregate_idx));
     }
-    output.names = AggregateRewriteHelper::GenerateColumnNames(
+    output.names = LogicalCTERef::GenerateColumnNames(
       "__aggregate_rewrite_stage", output.types.size());
     if (stage_consumers[stage_idx] > 1) {
       output.cte_index = optimizer.binder.GenerateTableIndex().index;
@@ -857,8 +858,8 @@ bool MultiStageAggregateRewriter::TryRewrite(
   if (needs_cte) {
     op->children[0]->ResolveOperatorTypes();
     input_types = op->children[0]->types;
-    input_names = AggregateRewriteHelper::GenerateColumnNames(
-      "__aggregate_input", input_types.size());
+    input_names = LogicalCTERef::GenerateColumnNames("__aggregate_input",
+                                                     input_types.size());
     input_bindings = op->children[0]->GetColumnBindings();
     cte_index = optimizer.binder.GenerateTableIndex();
     op->children[0] = LogicalProjection::CreateIdentity(

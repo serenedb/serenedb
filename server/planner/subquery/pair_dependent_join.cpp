@@ -129,14 +129,10 @@ static std::unique_ptr<LogicalMaterializedCTE> MoveToCTE(
   input = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
                                             std::move(input));
   input->ResolveOperatorTypes();
-  std::vector<Identifier> names;
-  names.reserve(bindings.size());
-  for (idx_t i = 0; i < bindings.size(); i++) {
-    names.emplace_back(absl::StrCat("__join_input_", i));
-  }
   const auto cte_index = binder.GenerateTableIndex();
   auto reader = std::make_unique<LogicalCTERef>(
-    binder.GenerateTableIndex(), cte_index, input->types, std::move(names));
+    binder.GenerateTableIndex(), cte_index, input->types,
+    LogicalCTERef::GenerateColumnNames("__join_input", bindings.size()));
   const auto reader_bindings = reader->GetColumnBindings();
   for (idx_t i = 0; i < bindings.size(); i++) {
     replacements.Add(bindings[i], reader_bindings[i]);

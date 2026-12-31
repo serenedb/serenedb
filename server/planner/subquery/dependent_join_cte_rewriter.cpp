@@ -62,16 +62,6 @@ namespace duckdb {
 static constexpr const char* DOMAIN_ELIMINATION_PROFILER_KEY =
   "optimizer.domain_elimination";
 
-static std::vector<Identifier> GenerateCTEColumnNames(idx_t column_count,
-                                                      std::string_view prefix) {
-  std::vector<Identifier> result;
-  result.reserve(column_count);
-  for (idx_t i = 0; i < column_count; i++) {
-    result.emplace_back(absl::StrCat(prefix, i));
-  }
-  return result;
-}
-
 static BindingReplacementGraph CreateConstructedBindingReplacements(
   const std::vector<ColumnBinding>& old_bindings,
   const std::vector<ColumnBinding>& new_bindings) {
@@ -3201,7 +3191,8 @@ DependentJoinCTERewriter::MaterializeDomain(
   auto left_cte_ref_index = binder.GenerateTableIndex();
   auto left_cte_ref = std::make_unique<LogicalCTERef>(
     left_cte_ref_index, cte_index, left_types,
-    GenerateCTEColumnNames(left_column_count, "__correlated_column_"));
+    LogicalCTERef::GenerateColumnNames("__correlated_column",
+                                       left_column_count));
   auto new_left_bindings = left_cte_ref->GetColumnBindings();
   auto binding_replacements = CreateConstructedBindingReplacements(
     cte_source_bindings, new_left_bindings);
@@ -3221,7 +3212,8 @@ DependentJoinCTERewriter::MaterializeDomain(
   auto dedup_child_index = binder.GenerateTableIndex();
   auto dedup_child = std::make_unique<LogicalCTERef>(
     dedup_child_index, cte_index, left_types,
-    GenerateCTEColumnNames(left_column_count, "__correlated_column_"));
+    LogicalCTERef::GenerateColumnNames("__correlated_column",
+                                       left_column_count));
   auto dedup_child_bindings = dedup_child->GetColumnBindings();
   for (idx_t i = 0; i < domain_columns.size(); i++) {
     auto& column = *domain_columns[i];

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "server/parser/query_node/cte_materialize.hpp"
 #include "server/planner/operator/operator.hpp"
 
@@ -38,6 +40,9 @@ class LogicalCTERef : public LogicalOperator {
     chunk_types = std::move(types);
     bound_columns = std::move(colnames);
   }
+
+  static std::vector<Identifier> GenerateColumnNames(std::string_view prefix,
+                                                     idx_t column_count);
 
   //! Does this operator read the recurring CTE table
   bool is_recurring = false;

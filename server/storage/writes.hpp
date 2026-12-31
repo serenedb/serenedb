@@ -298,7 +298,8 @@ class ConflictArbiter {
   struct Written {
     LiveSegments live;
     std::vector<KeyProbe> segments;
-    std::vector<ProposedKeys> buffered;
+    std::vector<ProposedKeys::Keys> buffered;
+    duckdb::StringHeap heap;
   };
 
   void Encode(duckdb::DataChunk& chunk,

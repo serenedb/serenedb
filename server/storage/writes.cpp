@@ -2240,6 +2240,16 @@ void ConflictArbiter::Encode(duckdb::DataChunk& chunk,
   }
 }
 
+static bool InsertKey(ProposedKeys::Keys& keys, duckdb::StringHeap& heap,
+                      const HashedKey& key) {
+  bool is_new = false;
+  irs::containers::FindOrMake(keys, key, [&] {
+    is_new = true;
+    return HashedKey{heap.AddBlob(key.key.AsView()), key.hash};
+  });
+  return is_new;
+}
+
 const ConflictArbiter::Written* ConflictArbiter::WrittenBefore() const {
   return _written
     .Get([&] -> std::unique_ptr<const Written> {
@@ -2263,7 +2273,10 @@ const ConflictArbiter::Written* ConflictArbiter::WrittenBefore() const {
         }
       }
       if (rows > checked) {
-        written->buffered = std::vector<ProposedKeys>(_arbiters.size());
+        written->buffered.resize(_arbiters.size());
+        for (auto& keys : written->buffered) {
+          keys.reserve(rows - checked);
+        }
         const auto& collection = *_w.changes.collection;
         duckdb::ColumnDataScanState scan;
         collection.InitializeScan(scan);
@@ -2278,9 +2291,8 @@ const ConflictArbiter::Written* ConflictArbiter::WrittenBefore() const {
           Encode(chunk, _w.changes.column_ids, scratch);
           for (size_t i = 0; i != scratch.keys.size(); ++i) {
             if (const auto& key = scratch.keys[i]) {
-              auto& shard = written->buffered[i % _arbiters.size()].Of(*key);
-              absl::MutexLock lock{&shard.mutex};
-              shard.Insert(*key);
+              InsertKey(written->buffered[i % _arbiters.size()], written->heap,
+                        *key);
             }
           }
         }
@@ -2369,7 +2381,7 @@ void ConflictArbiter::ForEachHolder(
       [&](size_t i, const KeyHolder&) { take(rows[i].second); });
     if (!written->buffered.empty()) {
       for (const auto row : std::views::values(rows)) {
-        if (written->buffered[a].Contains(*scratch.keys[row * width + a])) {
+        if (written->buffered[a].contains(*scratch.keys[row * width + a])) {
           take(row);
         }
       }
@@ -2378,12 +2390,7 @@ void ConflictArbiter::ForEachHolder(
 }
 
 bool ProposedKeys::Shard::Insert(const HashedKey& key) {
-  bool is_new = false;
-  irs::containers::FindOrMake(keys, key, [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
-    is_new = true;
-    return HashedKey{heap.AddBlob(key.key.AsView()), key.hash};
-  });
-  return is_new;
+  return InsertKey(keys, heap, key);
 }
 
 bool ProposedKeys::Contains(const HashedKey& key) const {

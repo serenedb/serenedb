@@ -467,10 +467,11 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       insert.row_id_handling = merge.row_id_handling;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
-        irs::utils::downCast<SereneDBSearchInsert>(*result->op)
-          .MarkMergeInsert(action.on_conflict_update
-                             ? search::KeyConflict::UpsertUpdate
-                             : search::KeyConflict::Upsert);
+        auto& inserts = irs::utils::downCast<SereneDBSearchInsert>(*result->op);
+        inserts.MarkMergeInsert();
+        if (action.on_conflict_update) {
+          inserts.MarkUpserted(merge.conflict_target);
+        }
       }
       break;
     }

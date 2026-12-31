@@ -846,7 +846,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   }
   BoundStatement BindNode(UpdateQueryNode& node);
   BoundStatement BindNode(DeleteQueryNode& node);
-  BoundStatement BindNode(MergeQueryNode& node, bool inserts_checked = false);
+  BoundStatement BindNode(
+    MergeQueryNode& node,
+    const sdb::search::ConflictTarget* upserted = nullptr);
   BoundStatement BindNode(CopyQueryNode& node);
   BoundStatement BindSelectNode(SelectNode& statement,
                                 BoundStatement&& from_table);

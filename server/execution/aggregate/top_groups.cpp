@@ -110,8 +110,7 @@ void ReadAgain(duckdb::Pipeline& pipeline, duckdb::Event& after) {
 }  // namespace
 
 std::shared_ptr<TopGroups> TopGroups::TryCreate(
-  const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input,
-  size_t bytes_per_group) {
+  const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input) {
   if (!RanksByRows(data)) {
     return nullptr;
   }
@@ -168,7 +167,7 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
              duckdb::AggregateOrderDependent::ORDER_DEPENDENT;
     });
   scan.top_groups = std::make_shared<TopGroups>(
-    std::move(keys), bytes_per_group, data.group_limit.limit.GetIndex(),
+    std::move(keys), data.group_limit.limit.GetIndex(),
     data.aggregates.size() - 1, depends_on_order);
   return scan.top_groups;
 }

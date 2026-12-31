@@ -1,0 +1,195 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode(E'd,n\n01/25/2020,1\n02/13/2020,2\n')) TO '${__TEST_DIR__}/month_first.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'd,n\n2020-03-01,3\n2020-03-15,4\n')) TO '${__TEST_DIR__}/iso.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'd,n\n25.03.2020,5\n26.03.2020,6\n')) TO '${__TEST_DIR__}/dots.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'd,n\n20-05-01,7\n20-05-02,8\n')) TO '${__TEST_DIR__}/short_year_first.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'n;d\n9;infinity\n10;\n')) TO '${__TEST_DIR__}/infinity.csv' (FORMAT blob);
+
+foreach first month_first iso short_year_first
+
+query rowsort
+SELECT DISTINCT * FROM read_csv(['${__TEST_DIR__}/${first}.csv', '${__TEST_DIR__}/dots.csv', '${__TEST_DIR__}/iso.csv', '${__TEST_DIR__}/short_year_first.csv', '${__TEST_DIR__}/infinity.csv', '${__TEST_DIR__}/month_first.csv']);
+----
+d	n
+2020-01-25	1
+2020-02-13	2
+2020-03-01	3
+2020-03-15	4
+2020-03-25	5
+2020-03-26	6
+2020-05-01	7
+2020-05-02	8
+NULL	10
+infinity	9
+
+
+endloop
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/dots.csv', '${__TEST_DIR__}/iso.csv', '${__TEST_DIR__}/short_year_first.csv', '${__TEST_DIR__}/month_first.csv']);
+----
+d	n
+2001-05-20	7
+2002-05-20	8
+2020-01-25	1
+2020-02-13	2
+2020-03-01	3
+2020-03-15	4
+2020-03-25	5
+2020-03-26	6
+
+
+statement ok
+COPY (SELECT encode(E'd,n\n25/01/2020,1\n13/02/2020,2\n')) TO '${__TEST_DIR__}/day_first.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'd,n\n31/01/99,3\n26/01/20,4\n')) TO '${__TEST_DIR__}/day_first_short_year.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'd,n\n03/04/2020,5\n')) TO '${__TEST_DIR__}/unclear.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'd,n\n03/04/20,6\n')) TO '${__TEST_DIR__}/unclear_short_year.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'd,n\n03/04/2020,7\n04/28/2020,8\n')) TO '${__TEST_DIR__}/month_first_too.csv' (FORMAT blob);
+
+foreach first day_first day_first_short_year
+
+query rowsort
+SELECT DISTINCT * FROM read_csv(['${__TEST_DIR__}/${first}.csv', '${__TEST_DIR__}/unclear.csv', '${__TEST_DIR__}/unclear_short_year.csv', '${__TEST_DIR__}/month_first_too.csv', '${__TEST_DIR__}/day_first.csv', '${__TEST_DIR__}/day_first_short_year.csv']);
+----
+d	n
+1999-01-31	3
+2020-01-25	1
+2020-01-26	4
+2020-02-13	2
+2020-03-04	7
+2020-04-03	5
+2020-04-03	6
+2020-04-28	8
+
+
+endloop
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/month_first_too.csv', '${__TEST_DIR__}/unclear.csv', '${__TEST_DIR__}/unclear_short_year.csv']);
+----
+d	n
+2020-03-04	5
+2020-03-04	6
+2020-03-04	7
+2020-04-28	8
+
+
+statement ok
+COPY (SELECT encode(E'd,n\n03-04-2020,9\n')) TO '${__TEST_DIR__}/unclear_dashes.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'd,n\n03.04.20,10\n')) TO '${__TEST_DIR__}/unclear_dots.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/month_first.csv', '${__TEST_DIR__}/unclear_dashes.csv', '${__TEST_DIR__}/unclear_dots.csv']);
+----
+d	n
+2020-01-25	1
+2020-02-13	2
+2020-03-04	10
+2020-03-04	9
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/day_first.csv', '${__TEST_DIR__}/unclear_dashes.csv', '${__TEST_DIR__}/unclear_dots.csv']);
+----
+d	n
+2020-01-25	1
+2020-02-13	2
+2020-04-03	10
+2020-04-03	9
+
+
+statement ok
+COPY (SELECT encode(E'd,n\n')) TO '${__TEST_DIR__}/no_dates.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/no_dates.csv', '${__TEST_DIR__}/month_first.csv', '${__TEST_DIR__}/unclear.csv']);
+----
+d	n
+2020-01-25	1
+2020-02-13	2
+2020-03-04	5
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/iso.csv', '${__TEST_DIR__}/month_first.csv', '${__TEST_DIR__}/unclear.csv']);
+----
+d	n
+2020-01-25	1
+2020-02-13	2
+2020-03-01	3
+2020-03-15	4
+2020-04-03	5
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/month_first.csv', '${__TEST_DIR__}/iso.csv'], dateformat = '%m/%d/%Y');
+----
+d	n
+01/25/2020	1
+02/13/2020	2
+2020-03-01	3
+2020-03-15	4
+
+
+statement ok
+COPY (SELECT encode(E't,n\n01/25/2020 01:02:03 PM,1\n')) TO '${__TEST_DIR__}/stamps_month_first.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E't,n\n2020-03-01 10:00:00,2\n2020-03-02T11:30:00.5,3\n')) TO '${__TEST_DIR__}/stamps_iso.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E't,n\n25.03.2020 23:59:59,4\n')) TO '${__TEST_DIR__}/stamps_dots.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E't,n\n31.03.99 23:59:59,5\n')) TO '${__TEST_DIR__}/stamps_dots_short_year.csv' (FORMAT blob);
+
+foreach first stamps_month_first stamps_iso stamps_dots stamps_dots_short_year
+
+query rowsort
+SELECT DISTINCT * FROM read_csv(['${__TEST_DIR__}/${first}.csv', '${__TEST_DIR__}/stamps_month_first.csv', '${__TEST_DIR__}/stamps_iso.csv', '${__TEST_DIR__}/stamps_dots.csv', '${__TEST_DIR__}/stamps_dots_short_year.csv']);
+----
+t	n
+1999-03-31 23:59:59	5
+2020-01-25 13:02:03	1
+2020-03-01 10:00:00	2
+2020-03-02 11:30:00.5	3
+2020-03-25 23:59:59	4
+
+
+endloop
+
+statement ok
+COPY (SELECT encode(E't,n\n2020-01-25 13:02:03+02,1\n')) TO '${__TEST_DIR__}/stamps_zone.csv' (FORMAT blob);
+
+query rowsort
+SELECT t AT TIME ZONE 'UTC' AS utc, n FROM read_csv(['${__TEST_DIR__}/stamps_zone.csv', '${__TEST_DIR__}/stamps_zone.csv'], files_to_sniff = 1);
+----
+utc	n
+2020-01-25 11:02:03	1
+2020-01-25 11:02:03	1
+
+
+statement error
+SELECT * FROM read_csv(['${__TEST_DIR__}/stamps_zone.csv', '${__TEST_DIR__}/stamps_iso.csv'], files_to_sniff = 1);
+----
+<REGEX>:(?s).*Schema mismatch between globbed files.*Column with name: "t" is expected to have type: TIMESTAMP WITH TIME ZONE.*

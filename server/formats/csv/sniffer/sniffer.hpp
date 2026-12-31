@@ -12,6 +12,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -42,8 +43,6 @@ struct QuoteEscapeCombination {
 
 //! Current stats of candidate analysis
 struct CandidateStats {
-  //! Number of rows read
-  idx_t rows_read = 0;
   //! Best Number of consistent rows (i.e., presenting all columns)
   idx_t best_consistent_rows = 0;
   //! If padding was necessary (i.e., rows are missing some columns, how many)
@@ -116,10 +115,11 @@ class CSVSniffer {
 
   //! Function that sniffs up to STANDARD_VECTOR_SIZE rows to detect a header
   //! and data types
-  AdaptiveSnifferResult MinimalSniff();
+  AdaptiveSnifferResult MinimalSniff(optional_idx skip = optional_idx());
 
   static NewLineIdentifier DetectNewLineDelimiter(
-    CSVBufferManager& buffer_manager, const CSVReaderOptions& options);
+    CSVBufferManager& buffer_manager, const CSVReaderOptions& options,
+    CSVStateMachineOptions dialect);
 
   //! If a string_t value can be cast to a type
   static bool CanYouCastIt(ClientContext& context, const string_t value,
@@ -128,12 +128,6 @@ class CSVSniffer {
                            const bool is_null, const char decimal_separator,
                            const char thousands_separator,
                            std::string& number_buffer);
-  static idx_t FirstUncastValue(ClientContext& context, const string_t* values,
-                                const ValidityMask& validity, idx_t row,
-                                idx_t end, const LogicalType& type,
-                                const DialectOptions& dialect_options,
-                                char decimal_separator,
-                                char thousands_separator);
   static bool CanYouCastBignum(const char* value_ptr, idx_t value_size);
   static ValueParseContext StrictParseContext(
     const DialectOptions& dialect_options, char decimal_separator);
@@ -156,7 +150,7 @@ class CSVSniffer {
   idx_t max_columns_found = 0;
   idx_t max_columns_found_error = 0;
   //! Current Candidates being considered
-  std::vector<std::unique_ptr<CsvColumnCounter>> candidates;
+  std::vector<CsvDialectCandidate> candidates;
   //! Reference to original CSV Options, it will be modified as a result of the
   //! sniffer.
   CSVReaderOptions& options;
@@ -170,38 +164,50 @@ class CSVSniffer {
   std::shared_ptr<CSVErrorHandler> detection_error_handler;
   //! Number of lines sniffed in this sniffer
   idx_t lines_sniffed{0};
+  std::optional<CSVError> Detect();
+  HasType DetectedDates() const;
   //! Sets the result options
   void SetResultOptions() const;
+  void SetFileOptions(const DialectOptions& sniffed) const;
+  idx_t RowsPerFile() const;
+  std::unique_ptr<CsvSniffScanner> FileScanner(idx_t columns, idx_t skip_rows,
+                                               CsvSniffMode mode) const;
+  idx_t LinesAboveRows(idx_t columns) const;
+  bool MatchesColumns(std::span<const CSVColumnInfo> columns) const;
+  bool TypesMatch(CsvSniffScanner& scanner,
+                  std::span<const CSVColumnInfo> columns, idx_t rows) const;
+  CsvSniffColumn SniffColumnOf(const LogicalType& type) const;
 
   //! ------------------------------------------------------//
   //! ----------------- Dialect Detection ----------------- //
   //! ------------------------------------------------------//
   //! First phase of auto detection: detect CSV dialect (i.e. delimiter, quote
   //! rules, etc)
-  void DetectDialect();
+  std::optional<CSVError> DetectDialect();
   //! Functions called in the main DetectDialect(); function
-  //! 1. Generates the search space candidates for the state machines
-  void GenerateStateMachineSearchSpace(
-    std::vector<std::unique_ptr<CsvColumnCounter>>& column_count_scanners,
-    const DialectCandidates& dialect_candidates);
+  //! 1. Generates the search space candidates for the dialects
+  std::vector<CsvDialectCandidate> GenerateSearchSpace(
+    const DialectCandidates& dialect_candidates) const;
+  void ShareCounters(std::span<CsvDialectCandidate> search_space,
+                     const CsvCandidateBytes& bytes) const;
 
   //! 2. Analyzes if a dialect candidate is a good candidate to be considered,
   //! if so, it adds it to the candidates
-  void AnalyzeDialectCandidate(
-    std::unique_ptr<CsvColumnCounter>, CandidateStats& stats,
-    std::vector<std::unique_ptr<CsvColumnCounter>>& successful_candidates);
+  void AnalyzeDialectCandidate(CsvDialectCandidate candidate,
+                               CandidateStats& stats);
+  CsvSampleShape SampleShape(const CsvColumnCounts& counts);
   //! 3. Refine Candidates over remaining chunks
   void RefineCandidates(CsvCandidateBytes& bytes);
 
   //! Checks if candidate still produces good values for the next chunk
-  bool RefineCandidateNextChunk(CsvColumnCounter& candidate) const;
+  bool RefineCandidateNextChunk(const CsvColumnCounts& counts) const;
 
   //! ------------------------------------------------------//
   //! ------------------- Type Detection ------------------ //
   //! ------------------------------------------------------//
   //! Second phase of auto-detection: detect types, format template candidates
   //! ordered by descending specificity (~ from high to low)
-  void DetectTypes();
+  std::optional<CSVError> DetectTypes();
   //! Change the date format for the type to the string
   //! Try to cast a string value to the specified sql type
   void SetDateFormat(CSVStateMachine& candidate,
@@ -223,25 +229,22 @@ class CSVSniffer {
                                      const LogicalType& sql_type,
                                      const std::string& separator,
                                      const string_t& dummy_val);
+  idx_t FirstUnsettledValue(const LogicalType& type,
+                            const CSVStateMachine& state_machine,
+                            const string_t* values,
+                            const ValidityMask& validity, idx_t row,
+                            idx_t end) const;
+  void FollowKnownDateOrder(const DataChunk& data_chunk,
+                            const TypeCandidates& info_sql_types_candidates,
+                            idx_t start_idx_detection,
+                            CSVStateMachine& state_machine);
   //! Sniffs the types from a data chunk
   void SniffTypes(DataChunk& data_chunk, CSVStateMachine& state_machine,
                   TypeCandidates& info_sql_types_candidates,
                   idx_t start_idx_detection);
 
   //! Variables for Type Detection
-  //! Format Candidates for Date and Timestamp Types
-  const std::map<LogicalTypeId, std::vector<const char*>>
-    format_template_candidates = {
-      {LogicalTypeId::DATE,
-       {"%m-%d-%Y", "%m-%d-%y", "%d-%m-%Y", "%d-%m-%y", "%Y-%m-%d",
-        "%y-%m-%d"}},
-      {LogicalTypeId::TIMESTAMP,
-       {"%Y-%m-%d %H:%M:%S.%f", "%m-%d-%Y %I:%M:%S %p", "%m-%d-%y %I:%M:%S %p",
-        "%d-%m-%Y %H:%M:%S", "%d-%m-%y %H:%M:%S", "%Y-%m-%d %H:%M:%S",
-        "%y-%m-%d %H:%M:%S"}},
-  };
   TypeCandidates best_sql_types_candidates_per_column_idx;
-  std::map<LogicalTypeId, std::vector<std::string>> best_format_candidates;
   std::unique_ptr<CsvSniffScanner> best_candidate;
   std::vector<HeaderValue> best_header_row;
   //! Variable used for sniffing date and timestamp
@@ -252,13 +255,16 @@ class CSVSniffer {
   //! ------------------ Type Refinement ------------------ //
   //! ------------------------------------------------------//
   void RefineTypes();
-  bool TryCastVector(Vector& parse_chunk_col, idx_t size,
-                     const LogicalType& sql_type) const;
+  bool TryCastVector(const Vector& vector, idx_t size, const LogicalType& type,
+                     const DialectOptions& dialect) const;
   std::vector<LogicalType> detected_types;
   //! ------------------------------------------------------//
   //! ------------------ Header Detection ----------------- //
   //! ------------------------------------------------------//
   void DetectHeader();
+  static std::vector<HeaderValue> FirstRow(const DataChunk& chunk);
+  bool HeaderMatches(CsvSniffScanner& scanner,
+                     std::span<const CSVColumnInfo> columns) const;
   static bool DetectHeaderWithSetColumn(ClientContext& context,
                                         std::span<HeaderValue> best_header_row,
                                         const SetColumns& set_columns,

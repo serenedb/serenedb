@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/files/file_list.hpp"
@@ -22,7 +23,6 @@
 #include "server/formats/csv/reader/error.hpp"
 #include "server/formats/csv/rejects_table.hpp"
 #include "server/formats/csv/scan.hpp"
-#include "server/formats/csv/sniffer/schema_discovery.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/multi_file/states.hpp"
@@ -137,6 +137,27 @@ static void SniffCSVFile(ClientContext& context, ReadSingleCSVFileData& result,
   return_types = std::move(sniff_result.return_types);
 }
 
+static void SniffOwnSchema(ClientContext& context,
+                           ReadSingleCSVFileData& result,
+                           const MultiFileOptions& file_options,
+                           std::vector<LogicalType>& return_types,
+                           std::vector<Identifier>& names) {
+  auto& options = result.options;
+  result.buffer_manager =
+    CSVBufferManager::Open(context, options, result.file, false);
+  CSVSniffer sniffer(options, file_options, result.buffer_manager);
+  auto sniffed = sniffer.SniffCSV();
+  names = std::move(sniffed.names);
+  return_types = std::move(sniffed.return_types);
+  const auto& dialect = options.dialect_options;
+  const idx_t rows_read =
+    sniffer.LinesSniffed() -
+    (dialect.skip_rows.GetValue() + dialect.header.GetValue());
+  result.csv_schema =
+    CSVSchema(names, return_types, result.file.path, rows_read,
+              result.buffer_manager->GetBuffer(0)->actual_size == 0);
+}
+
 static void ApplyCopyRules(CSVReaderOptions& options,
                            std::shared_ptr<const CopyFromRules> rules) {
   const auto& copy = rules->options;
@@ -197,13 +218,11 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
   }
   result->file = TableFunctionFileBindInput::GetFile(context, input);
 
-  // the options of the scan this file is part of steer the sniffer - the file
-  // list is this single file
+  // the options of the scan this file is part of steer the sniffer
   MultiFileOptions file_options;
   if (file_input.multi_file_options) {
     file_options = *file_input.multi_file_options;
   }
-  SimpleMultiFileList file_list(std::vector<OpenFileInfo>{result->file});
 
   //! Whether the options that name columns are verified against the columns of
   //! this file, which is the schema of the scan only when this file is the
@@ -264,11 +283,20 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
                    names);
     }
   } else if (options.auto_detect || file_options.union_by_name) {
-    // a column without any value is kept as SQLNULL here, so the other files
-    // can still determine its type
-    result->csv_schema = CSVSchemaDiscovery::SchemaDiscovery(
-      context, result->buffer_manager, options, file_options, return_types,
-      names, file_list, false);
+    optional_ptr<const ReadSingleCSVFileData> sniffed;
+    if (file_input.file_bind_data) {
+      sniffed = downCast<ReadSingleCSVFileData>(*file_input.file_bind_data);
+    }
+    if (sniffed && sniffed->file.path == result->file.path) {
+      options = sniffed->options;
+      result->csv_schema = sniffed->csv_schema;
+      names = sniffed->csv_names;
+      return_types = sniffed->csv_types;
+    } else {
+      // a column without any value is kept as SQLNULL here, so the other files
+      // can still determine its type
+      SniffOwnSchema(context, *result, file_options, return_types, names);
+    }
   } else {
     if (!options.columns_set) {
       THROW_SQL_ERROR(
@@ -358,34 +386,31 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(
     result->Finalize();
     return std::move(result);
   }
-  optional_ptr<const ReadSingleCSVFileData> first_file;
+  optional_ptr<const ReadSingleCSVFileData> first_with_data;
   CSVSchema best_schema;
   for (auto& bind_data : input.bind_data) {
     auto& csv_data = downCast<ReadSingleCSVFileData>(bind_data.get());
-    if (csv_data.csv_schema.Empty()) {
+    const auto& schema = csv_data.csv_schema;
+    if (schema.Empty()) {
       // the schema of this file was not sniffed - fall back to combining the
       // types
       return nullptr;
     }
-    auto schema = csv_data.csv_schema;
-    if (first_file && schema.IsEmptyFile()) {
+    if (schema.IsEmptyFile() && input.bind_data.size() > 1) {
       // a file without any data contributes no columns to the schema of the
       // scan
-      schema = CSVSchema(true);
+      continue;
     }
-    if (!first_file) {
-      first_file = csv_data;
+    if (!first_with_data) {
+      first_with_data = csv_data;
     }
     if (best_schema.Empty() || best_schema.GetRowsRead() == 0) {
       // a schema is better than no schema, and any schema beats one without
       // data rows
       best_schema = schema;
     } else if (schema.GetRowsRead() != 0) {
-      best_schema.MergeSchemas(schema, first_file->options.null_padding);
+      best_schema.MergeSchemas(schema, first.options.null_padding);
     }
-  }
-  if (!first_file) {
-    return nullptr;
   }
   if (best_schema.Empty()) {
     THROW_SQL_ERROR(
@@ -394,21 +419,30 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(
               "ensure at least one file contains a header or data row."));
   }
   best_schema.ReplaceNullWithVarchar();
-  names = StringsToIdentifiers(best_schema.GetNames());
+  names = best_schema.GetNames();
   return_types = best_schema.GetTypes();
-  VerifyColumnOptions(first_file->options, names);
+  VerifyColumnOptions(first.options, names);
 
   auto result = std::make_unique<ReadSingleCSVFileData>();
-  // the options that were sniffed on the first file are the starting point for
-  // every file of the scan. The columns are not set on them - they are carried
-  // by the CSV schema, which each file is reconciled with
-  result->options = first_file->options;
-  result->rejects = first_file->rejects;
+  // the options that were sniffed on the first file with data are the starting
+  // point for every file of the scan. The columns are not set on them - they
+  // are carried by the CSV schema, which each file is reconciled with
+  result->options = first_with_data->options;
+  for (auto& [type, format] : result->options.dialect_options.date_format) {
+    for (auto& bind_data : input.bind_data) {
+      auto& csv_data = downCast<ReadSingleCSVFileData>(bind_data.get());
+      if (absl::c_linear_search(csv_data.csv_types, LogicalType(type))) {
+        format = csv_data.options.dialect_options.date_format.at(type);
+        break;
+      }
+    }
+  }
+  result->rejects = first.rejects;
   result->options.dialect_options.num_cols = names.size();
   // the buffer manager of the first file is kept, like the multi-file sniffer
   // does - it tells the scan whether the files can be read ahead, and the first
   // file does not need to be opened again
-  result->buffer_manager = first_file->buffer_manager;
+  result->buffer_manager = first.buffer_manager;
   result->csv_schema = std::move(best_schema);
   result->csv_names = names;
   result->csv_types = return_types;
@@ -427,16 +461,14 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(
   // this file was sniffed during binding, so its dialect and columns are known
   auto options = csv_data.options;
   options.auto_detect = false;
-  MultiFileOptions file_options;
-  CSVSchema no_schema;
   const auto many =
     std::max<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
   const bool many_files =
     result->files && result->files->GetFileCount(many + 1).count > many;
   result->file_scan = std::make_shared<CSVFileScan>(
-    context, csv_data.file, std::move(options), file_options,
-    csv_data.csv_names, csv_data.csv_types, no_schema,
-    many_files || !csv_data.options.parallel, csv_data.buffer_manager, false);
+    context, csv_data.file, std::move(options), csv_data.csv_names,
+    csv_data.csv_types, many_files || !csv_data.options.parallel,
+    csv_data.buffer_manager);
 
   // perform projection pushdown - the scanner emits the columns in the order
   // they are requested

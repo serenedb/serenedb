@@ -9,10 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_replace.h>
 
 #include <algorithm>
+#include <span>
 #include <string>
 
 #include "iresearch/types/bignum.hpp"
@@ -186,6 +188,8 @@ bool CSVSniffer::CanYouCastIt(ClientContext& context, const string_t value,
       return CanYouCastBignum(value_ptr, value_size);
     case LogicalTypeId::VARCHAR:
       return true;
+    case LogicalTypeId::SQLNULL:
+      return false;
     default: {
       // We do Value Try Cast for non-basic types.
       std::string error_message;
@@ -194,6 +198,21 @@ bool CSVSniffer::CanYouCastIt(ClientContext& context, const string_t value,
       return new_value && error_message.empty();
     }
   }
+}
+
+static std::span<const std::string_view> DateFormatTemplates(
+  LogicalTypeId sql_type) {
+  static constexpr std::string_view DATE_TEMPLATES[] = {
+    "%m-%d-%Y", "%m-%d-%y", "%d-%m-%Y", "%d-%m-%y", "%Y-%m-%d", "%y-%m-%d"};
+  static constexpr std::string_view TIMESTAMP_TEMPLATES[] = {
+    "%Y-%m-%d %H:%M:%S.%f", "%m-%d-%Y %I:%M:%S %p", "%m-%d-%y %I:%M:%S %p",
+    "%d-%m-%Y %H:%M:%S",    "%d-%m-%y %H:%M:%S",    "%Y-%m-%d %H:%M:%S",
+    "%y-%m-%d %H:%M:%S"};
+  if (sql_type == LogicalTypeId::DATE) {
+    return DATE_TEMPLATES;
+  }
+  D_ASSERT(sql_type == LogicalTypeId::TIMESTAMP);
+  return TIMESTAMP_TEMPLATES;
 }
 
 void CSVSniffer::GenerateDateFormats(DateTimestampSniffing& format_candidate,
@@ -206,10 +225,8 @@ void CSVSniffer::GenerateDateFormats(DateTimestampSniffing& format_candidate,
   format_candidate.generated.clear();
   format_candidate.generated_formats.clear();
   format_candidate.generated_separator = separator;
-  auto entry = format_template_candidates.find(sql_type);
-  D_ASSERT(entry != format_template_candidates.end());
-  for (const auto& t : entry->second) {
-    auto format_string = GenerateDateFormat(separator, t);
+  for (const auto format_template : DateFormatTemplates(sql_type)) {
+    auto format_string = GenerateDateFormat(separator, format_template);
     // don't parse ISO 8601
     if (!format_string.contains("%Y-%m-%d")) {
       format_candidate.generated_formats.push_back(
@@ -256,44 +273,171 @@ static bool ParsesWithoutDetection(const LogicalType& type,
   return ParsesTextDirectly(type, thousands_separator, true);
 }
 
+template<typename T, typename PARSE>
+static idx_t FirstUnparsed(const string_t* values, const ValidityMask& validity,
+                           idx_t row, idx_t end, PARSE&& parse) {
+  for (; row < end; row++) {
+    if (!validity.RowIsValid(row)) {
+      continue;
+    }
+    const auto& text = values[row];
+    if constexpr (requires { parse.limit; }) {
+      parse.limit = TextParse::Limit(text);
+    }
+    if (!TakesValue<T>(parse, text.GetData(), text.GetSize())) {
+      break;
+    }
+  }
+  return row;
+}
+
 static idx_t FirstUnparsedValue(const LogicalType& type, const string_t* values,
                                 const ValidityMask& validity, idx_t row,
                                 idx_t end, const ValueParseContext& context) {
   WithValueParser<TextForm::DuckDBStrict>(
     type, context, [&](auto parsed, auto parse) {
-      typename decltype(parsed)::type out;
-      for (; row < end; row++) {
-        if (validity.RowIsValid(row) &&
-            !parse(values[row].GetData(), values[row].GetSize(), out)) {
-          break;
-        }
-      }
+      row = FirstUnparsed<typename decltype(parsed)::type>(values, validity,
+                                                           row, end, parse);
       return true;
     });
   return row;
 }
 
-idx_t CSVSniffer::FirstUncastValue(ClientContext& context,
-                                   const string_t* values,
-                                   const ValidityMask& validity, idx_t row,
-                                   idx_t end, const LogicalType& type,
-                                   const DialectOptions& dialect_options,
-                                   char decimal_separator,
-                                   char thousands_separator) {
-  if (ParsesTextDirectly(type, thousands_separator, true)) {
-    return FirstUnparsedValue(
-      type, values, validity, row, end,
-      StrictParseContext(dialect_options, decimal_separator));
+static bool StartsWithLongYear(const char* value, idx_t size) {
+  return size > 4 && value[4] == '-' &&
+         std::all_of(value, value + 4, absl::ascii_isdigit);
+}
+
+template<typename T>
+static idx_t FirstUnsettled(const StrpTimeFormat& format,
+                            const string_t* values,
+                            const ValidityMask& validity, idx_t row,
+                            idx_t end) {
+  if (format.Empty()) {
+    return FirstUnparsed<T>(
+      values, validity, row, end, [](const char* value, idx_t size, T& out) {
+        TextParsed parsed;
+        return (TextParse::FastTemporal(value, size, out, parsed) &&
+                parsed.Ok()) ||
+               (StartsWithLongYear(value, size) &&
+                TextParse::Temporal<TextForm::DuckDBStrict>(value, size, out)
+                  .Ok());
+      });
   }
-  std::string number_buffer;
-  for (; row < end; row++) {
-    if (!CanYouCastIt(context, values[row], type, dialect_options,
-                      !validity.RowIsValid(row), decimal_separator,
-                      thousands_separator, number_buffer)) {
-      break;
+  StrpTimeFormat::ParseResult result;
+  return FirstUnparsed<T>(
+    values, validity, row, end, [&](const char* value, idx_t size, T& out) {
+      return format.Plans().Read({value, size}, out) ||
+             (format.Parse(value, size, result, true) && result.TryTo(out));
+    });
+}
+
+idx_t CSVSniffer::FirstUnsettledValue(const LogicalType& type,
+                                      const CSVStateMachine& state_machine,
+                                      const string_t* values,
+                                      const ValidityMask& validity, idx_t row,
+                                      idx_t end) const {
+  const bool date = type.id() == LogicalTypeId::DATE;
+  if (!date && type.id() != LogicalTypeId::TIMESTAMP) {
+    return row;
+  }
+  const auto& format =
+    state_machine.dialect_options.date_format.at(type.id()).GetValue();
+  const auto sniffed = format_candidates.find(type.id());
+  const bool settled =
+    sniffed != format_candidates.end() && sniffed->second.initialized
+      ? sniffed->second.format.back() == format.format_specifier
+      : format.Empty() &&
+          !options.dialect_options.date_format.at(type.id()).IsSetByUser();
+  if (!settled) {
+    return row;
+  }
+  return date ? FirstUnsettled<date_t>(format, values, validity, row, end)
+              : FirstUnsettled<timestamp_t>(format, values, validity, row, end);
+}
+
+static bool SameOrder(const StrpTimeFormat& a, const StrpTimeFormat& b) {
+  constexpr idx_t DATE_PARTS = 3;
+  const auto part = [](StrTimeSpecifier specifier) {
+    return specifier == StrTimeSpecifier::YEAR_WITHOUT_CENTURY_PADDED
+             ? StrTimeSpecifier::YEAR_DECIMAL
+             : specifier;
+  };
+  const auto left = a.Specifiers();
+  const auto right = b.Specifiers();
+  return left.size() >= DATE_PARTS && right.size() >= DATE_PARTS &&
+         absl::c_equal(left.first(DATE_PARTS), right.first(DATE_PARTS),
+                       [&](auto x, auto y) { return part(x) == part(y); });
+}
+
+void CSVSniffer::FollowKnownDateOrder(
+  const DataChunk& data_chunk, const TypeCandidates& info_sql_types_candidates,
+  idx_t start_idx_detection, CSVStateMachine& state_machine) {
+  for (const auto& [type, option] : options.dialect_options.date_format) {
+    const auto& known = option.GetValue();
+    const auto& sniffed =
+      state_machine.dialect_options.date_format.at(type).GetValue();
+    if (option.IsSetByUser() || known.Empty() || SameOrder(known, sniffed)) {
+      continue;
+    }
+    const auto reads_all = [&](const StrpTimeFormat* format) {
+      for (idx_t col = 0; col < data_chunk.ColumnCount(); col++) {
+        if (info_sql_types_candidates.at(col).back().id() != type) {
+          continue;
+        }
+        const auto& vector = data_chunk.data[col];
+        const auto values = FlatVector::GetData<string_t>(vector);
+        const auto& validity = FlatVector::Validity(vector);
+        const auto reads = [&](const StrpTimeFormat* by, idx_t row, idx_t end) {
+          return FirstUnparsedValue(type, values, validity, row, end,
+                                    {by, by, nullptr, '.'}) == end;
+        };
+        if (!reads(format, start_idx_detection, data_chunk.size()) ||
+            (!reads(format, 0, start_idx_detection) &&
+             reads(&sniffed, 0, start_idx_detection))) {
+          return false;
+        }
+      }
+      return true;
+    };
+    if (sniffed.Empty()) {
+      if (reads_all(&known)) {
+        SetDateFormat(state_machine, known.format_specifier, type);
+      }
+      continue;
+    }
+    const auto& forms = format_candidates.at(type).generated_formats;
+    const auto form =
+      std::find_if(forms.rbegin(), forms.rend(), [&](const auto* format) {
+        return SameOrder(*format, known) && reads_all(format);
+      });
+    if (form != forms.rend()) {
+      SetDateFormat(state_machine, (*form)->format_specifier, type);
     }
   }
-  return row;
+}
+
+bool CSVSniffer::TryCastVector(const Vector& vector, idx_t size,
+                               const LogicalType& type,
+                               const DialectOptions& dialect) const {
+  const auto values = FlatVector::GetData<string_t>(vector);
+  const auto& validity = FlatVector::Validity(vector);
+  const char decimal_separator = options.decimal_separator[0];
+  const char thousands_separator = options.thousands_separator;
+  if (ParsesTextDirectly(type, thousands_separator, true)) {
+    return FirstUnparsedValue(type, values, validity, 0, size,
+                              StrictParseContext(dialect, decimal_separator)) ==
+           size;
+  }
+  std::string number_buffer;
+  for (idx_t row = 0; row < size; row++) {
+    if (!CanYouCastIt(buffer_manager->context, values[row], type, dialect,
+                      !validity.RowIsValid(row), decimal_separator,
+                      thousands_separator, number_buffer)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool ValidSeparator(const std::string& separator) {
@@ -316,19 +460,15 @@ void CSVSniffer::DetectDateAndTimeStampFormats(CSVStateMachine& candidate,
   StrpTimeFormat::ParseResult result;
   if (!format_candidate.initialized && !is_set_by_user) {
     D_ASSERT(format_candidate.format.empty() && !format_candidate.had_match);
-    date_t date;
-    bool parsed = false;
-    if (sql_type.id() != LogicalTypeId::DATE || separator != "-" ||
-        !FastDate(dummy_val.GetData(), dummy_val.GetSize(), date)) {
+    const auto has_form = [&] {
       GenerateDateFormats(format_candidate, separator, sql_type.id());
-      for (auto format : format_candidate.generated_formats) {
-        if (format->Parse(dummy_val, result, true)) {
-          parsed = true;
-          break;
-        }
-      }
-    }
-    if (!parsed) {
+      return absl::c_any_of(format_candidate.generated_formats,
+                            [&](const auto* format) {
+                              return format->Parse(dummy_val, result, true);
+                            });
+    };
+    if (StartsWithLongYear(dummy_val.GetData(), dummy_val.GetSize()) ||
+        !has_form()) {
       SetDateFormat(candidate, "", sql_type.id());
       return;
     }
@@ -383,13 +523,17 @@ void CSVSniffer::SniffTypes(DataChunk& data_chunk,
     auto& col_type_candidates = info_sql_types_candidates[col_idx];
     for (idx_t row_idx = start_idx_detection;
          row_idx < chunk_size && col_type_candidates.size() > 1; row_idx++) {
+      if (!null_mask.RowIsValid(row_idx)) {
+        continue;
+      }
       const auto& top = col_type_candidates.back();
-      if (ParsesWithoutDetection(top, has_type, thousands_separator)) {
-        row_idx = FirstUnparsedValue(top, vector_data, null_mask, row_idx,
-                                     chunk_size, context);
-        if (row_idx == chunk_size) {
-          break;
-        }
+      row_idx = ParsesWithoutDetection(top, has_type, thousands_separator)
+                  ? FirstUnparsedValue(top, vector_data, null_mask, row_idx,
+                                       chunk_size, context)
+                  : FirstUnsettledValue(top, state_machine, vector_data,
+                                        null_mask, row_idx, chunk_size);
+      if (row_idx == chunk_size) {
+        break;
       }
       // col_type_candidates can't be empty since anything in a CSV file should
       // at least be a string and we validate utf-8 compatibility when creating
@@ -402,10 +546,9 @@ void CSVSniffer::SniffTypes(DataChunk& data_chunk,
         // try formatting for date types if the user did not specify one, and it
         // starts with numeric values.
         std::string separator;
-        // If Value is not Null, Has a numeric date format, and the current
-        // investigated candidate is either a timestamp or a date
-        if (null_mask.RowIsValid(row_idx) &&
-            StartsWithNumericDate(separator, vector_data[row_idx]) &&
+        // If Value has a numeric date format, and the current investigated
+        // candidate is either a timestamp or a date
+        if (StartsWithNumericDate(separator, vector_data[row_idx]) &&
             ((col_type_candidates.back().id() == LogicalTypeId::TIMESTAMP &&
               !has_type.timestamp) ||
              (col_type_candidates.back().id() == LogicalTypeId::DATE &&
@@ -419,9 +562,9 @@ void CSVSniffer::SniffTypes(DataChunk& data_chunk,
           continue;
         }
         if (CanYouCastIt(buffer_manager->context, vector_data[row_idx],
-                         sql_type, state_machine.dialect_options,
-                         !null_mask.RowIsValid(row_idx), decimal_separator,
-                         thousands_separator, number_buffer)) {
+                         sql_type, state_machine.dialect_options, false,
+                         decimal_separator, thousands_separator,
+                         number_buffer)) {
           break;
         }
         D_ASSERT(cur_top_candidate.id() == LogicalTypeId::VARCHAR ||
@@ -451,6 +594,8 @@ void CSVSniffer::SniffTypes(DataChunk& data_chunk,
       has_type.timestamp = true;
     }
   }
+  FollowKnownDateOrder(data_chunk, info_sql_types_candidates,
+                       start_idx_detection, state_machine);
 }
 
 // If we have a predefined date/timestamp format we set it
@@ -466,26 +611,28 @@ void CSVSniffer::SetUserDefinedDateTimeFormat(CSVStateMachine& candidate) {
     }
   }
 }
-void CSVSniffer::DetectTypes() {
+std::optional<CSVError> CSVSniffer::DetectTypes() {
   idx_t min_varchar_cols = max_columns_found + 1;
   idx_t min_errors = std::numeric_limits<idx_t>::max();
-  std::vector<LogicalType> return_types;
   // check which info candidate leads to the minimum number of non-varchar
   // columns...
-  for (auto& candidate_cc : candidates) {
-    auto& sniffing_state_machine = candidate_cc->GetStateMachine();
+  for (idx_t index = 0; index < candidates.size(); index++) {
+    const auto& counter = candidates[index].counter;
+    if (counter->FinishedFile() &&
+        absl::c_any_of(
+          std::span(candidates).first(index),
+          [&](const auto& earlier) { return earlier.counter == counter; })) {
+      continue;
+    }
+    auto& sniffing_state_machine = *candidates[index].state_machine;
     TypeCandidates info_sql_types_candidates(
       max_columns_found, sniffing_state_machine.options.auto_type_candidates);
     D_ASSERT(max_columns_found > 0);
 
-    // Set all return_types to VARCHAR, so we can do datatype detection based on
-    // VARCHAR values
-    return_types.clear();
-    return_types.assign(max_columns_found, LogicalType::VARCHAR);
-
     // Reset candidate for parsing
-    auto candidate = candidate_cc->SniffScanner();
-    SetUserDefinedDateTimeFormat(*candidate->state_machine);
+    auto candidate = std::make_unique<CsvSniffScanner>(
+      buffer_manager, candidates[index].state_machine, detection_error_handler);
+    SetUserDefinedDateTimeFormat(sniffing_state_machine);
     // Parse chunk and read csv with info-candidate
     auto& data_chunk = candidate->ParseChunk().ToChunk();
     if (candidate->error_handler->AnyErrors() &&
@@ -525,7 +672,7 @@ void CSVSniffer::DetectTypes() {
       static_cast<double>(max_columns_found) * 0.7;
     const idx_t number_of_errors = candidate->error_handler->GetSize();
     const bool better_strictness =
-      best_candidate_is_strict ? !candidate->used_unstrictness : true;
+      best_candidate_is_strict ? !candidate->UsedUnstrictness() : true;
     const bool acceptable_candidate =
       has_less_varchar_cols && acceptable_best_num_cols && better_strictness;
     // If we escaped an unquoted character when strict is false.
@@ -533,41 +680,26 @@ void CSVSniffer::DetectTypes() {
         (acceptable_candidate && (!options.ignore_errors.GetValue() ||
                                   number_of_errors < min_errors))) {
       min_errors = number_of_errors;
-      best_header_row.clear();
       // we have a new best_options candidate
       best_candidate = std::move(candidate);
       min_varchar_cols = varchar_cols;
-      best_candidate_is_strict = !best_candidate->used_unstrictness;
-      best_sql_types_candidates_per_column_idx = info_sql_types_candidates;
-      for (auto& format_candidate : format_candidates) {
-        best_format_candidates[format_candidate.first] =
-          format_candidate.second.format;
-      }
+      best_candidate_is_strict = !best_candidate->UsedUnstrictness();
+      best_sql_types_candidates_per_column_idx =
+        std::move(info_sql_types_candidates);
+      best_header_row.clear();
       if (chunk_size > 0) {
         single_row_file = chunk_size == 1;
-        for (idx_t col_idx = 0; col_idx < data_chunk.ColumnCount(); col_idx++) {
-          auto& cur_vector = data_chunk.data[col_idx];
-          auto vector_data = FlatVector::GetData<string_t>(cur_vector);
-          auto null_mask = FlatVector::ValidityMutable(cur_vector);
-          if (null_mask.RowIsValid(0)) {
-            auto value = HeaderValue(vector_data[0]);
-            best_header_row.push_back(value);
-          } else {
-            best_header_row.emplace_back();
-          }
-        }
+        best_header_row = FirstRow(data_chunk);
       }
     }
   }
-  if (!best_candidate) {
-    DialectCandidates dialect_candidates(
-      options.dialect_options.state_machine_options);
-    auto error = CSVError::SniffingError(options, dialect_candidates.Print(),
-                                         max_columns_found, set_columns, true);
-    error_handler->Error(error, true);
+  if (best_candidate) {
+    return std::nullopt;
   }
-  // Assert that it's all good at this point.
-  D_ASSERT(best_candidate && !best_format_candidates.empty());
+  DialectCandidates dialect_candidates(
+    options.dialect_options.state_machine_options);
+  return CSVError::SniffingError(options, dialect_candidates.Print(),
+                                 max_columns_found, set_columns, true);
 }
 
 }  // namespace duckdb

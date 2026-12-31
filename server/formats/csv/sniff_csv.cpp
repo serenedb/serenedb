@@ -22,7 +22,6 @@
 #include "server/formats/csv/reader/buffer_manager.hpp"
 #include "server/formats/csv/reader/file_handle.hpp"
 #include "server/formats/csv/reader/options.hpp"
-#include "server/formats/csv/sniffer/schema_discovery.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/table/range.hpp"

@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -107,6 +108,7 @@ struct StrTimeFormat {
   bool HasFormatSpecifier(StrTimeSpecifier s) const {
     return absl::c_linear_search(specifiers, s);
   }
+  std::span<const StrTimeSpecifier> Specifiers() const { return specifiers; }
   //! If the string format is empty
   bool Empty() const { return format_specifier.empty(); }
 

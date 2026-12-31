@@ -25,10 +25,9 @@
 
 namespace duckdb {
 
-CsvGrammar CsvGrammar::For(const CSVStateMachine& state_machine) {
+CsvGrammar CsvGrammar::For(const CSVStateMachineOptions& dialect) {
   CsvGrammar grammar;
-  auto& dialect = state_machine.dialect_options.state_machine_options;
-  const auto delimiter = dialect.delimiter.GetValue();
+  const auto& delimiter = dialect.delimiter.GetValue();
   grammar.delimiter_size =
     std::min<idx_t>(std::max<idx_t>(delimiter.size(), 1), 4);
   for (idx_t i = 0; i < grammar.delimiter_size && i < delimiter.size(); i++) {

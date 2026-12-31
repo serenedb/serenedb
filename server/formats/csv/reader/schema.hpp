@@ -47,7 +47,7 @@ struct CSVSchema {
 
   //! We merge two schemas by ensuring that the column types are compatible
   //! between both
-  void MergeSchemas(CSVSchema& other, bool null_padding);
+  void MergeSchemas(const CSVSchema& other, bool null_padding);
 
   //! Check if two schemas match.
   bool SchemasMatch(std::string& error_message, SnifferResult& sniffer_result,
@@ -58,8 +58,10 @@ struct CSVSchema {
   //! sniffing during the binder
   idx_t GetRowsRead() const { return rows_read; }
 
+  std::span<const CSVColumnInfo> Columns() const { return columns; }
+
   //! Get a vector with names
-  std::vector<std::string> GetNames() const;
+  std::vector<Identifier> GetNames() const;
 
   //! Get a vector with types
   std::vector<LogicalType> GetTypes() const;

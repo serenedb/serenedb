@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -255,6 +256,64 @@ bool EmptyHeader(const std::string& col_name, bool is_null, bool normalize) {
   return true;
 }
 
+static void NameColumns(std::span<HeaderValue> header_row, idx_t num_cols,
+                        const CSVReaderOptions& options) {
+  for (idx_t col = 0; col < header_row.size(); col++) {
+    std::string& col_name = header_row[col].value;
+
+    // generate name if field is empty
+    if (EmptyHeader(col_name, header_row[col].is_null,
+                    options.normalize_names)) {
+      col_name = GenerateColumnName(num_cols, col);
+    }
+
+    // normalize names or at least trim whitespace
+    if (options.normalize_names) {
+      col_name = NormalizeColumnName(col_name);
+    } else {
+      col_name = TrimWhitespace(col_name);
+    }
+  }
+  QueryResult::DeduplicateNames(
+    header_row.size(),
+    [&](idx_t col) -> const std::string& { return header_row[col].value; },
+    [&](idx_t col, std::string&& name) {
+      header_row[col].value = std::move(name);
+    },
+    [](idx_t) { return true; }, "_");
+}
+
+std::vector<HeaderValue> CSVSniffer::FirstRow(const DataChunk& chunk) {
+  std::vector<HeaderValue> row(chunk.ColumnCount());
+  for (idx_t col = 0; col < row.size(); col++) {
+    const auto& vector = chunk.data[col];
+    if (chunk.size() > 0 && FlatVector::Validity(vector).RowIsValid(0)) {
+      row[col] = HeaderValue(FlatVector::GetData<string_t>(vector)[0]);
+    }
+  }
+  return row;
+}
+
+bool CSVSniffer::HeaderMatches(CsvSniffScanner& scanner,
+                               std::span<const CSVColumnInfo> columns) const {
+  auto& chunk = scanner.ParseChunk(1).ToChunk();
+  if (chunk.size() == 0) {
+    return false;
+  }
+  auto header_row = FirstRow(chunk);
+  const auto same_names = [&] {
+    return absl::c_equal(header_row, columns,
+                         [](const auto& header, const auto& column) {
+                           return column.name == header.value;
+                         });
+  };
+  if (same_names()) {
+    return true;
+  }
+  NameColumns(header_row, columns.size(), options);
+  return same_names();
+}
+
 std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
   ClientContext& context, std::span<HeaderValue> best_header_row,
   CSVStateMachine& state_machine, const SetColumns& set_columns,
@@ -291,7 +350,6 @@ std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
         detected_names.emplace_back(
           GenerateColumnName(dialect_options.num_cols, col));
       }
-      dialect_options.rows_until_header += 1;
       ReplaceNames(detected_names, state_machine,
                    best_sql_types_candidates_per_column_idx, options,
                    file_options, best_header_row, error_handler);
@@ -353,49 +411,17 @@ std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
       }
     }
     // get header names from CSV
-    for (idx_t col = 0; col < best_header_row.size(); col++) {
-      std::string& col_name = best_header_row[col].value;
-
-      // generate name if field is empty
-      if (EmptyHeader(col_name, best_header_row[col].is_null,
-                      options.normalize_names)) {
-        col_name = GenerateColumnName(dialect_options.num_cols, col);
-      }
-
-      // normalize names or at least trim whitespace
-      if (options.normalize_names) {
-        col_name = NormalizeColumnName(col_name);
-      } else {
-        col_name = TrimWhitespace(col_name);
-      }
-    }
-    QueryResult::DeduplicateNames(
-      best_header_row.size(),
-      [&](idx_t col) -> const std::string& {
-        return best_header_row[col].value;
-      },
-      [&](idx_t col, std::string&& name) {
-        best_header_row[col].value = std::move(name);
-      },
-      [](idx_t) { return true; }, "_");
+    NameColumns(best_header_row, dialect_options.num_cols, options);
     detected_names.reserve(
       std::max<idx_t>(best_header_row.size(), dialect_options.num_cols));
     for (auto& header : best_header_row) {
       detected_names.emplace_back(header.value);
     }
-    if (best_header_row.size() < dialect_options.num_cols &&
-        options.null_padding) {
-      for (idx_t col = best_header_row.size(); col < dialect_options.num_cols;
-           col++) {
-        detected_names.emplace_back(
-          GenerateColumnName(dialect_options.num_cols, col));
-      }
-    } else if (best_header_row.size() < dialect_options.num_cols) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Detected header has number of columns inferior "
-                              "to dialect detection"));
+    for (idx_t col = best_header_row.size(); col < dialect_options.num_cols;
+         col++) {
+      detected_names.emplace_back(
+        GenerateColumnName(dialect_options.num_cols, col));
     }
-
   } else {
     dialect_options.header = false;
     for (idx_t col = 0; col < dialect_options.num_cols; col++) {

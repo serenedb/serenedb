@@ -31,16 +31,10 @@ class CSVFileScan {
   //! Constructor for new CSV Files, we must initialize the buffer manager and
   //! the state machine Path to this file
   CSVFileScan(ClientContext& context, const OpenFileInfo& file,
-              CSVReaderOptions options, const MultiFileOptions& file_options,
-              std::span<const Identifier> names,
-              const std::vector<LogicalType>& types, CSVSchema& file_schema,
+              CSVReaderOptions options, std::span<const Identifier> names,
+              const std::vector<LogicalType>& types,
               bool per_file_single_threaded,
-              std::shared_ptr<CSVBufferManager> buffer_manager = nullptr,
-              bool fixed_schema = false);
-
- public:
-  void SetNamesAndTypes(std::span<const Identifier> names,
-                        const std::vector<LogicalType>& types);
+              std::shared_ptr<CSVBufferManager> buffer_manager);
 
  public:
   //! How far along we are in reading this file

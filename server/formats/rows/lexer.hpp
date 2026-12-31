@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "server/formats/csv/grammar.hpp"
+#include "server/formats/csv/reader/options.hpp"
 
 namespace duckdb {
 
@@ -34,7 +35,8 @@ enum class RowQuoting : uint8_t {
 };
 
 struct RowDialect {
-  static RowDialect For(const CSVStateMachine& state_machine);
+  static RowDialect For(const CSVReaderOptions& options,
+                        const CSVStateMachineOptions& dialect);
   static RowDialect DuckDB(const CsvGrammar& grammar);
   static RowDialect PostgresCsv(char delimiter, char quote, char escape,
                                 char line_break = '\n');
@@ -203,6 +205,9 @@ static constexpr uint8_t ROW_COUNT_COMMENT = 2;
 static constexpr uint8_t ROW_COUNT_MID_COMMENT = 4;
 
 struct RowCount {
+  bool IsComment() const { return (flags & ROW_COUNT_COMMENT) != 0; }
+  bool IsMidComment() const { return (flags & ROW_COUNT_MID_COMMENT) != 0; }
+
   idx_t columns;
   idx_t empty_lines;
   idx_t begin;

@@ -70,9 +70,25 @@ struct FloatParser {
                                          T& out) const {
     return TextParse::Float<FORM>(value, size, limit, separator, out).Ok();
   }
+  [[gnu::always_inline]] bool Takes(const char* value, idx_t size) const {
+    T out;
+    return TextParse::PlainDecimalSyntax(value, size, limit, separator) ||
+           (*this)(value, size, out);
+  }
   const char* limit;
   char separator;
 };
+
+template<typename T, typename PARSER>
+[[gnu::always_inline]] inline bool TakesValue(const PARSER& parser,
+                                              const char* value, idx_t size) {
+  if constexpr (requires { parser.Takes(value, size); }) {
+    return parser.Takes(value, size);
+  } else {
+    T out;
+    return parser(value, size, out);
+  }
+}
 
 template<typename T>
 struct DecimalParser {

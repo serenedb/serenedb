@@ -1,0 +1,273 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode(E'exported by a tool\nsecond line\na,b\n1,x\n2,y\n')) TO '${__TEST_DIR__}/two_lines_above.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'exported by a tool\na,b\n3,z\n4,w\n')) TO '${__TEST_DIR__}/one_line_above.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'a,b\n5,v\n6,u\n7,t\n')) TO '${__TEST_DIR__}/header_first.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'\n\na,b\n8,s\n9,r\n')) TO '${__TEST_DIR__}/empty_lines_above.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'\r\na,b\r\n10,q\r\n11,p\r\n')) TO '${__TEST_DIR__}/empty_line_above_crlf.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/two_lines_above.csv', '${__TEST_DIR__}/header_first.csv']);
+----
+a	b
+1	x
+2	y
+5	v
+6	u
+7	t
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/header_first.csv', '${__TEST_DIR__}/two_lines_above.csv', '${__TEST_DIR__}/one_line_above.csv', '${__TEST_DIR__}/empty_lines_above.csv', '${__TEST_DIR__}/empty_line_above_crlf.csv']);
+----
+a	b
+1	x
+10	q
+11	p
+2	y
+3	z
+4	w
+5	v
+6	u
+7	t
+8	s
+9	r
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/empty_lines_above.csv', '${__TEST_DIR__}/one_line_above.csv', '${__TEST_DIR__}/header_first.csv', '${__TEST_DIR__}/empty_line_above_crlf.csv'], files_to_sniff = 1);
+----
+a	b
+10	q
+11	p
+3	z
+4	w
+5	v
+6	u
+7	t
+8	s
+9	r
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/one_line_above.csv', '${__TEST_DIR__}/one_line_above.csv'], skip = 1);
+----
+a	b
+3	z
+3	z
+4	w
+4	w
+
+
+statement ok
+COPY (SELECT encode(E'a,b\nx,1\na,b\ny,2\n')) TO '${__TEST_DIR__}/header_again_as_a_row.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'one line\nanother\na,b\nz,3\n')) TO '${__TEST_DIR__}/text_below_two_lines.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/text_below_two_lines.csv', '${__TEST_DIR__}/header_again_as_a_row.csv'], types = {'b': 'VARCHAR'});
+----
+a	b
+a	b
+x	1
+y	2
+z	3
+
+
+statement ok
+COPY (SELECT encode(E'a line\n1,x\n2,y\n')) TO '${__TEST_DIR__}/no_header_below_a_line.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'3,z\n4,w\n')) TO '${__TEST_DIR__}/no_header.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/no_header_below_a_line.csv', '${__TEST_DIR__}/no_header.csv']);
+----
+column0	column1
+1	x
+2	y
+3	z
+4	w
+
+
+statement ok
+COPY (SELECT encode(E'\n\n5\n\n6\n')) TO '${__TEST_DIR__}/one_column_below_empty_lines.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'7\n8\n')) TO '${__TEST_DIR__}/one_column.csv' (FORMAT blob);
+
+foreach option files_to_sniff=1 header=false
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/one_column.csv', '${__TEST_DIR__}/one_column_below_empty_lines.csv'], ${option});
+----
+column0
+5
+6
+7
+8
+NULL
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/one_column_below_empty_lines.csv', '${__TEST_DIR__}/one_column.csv'], ${option});
+----
+column0
+5
+6
+7
+8
+NULL
+
+
+endloop
+
+statement ok
+COPY (SELECT encode(E'\n\n\n')) TO '${__TEST_DIR__}/only_empty_lines.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'\n\n\n\nx\ny\n')) TO '${__TEST_DIR__}/text_below_empty_lines.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/only_empty_lines.csv', '${__TEST_DIR__}/text_below_empty_lines.csv']);
+----
+column0
+NULL
+NULL
+NULL
+NULL
+NULL
+x
+y
+
+
+statement ok
+COPY (SELECT encode(E'12,o\n')) TO '${__TEST_DIR__}/one_row.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/header_first.csv', '${__TEST_DIR__}/one_row.csv']);
+----
+a	b
+12	o
+5	v
+6	u
+7	t
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/header_first.csv', '${__TEST_DIR__}/one_row.csv'], header = true);
+----
+a	b
+5	v
+6	u
+7	t
+
+
+statement ok
+COPY (SELECT encode(E'one,two\nthree,four\n')) TO '${__TEST_DIR__}/other_names.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'a,b\nx,y\nz,w\n')) TO '${__TEST_DIR__}/text_columns.csv' (FORMAT blob);
+
+statement error
+SELECT * FROM read_csv(['${__TEST_DIR__}/text_columns.csv', '${__TEST_DIR__}/other_names.csv']);
+----
+<REGEX>:(?s).*Schema mismatch between globbed files.*Column with name: "a" is missing.*
+
+
+statement ok
+COPY (SELECT encode('')) TO '${__TEST_DIR__}/nothing.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'a,b\n')) TO '${__TEST_DIR__}/header_only.csv' (FORMAT blob);
+
+foreach first nothing header_only
+
+foreach second nothing header_only
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/${first}.csv', '${__TEST_DIR__}/${second}.csv', '${__TEST_DIR__}/header_first.csv']);
+----
+a	b
+5	v
+6	u
+7	t
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/header_first.csv', '${__TEST_DIR__}/${first}.csv', '${__TEST_DIR__}/${second}.csv']);
+----
+a	b
+5	v
+6	u
+7	t
+
+
+endloop
+
+query
+SELECT count(a) AS a, count(b) AS b FROM read_csv(['${__TEST_DIR__}/${first}.csv', '${__TEST_DIR__}/header_only.csv', '${__TEST_DIR__}/nothing.csv']);
+----
+a	b
+0	0
+
+
+endloop
+
+statement error
+SELECT * FROM read_csv(['${__TEST_DIR__}/nothing.csv', '${__TEST_DIR__}/nothing.csv']);
+----
+<REGEX>:(?s).*No columns found in CSV files.*
+
+
+statement ok
+COPY (SELECT encode(E'a,b\n1.5,x\n')) TO '${__TEST_DIR__}/decimals.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode('a,b' || chr(10) || string_agg(i || ',r' || chr(10), '' ORDER BY i) || '2.5,late' || chr(10)) FROM range(3000) t(i)) TO '${__TEST_DIR__}/late_decimal.csv' (FORMAT blob);
+
+query
+SELECT count(*) AS count, sum(a) AS sum FROM read_csv(['${__TEST_DIR__}/decimals.csv', '${__TEST_DIR__}/late_decimal.csv', '${__TEST_DIR__}/header_first.csv']);
+----
+count	sum
+3005	4498522
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/header_first.csv', '${__TEST_DIR__}/one_line_above.csv'], types = {'a': 'DECIMAL(10, 2)'});
+----
+a	b
+3.00	z
+4.00	w
+5.00	v
+6.00	u
+7.00	t
+
+
+statement error
+SELECT * FROM read_csv(['${__TEST_DIR__}/header_first.csv', '${__TEST_DIR__}/decimals.csv'], files_to_sniff = 1);
+----
+<REGEX>:(?s).*Schema mismatch between globbed files.*Column with name: "a" is expected to have type: BIGINT But has type: DOUBLE.*
+
+
+statement ok
+COPY (SELECT encode(E'B;A\nq;13\n')) TO '${__TEST_DIR__}/names_swapped.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/header_first.csv', '${__TEST_DIR__}/names_swapped.csv']);
+----
+a	b
+13	q
+5	v
+6	u
+7	t

@@ -1,0 +1,64 @@
+control substitution on
+
+foreach rows 2060 5000 20470 60000
+
+foreach first 2 2046 2047 2048 2049 4097 12000 20460
+
+statement ok
+COPY (SELECT encode(string_agg(CASE WHEN i = 0 THEN 'id,name,note' WHEN i % ${rows} = ${first} % ${rows} THEN i || ',"a,b","say ""x"""' ELSE i || ',plain,it''s 5' END || chr(10), '' ORDER BY i)) FROM range(${rows}) t(i)) TO '${__TEST_DIR__}/late_double.csv' (FORMAT blob);
+
+query
+SELECT delimiter, quote, escape, hasheader, list_transform(columns, lambda c: c.name || ' ' || c.type)::TEXT AS columns FROM sniff_csv('${__TEST_DIR__}/late_double.csv');
+----
+delimiter	quote	escape	hasheader	columns
+,	"	"	t	[id BIGINT, name VARCHAR, note VARCHAR]
+
+
+query
+SELECT count(*) = ${rows} - 1 AS all_rows, count(*) FILTER (name = 'a,b' AND note = 'say "x"') AS quoted, count(*) FILTER (name = 'plain' AND note = 'it''s 5') = ${rows} - 2 AS plain FROM read_csv('${__TEST_DIR__}/late_double.csv');
+----
+all_rows	quoted	plain
+t	1	t
+
+
+statement ok
+COPY (SELECT encode(string_agg(CASE WHEN i % ${rows} = ${first} % ${rows} THEN i || ';''a;b'';''2020-01-02''' ELSE i || ';5";2020-01-02' END || chr(13) || chr(10), '' ORDER BY i)) FROM range(1, ${rows} + 1) t(i)) TO '${__TEST_DIR__}/late_single.csv' (FORMAT blob);
+
+query
+SELECT delimiter, quote, hasheader, list_transform(columns, lambda c: c.name || ' ' || c.type)::TEXT AS columns FROM sniff_csv('${__TEST_DIR__}/late_single.csv');
+----
+delimiter	quote	hasheader	columns
+;	'	f	[column0 BIGINT, column1 VARCHAR, column2 DATE]
+
+
+query
+SELECT count(*) = ${rows} AS all_rows, count(*) FILTER (column1 = 'a;b') AS quoted, count(*) FILTER (column1 = '5"') = ${rows} - 1 AS plain FROM read_csv('${__TEST_DIR__}/late_single.csv');
+----
+all_rows	quoted	plain
+t	1	t
+
+
+endloop
+
+foreach first 2 1000 2046 2047
+
+statement ok
+COPY (SELECT encode(string_agg(CASE WHEN i = ${first} THEN '# a note, with, more, commas' ELSE i || ',plain' END || chr(10), '' ORDER BY i)) FROM range(1, ${rows} + 1) t(i)) TO '${__TEST_DIR__}/late_comment.csv' (FORMAT blob);
+
+query
+SELECT delimiter, comment, list_transform(columns, lambda c: c.name || ' ' || c.type)::TEXT AS columns FROM sniff_csv('${__TEST_DIR__}/late_comment.csv');
+----
+delimiter	comment	columns
+,	#	[column0 BIGINT, column1 VARCHAR]
+
+
+query
+SELECT count(*) = ${rows} - 1 AS all_rows, count(DISTINCT column1) AS names FROM read_csv('${__TEST_DIR__}/late_comment.csv');
+----
+all_rows	names
+t	1
+
+
+endloop
+
+endloop

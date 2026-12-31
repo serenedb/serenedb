@@ -22,8 +22,6 @@
 
 #include "iresearch/utils/bits/csv_simd.hpp"
 #include "server/formats/csv/grammar.hpp"
-#include "server/formats/csv/reader/options.hpp"
-#include "server/formats/csv/reader/state_machine.hpp"
 #include "server/formats/rows/lexer.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -59,15 +57,13 @@ Counted Count(const duckdb::CsvGrammar& grammar, const std::string& buffer,
 
 TEST(RowLexerTest, MultiByteDelimiterNeverMatchesPastTheInputsEnd) {
   constexpr auto kBlock = duckdb::CSV_BLOCK_BYTES;
-  duckdb::CSVReaderOptions options;
   for (const bool strict : {false, true}) {
     for (const auto& delimiter :
          {std::string("BA"), std::string("BAA"), std::string("BAAA"),
           std::string("B\0", 2), std::string("B\0\0", 3)}) {
-      duckdb::CSVStateMachineOptions machine_options(
-        delimiter, '"', '\0', '\0', duckdb::NewLineIdentifier::NOT_SET, strict);
-      duckdb::CSVStateMachine machine(options, machine_options);
-      const auto grammar = duckdb::CsvGrammar::For(machine);
+      const auto grammar =
+        duckdb::CsvGrammar::For({delimiter, '"', '\0', '\0',
+                                 duckdb::NewLineIdentifier::NOT_SET, strict});
       const auto tail = delimiter.substr(1);
       for (const auto& input :
            {std::string("\"AAA\"BB"), std::string("x,yB"),

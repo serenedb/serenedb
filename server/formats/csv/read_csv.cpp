@@ -26,7 +26,6 @@
 #include "server/formats/csv/reader/file_scanner.hpp"
 #include "server/formats/csv/reader/schema.hpp"
 #include "server/formats/csv/rejects_table.hpp"
-#include "server/formats/csv/sniffer/schema_discovery.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/multi_file/table_function.hpp"

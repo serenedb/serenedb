@@ -242,9 +242,9 @@ RowDialect RowDialect::SkippedLines() const {
   return lines;
 }
 
-RowDialect RowDialect::For(const CSVStateMachine& state_machine) {
-  const auto grammar = CsvGrammar::For(state_machine);
-  const auto& options = state_machine.options;
+RowDialect RowDialect::For(const CSVReaderOptions& options,
+                           const CSVStateMachineOptions& dialect) {
+  const auto grammar = CsvGrammar::For(dialect);
   return options.PostgresRows()
            ? Postgres(grammar, options.escape_sequences, grammar.new_line)
            : DuckDB(grammar);

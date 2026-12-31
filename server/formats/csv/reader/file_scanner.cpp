@@ -23,12 +23,10 @@ namespace duckdb {
 
 CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
                          CSVReaderOptions options_p,
-                         const MultiFileOptions& file_options,
-                         std::span<const Identifier> names,
-                         const std::vector<LogicalType>& types,
-                         CSVSchema& file_schema, bool per_file_single_threaded,
-                         std::shared_ptr<CSVBufferManager> buffer_manager_p,
-                         bool fixed_schema)
+                         std::span<const Identifier> names_p,
+                         const std::vector<LogicalType>& types_p,
+                         bool per_file_single_threaded,
+                         std::shared_ptr<CSVBufferManager> buffer_manager_p)
   : file(file_p),
     buffer_manager(std::move(buffer_manager_p)),
     error_handler(std::make_shared<CSVErrorHandler>(
@@ -43,41 +41,20 @@ CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
   // Initialize On Disk and Size of file
   on_disk_file = buffer_manager->file_handle->OnDiskFile();
   file_size = buffer_manager->file_handle->FileSize();
-  SetNamesAndTypes(names, types);
-  if (options.auto_detect) {
-    if (fixed_schema) {
-      // schema of the file is fixed - only run the sniffer
-      CSVSniffer sniffer(options, file_options, buffer_manager);
-      sniffer.SniffCSV();
-    } else if (file_schema.Empty()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("CSV File Scanner cannot be created without a schema"));
-    } else if (buffer_manager->file_handle->FileSize() > 0) {
-      options.file_path = file.path;
-      CSVSniffer sniffer(options, file_options, buffer_manager, false);
-      auto result = sniffer.AdaptiveSniff(file_schema);
-      SetNamesAndTypes(result.names, result.return_types);
-    }
-  }
+  names = IdentifiersToStrings(names_p);
+  types = types_p;
+  columns = MultiFileColumnDefinition::ColumnsFromNamesAndTypes(names_p, types);
   if (options.dialect_options.num_cols == 0) {
     // We need to define the number of columns, if the sniffer is not running
     // this must be in the sql_type_list
     options.dialect_options.num_cols = options.sql_type_list.size();
   }
-  if (options.dialect_options.state_machine_options.new_line ==
-      NewLineIdentifier::NOT_SET) {
-    options.dialect_options.state_machine_options.new_line =
-      CSVSniffer::DetectNewLineDelimiter(*buffer_manager, options);
+  auto& dialect = options.dialect_options.state_machine_options;
+  if (dialect.new_line == NewLineIdentifier::NOT_SET) {
+    dialect.new_line =
+      CSVSniffer::DetectNewLineDelimiter(*buffer_manager, options, dialect);
   }
   state_machine = std::make_shared<CSVStateMachine>(options);
-}
-
-void CSVFileScan::SetNamesAndTypes(std::span<const Identifier> names_p,
-                                   const std::vector<LogicalType>& types_p) {
-  names = IdentifiersToStrings(names_p);
-  types = types_p;
-  columns = MultiFileColumnDefinition::ColumnsFromNamesAndTypes(names_p, types);
 }
 
 void CSVFileScan::InitializeFileNamesTypes() {

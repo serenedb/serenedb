@@ -11,6 +11,7 @@
 
 #include "server/formats/csv/sniffer/sniffer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -29,11 +30,6 @@ CSVSniffer::CSVSniffer(CSVReaderOptions& options_p,
     options(options_p),
     file_options(file_options),
     buffer_manager(std::move(buffer_manager_p)) {
-  // Initialize Format Candidates
-  for (const auto& format_template : format_template_candidates) {
-    auto& logical_type = format_template.first;
-    best_format_candidates[logical_type].clear();
-  }
   // Initialize max columns found to either 0, or however many were set
   max_columns_found = set_columns.Size();
   error_handler =
@@ -94,85 +90,199 @@ void MatchAndReplaceUserSetVariables(DialectOptions& original,
                     "Timestamp Format", error);
   }
 }
-// Set the CSV Options in the reference
-void CSVSniffer::SetResultOptions() const {
-  bool found_date = false;
-  bool found_timestamp = false;
-  for (auto& type : detected_types) {
-    if (type == LogicalType::DATE) {
-      found_date = true;
-    } else if (type == LogicalType::TIMESTAMP) {
-      found_timestamp = true;
-    }
+
+HasType CSVSniffer::DetectedDates() const {
+  HasType found;
+  for (const auto& type : detected_types) {
+    found.date |= type.id() == LogicalTypeId::DATE;
+    found.timestamp |= type.id() == LogicalTypeId::TIMESTAMP;
   }
-  MatchAndReplaceUserSetVariables(
-    options.dialect_options, best_candidate->GetStateMachine().dialect_options,
-    options.sniffer_user_mismatch_error, found_date, found_timestamp);
-  options.dialect_options.num_cols =
-    best_candidate->GetStateMachine().dialect_options.num_cols;
-  options.dialect_options.rows_until_header =
-    best_candidate->GetStateMachine().dialect_options.rows_until_header;
+  return found;
 }
 
-AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
-  if (set_columns.IsSet()) {
-    // Nothing to see here
-    return AdaptiveSnifferResult(*set_columns.types, *set_columns.names, true);
-  }
-  buffer_manager->sniffing = true;
-  const idx_t result_size = std::min<idx_t>(
-    std::max<idx_t>(
-      Settings::Get<CsvSniffRowsPerFileSetting>(buffer_manager->context), 1),
-    STANDARD_VECTOR_SIZE);
+// Set the CSV Options in the reference
+void CSVSniffer::SetResultOptions() const {
+  const auto found = DetectedDates();
+  MatchAndReplaceUserSetVariables(
+    options.dialect_options, best_candidate->GetStateMachine().dialect_options,
+    options.sniffer_user_mismatch_error, found.date, found.timestamp);
+  options.dialect_options.num_cols =
+    best_candidate->GetStateMachine().dialect_options.num_cols;
+}
 
+void CSVSniffer::SetFileOptions(const DialectOptions& sniffed) const {
+  auto& dialect = options.dialect_options;
+  const auto take_format = [&](LogicalTypeId type) {
+    auto& kept = dialect.date_format.at(type);
+    const auto& format = sniffed.date_format.at(type).GetValue();
+    if (kept.GetValue().format_specifier != format.format_specifier) {
+      kept.Set(format, false);
+    }
+  };
+  const auto found = DetectedDates();
+  if (found.date) {
+    take_format(LogicalTypeId::DATE);
+  }
+  if (found.timestamp) {
+    take_format(LogicalTypeId::TIMESTAMP);
+  }
+  if (!sniffed.header.GetValue()) {
+    dialect.header.Set(false, false);
+  }
+  dialect.skip_rows.Set(sniffed.skip_rows.GetValue(), false);
+}
+
+idx_t CSVSniffer::RowsPerFile() const {
+  return std::clamp<idx_t>(
+    Settings::Get<CsvSniffRowsPerFileSetting>(buffer_manager->context), 1,
+    STANDARD_VECTOR_SIZE);
+}
+
+std::unique_ptr<CsvSniffScanner> CSVSniffer::FileScanner(
+  idx_t columns, idx_t skip_rows, CsvSniffMode mode) const {
   auto state_machine = std::make_shared<CSVStateMachine>(
     options, options.dialect_options.state_machine_options);
-  CsvColumnCounter count_scanner(buffer_manager, state_machine, error_handler,
-                                 result_size);
-  auto& sniffed_column_counts = count_scanner.ParseChunk();
-  if (sniffed_column_counts.result_position == 0) {
+  state_machine->dialect_options.num_cols = columns;
+  state_machine->dialect_options.skip_rows = skip_rows;
+  return std::make_unique<CsvSniffScanner>(
+    buffer_manager, std::move(state_machine), error_handler, mode);
+}
+
+idx_t CSVSniffer::LinesAboveRows(idx_t columns) const {
+  CsvColumnCounter counter(
+    *buffer_manager, options,
+    RowDialect::For(options, options.dialect_options.state_machine_options),
+    std::make_shared<CSVErrorHandler>(true), RowsPerFile());
+  const auto& rows = counter.ParseChunk().rows;
+  const auto first = absl::c_find_if(
+    rows, [&](const auto& row) { return row.columns == columns; });
+  return first == rows.end()
+           ? 0
+           : NumericCast<idx_t>(first - rows.begin()) + first->empty_lines;
+}
+
+CsvSniffColumn CSVSniffer::SniffColumnOf(const LogicalType& type) const {
+  if (type == LogicalType::VARCHAR) {
+    return {.decode = CsvSniffDecode::SKIP};
+  }
+  if (type.id() == LogicalTypeId::SQLNULL ||
+      ParsesTextDirectly(type, options.thousands_separator, true)) {
+    return {.decode = CsvSniffDecode::CHECK, .type = type};
+  }
+  return {};
+}
+
+bool CSVSniffer::TypesMatch(CsvSniffScanner& scanner,
+                            std::span<const CSVColumnInfo> columns,
+                            idx_t rows) const {
+  const auto& dialect = options.dialect_options;
+  std::vector<CsvSniffColumn> checks;
+  checks.reserve(columns.size());
+  for (const auto& column : columns) {
+    checks.push_back(SniffColumnOf(column.type));
+    checks.back().long_years = true;
+  }
+  scanner.SniffColumns(
+    std::move(checks),
+    StrictParseContext(dialect, options.decimal_separator[0]));
+  auto& chunk = scanner.ParseChunk(rows).ToChunk();
+  if (!scanner.PlainRows()) {
+    return false;
+  }
+  for (idx_t col = 0; col < columns.size(); col++) {
+    const auto& type = columns[col].type;
+    if (type == LogicalType::VARCHAR || scanner.SniffPassed(col)) {
+      continue;
+    }
+    const auto casts_to = [&](const LogicalType& target) {
+      return TryCastVector(chunk.data[col], chunk.size(), target, dialect);
+    };
+    if (!casts_to(type) || (type == LogicalType::TIMESTAMP_TZ &&
+                            casts_to(LogicalType::TIMESTAMP))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool CSVSniffer::MatchesColumns(std::span<const CSVColumnInfo> columns) const {
+  const auto& header = options.dialect_options.header;
+  const bool has_header = header.GetValue();
+  const bool knows_header = has_header || header.IsSetByUser() ||
+                            absl::c_any_of(columns, [](const auto& column) {
+                              return column.type != LogicalType::VARCHAR;
+                            });
+  if (!knows_header || !options.name_list.empty() || options.null_padding) {
+    return false;
+  }
+  buffer_manager->sniffing = true;
+  auto& skip_rows = options.dialect_options.skip_rows;
+  idx_t skipped = skip_rows.IsSetByUser() ? skip_rows.GetValue() : 0;
+  auto scanner =
+    FileScanner(columns.size(), skipped, CsvSniffMode::MATCH_PLAIN_ROWS);
+  if (has_header && !HeaderMatches(*scanner, columns)) {
+    if (scanner->PlainRows() || skip_rows.IsSetByUser()) {
+      return false;
+    }
+    skipped = LinesAboveRows(columns.size());
+    if (skipped == 0) {
+      return false;
+    }
+    scanner =
+      FileScanner(columns.size(), skipped, CsvSniffMode::MATCH_PLAIN_ROWS);
+    if (!HeaderMatches(*scanner, columns)) {
+      return false;
+    }
+  }
+  const idx_t rows = RowsPerFile() - has_header;
+  if (scanner->HintsAtOtherDialect() ||
+      (rows > 0 && !TypesMatch(*scanner, columns, rows)) ||
+      scanner->HintsAtOtherDialect()) {
+    return false;
+  }
+  skip_rows.Set(skipped, false);
+  return true;
+}
+
+AdaptiveSnifferResult CSVSniffer::MinimalSniff(const optional_idx skip) {
+  buffer_manager->sniffing = true;
+  const idx_t max_rows = RowsPerFile();
+  const auto& dialect = options.dialect_options.state_machine_options;
+  CsvColumnCounter counter(*buffer_manager, options,
+                           RowDialect::For(options, dialect), error_handler,
+                           max_rows);
+  const auto& rows = counter.ParseChunk().rows;
+  if (rows.empty()) {
     // The file is an empty file, we just return
-    return {{}, {}, false};
+    return {{{}, {}}};
   }
 
-  state_machine->dialect_options.num_cols =
-    sniffed_column_counts[0].number_of_columns;
-  options.dialect_options.num_cols = sniffed_column_counts[0].number_of_columns;
-
   // First figure out the number of columns on this configuration
-  auto scanner = count_scanner.SniffScanner();
-  scanner->error_handler->SetIgnoreErrors(true);
+  const idx_t skipped =
+    skip.IsValid() ? skip.GetIndex() : idx_t{rows[0].empty_lines};
+  const auto scanner =
+    FileScanner(rows[0].columns, skipped, CsvSniffMode::COMPARE);
+  auto& state_machine = scanner->state_machine;
+  error_handler->SetIgnoreErrors(true);
   // Parse chunk and read csv with info candidate
-  auto& data_chunk = scanner->ParseChunk().ToChunk();
+  auto& data_chunk = scanner->ParseChunk(max_rows).ToChunk();
   idx_t start_row = 0;
   const bool should_skip_header =
     !options.dialect_options.header.IsSetByUser() ||
     options.dialect_options.header.GetValue();
-  if (sniffed_column_counts.result_position > 1 && should_skip_header) {
+  if (rows.size() > 1 && should_skip_header) {
     // Skip the potential header when detecting types
     start_row = 1;
   }
 
   // Gather Types
-  best_sql_types_candidates_per_column_idx.assign(
-    state_machine->dialect_options.num_cols,
-    state_machine->options.auto_type_candidates);
+  best_sql_types_candidates_per_column_idx.assign(rows[0].columns,
+                                                  options.auto_type_candidates);
   SniffTypes(data_chunk, *state_machine,
              best_sql_types_candidates_per_column_idx, start_row);
 
   // Possibly Gather Header
-  std::vector<HeaderValue> potential_header;
-  for (idx_t col_idx = 0; col_idx < data_chunk.ColumnCount(); col_idx++) {
-    auto& cur_vector = data_chunk.data[col_idx];
-    const auto vector_data = FlatVector::GetData<string_t>(cur_vector);
-    auto& validity = FlatVector::ValidityMutable(cur_vector);
-    HeaderValue val;
-    if (data_chunk.size() != 0 && validity.RowIsValid(0)) {
-      val = HeaderValue(vector_data[0]);
-    }
-    potential_header.emplace_back(val);
-  }
-
+  auto potential_header = FirstRow(data_chunk);
   auto names = DetectHeaderInternal(buffer_manager->context, potential_header,
                                     *state_machine, set_columns,
                                     best_sql_types_candidates_per_column_idx,
@@ -189,39 +299,79 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
     }
     detected_types.push_back(d_type);
   }
-  return {detected_types, names, sniffed_column_counts.result_position > 1};
+  state_machine->dialect_options.skip_rows = skipped;
+  const bool cuts_text =
+    !dialect.comment.IsSetByUser() &&
+    absl::c_any_of(rows, [](const auto& row) { return row.IsMidComment(); });
+  return {{detected_types, std::move(names)},
+          rows.size() > 1,
+          cuts_text || scanner->HintsAtOtherDialect(),
+          state_machine};
 }
 
 SnifferResult CSVSniffer::AdaptiveSniff(const CSVSchema& file_schema) {
-  auto min_sniff_res = MinimalSniff();
-  bool run_full =
-    error_handler->AnyErrors() || detection_error_handler->AnyErrors();
-  // Check if we are happy with the result or if we need to do more sniffing
-  if (!error_handler->AnyErrors() && !detection_error_handler->AnyErrors()) {
-    // If we got no errors, we also run full if schemas do not match.
-    if (!set_columns.IsSet()) {
-      std::string error;
-      run_full = !file_schema.SchemasMatch(error, min_sniff_res,
-                                           options.file_path, true);
-    }
+  auto& dialect = options.dialect_options.state_machine_options;
+  if (dialect.strict_mode.GetValue() && dialect.escape.GetValue() == '\0' &&
+      !dialect.escape.IsSetByUser()) {
+    dialect.escape.Set(dialect.quote.GetValue(), false);
   }
-  if (run_full) {
-    // We run full sniffer
-    auto full_sniffer = SniffCSV();
-    if (!set_columns.IsSet() && !file_options.AnySet()) {
-      std::string error;
-      if (!file_schema.SchemasMatch(error, full_sniffer, options.file_path,
-                                    false) &&
-          !options.ignore_errors.GetValue()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
+  if (set_columns.IsSet()) {
+    // Nothing to see here
+    return {*set_columns.types, *set_columns.names};
+  }
+  if (MatchesColumns(file_schema.Columns())) {
+    return {file_schema.GetTypes(), file_schema.GetNames()};
+  }
+  auto quick = MinimalSniff();
+  std::string error;
+  const bool fits =
+    !error_handler->AnyErrors() &&
+    file_schema.SchemasMatch(error, quick, options.file_path, true);
+  if (fits && quick.other_dialect) {
+    auto own_options = options;
+    own_options.sample_size_chunks = 1;
+    auto& own_delimiter =
+      own_options.dialect_options.state_machine_options.delimiter;
+    own_delimiter.ChangeSetByUserTrue();
+    CSVSniffer own(own_options, file_options, buffer_manager,
+                   default_null_to_varchar);
+    own.error_handler->SetIgnoreErrors(true);
+    if (!own.Detect() && own.names.size() == quick.names.size()) {
+      own.SetResultOptions();
+      SnifferResult full(own.detected_types, own.names);
+      if (file_schema.SchemasMatch(error, full, options.file_path, false)) {
+        own_delimiter = dialect.delimiter;
+        options.dialect_options = std::move(own_options.dialect_options);
+        return full;
       }
     }
-    return full_sniffer;
   }
-  return min_sniff_res.ToSnifferResult();
+  if (fits) {
+    SetFileOptions(quick.state_machine->dialect_options);
+    return std::move(quick);
+  }
+  const idx_t scan_start = options.dialect_options.skip_rows.GetValue();
+  if (quick.state_machine &&
+      quick.state_machine->dialect_options.skip_rows.GetValue() > scan_start) {
+    CSVSniffer from_scan_start(options, file_options, buffer_manager,
+                               default_null_to_varchar);
+    auto same_start = from_scan_start.MinimalSniff(scan_start);
+    if (!from_scan_start.error_handler->AnyErrors() &&
+        file_schema.SchemasMatch(error, same_start, options.file_path, true)) {
+      from_scan_start.SetFileOptions(same_start.state_machine->dialect_options);
+      return std::move(same_start);
+    }
+  }
+  auto full = SniffCSV();
+  if (!file_options.AnySet() &&
+      !file_schema.SchemasMatch(error, full, options.file_path, false) &&
+      !options.ignore_errors.GetValue()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
+  }
+  return full;
 }
 
-SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
+std::optional<CSVError> CSVSniffer::Detect() {
   buffer_manager->sniffing = true;
   const auto reset_unpinned_compressed = [&] {
     if (buffer_manager->file_handle->compression_type !=
@@ -231,10 +381,14 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
     }
   };
   // 1. Dialect Detection
-  DetectDialect();
+  if (auto error = DetectDialect()) {
+    return error;
+  }
   reset_unpinned_compressed();
   // 2. Type Detection
-  DetectTypes();
+  if (auto error = DetectTypes()) {
+    return error;
+  }
   // 3. Type Refinement
   RefineTypes();
   // 4. Header Detection
@@ -244,6 +398,13 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
 
   reset_unpinned_compressed();
   buffer_manager->sniffing = false;
+  return std::nullopt;
+}
+
+SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
+  if (const auto undetected = Detect()) {
+    error_handler->Error(*undetected, true);
+  }
   if (best_candidate->error_handler->AnyErrors() &&
       !options.ignore_errors.GetValue() &&
       best_candidate->state_machine->dialect_options.state_machine_options

@@ -162,7 +162,6 @@ sdb_unity_sources(
     csv/reader/state_machine.cpp
     csv/sniffer/dialect.cpp
     csv/sniffer/header.cpp
-    csv/sniffer/schema_discovery.cpp
     csv/sniffer/sniffer.cpp
     csv/sniffer/type_detection.cpp
     csv/sniffer/type_refinement.cpp

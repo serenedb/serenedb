@@ -83,7 +83,7 @@ A column takes much less space than its values when they
 - are texts of one shape, such as UUIDs, trace ids and phone numbers, which take about as much as the numbers in them,
 - equal those of another column of the table, which take next to nothing.
 
-In a `compact` table, a column that follows from another one with few distinct values takes next to nothing too, such as the name of a city beside its number, or the tax beside an amount.
+In a `compact` table, two more kinds of columns take little space: one that follows from another column with few distinct values, such as the name of a city beside its number, takes next to nothing, and one whose integers, decimals, dates or timestamps lie close to those of another column, such as the day of arrival beside the day of dispatch, takes only the space of the difference. A query that reads such a column reads the other one too.
 
 Values without any of that, such as random 64-bit numbers, are stored as they are.
 

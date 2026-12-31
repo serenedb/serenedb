@@ -234,7 +234,7 @@ The statement fails if the table already has a primary key (`multiple primary ke
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_036" />
 
-A change of a `compaction_*` option reaches the table's background tasks at once. A change of `compression` applies to the rows written afterwards, and to the others once a compaction merges their segment with another one; see [Changing it](../../../data/compression.md#changing-it).
+A change of a `compaction_*` option reaches the table's background tasks at once. A change of `compression` applies to the rows written afterwards, and to the others once a background compaction merges their segment with another one or `VACUUM (COMPACT_TABLE)` stores it anew; see [Changing it](../../../data/compression.md#changing-it).
 
 An option that doesn't exist is an error:
 
@@ -282,7 +282,7 @@ It takes `DEFERRABLE`, `NOT DEFERRABLE`, `INITIALLY DEFERRED` and `INITIALLY IMM
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_039" />
 
-The change applies to the segments written after it and is undone if its transaction rolls back; an older segment stays as it is until a compaction merges it with another one. A column that an inverted index `INCLUDE`s with `compression = 'compact'` is stored compactly while that index exists, whatever the column says. See [Columnstore Storage & Compression](../../../data/compression.md) for when `compact` pays.
+The change applies to the segments written after it and is undone if its transaction rolls back; an older segment stays as it is until a background compaction merges it with another one or `VACUUM (COMPACT_TABLE)` stores it anew. A column that an inverted index `INCLUDE`s with `compression = 'compact'` is stored compactly while that index exists, whatever the column says. See [Columnstore Storage & Compression](../../../data/compression.md) for when `compact` pays.
 
 ## `ENABLE` / `DISABLE TRIGGER`
 

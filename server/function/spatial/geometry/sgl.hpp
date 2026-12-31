@@ -234,88 +234,6 @@ struct affine_matrix {
   // *------------*
   double v[16] = {};
 
-  static affine_matrix identity() {
-    affine_matrix result;
-    result.v[0] = 1;
-    result.v[5] = 1;
-    result.v[10] = 1;
-    return result;
-  }
-
-  static affine_matrix translate(const double x, const double y,
-                                 const double z = 0) {
-    affine_matrix result = identity();
-    result.v[3] = x;
-    result.v[7] = y;
-    result.v[11] = z;
-    return result;
-  }
-
-  static affine_matrix scale(const double x, const double y,
-                             const double z = 1) {
-    affine_matrix result = identity();
-    result.v[0] = x;
-    result.v[5] = y;
-    result.v[10] = z;
-    return result;
-  }
-
-  static affine_matrix rotate_x(const double angle) {
-    affine_matrix result = identity();
-    const auto c = std::cos(angle);
-    const auto s = std::sin(angle);
-    result.v[5] = c;
-    result.v[6] = -s;
-    result.v[9] = s;
-    result.v[10] = c;
-    return result;
-  }
-
-  static affine_matrix rotate_y(const double angle) {
-    affine_matrix result = identity();
-    const auto c = std::cos(angle);
-    const auto s = std::sin(angle);
-    result.v[0] = c;
-    result.v[2] = s;
-    result.v[8] = -s;
-    result.v[10] = c;
-    return result;
-  }
-
-  static affine_matrix rotate_z(const double angle) {
-    affine_matrix result = identity();
-    const auto c = std::cos(angle);
-    const auto s = std::sin(angle);
-    result.v[0] = c;
-    result.v[1] = -s;
-    result.v[4] = s;
-    result.v[5] = c;
-    return result;
-  }
-
-  static affine_matrix translate_scale(const double x, const double y,
-                                       const double z, const double sx,
-                                       const double sy, const double sz) {
-    affine_matrix result = identity();
-    result.v[0] = sx;
-    result.v[5] = sy;
-    result.v[10] = sz;
-    result.v[3] = x;
-    result.v[7] = y;
-    result.v[11] = z;
-    return result;
-  }
-
-  vertex_xy apply_xy(const vertex_xy& vertex) const {
-    // x = a * x + b * y + xoff;
-    // y = d * x + e * y + yoff;
-
-    vertex_xy result = {0, 0};
-    result.x = v[0] * vertex.x + v[1] * vertex.y + v[3];
-    result.y = v[4] * vertex.x + v[5] * vertex.y + v[7];
-    return result;
-  }
-
   vertex_xyzm apply_xyz(const vertex_xyzm& vertex) const {
     // x = a * x + b * y + c * z + xoff;
     // y = d * x + e * y + f * z + yoff;
@@ -428,8 +346,6 @@ class geometry {
   }
 
   bool is_empty() const { return size == 0; }
-
-  uint16_t get_extra() const { return padd; }
 
   void reset() {
     next = nullptr;

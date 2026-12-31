@@ -26,9 +26,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_error.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -969,9 +968,9 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, GroupRuns& runs,
     clustered_state.BuildRuns(clustered, runs.starts.data(), runs.count,
                               FlatVector::GetData<data_ptr_t>(state.addresses),
                               layout_ptr->GetAggrOffset());
-    RowOperations::UpdateStatesClustered(state.row_state, aggregates,
-                                         &filter_set, &filter, state.addresses,
-                                         payload, clustered, true);
+    RowOperations::UpdateAggregates(state.row_state, aggregates, &filter_set,
+                                    &filter, state.addresses, payload,
+                                    clustered, true);
     Verify();
     return new_group_count;
   }
@@ -1025,9 +1024,9 @@ bool GroupedAggregateHashTable::UpdateAggregatesClustered(
 
   const bool skip_addresses = clustered_state.all_clustered;
   auto& aggregates = layout_ptr->GetAggregates();
-  RowOperations::UpdateStatesClustered(state.row_state, aggregates, &filter_set,
-                                       &filter, state.addresses, payload,
-                                       clustered, skip_addresses);
+  RowOperations::UpdateAggregates(state.row_state, aggregates, &filter_set,
+                                  &filter, state.addresses, payload, clustered,
+                                  skip_addresses);
   return true;
 }
 
@@ -1039,36 +1038,9 @@ void GroupedAggregateHashTable::UpdateAggregates(
     return;
   }
 
-  auto& aggregates = layout_ptr->GetAggregates();
-  idx_t filter_idx = 0;
-  idx_t payload_idx = 0;
-  for (idx_t i = 0; i < aggregates.size(); i++) {
-    auto& aggr = aggregates[i];
-    if (filter_idx >= filter.size() || i < filter[filter_idx]) {
-      // Skip all the aggregates that are not in the filter
-      payload_idx += aggr.child_count;
-      VectorOperations::AddInPlace(state.addresses,
-                                   NumericCast<int64_t>(aggr.payload_size));
-      continue;
-    }
-    D_ASSERT(i == filter[filter_idx]);
-
-    if (aggr.aggr_type != AggregateType::DISTINCT && aggr.filter) {
-      RowOperations::UpdateFilteredStates(
-        state.row_state, filter_set.GetFilterData(i), aggr, state.addresses,
-        payload, payload_idx);
-    } else {
-      RowOperations::UpdateStates(state.row_state, aggr, state.addresses,
-                                  payload, payload_idx);
-    }
-
-    // Move to the next aggregate
-    payload_idx += aggr.child_count;
-    VectorOperations::AddInPlace(state.addresses,
-                                 NumericCast<int64_t>(aggr.payload_size));
-    filter_idx++;
-  }
-
+  RowOperations::UpdateAggregates(state.row_state, layout_ptr->GetAggregates(),
+                                  &filter_set, &filter, state.addresses,
+                                  payload, nullptr, false);
   Verify();
 }
 
@@ -2006,12 +1978,7 @@ void GroupedAggregateHashTable::AdoptRows(
     FlatVector::GetDataMutable<data_ptr_t>(merge_buffers->addresses);
   for (idx_t i = 0; i < row_count; i++) {
     if (i + PREFETCHED_ROWS < rows.size()) {
-      const auto next = rows[i + PREFETCHED_ROWS];
-      for (idx_t offset = 0; offset < prefetched_bytes;
-           offset += ABSL_CACHELINE_SIZE) {
-        __builtin_prefetch(next + offset, 1);
-      }
-      __builtin_prefetch(next + prefetched_bytes - 1, 1);
+      irs::PrefetchLines<1>(rows[i + PREFETCHED_ROWS], prefetched_bytes);
     }
     const auto row = rows[i];
     const auto hash = Load<hash_t>(row + hash_offset);

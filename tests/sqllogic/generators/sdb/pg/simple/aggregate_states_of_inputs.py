@@ -43,7 +43,7 @@ RANGES = {"int4": "int4range(i, i + 9)", "int8": "int8range(i, i + 9)", "num": "
           "tstz": f"tstzrange('2020-01-01'::TIMESTAMPTZ + {HOUR}, '2020-01-10'::TIMESTAMPTZ + {HOUR})"}
 KEYS = {"smallint": "k::SMALLINT", "integer": "k", "bigint": "k::BIGINT", "hugeint": "k::HUGEINT",
         "uhugeint": "k::UHUGEINT", "real": "k::REAL", "double": "k::DOUBLE", "interval": "k * INTERVAL 1 DAY",
-        "text": "'key number ' || chr(65 + k)", "list": "CASE WHEN k IS NOT NULL THEN [k] END"}
+        "text": "'key number ' || lpad(k::VARCHAR, 2, '0')", "list": "CASE WHEN k IS NOT NULL THEN [k] END"}
 HISTOGRAM = ("{'scale': 0, 'zero_count': 1::DOUBLE, 'positive_offset': 0, 'positive_bucket_counts': [i, 2]::DOUBLE[], "
              "'negative_offset': 0, 'negative_bucket_counts': [1, i]::DOUBLE[]}")
 MOMENTS = ("stddev_pop", "stddev_samp", "var_pop", "var_samp", "sem", "skewness", "kurtosis", "kurtosis_pop", "fsum",
@@ -53,9 +53,12 @@ PAIRS = ("corr", "covar_pop", "covar_samp", "regr_avgx", "regr_avgy", "regr_coun
 SERIES = ("otel_changes", "otel_delta", "otel_deriv", "otel_idelta", "otel_increase", "otel_irate", "otel_rate",
           "otel_resets")
 
+FRAMES = {"ORDER BY id ROWS BETWEEN 3 PRECEDING AND 1 FOLLOWING": "b.id BETWEEN a.id - 3 AND a.id + 1",
+          "ROWS UNBOUNDED PRECEDING": "b.id <= a.id"}
+
 t = Test("Rows aggregated apart, whose states are then merged, give what one pass over all rows gives, whatever the "
          "aggregate and the type. The inputs of a UNION ALL are aggregated apart, also when only one of them has rows or "
-         "values. So are the parts of a large partition of a window.")
+         "values. So are the parts of a frame that moves over the rows, and those of a large partition of a window.")
 
 
 def create(table, columns, source):
@@ -73,11 +76,20 @@ def compare(names, one_pass, merged, rows):
              [*names, "compared"], [[0] * len(names) + [rows]])
 
 
+def check_frames(call, names, result="{}"):
+    for frame, inside in FRAMES.items():
+        compare(names, f"{select(call[:-1] + ' ORDER BY id)', names, result)} FROM (SELECT b.* REPLACE (a.id AS g) "
+                f"FROM typed a JOIN typed b ON {inside}) q GROUP BY g",
+                f"{select(f'{call} OVER ({frame})', names, result)} FROM (SELECT * REPLACE (id AS g) FROM typed) q",
+                len(rows))
+
+
 def check(call, names, result="{}"):
     calls = select(call, names, result)
     compare(names, f"{calls} FROM typed GROUP BY g",
             f"{calls} FROM (SELECT * FROM typed WHERE part = 0 UNION ALL SELECT * FROM typed WHERE part = 1) q "
             "GROUP BY g", len(CASES))
+    check_frames(call, names, result)
 
 
 def check_in_order(call, names):
@@ -96,8 +108,8 @@ def check_partitions(call, names, result="{}"):
 VALUES = {f"t_{name}": sql for name, sql in ANY.items()}
 t.statement("SET SESSION preserve_insertion_order = true")
 rows = [[], []]
-for name, inputs in CASES.items():
-    keys = iter(ORDER)
+for case, (name, inputs) in enumerate(CASES.items()):
+    keys = (N if key is N else (len(ORDER) * case + key) * 37 % 97 for key in ORDER)
     for part, values in enumerate(inputs):
         rows[part] += [(name, value, next(keys)) for value in values]
 rows = [(part, *row) for part in (0, 1) for row in rows[part]]
@@ -121,6 +133,9 @@ check_in_order("lttb(k_{}, t_double, 3)", FLOATING)
 check_in_order("lttb(at_{}, t_real, 3)", ["ns", "us", "tz"])
 check_in_order("variant_group_object(id::VARCHAR, t_{}::VARIANT)::VARCHAR", ["integer", "text", "list"])
 check_in_order("xmlagg(('<a>' || t_{} || '</a>')::XML)::VARCHAR", ["text"])
+t.section("In a window, first and last are first_value and last_value; these names are the aggregates.")
+for call in ("arbitrary(t_{})", '"Last"(t_{})', "any_value(t_{})", "list(t_{})", "string_agg(t_{}::VARCHAR, '|')"):
+    check_frames(call, ANY)
 
 t.section("No aggregate is replaced by others that give the same result.")
 t.statement("SET disabled_optimizers = 'aggregate_function_rewriter'")
@@ -152,7 +167,7 @@ check("{}(t_double)", MOMENTS, "round({}, 6)")
 check("{}(t_double, k_double)", PAIRS, "round({}, 6)")
 t.section("The value of the smallest or the largest key, and the values of the two smallest or largest ones.")
 for name in [f"arg_{end}{nulls}" for end in ("min", "max") for nulls in ("", "_null", "_nulls_last")]:
-    for value in ("integer", "bigint", "double", "text", "date", "timestamp", "list"):
+    for value in ("integer", "bigint", "double", "dec4", "dec38", "text", "date", "timestamp", "list"):
         check(f"{name}(t_{value}, k_{{}})", KEYS)
 for name in [f"arg_{end}{nulls}" for end in ("min", "max") for nulls in ("", "_nulls_last")]:
     for value in ("integer", "bigint", "real", "double", "text", "list"):
@@ -162,8 +177,9 @@ for name in ("range_agg", "range_intersect_agg"):
     check(f"{name}(r_{{}})", RANGES)
     check(f"{name}({{0}}multirange(r_{{0}}))", RANGES)
 t.section("Geometries.")
-check("st_astext(st_normalize({}(st_point(t_double, k_double))))",
-      ("st_union_agg", "st_memunion_agg", "st_intersection_agg", "st_envelope_agg", "st_extent_agg"))
+check("{}(st_point(t_double, k_double))",
+      ("st_union_agg", "st_memunion_agg", "st_intersection_agg", "st_envelope_agg", "st_extent_agg"),
+      "st_astext(st_normalize({}))")
 t.section("Series and histograms of telemetry.")
 for unit in ("ns", "us", "tz"):
     check(f"{{}}(t_double, at_{unit})", SERIES, "round({}, 6)")

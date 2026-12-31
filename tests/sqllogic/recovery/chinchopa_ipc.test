@@ -1,7 +1,10 @@
 control substitution on
 
+statement ok
+COPY (SELECT ''::BLOB AS ipc) TO '${__TEST_DIR__}/no_replay.arrows' (FORMAT BLOB);
+
 statement error
-SELECT * FROM scan_arrow_ipc([]);
+SELECT * FROM read_arrow('${__TEST_DIR__}/no_replay.arrows');
 ----
 db error: ERROR: Expected Schema Arrow IPC message but got end of stream
 

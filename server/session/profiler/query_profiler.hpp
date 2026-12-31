@@ -133,6 +133,8 @@ class QueryProfiler {
 
   //! Adds the timings gathered by an OperatorProfiler to this query profiler
   void Flush(OperatorProfiler& profiler);
+  static void FlushOperator(ExecutionContext& context,
+                            const PhysicalOperator& op);
   //! Adds the top level query information to the global profiler.
   void SetBlockedTime(const double& blocked_thread_time);
   //! Record the peak bytes a streaming result buffered. Called just before the

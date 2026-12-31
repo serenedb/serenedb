@@ -131,11 +131,10 @@ void WindowValueLocalState::Finalizer(ExecutionContext& context,
                                       CollectionPtr collection,
                                       OperatorSinkInput& sink) {
   auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
-  auto& executor = gvstate.executor;
-  const auto& value_idx = gvstate.value_idx;
+  const auto value_idx = gvstate.value_idx;
 
   auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
-  if (value_idx != DConstants::INVALID_INDEX && executor.wexpr.IgnoreNulls()) {
+  if (gvstate.executor.wexpr.IgnoreNulls()) {
     lvstate.ignore_nulls = &collection->validities[value_idx];
   }
 
@@ -144,9 +143,8 @@ void WindowValueLocalState::Finalizer(ExecutionContext& context,
   }
 
   // Prepare to scan
-  if (!lvstate.cursor && gvstate.value_idx != DConstants::INVALID_INDEX) {
-    lvstate.cursor =
-      std::make_unique<WindowCursor>(*collection, gvstate.value_idx);
+  if (!lvstate.cursor) {
+    lvstate.cursor = std::make_unique<WindowCursor>(*collection, value_idx);
   }
 }
 

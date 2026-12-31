@@ -106,6 +106,8 @@ IRS_FORCE_INLINE constexpr FixedPoint Multiply(const uint64_t count,
 }
 
 struct ProperFraction {
+  bool operator==(const ProperFraction&) const = default;
+
   uint64_t numerator = 0;
   uint64_t denominator = 1;
   absl::uint128 scaled = 0;
@@ -113,14 +115,14 @@ struct ProperFraction {
 };
 
 struct MixedNumber {
+  bool operator==(const MixedNumber&) const = default;
+
   uint64_t whole = 0;
   ProperFraction rest;
 };
 
 struct Share {
-  bool operator==(const Share& other) const {
-    return part == other.part && from_end == other.from_end;
-  }
+  bool operator==(const Share&) const = default;
 
   double part;
   bool from_end;

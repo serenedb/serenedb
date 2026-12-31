@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/limits.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/parquet/column_writer.hpp"
 #include "server/formats/parquet/geometry.hpp"
@@ -24,10 +26,10 @@ class ColumnWriterStatistics {
   virtual ~ColumnWriterStatistics() = default;
 
   virtual bool HasStats() { return false; }
-  virtual std::string GetMin();
-  virtual std::string GetMax();
-  virtual std::string GetMinValue();
-  virtual std::string GetMaxValue();
+  virtual std::string GetMin() { return GetMinValue(); }
+  virtual std::string GetMax() { return GetMaxValue(); }
+  virtual std::string GetMinValue() { return {}; }
+  virtual std::string GetMaxValue() { return {}; }
   virtual bool CanHaveNaN() { return false; }
   virtual bool HasNaN() { return false; }
   virtual idx_t GetNaNCount() { return 0; }
@@ -40,36 +42,60 @@ class ColumnWriterStatistics {
                              duckdb_parquet::GeospatialStatistics& stats);
 };
 
-template<typename SRC, typename T, typename OP>
-class NumericStatisticsState : public ColumnWriterStatistics {
+template<typename T>
+class MinMaxStatistics : public ColumnWriterStatistics {
  public:
-  NumericStatisticsState()
-    : min(NumericLimits<T>::Maximum()), max(NumericLimits<T>::Minimum()) {}
+  explicit MinMaxStatistics(const T& highest = NumericLimits<T>::Maximum(),
+                            const T& lowest = NumericLimits<T>::Minimum())
+    : min(highest), max(lowest) {}
 
   T min;
   T max;
 
  public:
-  bool HasStats() override { return min <= max; }
+  void Update(const T& value) {
+    if (value < min) {
+      min = value;
+    }
+    if (max < value) {
+      max = value;
+    }
+  }
 
-  std::string GetMin() override {
-    return NumericLimits<SRC>::IsSigned() ? GetMinValue() : std::string();
-  }
-  std::string GetMax() override {
-    return NumericLimits<SRC>::IsSigned() ? GetMaxValue() : std::string();
-  }
+  bool HasStats() override { return !(max < min); }
+
   std::string GetMinValue() override {
-    return HasStats() ? std::string(char_ptr_cast(&min), sizeof(T))
-                      : std::string();
+    return HasStats() ? Encode(min) : std::string();
   }
   std::string GetMaxValue() override {
-    return HasStats() ? std::string(char_ptr_cast(&max), sizeof(T))
-                      : std::string();
+    return HasStats() ? Encode(max) : std::string();
+  }
+
+ private:
+  static std::string Encode(const T& value) {
+    if constexpr (std::is_same_v<T, hugeint_t>) {
+      data_t bytes[sizeof(T)];
+      Decimal::EncodeBigEndian(value, sizeof(T), bytes);
+      return std::string(const_char_ptr_cast(bytes), sizeof(T));
+    } else {
+      return std::string(const_char_ptr_cast(&value), sizeof(T));
+    }
   }
 };
 
-template<typename SRC, typename T, typename OP>
-class FloatingPointStatisticsState : public NumericStatisticsState<SRC, T, OP> {
+template<typename SRC, typename T>
+class NumericStatisticsState : public MinMaxStatistics<T> {
+ public:
+  std::string GetMin() override {
+    return NumericLimits<SRC>::IsSigned() ? this->GetMinValue() : std::string();
+  }
+  std::string GetMax() override {
+    return NumericLimits<SRC>::IsSigned() ? this->GetMaxValue() : std::string();
+  }
+};
+
+template<typename SRC, typename T>
+class FloatingPointStatisticsState : public NumericStatisticsState<SRC, T> {
  public:
   idx_t nan_count = 0;
 
@@ -136,20 +162,11 @@ class StringStatisticsState : public ColumnWriterStatistics {
     // truncate a string for the min value
     // since 'AAA' < 'AAAA', we can just truncate the string
     D_ASSERT(str.GetSize() > max_size);
-    if (type == LogicalTypeId::BLOB) {
-      // for blobs - just truncate directly
-      return std::string(str.GetData(), max_size);
+    const auto text = str.AsView();
+    if (type == LogicalTypeId::VARCHAR) {
+      max_size = irs::utf8_utils::CharacterStart(text, max_size);
     }
-    D_ASSERT(type == LogicalTypeId::VARCHAR);
-    // for varchar we need to truncate to a valid UTF8 string - so we need to
-    // truncate to the last valid UTF8 byte
-    auto str_data = str.GetData();
-    for (; max_size > 0; max_size--) {
-      if (!irs::utf8_utils::IsContinuation(str_data[max_size])) {
-        break;
-      }
-    }
-    return std::string(str_data, max_size);
+    return std::string{text.substr(0, max_size)};
   }
 
   bool TryTruncateMax(string_t str, idx_t max_size, std::string& result,
@@ -197,8 +214,6 @@ class StringStatisticsState : public ColumnWriterStatistics {
     return TryTruncateMax(str, max_size, result, static_cast<data_t>(0x7F));
   }
 
-  std::string GetMin() override { return GetMinValue(); }
-  std::string GetMax() override { return GetMaxValue(); }
   std::string GetMinValue() override {
     return HasStats() ? min : std::string();
   }
@@ -209,34 +224,6 @@ class StringStatisticsState : public ColumnWriterStatistics {
   bool MinIsExact() override { return !min_truncated; }
 
   bool MaxIsExact() override { return !max_truncated; }
-};
-
-struct ParquetUUIDTargetType {
-  static constexpr const idx_t PARQUET_UUID_SIZE = 16;
-  data_t bytes[PARQUET_UUID_SIZE];
-};
-
-class UUIDStatisticsState : public ColumnWriterStatistics {
- public:
-  bool has_stats = false;
-  ParquetUUIDTargetType min;
-  ParquetUUIDTargetType max;
-
- public:
-  bool HasStats() override { return has_stats; }
-
-  std::string GetMin() override { return GetMinValue(); }
-  std::string GetMax() override { return GetMaxValue(); }
-  std::string GetMinValue() override {
-    return HasStats() ? std::string(char_ptr_cast(min.bytes),
-                                    ParquetUUIDTargetType::PARQUET_UUID_SIZE)
-                      : std::string();
-  }
-  std::string GetMaxValue() override {
-    return HasStats() ? std::string(char_ptr_cast(max.bytes),
-                                    ParquetUUIDTargetType::PARQUET_UUID_SIZE)
-                      : std::string();
-  }
 };
 
 class GeoStatisticsState final : public ColumnWriterStatistics {

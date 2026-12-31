@@ -209,27 +209,31 @@ static std::string MetadataFileName(std::string_view format,
 
 // Function to generate a metadata file url from version and format string
 // default format is "v%s%s.metadata.json" -> v00###-xxxxxxxxx-.gz.metadata.json
-static std::string GenerateMetaDataUrl(FileSystem& fs,
-                                       const std::string& meta_path,
-                                       std::string& table_version,
-                                       const IcebergOptions& options) {
+static std::vector<std::string> MetadataFileNames(
+  const IcebergOptions& options, std::string_view table_version) {
   // TODO: Need to URL Encode table_version
-  std::string compression_suffix;
-  std::string url;
-  if (options.metadata_compression_codec == "gzip") {
-    compression_suffix = ".gz";
+  std::vector<std::string> names;
+  if (options.version_name_format.empty()) {
+    return names;
   }
-  std::vector<std::string_view> version_name_formats;
-  if (!options.version_name_format.empty()) {
-    version_name_formats =
-      absl::StrSplit(absl::StripSuffix(options.version_name_format, ","), ',');
+  const std::string_view compression_suffix =
+    options.metadata_compression_codec == "gzip" ? ".gz" : "";
+  for (const std::string_view format : absl::StrSplit(
+         absl::StripSuffix(options.version_name_format, ","), ',')) {
+    names.push_back(
+      MetadataFileName(format, table_version, compression_suffix));
   }
+  return names;
+}
+
+static std::string GenerateMetaDataUrl(FileSystem& fs,
+                                       std::string_view meta_path,
+                                       std::string_view table_version,
+                                       const IcebergOptions& options) {
   std::vector<std::string> tried_paths;
   irs::pg::SqlErrorData refused;
-  for (const auto try_format : version_name_formats) {
-    url = fs.JoinPath(meta_path, MetadataFileName(try_format, table_version,
-                                                  compression_suffix));
-    tried_paths.push_back(url);
+  for (const auto& name : MetadataFileNames(options, table_version)) {
+    const auto& url = tried_paths.emplace_back(fs.JoinPath(meta_path, name));
     irs::pg::SqlErrorData error;
     switch (fs.TryFileExists(url, nullptr, &error)) {
       case FileExistence::EXISTS:
@@ -259,66 +263,31 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
 }
 
 std::string IcebergTableMetadata::GetTableVersionFromHint(
-  const std::string& meta_path, FileSystem& fs,
+  std::string_view meta_path, FileSystem& fs,
   const std::string& version_file = DEFAULT_VERSION_HINT_FILE) {
   return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs,
                                     CachingMode::NO_CACHING);
 }
 
 std::string IcebergTableMetadata::GuessTableVersion(
-  const std::string& meta_path, FileSystem& fs, const IcebergOptions& options) {
-  std::string selected_metadata;
-  std::string version_pattern =
-    "*";  // TODO: Different "table_version" strings could customize this
-  std::string compression_suffix;
-
-  auto& metadata_compression_codec = options.metadata_compression_codec;
-  auto& version_format = options.version_name_format;
-
-  if (metadata_compression_codec == "gzip") {
-    compression_suffix = ".gz";
-  }
-
-  std::vector<std::string_view> version_formats;
-  if (!version_format.empty()) {
-    version_formats =
-      absl::StrSplit(absl::StripSuffix(version_format, ","), ',');
-  }
-  for (const auto try_format : version_formats) {
-    auto glob_pattern =
-      MetadataFileName(try_format, version_pattern, compression_suffix);
-
-    auto found_versions = fs.Glob(fs.JoinPath(meta_path, glob_pattern));
-    if (!found_versions.empty()) {
-      selected_metadata =
-        PickTableVersion(found_versions, version_pattern, glob_pattern);
-      if (!selected_metadata.empty()) {  // Found one
-        return selected_metadata;
-      }
+  std::string_view meta_path, FileSystem& fs, const IcebergOptions& options) {
+  // TODO: Different "table_version" strings could customize the pattern. For
+  // now: any version, and the largest of those that are there
+  for (const auto& pattern : MetadataFileNames(options, "*")) {
+    const auto found = fs.Glob(fs.JoinPath(meta_path, pattern));
+    if (!found.empty()) {
+      return absl::c_max_element(
+               found, [](const OpenFileInfo& a,
+                         const OpenFileInfo& b) { return a.path < b.path; })
+        ->path;
     }
   }
 
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_FILE),
-    ERR_MSG("Could not guess Iceberg table version using '",
-            metadata_compression_codec, "' compression and format(s): '",
-            version_format, "'"));
-}
-
-std::string IcebergTableMetadata::PickTableVersion(
-  std::span<OpenFileInfo> found_metadata, std::string& version_pattern,
-  std::string& glob) {
-  // TODO: Different "table_version" strings could customize this
-  // For now: just sort the versions and take the largest
-  if (!found_metadata.empty()) {
-    absl::c_sort(found_metadata,
-                 [](const OpenFileInfo& a, const OpenFileInfo& b) {
-                   return a.path < b.path;
-                 });
-    return found_metadata.back().path;
-  } else {
-    return {};
-  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                  ERR_MSG("Could not guess Iceberg table version using '",
+                          options.metadata_compression_codec,
+                          "' compression and format(s): '",
+                          options.version_name_format, "'"));
 }
 
 std::string IcebergTableMetadata::GetMetaDataPath(
@@ -594,50 +563,11 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   return res;
 }
 
-IcebergTableMetadata IcebergTableMetadata::Copy() const {
-  IcebergTableMetadata res(schemas);
-  res.table_uuid = table_uuid;
-  res.location = location;
-  res.iceberg_version = iceberg_version;
-  res.default_spec_id = default_spec_id;
-  res.next_row_id = next_row_id;
-  res.default_sort_order_id = default_sort_order_id;
-  res.current_snapshot_id = current_snapshot_id;
-  res.last_sequence_number = last_sequence_number;
-  res.last_updated_ms = last_updated_ms;
-  res.last_column_id = last_column_id;
-  res.last_partition_field_id = last_partition_field_id;
-  res.partition_specs = partition_specs;
-  res.sort_specs = sort_specs;
-  res.snapshots = snapshots;
-  res.snapshot_log = snapshot_log;
-  res.mappings = mappings;
-  res.table_properties = table_properties;
-  res.metadata_log = metadata_log;
-  res.current_schema_id = current_schema_id;
-  return res;
-}
-
-const std::string IcebergTableMetadata::GetDataPath(FileSystem& fs) const {
-  auto write_path = table_properties.find("write.data.path");
-  // If write.data.path property is set, use it; otherwise use default location
-  // + "/data"
-  if (write_path != table_properties.end()) {
-    return write_path->second;
-  }
-  return fs.JoinPath(location, "data");
-}
-
-const std::string IcebergTableMetadata::GetMetadataPath(FileSystem& fs) const {
-  // If write.metadata.path property is set, use it; otherwise use default
-  // location + "/metadata"
-  auto metadata_path = table_properties.find("write.metadata.path");
-  // If write.data.path property is set, use it; otherwise use default location
-  // + "/metadata"
-  if (metadata_path != table_properties.end()) {
-    return metadata_path->second;
-  }
-  return fs.JoinPath(location, "metadata");
+std::string IcebergTableMetadata::PathOf(FileSystem& fs,
+                                         std::string_view property,
+                                         std::string_view directory) const {
+  const auto path = GetTableProperty(property);
+  return path.empty() ? fs.JoinPath(location, directory) : std::string{path};
 }
 
 std::string_view IcebergTableMetadata::GetTableProperty(
@@ -653,22 +583,21 @@ bool IcebergTableMetadata::AllowsMergeOnRead(
   return mode == "merge-on-read" || mode.empty();
 }
 
+template<typename ITEMS>
+static JSONMutableValue ListToJSON(JSONWriter& writer, const ITEMS& items) {
+  auto list = writer.CreateArray();
+  for (const auto& [id, item] : items) {
+    list.Append(item.ToRESTObject().ToJSON(writer));
+  }
+  return list;
+}
+
 JSONMutableValue IcebergTableMetadata::SchemasToJSON(JSONWriter& writer) const {
   auto schemas_array = writer.CreateArray();
   schemas.ForEachSchema([&](const IcebergTableSchema& schema) {
     schemas_array.Append(schema.ToRESTObject().ToJSON(writer));
   });
   return schemas_array;
-}
-
-JSONMutableValue IcebergTableMetadata::PartitionsToJSON(
-  JSONWriter& writer) const {
-  auto partitions_array = writer.CreateArray();
-  for (auto& it : partition_specs) {
-    auto& partition_spec = it.second;
-    partitions_array.Append(partition_spec.ToRESTObject().ToJSON(writer));
-  }
-  return partitions_array;
 }
 
 JSONMutableValue IcebergTableMetadata::TablePropertiesToJSON(
@@ -678,17 +607,6 @@ JSONMutableValue IcebergTableMetadata::TablePropertiesToJSON(
     properties_obj.AddString(key, val);
   }
   return properties_obj;
-}
-
-JSONMutableValue IcebergTableMetadata::SnapshotsToJSON(
-  JSONWriter& writer) const {
-  auto snapshots_array = writer.CreateArray();
-  for (auto& it : snapshots) {
-    auto& snapshot = it.second;
-    auto snapshot_rest_object = snapshot.ToRESTObject();
-    snapshots_array.Append(snapshot_rest_object.ToJSON(writer));
-  }
-  return snapshots_array;
 }
 
 JSONMutableValue IcebergTableMetadata::SnapshotLogToJSON(
@@ -702,16 +620,6 @@ JSONMutableValue IcebergTableMetadata::SnapshotLogToJSON(
     log_array.Append(log_item);
   }
   return log_array;
-}
-
-JSONMutableValue IcebergTableMetadata::SortOrdersToJSON(
-  JSONWriter& writer) const {
-  auto sort_orders_array = writer.CreateArray();
-  for (auto& it : sort_specs) {
-    auto& sort_order = it.second;
-    sort_orders_array.Append(sort_order.ToRESTObject().ToJSON(writer));
-  }
-  return sort_orders_array;
 }
 
 std::string IcebergTableMetadata::ToJSON() const {
@@ -736,7 +644,7 @@ std::string IcebergTableMetadata::ToJSON() const {
   root_obj.Add("schemas", SchemasToJSON(writer));
   root_obj.Add("current-schema-id",
                writer.CreateSignedInteger(current_schema_id));
-  root_obj.Add("partition-specs", PartitionsToJSON(writer));
+  root_obj.Add("partition-specs", ListToJSON(writer, partition_specs));
   root_obj.Add("default-spec-id", writer.CreateSignedInteger(default_spec_id));
   if (last_partition_field_id.IsValid()) {
     root_obj.Add("last-partition-id", writer.CreateSignedInteger(
@@ -747,9 +655,9 @@ std::string IcebergTableMetadata::ToJSON() const {
     root_obj.Add("current-snapshot-id",
                  writer.CreateSignedInteger(*current_snapshot_id));
   }
-  root_obj.Add("snapshots", SnapshotsToJSON(writer));
+  root_obj.Add("snapshots", ListToJSON(writer, snapshots));
   root_obj.Add("snapshot-log", SnapshotLogToJSON(writer));
-  root_obj.Add("sort-orders", SortOrdersToJSON(writer));
+  root_obj.Add("sort-orders", ListToJSON(writer, sort_specs));
   if (default_sort_order_id.IsValid()) {
     root_obj.Add("default-sort-order-id",
                  writer.CreateSignedInteger(default_sort_order_id.GetIndex()));

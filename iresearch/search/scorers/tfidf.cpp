@@ -30,20 +30,17 @@
 #include <string_view>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/explain/factors.hpp"
 #include "iresearch/search/scorers/collectors.hpp"
 #include "iresearch/search/scorers/column_collector.hpp"
-#include "iresearch/search/scorers/options.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_inputs.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
@@ -144,39 +141,8 @@ ScoreFunction TFIDF::PrepareScorer(const ScoreContext& ctx) const {
   });
 }
 
-ScoreBoundWriter::ptr TFIDF::PrepareScoreBoundWriter() const {
-  if (_normalize) {
-    SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::DivNorm);
-    return std::make_unique<FreqNormWriter<kScoreBoundDivNorm>>();
-  }
-  SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-  return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
-}
-
-ScoreBoundSource::ptr TFIDF::PrepareScoreBoundSource() const {
-  if (_normalize) {
-    SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::DivNorm);
-    return std::make_unique<
-      FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
-  }
-  SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-  return std::make_unique<FreqNormSource<kScoreBoundFreq>>();
-}
-
-bool TFIDF::Compatible(const ScorerOptions& persisted) const noexcept {
-  return irs::BoundTypeOf(persisted) == BoundTypeOf(GetOptions());
-}
-
 std::string TFIDF::ToString() const {
   return absl::StrCat("tfidf(with_norms=", _normalize ? "true" : "false", ")");
-}
-
-bool TFIDF::equals(const Scorer& other) const noexcept {
-  if (!Scorer::equals(other)) {
-    return false;
-  }
-  const auto& p = irs::utils::downCast<TFIDF>(other);
-  return p._normalize == _normalize;
 }
 
 }  // namespace irs

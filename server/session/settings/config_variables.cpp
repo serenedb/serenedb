@@ -79,7 +79,6 @@
 #include "server/replication/worker_slots.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
-#include "server/session/settings/config_variable_names.hpp"
 #include "server/session/settings/settings.hpp"
 #include "server/storage/store_options.hpp"
 
@@ -543,13 +542,15 @@ void TimeZoneSetting::OnSet(SettingCallbackInfo&, Value& input) {
   input = Value{std::move(zone)};
 }
 
-namespace {
-
-void SetMaxLogicalReplicationWorkers(SettingCallbackInfo&, Value& input) {
-  sdb::replication::WorkerSlots::Get().SetLimit(input.GetValue<uint32_t>());
+Value MaxLogicalReplicationWorkersSetting::GetDefault() {
+  return Value::UINTEGER(
+    sdb::replication::DefaultMaxLogicalReplicationWorkers());
 }
 
-}  // namespace
+void MaxLogicalReplicationWorkersSetting::OnSet(SettingCallbackInfo&,
+                                                Value& input) {
+  sdb::replication::WorkerSlots::Get().SetLimit(input.GetValue<uint32_t>());
+}
 
 namespace {
 
@@ -856,76 +857,6 @@ constexpr NamedVariable kSettings[] = {
       duckdb::OneOfEnum<PasswordEncryption>,
       duckdb::SetScope::AUTOMATIC,
       duckdb::SettingNumber<PasswordEncryption>,
-    },
-  },
-  {
-    kWalReceiverTimeoutSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::VARCHAR,
-      "Terminates a logical replication worker whose publisher sent "
-      "nothing for this long (milliseconds without a unit); 0 disables the "
-      "timeout. Server-wide, superuser only.",
-      [] { return duckdb::Value{"1min"}; },
-      duckdb::ServerDuration<1>,
-      duckdb::SetScope::GLOBAL,
-      duckdb::DurationNumber,
-    },
-  },
-  {
-    kWalReceiverStatusIntervalSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::VARCHAR,
-      "How often a logical replication worker reports its position to the "
-      "publisher (seconds without a unit); 0 disables the periodic "
-      "reports. Server-wide, superuser only.",
-      [] { return duckdb::Value{"10s"}; },
-      duckdb::ServerDuration<1000>,
-      duckdb::SetScope::GLOBAL,
-      duckdb::DurationNumber,
-    },
-  },
-  {
-    kWalRetrieveRetryIntervalSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::VARCHAR,
-      "How long a failed logical replication worker waits before it "
-      "reconnects (milliseconds without a unit). Server-wide, superuser "
-      "only.",
-      [] { return duckdb::Value{"5s"}; },
-      duckdb::ServerDuration<1>,
-      duckdb::SetScope::GLOBAL,
-      duckdb::DurationNumber,
-    },
-  },
-  {
-    kMaxSyncWorkersPerSubscriptionSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UINTEGER,
-      "How many tables one subscription copies at the same time during "
-      "its initial synchronization. Server-wide, superuser only.",
-      [] { return duckdb::Value::UINTEGER(2); },
-      nullptr,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    kMaxLogicalReplicationWorkersSetting,
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UINTEGER,
-      "How many logical replication workers run at once: each "
-      "subscription's apply worker and each table synchronization worker "
-      "takes one. Server-wide, superuser only.",
-      [] {
-        return duckdb::Value::UINTEGER(
-          replication::DefaultMaxLogicalReplicationWorkers());
-      },
-      duckdb::SetMaxLogicalReplicationWorkers,
-      duckdb::SetScope::GLOBAL,
     },
   },
   {

@@ -25,15 +25,5 @@
 namespace sdb {
 
 inline constexpr std::string_view kReindexIntervalSetting = "reindex_interval";
-inline constexpr std::string_view kWalReceiverTimeoutSetting =
-  "wal_receiver_timeout";
-inline constexpr std::string_view kWalReceiverStatusIntervalSetting =
-  "wal_receiver_status_interval";
-inline constexpr std::string_view kWalRetrieveRetryIntervalSetting =
-  "wal_retrieve_retry_interval";
-inline constexpr std::string_view kMaxSyncWorkersPerSubscriptionSetting =
-  "max_sync_workers_per_subscription";
-inline constexpr std::string_view kMaxLogicalReplicationWorkersSetting =
-  "max_logical_replication_workers";
 
 }  // namespace sdb

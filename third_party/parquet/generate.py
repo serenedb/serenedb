@@ -103,6 +103,8 @@ def isset_struct(name, fields):
     for field in optional:
         default = "true" if (name, field["name"]) in DEFAULTS else "false"
         lines.append(f"\t\tbool {field['name']} = {default};")
+    if name == "LogicalType":
+        lines.append("\t\tbool operator==(const Isset&) const = default;")
     lines.append("\t} __isset;")
     return lines
 

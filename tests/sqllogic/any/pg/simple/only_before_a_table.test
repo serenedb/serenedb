@@ -1,0 +1,64 @@
+# ONLY leaves out the tables that inherit from a table; pg_dump --inserts reads every table with it.
+statement ok
+CREATE TABLE obt (a int, b text);
+
+statement ok
+INSERT INTO obt VALUES (1, 'x'), (2, 'y'), (3, 'z');
+
+query
+SELECT * FROM ONLY obt ORDER BY a;
+----
+a	b
+1	x
+2	y
+3	z
+
+query
+SELECT s.a, t.c FROM ONLY (public.obt) AS s JOIN ONLY obt t (a, c) ON s.a = t.a WHERE s.a < 3 ORDER BY 1;
+----
+a	c
+1	x
+2	y
+
+statement count 1
+UPDATE ONLY obt AS o SET b = 'changed' WHERE o.a = 1;
+
+statement count 1
+UPDATE ONLY (obt) SET b = 'changed too' WHERE a = 2;
+
+statement count 1
+DELETE FROM ONLY obt o WHERE o.a = 3;
+
+statement count 2
+MERGE INTO ONLY obt USING ONLY obt AS s ON obt.a = s.a WHEN MATCHED THEN UPDATE SET b = s.b || '!';
+
+statement ok
+CREATE VIEW obt_view AS SELECT a, b FROM ONLY obt;
+
+query
+SELECT * FROM obt_view ORDER BY a;
+----
+a	b
+1	changed!
+2	changed too!
+
+statement error (42601)
+SELECT * FROM ONLY (VALUES (1)) t;
+
+statement error (42601)
+SELECT * FROM ONLY generate_series(1, 2);
+
+statement error (42601)
+SELECT * FROM only;
+
+statement ok
+DROP VIEW obt_view;
+
+statement ok
+TRUNCATE ONLY (obt);
+
+query
+SELECT count(*) AS n FROM ONLY obt;
+----
+n
+0

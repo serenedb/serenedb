@@ -24,6 +24,7 @@
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace duckdb {
 
@@ -47,50 +48,40 @@ struct JsonScalar {
   string_t Text() const {
     return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
   }
+
+  template<typename F>
+  IRS_FORCE_INLINE bool Visit(F&& f) const {
+    switch (kind) {
+      case Kind::BOOLEAN:
+        return f(boolean);
+      case Kind::SIGNED:
+        return f(signed_integer);
+      case Kind::UNSIGNED:
+        return f(unsigned_integer);
+      case Kind::DOUBLE:
+        return f(real);
+      case Kind::TEXT:
+        return f(Text());
+      default:
+        return false;
+    }
+  }
 };
 
 template<typename T>
 bool JsonScalarNumber(const JsonScalar& scalar, bool strict, T& result) {
-  switch (scalar.kind) {
-    case JsonScalar::Kind::BOOLEAN:
-      return TryCast::Operation<bool, T>(scalar.boolean, result, strict);
-    case JsonScalar::Kind::SIGNED:
-      return TryCast::Operation<int64_t, T>(scalar.signed_integer, result,
-                                            strict);
-    case JsonScalar::Kind::UNSIGNED:
-      return TryCast::Operation<uint64_t, T>(scalar.unsigned_integer, result,
-                                             strict);
-    case JsonScalar::Kind::DOUBLE:
-      return TryCast::Operation<double, T>(scalar.real, result, strict);
-    case JsonScalar::Kind::TEXT:
-      return TryCast::Operation<string_t, T>(scalar.Text(), result, strict);
-    default:
-      return false;
-  }
+  return scalar.Visit([&]<typename S>(S value) IRS_FORCE_INLINE {
+    return TryCast::Operation<S, T>(value, result, strict);
+  });
 }
 
 template<typename T>
 bool JsonScalarDecimal(const JsonScalar& scalar, CastParameters& parameters,
                        uint8_t width, uint8_t scale, T& result) {
-  switch (scalar.kind) {
-    case JsonScalar::Kind::BOOLEAN:
-      return TryCastToDecimal::Operation<bool, T>(scalar.boolean, result,
-                                                  parameters, width, scale);
-    case JsonScalar::Kind::SIGNED:
-      return TryCastToDecimal::Operation<int64_t, T>(
-        scalar.signed_integer, result, parameters, width, scale);
-    case JsonScalar::Kind::UNSIGNED:
-      return TryCastToDecimal::Operation<uint64_t, T>(
-        scalar.unsigned_integer, result, parameters, width, scale);
-    case JsonScalar::Kind::DOUBLE:
-      return TryCastToDecimal::Operation<double, T>(scalar.real, result,
-                                                    parameters, width, scale);
-    case JsonScalar::Kind::TEXT:
-      return TryCastToDecimal::Operation<string_t, T>(scalar.Text(), result,
-                                                      parameters, width, scale);
-    default:
-      return false;
-  }
+  return scalar.Visit([&]<typename S>(S value) IRS_FORCE_INLINE {
+    return TryCastToDecimal::Operation<S, T>(value, result, parameters, width,
+                                             scale);
+  });
 }
 
 }  // namespace duckdb

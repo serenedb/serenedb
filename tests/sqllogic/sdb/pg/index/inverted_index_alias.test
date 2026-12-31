@@ -1,0 +1,52 @@
+statement ok
+CREATE TABLE hook_replays (id INTEGER PRIMARY KEY, hero VARCHAR, "Meat Hook" VARCHAR, "Fresh Meat" INTEGER);
+
+statement ok
+INSERT INTO hook_replays VALUES (1, 'Pudge', NULL, 0), (2, 'Chinchopa', 'Roshan', NULL);
+
+query
+SELECT string_agg(DISTINCT alias("Meat Hook"), ',' ORDER BY alias("Meat Hook")) AS skill,
+       count(DISTINCT struct_update({hero: hero}, skill := alias("Meat Hook"))
+             ORDER BY struct_update({hero: hero}, skill := alias("Meat Hook"))) AS builds
+FROM hook_replays;
+----
+skill	builds
+Meat Hook	2
+
+statement ok
+CREATE INDEX hook_labels ON hook_replays USING inverted (
+    id, (alias("Meat Hook") || '=' || coalesce("Meat Hook", 'miss')),
+    (alias("Fresh Meat")) included()
+);
+
+statement ok
+INSERT INTO hook_replays VALUES (3, 'Pudge', NULL, NULL);
+
+query
+EXPLAIN (FORMAT json)
+SELECT id FROM hook_labels WHERE alias("Meat Hook") || '=' || coalesce("Meat Hook", 'miss') = 'Meat Hook=miss';
+----
+QUERY PLAN
+<slt:ignore>"Index": "hook_labels"<slt:ignore>"name": "Term"<slt:ignore>"Value": "Meat Hook=miss"<slt:ignore>
+
+query
+SELECT id, upper(alias("Fresh Meat")) AS chant
+FROM hook_labels
+WHERE alias("Meat Hook") || '=' || coalesce("Meat Hook", 'miss') = 'Meat Hook=miss'
+ORDER BY id;
+----
+id	chant
+1	FRESH MEAT
+3	FRESH MEAT
+
+statement ok
+UPDATE hook_replays SET "Meat Hook" = 'Roshan' WHERE id = 1;
+
+query
+SELECT id FROM hook_labels
+WHERE alias("Meat Hook") || '=' || coalesce("Meat Hook", 'miss') = 'Meat Hook=Roshan'
+ORDER BY id;
+----
+id
+1
+2

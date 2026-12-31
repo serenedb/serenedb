@@ -21,6 +21,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <thread>
 
@@ -957,7 +958,7 @@ idx_t TaskScheduler::GetEstimatedCPUId() {
     return static_cast<idx_t>(cpu);
   }
 #endif
-  return std::hash<std::thread::id>()(std::this_thread::get_id());
+  return absl::HashOf(std::this_thread::get_id());
 #endif
 }
 

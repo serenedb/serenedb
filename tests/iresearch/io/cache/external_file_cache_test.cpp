@@ -25,7 +25,7 @@
 namespace duckdb::cache_test {
 namespace {
 
-class ExternalFileCacheTest : public TestBase {};
+class ExternalFileCacheTest : public FileCacheTest {};
 
 TEST_F(ExternalFileCacheTest, PinsHoldBlockBytes) {
   CountingSourceFileSystem fs;
@@ -181,8 +181,7 @@ TEST_F(ExternalFileCacheTest, SharedCopiesAcrossBlocks) {
             (std::vector<std::pair<idx_t, idx_t>>{{5 * BLOCK, BLOCK}}));
 
   auto held = cached->PinCopy(LONG, LONG_SIZE);
-  cache.SetEnabled(false);
-  cache.SetEnabled(true);
+  tests::DropCachedBlocks(cache);
   ASSERT_TRUE((HoldsExpectedBytesAt(held, LONG)));
   ASSERT_FALSE((cache.IsHeld(*cached, LONG, LONG_SIZE)));
   {

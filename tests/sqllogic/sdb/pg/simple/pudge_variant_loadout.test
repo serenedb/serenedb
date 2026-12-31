@@ -1,0 +1,48 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE pudge_loadout (slot INT PRIMARY KEY, replay VARIANT, forecast VARIANT)
+WITH (row_group_size = 32768, compaction_interval = 0);
+
+statement ok
+CREATE INDEX hook_archive ON pudge_loadout USING inverted(slot) INCLUDE (replay, forecast);
+
+statement ok
+INSERT INTO pudge_loadout
+SELECT i,
+       CASE WHEN i < 32768 THEN {'hook': {'damage': i}, 'items': [i, 322]}::VARIANT
+            ELSE {'hook': {'damage': i::VARCHAR}, 'items': [i, 322]}::VARIANT END,
+       CASE WHEN i < 32768 THEN i::VARIANT
+            ELSE {'weather': 'pord weather'}::VARIANT END
+FROM range(65536) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) pudge_loadout;
+
+query
+SELECT slot, (replay.hook.damage)::BIGINT AS damage, (replay.items)::BIGINT[] AS items,
+       (forecast.weather)::VARCHAR AS weather
+FROM hook_archive WHERE slot IN (0, 32767, 32768, 65535) ORDER BY slot;
+----
+slot	damage	items	weather
+0	0	{0,322}	NULL
+32767	32767	{32767,322}	NULL
+32768	32768	{32768,322}	pord weather
+65535	65535	{65535,322}	pord weather
+
+query
+SELECT sum((replay.hook.damage)::BIGINT) AS damage,
+       count((forecast.weather)::VARCHAR) AS rainy
+FROM hook_archive;
+----
+damage	rainy
+2147450880	32768
+
+query
+SELECT count((replay.hook)::VARCHAR) AS hooks,
+       count((replay.items.cost)::BIGINT) AS missing_cost
+FROM hook_archive;
+----
+hooks	missing_cost
+65536	0

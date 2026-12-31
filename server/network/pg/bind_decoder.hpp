@@ -20,18 +20,18 @@
 
 #pragma once
 
-#include <string_view>
 #include <vector>
 
 #include "server/formats/values/serialize.hpp"
+#include "server/network/pg/wire.hpp"
 
 namespace sdb::network::pg {
 
 // Parse a Bind-message format-code array: an int16 count followed by that many
-// int16 codes (0 = Text, 1 = Binary). Advances `cursor` past the array.
+// int16 codes (0 = Text, 1 = Binary). Reads `message` past the array.
 // Throws ERRCODE_PROTOCOL_VIOLATION on a truncated array or an out-of-range
 // code. A Bind message carries two such arrays (input formats before the
 // parameter values, output formats after), so this is called twice.
-std::vector<irs::pg::VarFormat> ParseBindFormats(std::string_view& cursor);
+std::vector<irs::pg::VarFormat> ParseBindFormats(irs::pg::WireReader& message);
 
 }  // namespace sdb::network::pg

@@ -30,6 +30,8 @@ Put `DESCRIBE` in front of a query to get the columns of its result:
 
 <SqlLogicTest id="reference/sql/statements/describe/example_002" />
 
+A result column that is a column of a table keeps the table's key, default and `NOT NULL`, also through subqueries, `WITH` queries and joins. On the side of an outer join whose rows can be missing, it accepts `NULL`. A computed column accepts `NULL` and has no key or default.
+
 ## Using `DESCRIBE` in a Subquery
 
 A `DESCRIBE` in parentheses works as a subquery, so its rows can be filtered, joined or stored. Save the description of a table in another table:

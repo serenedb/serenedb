@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS cart_${__DATABASE__} (TYPE postgres, remote true);
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS shop_${__DATABASE__}
+    (TYPE postgres, isolation_level 'serializable', remote true);
+
+statement ok
+CREATE SCHEMA cart_${__DATABASE__}.couriers_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('cart_${__DATABASE__}', $$
+    CREATE TABLE couriers_${__DATABASE__}.orders AS
+    SELECT i AS id, 'Pudge ordered ward ' || i AS item FROM generate_series(1, 32768) AS i
+$$);
+
+statement ok
+SET late_materialization_lookup_max_rows = 24576;
+
+statement ok
+SET threads = 1;
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id, item FROM cart_${__DATABASE__}.couriers_${__DATABASE__}.orders ORDER BY id LIMIT 6200;
+----
+QUERY PLAN
+<slt:ignore>LOOKUP_JOIN<slt:ignore>Key: ctid<slt:ignore>POSTGRES_SCAN<slt:ignore>POSTGRES_SCAN<slt:ignore>
+
+statement ok
+BEGIN;
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE item = 'Pudge ordered ward ' || id) AS correct
+FROM (SELECT id, item FROM cart_${__DATABASE__}.couriers_${__DATABASE__}.orders ORDER BY id LIMIT 6200) AS deliveries;
+----
+total	correct
+6200	6200
+
+statement ok
+CALL postgres_execute('shop_${__DATABASE__}', $$
+    UPDATE couriers_${__DATABASE__}.orders SET item = 'Chinchopa stole the courier' WHERE id = 322
+$$, use_transaction = false);
+
+statement ok
+SET threads = 4;
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE item = 'Pudge ordered ward ' || id) AS correct
+FROM (SELECT id, item FROM cart_${__DATABASE__}.couriers_${__DATABASE__}.orders ORDER BY id LIMIT 6200) AS deliveries;
+----
+total	correct
+6200	6200
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE item = 'Pudge ordered ward ' || id) AS correct,
+       min(id) AS first_delivery, max(id) AS last_delivery
+FROM (SELECT id, item FROM cart_${__DATABASE__}.couriers_${__DATABASE__}.orders ORDER BY id LIMIT 24576) AS deliveries;
+----
+total	correct	first_delivery	last_delivery
+24576	24576	1	24576
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE item = 'Pudge ordered ward ' || id) AS correct,
+       min(id) FILTER (WHERE item = 'Chinchopa stole the courier') AS missing
+FROM (SELECT id, item FROM shop_${__DATABASE__}.couriers_${__DATABASE__}.orders ORDER BY id LIMIT 6200) AS deliveries;
+----
+total	correct	missing
+6200	6199	322
+
+statement ok
+DROP SCHEMA cart_${__DATABASE__}.couriers_${__DATABASE__} CASCADE;
+
+statement ok
+DETACH shop_${__DATABASE__};
+
+statement ok
+DETACH cart_${__DATABASE__};
+
+statement ok
+RESET late_materialization_lookup_max_rows;
+
+statement ok
+RESET threads;

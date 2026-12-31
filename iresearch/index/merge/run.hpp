@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "iresearch/index/files.hpp"
 #include "iresearch/index/merge/admission.hpp"
@@ -70,10 +71,14 @@ class MergeRun {
                                 const duckdb::InterruptState& interrupt);
   bool Rests(Clock::time_point now) const;
   void Finish(const Worker& worker, bool ok);
+  void Resize(bool computed);
+  void WakeSpare();
 
   MergePlan& _plan;
   duckdb::StateWithBlockableTasks& _blocked;
   size_t _threads;
+  size_t _width = 1;
+  std::vector<duckdb::InterruptState> _spare;
   MergeStages _stages;
   std::unique_ptr<duckdb::TemporaryMemoryState> _reservation;
   std::shared_ptr<MergeAdmission> _admission;

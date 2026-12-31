@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/run_window.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/bitset/window.hpp"
@@ -938,6 +939,10 @@ bool ColFilterChain::FilterRuns(Col& f, uint64_t base, uint64_t* mask,
   const auto count = f.reader->RowCount();
   const auto rows =
     base < count ? std::min<uint64_t>(count - base, words * 64) : 0;
+  if (rows > kWindowRows ||
+      (rows != 0 && base + rows > f.reader->RowGroupEnd(base))) {
+    return false;
+  }
   for (uint64_t at = 0; at != rows;) {
     const auto masked = f.reader->FilterMask(
       f.scan, base + at, at % 64, at % 64 + static_cast<uint32_t>(rows - at),
@@ -976,13 +981,20 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
                                    FilterRuns(f, base, out, words));
     left -= f.narrowed;
   }
+  const auto is_dense = [&](duckdb::idx_t w) {
+    return _dense && AllWordsSet(out + w, std::min(kVectorWords, words - w));
+  };
   duckdb::idx_t total = left == 0 ? CountBits(out, words) : 0;
-  for (duckdb::idx_t w = 0; left != 0 && w < words; w += kVectorWords) {
-    const auto some = std::min(kVectorWords, words - w);
-    const auto first = base + static_cast<doc_id_t>(w * 64);
-    total += _dense && AllWordsSet(out + w, some)
-               ? DenseMask<true>(first, out + w, some, out + w)
-               : WalkMask<true>(first, out + w, some, out + w);
+  for (duckdb::idx_t w = left == 0 ? words : 0; w < words;) {
+    const auto first = w;
+    const bool dense = is_dense(w);
+    do {
+      w += kVectorWords;
+    } while (w < words && is_dense(w) == dense);
+    const auto row = base + static_cast<doc_id_t>(first * 64);
+    const auto some = std::min(w, words) - first;
+    total += dense ? DenseMask<true>(row, out + first, some, out + first)
+                   : WalkMask<true>(row, out + first, some, out + first);
   }
   for (auto& f : _cols) {
     f.narrowed = false;

@@ -361,6 +361,11 @@ void CompletePartsRange(int64_t fewest_months, int64_t most_months,
 }
 
 struct PlainCount {
+  template<typename Counter, DatePartSpecifier PART>
+  static constexpr bool NeedsRows() {
+    return false;
+  }
+
   template<typename Counter, DatePartSpecifier PART, typename T>
   bool Batch(const T* starts, const T* ends, idx_t count, int64_t* result) const
     requires requires {
@@ -385,6 +390,14 @@ struct PlainCount {
 };
 
 struct ZonedCount {
+  // Units shorter than a day count instants, but begin where the local time
+  // says
+  template<typename Counter, DatePartSpecifier PART>
+  bool NeedsRows() const {
+    return zone && IsShorterThanDay(PART) &&
+           !Counter::template CountsInstants<PART>();
+  }
+
   template<typename Counter, DatePartSpecifier PART>
   bool Batch(const timestamp_tz_t* starts, const timestamp_tz_t* ends,
              idx_t count, int64_t* result) const
@@ -394,9 +407,6 @@ struct ZonedCount {
   {
     const auto* const local_zone =
       Counter::template CountsInstants<PART>() ? nullptr : zone;
-    if (local_zone && IsShorterThanDay(PART)) {
-      return false;
-    }
     LocalRows start_rows;
     LocalRows end_rows;
     const auto* const local_starts = start_rows.Load(local_zone, starts, count);
@@ -511,8 +521,15 @@ void CountParts(DataChunk& args, Vector& result, COUNT count) {
         count.template Batch<Counter, PART>(starts, ends, rows, counts);
       }
     { return count.template Batch<Counter, PART>(starts, ends, rows, counts); };
-    BinaryExecutor::Execute<T, T, int64_t>(
-      start_arg, end_arg, result, absl::Overload{count_row, count_batch});
+    const auto execute = [&](auto operation) {
+      BinaryExecutor::Execute<T, T, int64_t>(start_arg, end_arg, result,
+                                             operation);
+    };
+    if (count.template NeedsRows<Counter, PART>()) {
+      execute(count_row);
+    } else {
+      execute(absl::Overload{count_row, count_batch});
+    }
   });
 }
 

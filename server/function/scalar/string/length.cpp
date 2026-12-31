@@ -94,15 +94,6 @@ std::unique_ptr<BaseStatistics> BytesPropagateStats(
                    UNITS_PER_BYTE);
 }
 
-ScalarFunction MakeSizeFunction(Identifier parameter, const LogicalType& type,
-                                scalar_function_t function,
-                                function_statistics_t statistics = nullptr) {
-  ScalarFunction result({}, LogicalType::BIGINT, std::move(function), nullptr,
-                        statistics);
-  result.GetSignature().AddParameter(std::move(parameter), type);
-  return result;
-}
-
 //------------------------------------------------------------------
 // ARRAY / LIST LENGTH
 //------------------------------------------------------------------
@@ -253,11 +244,9 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(
 ScalarFunctionSet LengthFun::GetFunctions() {
   ScalarFunctionSet length("length");
 
-  length.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
-                                      SizeFunction<kSizeInCodepoints>,
-                                      CodepointsPropagateStats));
+  length.AddFunction(ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::BIGINT, SizeFunction<kSizeInCodepoints>, nullptr, CodepointsPropagateStats));
   length.AddFunction(
-    MakeSizeFunction("bit", LogicalType::BIT, SizeFunction<kBitsOfBitString>));
+    ScalarFunction({{"bit", LogicalType::BIT}}, LogicalType::BIGINT, SizeFunction<kBitsOfBitString>));
 
   ScalarFunction list_fun({}, LogicalType::BIGINT, nullptr,
                           ArrayOrListLengthBind);
@@ -265,18 +254,14 @@ ScalarFunctionSet LengthFun::GetFunctions() {
                                        LogicalType::LIST(LogicalType::ANY));
   length.AddFunction(list_fun);
 
-  length.AddFunction(MakeSizeFunction("blob", LogicalType::BLOB,
-                                      SizeFunction<kSizeInBytes>,
-                                      BytesPropagateStats<1>));
+  length.AddFunction(ScalarFunction({{"blob", LogicalType::BLOB}}, LogicalType::BIGINT, SizeFunction<kSizeInBytes>, nullptr, BytesPropagateStats<1>));
 
   return (length);
 }
 
 ScalarFunctionSet LengthGraphemeFun::GetFunctions() {
   ScalarFunctionSet length_grapheme("length_grapheme");
-  length_grapheme.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
-                                               SizeFunction<kSizeInGraphemes>,
-                                               GraphemesPropagateStats));
+  length_grapheme.AddFunction(ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::BIGINT, SizeFunction<kSizeInGraphemes>, nullptr, GraphemesPropagateStats));
   return (length_grapheme);
 }
 
@@ -300,33 +285,23 @@ ScalarFunctionSet ArrayLengthFun::GetFunctions() {
 }
 
 ScalarFunction StrlenFun::GetFunction() {
-  return MakeSizeFunction("string", LogicalType::VARCHAR,
-                          SizeFunction<kSizeInBytes>, BytesPropagateStats<1>);
+  return ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::BIGINT, SizeFunction<kSizeInBytes>, nullptr, BytesPropagateStats<1>);
 }
 
 ScalarFunctionSet BitLengthFun::GetFunctions() {
   ScalarFunctionSet bit_length("bit_length");
-  bit_length.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
-                                          SizeFunction<kSizeInBits>,
-                                          BytesPropagateStats<8>));
-  bit_length.AddFunction(MakeSizeFunction("blob", LogicalType::BLOB,
-                                          SizeFunction<kSizeInBits>,
-                                          BytesPropagateStats<8>));
+  bit_length.AddFunction(ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::BIGINT, SizeFunction<kSizeInBits>, nullptr, BytesPropagateStats<8>));
+  bit_length.AddFunction(ScalarFunction({{"blob", LogicalType::BLOB}}, LogicalType::BIGINT, SizeFunction<kSizeInBits>, nullptr, BytesPropagateStats<8>));
   bit_length.AddFunction(
-    MakeSizeFunction("bit", LogicalType::BIT, SizeFunction<kBitsOfBitString>));
+    ScalarFunction({{"bit", LogicalType::BIT}}, LogicalType::BIGINT, SizeFunction<kBitsOfBitString>));
   return (bit_length);
 }
 
 ScalarFunctionSet OctetLengthFun::GetFunctions() {
   ScalarFunctionSet octet_length("octet_length");
-  octet_length.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
-                                            SizeFunction<kSizeInBytes>,
-                                            BytesPropagateStats<1>));
-  octet_length.AddFunction(MakeSizeFunction("blob", LogicalType::BLOB,
-                                            SizeFunction<kSizeInBytes>,
-                                            BytesPropagateStats<1>));
-  octet_length.AddFunction(MakeSizeFunction("bitstring", LogicalType::BIT,
-                                            SizeFunction<kBytesOfBitString>));
+  octet_length.AddFunction(ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::BIGINT, SizeFunction<kSizeInBytes>, nullptr, BytesPropagateStats<1>));
+  octet_length.AddFunction(ScalarFunction({{"blob", LogicalType::BLOB}}, LogicalType::BIGINT, SizeFunction<kSizeInBytes>, nullptr, BytesPropagateStats<1>));
+  octet_length.AddFunction(ScalarFunction({{"bitstring", LogicalType::BIT}}, LogicalType::BIGINT, SizeFunction<kBytesOfBitString>));
   return (octet_length);
 }
 

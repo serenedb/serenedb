@@ -30,20 +30,14 @@ void CodepointFunction(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-ScalarFunction MakeCodepointFunction(scalar_function_t function) {
-  ScalarFunction result({}, LogicalType::INTEGER, std::move(function));
-  result.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  return result;
-}
-
 }  // namespace
 
 ScalarFunction UnicodeFun::GetFunction() {
-  return MakeCodepointFunction(CodepointFunction<-1>);
+  return ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::INTEGER, CodepointFunction<-1>);
 }
 
 ScalarFunction ASCIIFun::GetFunction() {
-  return MakeCodepointFunction(CodepointFunction<0>);
+  return ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::INTEGER, CodepointFunction<0>);
 }
 
 }  // namespace duckdb

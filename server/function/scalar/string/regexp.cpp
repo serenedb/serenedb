@@ -701,15 +701,16 @@ static std::unique_ptr<FunctionData> RegexExtractBind(
 
 static void AddRegexFunctions(
   ScalarFunctionSet& functions, size_t required,
-  std::span<const std::pair<Identifier, LogicalType>> params,
+  std::span<const FunctionParameter> parameters,
   const LogicalType& return_type, scalar_function_t function,
   bind_scalar_function_t bind) {
   ScalarFunction overload({}, return_type, std::move(function), bind, nullptr,
                           RegexInitLocalState, LogicalType::INVALID,
                           FunctionStability::CONSISTENT,
                           FunctionNullHandling::SPECIAL_HANDLING);
-  for (const auto& [name, type] : params) {
-    overload.GetSignature().AddParameter(name, type);
+  for (const auto& parameter : parameters) {
+    overload.GetSignature().AddParameter(parameter.GetName(),
+                                         parameter.GetType());
     if (overload.GetSignature().GetParameterCount() >= required) {
       functions.AddFunction(overload);
     }
@@ -761,14 +762,12 @@ ScalarFunctionSet RegexpReplaceFun::GetFunctions() {
 }
 
 ScalarFunctionSet RegexpExtractFun::GetFunctions() {
-  const std::pair<Identifier, LogicalType> string{"string",
-                                                  LogicalType::VARCHAR};
-  const std::pair<Identifier, LogicalType> regex{"regex", LogicalType::VARCHAR};
-  const std::pair<Identifier, LogicalType> group{"group", LogicalType::INTEGER};
-  const std::pair<Identifier, LogicalType> options{"options",
-                                                   LogicalType::VARCHAR};
-  const std::pair<Identifier, LogicalType> name_list{
-    "name_list", LogicalType::LIST(LogicalType::VARCHAR)};
+  const FunctionParameter string("string", LogicalType::VARCHAR);
+  const FunctionParameter regex("regex", LogicalType::VARCHAR);
+  const FunctionParameter group("group", LogicalType::INTEGER);
+  const FunctionParameter options("options", LogicalType::VARCHAR);
+  const FunctionParameter name_list("name_list",
+                                    LogicalType::LIST(LogicalType::VARCHAR));
   ScalarFunctionSet regexp_extract("regexp_extract");
   AddRegexFunctions(regexp_extract, 2, {string, regex, group},
                     LogicalType::VARCHAR, RegexExtractFunction,

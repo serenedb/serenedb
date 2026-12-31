@@ -1,0 +1,124 @@
+# The same constants over many batches of different sizes, next to values and NULLs
+
+
+statement ok
+CREATE TABLE filled AS SELECT id, CASE WHEN id % 3 <> 0 THEN id % 50 END AS n, CASE WHEN id % 4 <> 0 THEN 'text ' || id % 20 END AS s FROM generate_series(0, 6999) AS t(id);
+
+
+query
+SELECT count(*) AS rows, md5(string_agg(concat_ws('|', 1, id, 'x', NULL, 'a constant text that is not inlined', DATE '2024-02-29', 12345678901234567890.5::NUMERIC(30, 1), n, TIMESTAMP '2024-02-29 01:02:03'), ',' ORDER BY id)) AS digest FROM filled WHERE id % 7 <> 3;
+----
+rows	digest
+6000	4c432b97e43e439bfeb2dedb80236976
+
+
+query
+SELECT count(v) AS filled, md5(string_agg(v, ',' ORDER BY id)) AS digest FROM (SELECT id, array_to_string(CASE WHEN id % 3 = 0 THEN NULL ELSE ARRAY[1, n, NULL, 3] END, '|', 'null') AS v FROM filled WHERE id % 1000 > 5) AS q;
+----
+filled	digest
+4638	13e0d51afac4a04dce525a1152beed53
+
+
+query
+SELECT count(v) AS filled, md5(string_agg(v, ',' ORDER BY id)) AS digest FROM (SELECT id, array_to_string(CASE WHEN id < 5000 THEN ARRAY['x', s, 'a constant text that is not inlined'] ELSE ARRAY['y', NULL] END, '|', 'null') AS v FROM filled) AS q;
+----
+filled	digest
+7000	79efd1f24d9ac962eaa68106a1241f55
+
+
+query
+SELECT count(*) FILTER (WHERE (1, n, 'a constant text') = (1, 7, 'a constant text')) AS same, count(*) FILTER (WHERE (1, n) < (1, 7)) AS lower, count(*) FILTER (WHERE (n, 5) > (7, 4)) AS higher, count(*) FILTER (WHERE (s, 1) = ('text 7', 1)) AS texts FROM filled;
+----
+same	lower	higher	texts
+93	653	4013	350
+
+
+query
+SELECT one, t, count(*) AS rows FROM (SELECT 1 AS one, 'a constant text that is not inlined' AS t FROM filled WHERE id % 1000 < 3 UNION ALL SELECT 2, 'x' FROM filled WHERE id > 100 UNION ALL SELECT NULL, NULL FROM filled) AS q GROUP BY one, t ORDER BY one;
+----
+one	t	rows
+1	a constant text that is not inlined	21
+2	x	6899
+NULL	NULL	7000
+
+
+query
+SELECT v, count(*) AS rows, min(id) AS first FROM (SELECT id, CASE WHEN id < 4096 THEN 'first' WHEN id < 6144 THEN NULL ELSE 'a later batch with a longer text' END AS v FROM filled) AS q GROUP BY v ORDER BY first;
+----
+v	rows	first
+first	4096	0
+NULL	2048	4096
+a later batch with a longer text	856	6144
+
+
+query
+SELECT sum(coalesce(n, 7)) AS filled, count(nullif(n, 7)) AS other, count(*) FILTER (WHERE n = 7) AS same, count(*) FILTER (WHERE n IS DISTINCT FROM 7) AS distinct_from, sum(greatest(n, 5)) AS greatest, sum(least(5, n)) AS least FROM filled;
+----
+filled	other	same	distinct_from	greatest	least
+130655	4573	93	6907	127385	33602
+
+
+query
+SELECT sum(CASE WHEN id % 2 = 0 THEN NULL::INT ELSE 5 END) AS odd, count(coalesce(NULL::INT, n)) AS known, count(CASE WHEN n > 7 THEN NULL::TEXT ELSE 'x' END) AS rest FROM filled;
+----
+odd	known	rest
+17500	4666	3080
+
+
+query
+SELECT count(*) AS rows, count(c) AS matched, sum(c) AS total, count(t) AS texts, min(t) AS text FROM filled LEFT JOIN (SELECT id, 1 AS c, 'a constant text that is not inlined' AS t FROM filled WHERE id % 5 = 0) AS q USING (id);
+----
+rows	matched	total	texts	text
+7000	1400	1400	1400	a constant text that is not inlined
+
+
+query
+SELECT count(*) AS rows, count(c) AS matched, count(t) AS others FROM (SELECT id, 1 AS c FROM filled WHERE id % 2 = 0) AS l FULL JOIN (SELECT id, 'a constant text that is not inlined' AS t FROM filled WHERE id % 3 = 0) AS r USING (id);
+----
+rows	matched	others
+4667	3500	2334
+
+
+query
+SELECT k, x, count(*) AS rows FROM (SELECT 'a constant text that is not inlined' AS k, n % 2 AS x FROM filled) AS q GROUP BY ROLLUP (k, x) ORDER BY k NULLS LAST, x NULLS LAST, rows;
+----
+k	x	rows
+a constant text that is not inlined	0	2333
+a constant text that is not inlined	1	2333
+a constant text that is not inlined	NULL	2334
+a constant text that is not inlined	NULL	7000
+NULL	NULL	7000
+
+
+query
+SELECT sum(v) AS total, sum(w) AS before, count(u) AS texts FROM (SELECT lead(1, 3, 7) OVER (ORDER BY id) AS v, lag(2, 2500) OVER (ORDER BY id) AS w, first_value('a constant text that is not inlined'::TEXT) OVER (ORDER BY id) AS u FROM filled) AS q;
+----
+total	before	texts
+7018	9000	7000
+
+
+query
+SELECT md5(string_agg(s, ', a constant delimiter, ' ORDER BY id)) AS digest, string_agg(DISTINCT 'x', ',') AS one, max(5) AS five, count(DISTINCT 7) AS ones FROM filled;
+----
+digest	one	five	ones
+902998e2428ea68530676aacf693bd91	x	5	1
+
+
+statement ok
+UPDATE filled SET n = 5, s = 'a constant text that is not inlined' WHERE id % 11 = 0;
+
+
+statement ok
+INSERT INTO filled SELECT id + 10000, 9, 'y' FROM filled WHERE id % 13 = 0;
+
+
+query
+SELECT n, s, count(*) AS rows, sum(id) AS ids FROM filled WHERE id % 11 = 0 OR id >= 10000 GROUP BY n, s ORDER BY n, s;
+----
+n	s	rows	ids
+5	a constant text that is not inlined	637	2228226
+9	y	539	7274883
+
+
+statement ok
+DROP TABLE filled;

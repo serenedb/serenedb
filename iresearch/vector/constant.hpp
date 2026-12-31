@@ -91,6 +91,8 @@ struct ConstantVector {
   //! source vector
   static void Reference(Vector& vector, count_t count, const Vector& source,
                         idx_t position, idx_t source_count);
+  static void ReferenceElements(Vector& vector, const Vector& elements,
+                                count_t count);
 
   static const sel_t ZERO_VECTOR[STANDARD_VECTOR_SIZE];
 };

@@ -107,9 +107,9 @@ struct Numbered {
       const auto add = [&](std::span<const uint64_t> some) {
         for (size_t i = 0; i != some.size();) {
           const uint64_t value = some[i];
-          size_t slot = kNear ? value - least
-                              : (value ^ value >> 32) * 0x9E3779B97F4A7C15 >>
-                                  shift;
+          size_t slot = kNear
+                          ? value - least
+                          : (value ^ value >> 32) * 0x9E3779B97F4A7C15 >> shift;
           while (!kNear && table[slot] != kFree &&
                  values[table[slot]] != value) {
             slot = (slot + 1) & (slots - 1);

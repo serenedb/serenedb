@@ -1082,24 +1082,19 @@ bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
   }
 
   auto write_offset = pending_writes.front().offset;
-  std::unique_ptr<AsyncWritePayload> payload;
+  std::deque<PendingWrite> writes;
+  for (idx_t write_idx = 0; write_idx < end; write_idx++) {
+    writes.push_back(std::move(pending_writes.front()));
+    pending_writes.pop_front();
+  }
+  auto payload = CreatePayload(std::move(writes), selected_bytes);
   if (write_mode == FileWriteMode::CONCURRENT_SEQUENTIAL) {
-    payload = CreateMaterializedPayload(end, selected_bytes);
-  } else {
-    std::deque<PendingWrite> writes;
-    for (idx_t write_idx = 0; write_idx < end; write_idx++) {
-      writes.push_back(std::move(pending_writes.front()));
-      pending_writes.pop_front();
-    }
-    payload = CreatePayload(std::move(writes), selected_bytes);
+    // Materialize one pending concurrent-sequential physical request before
+    // publishing it to the lower queue.
+    payload->Ptr();
   }
   auto prepared_request =
     AsyncWriteRequest(std::move(payload), write_offset, std::move(completion));
-  if (write_mode == FileWriteMode::CONCURRENT_SEQUENTIAL) {
-    for (idx_t write_idx = 0; write_idx < end; write_idx++) {
-      pending_writes.pop_front();
-    }
-  }
   D_ASSERT(pending_bytes >= selected_bytes);
   pending_bytes -= selected_bytes;
   submitted_bytes += selected_bytes;
@@ -1111,48 +1106,11 @@ bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
 std::unique_ptr<AsyncWritePayload> ManagedAsyncWriteStreamQueue::CreatePayload(
   std::deque<PendingWrite> writes, idx_t size) {
   D_ASSERT(!writes.empty());
-  auto expected_offset = writes.front().offset;
-  for (auto& write : writes) {
-    VerifyContiguousWrite(write, expected_offset);
-    expected_offset = NextWriteOffset(expected_offset, write.Size());
-  }
   if (writes.size() == 1) {
     return std::move(writes.front().payload);
   }
   return std::make_unique<CoalescedWritePayload>(client_context,
                                                  std::move(writes), size);
-}
-
-std::unique_ptr<AsyncWritePayload>
-ManagedAsyncWriteStreamQueue::CreateMaterializedPayload(idx_t end, idx_t size) {
-  D_ASSERT(end > 0);
-  D_ASSERT(end <= pending_writes.size());
-  auto expected_offset = pending_writes.front().offset;
-  for (idx_t write_idx = 0; write_idx < end; write_idx++) {
-    auto& write = pending_writes[write_idx];
-    VerifyContiguousWrite(write, expected_offset);
-    expected_offset = NextWriteOffset(expected_offset, write.Size());
-  }
-
-  if (end == 1) {
-    auto& payload = pending_writes.front().payload;
-    const auto data = payload->Ptr();
-    return std::make_unique<HeldPayload<std::unique_ptr<AsyncWritePayload>>>(
-      std::move(payload), data, size);
-  }
-
-  auto data = BufferAllocator::Get(client_context).Allocate(size);
-  idx_t data_offset = 0;
-  for (idx_t write_idx = 0; write_idx < end; write_idx++) {
-    auto& write = pending_writes[write_idx];
-    auto write_size = write.Size();
-    memcpy(data.get() + data_offset, write.payload->Ptr(), write_size);
-    data_offset += write_size;
-  }
-  D_ASSERT(data_offset == size);
-  const auto bytes = data.get();
-  return std::make_unique<HeldPayload<AllocatedData>>(std::move(data), bytes,
-                                                      size);
 }
 
 void ManagedAsyncWriteStreamQueue::CompleteSubmittedWrite(

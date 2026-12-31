@@ -532,10 +532,6 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! payload.
   std::unique_ptr<AsyncWritePayload> CreatePayload(
     std::deque<PendingWrite> writes, idx_t size);
-  //! Materialize one pending concurrent-sequential physical request before
-  //! publishing it to the lower queue.
-  std::unique_ptr<AsyncWritePayload> CreateMaterializedPayload(idx_t end,
-                                                               idx_t size);
   //! Release byte accounting for one submitted physical request.
   void CompleteSubmittedWrite(idx_t offset, idx_t size,
                               optional_ptr<const irs::pg::SqlErrorData> error);

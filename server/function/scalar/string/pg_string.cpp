@@ -60,6 +60,7 @@
 #include "server/execution/expression/state.hpp"
 #include "server/formats/csv/fields.hpp"
 #include "server/formats/encoding/names.hpp"
+#include "server/formats/values/parse_integer.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/string/crypto_hash.hpp"
@@ -673,7 +674,9 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       auto left_align = piece.left_align;
       if (piece.width_argument) {
         const auto* value = get_arg(piece.width_argument);
-        width = value ? pg::ParseInt4(value->AsView()) : 0;
+        width = value
+                  ? irs::pg::ParseInteger<int32_t>("integer", value->AsView())
+                  : 0;
         if (width < 0) {
           if (width == std::numeric_limits<int32_t>::min()) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),

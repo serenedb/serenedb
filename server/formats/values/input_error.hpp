@@ -26,11 +26,17 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 
 namespace irs::pg {
 
 struct InputFailure;
+
+SqlErrorData InvalidSyntax(std::string_view type, std::string_view text,
+                           int errcode = ERRCODE_INVALID_TEXT_REPRESENTATION);
+SqlErrorData OutOfRange(std::string_view type, std::string_view text);
 
 std::exception_ptr InvalidUtf8Error(std::string_view field);
 

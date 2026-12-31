@@ -1334,12 +1334,12 @@ CsvRowError CsvScan::CastFailure(const CsvScanColumn& column, idx_t position,
     .position = position,
   };
   if (global.copy) {
-    error.message = absl::StrCat("invalid input syntax for type ",
-                                 irs::pg::TypeName(global.context, column.type),
-                                 ": \"", value, "\"");
-    error.errcode = column.type.IsTemporal()
-                      ? ERRCODE_INVALID_DATETIME_FORMAT
-                      : ERRCODE_INVALID_TEXT_REPRESENTATION;
+    auto invalid = irs::pg::InvalidSyntax(
+      irs::pg::TypeName(global.context, column.type), value,
+      column.type.IsTemporal() ? ERRCODE_INVALID_DATETIME_FORMAT
+                               : ERRCODE_INVALID_TEXT_REPRESENTATION);
+    error.message = std::move(invalid.errmsg);
+    error.errcode = invalid.errcode;
     error.value = CopyPrintout(value);
     error.has_value = true;
   } else if (!global.ignore_errors) {

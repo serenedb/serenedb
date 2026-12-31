@@ -165,10 +165,10 @@ static IcebergManifestListEntry CreateManifestListEntry(
     manifest_file.counts.Add(manifest_entry);
     if (manifest_entry.status != IcebergManifestEntryStatusType::EXISTING) {
       if (is_data != (manifest_content == IcebergManifestContentType::DATA)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-          ERR_MSG("Encountered data_file.content ", is_data ? "==" : "!=",
-                  " DATA in ", is_data ? "DELETE" : "DATA", " manifest"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Encountered data_file.content ",
+                                is_data ? "==" : "!=", " DATA in ",
+                                is_data ? "DELETE" : "DATA", " manifest"));
       }
       auto& change =
         manifest_entry.status == IcebergManifestEntryStatusType::ADDED

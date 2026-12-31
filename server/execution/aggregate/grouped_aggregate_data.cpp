@@ -105,7 +105,6 @@ void GroupedAggregateData::InitializeGroupby(
 
   SetGroupingFunctions(grouping_functions);
 
-  filter_count = 0;
   for (auto& expr : expressions) {
     D_ASSERT(expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
     D_ASSERT(expr->IsAggregate());
@@ -142,16 +141,12 @@ void GroupedAggregateData::InitializeDistinct(
   InitializeDistinctGroups(groups_p);
 
   // bindings.push_back(&aggr);
-  filter_count = 0;
   aggregate_return_types.push_back(aggr.GetReturnType());
   for (idx_t i = 0; i < aggr.GetChildren().size(); i++) {
     auto& child = aggr.GetChildren()[i];
     group_types.push_back(child->GetReturnType());
     groups.push_back(child->Copy());
     payload_types.push_back(child->GetReturnType());
-    if (aggr.GetFilter()) {
-      filter_count++;
-    }
   }
   if (!aggr.Function().HasStateCombineCallback()) {
     THROW_SQL_ERROR(

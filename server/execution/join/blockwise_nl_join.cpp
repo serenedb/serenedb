@@ -61,18 +61,22 @@ class BlockwiseNLJoinGlobalState : public GlobalSinkState {
   explicit BlockwiseNLJoinGlobalState(ClientContext& context,
                                       const PhysicalBlockwiseNLJoin& op)
     : right_chunks(context, op.children[1].get().GetTypes()),
-      right_outer(PropagatesBuildSide(op.join_type)) {}
+      right_outer(PropagatesBuildSide(op.join_type)) {
+    right_chunks.InitializeAppend(append_state);
+  }
 
   bool SupportsReuse() const override { return true; }
 
   void Reset(ClientContext& context) override {
     right_chunks.ResetForReuse();
+    right_chunks.InitializeAppend(append_state);
     right_outer.Reset();
     GlobalSinkState::Reset(context);
   }
 
   absl::Mutex lock;
   ColumnDataCollection right_chunks;
+  ColumnDataAppendState append_state;
   OuterJoinMarker right_outer;
 };
 
@@ -91,7 +95,7 @@ SinkResultType PhysicalBlockwiseNLJoin::Sink(ExecutionContext& context,
                                              OperatorSinkInput& input) const {
   auto& gstate = downCast<BlockwiseNLJoinGlobalState>(input.global_state);
   absl::MutexLock nl_lock(gstate.lock);
-  gstate.right_chunks.Append(chunk);
+  gstate.right_chunks.Append(gstate.append_state, chunk);
   return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -102,6 +106,7 @@ SinkFinalizeType PhysicalBlockwiseNLJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<BlockwiseNLJoinGlobalState>(input.global_state);
+  gstate.append_state = ColumnDataAppendState();
   gstate.right_outer.Initialize(gstate.right_chunks.Count());
 
   if (gstate.right_chunks.Count() == 0 && EmptyResultIfRHSIsEmpty()) {

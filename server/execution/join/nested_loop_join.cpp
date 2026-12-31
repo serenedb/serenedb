@@ -185,8 +185,10 @@ class NestedLoopJoinGlobalState : public GlobalSinkState {
   absl::Mutex nj_lock;
   //! Materialized data of the RHS
   ColumnDataCollection right_payload_data;
+  ColumnDataAppendState payload_append_state;
   //! Materialized join condition of the RHS
   ColumnDataCollection right_condition_data;
+  ColumnDataAppendState condition_append_state;
   //! Whether or not the RHS of the nested loop join has NULL values
   std::atomic<bool> has_null;
   //! A bool indicating for each tuple in the RHS if they found a match (only
@@ -198,7 +200,9 @@ class NestedLoopJoinGlobalState : public GlobalSinkState {
  private:
   void ResetState(ClientContext& context) {
     right_payload_data.Reset();
+    right_payload_data.InitializeAppend(payload_append_state);
     right_condition_data.Reset();
+    right_condition_data.InitializeAppend(condition_append_state);
     has_null = false;
     right_outer.Reset();
     global_filter_state = op.GlobalFilterState(context);
@@ -280,8 +284,9 @@ SinkResultType PhysicalNestedLoopJoin::Sink(ExecutionContext& context,
 
   // append the payload data and the conditions
   absl::MutexLock nj_guard(gstate.nj_lock);
-  gstate.right_payload_data.Append(chunk);
-  gstate.right_condition_data.Append(lstate.right_condition);
+  gstate.right_payload_data.Append(gstate.payload_append_state, chunk);
+  gstate.right_condition_data.Append(gstate.condition_append_state,
+                                     lstate.right_condition);
   return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -306,6 +311,8 @@ SinkFinalizeType PhysicalNestedLoopJoin::Finalize(
     filter_pushdown->Finalize(context, *gsink.global_filter_state, *this);
   }
 
+  gsink.payload_append_state = ColumnDataAppendState();
+  gsink.condition_append_state = ColumnDataAppendState();
   gsink.right_outer.Initialize(gsink.right_payload_data.Count());
   if (gsink.right_payload_data.Count() == 0 && EmptyResultIfRHSIsEmpty()) {
     return SinkFinalizeType::NO_OUTPUT_POSSIBLE;

@@ -12,7 +12,6 @@
 #include "server/planner/expression/operator.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -129,7 +128,7 @@ struct InState : public ExpressionState {
   bool use_set = false;
   bool list_has_null = false;
   std::unique_ptr<Vector> keys;
-  irs::containers::FlatHashSet<string_t, StringHash> set;
+  irs::containers::FlatHashSet<string_t> set;
 };
 
 }  // namespace

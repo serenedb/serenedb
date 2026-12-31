@@ -75,4 +75,14 @@ std::string ExplainValue::ToString() const {
   return result;
 }
 
+InsertionOrderPreservingMap<ExplainValue> ToExplainValues(
+  InsertionOrderPreservingMap<std::string> params) {
+  InsertionOrderPreservingMap<ExplainValue> result;
+  result.reserve(params.size());
+  for (auto& [name, value] : params) {
+    result.insert(std::move(name), std::move(value));
+  }
+  return result;
+}
+
 }  // namespace duckdb

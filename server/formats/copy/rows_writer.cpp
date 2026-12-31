@@ -47,17 +47,6 @@ class ChunkPayload final : public AsyncWritePayload {
   message::Chunk* chunk;
 };
 
-class StringPayload final : public AsyncWritePayload {
- public:
-  explicit StringPayload(std::string bytes) : bytes(std::move(bytes)) {}
-
-  data_ptr_t Ptr() final { return data_ptr_cast(bytes.data()); }
-  idx_t Size() const final { return bytes.size(); }
-
- private:
-  std::string bytes;
-};
-
 struct CopyRowsLocal final : public LocalFunctionData {
   std::unique_ptr<CopyRowsEncoder> encoder;
   message::Buffer buffer{BUFFER_CHUNK_MIN, BUFFER_CHUNK_MAX};
@@ -121,8 +110,7 @@ void WriteFrame(CopyRowsGlobal& g, message::Buffer& buffer) {
   if (chain.bytes == 0) {
     return;
   }
-  const auto frame = Join(g.encoding, Spans(chain, 0));
-  g.file->WriteFrame(const_data_ptr_cast(frame.data()), frame.size());
+  g.file->WriteFrame(Join(g.encoding, Spans(chain, 0)));
 }
 
 void Prepare(const CopyRowsGlobal& g,

@@ -78,9 +78,9 @@ class MinMaxStatistics : public ColumnWriterStatistics {
 template<typename OP, typename TGT>
 class WideStatistics final : public ColumnWriterStatistics {
  public:
-  void Update(std::span<const TGT> values) {
+  void Update(std::span<const hugeint_t> values) {
     irs::ExtendMinMax(_min, _max, values.size(),
-                      [&](size_t i) { return OP::FromBytes(values[i].bytes); });
+                      [&](size_t i) -> const hugeint_t& { return values[i]; });
   }
 
   bool HasStats() final { return _min <= _max; }

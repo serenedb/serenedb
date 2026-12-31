@@ -12,7 +12,6 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
 
 #include <span>
 
@@ -34,6 +33,8 @@
 namespace duckdb {
 
 struct BaseParquetOperator {
+  static constexpr bool STATS_OF_SOURCE = false;
+
   template<typename SRC, typename TGT>
   static void WriteToStream(const TGT& input, WriteStream& ser) {
     ser.WriteData(const_data_ptr_cast(&input), sizeof(TGT));
@@ -218,6 +219,8 @@ struct ParquetIntervalOperator : public BaseParquetOperator {
 
 template<typename OP>
 struct ParquetWideOperator : public BaseParquetOperator {
+  static constexpr bool STATS_OF_SOURCE = true;
+
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
     return std::make_unique<WideStatistics<OP, TGT>>();
@@ -225,7 +228,7 @@ struct ParquetWideOperator : public BaseParquetOperator {
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats,
-                          std::span<const TGT> values) {
+                          std::span<const SRC> values) {
     downCast<WideStatistics<OP, TGT>>(*stats).Update(values);
   }
 };
@@ -237,10 +240,6 @@ struct ParquetUUIDOperator : public ParquetWideOperator<ParquetUUIDOperator> {
     BaseUUID::ToBlob(input, result.bytes);
     return result;
   }
-
-  static hugeint_t FromBytes(const_data_ptr_t bytes) {
-    return BaseUUID::FromBlob(bytes);
-  }
 };
 
 struct ParquetDecimalOperator
@@ -250,11 +249,6 @@ struct ParquetDecimalOperator
     TGT result;
     Decimal::EncodeBigEndian(input, sizeof(result.bytes), result.bytes);
     return result;
-  }
-
-  static hugeint_t FromBytes(const_data_ptr_t bytes) {
-    return {static_cast<int64_t>(absl::big_endian::Load64(bytes)),
-            absl::big_endian::Load64(bytes + sizeof(uint64_t))};
   }
 };
 

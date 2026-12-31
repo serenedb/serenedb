@@ -52,6 +52,21 @@ void ForEachValidBatch(const ValidityMask& mask, idx_t begin, idx_t end,
   }
 }
 
+template<typename T, typename SRC, typename Convert, typename Sink>
+void ForEachBatch(std::span<const SRC> sources, Convert&& convert,
+                  Sink&& sink) {
+  constexpr idx_t kBatchValues = 8192 / sizeof(T);
+  T values[kBatchValues];
+  while (!sources.empty()) {
+    const auto count = std::min<idx_t>(sources.size(), kBatchValues);
+    for (idx_t i = 0; i < count; ++i) {
+      values[i] = convert(sources[i]);
+    }
+    sink(std::span<const T>{values, count});
+    sources = sources.subspan(count);
+  }
+}
+
 template<typename T, typename Sink>
 void ForEachValidBatch(const ValidityMask& mask, const T* data, idx_t begin,
                        idx_t end, Sink&& sink) {

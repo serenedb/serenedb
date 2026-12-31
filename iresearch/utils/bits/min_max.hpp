@@ -61,8 +61,17 @@ IRS_FORCE_INLINE void ExtendMinMax(T& lowest, T& highest, size_t count,
     T hi = highest;
     for (size_t i = 0; i < count; ++i) {
       const T& value = value_at(i);
-      lo = value < lo ? value : lo;
-      hi = hi < value ? value : hi;
+      if constexpr (std::is_arithmetic_v<T>) {
+        lo = value < lo ? value : lo;
+        hi = hi < value ? value : hi;
+      } else {
+        if (value < lo) [[unlikely]] {
+          lo = value;
+        }
+        if (hi < value) [[unlikely]] {
+          hi = value;
+        }
+      }
     }
     lowest = lo;
     highest = hi;

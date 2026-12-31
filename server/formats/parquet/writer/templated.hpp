@@ -257,19 +257,32 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     const auto& mask = FlatVector::Validity(input_column);
     const auto* const data = FlatVector::GetData<SRC>(input_column);
     const auto for_each_target = [&](auto&& write) {
-      const auto sink = [&](std::span<const TGT> values) {
-        OP::template HandleStats<SRC, TGT>(stats, values);
-        write(values);
-      };
-      if constexpr (KEEPS_VALUES) {
-        ForEachValidBatch(mask, data, chunk_start, chunk_end, sink);
+      if constexpr (OP::STATS_OF_SOURCE) {
+        ForEachValidBatch(mask, data, chunk_start, chunk_end,
+                          [&](std::span<const SRC> values) {
+                            OP::template HandleStats<SRC, TGT>(stats, values);
+                            ForEachBatch<TGT>(
+                              values,
+                              [](const SRC& value) {
+                                return OP::template Operation<SRC, TGT>(value);
+                              },
+                              write);
+                          });
       } else {
-        ForEachValidBatch<TGT>(
-          mask, chunk_start, chunk_end,
-          [&](idx_t row) {
-            return OP::template Operation<SRC, TGT>(data[row]);
-          },
-          sink);
+        const auto sink = [&](std::span<const TGT> values) {
+          OP::template HandleStats<SRC, TGT>(stats, values);
+          write(values);
+        };
+        if constexpr (KEEPS_VALUES) {
+          ForEachValidBatch(mask, data, chunk_start, chunk_end, sink);
+        } else {
+          ForEachValidBatch<TGT>(
+            mask, chunk_start, chunk_end,
+            [&](idx_t row) {
+              return OP::template Operation<SRC, TGT>(data[row]);
+            },
+            sink);
+        }
       }
     };
     page_state.encoder.visit(absl::Overload{
@@ -348,7 +361,11 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
                                        const TGT& tgt_value) {
       if constexpr (!STATS_PER_OCCURRENCE) {
         // update the statistics
-        OP::template HandleStats<SRC, TGT>(stats, std::span{&tgt_value, 1});
+        if constexpr (OP::STATS_OF_SOURCE) {
+          OP::template HandleStats<SRC, TGT>(stats, std::span{&src_value, 1});
+        } else {
+          OP::template HandleStats<SRC, TGT>(stats, std::span{&tgt_value, 1});
+        }
       }
       if (state.bloom_filter) {
         // update the bloom filter

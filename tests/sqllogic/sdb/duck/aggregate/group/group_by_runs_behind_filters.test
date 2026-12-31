@@ -1,0 +1,71 @@
+# description: GROUP BY finds runs of equal keys also in rows that a filter or a join hands over as a selection: every type of key, NULLs beside values and beside each other, runs that begin late, chunks that pass a filter whole between chunks that don't, keys that a join repeats, and aggregates whose arguments are selected too
+
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE grf WITH (compaction_interval = 0) AS
+SELECT i, i // 20 % 7 = 3 AS b, (i // 20 % 100)::TINYINT AS t, CASE WHEN i // 20 % 5 <> 2 THEN (i // 20 % 9000)::SMALLINT END AS s,
+  (i // 20 * 7919)::INTEGER AS n, CASE WHEN i % 40 < 37 THEN i // 20 * 1000003::BIGINT END AS w, i // 20 * 1000003::HUGEINT AS h,
+  CASE WHEN i // 20 % 3 = 0 THEN NULL WHEN i // 20 % 3 = 1 THEN '' ELSE 'k' || i // 20 END AS x, 'a text longer than twelve bytes ' || i // 20 AS l,
+  i // 20 / 4.0::DOUBLE AS d, CASE WHEN i < 60000 THEN i ELSE i // 20 END * 1000003::BIGINT AS late, i // 2 * 1000003::BIGINT AS pairs,
+  i * 1000003::BIGINT AS single, hash(i) % 100 AS f, CASE WHEN i % 11 <> 4 THEN i % 1000 END AS v
+FROM generate_series(0, 99999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) grf
+
+statement ok
+CREATE TABLE grf_mixed WITH (compaction_interval = 0) AS SELECT * FROM grf ORDER BY hash(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) grf_mixed
+
+statement ok
+CREATE TABLE grf_several AS SELECT i % 100 AS f, i AS m FROM generate_series(0, 299) t(i)
+
+foreach key b t s n w h x l d late pairs single n,x w,l b,t s,d,x
+
+foreach part (f<3) (f<30) (f<90) (f<50)or(i//4096%2=0)
+
+query
+WITH runs AS (SELECT ${key}, count(*) AS total, count(v) AS known, sum(v) AS summed, min(v) AS least, max(v) AS most, avg(v) AS mean FROM grf WHERE ${part} GROUP BY ${key}),
+  mixed AS (SELECT ${key}, count(*) AS total, count(v) AS known, sum(v) AS summed, min(v) AS least, max(v) AS most, avg(v) AS mean FROM grf_mixed WHERE ${part} GROUP BY ${key})
+SELECT (SELECT count(*) FROM (SELECT * FROM runs EXCEPT ALL SELECT * FROM mixed)) AS missing,
+  (SELECT count(*) FROM (SELECT * FROM mixed EXCEPT ALL SELECT * FROM runs)) AS surplus, (SELECT sum(total) FROM runs) = (SELECT count(*) FROM grf WHERE ${part}) AS every_row
+----
+missing	surplus	every_row
+0	0	t
+
+query
+WITH runs AS (SELECT ${key}, count(*) AS total FROM grf WHERE ${part} GROUP BY ${key}),
+  mixed AS (SELECT ${key}, count(*) AS total FROM grf_mixed WHERE ${part} GROUP BY ${key})
+SELECT (SELECT count(*) FROM (SELECT * FROM runs EXCEPT ALL SELECT * FROM mixed)) AS missing,
+  (SELECT count(*) FROM (SELECT * FROM mixed EXCEPT ALL SELECT * FROM runs)) AS surplus
+----
+missing	surplus
+0	0
+
+query
+WITH runs AS (SELECT ${key}, count(*) AS total, sum(v) AS summed FROM grf WHERE ${part} GROUP BY ${key} ORDER BY ${key} LIMIT 25),
+  mixed AS (SELECT ${key}, count(*) AS total, sum(v) AS summed FROM grf_mixed WHERE ${part} GROUP BY ${key} ORDER BY ${key} LIMIT 25)
+SELECT (SELECT count(*) FROM (SELECT * FROM runs EXCEPT ALL SELECT * FROM mixed)) AS missing,
+  (SELECT count(*) FROM (SELECT * FROM mixed EXCEPT ALL SELECT * FROM runs)) AS surplus
+----
+missing	surplus
+0	0
+
+endloop
+
+query
+WITH runs AS (SELECT ${key}, count(*) AS total, sum(v) AS summed, sum(m) AS joined FROM grf JOIN grf_several USING (f) GROUP BY ${key}),
+  mixed AS (SELECT ${key}, count(*) AS total, sum(v) AS summed, sum(m) AS joined FROM grf_mixed JOIN grf_several USING (f) GROUP BY ${key})
+SELECT (SELECT count(*) FROM (SELECT * FROM runs EXCEPT ALL SELECT * FROM mixed)) AS missing,
+  (SELECT count(*) FROM (SELECT * FROM mixed EXCEPT ALL SELECT * FROM runs)) AS surplus, (SELECT sum(total) FROM runs) AS total
+----
+missing	surplus	total
+0	0	300000
+
+endloop

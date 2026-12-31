@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <bit>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -67,9 +68,26 @@ IRS_NO_INLINE void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
   }
 }
 
+template<typename T>
+IRS_NO_INLINE void MarkSelectedRunStarts(const UnifiedVectorFormat& format,
+                                         idx_t count, validity_t starts[]) {
+  const auto data = UnifiedVectorFormat::GetData<T>(format);
+  T values[STANDARD_VECTOR_SIZE];
+  for (idx_t row = 0; row < count; row++) {
+    const auto index = format.sel->get_index(row);
+    values[row] = std::is_integral_v<T> || format.validity.RowIsValid(index)
+                    ? data[index]
+                    : T();
+  }
+  ValidityMask validity;
+  validity.CopySel(format.validity, *format.sel, 0, 0, count);
+  MarkRunStarts(values, validity, count, starts);
+}
+
 using RunKeyAxis = IntegralTypes::With<bool, string_t>;
 constexpr idx_t kMostSkipped = 64;
 constexpr idx_t kRowsPerRepeat = 8;
+constexpr idx_t kFirstRows = ValidityMask::BITS_PER_VALUE + 1;
 
 bool CanMarkRunStarts(const Vector& vector) {
   switch (vector.GetVectorType()) {
@@ -82,31 +100,45 @@ bool CanMarkRunStarts(const Vector& vector) {
   }
 }
 
+bool IsSelection(const Vector& vector) {
+  return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+         DictionaryVector::DictionaryId(vector).empty() &&
+         RunKeyAxis::Contains(vector.GetType().InternalType());
+}
+
+template<bool kComparesValues>
 void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
   if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     return;
   }
   UnifiedVectorFormat format;
   vector.ToUnifiedFormat(format);
-  if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+  const bool compares_selected = kComparesValues && IsSelection(vector);
+  if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+      !compares_selected) {
     MarkRunStarts(format.sel->data(), ValidityMask{}, count, starts);
     return;
   }
   irs::Resolve<RunKeyAxis>(
     vector.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
       using Stored = std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>;
-      MarkRunStarts<Stored>(format, count, starts);
+      if (compares_selected) {
+        MarkSelectedRunStarts<Stored>(format, count, starts);
+      } else {
+        MarkRunStarts<Stored>(format, count, starts);
+      }
     });
 }
 
 }  // namespace
 
-bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
+bool GroupRuns::Find(DataChunk& chunk, idx_t most, bool tries_values) {
   if (skip != 0) {
     skip--;
     return false;
   }
-  if (!Mark(chunk, most)) {
+  if ((found_values || !Mark<false>(chunk, chunk.size(), most)) &&
+      !(tries_values && FindValues(chunk, most))) {
     skip = backoff;
     backoff = std::min(backoff * 2, kMostSkipped);
     return false;
@@ -115,9 +147,9 @@ bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
   return true;
 }
 
-DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
+DataChunk& GroupRuns::Reduce(DataChunk& chunk, bool tries_values) {
   const auto rows = chunk.size();
-  if (!Find(chunk, rows - rows / kRowsPerRepeat)) {
+  if (!Find(chunk, rows - rows / kRowsPerRepeat, tries_values)) {
     count = rows;
     return chunk;
   }
@@ -128,9 +160,31 @@ DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
   return groups;
 }
 
-bool GroupRuns::Mark(DataChunk& chunk, idx_t most) {
-  static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+bool GroupRuns::FindValues(DataChunk& chunk, idx_t most) {
   const auto rows = chunk.size();
+  const bool found_before = std::exchange(found_values, false);
+  if (!found_before) {
+    values_skip -= std::min(values_skip, backoff);
+  }
+  if (values_skip == 0 && rows > kFirstRows &&
+      absl::c_any_of(chunk.data, IsSelection)) {
+    const auto pays = std::min(most, rows / 2);
+    found_values = (found_before ||
+                    Mark<true>(chunk, kFirstRows, pays * kFirstRows / rows)) &&
+                   Mark<true>(chunk, rows, pays);
+    if (found_values) {
+      values_backoff = 1;
+      return true;
+    }
+    values_skip = values_backoff;
+    values_backoff = std::min(values_backoff * 2, kMostSkipped);
+  }
+  return found_before && Mark<false>(chunk, rows, most);
+}
+
+template<bool kComparesValues>
+bool GroupRuns::Mark(DataChunk& chunk, idx_t rows, idx_t most) {
+  static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   if (rows < 2 || !absl::c_all_of(chunk.data, CanMarkRunStarts)) {
     return false;
   }
@@ -138,7 +192,7 @@ bool GroupRuns::Mark(DataChunk& chunk, idx_t most) {
   std::fill_n(bits, words, validity_t(0));
   bits[0] = 1;
   for (auto& column : chunk.data) {
-    MarkRunStarts(column, rows, bits);
+    MarkRunStarts<kComparesValues>(column, rows, bits);
     count = 0;
     for (idx_t word = 0; word < words; word++) {
       count += UnsafeNumericCast<idx_t>(std::popcount(bits[word]));

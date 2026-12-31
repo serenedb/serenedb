@@ -391,7 +391,7 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
                                         DataChunk& groups, DataChunk& payload) {
   const auto count = groups.size();
   if (count <= ValidityMask::BITS_PER_VALUE ||
-      !runs.Find(groups, count / ClusteredAggr::RUNLENGTH_THRESHOLD)) {
+      !runs.Find(groups, count / ClusteredAggr::RUNLENGTH_THRESHOLD, true)) {
     return false;
   }
   FindGroupIds(groups, runs.count, runs.starts.data());

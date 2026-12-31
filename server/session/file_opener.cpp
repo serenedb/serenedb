@@ -40,9 +40,13 @@ void ConnectionFileOpener::CheckAccess(const std::string& path,
     }
   }();
   _connection.CheckFileAccess(path, sufficient);
-  if (auto* reads = _connection.ReadsOfPlan();
-      reads && use != duckdb::FileUse::Write) {
+  if (use == duckdb::FileUse::Write) {
+    return;
+  }
+  if (auto* reads = _connection.ReadsOfPlan()) {
     reads->files = true;
+  } else if (const auto scope = _connection.access_scope) {
+    scope->looks_at_files.store(true, std::memory_order_relaxed);
   }
 }
 

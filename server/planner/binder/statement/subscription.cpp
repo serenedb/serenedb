@@ -870,7 +870,7 @@ BoundStatement BindCreateSubscription(Binder& binder,
   auto definition = std::make_shared<SubscriptionDefinition>();
   definition->connection = info.connection;
   definition->publications = info.publications;
-  definition->slot = std::string{info.name.name};
+  definition->slot = info.name.name;
   SetOptions(*definition, options);
   const Change change{binder.context, binder.GetRunScope().get()};
   const auto oid = change.NewOid(false);

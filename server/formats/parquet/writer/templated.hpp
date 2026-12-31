@@ -117,18 +117,14 @@ class StandardWriterPageState : public ColumnWriterPageState {
       dict_encoder(dict_bit_width) {}
   duckdb_parquet::Encoding::type encoding;
 
-  bool dbp_initialized{false};
+  bool started{false};
+
   DbpEncoder dbp_encoder;
-
-  bool dlba_initialized{false};
   DlbaEncoder dlba_encoder;
-
-  bool bss_initialized{false};
   BssEncoder bss_encoder;
 
   const PrimitiveDictionary<SRC, TGT, OP>& dictionary;
   std::span<const uint32_t> dictionary_indices;
-  bool dict_written_value{false};
   uint32_t dict_bit_width;
   RleBpEncoder dict_encoder;
 };
@@ -191,9 +187,10 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
                       ColumnWriterPageState* state_p) override {
     auto& page_state =
       downCast<StandardWriterPageState<SRC, TGT, OP>>(*state_p);
+    const bool started = std::exchange(page_state.started, true);
     switch (page_state.encoding) {
       case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
-        if (!page_state.dbp_initialized) {
+        if (!started) {
           page_state.dbp_encoder.BeginWrite(temp_writer, 0);
         }
         page_state.dbp_encoder.FinishWrite(temp_writer);
@@ -202,16 +199,13 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
         // PLAIN_DICTIONARY can be treated the same as RLE_DICTIONARY
       case duckdb_parquet::Encoding::RLE_DICTIONARY:
         D_ASSERT(page_state.dict_bit_width != 0);
-        if (!page_state.dict_written_value) {
-          // all values are null
-          // just write the bit width
+        if (!started) {
           temp_writer.Write<uint8_t>(page_state.dict_bit_width);
-          return;
         }
         page_state.dict_encoder.FinishWrite(temp_writer);
         break;
       case duckdb_parquet::Encoding::DELTA_LENGTH_BYTE_ARRAY:
-        if (!page_state.dlba_initialized) {
+        if (!started) {
           page_state.dlba_encoder.BeginWrite(
             BufferAllocator::Get(writer.GetContext()), temp_writer,
             string_t(""));
@@ -219,7 +213,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
         page_state.dlba_encoder.FinishWrite(temp_writer);
         break;
       case duckdb_parquet::Encoding::BYTE_STREAM_SPLIT:
-        if (!page_state.bss_initialized) {
+        if (!started) {
           page_state.bss_encoder.BeginWrite(
             BufferAllocator::Get(writer.GetContext()));
         }
@@ -384,6 +378,32 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   }
 
  private:
+  template<bool ALL_VALID, typename BEGIN, typename WRITE>
+  static void WriteTargets(ColumnWriterStatistics* stats, const SRC* data,
+                           const ValidityMask& mask, idx_t row, idx_t end,
+                           bool& started, BEGIN&& begin, WRITE&& write) {
+    const auto target = [&](idx_t at) {
+      const TGT value = OP::template Operation<SRC, TGT>(data[at]);
+      OP::template HandleStats<SRC, TGT>(stats, value);
+      return value;
+    };
+    if (!started) {
+      while (row < end && !mask.RowIsValid(row)) {
+        row++;
+      }
+      if (row == end) {
+        return;
+      }
+      begin(target(row++));
+      started = true;
+    }
+    for (; row < end; row++) {
+      if (ALL_VALID || mask.RowIsValid(row)) {
+        write(target(row));
+      }
+    }
+  }
+
   template<typename F>
   static void ForValidValues(const SRC* values, const ValidityMask& validity,
                              idx_t begin, idx_t end, F&& f) {
@@ -421,128 +441,82 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
       case duckdb_parquet::Encoding::PLAIN_DICTIONARY:
         // PLAIN_DICTIONARY can be treated the same as RLE_DICTIONARY
       case duckdb_parquet::Encoding::RLE_DICTIONARY: {
-        idx_t r = chunk_start;
-        if (!page_state.dict_written_value) {
-          // find first non-null value
-          for (; r < chunk_end; r++) {
-            if (!mask.RowIsValid(r)) {
-              continue;
-            }
-            // write the bit-width as a one-byte entry and initialize writer
-            temp_writer.Write<uint8_t>(page_state.dict_bit_width);
-            page_state.dict_encoder.BeginWrite();
-            page_state.dict_written_value = true;
-            break;
-          }
+        if (!std::exchange(page_state.started, true)) {
+          temp_writer.Write<uint8_t>(page_state.dict_bit_width);
         }
-
         if constexpr (STATS_PER_OCCURRENCE) {
-          for (idx_t i = r; i < chunk_end; i++) {
-            if (ALL_VALID || mask.RowIsValid(i)) {
+          for (idx_t row = chunk_start; row < chunk_end; row++) {
+            if (ALL_VALID || mask.RowIsValid(row)) {
               OP::template HandleStats<SRC, TGT>(
-                stats, OP::template Operation<SRC, TGT>(data_ptr[i]));
+                stats, OP::template Operation<SRC, TGT>(data_ptr[row]));
             }
           }
         }
         const auto write = [&](uint32_t value_index) {
           page_state.dict_encoder.WriteValue(temp_writer, value_index);
         };
+        auto row = chunk_start;
         auto kept = page_state.dictionary_indices;
-        for (; r < chunk_end && !kept.empty(); r++) {
-          if (ALL_VALID || mask.RowIsValid(r)) {
+        for (; row < chunk_end && !kept.empty(); row++) {
+          if (ALL_VALID || mask.RowIsValid(row)) {
             D_ASSERT(kept.front() ==
-                     page_state.dictionary.GetIndex(data_ptr[r]));
+                     page_state.dictionary.GetIndex(data_ptr[row]));
             write(kept.front());
             kept = kept.subspan(1);
           }
         }
         page_state.dictionary_indices = kept;
-        ForValidValues(data_ptr, mask, r, chunk_end,
+        ForValidValues(data_ptr, mask, row, chunk_end,
                        [&](std::span<const SRC> values) {
                          page_state.dictionary.GetIndices(values, write);
                        });
-        break;
+        return;
       }
-      case duckdb_parquet::Encoding::DELTA_BINARY_PACKED: {
-        idx_t r = chunk_start;
-        if (!page_state.dbp_initialized) {
-          // find first non-null value
-          for (; r < chunk_end; r++) {
-            if (!mask.RowIsValid(r)) {
-              continue;
-            }
-            const TGT target_value =
-              OP::template Operation<SRC, TGT>(data_ptr[r]);
-            OP::template HandleStats<SRC, TGT>(stats, target_value);
-            page_state.dbp_encoder.BeginWrite(temp_writer, target_value);
-            page_state.dbp_initialized = true;
-            r++;  // skip over
-            break;
-          }
-        }
-
-        for (; r < chunk_end; r++) {
-          if (!ALL_VALID && !mask.RowIsValid(r)) {
-            continue;
-          }
-          const TGT target_value =
-            OP::template Operation<SRC, TGT>(data_ptr[r]);
-          OP::template HandleStats<SRC, TGT>(stats, target_value);
-          page_state.dbp_encoder.WriteValue(temp_writer, target_value);
+      case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
+        if constexpr (std::is_integral_v<TGT>) {
+          auto& encoder = page_state.dbp_encoder;
+          WriteTargets<ALL_VALID>(
+            stats, data_ptr, mask, chunk_start, chunk_end, page_state.started,
+            [&](TGT value) { encoder.BeginWrite(temp_writer, value); },
+            [&](TGT value) { encoder.WriteValue(temp_writer, value); });
+          return;
         }
         break;
-      }
-      case duckdb_parquet::Encoding::DELTA_LENGTH_BYTE_ARRAY: {
-        idx_t r = chunk_start;
-        if (!page_state.dlba_initialized) {
-          // find first non-null value
-          for (; r < chunk_end; r++) {
-            if (!mask.RowIsValid(r)) {
-              continue;
-            }
-            const TGT target_value =
-              OP::template Operation<SRC, TGT>(data_ptr[r]);
-            OP::template HandleStats<SRC, TGT>(stats, target_value);
-            page_state.dlba_encoder.BeginWrite(
-              BufferAllocator::Get(writer.GetContext()), temp_writer,
-              target_value);
-            page_state.dlba_initialized = true;
-            r++;  // skip over
-            break;
-          }
-        }
-
-        for (; r < chunk_end; r++) {
-          if (!ALL_VALID && !mask.RowIsValid(r)) {
-            continue;
-          }
-          const TGT target_value =
-            OP::template Operation<SRC, TGT>(data_ptr[r]);
-          OP::template HandleStats<SRC, TGT>(stats, target_value);
-          page_state.dlba_encoder.WriteValue(temp_writer, target_value);
+      case duckdb_parquet::Encoding::DELTA_LENGTH_BYTE_ARRAY:
+        if constexpr (std::is_same_v<TGT, string_t>) {
+          auto& encoder = page_state.dlba_encoder;
+          WriteTargets<ALL_VALID>(
+            stats, data_ptr, mask, chunk_start, chunk_end, page_state.started,
+            [&](const string_t& value) {
+              encoder.BeginWrite(BufferAllocator::Get(writer.GetContext()),
+                                 temp_writer, value);
+            },
+            [&](const string_t& value) {
+              encoder.WriteValue(temp_writer, value);
+            });
+          return;
         }
         break;
-      }
-      case duckdb_parquet::Encoding::BYTE_STREAM_SPLIT: {
-        if (!page_state.bss_initialized) {
+      case duckdb_parquet::Encoding::BYTE_STREAM_SPLIT:
+        if (!std::exchange(page_state.started, true)) {
           page_state.bss_encoder.BeginWrite(
             BufferAllocator::Get(writer.GetContext()));
-          page_state.bss_initialized = true;
         }
         TemplatedWritePlain<SRC, TGT, OP, ALL_VALID>(
           input_column, stats, chunk_start, chunk_end, mask,
           page_state.bss_encoder);
-        break;
-      }
-      case duckdb_parquet::Encoding::PLAIN: {
+        return;
+      case duckdb_parquet::Encoding::PLAIN:
         TemplatedWritePlain<SRC, TGT, OP, ALL_VALID>(
           input_column, stats, chunk_start, chunk_end, mask, temp_writer);
-        break;
-      }
+        return;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unknown encoding"));
+        break;
     }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Encoding ", magic_enum::enum_name(page_state.encoding),
+              " is not one of this column's"));
   }
 };
 

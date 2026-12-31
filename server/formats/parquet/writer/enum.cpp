@@ -69,7 +69,7 @@ class EnumWriterPageState : public ColumnWriterPageState {
     : encoder(bit_width), seen(seen) {}
 
   RleBpEncoder encoder;
-  bool written_value{false};
+  bool started{false};
   std::span<uint8_t> seen;
 };
 
@@ -105,13 +105,6 @@ void EnumColumnWriter::WriteEnumInternal(WriteStream& temp_writer,
   auto* const seen = page_state.seen.data();
   for (idx_t r = chunk_start; r < chunk_end; r++) {
     if (mask.RowIsValid(r)) {
-      if (!page_state.written_value) {
-        // first value: write the bit-width as a one-byte entry and initialize
-        // writer
-        temp_writer.Write<uint8_t>(bit_width);
-        page_state.encoder.BeginWrite();
-        page_state.written_value = true;
-      }
       page_state.encoder.WriteValue(temp_writer, ptr[r]);
       seen[ptr[r]] = 1;
     }
@@ -124,6 +117,9 @@ void EnumColumnWriter::WriteVector(WriteStream& temp_writer,
                                    Vector& input_column, idx_t chunk_start,
                                    idx_t chunk_end) {
   auto& page_state = downCast<EnumWriterPageState>(*page_state_p);
+  if (!std::exchange(page_state.started, true)) {
+    temp_writer.Write<uint8_t>(bit_width);
+  }
   irs::Resolve<EnumTypes>(
     Type().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
       WriteEnumInternal<T>(temp_writer, input_column, chunk_start, chunk_end,
@@ -140,11 +136,8 @@ std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(
 void EnumColumnWriter::FlushPageState(WriteStream& temp_writer,
                                       ColumnWriterPageState* state_p) {
   auto& page_state = downCast<EnumWriterPageState>(*state_p);
-  if (!page_state.written_value) {
-    // all values are null
-    // just write the bit width
+  if (!page_state.started) {
     temp_writer.Write<uint8_t>(bit_width);
-    return;
   }
   page_state.encoder.FinishWrite(temp_writer);
 }

@@ -39,7 +39,7 @@ class CachedTexts : public ObjectCacheEntry {
   const std::shared_ptr<DictionaryEntry>& Dictionary() const {
     return dictionary;
   }
-  hash_t* HashesFor(idx_t rows);
+  hash_t* Hashes();
   idx_t SizeWithHashes() const {
     return GetEstimatedCacheMemory() + dictionary->data.size() * sizeof(hash_t);
   }

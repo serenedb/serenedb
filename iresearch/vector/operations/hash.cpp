@@ -1219,10 +1219,9 @@ void SetHashes(Column& column, Load load) {
   column.hashes = load;
 }
 
-std::shared_ptr<CachedTexts> KeepHashes(Column& column, const Vector& values,
-                                        idx_t rows) {
+std::shared_ptr<CachedTexts> KeepHashes(Column& column, const Vector& values) {
   auto texts = values.Buffer().GetCachedTexts();
-  auto* kept = texts ? texts->HashesFor(rows) : nullptr;
+  auto* kept = texts ? texts->Hashes() : nullptr;
   if (kept) {
     column.kept =
       kept + (ValuesOf<string_t>(column) -
@@ -1420,7 +1419,7 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
   column.data = FlatVector::GetData(*values);
   column.validity = values->Buffer().GetValidityMask().GetData();
   SetLoads(column, vector, rows, room);
-  room.Hold(KeepHashes(column, *values, rows.count));
+  room.Hold(KeepHashes(column, *values));
   if (vector_type == VectorType::CONSTANT_VECTOR) {
     LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word);
     LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash);
@@ -1448,7 +1447,7 @@ bool HashFlat(const Vector& vector, Vector& hashes, idx_t count) {
   if (!SetFlatLoads(column, vector.GetType().InternalType())) {
     return false;
   }
-  const auto held = KeepHashes(column, vector, count);
+  const auto held = KeepHashes(column, vector);
   hashes.SetVectorType(VectorType::FLAT_VECTOR);
   FlatVector::SetSize(hashes, count_t(count));
   LoadInto(column.hashes, column, nullptr, 0, count,

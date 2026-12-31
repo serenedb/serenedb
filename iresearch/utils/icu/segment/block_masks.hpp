@@ -32,6 +32,7 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
@@ -198,15 +199,6 @@ constexpr PairClasses BuildPairClasses(SecondBytes second_bytes) {
     }
   }
   return result;
-}
-
-template<typename Bytes>
-IRS_FORCE_INLINE inline Bytes LookupNibbles(
-  const std::array<byte_type, 16>& low, const std::array<byte_type, 16>& high,
-  Bytes bytes) noexcept {
-  return simd::Lookup16(simd::Load<simd::U8x16>(low.data()),
-                        bytes & uint8_t{0x0F}) &
-         simd::Lookup16(simd::Load<simd::U8x16>(high.data()), bytes >> 4);
 }
 
 IRS_FORCE_INLINE inline uint32_t ClassifyNibbleClassesBlock(

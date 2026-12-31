@@ -31,6 +31,7 @@
 #include <string_view>
 
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
@@ -427,11 +428,11 @@ IRS_FORCE_INLINE inline ScriptBlock<Block> LowerGreekBlock(
                 kGreekSigma == 0x04);
   static constexpr std::array<byte_type, 16> kDelta{0, 0x20, 0xE0, 0, 0x01};
   const auto& classes = kGreekClasses<Fold>;
-  const Block second = classify::LookupNibbles(classes.lo, classes.hi, b) &
+  const Block second = LookupNibbles(classes.lo, classes.hi, b) &
                        ((bytes(prev == uint8_t{0xCE}) & kCe) |
                         (bytes(prev == uint8_t{0xCF}) & kCf));
   const Block first =
-    classify::LookupNibbles(classes.lo, classes.hi, next) &
+    LookupNibbles(classes.lo, classes.hi, next) &
     ((bytes(b == uint8_t{0xCE}) & kCe) | (bytes(b == uint8_t{0xCF}) & kCf));
   Block delta = simd::Lookup16(simd::Load<simd::U8x16>(kDelta.data()),
                                second & uint8_t{0x07});

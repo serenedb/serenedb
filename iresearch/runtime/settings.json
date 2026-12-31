@@ -60,9 +60,7 @@
         "type": "UBIGINT",
         "default_scope": "global",
         "default_value": "4194304",
-        "on_callbacks": [
-            "set"
-        ]
+        "check": "CheckBlockSize"
     },
     {
         "name": "external_file_cache_remote_max_block_size",
@@ -70,9 +68,7 @@
         "type": "UBIGINT",
         "default_scope": "global",
         "default_value": "4194304",
-        "on_callbacks": [
-            "set"
-        ]
+        "check": "CheckBlockSize"
     },
     {
         "name": "external_file_cache_remote_min_block_size",

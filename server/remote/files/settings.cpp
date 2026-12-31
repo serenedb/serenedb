@@ -42,13 +42,6 @@ bool Disabled(const duckdb::Value& value) {
   return !value.IsNull() && !duckdb::BooleanValue::Get(value);
 }
 
-void AtLeastOne(const duckdb::Value& value, std::string_view setting) {
-  if (duckdb::UBigIntValue::Get(value) == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(setting, " must be at least 1"));
-  }
-}
-
 void SetFromEnvironment(duckdb::RuntimeConfig& config, const char* setting,
                         const char* variable) {
   const char* value = std::getenv(variable);
@@ -175,17 +168,8 @@ Value S3ListConcurrencySetting::GetDefault() {
   return Value::UBIGINT(irs::httpfs::kListConcurrency);
 }
 
-void S3ListConcurrencySetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  irs::httpfs::AtLeastOne(parameter, Name);
-}
-
 Value S3UploaderPartsInFlightSetting::GetDefault() {
   return Value::UBIGINT(irs::httpfs::kPartsInFlight);
-}
-
-void S3UploaderPartsInFlightSetting::OnSet(SettingCallbackInfo&,
-                                           Value& parameter) {
-  irs::httpfs::AtLeastOne(parameter, Name);
 }
 
 void S3EnableDeprecatedUrlParametersSetting::OnSet(SettingCallbackInfo& info,

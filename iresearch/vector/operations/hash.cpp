@@ -564,6 +564,13 @@ void HashNumbers(const T* values, idx_t count, hash_t* out) {
 }
 
 template<typename T>
+IRS_FORCE_INLINE void UnhashLoop(const hash_t* hashes, idx_t count, T* values) {
+  for (idx_t i = 0; i < count; ++i) {
+    values[i] = static_cast<T>(WordWithHash(hashes[i]));
+  }
+}
+
+template<typename T>
 const hash_t* NumberHashes(Column& column, const sel_t* rows, idx_t begin,
                            idx_t count, hash_t* out) {
   if (!column.IsFlat(rows)) {
@@ -1506,11 +1513,8 @@ void VectorOperations::Unhash(const hash_t* hashes, const idx_t count,
   irs::Resolve<IntegerTypes::BoolAsByte>(
     values.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
       auto* const numbers = FlatVector::GetDataMutable<T>(values);
-      irs::WithAvx512([&]() IRS_FORCE_INLINE {
-        for (idx_t i = 0; i < count; i++) {
-          numbers[i] = static_cast<T>(WordWithHash(hashes[i]));
-        }
-      });
+      irs::WithAvx512(
+        [&]() IRS_FORCE_INLINE { UnhashLoop(hashes, count, numbers); });
     });
 }
 

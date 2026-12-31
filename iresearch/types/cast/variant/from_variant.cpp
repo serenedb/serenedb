@@ -220,8 +220,8 @@ class FromVariantCast {
     auto& heap = StringVector::GetStringHeap(result);
     std::string error;
     ForEachValid(result, source.count, [&](idx_t i) IRS_FORCE_INLINE {
-      const auto json = json_writer.Write(variant, source.rows.get_index(i),
-                                          source.values[i], heap, error);
+      const auto json = json_writer.Write(
+        {variant, source.rows.get_index(i), source.values[i]}, heap, error);
       if (json) {
         data[i] = *json;
       } else {
@@ -511,7 +511,7 @@ class FromVariantCast {
     std::optional<Value> cast;
     TryCast([&] {
       const auto value = VariantUtils::ConvertVariantToValue(
-        variant, source.rows.get_index(i), source.values[i]);
+        {variant, source.rows.get_index(i), source.values[i]});
       cast = client ? value.TryCastAs(*client, result.GetType())
                     : value.DefaultTryCastAs(result.GetType());
       return true;
@@ -611,7 +611,7 @@ class FromVariantCast {
       default:
         return absl::StrCat(
           "Can't convert VARIANT(", magic_enum::enum_name(found), ") value '",
-          VariantUtils::ConvertVariantToValue(variant, row, value).ToString(),
+          VariantUtils::ConvertVariantToValue({variant, row, value}).ToString(),
           "'");
     }
   }

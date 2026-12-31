@@ -56,10 +56,9 @@ void VariantNormalizer::VisitMetadata(VariantLogicalType type_id,
   state.values_size++;
 }
 
-void VariantNormalizer::VisitArray(const UnifiedVariantVectorData& variant,
-                                   idx_t row,
-                                   const VariantNestedData& nested_data,
-                                   idx_t depth, VariantNormalizerState& state) {
+void VariantNormalizer::VisitArray(PlainVariantNode array, idx_t depth,
+                                   VariantNormalizerState& state) {
+  const auto nested_data = array.GetNestedData();
   WriteVarint(nested_data.child_count, state);
   if (!nested_data.child_count) {
     return;
@@ -69,9 +68,6 @@ void VariantNormalizer::VisitArray(const UnifiedVariantVectorData& variant,
   state.children_size += nested_data.child_count;
 
   for (idx_t i = 0; i < nested_data.child_count; i++) {
-    auto source_children_idx = nested_data.children_idx + i;
-    auto values_index = variant.GetValuesIndex(row, source_children_idx);
-
     //! Set the 'values_index' for the child, and set the 'keys_index' to NULL
     state.values_indexes[result_children_idx] = state.values_size;
     state.keys_index_validity.SetInvalid(state.children_offset +
@@ -79,8 +75,8 @@ void VariantNormalizer::VisitArray(const UnifiedVariantVectorData& variant,
     result_children_idx++;
 
     //! Visit the child value
-    VariantVisitor<VariantNormalizer>::Visit(variant, row, values_index,
-                                             depth + 1, state);
+    VariantVisitor<VariantNormalizer>::Visit(
+      array.GetChild(nested_data.children_idx + i), depth + 1, state);
   }
 }
 
@@ -101,9 +97,8 @@ static std::vector<uint32_t> SortedFields(uint32_t count, FIELD&& field,
 }
 
 template<typename FIELD>
-static void WriteOrderedObject(const UnifiedVariantVectorData& variant,
-                               idx_t row, uint32_t children_idx, uint32_t count,
-                               FIELD&& field, idx_t depth,
+static void WriteOrderedObject(PlainVariantNode object, uint32_t children_idx,
+                               uint32_t count, FIELD&& field, idx_t depth,
                                VariantNormalizerState& state) {
   VariantNormalizer::WriteVarint(count, state);
   if (!count) {
@@ -116,26 +111,25 @@ static void WriteOrderedObject(const UnifiedVariantVectorData& variant,
   state.keys_size += count;
   for (uint32_t i = 0; i < count; i++) {
     const auto source = children_idx + field(i);
-    const auto& key = variant.GetKey(row, variant.GetKeysIndex(row, source));
     state.keys_selvec.set_index(
       state.keys_offset + key_position,
-      VariantUtils::GetOrCreateIndex(state.dictionary, key));
+      VariantUtils::GetOrCreateIndex(state.dictionary,
+                                     object.GetChildKey(source)));
     state.values_indexes[child_position] = state.values_size;
     state.keys_indexes[child_position] = key_position;
     child_position++;
     key_position++;
-    VariantVisitor<VariantNormalizer>::Visit(
-      variant, row, variant.GetValuesIndex(row, source), depth + 1, state);
+    VariantVisitor<VariantNormalizer>::Visit(object.GetChild(source), depth + 1,
+                                             state);
   }
 }
 
 template<typename FIELD>
-static void WriteObject(const UnifiedVariantVectorData& variant, idx_t row,
-                        uint32_t children_idx, uint32_t count, FIELD&& field,
-                        idx_t depth, VariantNormalizerState& state) {
+static void WriteObject(PlainVariantNode object, uint32_t children_idx,
+                        uint32_t count, FIELD&& field, idx_t depth,
+                        VariantNormalizerState& state) {
   const auto key_of = [&](uint32_t child) {
-    return variant.GetKey(row, variant.GetKeysIndex(row, children_idx + child))
-      .AsView();
+    return object.GetChildKey(children_idx + child).AsView();
   };
   auto last = count > 1 ? key_of(field(0)) : std::string_view{};
   for (uint32_t i = 1; i < count; i++) {
@@ -143,33 +137,29 @@ static void WriteObject(const UnifiedVariantVectorData& variant, idx_t row,
     if (last >= key) {
       const auto fields = SortedFields(count, field, key_of);
       WriteOrderedObject(
-        variant, row, children_idx, static_cast<uint32_t>(fields.size()),
+        object, children_idx, static_cast<uint32_t>(fields.size()),
         [&](uint32_t at) { return fields[at]; }, depth, state);
       return;
     }
     last = key;
   }
-  WriteOrderedObject(variant, row, children_idx, count, field, depth, state);
+  WriteOrderedObject(object, children_idx, count, field, depth, state);
 }
 
-void VariantNormalizer::VisitObject(const UnifiedVariantVectorData& variant,
-                                    idx_t row,
-                                    const VariantNestedData& nested_data,
-                                    idx_t depth,
+void VariantNormalizer::VisitObject(PlainVariantNode object, idx_t depth,
                                     VariantNormalizerState& state) {
+  const auto nested_data = object.GetNestedData();
   WriteObject(
-    variant, row, nested_data.children_idx, nested_data.child_count,
+    object, nested_data.children_idx, nested_data.child_count,
     [](uint32_t i) { return i; }, depth, state);
 }
 
-void VariantNormalizer::WriteFields(const UnifiedVariantVectorData& variant,
-                                    idx_t row,
-                                    const VariantNestedData& nested_data,
+void VariantNormalizer::WriteFields(PlainVariantNode object,
                                     std::span<const uint32_t> fields,
                                     VariantNormalizerState& state) {
   VisitMetadata(VariantLogicalType::OBJECT, state);
   WriteObject(
-    variant, row, nested_data.children_idx,
+    object, object.GetNestedData().children_idx,
     static_cast<uint32_t>(fields.size()), [&](uint32_t i) { return fields[i]; },
     0, state);
 }
@@ -191,7 +181,8 @@ void VariantNormalizer::Normalize(const Vector& input, Vector& output) {
     input, variant, input.size(),
     [&](idx_t row) { return variant.RowIsValid(row); },
     [&](idx_t row, VariantNormalizerState& state) {
-      VariantVisitor<VariantNormalizer>::Visit(variant, row, 0, 0, state);
+      VariantVisitor<VariantNormalizer>::Visit(
+        PlainVariantNode(variant, row, 0), 0, state);
     },
     output);
 }

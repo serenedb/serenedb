@@ -257,16 +257,13 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
     [&](idx_t row, VariantNormalizerState& state) {
       for (auto& value : shredding.unshredded_values[row]) {
         value.target_value_index = state.values_size + 1;
+        const PlainVariantNode source(variant, row, value.source_value_index);
         if (value.unshredded_children.empty()) {
-          VariantVisitor<VariantNormalizer>::Visit(
-            variant, row, value.source_value_index, 0, state);
+          VariantVisitor<VariantNormalizer>::Visit(source, 0, state);
           continue;
         }
-        VariantNormalizer::WriteFields(
-          variant, row,
-          VariantUtils::DecodeNestedData(variant, row,
-                                         value.source_value_index),
-          value.unshredded_children, state);
+        VariantNormalizer::WriteFields(source, value.unshredded_children,
+                                       state);
       }
     },
     unshredded);

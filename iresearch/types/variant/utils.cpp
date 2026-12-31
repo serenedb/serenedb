@@ -79,9 +79,8 @@ void VariantUtils::FindChildValues(
   });
 }
 
-Value VariantUtils::ConvertVariantToValue(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_idx) {
-  return VariantVisitor<ValueConverter>::Visit(variant, row, values_idx, 0);
+Value VariantUtils::ConvertVariantToValue(PlainVariantNode variant) {
+  return VariantVisitor<ValueConverter>::Visit(variant, 0);
 }
 
 void VariantUtils::FinalizeVariantKeys(

@@ -109,6 +109,9 @@ class VariantNode {
  public:
   bool IsNull() const { return kind == Kind::NULL_VALUE; }
   bool IsMissing() const { return kind == Kind::MISSING; }
+  const PlainVariantNode* GetUnshredded() const {
+    return kind == Kind::UNSHREDDED ? &unshredded : nullptr;
+  }
 
   //! The logical type of the value the cursor points at
   VariantLogicalType GetTypeId() const {

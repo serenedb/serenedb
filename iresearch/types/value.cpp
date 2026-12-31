@@ -997,7 +997,7 @@ Value VariantValue::GetValue(const Value& variant_val) {
   RecursiveUnifiedVectorFormat format;
   Vector::RecursiveToUnifiedFormat(tmp, format);
   UnifiedVariantVectorData vector_data(format);
-  return VariantUtils::ConvertVariantToValue(vector_data, 0, 0);
+  return VariantUtils::ConvertVariantToValue({vector_data, 0, 0});
 }
 
 std::string VariantValue::GetKey(const Value& variant_val) {

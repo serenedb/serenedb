@@ -55,14 +55,11 @@ struct VariantNormalizerState {
 struct VariantNormalizer : VariantBlobWriter<VariantNormalizerState> {
   static void VisitMetadata(VariantLogicalType type_id,
                             VariantNormalizerState& state);
-  static void VisitArray(const UnifiedVariantVectorData& variant, idx_t row,
-                         const VariantNestedData& nested_data, idx_t depth,
+  static void VisitArray(PlainVariantNode array, idx_t depth,
                          VariantNormalizerState& state);
-  static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data, idx_t depth,
+  static void VisitObject(PlainVariantNode object, idx_t depth,
                           VariantNormalizerState& state);
-  static void WriteFields(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data,
+  static void WriteFields(PlainVariantNode object,
                           std::span<const uint32_t> fields,
                           VariantNormalizerState& state);
 

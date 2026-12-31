@@ -175,7 +175,7 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
     }
     default:
       ThrowMalformed(absl::StrCat("unsupported message type \"",
-                             std::string_view{&tag, 1}, "\""));
+                                  std::string_view{&tag, 1}, "\""));
   }
 }
 

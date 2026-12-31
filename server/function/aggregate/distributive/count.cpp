@@ -77,31 +77,9 @@ struct CountFunction : public BaseCountFunction {
   static inline void CountFlatLoop(STATE** IRS_RESTRICT states,
                                    const ValidityMask& mask, idx_t count) {
     if (mask.CanHaveNull()) {
-      idx_t base_idx = 0;
-      auto entry_count = ValidityMask::EntryCount(count);
-      for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-        auto validity_entry = mask.GetValidityEntry(entry_idx);
-        idx_t next =
-          std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-        if (ValidityMask::AllValid(validity_entry)) {
-          // all valid: perform operation
-          for (; base_idx < next; base_idx++) {
-            CountFunction::Operation(*states[base_idx]);
-          }
-        } else if (ValidityMask::NoneValid(validity_entry)) {
-          // nothing valid: skip all
-          base_idx = next;
-          continue;
-        } else {
-          // partially valid: need to check individual elements for validity
-          idx_t start = base_idx;
-          for (; base_idx < next; base_idx++) {
-            if (ValidityMask::RowIsValid(validity_entry, base_idx - start)) {
-              CountFunction::Operation(*states[base_idx]);
-            }
-          }
-        }
-      }
+      mask.ForEachValidRow(0, count, [&](idx_t row) IRS_FORCE_INLINE {
+        CountFunction::Operation(*states[row]);
+      });
     } else {
       for (idx_t i = 0; i < count; i++) {
         CountFunction::Operation(*states[i]);

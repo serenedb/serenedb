@@ -85,42 +85,17 @@ class AggregateExecutor {
                                    AggregateInputData& aggr_input_data,
                                    STATE_TYPE** IRS_RESTRICT states,
                                    const ValidityMask& mask, idx_t count) {
+    AggregateUnaryInput input(aggr_input_data, mask);
+    const auto update = [&](idx_t row) IRS_FORCE_INLINE {
+      input.input_idx = row;
+      OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(*states[row],
+                                                         idata[row], input);
+    };
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
-      AggregateUnaryInput input(aggr_input_data, mask);
-      auto& base_idx = input.input_idx;
-      base_idx = 0;
-      auto entry_count = ValidityMask::EntryCount(count);
-      for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-        auto validity_entry = mask.GetValidityEntry(entry_idx);
-        idx_t next =
-          std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-        if (ValidityMask::AllValid(validity_entry)) {
-          // all valid: perform operation
-          for (; base_idx < next; base_idx++) {
-            OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-              *states[base_idx], idata[base_idx], input);
-          }
-        } else if (ValidityMask::NoneValid(validity_entry)) {
-          // nothing valid: skip all
-          base_idx = next;
-          continue;
-        } else {
-          // partially valid: need to check individual elements for validity
-          idx_t start = base_idx;
-          for (; base_idx < next; base_idx++) {
-            if (ValidityMask::RowIsValid(validity_entry, base_idx - start)) {
-              OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-                *states[base_idx], idata[base_idx], input);
-            }
-          }
-        }
-      }
+      mask.ForEachValidRow(0, count, update);
     } else {
-      AggregateUnaryInput input(aggr_input_data, mask);
-      auto& i = input.input_idx;
-      for (i = 0; i < count; i++) {
-        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(*states[i], idata[i],
-                                                           input);
+      for (idx_t row = 0; row < count; row++) {
+        update(row);
       }
     }
   }

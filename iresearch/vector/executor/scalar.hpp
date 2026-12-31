@@ -131,31 +131,6 @@ struct ScalarExecutor {
     return result_validity;
   }
 
-  template<typename FUNC>
-  [[gnu::always_inline]] static inline void ForEachValidRow(
-    const ValidityMask& validity, idx_t begin, idx_t end, FUNC&& execute_row) {
-    for (auto row = begin; row < end;) {
-      const auto validity_entry =
-        validity.GetValidityEntry(row / ValidityMask::BITS_PER_VALUE);
-      const auto start = row;
-      const auto next =
-        std::min<idx_t>(start + ValidityMask::BITS_PER_VALUE, end);
-      if (ValidityMask::AllValid(validity_entry)) {
-        for (; row < next; row++) {
-          execute_row(row);
-        }
-      } else if (ValidityMask::NoneValid(validity_entry)) {
-        row = next;
-      } else {
-        for (; row < next; row++) {
-          if (ValidityMask::RowIsValid(validity_entry, row - start)) {
-            execute_row(row);
-          }
-        }
-      }
-    }
-  }
-
   template<typename ADAPTER>
   static constexpr bool TAKES_BATCHES = requires { &ADAPTER::Batch; };
 
@@ -220,11 +195,11 @@ struct ScalarExecutor {
         continue;
       }
       refusals++;
-      ForEachValidRow(result_validity, begin, end,
-                      [&](idx_t row) __attribute__((always_inline)) {
-                        result_data[row] = adapter.Operation(
-                          result_validity, row, values[row - begin]);
-                      });
+      result_validity.ForEachValidRow(
+        begin, end, [&](idx_t row) IRS_FORCE_INLINE {
+          result_data[row] =
+            adapter.Operation(result_validity, row, values[row - begin]);
+        });
     }
   }
 
@@ -297,7 +272,7 @@ struct ScalarExecutor {
           std::get<Is>(input_data)[InputIndex<Is, CONSTANT_MASK>(row)]...);
       };
       if (result_validity.CanHaveNull()) {
-        ForEachValidRow(result_validity, 0, count, execute_row);
+        result_validity.ForEachValidRow(0, count, execute_row);
       } else {
         for (idx_t row = 0; row < count; row++) {
           execute_row(row);

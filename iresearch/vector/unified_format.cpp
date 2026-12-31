@@ -42,4 +42,19 @@ UnifiedVectorFormat& UnifiedVectorFormat::operator=(
   return *this;
 }
 
+idx_t UnifiedVectorFormat::SelectValid(const SelectionVector& rows,
+                                       const idx_t count,
+                                       SelectionVector& valid) const {
+  if (!rows.IsSet() && !sel->IsSet()) {
+    return valid.SelectMask(validity.GetData(), count);
+  }
+  idx_t valid_count = 0;
+  for (idx_t i = 0; i < count; i++) {
+    const auto row = rows.get_index(i);
+    valid.AppendIf(valid_count, row,
+                   validity.RowIsValidUnsafe(sel->get_index(row)));
+  }
+  return valid_count;
+}
+
 }  // namespace duckdb

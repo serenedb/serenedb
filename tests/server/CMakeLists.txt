@@ -73,6 +73,7 @@ add_library(
     formats/arrow/arrow_nested_scan_test.cpp
     formats/arrow/arrow_roundtrip_test.cpp
     formats/arrow/extension_test.cpp
+    formats/arrow/format_test.cpp
     formats/arrow/scan_test.cpp
     formats/copy/async_file_writer_test.cpp
     formats/copy/from_test.cpp
@@ -85,6 +86,7 @@ add_library(
     formats/parquet/decoder_test.cpp
     formats/parquet/metadata_cache_size_test.cpp
     formats/parquet/metadata_cache_test.cpp
+    formats/parquet/read_ahead_test.cpp
     formats/parquet/variant_decoder_test.cpp
     formats/protobuf_test.cpp
     formats/rows/boundary_test.cpp

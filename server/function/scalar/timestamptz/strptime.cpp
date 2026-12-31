@@ -469,43 +469,17 @@ bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
 }
 
 struct ICUStrftime : public ICUDateFunc {
-  static string_t Operation(Calendar* calendar, timestamp_tz_t input,
-                            const char* tz_name, StrfTimeFormat& format,
-                            Vector& result) {
+  template<typename T>
+  static string_t Operation(Calendar* calendar, T input, const char* tz_name,
+                            const StrfTimeFormat& format, StringHeap& heap) {
     // Get the parts in the given time zone
-    uint64_t micros = SetTime(calendar, input);
-
-    int32_t data[8];
-    data[0] = ExtractField(
-      calendar, CAL_EXTENDED_YEAR);  // strftime doesn't understand eras.
-    data[1] = ExtractField(calendar, CAL_MONTH) + 1;
-    data[2] = ExtractField(calendar, CAL_DATE);
-    data[3] = ExtractField(calendar, CAL_HOUR_OF_DAY);
-    data[4] = ExtractField(calendar, CAL_MINUTE);
-    data[5] = ExtractField(calendar, CAL_SECOND);
-    data[6] = UnsafeNumericCast<int32_t>(
-      ExtractField(calendar, CAL_MILLISECOND) * Interval::MICROS_PER_MSEC +
-      micros);
-
-    data[7] = ExtractField(calendar, CAL_ZONE_OFFSET) +
-              ExtractField(calendar, CAL_DST_OFFSET);
-    data[7] /= Interval::MSECS_PER_SEC;
-
-    const auto date = Date::FromDate(data[0], data[1], data[2]);
-
-    const auto len = format.GetLength(date, data, tz_name);
-    string_t target = StringVector::EmptyString(result, len);
-    format.FormatString(date, data, tz_name, target.GetDataWriteable());
-    target.Finalize();
-
-    return target;
-  }
-
-  static string_t Operation(Calendar* calendar, timestamp_tz_ns_t input,
-                            const char* tz_name, StrfTimeFormat& format,
-                            Vector& result) {
-    // Get the parts in the given time zone
-    uint64_t nanos = SetTimeNS(calendar, input);
+    const uint64_t nanos = [&] {
+      if constexpr (std::is_same_v<T, timestamp_tz_ns_t>) {
+        return SetTimeNS(calendar, input);
+      } else {
+        return SetTime(calendar, input) * Interval::NANOS_PER_MICRO;
+      }
+    }();
 
     int32_t data[8];
     data[0] = ExtractField(
@@ -524,13 +498,7 @@ struct ICUStrftime : public ICUDateFunc {
     data[7] /= Interval::MSECS_PER_SEC;
 
     const auto date = Date::FromDate(data[0], data[1], data[2]);
-
-    const auto len = format.GetLength(date, data, tz_name);
-    string_t target = StringVector::EmptyString(result, len);
-    format.FormatStringNS(date, data, tz_name, target.GetDataWriteable());
-    target.Finalize();
-
-    return target;
+    return format.FormatRow(date, data, tz_name, heap);
   }
 
   template<typename T, bool FORMAT_FIRST>
@@ -547,6 +515,7 @@ struct ICUStrftime : public ICUDateFunc {
     const auto zone = offset ? absl::StrCat("GMT", Time::UTCOffsetText(*offset))
                              : info.tz_setting;
     const auto tz_name = zone.c_str();
+    auto& heap = StringVector::GetStringHeap(result);
 
     if (fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       // Common case of constant part.
@@ -560,7 +529,7 @@ struct ICUStrftime : public ICUDateFunc {
         ConstantVector::GetData<string_t>(fmt_arg)->AsView(), format);
 
       auto row = [&](T input) {
-        return Operation(calendar.get(), input, tz_name, format, result);
+        return Operation(calendar.get(), input, tz_name, format, heap);
       };
       if (ICUScalarFast::TryStrftime<T>(info, src_arg, args.size(), format,
                                         tz_name, result, row)) {
@@ -570,14 +539,14 @@ struct ICUStrftime : public ICUDateFunc {
         if (input.IsFinite()) {
           return row(input);
         } else {
-          return StringVector::AddString(result, Date::ToInfinity(input));
+          return heap.AddString(Date::ToInfinity(input));
         }
       });
     } else {
       auto row = [&](T input, string_t format_specifier) {
         StrfTimeFormat format;
         StrTimeFormat::ParseOrThrow(format_specifier.AsView(), format);
-        return Operation(calendar.get(), input, tz_name, format, result);
+        return Operation(calendar.get(), input, tz_name, format, heap);
       };
       if (ICUScalarFast::TryStrftimeDynamic<T>(
             info, src_arg, fmt_arg, args.size(), tz_name, result, row)) {
@@ -588,7 +557,7 @@ struct ICUStrftime : public ICUDateFunc {
           if (input.IsFinite()) {
             return row(input, format_specifier);
           } else {
-            return StringVector::AddString(result, Date::ToInfinity(input));
+            return heap.AddString(Date::ToInfinity(input));
           }
         });
     }

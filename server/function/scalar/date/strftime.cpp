@@ -12,6 +12,8 @@
 #include <absl/algorithm/container.h>
 
 #include <cctype>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -68,9 +70,8 @@ std::unique_ptr<FunctionData> StrfTimeBindFunction(
   return std::make_unique<StrfTimeBindData>(format, format_string, is_null);
 }
 
-template<bool REVERSED>
-void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
-                          Vector& result) {
+template<typename T, bool REVERSED>
+void StrfTimeFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -78,38 +79,37 @@ void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
     ConstantVector::SetNull(result, count_t(args.size()));
     return;
   }
-  info.format.ConvertDateVector(args.data[REVERSED ? 1 : 0], result);
+  const auto& input = args.data[REVERSED ? 1 : 0];
+  if constexpr (std::is_same_v<T, date_t>) {
+    info.format.ConvertDateVector(input, result);
+  } else if constexpr (std::is_same_v<T, timestamp_ns_t>) {
+    info.format.ConvertTimestampNSVector(input, result);
+  } else {
+    FastStrftime fast;
+    if (fast.Compile(info.format_string)) {
+      fast.Execute(input, result);
+      return;
+    }
+    info.format.ConvertTimestampVector(input, result);
+  }
 }
 
-template<bool REVERSED>
-void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
-  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
-
-  if (info.is_null) {
-    ConstantVector::SetNull(result, count_t(args.size()));
-    return;
-  }
-  FastStrftime fast;
-  if (fast.Compile(info.format_string)) {
-    fast.Execute(args.data[REVERSED ? 1 : 0], result);
-    return;
-  }
-  info.format.ConvertTimestampVector(args.data[REVERSED ? 1 : 0], result);
-}
-
-template<bool REVERSED>
-void StrfTimeFunctionTimestampNS(DataChunk& args, ExpressionState& state,
-                                 Vector& result) {
-  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
-
-  if (info.is_null) {
-    ConstantVector::SetNull(result, count_t(args.size()));
-    return;
-  }
-  info.format.ConvertTimestampNSVector(args.data[REVERSED ? 1 : 0], result);
+template<typename T>
+void AddStrfTimeOrders(ScalarFunctionSet& set, const LogicalType& type) {
+  ScalarFunction data_format({}, LogicalType::VARCHAR,
+                             StrfTimeFunction<T, false>,
+                             StrfTimeBindFunction<false>);
+  data_format.GetSignature()
+    .AddParameter("data", type)
+    .AddParameter("format", LogicalType::VARCHAR);
+  set.AddFunction(std::move(data_format));
+  ScalarFunction format_data({}, LogicalType::VARCHAR,
+                             StrfTimeFunction<T, true>,
+                             StrfTimeBindFunction<true>);
+  format_data.GetSignature()
+    .AddParameter("format", LogicalType::VARCHAR)
+    .AddParameter("data", type);
+  set.AddFunction(std::move(format_data));
 }
 
 struct StrpTimeBindData : public FunctionData {
@@ -264,58 +264,29 @@ struct StrpTimeFunction {
   }
 };
 
+void AddStrpTimeFormats(ScalarFunctionSet& set,
+                        const scalar_function_t& callback,
+                        std::string_view list_name) {
+  const auto add = [&](std::string_view name, const LogicalType& type) {
+    ScalarFunction function({}, LogicalType::ANY, callback,
+                            StrpTimeFunction::Bind);
+    function.GetSignature()
+      .AddParameter("text", LogicalType::VARCHAR)
+      .AddParameter(name, type);
+    function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+    set.AddFunction(std::move(function));
+  };
+  add("format", LogicalType::VARCHAR);
+  add(list_name, LogicalType::LIST(LogicalType::VARCHAR));
+}
+
 }  // namespace
 
 ScalarFunctionSet StrfTimeFun::GetFunctions() {
   ScalarFunctionSet strftime("strftime");
-
-  ScalarFunction data_format({}, LogicalType::VARCHAR,
-                             StrfTimeFunctionDate<false>,
-                             StrfTimeBindFunction<false>);
-  data_format.GetSignature()
-    .AddParameter("data", LogicalType::DATE)
-    .AddParameter("format", LogicalType::VARCHAR);
-  strftime.AddFunction(data_format);
-
-  ScalarFunction format_data({}, LogicalType::VARCHAR,
-                             StrfTimeFunctionDate<true>,
-                             StrfTimeBindFunction<true>);
-  format_data.GetSignature()
-    .AddParameter("format", LogicalType::VARCHAR)
-    .AddParameter("data", LogicalType::DATE);
-  strftime.AddFunction(format_data);
-
-  ScalarFunction ts_data_format({}, LogicalType::VARCHAR,
-                                StrfTimeFunctionTimestamp<false>,
-                                StrfTimeBindFunction<false>);
-  ts_data_format.GetSignature()
-    .AddParameter("data", LogicalType::TIMESTAMP)
-    .AddParameter("format", LogicalType::VARCHAR);
-  strftime.AddFunction(ts_data_format);
-
-  ScalarFunction ts_format_data({}, LogicalType::VARCHAR,
-                                StrfTimeFunctionTimestamp<true>,
-                                StrfTimeBindFunction<true>);
-  ts_format_data.GetSignature()
-    .AddParameter("format", LogicalType::VARCHAR)
-    .AddParameter("data", LogicalType::TIMESTAMP);
-  strftime.AddFunction(ts_format_data);
-
-  ScalarFunction ts_ns_data_format({}, LogicalType::VARCHAR,
-                                   StrfTimeFunctionTimestampNS<false>,
-                                   StrfTimeBindFunction<false>);
-  ts_ns_data_format.GetSignature()
-    .AddParameter("data", LogicalType::TIMESTAMP_NS)
-    .AddParameter("format", LogicalType::VARCHAR);
-  strftime.AddFunction(ts_ns_data_format);
-
-  ScalarFunction ts_ns_format_data({}, LogicalType::VARCHAR,
-                                   StrfTimeFunctionTimestampNS<true>,
-                                   StrfTimeBindFunction<true>);
-  ts_ns_format_data.GetSignature()
-    .AddParameter("format", LogicalType::VARCHAR)
-    .AddParameter("data", LogicalType::TIMESTAMP_NS);
-  strftime.AddFunction(ts_ns_format_data);
+  AddStrfTimeOrders<date_t>(strftime, LogicalType::DATE);
+  AddStrfTimeOrders<timestamp_t>(strftime, LogicalType::TIMESTAMP);
+  AddStrfTimeOrders<timestamp_ns_t>(strftime, LogicalType::TIMESTAMP_NS);
 
   // throws for unsupported format specifiers
   strftime.SetFallible();
@@ -324,54 +295,19 @@ ScalarFunctionSet StrfTimeFun::GetFunctions() {
   });
   return strftime;
 }
+
 ScalarFunctionSet StrpTimeFun::GetFunctions() {
   ScalarFunctionSet strptime("strptime");
-
-  const auto list_type = LogicalType::LIST(LogicalType::VARCHAR);
-  auto fun =
-    ScalarFunction({}, LogicalType::ANY, StrpTimeFunction::Parse<timestamp_t>,
-                   StrpTimeFunction::Bind);
-  fun.GetSignature()
-    .AddParameter("text", LogicalType::VARCHAR)
-    .AddParameter("format", LogicalType::VARCHAR);
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetFallible();
-  strptime.AddFunction(fun);
-
-  fun =
-    ScalarFunction({}, LogicalType::ANY, StrpTimeFunction::Parse<timestamp_t>,
-                   StrpTimeFunction::Bind);
-  fun.GetSignature()
-    .AddParameter("text", LogicalType::VARCHAR)
-    .AddParameter("format-list", list_type);
-  fun.SetFallible();
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  strptime.AddFunction(fun);
+  AddStrpTimeFormats(strptime, StrpTimeFunction::Parse<timestamp_t>,
+                     "format-list");
+  strptime.SetFallible();
   return strptime;
 }
 
 ScalarFunctionSet TryStrpTimeFun::GetFunctions() {
   ScalarFunctionSet try_strptime("try_strptime");
-
-  const auto list_type = LogicalType::LIST(LogicalType::VARCHAR);
-  auto fun = ScalarFunction({}, LogicalType::ANY,
-                            StrpTimeFunction::TryParse<timestamp_t>,
-                            StrpTimeFunction::Bind);
-  fun.GetSignature()
-    .AddParameter("text", LogicalType::VARCHAR)
-    .AddParameter("format", LogicalType::VARCHAR);
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  try_strptime.AddFunction(fun);
-
-  fun = ScalarFunction({}, LogicalType::ANY,
-                       StrpTimeFunction::TryParse<timestamp_t>,
-                       StrpTimeFunction::Bind);
-  fun.GetSignature()
-    .AddParameter("text", LogicalType::VARCHAR)
-    .AddParameter("format", list_type);
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  try_strptime.AddFunction(fun);
-
+  AddStrpTimeFormats(try_strptime, StrpTimeFunction::TryParse<timestamp_t>,
+                     "format");
   return try_strptime;
 }
 

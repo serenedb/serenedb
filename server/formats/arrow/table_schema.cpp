@@ -67,7 +67,8 @@ LogicalType PlainTimestamp(char unit) {
 
 std::unique_ptr<ArrowType> DecimalOf(const ArrowFormat& format,
                                      std::string_view text) {
-  if (format.size > 38 || format.scale > format.size || format.bits > 128) {
+  if (format.size == 0 || format.size > 38 || format.scale > format.size ||
+      format.bits > 128) {
     throw NotImplementedException(
       "Unsupported Internal Arrow Type for Decimal %s", text);
   }

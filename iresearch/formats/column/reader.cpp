@@ -335,7 +335,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   if (block < s->advised_end || first.byte_size == 0) {
     return;
   }
-  const auto first_bytes = AheadBytes(block, *s, *file);
+  const auto first_bytes = AheadBytes(block, *s);
   if (first_bytes <= kTrustedRunBytes &&
       file->Warm(first.file_offset, first_bytes) == first_bytes) {
     auto end = block + 1;
@@ -344,7 +344,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     for (auto budget = kTrustedRunBytes - first_bytes; end < _segments.size();
          ++end) {
       const auto& next = _segments[end];
-      const auto bytes = AheadBytes(end, *s, *file);
+      const auto bytes = AheadBytes(end, *s);
       if (bytes > budget || file->Warm(next.file_offset, bytes) != bytes) {
         break;
       }
@@ -354,9 +354,10 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
         tail_bytes = bytes;
       }
     }
-    const auto& last = _segments[tail];
+    const auto last = _segments[tail].file_offset + tail_bytes -
+                      encoding::kReadSlack - 1;
     if (BytesInMemory(*file, first.file_offset, 1) &&
-        BytesInMemory(*file, last.file_offset + tail_bytes - 1, 1)) {
+        BytesInMemory(*file, last, 1)) {
       s->advised_end = end;
       return;
     }
@@ -389,7 +390,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   auto shared = std::numeric_limits<uint64_t>::max();
   auto b = block;
   do {
-    const auto bytes = AheadBytes(b, *s, *file);
+    const auto bytes = AheadBytes(b, *s);
     const bool reads_shared = ReadsShared(b, *s);
     const auto& m = _segments[b++];
     if (reads_shared && m.shared_offset != shared) {
@@ -424,11 +425,11 @@ bool ColumnReader::ReadsFront(size_t block, const ScanState& s) const noexcept {
          (!s.projected || Functions(block, *s.projected).reads_front);
 }
 
-uint64_t ColumnReader::AheadBytes(size_t block, const ScanState& s,
-                                  const duckdb::InputFile& file) const {
+uint64_t ColumnReader::AheadBytes(size_t block,
+                                  const ScanState& s) const noexcept {
   const auto& m = _segments[block];
   const auto bytes = ReadsFront(block, s) ? m.front_size : m.byte_size;
-  return bytes == 0 || file.IsMapped() ? bytes : bytes + encoding::kReadSlack;
+  return bytes == 0 ? 0 : bytes + encoding::kReadSlack;
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(

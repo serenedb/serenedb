@@ -1201,6 +1201,7 @@ class TextScan final : public SegmentScanState {
       return;
     }
     idx_t next = 0;
+    const bool bound_moves = _lookup && _lookup->bound;
     auto& codes = _part.Codes();
     const auto by_code = [&](const uint32_t* values, size_t size,
                              uint64_t* mask) {
@@ -1211,7 +1212,7 @@ class TextScan final : public SegmentScanState {
         return;
       }
       std::array<uint64_t, encoding::kMaskWords + 1> mask{};
-      if (!codes->Filter(piece.block, by_code, mask.data())) {
+      if (bound_moves || !codes->Filter(piece.block, by_code, mask.data())) {
         const bool whole = piece.rows == kBlockRows;
         _kept.Mask(whole ? Decode(first, count, piece)
                          : codes.Block(piece.block),

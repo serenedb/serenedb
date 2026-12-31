@@ -382,5 +382,22 @@
         "named": true
       }
     ]
+  },
+  {
+    "class": "CopyQueryNode",
+    "base": "QueryNode",
+    "enum": "COPY_QUERY_NODE",
+    "custom_implementation": true,
+    "write_only": true,
+    "members": [
+      {
+        "name": "info",
+        "type": "CopyInfo*",
+        "serialize_skip": true
+      }
+    ],
+    "constructor": [
+      "info"
+    ]
   }
 ]

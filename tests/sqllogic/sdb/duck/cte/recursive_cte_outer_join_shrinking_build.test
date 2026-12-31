@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: The build side of an outer join in a recursive query gets ten times smaller in every round
+
+statement ok
+CREATE TABLE fours AS SELECT 'key ' || i AS k, i AS v FROM range(0, 100000, 4) t(i);
+
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side';
+
+query
+WITH RECURSIVE r(i, step, k, v) AS (
+	SELECT 0, 1::BIGINT, k, NULL::BIGINT FROM range(100000) t(k)
+	UNION ALL
+	SELECT r.i + 1, r.step * 10, r.k, f.v
+	FROM fours f RIGHT JOIN r ON f.k = 'key ' || r.k
+	WHERE r.k % r.step = 0 AND r.i < 5
+)
+SELECT i, count(*), count(v), sum(k), sum(v) FROM r GROUP BY i ORDER BY i;
+----
+0	100000	0	4999950000	NULL
+1	100000	25000	4999950000	1249950000
+2	10000	5000	499950000	249950000
+3	1000	1000	49950000	49950000
+4	100	100	4950000	4950000
+5	10	10	450000	450000

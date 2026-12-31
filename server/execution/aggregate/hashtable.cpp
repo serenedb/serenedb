@@ -19,6 +19,7 @@
 #include <array>
 #include <bit>
 #include <span>
+#include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -73,7 +74,6 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
     context(context_p),
     radix_bits(radix_bits),
     count(0),
-    capacity(0),
     sink_count(0),
     skip_lookups(false),
     adopted_rows(false),
@@ -168,7 +168,7 @@ GroupedAggregateHashTable::TakePinnedData() {
 
 void GroupedAggregateHashTable::Abandon() {
   // Start over
-  ClearPointerTable();
+  pointer_table.Clear();
   count = 0;
   adopted_rows = false;
   new_rows_repeat = !new_rows.empty();
@@ -178,7 +178,7 @@ void GroupedAggregateHashTable::Abandon() {
 }
 
 void GroupedAggregateHashTable::Abandon(const idx_t new_capacity) {
-  if (new_capacity == capacity) {
+  if (new_capacity == Capacity()) {
     Abandon();
     return;
   }
@@ -332,8 +332,8 @@ void GroupedAggregateHashTable::Verify() {
     return;
   }
   idx_t total_count = 0;
-  for (idx_t i = 0; i < capacity; i++) {
-    const auto& entry = entries[i];
+  for (idx_t i = 0; i < Capacity(); i++) {
+    const auto& entry = pointer_table.Entries()[i];
     if (!entry.IsOccupied()) {
       continue;
     }
@@ -347,6 +347,8 @@ void GroupedAggregateHashTable::Verify() {
 
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
                                            const idx_t max_count) const {
+  const auto* const entries = pointer_table.Entries();
+  const auto capacity = Capacity();
   idx_t found = 0;
   for (idx_t i = 0; i < capacity && found < max_count; i++) {
     rows[found] = entries[i].GetPointerOrNull();
@@ -363,24 +365,18 @@ idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
 
 void GroupedAggregateHashTable::Resize(idx_t size) {
   D_ASSERT(std::has_single_bit(size));
-  if (Count() != 0 && size < capacity) {
+  if (Count() != 0 && size < Capacity()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot downsize a non-empty hash table!"));
   }
   D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
-  auto old_hash_map = std::move(hash_map);
-  const auto old_entries = entries;
-  const auto old_capacity = capacity;
-  capacity = size;
-  hash_map = buffer_manager.GetBufferAllocator().TryAllocateHuge(
-    capacity * sizeof(ht_entry_t));
-  entries = reinterpret_cast<ht_entry_t*>(hash_map.get());
-  ClearPointerTable();
-  bitmask = capacity - 1;
+  const auto old_table = std::exchange(pointer_table, {});
+  pointer_table.Allocate(buffer_manager.GetBufferAllocator(), size);
+  pointer_table.Clear();
 
   if (Count() != 0 && adopted_rows) {
-    ReinsertEntries(old_entries, old_capacity);
+    ReinsertEntries(old_table.Entries(), old_table.Capacity());
   } else if (Count() != 0) {
     partitioned_data->FlushAppendState(partitioned_append);
     ReinsertTuples(*partitioned_data);
@@ -406,8 +402,10 @@ IRS_FORCE_INLINE void GroupedAggregateHashTable::InsertRow(
   const auto salt = ht_entry_t::ExtractSalt(hash);
 
   // Find an empty entry
-  auto ht_offset = ApplyBitMask(hash);
-  D_ASSERT(ht_offset == hash % capacity);
+  auto* const entries = pointer_table.Entries();
+  const auto bitmask = pointer_table.Mask();
+  auto ht_offset = hash & bitmask;
+  D_ASSERT(ht_offset == hash % Capacity());
   while (entries[ht_offset].IsOccupied()) {
     SaltIncrementAndWrap(ht_offset, salt, bitmask);
   }
@@ -894,7 +892,7 @@ bool GroupedAggregateHashTable::UpdateAggregatesClustered(
   }
   ClusteredAggr clustered;
   if (ht_offsets_valid) {
-    if (capacity >= ClusteredAggr::MAX_GID_COUNT) {
+    if (Capacity() >= ClusteredAggr::MAX_GID_COUNT) {
       return false;
     }
     if (!clustered_state.TryBuild(
@@ -902,6 +900,7 @@ bool GroupedAggregateHashTable::UpdateAggregatesClustered(
       return false;
     }
     const auto aggr_offset = layout_ptr->GetAggrOffset();
+    const auto* const entries = pointer_table.Entries();
     clustered.InitializeStates([&](uint64_t gid) {
       auto slot = static_cast<idx_t>(gid);
       return entries[slot].GetPointer() + aggr_offset;
@@ -1068,12 +1067,15 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   // Need to fit the entire vector, and resize at threshold
   const auto chunk_size = groups.size();
   lookup_count += chunk_size;
-  if (Count() + chunk_size > capacity ||
+  if (Count() + chunk_size > Capacity() ||
       Count() + chunk_size > ResizeThreshold()) {
     Verify();
     Resize(
-      std::max(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
+      std::max(Capacity() * 2, MinimumCapacityForCount(Count() + chunk_size)));
   }
+  auto* const entries = pointer_table.Entries();
+  const auto capacity = Capacity();
+  const auto bitmask = pointer_table.Mask();
   D_ASSERT(
     capacity - Count() >=
     chunk_size);  // we need to be able to fit at least one vector of data
@@ -1133,7 +1135,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   for (idx_t r = 0; r < chunk_size; r++) {
     const auto& hash = hashes[r].GetValue();
     auto& ht_offset = ht_offsets[r];
-    ht_offset = ApplyBitMask(hash);
+    ht_offset = hash & bitmask;
     occupied_count += entries[ht_offset].IsOccupied();  // Lookup
     D_ASSERT(ht_offset == hash % capacity);
     hash_salts[r] = ht_entry_t::ExtractSalt(hash);
@@ -1315,9 +1317,12 @@ idx_t GroupedAggregateHashTable::LookupGroups(
   const auto addresses =
     FlatVector::GetDataMutable<data_ptr_t>(lookup_state.addresses);
 
+  auto* const entries = pointer_table.Entries();
+  const auto capacity = Capacity();
+  const auto bitmask = pointer_table.Mask();
   for (idx_t row_idx = 0; row_idx < chunk_size; row_idx++) {
     const auto hash = hashes[row_idx].GetValue();
-    ht_offsets[row_idx] = ApplyBitMask(hash);
+    ht_offsets[row_idx] = hash & bitmask;
     hash_salts[row_idx] = ht_entry_t::ExtractSalt(hash);
   }
 
@@ -1687,7 +1692,7 @@ GroupedAggregateHashTable::PartitionChunks::~PartitionChunks() {
 
 void GroupedAggregateHashTable::PartitionChunks::ClearTable() {
   if (ht.Count() != 0) {
-    ht.ClearPointerTable();
+    ht.pointer_table.Clear();
     ht.count = 0;
   }
 }
@@ -1876,8 +1881,10 @@ void GroupedAggregateHashTable::AdoptRows(
   static constexpr idx_t MOST_PREFETCHED_BYTES = 512;
   if (Count() + row_count > ResizeThreshold()) {
     Resize(
-      std::max(capacity * 2, MinimumCapacityForCount(Count() + row_count)));
+      std::max(Capacity() * 2, MinimumCapacityForCount(Count() + row_count)));
   }
+  auto* const entries = pointer_table.Entries();
+  const auto bitmask = pointer_table.Mask();
   const auto& keys = merge_buffers->keys;
   const auto prefetched_bytes =
     std::min(layout_ptr->GetRowWidth(), MOST_PREFETCHED_BYTES);
@@ -1890,7 +1897,7 @@ void GroupedAggregateHashTable::AdoptRows(
     const auto row = rows[i];
     const auto hash = Load<hash_t>(row + hash_offset);
     const auto salt = ht_entry_t::ExtractSalt(hash);
-    for (auto ht_offset = ApplyBitMask(hash);;
+    for (auto ht_offset = hash & bitmask;;
          SaltIncrementAndWrap(ht_offset, salt, bitmask)) {
       auto& entry = entries[ht_offset];
       if (!entry.IsOccupied()) {
@@ -2163,20 +2170,9 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   // count. This avoids clearing a large pointer table (O(max_capacity)) when
   // prior iterations processed few rows. The HT will grow during the iteration
   // if more groups are encountered.
-  const auto effective_capacity = MinimumCapacityForCount(prev_count);
-  if (!hash_map.IsSet() ||
-      hash_map.GetSize() < effective_capacity * sizeof(ht_entry_t)) {
-    Resize(effective_capacity);
-  } else {
-    // Logically shrink to effective_capacity: only zero the portion we need.
-    // Entries beyond effective_capacity are unreachable (bitmask limits all
-    // accesses), so leaving them uncleared is safe. The physical buffer is
-    // reused in place.
-    capacity = effective_capacity;
-    entries = reinterpret_cast<ht_entry_t*>(hash_map.get());
-    bitmask = capacity - 1;
-    ClearPointerTable();
-  }
+  pointer_table.Allocate(buffer_manager.GetBufferAllocator(),
+                         MinimumCapacityForCount(prev_count));
+  pointer_table.Clear();
 }
 
 }  // namespace duckdb

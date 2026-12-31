@@ -33,6 +33,7 @@
 #include "server/execution/join/chain_rule.hpp"
 #include "server/execution/join/perfect_hash_join_table.hpp"
 #include "server/execution/join/probe_spill.hpp"
+#include "server/execution/pointer_table.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
@@ -578,9 +579,14 @@ class JoinHashTable {
   //! elements of the chain
   std::atomic<bool> chains_longer_than_one{false};
 
+  //! The hash map of the HT, created after finalization
+  PointerTable pointer_table;
   //! Number of hash entries, direct-directory slots or bitmap words to
   //! initialize.
-  idx_t capacity = DConstants::INVALID_INDEX;
+  idx_t LookupEntryCount() const {
+    return perfect_hash_table ? perfect_hash_table->EntryCount()
+                              : pointer_table.Capacity();
+  }
   //! The total tuple size
   idx_t tuple_size{0};
   //! Next pointer offset in tuple, also used for the position of the hash,
@@ -599,9 +605,6 @@ class JoinHashTable {
   bool insert_duplicate_keys = true;
   std::optional<JoinChainRule> chain_rule;
   LongJoinChains long_chains;
-  //! Bitmask for getting relevant bits from the hashes to determine the
-  //! position
-  uint64_t bitmask = DConstants::INVALID_INDEX;
   //! Residual predicate to evaluate during probing
   optional_ptr<Expression> residual_predicate;
   //! Residual predicate mapping info
@@ -724,13 +727,9 @@ class JoinHashTable {
                     optional_ptr<const SelectionVector>& current_sel,
                     SelectionVector& sel, bool build_side);
 
-  unsafe_optional_ptr<ht_entry_t> GetEntries() {
-    D_ASSERT(hash_map.get());
-    return reinterpret_cast<ht_entry_t*>(hash_map.get());
-  }
   unsafe_optional_ptr<std::atomic<ht_entry_t>> GetAtomicEntries() {
-    D_ASSERT(hash_map.get());
-    return reinterpret_cast<std::atomic<ht_entry_t>*>(hash_map.get());
+    D_ASSERT(pointer_table.Entries());
+    return reinterpret_cast<std::atomic<ht_entry_t>*>(pointer_table.Entries());
   }
 
   idx_t SelectBuildMatches(std::span<const data_ptr_t> rows, idx_t& offset,
@@ -765,8 +764,6 @@ class JoinHashTable {
   //! chooses it.
   std::unique_ptr<PerfectHashJoinTable> perfect_hash_table;
 
-  //! The hash map of the HT, created after finalization
-  AllocatedData hash_map;
   //! Shift to align fully resident buckets with radix partitions; zero selects
   //! the external/low-bit layout.
   idx_t bucket_shift = 0;

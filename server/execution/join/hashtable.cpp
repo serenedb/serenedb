@@ -495,7 +495,7 @@ static idx_t ProbeForPointersBranching(
   unsafe_optional_ptr<ht_entry_t> entries, Vector& pointers_result_v,
   optional_ptr<const SelectionVector> row_sel, const idx_t count) {
   const auto hashes_dense = FlatVector::GetData<hash_t>(state.hashes_dense_v);
-  const auto bitmask = ht.bitmask;
+  const auto bitmask = ht.pointer_table.Mask();
   const auto pointers_result =
     FlatVector::GetDataMutable<data_ptr_t>(pointers_result_v);
   const auto ht_offsets_and_salts =
@@ -533,8 +533,9 @@ static idx_t ProbeForPointersBranchless(
   unsafe_optional_ptr<ht_entry_t> entries, Vector& pointers_result_v,
   optional_ptr<const SelectionVector> row_sel, const idx_t count) {
   const auto hashes_dense = FlatVector::GetData<hash_t>(state.hashes_dense_v);
-  const auto bitmask = ht.bitmask;
-  const auto prefetch = ht.capacity > JoinHashTable::PREFETCH_MIN_CAPACITY;
+  const auto bitmask = ht.pointer_table.Mask();
+  const auto prefetch =
+    ht.pointer_table.Capacity() > JoinHashTable::PREFETCH_MIN_CAPACITY;
   const auto dense_entries = state.dense_entries.get();
 
   // the initial entry of every row; a loop that only loads keeps many cache
@@ -684,7 +685,7 @@ static void GetRowPointersInternal(
   // already contain offsets and salt.
   const auto input_count = count;
   const auto bucket_shift = ht.GetBucketShift();
-  const auto bitmask = ht.bitmask;
+  const auto bitmask = ht.pointer_table.Mask();
   irs::Resolve(has_row_sel, [&]<bool HAS_SEL> IRS_FORCE_INLINE {
     irs::Resolve(bucket_shift != 0, [&]<bool HAS_SHIFT> IRS_FORCE_INLINE {
       DensifyHashes<HAS_SEL, HAS_SHIFT>(hashes_v, state.hashes_dense_v, row_sel,
@@ -864,8 +865,10 @@ void JoinHashTable::GetRowPointers(DataChunk& keys,
            hashes);
     }
   }
+  D_ASSERT(pointer_table.Entries());
   GetRowPointersInternal(keys, key_state, state, hashes, sel, count, *this,
-                         GetEntries(), pointers_result_v, match_sel, has_sel);
+                         pointer_table.Entries(), pointers_result_v, match_sel,
+                         has_sel);
 }
 
 static void HashKeys(std::span<const Vector> keys, idx_t size,
@@ -1417,7 +1420,7 @@ static void InsertHashesLoop(
   Vector& hashes_v, JoinHashTable::InsertState& state,
   const TupleDataCollection& data_collection, JoinHashTable& ht) {
   D_ASSERT(hashes_v.GetType().id() == LogicalType::HASH);
-  ApplyBitmaskAndGetSaltBuild(hashes_v, state.salt_v, ht.bitmask,
+  ApplyBitmaskAndGetSaltBuild(hashes_v, state.salt_v, ht.pointer_table.Mask(),
                               ht.GetBucketShift());
   const idx_t count = hashes_v.size();
 
@@ -1473,7 +1476,7 @@ static void InsertHashesLoop(
 
   // use the ht bitmask to make the modulo operation faster but keep the salt
   // bits intact
-  idx_t capacity_mask = ht.bitmask | ht_entry_t::SALT_MASK;
+  idx_t capacity_mask = ht.pointer_table.Mask() | ht_entry_t::SALT_MASK;
   const auto pointer_offset = ht.pointer_offset;
   while (remaining_count > 0) {
     idx_t salt_match_count = 0;
@@ -1846,15 +1849,14 @@ bool JoinHashTable::TryInitializePerfectHashTable() {
 void JoinHashTable::AllocatePointerTable(bool use_radix_layout) {
   long_chains.Clear();
   if (perfect_hash_table) {
-    hash_map.Reset();
-    capacity = perfect_hash_table->EntryCount();
+    pointer_table.Free();
     bucket_shift = 0;
   } else {
     AllocateHashMap(use_radix_layout);
   }
   const auto lookup_size = perfect_hash_table
                              ? perfect_hash_table->SizeInBytes()
-                             : capacity * sizeof(uint64_t);
+                             : pointer_table.Capacity() * sizeof(ht_entry_t);
   DUCKDB_LOG(
     context, PhysicalOperatorLogType, op, "JoinHashTable", "Build",
     {{"rows", absl::StrCat(data_collection->Count())},
@@ -1863,8 +1865,7 @@ void JoinHashTable::AllocatePointerTable(bool use_radix_layout) {
 }
 
 void JoinHashTable::AllocateHashMap(bool use_radix_layout) {
-  capacity = PointerTableCapacity(Count());
-  D_ASSERT(std::has_single_bit(capacity));
+  const auto capacity = PointerTableCapacity(Count());
 
   constexpr uint64_t MAX_HASHTABLE_CAPACITY = (1ULL << 48) - 1;
   if (capacity >= MAX_HASHTABLE_CAPACITY) {
@@ -1895,25 +1896,7 @@ void JoinHashTable::AllocateHashMap(bool use_radix_layout) {
     }
   }
 
-  if (hash_map.get()) {
-    // There is already a hash map
-    auto current_capacity = hash_map.GetSize() / sizeof(ht_entry_t);
-    if (capacity > current_capacity) {
-      // Need more space
-      hash_map = buffer_manager.GetBufferAllocator().TryAllocateHuge(
-        capacity * sizeof(ht_entry_t));
-    } else {
-      // Just use the current hash map
-      capacity = current_capacity;
-    }
-  } else {
-    // Allocate a hash map
-    hash_map = buffer_manager.GetBufferAllocator().TryAllocateHuge(
-      capacity * sizeof(ht_entry_t));
-  }
-  D_ASSERT(hash_map.GetSize() == capacity * sizeof(ht_entry_t));
-
-  bitmask = capacity - 1;
+  pointer_table.Allocate(buffer_manager.GetBufferAllocator(), capacity);
   const auto capacity_bits = RadixPartitioning::RadixBitsOfPowerOfTwo(capacity);
   bucket_shift =
     use_radix_layout && radix_bits > 0 && capacity_bits >= radix_bits
@@ -1928,12 +1911,11 @@ void JoinHashTable::InitializePointerTable(idx_t entry_idx_from,
     return;
   }
   // initialize HT with all-zero entries
-  auto entries = GetEntries();
-  std::fill_n(entries.get() + entry_idx_from, entry_idx_to - entry_idx_from,
-              ht_entry_t());
+  pointer_table.Clear(entry_idx_from, entry_idx_to);
   for (auto& filter : bloom_filters) {
     if (filter) {
-      filter->InitializeRange(entry_idx_from, entry_idx_to, capacity);
+      filter->InitializeRange(entry_idx_from, entry_idx_to,
+                              pointer_table.Capacity());
     }
   }
 }
@@ -1943,7 +1925,7 @@ void JoinHashTable::Finalize(
   optional_ptr<PrefixRangeBuildStates> prefix_range_states,
   bool prefix_range_parallel) {
   // Pointer table should be allocated
-  D_ASSERT(hash_map.get() || perfect_hash_table);
+  D_ASSERT(pointer_table.Entries() || perfect_hash_table);
 
   TupleDataChunkIterator iterator(
     *data_collection, TupleDataPinProperties::KEEP_EVERYTHING_PINNED,
@@ -2088,7 +2070,7 @@ bool JoinHashTable::TryEnableExactMembershipLookup() {
     // Unique build keys contribute at most one result, so exact membership
     // suffices without reading a row.
     membership_lookup = MembershipLookup::ENABLED;
-    hash_map.Reset();
+    pointer_table.Free();
     DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin",
                "Lookup", {{"backend", "membership"}});
     return true;
@@ -3561,7 +3543,7 @@ void JoinHashTable::Reset() {
   materialized_dictionary.reset();
   bucket_shift = 0;
   data_collection->Reset();
-  hash_map.Reset();
+  pointer_table.Free();
   perfect_hash_candidate.reset();
   perfect_hash_table.reset();
   current_partitions.SetAllInvalid(
@@ -3611,8 +3593,6 @@ void JoinHashTable::ResetForNewIterationSinglePartition() {
   build_state.reset();
   data_collection.reset();
   sink_collection.reset();
-  capacity = DConstants::INVALID_INDEX;
-  bitmask = DConstants::INVALID_INDEX;
   bucket_shift = 0;
   finalized = false;
   has_null = false;

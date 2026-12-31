@@ -1112,7 +1112,7 @@ class HashJoinTableInitEvent : public BasePipelineEvent {
  public:
   std::vector<std::shared_ptr<Task>> GetTasks() {
     auto& ht = *sink.hash_table;
-    const auto entry_count = ht.capacity;
+    const auto entry_count = ht.LookupEntryCount();
     auto& context = pipeline->GetClientContext();
     std::vector<std::shared_ptr<Task>> finalize_tasks;
     auto num_threads = NumericCast<idx_t>(sink.num_threads);
@@ -1143,7 +1143,8 @@ class HashJoinTableInitEvent : public BasePipelineEvent {
   }
 
   void ExecuteDirectly() {
-    sink.hash_table->InitializePointerTable(0, sink.hash_table->capacity);
+    sink.hash_table->InitializePointerTable(
+      0, sink.hash_table->LookupEntryCount());
   }
 
   void Schedule() override { SetTasks(GetTasks()); }
@@ -2112,7 +2113,7 @@ void HashJoinGlobalSourceState::PrepareBuild(HashJoinGlobalSinkState& sink) {
   }
 
   ht.AllocatePointerTable();
-  ht.InitializePointerTable(0, ht.capacity);
+  ht.InitializePointerTable(0, ht.LookupEntryCount());
 
   global_stage = HashJoinSourceStage::BUILD;
 }

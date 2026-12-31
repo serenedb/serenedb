@@ -86,6 +86,8 @@ TEST_F(ColumnPathsTest, DatesTimesDecimalsAndIds) { OtherTypeCases(Check); }
 
 TEST_F(ColumnPathsTest, Texts) { TextCases(Check); }
 
+TEST_F(ColumnPathsTest, TextsOfNumbersInAFrame) { ShapedTextCases(Check); }
+
 TEST_F(ColumnPathsTest, RowGroupsThatEndInsideAVector) {
   OddBlockCases(Check);
 }

@@ -303,6 +303,10 @@ TEST_F(CodecFilterTest, DatesTimesDecimalsAndIdsAnswerEveryForm) {
 
 TEST_F(CodecFilterTest, TextsAnswerEveryForm) { TextCases(Check); }
 
+TEST_F(CodecFilterTest, TextsOfNumbersInAFrameAnswerEveryForm) {
+  ShapedTextCases(Check);
+}
+
 TEST_F(CodecFilterTest, RowGroupsThatEndInsideAVectorAnswerEveryForm) {
   OddBlockCases(Check);
 }

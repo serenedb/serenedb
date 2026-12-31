@@ -252,6 +252,10 @@ TEST_F(ColumnFiltersTest, MovingBoundsAndMixedReadsOfTexts) {
   TextCases(Check);
 }
 
+TEST_F(ColumnFiltersTest, MovingBoundsAndMixedReadsOfNumbersInAFrame) {
+  ShapedTextCases(Check);
+}
+
 TEST_F(ColumnFiltersTest, MovingBoundsAndMixedReadsOfConstants) {
   ConstantCases(Check);
 }

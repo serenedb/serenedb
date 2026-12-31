@@ -257,6 +257,7 @@ TEST_F(DamagedPartsTest, BooleansOfTheWrongSizeAreRefused) {
 
 TEST_F(DamagedPartsTest, TextsOfTheWrongSizeAreRefused) {
   TextCases(Check<CheckSizes>);
+  ShapedTextCases(Check<CheckSizes>);
 }
 
 TEST_F(DamagedPartsTest, DatesDecimalsAndIdsOfTheWrongSizeAreRefused) {
@@ -277,6 +278,7 @@ TEST_F(DamagedPartsTest, BooleansUnderAWrongRowCountNeverReadOutside) {
 
 TEST_F(DamagedPartsTest, TextsUnderAWrongRowCountNeverReadOutside) {
   TextCases(Check<CheckCounts>);
+  ShapedTextCases(Check<CheckCounts>);
 }
 
 TEST_F(DamagedPartsTest, DatesDecimalsAndIdsUnderAWrongRowCountNeverReadOutside) {

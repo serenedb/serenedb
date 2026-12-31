@@ -544,6 +544,14 @@ inline void TextCases(const CheckCase& check) {
     return absl::StrCat(std::string_view{filler}.substr(0, 9 + g % 7),
                         Mix(g) % 10);
   });
+  text("the same letter with a number", All, [&](uint64_t g) {
+    return absl::StrCat(std::string(200, static_cast<char>('a' + g % 3)), g);
+  });
+  text("two thirds in no order", [](uint64_t g) { return Mix(g) % 3 != 0; },
+       [](uint64_t g) { return absl::StrCat("row ", Mix(g) % 5000, " of all"); });
+  text("a null after every few",
+       [](uint64_t g) { return g % 2048 % (3 + g / 2048) != 1; },
+       [](uint64_t g) { return absl::StrCat("text ", g, " between nulls"); });
   const auto blob = [&](std::string name, std::function<bool(uint64_t)> valid,
                         std::function<std::string(uint64_t)> value) {
     check({std::move(name), LogicalType::BLOB, std::move(valid),
@@ -565,6 +573,97 @@ inline void TextCases(const CheckCase& check) {
     return absl::StrCat(std::string(g % 9, '\xFF'), "row ", g % 400,
                         std::string(g % 4, '\xFF'));
   });
+}
+
+inline std::string Digits(uint64_t value, size_t width, uint64_t base,
+                          std::string_view digits) {
+  std::string out(width, digits[0]);
+  for (size_t at = width; at-- != 0; value /= base) {
+    out[at] = digits[value % base];
+  }
+  return out;
+}
+
+inline std::string Decimal(uint64_t value, size_t width) {
+  return Digits(value, width, 10, "0123456789");
+}
+
+inline std::string Hex(uint64_t value, size_t width) {
+  return Digits(value, width, 16, "0123456789abcdef");
+}
+
+inline void ShapedTextCases(const CheckCase& check) {
+  const auto text = [&](std::string name, std::function<bool(uint64_t)> valid,
+                        std::function<std::string(uint64_t)> value) {
+    check({std::move(name), LogicalType::VARCHAR, std::move(valid),
+           [value = std::move(value)](uint64_t g) { return Value{value(g)}; }});
+  };
+  const auto uuid = [](uint64_t g) {
+    return absl::StrCat(Hex(Mix(g), 8), "-", Hex(Mix(g + 1), 4), "-4",
+                        Hex(Mix(g + 2), 3), "-", Hex(Mix(g + 3), 4), "-",
+                        Hex(Mix(g + 4), 12));
+  };
+  const auto order = [](uint64_t g) {
+    return absl::StrCat("order/", Decimal(g * 37, 9), "/line-",
+                        Decimal(Mix(g) % 100, 2), "?ref=", Hex(Mix(g), 16));
+  };
+  text("ids", All, uuid);
+  text("ids with nulls", Periodic, uuid);
+  text("ids that repeat", Periodic,
+       [&](uint64_t g) { return uuid(Mix(g) % 900); });
+  text("ids in upper case", All, [](uint64_t g) {
+    return absl::StrCat("{", Digits(Mix(g), 16, 16, "0123456789ABCDEF"), "}");
+  });
+  text("ids of 32 letters", NullRuns, [](uint64_t g) {
+    return absl::StrCat(
+      Digits(Mix(g), 13, 32, "234567abcdefghijklmnopqrstuvwxyz"),
+      Digits(Mix(g + 1), 7, 32, "234567abcdefghijklmnopqrstuvwxyz"));
+  });
+  text("several numbers in a frame", Periodic, order);
+  text("times", All, [](uint64_t g) {
+    return absl::StrCat("2026-", Decimal(1 + g / 5000, 2), "-",
+                        Decimal(1 + g / 200 % 28, 2), " ",
+                        Decimal(g / 60 % 24, 2), ":", Decimal(g % 60, 2), ":",
+                        Decimal(Mix(g) % 60, 2), ".", Decimal(Mix(g) % 1000, 3),
+                        "+00");
+  });
+  text("nothing but digits", All,
+       [](uint64_t g) { return Decimal(Mix(g), 19); });
+  text("a digit at each end", Periodic, [](uint64_t g) {
+    return absl::StrCat(g % 10, " in the middle ", Mix(g) % 10);
+  });
+  for (const size_t width : {1, 7, 8, 9, 10, 17, 18, 20}) {
+    text(absl::StrCat(width, " digits"), All, [=](uint64_t g) {
+      return absl::StrCat("n", Decimal(Mix(g), width), "n");
+    });
+  }
+  text("a shape with others among them", Periodic, [&](uint64_t g) {
+    return Mix(g) % 9 == 0 ? absl::StrCat("no order at ", g) : order(g);
+  });
+  text("others at the ends of pages", All, [&](uint64_t g) {
+    const auto at = g % 1024;
+    return at == 0 || at == 127 || at == 128 || at == 1023
+             ? absl::StrCat(uuid(g), " and more")
+             : uuid(g);
+  });
+  text("others of the same size", All, [&](uint64_t g) {
+    auto out = order(g);
+    if (g % 100 == 7) {
+      out[Mix(g) % out.size()] = '~';
+    }
+    return out;
+  });
+  text("others that are empty or long", All, [&](uint64_t g) {
+    return g % 50 == 0   ? std::string{}
+           : g % 50 == 1 ? std::string(700, 'l')
+                         : uuid(g);
+  });
+  text("a shape that ends within the row group", All, [&](uint64_t g) {
+    return g % kRgSize < 3500 ? uuid(g) : absl::StrCat("then ", Mix(g));
+  });
+  check({"bytes of one shape", LogicalType::BLOB, Periodic, [&](uint64_t g) {
+           return Value::BLOB_RAW(absl::StrCat("\xFF\x01", uuid(g), "\x80"));
+         }});
 }
 
 inline void OddBlockCases(const CheckCase& check) {

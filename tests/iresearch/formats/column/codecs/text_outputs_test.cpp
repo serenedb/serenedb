@@ -196,6 +196,10 @@ TEST_F(TextOutputsTest, PointReadsAnswerLengthsOfTexts) {
 
 TEST_F(TextOutputsTest, LengthsAndSlicesOfEveryShape) { TextCases(Check); }
 
+TEST_F(TextOutputsTest, LengthsAndSlicesOfNumbersInAFrame) {
+  ShapedTextCases(Check);
+}
+
 TEST_F(TextOutputsTest, LengthsAndSlicesOfConstants) { ConstantCases(Check); }
 
 TEST_F(TextOutputsTest, LengthsAndSlicesOfRowGroupsThatEndInsideAVector) {

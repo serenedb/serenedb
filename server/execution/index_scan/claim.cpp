@@ -664,17 +664,19 @@ uint64_t CountDifferentRows(const ScanGlobalState& g) {
 }
 
 void SizeChunks(ScanGlobalState& g) {
-  constexpr uint64_t kChunksPerShare = 4;
-  constexpr uint64_t kChunksPerVector = 4;
   const auto& hint = *g.distinct_hint;
-  const auto first =
-    hint.limit < STANDARD_VECTOR_SIZE
-      ? hint.limit
-      : irs::math::DivCeil64(hint.limit, kChunksPerShare * g.workers);
-  g.largest_chunk = hint.ends_at_limit && first < STANDARD_VECTOR_SIZE
-                      ? STANDARD_VECTOR_SIZE / kChunksPerVector
-                      : STANDARD_VECTOR_SIZE;
-  g.first_chunk = std::min<duckdb::idx_t>(first, g.largest_chunk);
+  const auto share = irs::math::DivCeil64(hint.limit, g.workers);
+  const bool is_small = hint.limit < STANDARD_VECTOR_SIZE;
+  g.largest_chunk = STANDARD_VECTOR_SIZE;
+  if (hint.ends_at_limit) {
+    g.largest_chunk =
+      is_small ? STANDARD_VECTOR_SIZE / 4
+               : std::clamp<uint64_t>(share / 8, STANDARD_VECTOR_SIZE / 32,
+                                      STANDARD_VECTOR_SIZE);
+    g.short_chunks_until = std::min<uint64_t>(hint.limit, 2 * share);
+  }
+  g.first_chunk = std::min<uint64_t>(
+    is_small ? hint.limit : irs::math::DivCeil64(share, 4), g.largest_chunk);
 }
 
 struct PlacedRun {

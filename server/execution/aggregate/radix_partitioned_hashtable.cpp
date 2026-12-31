@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <array>
 #include <bit>
@@ -26,7 +25,6 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
@@ -52,7 +50,6 @@
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/sort/top_n_rows.hpp"
-#include "server/session/log_types.hpp"
 
 namespace duckdb {
 
@@ -2361,11 +2358,6 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   // Set size to 0 until the scan actually starts
   gstate.temporary_memory_state->SetZero();
   gstate.finalized = true;
-  DUCKDB_LOG(
-    context, PhysicalOperatorLogType, PhysicalHashAggregate::TYPE,
-    {{"Groups", absl::StrJoin(op.groups, "\n", ExpressionNameFormatter())}},
-    "RadixPartitionedHashTable", "Finalize",
-    {{"partitions", absl::StrCat(gstate.partitions.size())}});
 }
 
 //===--------------------------------------------------------------------===//

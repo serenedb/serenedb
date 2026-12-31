@@ -17,7 +17,6 @@
 
 #include <utility>
 
-#include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -29,7 +28,6 @@
 #include "server/execution/scan/execution_strategy.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
-#include "server/session/log_types.hpp"
 
 namespace duckdb {
 
@@ -137,10 +135,6 @@ class TableScanGlobalSourceState : public GlobalSourceState {
     input.distinct_hint = op.distinct_hint;
     global_state = op.function.init_global(context, input);
     max_threads = global_state ? global_state->MaxThreads() : 0;
-    if (op.distinct_hint) {
-      DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalTableScan",
-                 "Open", {{"threads", absl::StrCat(max_threads)}});
-    }
   }
 };
 

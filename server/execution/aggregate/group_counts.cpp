@@ -405,27 +405,21 @@ void GroupCounts::SumLoads(size_t range) {
 void GroupCounts::ChooseFirstBins() {
   SDB_PARK_ONCE_ON_FAILURE("pause_in_search_of_winners");
   _rows = absl::c_accumulate(_loads, uint64_t{0});
-  const uint64_t others = 3 * _rows / (2 * HashRun::kBins);
-  const bool has_heavy = _rounds.Start(_loads, _limit, others, others);
-  uint64_t taken = TakeBins();
-  if (has_heavy && taken > _rows / 2) {
-    _rounds.TakeAll();
-    taken = TakeBins();
-  }
-  PlanPasses(taken);
+  _usual_load = 2 * _rows / HashRun::kBins;
+  _rounds.Start(_loads, _limit, _usual_load, 3 * _usual_load / 4);
+  PlanPasses(TakeBins());
   _first_pass = std::make_unique<Pass>(0, _parts, _threads);
 }
 
 uint64_t GroupCounts::TakeBins() {
   const auto range = _rounds.Taken(KeyRank::CountOf(_floor));
-  const uint64_t usual_load = 2 * _rows / HashRun::kBins;
   uint64_t most_left_out = 0;
   size_t joined_bins = 0;
   uint64_t taken = 0;
   for (size_t bin = 0; bin < HashRun::kBins; ++bin) {
     const uint64_t load = _loads[bin];
     const bool takes = load >= range.low && load < range.high;
-    const bool joins = takes && load > usual_load;
+    const bool joins = takes && load > _usual_load;
     _bins.Set(bin, takes + joins);
     joined_bins += joins;
     taken += takes ? load : 0;

@@ -23,6 +23,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -963,16 +964,13 @@ std::string BoxRendererImplementation::FormatNumber(std::string_view input) {
     }
     character_count++;
   }
-  // find the position of the first thousand separator
-  idx_t separator_position = character_count % 3 == 0 ? 3 : character_count % 3;
   // now add the thousand separators
+  const auto digits = input.substr(0, character_count);
   std::string result;
-  for (idx_t c = 0; c < character_count; c++) {
-    if (c == separator_position && config.thousand_separator != '\0') {
-      result += config.thousand_separator;
-      separator_position += 3;
-    }
-    result += input[c];
+  if (config.thousand_separator != '\0') {
+    StringUtil::AppendDigitGroups(result, digits, config.thousand_separator);
+  } else {
+    result += digits;
   }
   // add any remaining characters
   for (idx_t c = character_count; c < input.size(); c++) {

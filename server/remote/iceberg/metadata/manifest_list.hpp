@@ -54,6 +54,7 @@ struct FieldSummary {
 struct IcebergManifestCounts {
  public:
   static IcebergManifestCounts Zero() { return {0, 0, 0, 0, 0, 0}; }
+  void Add(const IcebergManifestEntry& entry);
 
   bool FilesComplete() const {
     return added_files_count && existing_files_count && deleted_files_count;
@@ -185,38 +186,26 @@ struct IcebergManifestFile {
                                 std::span<const IcebergManifestEntry> entries);
 };
 
+struct IcebergFileMetrics {
+ public:
+  void Add(const IcebergDataFile& file);
+
+ public:
+  int64_t files_size = 0;
+  int64_t data_files = 0;
+  int64_t records = 0;
+  int64_t delete_files = 0;
+  int64_t position_delete_files = 0;
+  int64_t deletion_vectors = 0;
+  int64_t position_deletes = 0;
+  int64_t equality_delete_files = 0;
+  int64_t equality_deletes = 0;
+};
+
 //! Snapshot metrics gathered for a manifest
 struct IcebergManifestMetrics {
- public:
-  //! DELETE metrics
-  int64_t added_position_deletes = 0;  // added-position-deletes
-  int64_t added_deletion_vectors = 0;  // added-dvs
-  int64_t added_equality_deletes = 0;  // added-equality-deletes
-
-  int64_t removed_position_deletes = 0;  // removed-position-deletes
-  int64_t removed_deletion_vectors = 0;  // removed-dvs
-  int64_t removed_equality_deletes = 0;  // removed-equality-deletes
-
-  int64_t added_position_delete_files = 0;  // added-position-delete-files
-  int64_t added_equality_delete_files = 0;  // added-equality-delete-files
-  int64_t added_delete_files = 0;           // added-delete-files
-
-  int64_t removed_position_delete_files = 0;  // removed-position-delete-files
-  int64_t removed_equality_delete_files = 0;  // removed-equality-delete-files
-  int64_t removed_delete_files = 0;           // removed-delete-files
-
- public:
-  //! DATA metrics
-  int64_t added_data_files = 0;  // added-data-files
-  int64_t added_records = 0;     // added-records
-
-  int64_t deleted_data_files = 0;  // deleted-data-files
-  int64_t deleted_records = 0;     // deleted-records
-
- public:
-  //! Shared metrics
-  int64_t added_files_size = 0;
-  int64_t removed_files_size = 0;
+  IcebergFileMetrics added;
+  IcebergFileMetrics removed;
 };
 
 struct IcebergManifestListEntry {

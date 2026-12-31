@@ -110,24 +110,10 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
   return entry;
 }
 
-TZCalendar& ICUDateFunc::CalendarCacheState::GetTZCalendar(
-  const string_t& tz_id) {
-  auto& entry = GetEntry(tz_id);
-  if (!entry.calendar) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(entry.error));
-  }
-  return *entry.calendar;
-}
-
-const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
-  const string_t& tz_id) {
-  auto& entry = GetEntry(tz_id);
-  if (!entry.zone) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(entry.error));
-  }
-  return entry.zone.get();
+void ICUDateFunc::CalendarCacheState::ThrowUnknownZone(
+  const CacheEntry& entry) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(entry.error));
 }
 
 std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindCastZone(
@@ -218,23 +204,6 @@ bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
   return TryGetTime(calendar,
                     SetComponents(calendar, Timestamp::GetComponents(naive)),
                     result);
-}
-
-bool ICUDateFunc::TryGetTimeNS(Calendar* calendar, uint64_t nanos,
-                               timestamp_tz_ns_t& result) {
-  timestamp_tz_t tstz_micros;
-  if (!TryGetTime(calendar, nanos / Interval::NANOS_PER_MICRO, tstz_micros)) {
-    return false;
-  }
-
-  nanos %= Interval::NANOS_PER_MICRO;
-  timestamp_t us(tstz_micros);
-  timestamp_ns_t ns;
-  if (!Timestamp::TryFromTimestampNanos(us, nanos, ns)) {
-    return false;
-  }
-  result.value = ns.value;
-  return true;
 }
 
 uint64_t ICUDateFunc::SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date) {

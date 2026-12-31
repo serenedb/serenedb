@@ -131,21 +131,27 @@ struct ICUDateFunc : ICUHelpers {
       session.zone = info.zone;
     }
 
+    [[noreturn]] static void ThrowUnknownZone(const CacheEntry& entry);
+    static CacheEntry& CheckKnown(CacheEntry& entry) {
+      if (!entry.calendar) [[unlikely]] {
+        ThrowUnknownZone(entry);
+      }
+      return entry;
+    }
     //! Returns a calendar for the time zone. Throws for unknown zones.
-    TZCalendar& GetTZCalendar(const string_t& tz_id);
+    TZCalendar& GetTZCalendar(const string_t& tz_id) {
+      return *CheckKnown(GetEntry(tz_id)).calendar;
+    }
     Calendar* GetCalendar(const string_t& tz_id) {
       return GetTZCalendar(tz_id).GetCalendar();
     }
-    Calendar* TryGetCalendar(const string_t& tz_id) {
-      auto& entry = GetEntry(tz_id);
-      return entry.calendar ? entry.calendar->GetCalendar() : nullptr;
+    const TimestampTzZone* GetZone(const string_t& tz_id) {
+      return CheckKnown(GetEntry(tz_id)).zone.get();
     }
-    const TimestampTzZone* GetZone(const string_t& tz_id);
     const TimeZone* TryGetTimeZone(const string_t& tz_id) {
       return GetEntry(tz_id).tz.get();
     }
 
-    //! The time zone that a text names, or the session's if it names none
     CacheEntry& ZoneOfText(const string_t& tz_id) {
       return tz_id.GetSize() == 0 ? session : GetEntry(tz_id);
     }
@@ -187,9 +193,6 @@ struct ICUDateFunc : ICUHelpers {
                          timestamp_tz_t& result);
   //! Gets the timestamp from the calendar, throwing if it is not in range.
   static timestamp_tz_t GetTime(Calendar* calendar, uint64_t micros);
-  //! Gets the timestamp from the calendar, throwing if it is not in range.
-  static bool TryGetTimeNS(Calendar* calendar, uint64_t nanos,
-                           timestamp_tz_ns_t& result);
   //! Gets the timestamp from the calendar, assuming it is in range.
   static timestamp_tz_t GetTimeUnsafe(Calendar* calendar, uint64_t micros = 0);
   //! Sets the calendar to the timestamp, returning the unused ns part

@@ -13,6 +13,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/civil.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
@@ -55,81 +56,73 @@ struct ICUStrptime : public ICUDateFunc {
     }
   };
 
-  static uint64_t SetFields(Calendar* calendar, const ParseResult& parsed,
-                            const StrpTimeFormat& format, uint64_t fraction,
-                            uint64_t fraction_per_msec) {
-    // Get the parts in the current time zone
-    calendar->Set(CAL_EXTENDED_YEAR,
-                  parsed.data[0]);  // strptime doesn't understand eras
-    calendar->Set(CAL_MONTH, parsed.data[1] - 1);
-    calendar->Set(CAL_DATE, parsed.data[2]);
-    calendar->Set(CAL_HOUR_OF_DAY, parsed.data[3]);
-    calendar->Set(CAL_MINUTE, parsed.data[4]);
-    calendar->Set(CAL_SECOND, parsed.data[5]);
-    calendar->Set(CAL_MILLISECOND,
-                  UnsafeNumericCast<int32_t>(fraction / fraction_per_msec));
-
+  static bool TryResolve(CalendarCacheState::CacheEntry& entry,
+                         const ParseResult& parsed,
+                         const StrpTimeFormat& format, int32_t micros,
+                         timestamp_tz_t& result) {
+    const auto& [year, month, day, hour, minute, second, nanos, offset] =
+      parsed.data;
     // This overrides the TZ setting, so only use it if an offset was parsed.
-    if (format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET)) {
-      calendar->Set(
-        CAL_ZONE_OFFSET,
-        UnsafeNumericCast<int32_t>(parsed.data[7] * Interval::MSECS_PER_SEC));
-      calendar->Set(CAL_DST_OFFSET, 0);
-    } else {
-      calendar->Clear(CAL_ZONE_OFFSET);
-      calendar->Clear(CAL_DST_OFFSET);
+    const bool has_offset =
+      format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET);
+    const auto* const zone = entry.zone.get();
+    if (zone && !zone->Gregorian()) {
+      const TimestampComponents local{
+        .year = year,  // strptime doesn't understand eras
+        .month = month,
+        .day = day,
+        .hour = hour,
+        .minute = minute,
+        .second = second,
+        .microsecond = micros,
+        .nanosecond = 0,
+      };
+      auto* const calendar = entry.calendar->GetCalendar();
+      const auto rest = SetComponents(calendar, local);
+      if (has_offset) {
+        calendar->Set(CAL_ZONE_OFFSET,
+                      offset * int32_t(Interval::MSECS_PER_SEC));
+        calendar->Set(CAL_DST_OFFSET, 0);
+      }
+      return TryGetTime(calendar, rest, result);
     }
-    return fraction % fraction_per_msec;
-  }
-
-  static bool TryGetInstant(Calendar* calendar, const ParseResult& parsed,
-                            const StrpTimeFormat& format,
-                            timestamp_tz_t& result) {
-    return TryGetTime(calendar,
-                      SetFields(calendar, parsed, format, parsed.GetMicros(),
-                                Interval::MICROS_PER_MSEC),
-                      result);
-  }
-
-  static bool TryGetInstant(Calendar* calendar, const ParseResult& parsed,
-                            const StrpTimeFormat& format,
-                            timestamp_tz_ns_t& result) {
-    return TryGetTimeNS(calendar,
-                        SetFields(calendar, parsed, format, parsed.data[6],
-                                  Interval::NANOS_PER_MSEC),
-                        result);
-  }
-
-  static bool TryFromOffset(ParseResult& parsed, timestamp_tz_t& result) {
-    timestamp_t instant;
-    if (!parsed.TryTo(instant)) {
+    timestamp_t local;
+    if (!Timestamp::TryFromDatetime(
+          date_t(CivilToDays(year, month, day)),
+          Time::FromTime(hour, minute, second - offset, micros), local)) {
       return false;
     }
-    result.value = instant.value;
-    return true;
-  }
-
-  static bool TryFromOffset(ParseResult& parsed, timestamp_tz_ns_t& result) {
-    timestamp_ns_t instant;
-    if (!parsed.TryTo(instant)) {
-      return false;
+    if (has_offset) {
+      result = timestamp_tz_t(local);
+      return true;
     }
-    result.value = instant.value;
-    return true;
+    return TryFromNaive(zone, local, result);
   }
 
   template<typename T>
-  static bool TryGetWithoutCalendar(ParseResult& parsed,
-                                    const StrpTimeFormat& format,
-                                    bool gregorian, T& result) {
-    return gregorian && parsed.tz.empty() &&
-           format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET) &&
-           TryFromOffset(parsed, result);
+  static bool TryGetInstant(CalendarCacheState::CacheEntry& entry,
+                            const ParseResult& parsed,
+                            const StrpTimeFormat& format, T& result) {
+    if constexpr (std::is_same_v<T, timestamp_tz_ns_t>) {
+      constexpr auto NANOS_PER_MICRO = int32_t(Interval::NANOS_PER_MICRO);
+      timestamp_tz_t micros;
+      timestamp_ns_t nanos;
+      if (!TryResolve(entry, parsed, format, parsed.data[6] / NANOS_PER_MICRO,
+                      micros) ||
+          !Timestamp::TryFromTimestampNanos(
+            timestamp_t(micros), parsed.data[6] % NANOS_PER_MICRO, nanos)) {
+        return false;
+      }
+      result = T(nanos);
+      return true;
+    } else {
+      return TryResolve(entry, parsed, format, parsed.GetMicros(), result);
+    }
   }
 
   template<typename T>
   static T ParseOne(CalendarCacheState& cache, string_t input,
-                    std::span<const StrpTimeFormat> formats, bool gregorian) {
+                    std::span<const StrpTimeFormat> formats) {
     ParseResult parsed;
     for (auto& format : formats) {
       if (!format.Parse(input, parsed)) {
@@ -139,12 +132,8 @@ struct ICUStrptime : public ICUDateFunc {
         return T(parsed.ToTimestamp().value);
       }
       T result;
-      if (TryGetWithoutCalendar(parsed, format, gregorian, result)) {
-        return result;
-      }
-      if (!TryGetInstant(parsed.tz.empty() ? cache.GetBaseCalendar()
-                                           : cache.GetCalendar(parsed.tz),
-                         parsed, format, result)) {
+      if (!TryGetInstant(cache.CheckKnown(cache.ZoneOfText(parsed.tz)), parsed,
+                         format, result)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG(
@@ -171,16 +160,14 @@ struct ICUStrptime : public ICUDateFunc {
       *ExecuteFunctionState::GetFunctionState(state));
 
     D_ASSERT(args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR);
-    const auto gregorian = info.IsGregorian();
     UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
-      return ParseOne<T>(cache, input, info.formats, gregorian);
+      return ParseOne<T>(cache, input, info.formats);
     });
   }
 
   template<typename T>
   static std::optional<T> TryParseOne(CalendarCacheState& cache, string_t input,
-                                      std::span<const StrpTimeFormat> formats,
-                                      bool gregorian) {
+                                      std::span<const StrpTimeFormat> formats) {
     ParseResult parsed;
     for (auto& format : formats) {
       if (!format.Parse(input, parsed)) {
@@ -190,12 +177,8 @@ struct ICUStrptime : public ICUDateFunc {
         return T(parsed.ToTimestamp().value);
       }
       T result;
-      if (TryGetWithoutCalendar(parsed, format, gregorian, result)) {
-        return result;
-      }
-      auto calendar = parsed.tz.empty() ? cache.GetBaseCalendar()
-                                        : cache.TryGetCalendar(parsed.tz);
-      if (calendar && TryGetInstant(calendar, parsed, format, result)) {
+      auto& entry = cache.ZoneOfText(parsed.tz);
+      if (entry.calendar && TryGetInstant(entry, parsed, format, result)) {
         return result;
       }
     }
@@ -219,9 +202,8 @@ struct ICUStrptime : public ICUDateFunc {
     if (ConstantVector::IsNull(fmt_arg)) {
       ConstantVector::SetNull(result, count_t(args.size()));
     } else {
-      const auto gregorian = info.IsGregorian();
       UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
-        return TryParseOne<T>(cache, input, info.formats, gregorian);
+        return TryParseOne<T>(cache, input, info.formats);
       });
     }
   }
@@ -423,19 +405,15 @@ std::unique_ptr<FunctionData> BindZonedStrptime(
     input.GetClientContext(), std::move(formats));
 }
 
-TimestampTzReader::TimestampTzReader(ClientContext& context)
-  : TimestampTzReader(ICUDateFunc::BindData(context)) {}
-
 namespace {
 
 template<typename T, typename Read>
 bool TryReadText(ICUDateFunc::CalendarCacheState& calendars, string_t text,
-                 const StrpTimeFormat& format, bool gregorian,
-                 CastParameters& parameters, T& result, Read&& read) {
+                 const StrpTimeFormat& format, CastParameters& parameters,
+                 T& result, Read&& read) {
   std::optional<T> value;
   if (!format.Empty()) {
-    value =
-      ICUStrptime::TryParseOne<T>(calendars, text, {&format, 1}, gregorian);
+    value = ICUStrptime::TryParseOne<T>(calendars, text, {&format, 1});
   }
   if (!value) {
     value = read(calendars, text, parameters);
@@ -451,7 +429,7 @@ bool TryReadText(ICUDateFunc::CalendarCacheState& calendars, string_t text,
 bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
                                 timestamp_tz_t& result) {
   return TryReadText(
-    _calendars, text, format, _gregorian, _parameters, result,
+    _calendars, text, format, _parameters, result,
     [](auto& calendars, string_t input, CastParameters& parameters) {
       return ICUStrptime::VarcharToTimestampTZUS(calendars, input, parameters);
     });
@@ -460,7 +438,7 @@ bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
 bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
                                 timestamp_tz_ns_t& result) {
   return TryReadText(
-    _calendars, text, format, _gregorian, _parameters, result,
+    _calendars, text, format, _parameters, result,
     [](auto& calendars, string_t input, CastParameters& parameters) {
       return ICUStrptime::VarcharToTimestampTZNS(calendars, input, parameters);
     });

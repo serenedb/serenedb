@@ -26,7 +26,8 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -42,7 +43,8 @@ enum class ProtobufWireType : uint8_t {
 };
 
 [[noreturn]] inline void ThrowProtobufError(const char* what) {
-  throw InvalidInputException("Invalid Protobuf: %s", what);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                  ERR_MSG("Invalid Protobuf: ", what));
 }
 
 //! A message of Protocol Buffers' wire format, read field by field from bytes

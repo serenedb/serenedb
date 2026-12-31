@@ -19,9 +19,12 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -193,6 +196,9 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
     if (aggregate.GetFilter()) {
       auto& filtered_data = filter_set.GetFilterData(aggr_idx);
       chunk_count = filtered_data.ApplyFilter(input);
+      if (chunk_count == 0) {
+        continue;
+      }
 
       child_executor.SetChunk(filtered_data.filtered_payload);
     } else {
@@ -333,7 +339,9 @@ void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
 
       // Apply the filter before inserting into the hashtable
       auto& filtered_data = sink.execute_state.filter_set.GetFilterData(idx);
-      filtered_data.ApplyFilter(chunk);
+      if (filtered_data.ApplyFilter(chunk) == 0) {
+        continue;
+      }
 
       radix_table.Sink(context, filtered_data.filtered_payload, sink_input,
                        empty_chunk, distinct_filter);
@@ -722,13 +730,13 @@ void VerifyNullHandling(
       UnifiedVectorFormat vdata;
       chunk.data[aggr_idx].ToUnifiedFormat(vdata);
       if (vdata.validity.RowIsValid(vdata.sel->get_index(0))) {
-        throw InternalException(
-          "VerifyNullHandling failed for aggregate function %s: no rows were "
-          "aggregated but the result "
-          "is not NULL - aggregates with default NULL handling should return "
-          "NULL when no rows are "
-          "aggregated",
-          aggr.Function().GetName());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("VerifyNullHandling failed for aggregate function ",
+                  SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+                  ": no rows were aggregated but the result is not NULL - "
+                  "aggregates with default NULL handling should return NULL "
+                  "when no rows are aggregated"));
       }
     }
   }

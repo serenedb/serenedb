@@ -158,7 +158,7 @@ IRS_FORCE_INLINE void WriteRows(ListSegment* segment,
     const auto source = input.sel->get_index(offset + i);
     const bool valid = input.validity.RowIsValid(source);
     null_mask[first + i] = !valid;
-    write(source, first + i, valid);
+    write(i, source, first + i, valid);
   }
 }
 
@@ -170,11 +170,12 @@ void WritePrimitives(const ListSegmentFunctions&, ArenaAllocator&,
   auto* const values = ValuesOf<T>(segment);
   const auto* const input = UnifiedVectorFormat::GetData<T>(input_data.unified);
   WriteRows(segment, input_data.unified, offset, count,
-            [&](idx_t source, idx_t target, bool valid) IRS_FORCE_INLINE {
-              if (valid) {
-                Store<T>(input[source], data_ptr_cast(values + target));
-              }
-            });
+            [&](idx_t, idx_t source, idx_t target, bool valid)
+              IRS_FORCE_INLINE {
+                if (valid) {
+                  Store<T>(input[source], data_ptr_cast(values + target));
+                }
+              });
 }
 
 void WriteStrings(const ListSegmentFunctions& functions,
@@ -202,7 +203,7 @@ void WriteStrings(const ListSegmentFunctions& functions,
   auto child_segments = Load<LinkedList>(child_list);
   WriteRows(
     segment, input_data.unified, offset, count,
-    [&](idx_t source, idx_t target, bool valid) IRS_FORCE_INLINE {
+    [&](idx_t row, idx_t source, idx_t target, bool valid) IRS_FORCE_INLINE {
       // we can reconstruct the offset from the length
       const idx_t length = valid ? strings[source].GetSize() : 0;
       Store<uint64_t>(length, data_ptr_cast(lengths + target));
@@ -217,8 +218,7 @@ void WriteStrings(const ListSegmentFunctions& functions,
           HasRoom(child_segments)
             ? child_segments.last_segment
             : AddSegment(functions.child_functions.back(), allocator,
-                         child_segments,
-                         expected_bytes(target - segment->count, written));
+                         child_segments, expected_bytes(row, written));
         const auto copy_count =
           std::min<idx_t>(length - written, chars->capacity - chars->count);
         memcpy(CharsOf(chars) + chars->count, data + written, copy_count);
@@ -244,16 +244,17 @@ void WriteLists(const ListSegmentFunctions& functions,
   // writing all lists
   auto* const child_list = ChildListOf<true>(segment);
   auto child_segments = Load<LinkedList>(child_list);
-  WriteRows(segment, input_data.unified, offset, count,
-            [&](idx_t source, idx_t target, bool valid) IRS_FORCE_INLINE {
-              const auto list = valid ? lists[source] : list_entry_t(0, 0);
-              if (valid) {
-                functions.child_functions[0].AppendRows(
-                  allocator, child_segments, input_data.children.back(),
-                  list.offset, list.length);
-              }
-              Store<uint64_t>(list.length, data_ptr_cast(lengths + target));
-            });
+  WriteRows(
+    segment, input_data.unified, offset, count,
+    [&](idx_t, idx_t source, idx_t target, bool valid) IRS_FORCE_INLINE {
+      const auto list = valid ? lists[source] : list_entry_t(0, 0);
+      if (valid) {
+        functions.child_functions[0].AppendRows(allocator, child_segments,
+                                                input_data.children.back(),
+                                                list.offset, list.length);
+      }
+      Store<uint64_t>(list.length, data_ptr_cast(lengths + target));
+    });
   // store the updated linked list
   Store<LinkedList>(child_segments, child_list);
 }
@@ -270,7 +271,7 @@ void WriteArrays(const ListSegmentFunctions& functions,
   auto* const child_list = ChildListOf<false>(segment);
   auto child_segments = Load<LinkedList>(child_list);
   WriteRows(segment, input_data.unified, offset, count,
-            [&](idx_t source, idx_t, bool) IRS_FORCE_INLINE {
+            [&](idx_t, idx_t source, idx_t, bool) IRS_FORCE_INLINE {
               // Arrays require there to be values in the child even when the
               // entry is NULL.
               functions.child_functions[0].AppendRows(
@@ -286,7 +287,7 @@ void WriteStructs(const ListSegmentFunctions& functions,
                   RecursiveUnifiedVectorFormat& input_data, idx_t offset,
                   idx_t count) {
   WriteRows(segment, input_data.unified, offset, count,
-            [](idx_t, idx_t, bool) IRS_FORCE_INLINE {});
+            [](idx_t, idx_t, idx_t, bool) IRS_FORCE_INLINE {});
 
   // write the data of each of the children of the struct
   D_ASSERT(input_data.children.size() == functions.child_functions.size());
@@ -381,15 +382,17 @@ idx_t ScanStrings(const ListSegmentFunctions&, ListSegmentScanState& state,
           chars.offset = 0;
         }
       };
-      const auto* const null_mask = NullMaskOf(segment) + state.offset;
-      const auto* const lengths = ValuesOf<uint64_t>(segment) + state.offset;
+      const auto* const null_mask = NullMaskOf(segment);
+      const auto* const lengths = ValuesOf<uint64_t>(segment);
       for (idx_t i = 0; i < read_count; i++) {
-        if (null_mask[i]) {
+        const auto source = state.offset + i;
+        if (null_mask[source]) {
           validity.SetInvalid(target + i);
           continue;
         }
         auto& value = result_data[target + i];
-        const auto length = Load<uint64_t>(const_data_ptr_cast(lengths + i));
+        const auto length =
+          Load<uint64_t>(const_data_ptr_cast(lengths + source));
         if (chars.segment && chars.offset + length <= chars.segment->capacity) {
           // the string fits in the current segment - reference it directly
           // instead of copying

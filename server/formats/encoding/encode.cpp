@@ -26,6 +26,7 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/csv/fields.hpp"
 #include "simdutf.h"
@@ -44,16 +45,11 @@ namespace {
     const auto lead = static_cast<uint8_t>(utf8[at]);
     const idx_t length = irs::utf8_utils::ClassifyLead(lead).claimed;
     if (length > 2 || (length == 2 && lead > 0xC3)) {
-      std::string bytes;
-      for (idx_t i = at; i < at + length; i++) {
-        absl::StrAppend(
-          &bytes, i == at ? "0x" : " 0x",
-          absl::Hex(static_cast<uint8_t>(utf8[i]), absl::kZeroPad2));
-      }
       ThrowCopyError(
         ERRCODE_UNTRANSLATABLE_CHARACTER,
         absl::StrCat(
-          "character with byte sequence ", bytes,
+          "character with byte sequence ",
+          irs::utf8_utils::ByteSequence(utf8.substr(at, length)),
           " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
     }
     at += length;

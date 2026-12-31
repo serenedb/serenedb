@@ -1,0 +1,56 @@
+# description: GROUP BY finds runs of equal keys wherever they begin: behind rows of every chunk that don't repeat, in chunks that take turns with chunks without repeats, after many chunks without any and before as many, also with NULLs and texts, for keys alone, for counts and for sums
+
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE grt WITH (compaction_interval = 0) AS
+SELECT i, CASE WHEN i % 2048 < 100 THEN 1000000 + i ELSE i // 6 END AS hidden, CASE WHEN i % 2048 < 100 THEN i // 6 ELSE 1000000 + i END AS feint,
+  CASE WHEN i // 2048 % 2 = 0 THEN 1000000 + i ELSE i // 6 END AS in_turns, CASE WHEN i // 2048 % 12 <> 11 THEN 1000000 + i ELSE i // 6 END AS seldom,
+  CASE WHEN i < 100000 THEN 1000000 + i ELSE i // 6 END AS late, CASE WHEN i < 50000 THEN i // 6 ELSE 1000000 + i END AS early,
+  CASE WHEN hash(i) % 6 = 0 THEN i - 1 ELSE i END AS one_in_six, CASE WHEN hash(i) % 3 = 0 THEN i - 1 ELSE i END AS one_in_three, i // 2 AS pairs, i // 3 AS threes, i % 1000 AS v
+FROM generate_series(0, 149999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) grt
+
+statement ok
+CREATE TABLE grt_mixed WITH (compaction_interval = 0) AS SELECT * FROM grt ORDER BY hash(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) grt_mixed
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads}
+
+foreach column hidden feint in_turns seldom late early one_in_six one_in_three pairs threes
+
+foreach key ${column} ${column}//5*5+nullif(${column}%5,2) 'number'||${column} 'atextlongerthantwelvebytes'||(${column}//5*5+nullif(${column}%5,2))
+
+query
+WITH runs AS (SELECT ${key} AS k, count(*) AS total, sum(v) AS summed, max(v) AS most FROM grt GROUP BY k),
+  mixed AS (SELECT ${key} AS k, count(*) AS total, sum(v) AS summed, max(v) AS most FROM grt_mixed GROUP BY k)
+SELECT (SELECT count(*) FROM (SELECT * FROM runs EXCEPT ALL SELECT * FROM mixed)) AS missing,
+  (SELECT count(*) FROM (SELECT * FROM mixed EXCEPT ALL SELECT * FROM runs)) AS surplus, (SELECT sum(total) FROM runs) AS total
+----
+missing	surplus	total
+0	0	150000
+
+query
+WITH runs AS (SELECT ${key} AS k, count(*) AS total FROM grt GROUP BY k), mixed AS (SELECT ${key} AS k, count(*) AS total FROM grt_mixed GROUP BY k)
+SELECT (SELECT count(*) FROM (SELECT * FROM runs EXCEPT ALL SELECT * FROM mixed)) AS missing,
+  (SELECT count(*) FROM (SELECT * FROM mixed EXCEPT ALL SELECT * FROM runs)) AS surplus,
+  (SELECT count(*) FROM (SELECT DISTINCT ${key}, v // 500 FROM grt)) = (SELECT count(*) FROM (SELECT DISTINCT ${key}, v // 500 FROM grt_mixed)) AS same_pairs
+----
+missing	surplus	same_pairs
+0	0	t
+
+endloop
+
+endloop
+
+endloop

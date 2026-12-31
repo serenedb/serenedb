@@ -361,6 +361,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t GetMaterializedCount() const { return partitioned_data->Count(); }
   void SkipLookups(bool skip = true) { skip_lookups = skip; }
   bool SkipsLookups() const { return skip_lookups; }
+  void KeepLookups(bool keep) { keeps_lookups = keep; }
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
   //! Enable/disable HLL
   void EnableHLL(bool enable) { enable_hll = enable; }
@@ -469,6 +470,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t lookup_count = 0;
   //! If true, we just append, skipping HT lookups
   bool skip_lookups;
+  bool keeps_lookups = false;
   bool adopted_rows;
   bool keeps_new_rows = false;
   bool new_rows_repeat = false;

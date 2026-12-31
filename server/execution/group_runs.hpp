@@ -33,7 +33,8 @@ namespace duckdb {
 class GroupRuns {
  public:
   bool Find(DataChunk& chunk, idx_t most, bool tries_values = false);
-  DataChunk& Reduce(DataChunk& chunk, bool tries_values = false);
+  DataChunk& Reduce(DataChunk& chunk, idx_t repeated_eighths = 1,
+                    bool tries_values = false);
   void Hash(DataChunk& chunk, Vector& hashes) { Reduce(chunk).Hash(hashes); }
 
   template<typename T>
@@ -52,16 +53,21 @@ class GroupRuns {
   DataChunk groups;
 
  private:
+  enum class Found : uint8_t {
+    NOTHING,
+    BY_POSITION,
+    BY_VALUE,
+  };
+
   template<bool kComparesValues>
-  bool Mark(DataChunk& chunk, idx_t rows, idx_t most);
-  bool FindValues(DataChunk& chunk, idx_t most);
+  bool Look(DataChunk& chunk, idx_t most);
+  template<bool kComparesValues>
+  bool Mark(DataChunk& chunk, idx_t first, idx_t rows, idx_t most);
 
   validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
-  idx_t skip = 0;
-  idx_t backoff = 1;
-  idx_t values_skip = 0;
-  idx_t values_backoff = 1;
-  bool found_values = false;
+  idx_t skipped_rows = 0;
+  idx_t failed = 0;
+  Found found = Found::BY_POSITION;
 };
 
 }  // namespace duckdb

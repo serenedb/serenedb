@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -47,9 +48,16 @@ struct ColumnUnderTest {
   const irs::ColumnReader& column;
   const std::vector<duckdb::Value>& rows;
   uint32_t rg_size;
+  irs::ScanColumn output{};
 
-  const duckdb::LogicalType& Type() const noexcept { return column.Type(); }
+  duckdb::LogicalType Type() const { return output.Type(column.Type()); }
   uint64_t Rows() const noexcept { return rows.size(); }
+
+  irs::ColumnReader::ScanState Open() const {
+    auto state = column.InitScan(ctx);
+    state.column = output;
+    return state;
+  }
 };
 
 struct PickedRows {
@@ -68,7 +76,7 @@ inline void ExpectRow(const ColumnUnderTest& c, const duckdb::Vector& out,
 }
 
 inline void CheckWholeScan(const ColumnUnderTest& c) {
-  auto state = c.column.InitScan(c.ctx);
+  auto state = c.Open();
   for (uint64_t pos = 0; pos < c.Rows();) {
     const auto take =
       std::min<duckdb::idx_t>(c.Rows() - pos, STANDARD_VECTOR_SIZE);
@@ -84,7 +92,7 @@ inline void CheckWholeScan(const ColumnUnderTest& c) {
 inline void CheckScans(const ColumnUnderTest& c) {
   ASSERT_NO_FATAL_FAILURE(CheckWholeScan(c));
   {
-    auto state = c.column.InitScan(c.ctx);
+    auto state = c.Open();
     std::vector<duckdb::Vector> kept;
     kept.reserve((c.Rows() + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE);
     for (uint64_t pos = 0; pos < c.Rows(); pos += STANDARD_VECTOR_SIZE) {
@@ -109,7 +117,7 @@ inline void CheckScans(const ColumnUnderTest& c) {
     if (skip >= c.Rows()) {
       continue;
     }
-    auto state = c.column.InitScan(c.ctx);
+    auto state = c.Open();
     c.column.Skip(state, skip);
     for (uint64_t pos = skip; pos < c.Rows();) {
       const auto take = std::min<duckdb::idx_t>(c.Rows() - pos, 700);
@@ -129,7 +137,7 @@ inline void CheckScans(const ColumnUnderTest& c) {
   if (c.Rows() <= 5) {
     return;
   }
-  auto state = c.column.InitScan(c.ctx);
+  auto state = c.Open();
   c.column.Skip(state, 5);
   for (uint64_t pos = 5; pos < c.Rows();) {
     const auto take = std::min<duckdb::idx_t>(c.Rows() - pos, 64);
@@ -149,7 +157,7 @@ inline void CheckGathers(const ColumnUnderTest& c) {
     for (uint64_t g = step / 2; g < c.Rows(); g += step) {
       picked.push_back(g);
     }
-    auto state = c.column.InitScan(c.ctx);
+    auto state = c.Open();
     for (size_t i = 0; i < picked.size();) {
       const auto take =
         std::min<size_t>(picked.size() - i, STANDARD_VECTOR_SIZE);
@@ -171,7 +179,7 @@ inline void CheckSelections(const ColumnUnderTest& c) {
     for (const duckdb::idx_t stride :
          {duckdb::idx_t{2}, duckdb::idx_t{9}, duckdb::idx_t{20},
           duckdb::idx_t{41}, duckdb::idx_t{300}, duckdb::idx_t{1500}}) {
-      auto state = c.column.InitScan(c.ctx);
+      auto state = c.Open();
       for (uint64_t anchor = 0; anchor < c.Rows();
            anchor += STANDARD_VECTOR_SIZE) {
         const auto span =
@@ -212,7 +220,7 @@ inline void CheckPoints(const ColumnUnderTest& c) {
     order.push_back(g);
   }
   {
-    irs::ColumnReader::PointReader reader{c.reader, c.column};
+    irs::ColumnReader::PointReader reader{c.reader, c.column, false, c.output};
     duckdb::Vector out{c.Type(), 1};
     for (const auto g : order) {
       duckdb::FlatVector::ValidityMutable(out).Reset();
@@ -223,7 +231,7 @@ inline void CheckPoints(const ColumnUnderTest& c) {
       }
     }
   }
-  irs::ColumnReader::PointReader cursor{c.reader, c.column};
+  irs::ColumnReader::PointReader cursor{c.reader, c.column, false, c.output};
   constexpr duckdb::idx_t kOffset = 5;
   for (const uint64_t step :
        {uint64_t{1}, uint64_t{7}, uint64_t{97}, uint64_t{300}}) {
@@ -367,7 +375,7 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
   const auto filter_state = form.filter.State();
   for (const duckdb::idx_t strides :
        {duckdb::idx_t{1}, duckdb::idx_t{5}, duckdb::idx_t{0}}) {
-    auto state = c.column.InitScan(c.ctx);
+    auto state = c.Open();
     state.st.filter_only = filter_only;
     for (uint64_t anchor = 0; anchor < c.Rows();
          anchor += STANDARD_VECTOR_SIZE) {

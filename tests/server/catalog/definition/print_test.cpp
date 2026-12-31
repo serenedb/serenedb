@@ -175,8 +175,7 @@ TEST_F(PrintTest, ATableWithEverything) {
   auto& id = table.columns[0];
   id.content = Column::Content::Default;
   id.value = duckdb::ConstantExpression::Integer(7);
-  table.columns[1].compression = duckdb::CompressionType::COMPRESSION_ZSTD;
-  table.columns[1].compression_level = 3;
+  table.columns[1].compression = irs::Compression::Compact;
   auto twice = MakeColumn(Stored(30), "twice");
   twice.content = Column::Content::Stored;
   twice.value = Call("rate", kRate, Listed(ColumnRef({"id"}, kId)));
@@ -216,7 +215,7 @@ TEST_F(PrintTest, ATableWithEverything) {
     Make(kOrders, kPublicSchemaOid, "orders", std::move(table));
   const std::string before =
     "CREATE TABLE public.orders(id BIGINT DEFAULT(7) PRIMARY KEY, note "
-    "public.mood USING COMPRESSION ZSTD(compression_level = 3) CONSTRAINT "
+    "public.mood USING COMPRESSION compact CONSTRAINT "
     "note_is_there NOT NULL, twice INTEGER GENERATED ALWAYS "
     "AS(public.rate(id)) STORED, UNIQUE(id, note)";
   const std::string after =

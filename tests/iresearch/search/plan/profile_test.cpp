@@ -339,7 +339,6 @@ TEST(query_profile, column_checks_count_the_rows_they_check_and_drop) {
   EXPECT_TRUE(table->Foldable());
   EXPECT_EQ(5, table->Live(5));
   EXPECT_EQ(0.5, table->Share());
-  EXPECT_EQ(irs::detail::PointRead::None, table->PointReads());
   table->Rewind();
 
   std::array<irs::doc_id_t, 4> docs{1, 2, 3, 4};

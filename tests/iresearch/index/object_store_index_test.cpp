@@ -32,6 +32,7 @@
 #include <string_view>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
@@ -549,8 +550,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     irs::ColWriter writer{dir.Tracker("seg")};
     auto& plain = writer.OpenColumn(
       kPlain, duckdb::LogicalType::BIGINT,
-      {.row_group_size = kRgSize,
-       .compression = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED});
+      {.row_group_size = kRgSize, .compression = irs::Compression::None});
     auto& structs =
       writer.OpenColumn(kStruct, stype, {.row_group_size = kRgSize});
     auto& arrays =
@@ -598,39 +598,60 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     dir.Seal("seg", *writer.TakeReader());
   }
   const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
-  const auto* plain = reader.Column(kPlain);
-  ASSERT_NE(nullptr, plain);
-  ASSERT_TRUE(plain->HasValidity());
-
   const std::vector<uint64_t> rows{kRgSize + 10, kRgSize + 30000,
                                    2 * kRgSize + 5};
-  std::vector<duckdb::FileRange> extents;
-  plain->CollectBlocks(rows.front(), rows.back(), extents);
-  std::vector<duckdb::FileRange> expected;
-  for (const auto* column : {plain, plain->Validity()}) {
-    const auto blocks = column->DataBlocks();
+  using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
+  const auto expect = [](const irs::ColumnReader& column, uint64_t first,
+                         uint64_t last, Ranges& out) {
+    const auto add = [&](uint64_t offset, uint64_t size) {
+      if (size != 0) {
+        out.emplace_back(offset, size);
+      }
+    };
+    const auto blocks = column.DataBlocks();
     for (size_t block = 0; block != blocks.size(); ++block) {
-      if (column->DataBlockFirstRow(block + 1) > rows.front() &&
-          column->DataBlockFirstRow(block) <= rows.back() &&
-          blocks[block].byte_size != 0) {
-        expected.push_back({.offset = blocks[block].file_offset,
-                            .size = blocks[block].byte_size});
+      if (column.DataBlockFirstRow(block + 1) > first &&
+          column.DataBlockFirstRow(block) <= last) {
+        add(blocks[block].file_offset, blocks[block].byte_size);
+        add(blocks[block].source_offset, blocks[block].source_size);
+        add(blocks[block].shared_offset, blocks[block].shared_size);
       }
     }
-  }
-  ASSERT_LT(4, expected.size());
-  const auto key = [](const duckdb::FileRange& e) {
-    return std::pair{e.offset, e.size};
   };
-  ASSERT_EQ(expected.size(), extents.size());
-  for (size_t i = 0; i != extents.size(); ++i) {
-    EXPECT_EQ(key(expected[i]), key(extents[i])) << i;
-  }
-
-  for (const auto id : {kStruct, kArray}) {
+  const auto sorted = [](Ranges ranges) {
+    absl::c_sort(ranges);
+    ranges.erase(std::unique(ranges.begin(), ranges.end()), ranges.end());
+    return ranges;
+  };
+  std::vector<duckdb::FileRange> extents;
+  for (const auto id : {kPlain, kStruct, kArray}) {
+    SCOPED_TRACE(id);
     const auto* column = reader.Column(id);
     ASSERT_NE(nullptr, column);
-    column->CollectBlocks(rows.front(), rows.back(), extents);
+    EXPECT_EQ(id != kPlain, column->HasValidity());
+    std::vector<duckdb::FileRange> collected;
+    column->CollectBlocks(rows.front(), rows.back(), collected);
+    Ranges found;
+    for (const auto& range : collected) {
+      found.emplace_back(range.offset, range.size);
+      extents.push_back(range);
+    }
+    Ranges expected;
+    if (id == kPlain) {
+      expect(*column, rows.front(), rows.back(), expected);
+      EXPECT_EQ(2, expected.size());
+    } else {
+      expect(*column->Validity(), rows.front(), rows.back(), expected);
+    }
+    if (id == kStruct) {
+      for (const size_t field : {0, 1}) {
+        expect(column->StructField(field), rows.front(), rows.back(), expected);
+      }
+    } else if (id == kArray) {
+      expect(*column->Child(), rows.front() * kDim, rows.back() * kDim + 2,
+             expected);
+    }
+    EXPECT_EQ(sorted(expected), sorted(found));
   }
   auto& cache = irs::Runtime::Get().FileCache();
   DropCachedBlocks(cache);
@@ -784,7 +805,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
       rows.push_back(column->DataBlockFirstRow(block) + 5);
     }
   }
-  ASSERT_LT(4, rows.size());
+  ASSERT_EQ(kRows / kRgSize, rows.size());
 
   auto& cache = irs::Runtime::Get().FileCache();
   const auto gather = [&] {

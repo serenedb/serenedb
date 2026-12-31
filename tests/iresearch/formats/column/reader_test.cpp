@@ -5881,6 +5881,41 @@ TEST_F(ColumnReaderTest, EmbeddingsOfDecimalsAreEncoded) {
   }
 }
 
+TEST_F(ColumnReaderTest, EmbeddingsBesideNullRowsLieInTheFileAsTheyAre) {
+  constexpr uint64_t kRows = 5000;
+  constexpr irs::field_id kV = 21;
+  constexpr duckdb::idx_t kDim = 8;
+  const auto type =
+    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kDim);
+  const ValueOf value_of = [&](uint64_t g) {
+    if (g % 100 == 7) {
+      return duckdb::Value{type};
+    }
+    std::vector<duckdb::Value> values;
+    for (uint64_t i = 0; i != kDim; ++i) {
+      values.push_back(
+        duckdb::Value::FLOAT(static_cast<float>((g * kDim + i) % 997) / 4));
+    }
+    return duckdb::Value::ARRAY(duckdb::LogicalType::FLOAT, std::move(values));
+  };
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  WriteColumn(dir, kV, type, kRows, 4096, value_of, irs::Compression::None);
+  irs::SegmentReader r = tests::OpenColReader(dir, "seg");
+  const auto* col = r.Column(kV);
+  ASSERT_NE(col, nullptr);
+  ASSERT_NE(col->Child(), nullptr);
+  for (const auto& block : col->Child()->DataBlocks()) {
+    EXPECT_EQ(Kind::Plain, block.codec->kind);
+    EXPECT_EQ(block.tuple_count * sizeof(float), block.byte_size);
+  }
+  const auto values = ScanValues(*col, r.Ctx());
+  ASSERT_EQ(kRows, values.size());
+  for (uint64_t g = 0; g != kRows; ++g) {
+    ASSERT_TRUE(duckdb::Value::NotDistinctFrom(values[g], value_of(g)))
+      << "row " << g << " got " << values[g].ToString();
+  }
+}
+
 TEST_F(ColumnReaderTest, EmbeddingsWithoutCompressionLieInTheFileAsTheyAre) {
   constexpr uint64_t kRows = 5000;
   constexpr uint32_t kRgSize = 4096;

@@ -39,6 +39,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/merge/item.hpp"
@@ -427,9 +428,9 @@ TEST_F(SortedMergeTest, CopiedInputsKeepTheirRowGroupsAfterInterleavedOnes) {
   const auto merged = Merged(out);
   ASSERT_NE(nullptr, merged);
   const auto blocks = [](const irs::SegmentView& segment) {
-    std::vector<std::tuple<uint64_t, uint64_t, duckdb::CompressionType>> out;
+    std::vector<std::tuple<uint64_t, uint64_t, irs::codecs::Kind>> out;
     for (const auto& block : segment.Column(kBigint)->DataBlocks()) {
-      out.emplace_back(block.tuple_count, block.byte_size, block.codec->type);
+      out.emplace_back(block.tuple_count, block.byte_size, block.codec->kind);
     }
     return out;
   };
@@ -1484,7 +1485,8 @@ TEST_F(SortedMergeTest, ASmallReservationRunsOneUnitAtATimeAndMergesTheSame) {
                  duckdb::Value::BIGINT(key));
       WriteValue(
         doc, kText, duckdb::LogicalType::VARCHAR,
-        duckdb::Value{std::string(200, static_cast<char>('a' + key % 3))});
+        duckdb::Value{absl::StrCat(
+          key, std::string(200, static_cast<char>('a' + key % 3)))});
     }
     _writer->Commit(batch);
   }

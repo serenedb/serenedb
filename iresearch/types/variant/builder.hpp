@@ -74,14 +74,6 @@ inline void VariantBuilderAppendBytes(std::string& blob, const_data_ptr_t data,
   blob.append(const_char_ptr_cast(data), size);
 }
 
-inline uint32_t VariantBuilderGetOrCreateIndex(
-  OrderedOwningStringMap<uint32_t>& dictionary, const string_t& key) {
-  auto unsorted_idx = dictionary.size();
-  //! This will later be remapped to the sorted idx (see FinalizeVariantKeys in
-  //! 'to_variant.cpp')
-  return dictionary.emplace({key, unsorted_idx}).first->second;
-}
-
 //! Accumulates the canonical representation of a single chunk while traversing
 //! the source once.
 struct VariantBuilder {
@@ -183,7 +175,7 @@ struct VariantBuilder {
       child_value_ids[block + i] = LocalValue();
       child_key_ids[block + i] = LocalKey();
       key_slots.push_back(
-        VariantBuilderGetOrCreateIndex(dictionary, key_fn(i)));
+        VariantUtils::GetOrCreateIndex(dictionary, key_fn(i)));
       emit_fn(i);
     }
   }
@@ -247,7 +239,7 @@ struct VariantBuilder {
   void AssignObjectChild(idx_t block, idx_t i, string_t key) {
     child_value_ids[block + i] = LocalValue();
     child_key_ids[block + i] = LocalKey();
-    key_slots.push_back(VariantBuilderGetOrCreateIndex(dictionary, key));
+    key_slots.push_back(VariantUtils::GetOrCreateIndex(dictionary, key));
   }
 
   void AssignArrayChild(idx_t block, idx_t i) {

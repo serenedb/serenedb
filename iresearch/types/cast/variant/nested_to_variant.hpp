@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -66,7 +67,8 @@ bool ConvertFieldsToVariant(
             // safe)
             for (auto& [name, _] :
                  StructType::GetChildTypes(source.vec.GetType())) {
-              dictionary_indices.push_back(result.GetOrCreateIndex(
+              dictionary_indices.push_back(VariantUtils::GetOrCreateIndex(
+                result.dictionary,
                 string_t(name.c_str(), NumericCast<uint32_t>(name.size()))));
             }
           }

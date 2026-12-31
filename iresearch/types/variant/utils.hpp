@@ -105,6 +105,12 @@ struct VariantUtils {
   }
   static Value ConvertVariantToValue(const UnifiedVariantVectorData& variant,
                                      idx_t row, uint32_t values_idx);
+  //! The index will later be remapped to the sorted idx (see
+  //! FinalizeVariantKeys)
+  static uint32_t GetOrCreateIndex(OrderedOwningStringMap<uint32_t>& dictionary,
+                                   const string_t& key) {
+    return dictionary.emplace({key, dictionary.size()}).first->second;
+  }
   static void FinalizeVariantKeys(Vector& variant,
                                   OrderedOwningStringMap<uint32_t>& dictionary,
                                   SelectionVector& sel, idx_t sel_size);

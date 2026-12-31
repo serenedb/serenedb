@@ -30,7 +30,6 @@ struct VariantNormalizerState {
 
  public:
   data_ptr_t GetDestination() { return blob_data + blob_size; }
-  uint32_t GetOrCreateIndex(const string_t& key);
 
  public:
   uint32_t keys_size = 0;

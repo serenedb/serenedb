@@ -108,14 +108,6 @@ struct ToVariantGlobalResultData {
       json_inputs(json_inputs) {}
 
  public:
-  uint32_t GetOrCreateIndex(const string_t& key) {
-    auto unsorted_idx = dictionary.size();
-    //! This will later be remapped to the sorted idx (see FinalizeVariantKeys
-    //! in 'to_variant.cpp')
-    return dictionary.emplace({key, unsorted_idx}).first->second;
-  }
-
- public:
   VariantVectorData& variant;
   DataChunk& offsets;
   //! The dictionary to populate with the (unique and sorted) keys

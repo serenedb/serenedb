@@ -49,13 +49,6 @@ VariantNormalizerState::VariantNormalizerState(
   keys_indexes = source.keys_index_data + children_list_entry.offset;
 }
 
-uint32_t VariantNormalizerState::GetOrCreateIndex(const string_t& key) {
-  auto unsorted_idx = dictionary.size();
-  //! This will later be remapped to the sorted idx (see FinalizeVariantKeys in
-  //! 'to_variant.cpp')
-  return dictionary.emplace({key, unsorted_idx}).first->second;
-}
-
 void VariantNormalizer::VisitMetadata(VariantLogicalType type_id,
                                       VariantNormalizerState& state) {
   state.type_ids[state.values_size] = static_cast<uint8_t>(type_id);
@@ -124,8 +117,9 @@ static void WriteOrderedObject(const UnifiedVariantVectorData& variant,
   for (uint32_t i = 0; i < count; i++) {
     const auto source = children_idx + field(i);
     const auto& key = variant.GetKey(row, variant.GetKeysIndex(row, source));
-    state.keys_selvec.set_index(state.keys_offset + key_position,
-                                state.GetOrCreateIndex(key));
+    state.keys_selvec.set_index(
+      state.keys_offset + key_position,
+      VariantUtils::GetOrCreateIndex(state.dictionary, key));
     state.values_indexes[child_position] = state.values_size;
     state.keys_indexes[child_position] = key_position;
     child_position++;

@@ -13,6 +13,7 @@
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/variant/blob_writer.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -185,7 +186,8 @@ bool ConvertVariantToVariant(
           auto& source_key_value = source.GetKey(scan_index, source_key_index);
 
           //! Now write this key to the dictionary of the result
-          auto dict_index = result_data.GetOrCreateIndex(source_key_value);
+          auto dict_index = VariantUtils::GetOrCreateIndex(
+            result_data.dictionary, source_key_value);
           result.keys_index_data[children_list_entry.offset + children_offset +
                                  source_children_index] =
             NumericCast<uint32_t>(keys_offset + keys_count);

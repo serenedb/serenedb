@@ -298,7 +298,8 @@ static bool ConvertJSON(const JSONNode& val, ToVariantGlobalResultData& result,
       const auto member = members[frame.member_index++];
       if constexpr (WRITE_DATA) {
         auto keys_index = frame.key_index++;
-        auto dictionary_index = result.GetOrCreateIndex(member.key);
+        auto dictionary_index =
+          VariantUtils::GetOrCreateIndex(result.dictionary, member.key);
         auto& keys_list_entry = variant.keys_data[result_index];
 
         //! Set the keys_index

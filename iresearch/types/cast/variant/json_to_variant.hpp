@@ -194,19 +194,15 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
 
 //! Convert a single value, pushing a frame for containers so their children are
 //! converted iteratively
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 static bool ConvertJSONValue(const JSONNode& val,
                              ToVariantGlobalResultData& result,
                              idx_t result_index, bool is_root,
                              JSONConversionStack& stack) {
   if (val.type == JSONValueType::JSON_NULL) {
-    if constexpr (!IGNORE_NULLS) {
-      auto values_offset_data = OffsetData::GetValues(result.offsets);
-      auto blob_offset_data = OffsetData::GetBlob(result.offsets);
-      HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
-                                    blob_offset_data[result_index], nullptr, 0,
-                                    is_root);
-    }
+    HandleVariantNull<WRITE_DATA>(
+      result, result_index, OffsetData::GetValues(result.offsets),
+      OffsetData::GetBlob(result.offsets)[result_index], nullptr, 0, is_root);
     return true;
   }
   if (val.type == JSONValueType::ARRAY) {
@@ -224,15 +220,15 @@ static bool ConvertJSONValue(const JSONNode& val,
 
 //! Convert a JSON document with an explicit stack so deeply nested input cannot
 //! overflow the thread stack
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 static bool ConvertJSON(const JSONNode& val, ToVariantGlobalResultData& result,
                         idx_t result_index, bool is_root,
                         JSONConversionStack& stack) {
   auto& frames = stack.frames;
   auto& members = stack.object_members.members;
   D_ASSERT(frames.empty() && members.empty());
-  if (!ConvertJSONValue<WRITE_DATA, IGNORE_NULLS>(val, result, result_index,
-                                                  is_root, stack)) {
+  if (!ConvertJSONValue<WRITE_DATA>(val, result, result_index, is_root,
+                                    stack)) {
     return false;
   }
 
@@ -278,15 +274,15 @@ static bool ConvertJSON(const JSONNode& val, ToVariantGlobalResultData& result,
       }
     }
     //! Converting the child may push a new frame, invalidating 'frame'
-    if (!ConvertJSONValue<WRITE_DATA, false>(*child, result, result_index,
-                                             false, stack)) {
+    if (!ConvertJSONValue<WRITE_DATA>(*child, result, result_index, false,
+                                      stack)) {
       return false;
     }
   }
   return true;
 }
 
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 bool ConvertJSONToVariant(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,
   optional_ptr<const SelectionVector> selvec,
@@ -308,11 +304,9 @@ bool ConvertJSONToVariant(
     auto result_index = selvec ? selvec->get_index(i) : i;
 
     if (!source_format.validity.RowIsValid(source_index)) {
-      if constexpr (!IGNORE_NULLS) {
-        HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
-                                      blob_offset_data[result_index],
-                                      values_index_selvec, i, is_root);
-      }
+      HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
+                                    blob_offset_data[result_index],
+                                    values_index_selvec, i, is_root);
       continue;
     }
 
@@ -326,16 +320,13 @@ bool ConvertJSONToVariant(
     auto root =
       WRITE_DATA ? inputs.Parsed(val, error) : inputs.Parse(val, error);
     if (!root) {
-      if constexpr (!IGNORE_NULLS) {
-        HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
-                                      blob_offset_data[result_index],
-                                      values_index_selvec, i, is_root);
-      }
+      HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
+                                    blob_offset_data[result_index],
+                                    values_index_selvec, i, is_root);
       continue;
     }
 
-    if (!ConvertJSON<WRITE_DATA, IGNORE_NULLS>(*root, result, result_index,
-                                               is_root, stack)) {
+    if (!ConvertJSON<WRITE_DATA>(*root, result, result_index, is_root, stack)) {
       return false;
     }
   }

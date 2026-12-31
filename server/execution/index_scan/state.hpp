@@ -496,6 +496,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::optional_idx row_limit;
   std::optional<DistinctHint> distinct_hint;
   duckdb::idx_t first_chunk = 0;
+  duckdb::idx_t largest_chunk = 0;
 
   std::vector<duckdb::idx_t> projected_columns;
   std::vector<duckdb::LogicalType> projected_types;

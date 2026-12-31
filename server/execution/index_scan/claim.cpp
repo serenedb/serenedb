@@ -664,14 +664,18 @@ uint64_t CountDifferentRows(const ScanGlobalState& g) {
   return rows;
 }
 
-duckdb::idx_t FirstChunk(const ScanGlobalState& g) {
+void SizeChunks(ScanGlobalState& g) {
   constexpr uint64_t kChunksPerShare = 4;
-  const auto limit = g.distinct_hint->limit;
+  constexpr uint64_t kChunksPerVector = 4;
+  const auto& hint = *g.distinct_hint;
   const auto first =
-    limit < STANDARD_VECTOR_SIZE
-      ? limit
-      : irs::math::DivCeil64(limit, kChunksPerShare * g.workers);
-  return std::min<duckdb::idx_t>(first, STANDARD_VECTOR_SIZE);
+    hint.limit < STANDARD_VECTOR_SIZE
+      ? hint.limit
+      : irs::math::DivCeil64(hint.limit, kChunksPerShare * g.workers);
+  g.largest_chunk = hint.ends_at_limit && first < STANDARD_VECTOR_SIZE
+                      ? STANDARD_VECTOR_SIZE / kChunksPerVector
+                      : STANDARD_VECTOR_SIZE;
+  g.first_chunk = std::min<duckdb::idx_t>(first, g.largest_chunk);
 }
 
 struct PlacedRun {
@@ -890,7 +894,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     g.workers = 1;
   }
   if (g.distinct_hint) {
-    g.first_chunk = FirstChunk(g);
+    SizeChunks(g);
   }
   g.units.Seal(g.total_segments, g.workers);
   if (ordered) {

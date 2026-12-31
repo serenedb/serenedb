@@ -69,6 +69,7 @@ struct RowNeeds {
     may_lose_rows |= other.may_lose_rows;
     can_fail |= other.can_fail;
     reads_entries |= other.reads_entries;
+    ends_at_limit &= other.ends_at_limit;
     limit = std::max(limit, other.limit);
   }
 
@@ -76,10 +77,12 @@ struct RowNeeds {
   bool may_lose_rows = false;
   bool can_fail = false;
   bool reads_entries = false;
+  bool ends_at_limit = false;
   idx_t limit = NO_LIMIT;
 };
 
-RowNeeds NeedsOf(const LogicalAggregate& aggregate, const optional_idx limit) {
+RowNeeds NeedsOf(const LogicalAggregate& aggregate, const optional_idx limit,
+                 const bool ends_at_limit) {
   const bool limits_groups =
     limit.IsValid() &&
     GroupedAggregateData::CanLimitGroups(
@@ -94,6 +97,8 @@ RowNeeds NeedsOf(const LogicalAggregate& aggregate, const optional_idx limit) {
         const auto& value = downCast<BoundAggregateExpression>(*expression);
         return !value.IsDistinct() && !value.Function().GathersRows();
       }),
+    .ends_at_limit =
+      ends_at_limit && limits_groups && aggregate.expressions.empty(),
     .limit = limits_groups ? std::clamp<idx_t>(limit.GetIndex(), 1, NO_LIMIT)
                            : NO_LIMIT,
   };
@@ -116,6 +121,7 @@ void PushHint(LogicalGet& get, RowNeeds needs) {
   if (!needs.repeats && !(drops_rows && needs.can_fail)) {
     scan->distinct_hint = {
       .limit = needs.limit,
+      .ends_at_limit = needs.ends_at_limit,
       .reads_entries = needs.reads_entries,
     };
   }
@@ -133,10 +139,12 @@ class HintWalk {
         needs = {};
         break;
       case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-        needs = NeedsOf(downCast<LogicalAggregate>(op), limit);
+        needs =
+          NeedsOf(downCast<LogicalAggregate>(op), limit, needs.ends_at_limit);
         break;
       case LogicalOperatorType::LOGICAL_LIMIT:
-        Visit(*op.children[0], {}, downCast<LogicalLimit>(op).TotalRows());
+        Visit(*op.children[0], {.ends_at_limit = true},
+              downCast<LogicalLimit>(op).TotalRows());
         return;
       case LogicalOperatorType::LOGICAL_TOP_N: {
         const auto& top_n = downCast<LogicalTopN>(op);

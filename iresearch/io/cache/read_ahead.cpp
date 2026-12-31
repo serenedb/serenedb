@@ -20,8 +20,9 @@
 
 #include "iresearch/io/cache/read_ahead.hpp"
 
+#include <algorithm>
 #include <cstring>
-#include <vector>
+#include <utility>
 
 #include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/files/concurrent_read.hpp"
@@ -62,16 +63,15 @@ void ReadAhead::Launch(Batch& batch, idx_t begin, idx_t wanted_end) {
     launched_batches++;
     return;
   }
-  batch.data = file.allocator.Allocate(batch.end - batch.begin);
-  std::vector<FileRead> chunks;
-  for (idx_t chunk = batch.begin; chunk < batch.end; chunk += CHUNK_BYTES) {
-    const auto size = std::min<idx_t>(CHUNK_BYTES, batch.end - chunk);
-    chunks.push_back(
-      FileRead{batch.data.get() + (chunk - batch.begin), size, chunk});
-  }
+  const auto size = batch.end - batch.begin;
+  batch.data = file.allocator.Allocate(size);
   batch.executor = std::make_unique<TaskExecutor>(
     file.scheduler, TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
-  ScheduleFileReads(*batch.executor, file.handle, chunks, file.context);
+  SplitRead({batch.data.get(), size, batch.begin}, CHUNK_BYTES,
+            [&](const FileRead& chunk) {
+              ScheduleFileReads(*batch.executor, file.handle, {&chunk, 1},
+                                file.context);
+            });
   launched_batches++;
 }
 

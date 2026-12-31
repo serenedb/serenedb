@@ -20,9 +20,6 @@
 
 #include "iresearch/io/files/concurrent_read.hpp"
 
-#include <algorithm>
-#include <memory>
-
 namespace duckdb {
 namespace {
 
@@ -32,10 +29,9 @@ constexpr idx_t MAX_READ_BYTES = idx_t(1) << 30;
 
 void ReadFileAt(FileHandle& handle, const FileRead& read,
                 QueryContext context) {
-  for (idx_t done = 0; done < read.size; done += MAX_READ_BYTES) {
-    const auto size = std::min<idx_t>(MAX_READ_BYTES, read.size - done);
-    handle.Read(context, read.target + done, size, read.location + done);
-  }
+  SplitRead(read, MAX_READ_BYTES, [&](const FileRead& piece) {
+    handle.Read(context, piece.target, piece.size, piece.location);
+  });
 }
 
 void ScheduleFileReads(TaskExecutor& executor, FileHandle& handle,

@@ -31,6 +31,7 @@
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/destroy_buffer_upon.hpp"
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -1728,41 +1729,37 @@ void ExternalFileCache::ReadInto(InputFile& file, idx_t offset,
   D_ASSERT(size != 0 && offset <= file.GetSize() &&
            size <= file.GetSize() - offset);
   const auto& blocks = *file.blocks;
-  const auto read_piece = [&](idx_t piece_offset, idx_t piece_size) {
-    const auto piece_target = target + (piece_offset - offset);
-    if (file.IsUnbacked() || IsCached(file, piece_offset, piece_size)) {
-      for (idx_t done = 0; done < piece_size;) {
-        const auto in_block = blocks.OffsetInBlock(piece_offset + done);
-        const auto pin = Pin(file, blocks.BlockOf(piece_offset + done));
-        const auto bytes = std::min(piece_size - done, pin.Size() - in_block);
-        memcpy(piece_target + done, pin.Ptr() + in_block, bytes);
+  const auto read_piece = [&](const FileRead& piece) {
+    if (file.IsUnbacked() || IsCached(file, piece.location, piece.size)) {
+      for (idx_t done = 0; done < piece.size;) {
+        const auto in_block = blocks.OffsetInBlock(piece.location + done);
+        const auto pin = Pin(file, blocks.BlockOf(piece.location + done));
+        const auto bytes = std::min(piece.size - done, pin.Size() - in_block);
+        memcpy(piece.target + done, pin.Ptr() + in_block, bytes);
         done += bytes;
       }
       return;
     }
     TaskScheduler::BlockingScope blocking;
-    const FileReadTarget piece{piece_target, piece_size};
-    ReadSource(file, *file.Source(), std::span(&piece, 1), piece_offset, false,
-               nullptr);
+    const FileReadTarget piece_target{piece.target, piece.size};
+    ReadSource(file, *file.Source(), std::span(&piece_target, 1),
+               piece.location, false, nullptr);
     fetches.fetch_add(1, std::memory_order_relaxed);
-    fetched_bytes.fetch_add(piece_size, std::memory_order_relaxed);
+    fetched_bytes.fetch_add(piece.size, std::memory_order_relaxed);
   };
+  const FileRead whole{target, size, offset};
   const auto piece_bytes = blocks.BlockStart(PieceBlocks(file));
   if (size <= piece_bytes) {
-    read_piece(offset, size);
+    read_piece(whole);
     return;
   }
   TaskExecutor executor(irs::Runtime::Get().Scheduler(),
                         TaskScheduler::CurrentAccount(),
                         TaskSchedulerType::ASYNC);
-  for (idx_t done = 0; done < size; done += piece_bytes) {
-    executor.ScheduleTask(
-      [&read_piece, piece_offset = offset + done,
-       piece_size = std::min(piece_bytes, size - done)] {
-        read_piece(piece_offset, piece_size);
-      },
-      "ExternalFileCacheReadTask");
-  }
+  SplitRead(whole, piece_bytes, [&](const FileRead& piece) {
+    executor.ScheduleTask([&read_piece, piece] { read_piece(piece); },
+                          "ExternalFileCacheReadTask");
+  });
   executor.WorkOnTasks();
 }
 

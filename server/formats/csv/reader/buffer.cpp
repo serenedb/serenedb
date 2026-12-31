@@ -108,11 +108,9 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle& file_handle, bool parallel) {
     const idx_t piece = AlignValue<idx_t, LOAD_ALIGNMENT>(
       (actual_buffer_size + pieces - 1) / pieces);
     std::vector<FileRead> reads;
-    for (idx_t begin = 0; begin < actual_buffer_size; begin += piece) {
-      reads.push_back(FileRead{data + begin,
-                               std::min(piece, actual_buffer_size - begin),
-                               global_csv_start + begin});
-    }
+    reads.reserve(pieces);
+    SplitRead({data, actual_buffer_size, global_csv_start}, piece,
+              [&](const FileRead& read) { reads.push_back(read); });
     ReadConcurrently(irs::Runtime::Get().Scheduler(), file_handle.Handle(),
                      reads, context);
   }

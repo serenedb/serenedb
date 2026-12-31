@@ -3331,25 +3331,6 @@ void JoinHashTable::ScanFullOuter(JoinHTScanState& state, Vector& addresses,
   result.SetChildCardinality(found_entries);
 }
 
-idx_t JoinHashTable::FillWithHTOffsets(JoinHTScanState& state,
-                                       Vector& addresses) {
-  // iterate over HT
-  auto key_locations = FlatVector::GetDataMutable<data_ptr_t>(addresses);
-  idx_t key_count = 0;
-
-  auto& iterator = state.iterator;
-  const auto row_locations = iterator.GetRowLocations();
-  do {
-    const auto count = iterator.GetCurrentChunkCount();
-    for (idx_t i = 0; i < count; i++) {
-      key_locations[key_count + i] = row_locations[i];
-    }
-    key_count += count;
-  } while (iterator.Next());
-
-  return key_count;
-}
-
 idx_t JoinHashTable::GetTotalSize(std::span<const idx_t> partition_sizes,
                                   std::span<const idx_t> partition_counts,
                                   idx_t& max_partition_size,
@@ -3928,11 +3909,10 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin& op,
         build_count));
     D_ASSERT(ordered == build_count);
   } else {
-    JoinHTScanState scan_state(collection, 0, collection.ChunkCount(),
-                               output_columns.size(),
-                               TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
-    [[maybe_unused]] const auto collected =
-      FillWithHTOffsets(scan_state, row_pointer_vector);
+    TupleDataChunkIterator iterator(
+      collection, TupleDataPinProperties::KEEP_EVERYTHING_PINNED, false);
+    [[maybe_unused]] const auto collected = iterator.CollectRowLocations(
+      FlatVector::GetDataMutable<data_ptr_t>(row_pointer_vector));
     D_ASSERT(collected == build_count);
   }
   FlatVector::SetSize(row_pointer_vector, build_count);

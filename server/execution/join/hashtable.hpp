@@ -73,11 +73,10 @@ class DictionaryOwnershipCache {
 
 struct JoinHTScanState {
  public:
-  JoinHTScanState(
-    TupleDataCollection& collection, idx_t chunk_idx_from, idx_t chunk_idx_to,
-    idx_t output_column_count,
-    TupleDataPinProperties properties = TupleDataPinProperties::ALREADY_PINNED)
-    : iterator(collection, properties, chunk_idx_from, chunk_idx_to, false),
+  JoinHTScanState(TupleDataCollection& collection, idx_t chunk_idx_from,
+                  idx_t chunk_idx_to, idx_t output_column_count)
+    : iterator(collection, TupleDataPinProperties::ALREADY_PINNED,
+               chunk_idx_from, chunk_idx_to, false),
       dictionary_gather_state(output_column_count) {}
 
   TupleDataChunkIterator iterator;
@@ -496,9 +495,6 @@ class JoinHashTable {
   //! Scan the HT to construct the full outer join result
   void ScanFullOuter(JoinHTScanState& state, Vector& addresses,
                      DataChunk& result) const;
-
-  //! Fill the pointer with all the addresses from the hashtable for full scan
-  static idx_t FillWithHTOffsets(JoinHTScanState& state, Vector& addresses);
 
   //! Materialize RHS dictionaries after all finalize tasks complete.
   void BuildDictionaryArrays(const PhysicalHashJoin& op,

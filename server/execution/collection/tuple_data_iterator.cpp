@@ -11,6 +11,8 @@
 
 #include "server/execution/collection/tuple_data_iterator.hpp"
 
+#include <algorithm>
+
 #include "server/execution/collection/tuple_data_allocator.hpp"
 
 namespace duckdb {
@@ -114,6 +116,16 @@ idx_t TupleDataChunkIterator::GetCurrentChunkIndex() const {
 data_ptr_t* TupleDataChunkIterator::GetRowLocations() {
   return FlatVector::GetDataMutable<data_ptr_t>(
     state.chunk_state.row_locations);
+}
+
+idx_t TupleDataChunkIterator::CollectRowLocations(data_ptr_t locations[]) {
+  idx_t count = 0;
+  do {
+    const auto chunk_count = GetCurrentChunkCount();
+    std::copy_n(GetRowLocations(), chunk_count, locations + count);
+    count += chunk_count;
+  } while (Next());
+  return count;
 }
 
 }  // namespace duckdb

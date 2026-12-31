@@ -43,6 +43,9 @@ class TupleDataChunkIterator {
   TupleDataChunkState& GetChunkState() { return state.chunk_state; }
   //! Get the array holding the row locations
   data_ptr_t* GetRowLocations();
+  //! Fill the array with the row locations of all chunks that are left, and
+  //! return their number
+  idx_t CollectRowLocations(data_ptr_t locations[]);
 
  private:
   //! Initializes the row locations (and heap locations/sizes if init_heap is

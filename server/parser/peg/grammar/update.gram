@@ -2,8 +2,7 @@ UpdateStatement <- WithClause? 'UPDATE' UpdateTarget UpdateSetClauseList FromCla
 
 UpdateTarget <- BaseTableSet / BaseTableAliasSet
 BaseTableSet <- RelationExpr 'SET'
-BaseTableAliasSet <- RelationExpr UpdateAlias? 'SET'
-UpdateAlias <- 'AS'? ColId
+BaseTableAliasSet <- RelationExpr TargetAlias? 'SET'
 UpdateSetClauseList <- List(UpdateSetClause)
 UpdateSetClause <- UpdateSetElement / UpdateSetTuple
 UpdateSetTuple <- Parens(List(ColumnName)) '=' Expression

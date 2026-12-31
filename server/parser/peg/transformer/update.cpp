@@ -89,12 +89,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableAliasSet(
   return std::move(base_table_name);
 }
 
-Identifier PEGTransformerFactory::TransformUpdateAlias(
-  PEGTransformer& transformer, const bool& has_result,
-  const Identifier& col_id) {
-  return Identifier(col_id);
-}
-
 std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
   PEGTransformer& transformer, const std::vector<Identifier>& column_name,
   std::unique_ptr<ParsedExpression> expression) {

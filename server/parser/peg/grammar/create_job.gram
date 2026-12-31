@@ -9,9 +9,8 @@ JobEvery <- 'EVERY' JobInterval JobOffset? JobRandomize? JobConcurrent?
 JobAfter <- 'AFTER' JobInterval JobRandomize?
 JobOffset <- 'OFFSET' JobInterval
 JobRandomize <- 'RANDOMIZE' 'FOR' JobInterval
-JobInterval <- IntervalLiteral / JobIntervalShort / JobIntervalExpression
+JobInterval <- IntervalLiteral / JobIntervalShort / ParensExpression
 JobIntervalShort <- JobIntervalUnit+
 JobIntervalUnit <- NumberLiteral Interval
-JobIntervalExpression <- Parens(Expression)
 JobConcurrent <- 'CONCURRENT'
 JobSuspended <- 'SUSPENDED'

@@ -11,8 +11,7 @@ MRSubset <- SubsetClause
 MRDefineAuto <- ('DEFINE' / 'DEFINES') 'AUTO'
 MRDefine <- DefineClause
 
-MeasuresClause <- 'MEASURES' List(MeasuresElement)
-MeasuresElement <- Expression 'AS' ColLabelOrString
+MeasuresClause <- 'MEASURES' List(ExpressionAsCollabel)
 MeasureSemantics <- RunningSemantics / FinalSemantics
 RunningSemantics <- 'RUNNING'
 FinalSemantics <- 'FINAL'

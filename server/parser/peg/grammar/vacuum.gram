@@ -8,5 +8,3 @@ OptAnalyze <- AnalyzeKeyword
 OptFull <- 'FULL'
 OptFreeze <- 'FREEZE'
 OptVerbose <- 'VERBOSE'
-
-NameList <- Parens(List(ColIdOrString))

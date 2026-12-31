@@ -209,12 +209,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyTable(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformCopyFileNameStringLiteral(
-  PEGTransformer& transformer, const std::string& string_literal) {
-  return ConstantExpression::String(string_literal);
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCopyFileNameIdentifier(
   PEGTransformer& transformer, const Identifier& identifier) {
   std::string file_name;

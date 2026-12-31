@@ -216,14 +216,6 @@ PEGTransformerFactory::TransformTableMatchRecognizeClause(
   return match_recognize_body;
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformMeasuresElement(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
-  const Identifier& col_label_or_string) {
-  expression->SetAlias(col_label_or_string);
-  return expression;
-}
-
 //! RUNNING and FINAL are carried to the binder as a wrapper, which knows the
 //! frame they turn into
 std::unique_ptr<ParsedExpression>

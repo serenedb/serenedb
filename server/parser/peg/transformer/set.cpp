@@ -220,26 +220,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformZoneLocal(
   return std::make_unique<DefaultExpression>();
 }
 
-// ZoneDefault <- 'DEFAULT'
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformZoneDefault(
-  PEGTransformer& transformer) {
-  return std::make_unique<DefaultExpression>();
-}
-
-// ZoneStringLiteral <- StringLiteral
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformZoneStringLiteral(
-  PEGTransformer& transformer, const std::string& string_literal) {
-  return ConstantExpression::String(string_literal);
-}
-
-// ZoneIdentifier <- Identifier
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformZoneIdentifier(PEGTransformer& transformer,
-                                               const Identifier& identifier) {
-  return ConstantExpression::String(identifier.GetIdentifierName());
-}
-
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTimeZone(
   PEGTransformer& transformer, const std::optional<SetScope>& setting_scope,
   std::unique_ptr<ParsedExpression> zone_value) {

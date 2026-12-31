@@ -98,18 +98,6 @@ QualifiedName PEGTransformerFactory::TransformQualifiedIndexNameString(
   return name;
 }
 
-QualifiedName PEGTransformerFactory::TransformSchemaReservedIndex(
-  PEGTransformer& transformer, const Identifier& schema,
-  const Identifier& name) {
-  return QualifiedName::FromParts({schema, name});
-}
-
-QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaIndex(
-  PEGTransformer& transformer, const Identifier& catalog,
-  const std::vector<Identifier>& schemas, const Identifier& name) {
-  return JoinParts(catalog, schemas, name);
-}
-
 DropInfo PEGTransformerFactory::TransformDropSequence(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
   const std::vector<QualifiedName>& names) {

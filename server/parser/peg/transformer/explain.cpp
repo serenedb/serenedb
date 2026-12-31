@@ -159,12 +159,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformExplainBooleanKeyword(
-  PEGTransformer& transformer) {
-  return ConstantExpression::String("on");
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformExplainKeywordValue(
   PEGTransformer& transformer, const Identifier& explain_option_name) {
   return ConstantExpression::String(explain_option_name.GetIdentifierName());

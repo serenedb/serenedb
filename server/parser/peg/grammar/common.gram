@@ -61,8 +61,6 @@ ReservedTableName <- Identifier
 ReservedIdentifier <- Identifier
 ColumnName <- Identifier
 ReservedColumnName <- Identifier
-IndexName <- Identifier
-ReservedIndexName <- Identifier
 SettingName <- Identifier
 SettingPath <- SettingName DotIdentifier*
 PragmaName <- Identifier
@@ -72,12 +70,23 @@ ReservedTypeName <- Identifier
 TableFunctionName <- Identifier
 ReservedTableFunctionName <- Identifier
 ConstraintName <- ColIdOrString
-SequenceName <- Identifier
 CollationName <- Identifier
 CopyOptionName <- ColLabel
 
 NumberLiteral <- < [+-]?[0-9]*([.][0-9]*)? >
 StringLiteral <- '\'' [^\']* '\''
+StringConstant <- StringLiteral
+NameConstant <- Identifier
+
+ParenthesizedColumnList <- Parens(ColumnList)
+ColumnList <- List(ColId)
+ParenthesizedExpressionList <- Parens(List(Expression))
+ExpressionList <- List(Expression)
+ParenthesizedNameList <- Parens(List(ColIdOrString))
+
+AllNames <- 'ALL'
+ForceKeyword <- 'FORCE'
+PlusOrMinus <- '+' / '-'
 
 Type <- TypeExpression
 TypeExpression <- TypeVariations ArrayBounds*

@@ -988,12 +988,6 @@ WithStatement PEGTransformerFactory::TransformWithStatement(
           std::move(using_key).value_or({})};
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTESelectBody(
-  PEGTransformer& transformer,
-  std::unique_ptr<SelectStatement> select_statement_internal) {
-  return std::make_unique<SubqueryRef>(std::move(select_statement_internal));
-}
-
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTEDMLBody(
   PEGTransformer&, std::unique_ptr<SQLStatement> statement) {
   auto body = std::make_unique<SelectStatement>();

@@ -1864,6 +1864,17 @@ PEGTransformerFactory::TransformConstantLiteral(PEGTransformer& transformer,
 }
 
 std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformStringConstant(PEGTransformer& transformer,
+                                               std::string text) {
+  return ConstantExpression::String(std::move(text));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNameConstant(
+  PEGTransformer& transformer, const Identifier& name) {
+  return ConstantExpression::String(name.GetIdentifierName());
+}
+
+std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformPostfixOperator(PEGTransformer& transformer) {
   std::vector<std::unique_ptr<ParsedExpression>> func_children;
   return std::make_unique<FunctionExpression>("factorial",
@@ -2438,18 +2449,6 @@ PEGTransformerFactory::TransformExtractDatePartArgument(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformExtractIdentifierArgument(
-  PEGTransformer& transformer, const Identifier& identifier) {
-  return ConstantExpression::String(identifier.GetIdentifierName());
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformExtractStringArgument(
-  PEGTransformer& transformer, const std::string& string_literal) {
-  return ConstantExpression::String(string_literal);
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformLambdaExpression(
   PEGTransformer& transformer, const std::vector<Identifier>& col_id_or_string,
   std::unique_ptr<ParsedExpression> expression) {
@@ -2703,12 +2702,6 @@ PEGTransformerFactory::TransformIntervalLiteral(
                                                      std::move(children));
   transformer.AddDepth(1);
   return std::move(result);
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformIntervalStringParameter(
-  PEGTransformer& transformer, const std::string& string_literal) {
-  return ConstantExpression::String(string_literal);
 }
 
 std::unique_ptr<ParsedExpression>

@@ -33,8 +33,7 @@ AlterRenameStmt <- AlterRenameTarget 'RENAME' 'TO' ColIdOrString
 AlterRenameTarget <- RoutineTarget / RenamedTarget / RenamedPlaceTarget
 RenamedTarget <- RenamedType IfExists? 'ONLY'? QualifiedName
 RenamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'TABLE' / 'VIEW' / 'INDEX' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
-RenamedPlaceTarget <- RenamedPlaceType PlaceName
-RenamedPlaceType <- 'SERVER' / 'TABLESPACE' / 'SUBSCRIPTION'
+RenamedPlaceTarget <- OtherPlaceType PlaceName
 
 AlterSetSchemaStmt <- AlterSetSchemaTarget 'SET' 'SCHEMA' ColId
 AlterSetSchemaTarget <- RoutineTarget / MovedTarget
@@ -139,7 +138,7 @@ SetData <- 'SET' 'DATA'?
 UsingExpression <- 'USING' Expression
 
 AlterSequenceStmt <- 'SEQUENCE' IfExists? QualifiedSequenceName AlterSequenceOption+
-QualifiedSequenceName <- CatalogQualification? SchemaQualification? SequenceName
+QualifiedSequenceName <- CatalogQualification? SchemaQualification? Identifier
 AlterSequenceOption <- SeqRestart / AlterSequenceSetting
 AlterSequenceSetting <- SequenceOption
 SeqRestart <- 'RESTART' SeqRestartValue?

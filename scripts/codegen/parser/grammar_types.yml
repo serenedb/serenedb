@@ -483,7 +483,6 @@ Expression:
     - Expression
     - TableFunctionCall
     - ExplainOptionValue
-    - ExplainBooleanKeyword
     - ExplainKeywordValue
     - ColumnDefaultExpr
     - SingleExpression
@@ -498,7 +497,6 @@ Expression:
     - JobInterval
     - JobIntervalShort
     - JobIntervalUnit
-    - JobIntervalExpression
     - LogicalAndExpressionTail
     - ColDefAndExpr
     - ColDefAndExpressionTail
@@ -583,8 +581,6 @@ Expression:
     - ExtractExpression
     - ExtractArgument
     - ExtractDatePartArgument
-    - ExtractIdentifierArgument
-    - ExtractStringArgument
     - LambdaExpression
     - NullIfExpression
     - RowExpression
@@ -604,7 +600,8 @@ Expression:
     - DefaultExpression
     - IntervalLiteral
     - IntervalParameter
-    - IntervalStringParameter
+    - StringConstant
+    - NameConstant
     - SubqueryExpression
     - MapExpression
     - ListComprehensionExpression
@@ -625,10 +622,7 @@ Expression:
     - ZoneIntervalWithInterval
     - ZoneIntervalWithPrecision
     - ZoneLocal
-    - ZoneDefault
     - SetNamesValue
-    - ZoneStringLiteral
-    - ZoneIdentifier
     - ZoneNumber
     - RoleSpec
     - SetValue
@@ -637,7 +631,6 @@ Expression:
     - DefArg
     - DefArgNull
     - DefArgKeyword
-    - DefArgStringLiteral
     - NoneLiteral
     - NumberLiteral
     - TypeVariations
@@ -666,7 +659,6 @@ Expression:
     - NumericModType
     - CopyFileName
     - CopyFileNameExpression
-    - CopyFileNameStringLiteral
     - CopyFileNameIdentifier
     - CopyFileNameIdentifierColId
     - DatabasePath
@@ -674,7 +666,6 @@ Expression:
     - SeqRestartValue
     - RelOptionArgumentOpt
     - ExpressionAlias
-    - MeasuresElement
     - PatternClause
     - RowPattern
     - RowPatternAlternative
@@ -746,7 +737,6 @@ TableRef:
     - BaseTableSet
     - BaseTableAliasSet
     - CTEBody
-    - CTESelectBody
     - CTEDMLBody
     - TableMatchRecognizeClause
     - MatchRecognizeBody
@@ -784,11 +774,10 @@ ExpressionList:
     - MinusStepSliceBound
     - EndStepSliceBound
     - TargetList
-    - PragmaParameters
     - ReturningClause
     - WindowPartition
     - DistinctOnTargets
-    - ValuesExpressions
+    - ParenthesizedExpressionList
     - MapStructExpression
     - MapStructField
     - ExtractArguments
@@ -799,10 +788,9 @@ ExpressionList:
     - SubstringFromOptionalFor
     - SubstringFor
     - SubstringArguments
-    - SubstringExpressionList
+    - ExpressionList
     - OverlayArguments
     - OverlayParameters
-    - OverlayExpressionList
     - PivotUsing
     - WindowClause
     - SetAssignment
@@ -816,7 +804,6 @@ FunctionArgumentList:
   rules:
     - FunctionArgumentList
     - TableFunctionArguments
-    - MethodFunctionArguments
 
 FunctionArgument:
   type: "FunctionArgument"
@@ -850,26 +837,20 @@ IdentifierVector:
   rules:
     - ColumnPath
     - IdentifierList
-    - PrivilegeColumns
-    - ColumnAliases
     - ColumnIdList
-    - InsertColumnList
+    - ParenthesizedColumnList
     - ColumnList
-    - NameList
     - DottedIdentifier
-    - TriggerColumnList
     - StarSymbolColumnList
     - StarQualifierList
     - PivotGroupByList
     - UnpivotHeader
     - UnpivotHeaderSingle
-    - UnpivotHeaderList
     - OptionalParensNameList
     - ParenthesizedNameList
     - BareNameList
     - PartitionByColumnList
     - StarPartitionByColumnList: "{}"
-    - ParenthesizedPartitionByColumnList
     - SinglePartitionByColumnList
 
 RoleSpecList:
@@ -935,8 +916,6 @@ QualifiedName:
     - QualifiedName
     - QualifiedIndexName
     - QualifiedIndexNameString
-    - SchemaReservedIndex
-    - CatalogReservedSchemaIndex
     - FunctionIdentifier
     - FunctionNameAsQualifiedName
     - SchemaReservedFunctionName
@@ -1126,15 +1105,14 @@ ObjectType:
     - CommentNamedType
     - CommentPlaceType
     - DefaultPrivObjType
-    - DroppedPlaceType
     - GrantNamedType
     - GrantObjTypePlural
     - GrantPlaceType
     - JobOrDictionary
     - MovedType
+    - OtherPlaceType
     - OwnedPlaceType
     - OwnedType
-    - RenamedPlaceType
     - RenamedType
     - RoutineKind
     - RoutineOrMacro
@@ -1356,7 +1334,6 @@ String:
     - SecurityRole
     - ServerType
     - ServerVersion
-    - SequenceName
     - DottedColLabel
     - DotColLabel
     - ColLabel
@@ -1365,7 +1342,6 @@ String:
     - FuncNameKeyword
     - TypeNameKeyword
     - TypeFuncKeyword
-    - IndexName
     - Identifier
     - ReservedKeyword
     - LikeVariations
@@ -1374,7 +1350,7 @@ String:
     - ILikeToken: "~~*"
     - GlobToken: "~~~"
     - SimilarToToken: "SIMILAR TO"
-    - RegexMatchToken
+    - TildeOperator
     - RegexInsensitiveMatchToken
     - NotILikeOp
     - NotLikeOp
@@ -1386,15 +1362,13 @@ String:
     - QuestionMarkOperator
     - OtherOperator
     - AnyOperatorLiteral
-    - Term
-    - ZoneSign
+    - PlusOrMinus
     - FetchFrom
     - Factor
     - ExponentOperator
     - PrefixOperator
     - MinusPrefixOperator
     - PlusPrefixOperator
-    - TildePrefixOperator
     - QuestionMarkPrefixOperator: "?|"
     - Framing
     - RowsFraming
@@ -1435,7 +1409,6 @@ Bool:
     - GroupingOrGroupingId
     - GroupingKeyword: false
     - GroupingIdKeyword: true
-    - SubqueryNot: true
     - SubqueryExists: true
     - WithData
     - WithDataOnly: true
@@ -1500,7 +1473,6 @@ Bool:
     - TruncateContinue: false
     - AnyOrAll
     - SubqueryAny: true
-    - SubqueryAll: false
     - IgnoreOrRespectNulls
     - IgnoreNulls: true
     - RespectNulls: false
@@ -1513,22 +1485,17 @@ Bool:
     - JobSuspended: true
     - IfExists: true
     - IncludeOrExcludeNulls
-    - CheckpointForce: true
+    - ForceKeyword: true
     - IfNotExists: true
     - OrReplace: true
     - DeallocatePrepare: true
     - CreateRecursive: true
     - CreateSecure: true
-    - WithOrWithoutOids
-    - WithOids: true
-    - WithoutOids: false
     - SamplePercentage: true
     - SampleRows: false
     - UniqueIndex: true
     - CopyFrom: true
     - CopyTo: false
-    - ForceQuote: true
-    - ForceNotNull: true
     - WithRule: true
     - WithoutRule: false
     - DropDatabaseForce: true
@@ -1895,7 +1862,7 @@ IdentifierType:
   type: "Identifier"
   rules:
     - CloseTarget
-    - CloseAll: ""
+    - AllNames: ""
     - AnalyzeKeyword: "analyze"
     - OptAnalyze
     - ColId
@@ -1904,7 +1871,6 @@ IdentifierType:
     - TriggerTarget
     - AllTriggers: ""
     - DeallocateTarget
-    - DeallocateAll: ""
     - UsingColumnName
     - ColLabelOrString
     - ColLabelIdentifier
@@ -1925,7 +1891,6 @@ IdentifierType:
     - ReservedSchemaQualification
     - BaseWindowName
     - InsertAlias
-    - UpdateAlias
     - TableAliasColon
     - SettingPath
     - ShowTarget
@@ -2117,17 +2082,6 @@ matcher_rule_overrides:
   ReservedColumnName:
     matcher: reserved_identifier
     suggestion: SUGGEST_COLUMN_NAME
-  IndexName:
-    allow_type_overlap: true
-    matcher: identifier
-    suggestion: SUGGEST_VARIABLE
-  ReservedIndexName:
-    matcher: reserved_identifier
-    suggestion: SUGGEST_VARIABLE
-  SequenceName:
-    allow_type_overlap: true
-    matcher: identifier
-    suggestion: SUGGEST_VARIABLE
   FunctionName:
     matcher: identifier
     suggestion: SUGGEST_SCALAR_FUNCTION_NAME

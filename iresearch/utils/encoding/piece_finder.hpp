@@ -170,8 +170,8 @@ class PieceFinder {
   void SizeFor(uint32_t pieces) noexcept {
     _threes_mask = MaskFor(pieces / 2, 1, 8, kThreesBits);
     _mids_mask = MaskFor(pieces, 8, 64, kMidsBits);
-    _longs_mask = MaskFor(pieces, 4, 64, kLongsBits);
-    _fars_mask = MaskFor(pieces, 4, 64, kFarsBits);
+    _longs_mask = MaskFor(pieces, 8, 64, kLongsBits);
+    _fars_mask = MaskFor(pieces, 8, 64, kFarsBits);
   }
 
   void Clear();
@@ -196,8 +196,8 @@ class PieceFinder {
 
   static constexpr uint32_t kThreesBits = 17;
   static constexpr uint32_t kMidsBits = 18;
-  static constexpr uint32_t kLongsBits = 19;
-  static constexpr uint32_t kFarsBits = 19;
+  static constexpr uint32_t kLongsBits = 18;
+  static constexpr uint32_t kFarsBits = 18;
 
   static constexpr size_t kThrees = size_t{1} << 18;
   static constexpr size_t kMids = kThrees + (size_t{1} << kThreesBits);

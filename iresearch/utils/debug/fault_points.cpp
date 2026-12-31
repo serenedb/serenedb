@@ -152,15 +152,14 @@ bool FaultPoints::Arm(std::string_view name, FaultScope scope) {
     points->database = scope.database;
     registry.any.store(true, std::memory_order_relaxed);
   }
-  if (points->armed.contains(name)) {
+  if (!points->armed.emplace(name).second) {
     return false;
   }
   if (const auto eq = name.find('='); eq != std::string_view::npos) {
     absl::erase_if(points->armed, [&](const std::string& armed) {
-      return IsValueOf(armed, name.substr(0, eq));
+      return armed != name && IsValueOf(armed, name.substr(0, eq));
     });
   }
-  points->armed.emplace(name);
   return true;
 }
 

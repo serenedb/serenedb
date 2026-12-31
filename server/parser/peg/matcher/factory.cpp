@@ -50,7 +50,7 @@ Matcher& MatcherFactory::CreateMatcher(
       auto matcher = matchers.find(expression.text);
       if (matcher != matchers.end()) {
         construction_state.Schedule(expression.text);
-        return matcher->second.get();
+        return *matcher->second;
       }
       return CreateMatcher(expression.text);
     }
@@ -125,16 +125,15 @@ Matcher& MatcherFactory::CreateMatcher(
     }
     if (!construction_state.Begin(rule_name)) {
       //! Already constructed, return the cached matcher
-      return matcher_entry->second.get();
+      return *matcher_entry->second;
     }
   } else {
     matcher_entry = matchers.end();
   }
   // Named matchers are registered before any bodies are constructed so
   // recursive references can resolve immediately.
-  auto& matcher = is_function_call
-                    ? List()
-                    : downCast<ListMatcher>(matcher_entry->second.get());
+  auto& matcher =
+    is_function_call ? List() : downCast<ListMatcher>(*matcher_entry->second);
 
   // fill the matcher from the given set of rules
   // look up the rule
@@ -205,7 +204,7 @@ void MatcherFactory::AddRuleOverride(const char* name,
     auto& rule = *rule_p;
     matcher.SetRule(rule);
   }
-  matchers.emplace(name, std::reference_wrapper<Matcher>(matcher));
+  matchers.emplace(name, &matcher);
 }
 
 Matcher& MatcherFactory::CreateRootMatcher(const std::string& root_rule) {
@@ -232,13 +231,13 @@ Matcher& MatcherFactory::CreateRootMatcher(const std::string& root_rule) {
       //! Parameterized rule, can't cache
       continue;
     }
-    if (matchers.count(entry.first)) {
+    const string_t rule_name{entry.second->name};
+    const auto [matcher, is_new] = matchers.try_emplace(rule_name);
+    if (!is_new) {
       //! Pre-made rule, doesn't get built by the matcher factory
       continue;
     }
-    auto& matcher = List();
-    auto rule_name = string_t(entry.second->name);
-    matchers.emplace(rule_name, std::reference_wrapper<Matcher>(matcher));
+    matcher->second = &List();
     construction_state.Register(rule_name);
   }
 
@@ -253,26 +252,23 @@ Matcher& MatcherFactory::CreateRootMatcher(const std::string& root_rule) {
 }
 
 KeywordMatcher& MatcherFactory::Keyword(std::string_view keyword) const {
-  auto it = keywords.find(keyword);
-  if (it != keywords.end()) {
-    return it->second;
+  const auto [matcher, is_new] = keywords.try_emplace(keyword);
+  if (is_new) {
+    const auto literal_id =
+      keyword_helper.GetLiteralTable().Lookup(keyword).LiteralId();
+    if (!literal_id) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Grammar literal '", keyword, "' can't be matched"));
+    }
+    const auto entry = keyword_overrides.find(keyword);
+    const auto info =
+      entry == keyword_overrides.end() ? KeywordInfo(0, ' ') : entry->second;
+    matcher->second = &downCast<KeywordMatcher>(
+      allocator.Allocate(std::make_unique<KeywordMatcher>(
+        std::string(keyword), info, TokenSymbol::FromLiteral(literal_id))));
   }
-
-  const auto literal_id =
-    keyword_helper.GetLiteralTable().Lookup(keyword).LiteralId();
-  if (!literal_id) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Grammar literal '", keyword, "' can't be matched"));
-  }
-  auto entry = keyword_overrides.find(keyword);
-  const auto info =
-    entry == keyword_overrides.end() ? KeywordInfo(0, ' ') : entry->second;
-  auto& result = downCast<KeywordMatcher>(
-    allocator.Allocate(std::make_unique<KeywordMatcher>(
-      std::string(keyword), info, TokenSymbol::FromLiteral(literal_id))));
-  keywords.emplace(keyword, result);
-  return result;
+  return *matcher->second;
 }
 
 ListMatcher& MatcherFactory::List(

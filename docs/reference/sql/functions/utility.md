@@ -201,7 +201,7 @@ Returns the value of the environment variable `var`. It exists only in the comma
 
 #### `hash(value)`
 
-Returns a `UBIGINT` hash of `value`. A later SereneDB version can return a different hash for the same value.
+Returns a `UBIGINT` hash of `value`, or of several values together: `hash(a, b)`. A value has the same hash in every session and on every server, x86-64 or ARM, of one SereneDB version; a later version can return a different hash for it. Equal numbers of different types can have different hashes, so cast them to one type before comparing their hashes. The hash is not a cryptographic one.
 
 <SqlLogicTest id="reference/sql/functions/utility/hash" />
 

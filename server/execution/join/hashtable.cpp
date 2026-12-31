@@ -3117,7 +3117,7 @@ static bool MarkJoinChunkHasUnknown(DataChunk& left, idx_t left_row,
   for (idx_t col_idx = 0; col_idx < left.ColumnCount(); col_idx++) {
     MarkJoinRowComparison::CompareEquality(
       left.data[col_idx], left_row, left_count, right.data[col_idx],
-      right_count, row_is_false, row_is_unknown);
+      right_count, left.ColumnCount() > 1, row_is_false, row_is_unknown);
   }
   for (idx_t right_row = 0; right_row < right_count; right_row++) {
     if (!row_is_false[right_row] && row_is_unknown[right_row]) {

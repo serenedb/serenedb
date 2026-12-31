@@ -71,7 +71,7 @@ static void MarkJoinNested(const Vector& left, const Vector& right,
       bool equality_is_false[STANDARD_VECTOR_SIZE] = {false};
       bool equality_is_unknown[STANDARD_VECTOR_SIZE] = {false};
       MarkJoinRowComparison::CompareEquality(left, left_row, lcount, right,
-                                             rcount, equality_is_false,
+                                             rcount, false, equality_is_false,
                                              equality_is_unknown);
       for (idx_t right_row = 0; right_row < rcount; right_row++) {
         const bool is_match =

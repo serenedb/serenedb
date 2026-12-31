@@ -42,6 +42,23 @@ IRS_NO_INLINE void ExpressionDepthCheck::Verify(
   }
 }
 
+#ifdef DEBUG
+IRS_NO_INLINE void ExpressionDepthCheck::VerifyPartial(
+  ParsedExpression& expression, idx_t depth) {
+  if (expression.GetExpressionClass() == ExpressionClass::SUBQUERY) {
+    Verify(expression, depth);
+    return;
+  }
+  deepest = std::max(deepest, depth);
+  ParsedExpressionIterator::EnumerateChildren(
+    expression, [&](const std::unique_ptr<ParsedExpression>& child) {
+      if (child) {
+        VerifyPartial(*child, depth + 1);
+      }
+    });
+}
+#endif
+
 IRS_NO_INLINE void ExpressionDepthCheck::Verify(const QueryNode& query,
                                                 idx_t depth) {
   ParsedExpressionIterator::EnumerateQueryNodeChildren(

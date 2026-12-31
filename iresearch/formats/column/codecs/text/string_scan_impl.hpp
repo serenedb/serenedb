@@ -746,12 +746,12 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
-DistinctScan ScanDistinct(const ColumnSegment& segment, ColumnScanState& state,
-                          uint64_t rows, idx_t most,
-                          duckdb::TableFilterState* filter_state,
-                          duckdb::Vector& result) {
+DistinctScan DistinctValues(const ColumnSegment& segment,
+                            ColumnScanState& state, uint64_t rows, idx_t most,
+                            duckdb::TableFilterState* filter_state,
+                            duckdb::Vector& result) {
   return utils::downCast<Scan>(*state.scan_state)
-    .ScanDistinct(segment, state, rows, most, filter_state, result);
+    .DistinctValues(segment, state, rows, most, filter_state, result);
 }
 
 template<typename Scan>
@@ -769,7 +769,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     f.filters_only_selected = true;
   }
   if constexpr (Scan::kShape == Shape::Dictionary) {
-    f.scan_distinct = ScanDistinct<Scan>;
+    f.distinct_values = DistinctValues<Scan>;
     f.codes_range = CodesRange;
   }
   return f;

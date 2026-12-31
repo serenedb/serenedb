@@ -24,12 +24,12 @@ foreach table rep_matrix rep_matrix_plain
 
 statement count 24576
 INSERT INTO ${table}
-SELECT i, i::BIGINT // 5 * 7919 % 701,
+SELECT i, i::BIGINT // 3 * 7919 % 701,
   CASE WHEN i % 640 >= 90 AND i % 97 <> 5 THEN i::BIGINT // 9 % 300 * 1000003 END,
   i // 37 % 50,
   CASE WHEN i // 6 % 11 <> 0 THEN repeat('ä', i // 6 % 5) || 'zone ' || i::BIGINT // 6 * 7919 % 600 ELSE '' END,
   CASE WHEN i % 13 <> 4 THEN 'the key with the number ' || i::BIGINT * 7919 % 900 END,
-  CASE WHEN '${change}' <> 'both' OR NOT (i % 50 = 7 OR i BETWEEN 3000 AND 5200) THEN i // 8 % 60 + 1 ELSE 0 END
+  CASE WHEN '${change}' <> 'both' OR NOT (i % 47 = 7 OR i BETWEEN 3000 AND 5200) THEN i // 8 % 60 + 1 ELSE 0 END
 FROM generate_series(0, 24575) t(i)
 
 statement ok
@@ -60,7 +60,7 @@ x	t
 
 foreach part x n t s octet_length(t) length(t) left(t,3) t<>'' octet_length(s) length(s) left(s,3) s<>'' (x,o) (n,o) (x,n,q) (s,o) (octet_length(s),o) (left(t,3),x)
 
-foreach rows TRUE x%7<>3 x>690 (n)ISNULL n>200000000 t<>'' (s)LIKE'%7%' octet_length(t)>12 o%5=2 o=31 id%3=1 id=9001 1000//q>30 ((x%5)<>1)AND(o<40)AND(t<>'')
+foreach rows TRUE x%7<>3 x>690 (n)ISNULL n>200000000 t<>'' (s)LIKE'%7%' octet_length(t)>12 o%5=2 o=31 id%3=1 id=9001 1000//q>30 ((x%5)<>1)AND(o<40)AND(t<>'') ((n)ISNULL)AND(id%5<>1) (o<40)AND(1000//q>30)
 
 query
 WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_matrix_plain WHERE ${rows}),

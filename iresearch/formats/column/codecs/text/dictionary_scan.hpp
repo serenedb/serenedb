@@ -1298,10 +1298,10 @@ struct DictionaryScan final : SegmentScanState {
     list_size = static_cast<uint32_t>(accepted.size());
   }
 
-  DistinctScan ScanDistinct(const ColumnSegment& segment,
-                            ColumnScanState& state, uint64_t rows, idx_t most,
-                            duckdb::TableFilterState* filter_state,
-                            duckdb::Vector& result) {
+  DistinctScan DistinctValues(const ColumnSegment& segment,
+                              ColumnScanState& state, uint64_t rows, idx_t most,
+                              duckdb::TableFilterState* filter_state,
+                              duckdb::Vector& result) {
     if (rows != segment.count) {
       return {};
     }
@@ -1481,7 +1481,7 @@ inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
   f.init_scan = InitScan<Scan>;
   f.scan = ScanVector<Scan>;
   f.select = Select<Scan>;
-  f.scan_distinct = ScanDistinct<Scan>;
+  f.distinct_values = DistinctValues<Scan>;
   if constexpr (Scan::kFilters) {
     f.filter = Filter<Scan>;
   }

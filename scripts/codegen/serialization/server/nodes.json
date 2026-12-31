@@ -308,6 +308,10 @@
   },
   {
     "class": "MatchRecognizeConfig",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/tableref/match_recognize.hpp"
     ],
@@ -325,12 +329,14 @@
       {
         "id": 102,
         "name": "measures_expression_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 103,
         "name": "defines_expression_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 104,
@@ -366,6 +372,10 @@
   },
   {
     "class": "PivotColumn",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/tableref/pivot.hpp"
     ],
@@ -401,6 +411,9 @@
   },
   {
     "class": "PivotColumnEntry",
+    "functions": [
+      "Copy"
+    ],
     "members": [
       {
         "id": 100,

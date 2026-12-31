@@ -117,6 +117,7 @@ OWNERS = (
     "FunctionArgument",
     "JoinCondition",
     "OrderByNode",
+    "PivotColumn",
 )
 
 WRAPPED = {"CommonTableExpressionMap": ".map"}
@@ -340,8 +341,9 @@ class Class:
         return next(member for member in self.members + self.inherited if member.name == name)
 
     def check_members(self):
+        inherited = [member for member in self.inherited if member.serialized]
         for attribute in ("name", "id"):
-            values = [getattr(member, attribute) for member in self.inherited + self.members]
+            values = [getattr(member, attribute) for member in inherited + self.members]
             values = [value for value in values if value is not None]
             if len(values) != len(set(values)):
                 raise ValueError(f"{self.name}: two members have the same {attribute}")
@@ -426,8 +428,13 @@ class Class:
         return code + returned
 
     def own(self):
+        inherited = {member.name for member in self.inherited}
         wholes = {member.property for member in self.members}
-        return [member for member in self.members if member.property.rpartition(".")[0] not in wholes]
+        return [
+            member
+            for member in self.members
+            if member.name not in inherited and member.property.rpartition(".")[0] not in wholes
+        ]
 
     def compared(self):
         return [member for member in self.own() if member.is_compared]
@@ -494,8 +501,13 @@ class Class:
 
     def copy(self):
         arguments = ", ".join(self.find(name).copied() for name in self.constructor)
+        members = [member for member in self.own() if member.name not in self.constructor]
+        if self.pointer_type == "none":
+            code = f"\t{self.name} copy{f'({arguments})' if arguments else ''};\n"
+            code += "".join(member.copy_to("copy.") for member in members)
+            return f"\n{self.name} {self.name}::Copy() const {{\n{code}\treturn copy;\n}}\n"
         code = f"\tauto copy = std::unique_ptr<{self.name}>(new {self.name}({arguments}));\n"
-        code += "".join(member.copy_to("copy->") for member in self.own() if member.name not in self.constructor)
+        code += "".join(member.copy_to("copy->") for member in members)
         if not self.base:
             code += "\treturn copy;\n"
         elif self.base.copied:

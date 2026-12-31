@@ -160,9 +160,7 @@ sdb_unity_sources(
     tableref/base_table.cpp
     tableref/bound_ref_wrapper.cpp
     tableref/column_data.cpp
-    tableref/empty.cpp
     tableref/expression_list.cpp
-    tableref/file_ref.cpp
     tableref/join.cpp
     tableref/match_recognize.cpp
     tableref/pivot.cpp

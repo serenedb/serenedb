@@ -50,13 +50,11 @@ class TableRef {
   virtual std::string ToString() const = 0;
 
   virtual bool Equals(const TableRef& other) const;
-  static bool Equals(const std::unique_ptr<TableRef>& left,
-                     const std::unique_ptr<TableRef>& right);
 
-  virtual std::unique_ptr<TableRef> Copy() = 0;
+  virtual std::unique_ptr<TableRef> Copy() const = 0;
 
-  //! Copy the properties of this table ref to the target
-  void CopyProperties(TableRef& target) const;
+  //! Copy the properties of another table ref to this one
+  void CopyBase(const TableRef& other);
 
   virtual void Serialize(Serializer& serializer) const;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);

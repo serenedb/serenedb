@@ -8,7 +8,7 @@ A class:
 
 - `class`, `includes`: its name and the headers that declare it.
 - `pointer_type`: `none` for a class that is read as a value, `std::unique_ptr` otherwise.
-- `members`, `constructor`: what it holds, and which of the members its constructor takes.
+- `members`, `constructor`: what it holds, and which of the members its constructor takes. A member that a base class holds but doesn't write stands in the base class with `serialize_skip`, and again in the children that write it.
 - `class_type`: makes it a base class. The member of this name tells its children apart.
 - `base`, `enum`: the base class of a child and the values that stand for it. A class with a `base` and a `class_type` only tells its children apart, by a member the base class passes on in `set_parameters`.
 - `set_parameters`: members of a base class that the constructors of its children take.

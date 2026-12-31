@@ -382,7 +382,7 @@ GenericCopyOption PEGTransformerFactory::TransformBinaryOption(
 
 GenericCopyOption PEGTransformerFactory::TransformFreezeOption(
   PEGTransformer& transformer) {
-  return GenericCopyOption("freeze", Value());
+  return GenericCopyOption("freeze", Value(true));
 }
 
 GenericCopyOption PEGTransformerFactory::TransformOidsOption(

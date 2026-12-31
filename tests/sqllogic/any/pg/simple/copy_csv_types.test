@@ -226,6 +226,10 @@ statement count 2
 COPY ccsvt_frozen FROM '${__TEST_DIR__}/ccsvt_latin1.csv' (FORMAT csv, ENCODING 'LATIN1', FREEZE);
 
 
+statement count 2
+COPY ccsvt_frozen FROM '${__TEST_DIR__}/ccsvt_latin1.csv' WITH CSV FREEZE ENCODING 'LATIN1';
+
+
 statement ok
 COMMIT;
 
@@ -247,7 +251,7 @@ query
 SELECT count(*) AS n FROM ccsvt_frozen;
 ----
 n
-4
+6
 
 
 skipif serenedb
@@ -255,7 +259,7 @@ query
 SELECT count(*) AS n FROM ccsvt_frozen;
 ----
 n
-2
+4
 
 
 statement ok

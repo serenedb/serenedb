@@ -837,6 +837,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   double offered_before = 0;
   idx_t looked_up_before = 0;
   LookupRest lookup_rest;
+  idx_t rested_rows = 0;
   idx_t expected_groups = 0;
   double planned_groups = 0;
   idx_t least_capacity = 0;
@@ -939,6 +940,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   offered_before = 0;
   looked_up_before = 0;
   lookup_rest = {};
+  rested_rows = 0;
   expected_groups = 0;
   last_judgement = 0;
   judged_groups = 0;
@@ -1045,10 +1047,6 @@ void RadixPartitionedHashTable::ResetLocalSinkState(
   lstate.ResetForReuse(*this, gstate);
 }
 
-static idx_t UniqueCountBound(const GroupedAggregateHashTable& ht) {
-  return std::min(ht.GetHLLUpperBound(), ht.GetMaterializedCount());
-}
-
 static bool MostlyUnique(const RadixHTGlobalSinkState& gstate,
                          const idx_t unique_count, const idx_t keys) {
   //! If the number of unique values is greater than this percentage, we skip
@@ -1061,10 +1059,12 @@ static bool MostlyUnique(const RadixHTGlobalSinkState& gstate,
 }
 
 static bool MostlyUnique(const RadixHTGlobalSinkState& gstate,
-                         const GroupedAggregateHashTable& ht,
-                         const idx_t unique_count) {
+                         const RadixHTLocalSinkState& lstate) {
+  const auto& ht = *lstate.ht;
+  const auto unique_count = std::min(
+    ht.GetHLLUpperBound(), ht.GetMaterializedCount() - lstate.rested_rows);
   const auto keys = gstate.pruning ? ht.GetLookupCount() : ht.GetSinkCount();
-  return MostlyUnique(gstate, unique_count, keys);
+  return MostlyUnique(gstate, unique_count, keys - lstate.rested_rows);
 }
 
 void DecideAdaptation(RadixHTGlobalSinkState& gstate,
@@ -1081,7 +1081,7 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
   const auto sink_count = ht.GetSinkCount();
   D_ASSERT(sink_count >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
 
-  if (MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
+  if (MostlyUnique(gstate, lstate)) {
     // Almost everything is unique, skip lookups, just append, defer
     // deduplication to GetData phase
     ht.SkipLookups();
@@ -1122,6 +1122,7 @@ static void AdaptLookups(const RadixHTGlobalSinkState& gstate,
   auto& ht = *lstate.ht;
   auto& rest = lstate.lookup_rest;
   if (rest.tables_left != 0) {
+    lstate.rested_rows += ht.Count();
     if (--rest.tables_left == 0) {
       ht.SkipLookups(false);
     }
@@ -1948,8 +1949,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     }
     if (is_full && !gstate.external && !ht.SkipsLookups()) {
       grows = PlanGrowth(gstate, lstate);
-      if (!grows && !lstate.adapted &&
-          MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
+      if (!grows && !lstate.adapted && MostlyUnique(gstate, lstate)) {
         ht.SkipLookups();
         ht.EnableHLL(false);
         lstate.adapted = true;

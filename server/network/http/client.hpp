@@ -124,6 +124,7 @@ struct Options {
 struct Request {
   Method method = Method::Get;
   bool once = false;
+  bool settles = false;
   std::string_view url;
   std::span<const Header> headers;
   std::span<const std::span<const char>> body;

@@ -518,49 +518,64 @@ asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
   return waited.ec;
 }
 
+bool Stream::Stopped() {
+  if (!_interrupted || _interrupt_grace == Clock::duration::zero()) {
+    return _interrupted;
+  }
+  _interrupted = false;
+  _deadline = std::min(_deadline, Clock::now() + _interrupt_grace);
+  return false;
+}
+
 template<typename Arm>
 asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   bytes = 0;
   {
     absl::MutexLock lock{&_wake_mutex};
-    if (_interrupted) {
+    if (Stopped()) {
       return asio_ns::error::interrupted;
     }
   }
-  Progressed();
-  const auto waited = AwaitIo(
-    _socket.get_executor(),
-    [&](auto&& handler) {
-      arm(std::forward<decltype(handler)>(handler));
+  while (true) {
+    Progressed();
+    const auto waited = AwaitIo(
+      _socket.get_executor(),
+      [&](auto&& handler) {
+        arm(std::forward<decltype(handler)>(handler));
+        absl::MutexLock lock{&_wake_mutex};
+        _blocked = true;
+        if (_interrupted) {
+          PostWakeCancel();
+        }
+      },
+      [this] { Cancel(); },
+      [this] {
+        if (_stall == Clock::duration::max()) {
+          return _deadline;
+        }
+        const Clock::time_point progress{
+          Clock::duration{_progress.load(std::memory_order_relaxed)}};
+        return std::min(_deadline, progress + _stall);
+      });
+    bytes = waited.bytes;
+    bool interrupted = false;
+    {
       absl::MutexLock lock{&_wake_mutex};
-      _blocked = true;
-      if (_interrupted) {
-        PostWakeCancel();
+      _blocked = false;
+      AwaitWakeCancels();
+      interrupted = _interrupted;
+      if (Stopped()) {
+        return asio_ns::error::interrupted;
       }
-    },
-    [this] { Cancel(); },
-    [this] {
-      if (_stall == Clock::duration::max()) {
-        return _deadline;
-      }
-      const Clock::time_point progress{
-        Clock::duration{_progress.load(std::memory_order_relaxed)}};
-      return std::min(_deadline, progress + _stall);
-    });
-  bytes = waited.bytes;
-  {
-    absl::MutexLock lock{&_wake_mutex};
-    _blocked = false;
-    AwaitWakeCancels();
-    if (_interrupted) {
-      return asio_ns::error::interrupted;
+    }
+    if (waited.timed_out) {
+      _timed_out = true;
+      return asio_ns::error::timed_out;
+    }
+    if (!interrupted || waited.ec != asio_ns::error::operation_aborted) {
+      return waited.ec;
     }
   }
-  if (waited.timed_out) {
-    _timed_out = true;
-    return asio_ns::error::timed_out;
-  }
-  return waited.ec;
 }
 
 asio_ns::error_code Stream::AwaitRead(std::span<char> into, size_t& read) {

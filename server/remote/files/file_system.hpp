@@ -102,6 +102,7 @@ class QueryState final {
   http::Stats azure;
   std::atomic<bool> stats_used = false;
   std::atomic<bool> azure_used = false;
+  std::atomic<bool> aborts_unanswered = false;
   MetadataCache metadata{false};
 
  private:

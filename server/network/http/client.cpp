@@ -75,6 +75,7 @@ constexpr uint64_t kDrainLimit = 64 * 1024;
 constexpr uint32_t kThrottleExtraRetries = 5;
 constexpr std::chrono::milliseconds kThrottleMaxWait{10000};
 constexpr uint64_t kMinBytesPerSecond = uint64_t{1} << 20;
+constexpr auto kSettleTime = std::chrono::seconds{3};
 
 struct Url {
   bool tls = false;
@@ -1085,7 +1086,8 @@ bool Exchange::Attempt() {
           ? Clock::time_point::max()
           : Clock::now() + _options.timeout +
               std::chrono::seconds{_request.expected_bytes /
-                                   kMinBytesPerSecond});
+                                   kMinBytesPerSecond},
+        _request.settles ? kSettleTime : Clock::duration::zero());
       connection.WriteHead(url, _method, _request.headers, _body_size, _options,
                            _foreign);
       auto& pieces = connection.stream.Outgoing();

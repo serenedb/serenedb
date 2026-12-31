@@ -91,6 +91,10 @@ enum class Op : uint8_t {
   Copy,
 };
 
+constexpr bool Settles(Op op) noexcept {
+  return op == Op::Put || op == Op::Begin || op == Op::Complete;
+}
+
 struct Call {
   http::Method method = http::Method::Get;
   Op op = Op::Get;
@@ -324,6 +328,7 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
     Capture<Sink> capture{sink, failure};
     auto result =
       http::Send({.method = call.method,
+                  .settles = Settles(call.op),
                   .url = url,
                   .headers = headers.View(),
                   .body = call.body,

@@ -412,6 +412,7 @@ SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(
   gstate.memory_manager.FinalCheck();
   if (function.copy_to_finalize && gstate.global_state) {
     function.copy_to_finalize(context, *bind_data, *gstate.global_state);
+    context.InterruptCheck();
     gstate.output_file.MoveToTarget();
   }
   gstate.output_lifecycle.MarkSuccessful();

@@ -24,6 +24,8 @@
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
+#include "iresearch/utils/error/sql_error.hpp"
+
 namespace sdb::network::http {
 
 enum class HttpStatus : uint16_t {
@@ -96,6 +98,7 @@ std::string_view StatusLine(HttpStatus status) noexcept;
 std::string_view ReasonPhrase(uint16_t code) noexcept;
 HttpStatus StatusOf(int errcode) noexcept;
 int ErrcodeOf(uint16_t code) noexcept;
+bool IsRefusal(const irs::pg::SqlErrorData& error) noexcept;
 
 }  // namespace sdb::network::http
 

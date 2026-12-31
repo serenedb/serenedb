@@ -22,14 +22,6 @@
 
 namespace duckdb {
 
-struct SelectivityTrackingLocalState : public FunctionLocalState {
-  SelectivityTrackingLocalState(idx_t n_vectors_to_check,
-                                float selectivity_threshold)
-    : stats(n_vectors_to_check, selectivity_threshold) {}
-
-  SelectivityStats stats;
-};
-
 template<typename FUNCTION>
 void SetPropertiesOfFilter(FUNCTION& function,
                            const std::unique_ptr<Expression>& filter) {

@@ -234,7 +234,9 @@
       {
         "id": 101,
         "name": "expression",
-        "type": "std::unique_ptr<ParsedExpression>"
+        "type": "std::unique_ptr<ParsedExpression>",
+        "accessor_mut": "GetExpressionMutable()",
+        "accessor": "GetExpression()"
       }
     ],
     "constructor": [

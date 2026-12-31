@@ -126,21 +126,9 @@ WRAPPED = {"CommonTableExpressionMap": ".map"}
 
 LARGE = EMPTY_BY_DEFAULT | {"Literal", "LogicalType", "QualifiedName", "Reference", "qualified_column_set_t"}
 
-CHILDREN = {
-    "std::vector<std::unique_ptr<ParsedExpression>>": ("child", ("*child",), ("child",)),
-    "std::vector<CaseCheck>": (
-        "check",
-        ("*check.when_expr", "*check.then_expr"),
-        ("check.when_expr", "check.then_expr"),
-    ),
-    "std::vector<FunctionArgument>": ("arg", ("arg.GetExpression()",), ("arg.GetExpressionMutable()",)),
-    "std::vector<OrderByNode>": ("order", ("*order.expression",), ("order.expression",)),
-    "identifier_map_t<std::unique_ptr<ParsedExpression>>": ("item", ("*item.second",), ("item.second",)),
-}
-
 WALKED = ("QueryNode", "TableRef", "ResultModifier")
 
-VISITS = {
+NODES = {
     "ParsedExpression": ("Expression", "Expressions"),
     "QueryNode": ("Query", "Queries"),
     "TableRef": ("Relation", "Relations"),
@@ -250,22 +238,6 @@ class Member:
     def hashed(self):
         return f"HashColumns({self.property})" if self.type.startswith("qualified_column_") else self.property
 
-    def children(self, is_const):
-        access = f"cast_expr.{self.accessor if is_const else self.accessor_mut}"
-        star = "*" if is_const else ""
-        if self.cpp_type == "std::unique_ptr<ParsedExpression>":
-            if self.is_nullable:
-                return f"if ({access}) {{\n\tresult.Append({star}{access});\n}}\n"
-            return f"result.Append({star if self.accessor == self.property else ''}{access});\n"
-        if self.cpp_type == "std::unique_ptr<OrderModifier>":
-            append = f"\t\tresult.Append({star}order.expression);\n"
-            return f"if ({access}) {{\n\tfor (auto &order : {access}->orders) {{\n{append}\t}}\n}}\n"
-        if self.cpp_type not in CHILDREN:
-            return ""
-        name, const_parts, parts = CHILDREN[self.cpp_type]
-        appends = "".join(f"\tresult.Append({part});\n" for part in (const_parts if is_const else parts))
-        return f"for (auto &{name} : {access}) {{\n{appends}}}\n"
-
 
 class TextMember(Member):
     def __init__(self, owner, entry):
@@ -310,6 +282,7 @@ class Class:
     def __init__(self, entry, classes):
         self.name = entry["class"]
         check_keys(self.name, entry, CLASS_KEYS)
+        self.classes = classes
         self.base = classes[entry["base"]] if "base" in entry else None
         self.root = self.base.root if self.base else self
         self.class_type = entry.get("class_type")
@@ -488,11 +461,11 @@ class Class:
         childless = childless and f"{childless}\tbreak;\n"
         return f"switch ({subject}) {{\n{code}{childless}default:\n\t{unknown}\n}}\n"
 
-    def append_children(self, is_const):
+    def append_children(self, view):
         def appends(child):
             if child.is_group:
-                return child.append_children(is_const)
-            code = "".join(member.children(is_const) for member in child.members)
+                return child.append_children(view)
+            code = view.visit_members(child, "cast_expr.")
             return code and f"auto &cast_expr = downCast<{child.name}>(*this);\n{code}"
 
         unknown = 'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented expression class"));'
@@ -501,7 +474,7 @@ class Class:
     def child_views(self):
         return "".join(
             f"\n{view} {self.name}::{signature} {{\n\t{view} result;\n"
-            f"{indent(self.append_children(is_const))}\treturn result;\n}}\n"
+            f"{indent(self.append_children(View(self.classes, is_const)))}\treturn result;\n}}\n"
             for view, signature, is_const in (
                 ("ConstChildrenView", "Children() const", True),
                 ("ChildrenView", "ChildrenMutable()", False),
@@ -565,38 +538,80 @@ class Root:
 Class.ROOT = Root
 
 
-class Walk:
+class Children:
     def __init__(self, classes):
         self.classes = classes
 
-    def visit(self, type, value, is_element=False):
-        owned = re.fullmatch(r"std::unique_ptr<(\w+)>", type)
-        if owned and owned[1] in VISITS:
-            return f"{VISITS[owned[1]][0]}({value});\n"
-        if owned:
+    def visit(self, type, value, member=None):
+        if owned := re.fullmatch(r"std::unique_ptr<(\w+)>", type):
+            if owned[1] in NODES:
+                return self.visit_node(owned[1], value, member)
             visits = self.visit_class(owned[1], f"{value}->")
-            return f"if ({value}) {{\n{indent(visits)}}}\n" if visits and not is_element else visits
-        listed = re.fullmatch(r"std::vector<std::unique_ptr<(\w+)>>", type)
-        if listed and listed[1] in VISITS:
-            return f"{VISITS[listed[1]][1]}({value});\n"
+            return f"if ({value}) {{\n{indent(visits)}}}\n" if visits and member else visits
         if listed := re.fullmatch(r"std::vector<(.+)>", type):
-            return self.visit_each(listed[1], value, "{}")
+            return self.visit_list(listed[1], value)
         if mapped := re.fullmatch(r"(?:std::map<\w+, |identifier_map_t<)(.+)>", type):
             return self.visit_each(mapped[1], value, "[_, {}]")
         return self.visit_class(type, f"{value}.")
 
+    def visit_list(self, type, value):
+        return self.visit_each(type, value, "{}")
+
     def visit_each(self, type, value, declared):
-        item = re.split(r"\W", value)[-1] + "_item"
-        visits = self.visit(type, item, is_element=True)
+        item = re.sub(r"(?<!^)(?=[A-Z])", "_", re.findall(r"\w+", type)[-1]).lower()
+        if type.startswith("std::vector<"):
+            item += "_list"
+        visits = self.visit(type, item)
         return visits and f"for (auto &{declared.format(item)} : {value}) {{\n{indent(visits)}}}\n"
 
     def visit_class(self, name, holder):
         spec = self.classes.get(name)
-        return self.visit_members(spec, holder) if spec and not spec.base and not spec.class_type else ""
+        if spec is None or spec.class_type or spec.root.name in NODES:
+            return ""
+        return self.visit_members(spec, holder)
+
+    def visits(self, spec, holder):
+        visits = {
+            member.name: self.visit(member.cpp_type, holder + self.access(member), member) for member in spec.members
+        }
+        return {name: code for name, code in visits.items() if code}
 
     def visit_members(self, spec, holder):
-        visits = {member.name: self.visit(member.cpp_type, holder + member.accessor_mut) for member in spec.members}
-        visits = {name: code for name, code in visits.items() if code}
+        return "".join(self.visits(spec, holder).values())
+
+
+class View(Children):
+    def __init__(self, classes, is_const):
+        super().__init__(classes)
+        self.is_const = is_const
+
+    def access(self, member):
+        return member.accessor if self.is_const else member.accessor_mut
+
+    def visit_node(self, name, value, member):
+        if name != "ParsedExpression":
+            return ""
+        is_nullable = member and member.is_nullable
+        is_reference = member and not is_nullable and member.accessor != member.property
+        append = f"result.Append({'*' if self.is_const and not is_reference else ''}{value});\n"
+        return f"if ({value}) {{\n\t{append}}}\n" if is_nullable else append
+
+
+class Walk(Children):
+    def access(self, member):
+        return member.accessor_mut
+
+    def visit_node(self, name, value, member):
+        return f"{NODES[name][0]}({value});\n"
+
+    def visit_list(self, type, value):
+        owned = re.fullmatch(r"std::unique_ptr<(\w+)>", type)
+        if owned and owned[1] in NODES:
+            return f"{NODES[owned[1]][1]}({value});\n"
+        return super().visit_list(type, value)
+
+    def visit_members(self, spec, holder):
+        visits = self.visits(spec, holder)
 
         def in_order(names):
             if names is None:

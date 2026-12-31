@@ -36,7 +36,7 @@ A member:
 - `serialize_skip`: isn't written, takes part only in the other generated functions.
 - `equals_skip`: two nodes that differ only here are equal.
 - `named`: a list of expressions whose names count too, such as the columns of a SELECT.
-- `accessor`, `accessor_mut`: how `Children` gets at it.
+- `accessor`, `accessor_mut`: how `Children` and `ChildrenMutable` get at it, a walk by `accessor_mut`.
 
 A field of `text` is the name of a member, or a field of its own with `name`, `type`, `default`, `property` and `serialize_property`, and:
 

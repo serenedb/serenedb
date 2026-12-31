@@ -61,10 +61,6 @@ constexpr uint32_t WordPart(uint32_t word, uint32_t part) {
   return word >> (8 * part) & 0xFF;
 }
 
-constexpr bool IsLeap(uint32_t century, uint32_t year) {
-  return ((year ? year : century) & 3) == 0;
-}
-
 IRS_FORCE_INLINE inline uint64_t SinceFirstDay(int64_t micros) {
   return static_cast<uint64_t>(micros) + uint64_t{kEpochDay} * kMicrosPerDay;
 }
@@ -91,10 +87,9 @@ inline void SplitTimes(const int64_t* IRS_RESTRICT micros,
 
 inline void DateWords(const uint32_t* IRS_RESTRICT days, size_t rows,
                       uint32_t* IRS_RESTRICT words) {
-  constexpr uint32_t kDaysMarchToDecember = 306;
   for (size_t i = 0; i < rows; ++i) {
     const auto civil = SplitDay(days[i]);
-    const uint32_t next_year = civil.day_of_year >= kDaysMarchToDecember;
+    const uint32_t next_year = civil.NextYear();
     const uint32_t next_century = civil.year + next_year == 100;
     words[i] = PackWord(civil.century + next_century,
                         civil.year + next_year - 100 * next_century,
@@ -129,10 +124,6 @@ IRS_FORCE_INLINE inline uint32_t DayOfYear(uint32_t date) {
   const uint32_t before =
     month <= 2 ? 31 * (month - 1) : DaysBeforeMonth(month) + 59 + leap;
   return before + WordPart(date, 3);
-}
-
-IRS_FORCE_INLINE inline uint32_t IsoWeekday(uint32_t day) {
-  return (day + 2) % 7 + 1;
 }
 
 inline void DayWords(const uint32_t* IRS_RESTRICT days,

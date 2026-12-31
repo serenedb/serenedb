@@ -1,0 +1,47 @@
+control substitution on
+
+let port
+SELECT inet_server_port();
+
+let player
+SELECT current_user;
+
+statement ok
+CREATE TABLESPACE stash LOCATION '${__TEST_DIR__}/stash';
+
+statement ok
+CREATE TABLE wards (hero TEXT) TABLESPACE stash;
+
+statement count 1
+INSERT INTO wards VALUES ('Chinchopa');
+
+statement ok
+CREATE PERSISTENT SECRET spectator_login (
+  TYPE postgres, HOST '127.0.0.1', USER '${player}', PASSWORD 'fake_observer_pass'
+);
+
+statement ok
+CREATE SERVER replay_desk FOREIGN DATA WRAPPER postgres_fdw
+OPTIONS (port '${port}', dbname '${__DATABASE__}', secret 'spectator_login');
+
+statement ok
+CREATE VIEW broadcast AS SELECT hero FROM replay_desk.public.wards;
+
+query
+SELECT hero FROM broadcast;
+----
+hero
+Chinchopa
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/match' (FORMAT parquet);
+
+query
+SELECT contains(content, '-- CREATE TABLESPACE stash') AS tablespace,
+       contains(content, '-- CREATE SERVER replay_desk') AS server,
+       contains(content, '-- CREATE PERSISTENT SECRET spectator_login') AS login,
+       contains(content, 'fake_observer_pass') AS password
+FROM read_text('${__TEST_DIR__}/match/schema.sql');
+----
+tablespace	server	login	password
+t	t	t	f

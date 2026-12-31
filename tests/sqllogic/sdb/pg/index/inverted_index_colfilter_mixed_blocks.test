@@ -22,6 +22,10 @@ CREATE TABLE mxb (id INT PRIMARY KEY, body VARCHAR, g INT, tag VARCHAR) WITH (ro
 # (blocks B): every 3rd row NULL, every 10th row 'aaa', the rest unique
 # 'u<i>...' strings. (NULL wins where both apply.)
 statement ok
+SET threads = 1;
+
+
+statement ok
 INSERT INTO mxb
 SELECT i, 'fox', i,
        CASE WHEN i <= 4096 THEN (CASE WHEN i % 2 = 0 THEN 'aaa' ELSE 'nnn' END)
@@ -30,6 +34,10 @@ SELECT i, 'fox', i,
             ELSE 'u' || i || ' unique filler payload string'
        END
 FROM generate_series(1, 12288) t(i);
+
+
+statement ok
+RESET threads;
 
 
 statement ok

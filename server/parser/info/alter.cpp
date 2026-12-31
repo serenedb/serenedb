@@ -154,6 +154,21 @@ std::string AlterTableInfo::ToString(const Action& action) {
         return absl::StrCat("ALTER COLUMN ", path(set.column),
                             set.not_null ? " SET" : " DROP", " NOT NULL");
       },
+      [&](const AddIdentity& add) {
+        return absl::StrCat("ALTER COLUMN ", path(add.column), " ADD ",
+                            add.identity.ToString());
+      },
+      [&](const SetIdentity& set) {
+        return absl::StrCat("ALTER COLUMN ", path(set.column),
+                            set.kind ? " SET GENERATED " : "",
+                            set.kind ? ParsedIdentity::ToString(*set.kind) : "",
+                            set.change.ToString(" SET "));
+      },
+      [&](const DropIdentity& drop) {
+        return absl::StrCat("ALTER COLUMN ", path(drop.column),
+                            " DROP IDENTITY",
+                            drop.if_exists ? " IF EXISTS" : "");
+      },
       [&](const SetCompression& set) {
         return absl::StrCat(
           "ALTER COLUMN ", SQLIdentifier::ToString(set.column),
@@ -171,6 +186,13 @@ std::string AlterTableInfo::ToString(const Action& action) {
         return absl::StrCat(
           "DROP CONSTRAINT ", drop.if_exists ? "IF EXISTS " : "",
           SQLIdentifier::ToString(drop.name), drop.cascade ? " CASCADE" : "");
+      },
+      [&](const AlterConstraint& alter) {
+        return absl::StrCat("ALTER CONSTRAINT ",
+                            SQLIdentifier::ToString(alter.name),
+                            alter.check_mode == ConstraintCheckMode::DEFAULT
+                              ? " NOT DEFERRABLE"
+                              : AttributesOf(alter.check_mode));
       },
       [&](const RenameConstraint& rename) {
         return absl::StrCat("RENAME CONSTRAINT ",
@@ -354,14 +376,7 @@ std::string AlterIndexInfo::ToString() const {
 }
 
 std::string AlterSequenceInfo::ToString() const {
-  if (owned_by) {
-    return Alter(target, absl::StrCat("OWNED BY ", owned_by->column.empty()
-                                                     ? "NONE"
-                                                     : owned_by->ToString()));
-  }
-  return Alter(target, restart_with
-                         ? absl::StrCat("RESTART WITH ", *restart_with)
-                         : "RESTART");
+  return Alter(target, absl::StripPrefix(change.ToString(), " "));
 }
 
 std::string AlterFunctionInfo::ToString() const {

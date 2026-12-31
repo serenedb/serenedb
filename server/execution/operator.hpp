@@ -15,7 +15,7 @@
 
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/arena_linked_list.hpp"
+#include "iresearch/utils/containers/arena_vector.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -74,7 +74,7 @@ class PhysicalOperator {
   PhysicalOperator& operator=(const PhysicalOperator&) = delete;
 
   //! The child operators.
-  ArenaLinkedList<std::reference_wrapper<PhysicalOperator>> children;
+  arena_vector<std::reference_wrapper<PhysicalOperator>> children;
   //! The physical operator type.
   PhysicalOperatorType type;
   //! The return types.

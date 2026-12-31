@@ -58,6 +58,13 @@ struct OptionClause {
   SharedExpression value;
 };
 
+enum class ConstraintAttribute : uint8_t {
+  Deferrable,
+  NotDeferrable,
+  InitiallyDeferred,
+  InitiallyImmediate,
+};
+
 struct NullClause {};
 
 struct DefaultClause {
@@ -68,8 +75,9 @@ struct CollationClause {
   std::string name;
 };
 
-using ColumnClause = std::variant<NullClause, DefaultClause, CollationClause,
-                                  irs::Compression, ParsedConstraint>;
+using ColumnClause =
+  std::variant<NullClause, DefaultClause, CollationClause, irs::Compression,
+               ParsedConstraint, ParsedIdentity>;
 
 struct GeneratedClause {
   SharedExpression value;
@@ -84,7 +92,13 @@ struct ColumnWithClauses {
   std::string conflict;
 };
 
-using TableElement = std::variant<ColumnWithClauses, ParsedConstraint>;
+struct LikeOption {
+  std::vector<LikePart> parts;
+  bool included = true;
+};
+
+using TableElement =
+  std::variant<ColumnWithClauses, ParsedConstraint, LikeClause>;
 
 struct TableClause {
   std::unique_ptr<CreateTableInfo> info;
@@ -113,12 +127,6 @@ struct OpclassClause {
 struct IndexColumnsClause {
   std::vector<ParsedIndexKey> keys;
   std::vector<ParsedIndexKey> included;
-};
-
-struct AlterSequenceClause {
-  SequenceOptions options;
-  std::optional<int64_t> restart_with;
-  bool restart = false;
 };
 
 struct JobBodyClause {

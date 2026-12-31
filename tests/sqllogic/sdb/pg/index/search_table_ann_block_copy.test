@@ -1,4 +1,6 @@
-# A rewrite that doesn't touch a column keeps its stored blocks, unless the column's compression has changed since.
+# An index that names another compression and an ALTER that adds or converts a
+# column write all rows anew. The other columns keep their stored blocks, unless
+# their own compression has changed since.
 
 statement ok
 CREATE TABLE ivf_copy (
@@ -29,7 +31,8 @@ VACUUM (FLUSH_TABLE) ivf_copy;
 statement ok
 CREATE INDEX ivf_copy_idx ON ivf_copy
   USING inverted (emb ivf (metric = 'l2', quant = 'none'),
-    vec hnsw (metric = 'l2', quant = 'none'));
+    vec hnsw (metric = 'l2', quant = 'none'))
+  INCLUDE (tag included (compression = 'compact'));
 
 statement ok
 CREATE TABLE ivf_copy_blocks AS

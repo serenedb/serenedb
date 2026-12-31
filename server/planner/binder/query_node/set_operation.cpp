@@ -12,6 +12,7 @@
 #include "server/parser/query_node/set_operation.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <utility>
@@ -471,6 +472,11 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
     return BindNode(*wrapped);
   }
   BoundSetOperationNode result;
+  const absl::Cleanup keep_scans = [&] {
+    for (auto& child : result.bound_children) {
+      Reads().Keep(std::move(child.plan));
+    }
+  };
   result.setop_type = statement.setop_type;
   result.setop_all = statement.setop_all;
 

@@ -61,8 +61,9 @@ pk	v
 3002	3002
 
 
-# Two segments whose columns are stored in different ways merge into one: the
-# rows of one vector come from both.
+# An index that names another compression writes all rows anew, so two segments
+# merge into one with a block for each: the rows of one vector come from blocks
+# that are stored in different ways, some of which size the vector they fill.
 
 statement ok
 CREATE TABLE blocks (id INTEGER, dict TEXT, few TEXT, same TEXT, nothing TEXT, number BIGINT) WITH (compaction_interval = 0);
@@ -77,7 +78,8 @@ statement ok
 INSERT INTO blocks SELECT i, 'w' || (i % 5), 'w', 'w', NULL, 7 FROM generate_series(60, 419) i;
 
 statement ok
-CREATE INDEX blocks_idx ON blocks USING inverted (id) INCLUDE (dict, few, same, nothing, number);
+CREATE INDEX blocks_idx ON blocks USING inverted (id)
+  INCLUDE (id included (compression = 'compact'), dict, few, same, nothing, number);
 
 query
 SELECT row_group_id, column_name, start, count, compression FROM pragma_storage_info('blocks_idx')

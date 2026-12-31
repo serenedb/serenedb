@@ -1,0 +1,42 @@
+statement ok
+CREATE TYPE ward_lanes AS ENUM ('safe', 'mid', 'off');
+
+statement ok
+CREATE TABLE wards(hero TEXT, lane TEXT, weather TEXT, placed INT, broken INT);
+
+statement count 5
+INSERT INTO wards VALUES
+  ('Pudge', 'mid', 'pord', 1, 0), ('Pudge', 'mid', 'pord', 3, 1),
+  ('Pudge', 'safe', 'pord', NULL, NULL), ('Riki', 'safe', 'fog', 2, NULL),
+  ('Chinchopa', 'off', 'fog', 4, 3);
+
+query
+SELECT (SELECT sum(tally) FROM wards PIVOT (sum(placed) FOR lane IN ('mid' AS tally) GROUP BY hero)) AS mid_total,
+       (SELECT sum(tally) FROM wards PIVOT (max(placed) FOR lane IN ('mid' AS tally) GROUP BY hero)) AS mid_best,
+       (SELECT sum(tally) FROM wards PIVOT (sum(placed) FOR lane IN ('safe' AS tally) GROUP BY hero)) AS safe_total,
+       (SELECT sum(tally) FROM wards PIVOT (sum(placed) FOR weather IN ('pord' AS tally) GROUP BY hero)) AS pord_total,
+       (SELECT sum(tally) FROM wards PIVOT (sum(placed) FOR lane IN ('mid' AS tally, 'safe') GROUP BY hero)) AS mid_again
+ORDER BY mid_total;
+----
+mid_total	mid_best	safe_total	pord_total	mid_again
+4	3	2	4	4
+
+query
+SELECT (SELECT count(*) FROM wards PIVOT (sum(placed) FOR lane IN ('mid') GROUP BY hero)) AS players,
+       (SELECT count(*) FROM wards PIVOT (sum(placed) FOR lane IN ('mid') GROUP BY weather)) AS forecasts,
+       (SELECT count(*) FROM wards PIVOT (sum(placed) FOR lane IN ward_lanes GROUP BY hero)) AS drafted,
+       (SELECT count(*) FROM wards w PIVOT (sum(placed) FOR lane IN ('mid') GROUP BY hero)) AS aliased
+ORDER BY players;
+----
+players	forecasts	drafted	aliased
+3	2	3	3
+
+query
+SELECT (SELECT count(*) FROM wards UNPIVOT (amount FOR action IN (placed, broken))) AS observed,
+       (SELECT count(*) FROM wards UNPIVOT INCLUDE NULLS (amount FOR action IN (placed, broken))) AS possible,
+       (SELECT count(*) FROM wards UNPIVOT (score FOR action IN (placed, broken))) AS scores,
+       (SELECT count(*) FROM wards UNPIVOT (amount FOR stat IN (placed, broken))) AS stats
+ORDER BY observed;
+----
+observed	possible	scores	stats
+7	10	7	7

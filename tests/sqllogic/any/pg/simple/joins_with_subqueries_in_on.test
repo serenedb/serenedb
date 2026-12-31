@@ -89,3 +89,170 @@ SELECT count(*) AS n FROM jen_t a LEFT JOIN (jen_d d JOIN jen_c c ON d.x = c.y) 
 ----
 n
 10
+
+
+# The condition of a LATERAL join.
+query
+SELECT t.x, t.y, l.s FROM jen_t t JOIN LATERAL (SELECT b.y + t.y AS s FROM jen_b b WHERE b.x = t.x) l ON l.s IN (SELECT y FROM jen_c) ORDER BY 1, 2, 3;
+----
+x	y	s
+0	1	1
+
+
+query
+SELECT t.x, t.y, l.y AS other FROM jen_t t LEFT JOIN LATERAL (SELECT b.y FROM jen_b b WHERE b.x >= t.x) l ON EXISTS (SELECT 1 FROM jen_c c WHERE c.x = t.x AND c.y = l.y) ORDER BY 1, 2, 3;
+----
+x	y	other
+0	1	NULL
+1	1	1
+1	2	1
+2	0	NULL
+3	NULL	NULL
+NULL	2	NULL
+
+
+query
+SELECT t.x, t.y, l.y AS other FROM jen_t t LEFT JOIN LATERAL (SELECT b.x, b.y FROM jen_b b WHERE b.x >= t.x) l ON l.x = t.x AND t.y NOT IN (SELECT c.y FROM jen_c c WHERE c.x = l.y) ORDER BY 1, 2, 3;
+----
+x	y	other
+0	1	NULL
+1	1	3
+1	2	3
+2	0	2
+2	0	2
+3	NULL	NULL
+NULL	2	NULL
+
+
+query
+SELECT t.x, t.y, l.y AS other FROM jen_t t LEFT JOIN LATERAL (SELECT b.y FROM jen_b b WHERE b.x <> t.x ORDER BY b.y DESC NULLS LAST, b.x LIMIT 2) l ON l.y > (SELECT min(c.y) FROM jen_c c WHERE c.x >= t.x) OR t.y = ANY (SELECT c.x FROM jen_c c WHERE c.y = l.y) ORDER BY 1, 2, 3;
+----
+x	y	other
+0	1	2
+0	1	3
+1	1	2
+1	1	2
+1	2	2
+1	2	2
+2	0	NULL
+3	NULL	NULL
+NULL	2	NULL
+
+
+query
+SELECT t.x, t.y, l.y AS other FROM jen_t t LEFT JOIN LATERAL (SELECT b.y FROM jen_b b WHERE b.x = t.x) l ON (SELECT count(*) FROM jen_c c WHERE c.x = t.x) = 2 ORDER BY 1, 2, 3;
+----
+x	y	other
+0	1	NULL
+1	1	3
+1	2	3
+2	0	NULL
+3	NULL	NULL
+NULL	2	NULL
+
+
+query
+SELECT t.x, t.y, l.y AS other, m.y AS third FROM jen_t t JOIN LATERAL (SELECT b.x, b.y FROM jen_b b WHERE b.x >= t.x) l ON t.y IN (SELECT c.y FROM jen_c c WHERE c.x = l.x) LEFT JOIN LATERAL (SELECT c.y FROM jen_c c WHERE c.x = l.x) m ON m.y > ALL (SELECT b.y FROM jen_b b WHERE b.x = t.x) ORDER BY 1, 2, 3, 4;
+----
+x	y	other	third
+0	1	3	1
+1	1	3	NULL
+
+
+query
+SELECT o.x, (SELECT string_agg(concat(t.x, l.y), ',' ORDER BY t.x, l.y) FROM jen_t t LEFT JOIN LATERAL (SELECT b.y FROM jen_b b WHERE b.x = t.x) l ON l.y IN (SELECT c.y FROM jen_c c WHERE c.x >= o.x) WHERE t.y = o.y) AS found FROM jen_c o ORDER BY 1, 2;
+----
+x	found
+0	NULL
+1	00,13
+1	2
+2	NULL
+3	NULL
+
+
+query
+SELECT t.x, t.y, l.y AS other FROM jen_t t LEFT JOIN LATERAL (SELECT b.y FROM jen_b b WHERE b.x = t.x) l ON (SELECT max(y) FROM jen_c) IN (SELECT c.y FROM jen_c c WHERE c.x > l.y) ORDER BY 1, 2, 3;
+----
+x	y	other
+0	1	0
+1	1	NULL
+1	2	NULL
+2	0	2
+2	0	2
+3	NULL	NULL
+NULL	2	NULL
+
+
+# The operand of a comparison with ANY or ALL is a subquery too.
+query
+SELECT t.x, t.y, b.y AS other FROM jen_t t LEFT JOIN jen_b b ON (SELECT sum(c.y) FROM jen_c c WHERE c.x = t.y) >= ALL (SELECT c.x FROM jen_c c WHERE c.y = b.y) AND t.x = b.x ORDER BY 1, 2, 3;
+----
+x	y	other
+0	1	0
+1	1	NULL
+1	2	3
+2	0	2
+2	0	2
+3	NULL	NULL
+NULL	2	NULL
+
+
+query
+SELECT t.x, t.y, b.y AS other FROM jen_t t LEFT JOIN jen_b b ON (SELECT max(c.x) FROM jen_c c WHERE c.y <= t.x + b.x) < ANY (SELECT c.x FROM jen_c c) ORDER BY 1, 2, 3;
+----
+x	y	other
+0	1	0
+0	1	2
+0	1	2
+0	1	3
+1	1	0
+1	1	3
+1	2	0
+1	2	3
+2	0	0
+3	NULL	NULL
+NULL	2	NULL
+
+
+query
+SELECT t.x, t.y, b.y AS other FROM jen_t t RIGHT JOIN jen_b b ON (SELECT sum(c.y) FROM jen_c c WHERE c.x <= b.y) > ALL (SELECT c.y FROM jen_c c WHERE c.x = t.x) ORDER BY 1, 2, 3;
+----
+x	y	other
+1	1	2
+1	1	2
+1	1	3
+1	2	2
+1	2	2
+1	2	3
+2	0	2
+2	0	2
+2	0	3
+3	NULL	2
+3	NULL	2
+3	NULL	3
+NULL	2	0
+NULL	2	1
+NULL	2	2
+NULL	2	2
+NULL	2	3
+NULL	2	NULL
+
+
+query
+SELECT t.x, t.y, l.y AS other FROM jen_t t LEFT JOIN LATERAL (SELECT b.y FROM jen_b b WHERE b.x >= t.x) l ON (SELECT sum(c.x) FROM jen_c c WHERE c.y <= l.y) > ANY (SELECT c.y + t.y FROM jen_c c) ORDER BY 1, 2, 3;
+----
+x	y	other
+0	1	1
+0	1	2
+0	1	2
+0	1	3
+1	1	1
+1	1	2
+1	1	2
+1	1	3
+1	2	3
+2	0	1
+2	0	2
+2	0	2
+3	NULL	NULL
+NULL	2	NULL

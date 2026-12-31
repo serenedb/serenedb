@@ -67,7 +67,7 @@ An `INCLUDE`d column takes the same names through `included (compression = '...'
 
 <SqlLogicTest id="data/compression/included" />
 
-An index on a table stores no copy of its `INCLUDE`d columns: `compact` named there applies to the table's column, for the rows written while the index exists. Dropping the index hands the column back to its own declaration and its table's. `default` changes nothing, so it doesn't override a table or a column that asks for `compact`.
+An index on a table stores no copy of its `INCLUDE`d columns: `compact` named there applies to the table's column, for the rows written while the index exists. When this changes the choice for the column, `CREATE INDEX` also writes the existing rows anew, which takes longer. Dropping the index hands the column back to its own declaration and its table's. `default` changes nothing, so it doesn't override a table or a column that asks for `compact`.
 
 The columns of a [vector index](../search/vector-search.md) are compressed too. `compression = false` in the options of `hnsw` and `ivf` stores the vectors as plain arrays, whatever the table asks for, which searches faster and takes more disk space.
 

@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <re2/regexp.h>
@@ -2597,6 +2598,9 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
     return HoldsEveryValue(irs::analysis::ElementType(to),
                            irs::analysis::ElementType(from));
   }
+  if (from.id() == duckdb::LogicalTypeId::VARCHAR) {
+    return !duckdb::BoundCastExpression::CastCanThrow(from, to, false);
+  }
   if (from.id() == to.id() && !from.IsNested() &&
       from.id() != duckdb::LogicalTypeId::DECIMAL &&
       from.id() != duckdb::LogicalTypeId::ENUM) {
@@ -2605,14 +2609,28 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
   return duckdb::LogicalType::DefaultForceMaxLogicalType(from, to) == to;
 }
 
+bool IsUnreadableArray(const duckdb::Value& value,
+                       const duckdb::LogicalType& type) {
+  if ((type.id() != duckdb::LogicalTypeId::LIST &&
+       type.id() != duckdb::LogicalTypeId::ARRAY) ||
+      value.type().id() != duckdb::LogicalTypeId::VARCHAR || value.IsNull()) {
+    return false;
+  }
+  const auto text =
+    absl::StripLeadingAsciiWhitespace(duckdb::StringValue::Get(value));
+  return text.starts_with('{') || text.starts_with('[');
+}
+
 }  // namespace
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
-  return duckdb::BoundConstantExpression::TryGet(
+  const auto* value = duckdb::BoundConstantExpression::TryGet(
     duckdb::BoundCastExpression::BelowCasts(
       expr, [](const auto& cast, const auto& child) {
         return HoldsEveryValue(cast.GetReturnType(), child.GetReturnType());
       }));
+  return value && IsUnreadableArray(*value, expr.GetReturnType()) ? nullptr
+                                                                  : value;
 }
 
 namespace {
@@ -3239,14 +3257,14 @@ void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
     ThrowArgError(err, " must be a non-null VARCHAR constant");
   }
   if (irs::pg::IsTsquery(val->type())) {
-    auto parts = TryGetTSQueryParts(*val);
+    const auto parts = TryGetTSQueryParts(*val);
     if (!parts) {
       ThrowArgError(err, " must be a non-null VARCHAR constant");
     }
     if (!parts->tokenizer.empty() || parts->boost != 1.0f) {
       ThrowArgError(err, " must not carry boost or tokenize modifiers");
     }
-    out = std::move(parts->text);
+    out = parts->text;
     return;
   }
   if (val->type().id() == duckdb::LogicalTypeId::BLOB) {
@@ -3371,7 +3389,7 @@ void RejectWholeIndexOperand(const SearchColumnInfo& column_info,
 void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
                        const SearchColumnInfo& column_info,
                        const duckdb::Value& value) {
-  auto parts = TryGetTSQueryParts(value);
+  const auto parts = TryGetTSQueryParts(value);
   if (!parts) {
     AddFilter<irs::Empty>(parent);
     return;

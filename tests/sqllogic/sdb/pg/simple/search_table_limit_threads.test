@@ -23,22 +23,17 @@ statement ok
 SET threads = 8;
 
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
 loop i 0 20
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT d, p FROM limit_threads LIMIT 10;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT d, p FROM limit_threads LIMIT 10;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=10, rows=10, time=0.000000s) Limit: 10
-      TABLE_SCAN (est=100000, rows=2048, time=0.000000s) Table: limit_threads; Projections: d, p
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=10, rows=10) Limit: 10
+      TABLE_SCAN (est=100000, rows=2048) Table: limit_threads; Projections: d, p
+        Index Filter Prepare: Segments: 1 of 1
 
 
 endloop

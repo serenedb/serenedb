@@ -33,6 +33,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/codec.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/variant_reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -791,13 +792,17 @@ duckdb::idx_t ColumnReader::FilterBlock(ScanState& s, duckdb::idx_t span,
     }
     return kept;
   }
+  const auto filter_codec = [&] {
+    function.filter(segment, s.st, span, result, sel, sel_count, filter_state);
+  };
   if (!function.filter ||
-      (filter_state.can_throw && !function.filters_only_selected)) {
+      (filter_state.can_throw && !function.filters_only_selected) ||
+      !filter_state.Run(filter_codec)) {
+    ResetAllValid(result, span);
     ScanVector(s, result, span, duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     codecs::FilterRows(sel, result, filter_state, span, sel_count);
     return sel_count;
   }
-  function.filter(segment, s.st, span, result, sel, sel_count, filter_state);
   s.st.rows_read += s.st.filter_only ? 0 : sel_count;
   Advance(s, span);
   return sel_count;

@@ -56,6 +56,16 @@ class _Lake:
             self.store.signers.clear()
             return signers
 
+    def wait_for_requests(self, signer: str, count: int) -> None:
+        deadline = time.monotonic() + 60
+        while True:
+            with self.store.lock:
+                found = self.store.signers[signer]
+            if found >= count:
+                return
+            assert time.monotonic() < deadline, f"{found} of {count} requests"
+            time.sleep(0.01)
+
 
 @pytest.fixture(scope="module")
 def running(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Lake]:
@@ -181,22 +191,16 @@ def test_a_prepared_statement_opens_what_the_secret_still_covers(lake: _Lake,
 
 
 @pytest.mark.parametrize("query, params", [
-    ("SELECT count(*) FROM read_csv('s3://lake/*.csv')", []),
-    ("SELECT count(*) FROM read_csv('s3://lake/*.csv') JOIN read_csv('s3://lake/orders.csv') "
-     "USING (n) WHERE n < $1", [b"9"]),
-    ("SELECT count(*) FROM read_csv($1)", [b"s3://lake/*.csv"]),
+    (f"SELECT count(*) FROM read_csv('s3://lake/*.csv', {OPENED_BY_THE_QUERY})", []),
+    (f"SELECT count(*) FROM read_csv('s3://lake/*.csv', {OPENED_BY_THE_QUERY}) a "
+     f"JOIN read_csv('s3://lake/*.csv', {OPENED_BY_THE_QUERY}) b USING (n) WHERE n < $1", [b"9"]),
+    (f"SELECT count(*) FROM read_csv($1, {OPENED_BY_THE_QUERY})", [b"s3://lake/*.csv"]),
 ])
 def test_a_statement_planned_ahead_opens_what_its_role_still_may(
         lake: _Lake, monkeypatch: pytest.MonkeyPatch, query: str, params: list[bytes]) -> None:
     monkeypatch.setenv("SDB_DRV_HOST", "127.0.0.1")
     monkeypatch.setenv("SDB_DRV_PORT", str(lake.server.port))
     with lake.connect() as admin, closing(WireConn()) as conn:
-        _create_lake(admin, "KEY_ID 'lake', SECRET 'secret'")
-        admin.execute("CREATE OR REPLACE PERSISTENT SECRET private "
-                      "(TYPE s3, KEY_ID 'private', SECRET 'secret', SCOPE 's3://lake/orders')")
-        admin.execute("GRANT USAGE ON SECRET lake TO analyst")
-        conn.run_ok("SET ROLE analyst")
-
         def plan() -> None:
             lake.signers()
             lake.store.requests.clear()
@@ -209,17 +213,36 @@ def test_a_statement_planned_ahead_opens_what_its_role_still_may(
             conn.sync()
             return conn.drain_to_ready()
 
-        plan()
-        assert first_field(run()) == b"2"
-        assert lake.store.requests["LIST"] == 1
-        assert set(lake.signers()) == {"lake"}
+        _create_lake(admin, "KEY_ID 'lake', SECRET 'secret'")
+        admin.execute("CREATE OR REPLACE PERSISTENT SECRET private "
+                      "(TYPE s3, KEY_ID 'private', SECRET 'secret', SCOPE 's3://lake/orders')")
+        admin.execute("GRANT USAGE ON SECRET lake TO analyst")
+        conn.run_ok("SET ROLE analyst")
+        admin.execute("SET GLOBAL enable_external_file_cache = false")
+        try:
+            plan()
+            answer = run()
+            assert not errors(answer), errors(answer)
+            assert first_field(answer) == b"2"
+            assert lake.store.requests["LIST"] == query.count("read_csv")
+            assert set(lake.signers()) == {"lake"}
 
-        plan()
-        time.sleep(0.5)
-        assert set(lake.signers()) == {"lake"}
-        admin.execute("REVOKE USAGE ON SECRET lake FROM analyst")
-        assert errors(run())[0]["C"] == "42501"
-        assert lake.signers() == {}
+            plan()
+            conn.send("H")
+            while (message := conn.read_msg())[0] != "T":
+                assert message[0] != "E", message
+            planning = lake.signers()
+            assert set(planning) == {"lake"}
+            conn.sync()
+            conn.drain_to_ready()
+
+            plan()
+            lake.wait_for_requests("lake", planning["lake"])
+            admin.execute("REVOKE USAGE ON SECRET lake FROM analyst")
+            assert errors(run())[0]["C"] == "42501"
+            assert lake.signers() == planning
+        finally:
+            admin.execute("RESET GLOBAL enable_external_file_cache")
 
 
 def test_a_view_reads_with_the_secrets_of_its_owner(lake: _Lake) -> None:

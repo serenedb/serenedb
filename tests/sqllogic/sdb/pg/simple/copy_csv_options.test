@@ -674,3 +674,47 @@ statement error
 COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT text, QUOTING postgres);
 ----
 db error: ERROR: COPY QUOTING requires CSV mode
+
+
+# a NULL string and the delimiter behind it must not hold another delimiter
+foreach format text csv
+
+statement error
+COPY (SELECT 1, NULL, 'y') TO '${__TEST_DIR__}/cco_runs_into.txt' (FORMAT ${format}, DELIMITER '||', NULL '|');
+----
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT ${format}, DELIMITER ';;', NULL 'NA;');
+----
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
+
+
+statement error
+COPY (SELECT 1, NULL, 'y') TO '${__TEST_DIR__}/cco_runs_into.txt' (FORMAT ${format}, DELIMITER '~=~', NULL '-~=');
+----
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
+
+
+statement ok
+CREATE TABLE cco_${format}_nulls (id INTEGER, a TEXT, b TEXT);
+
+
+statement count 2
+COPY (VALUES (1, NULL, '|y'), (2, 'x|', NULL)) TO '${__TEST_DIR__}/cco_beside.txt' (FORMAT ${format}, DELIMITER '||', NULL '|N');
+
+
+statement count 2
+COPY cco_${format}_nulls FROM '${__TEST_DIR__}/cco_beside.txt' (FORMAT ${format}, DELIMITER '||', NULL '|N');
+
+
+query
+SELECT * FROM cco_${format}_nulls ORDER BY id;
+----
+id	a	b
+1	NULL	|y
+2	x|	NULL
+
+
+endloop

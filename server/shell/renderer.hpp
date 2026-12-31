@@ -139,15 +139,9 @@ class ShellRenderer {
     duckdb::DataChunk& chunk, std::span<const duckdb::LogicalType> types);
 };
 
-struct LineStyle {
-  std::string_view start;
-  std::string_view separator;
-  std::string_view end;
-};
-
 class ColumnRenderer : public ShellRenderer {
  public:
-  ColumnRenderer(ShellState& state, const LineStyle& line_style)
+  ColumnRenderer(ShellState& state, const duckdb::LineStyle& line_style)
     : ShellRenderer(state), line_style(line_style) {}
 
   void Analyze(RenderingQueryResult& result) override;
@@ -169,9 +163,11 @@ class ColumnRenderer : public ShellRenderer {
   void AppendCell(idx_t c, std::string_view text,
                   duckdb::ValueRenderAlignment alignment);
   void PrintLine(PrintStream& out);
+  void PrintRule(PrintStream& out, const duckdb::LineStyle& style,
+                 std::string_view line, idx_t padding);
   void RenderCenteredNames(PrintStream& out, const ResultMetadata& result);
 
-  LineStyle line_style;
+  duckdb::LineStyle line_style;
   std::vector<idx_t> column_width;
   std::vector<bool> right_align;
   std::string text_line;

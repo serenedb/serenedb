@@ -389,6 +389,13 @@ void ColumnRenderer::PrintLine(PrintStream& out) {
   text_line.clear();
 }
 
+void ColumnRenderer::PrintRule(PrintStream& out, const duckdb::LineStyle& style,
+                               std::string_view line, idx_t padding) {
+  duckdb::AppendRule(text_line, style, line, column_width, padding);
+  out.Print(text_line);
+  text_line.clear();
+}
+
 void ColumnRenderer::RenderCenteredNames(PrintStream& out,
                                          const ResultMetadata& result) {
   for (idx_t c = 0; c < result.ColumnCount(); c++) {
@@ -414,15 +421,11 @@ class ModeColumnRenderer : public ColumnRenderer {
     if (!show_header) {
       return;
     }
-    auto column_count = result.ColumnCount();
-    for (idx_t c = 0; c < column_count; c++) {
+    for (idx_t c = 0; c < result.ColumnCount(); c++) {
       AppendCell(c, result.column_names[c], ValueAlignment(c));
     }
     PrintLine(out);
-    for (idx_t i = 0; i < column_count; i++) {
-      out.PrintDashes(column_width[i]);
-      out.Print(i == column_count - 1 ? "\n" : "  ");
-    }
+    PrintRule(out, line_style, "-", 0);
   }
 };
 
@@ -763,34 +766,28 @@ class ModeMarkdownRenderer : public ColumnRenderer {
   duckdb::hash_t result_hash = 0;
 };
 
-struct GridRule {
-  const char* left;
-  const char* middle;
-  const char* right;
-};
-
 struct GridStyle {
   std::string_view line;
-  GridRule top;
-  GridRule header;
-  GridRule bottom;
-  LineStyle cells;
+  duckdb::LineStyle top;
+  duckdb::LineStyle header;
+  duckdb::LineStyle bottom;
+  duckdb::LineStyle cells;
   bool escapes_newlines;
 };
 
 static constexpr GridStyle TABLE_STYLE{
   .line = "-",
-  .top = {"+", "+", "+"},
-  .header = {"+", "+", "+"},
-  .bottom = {"+", "+", "+"},
+  .top = {.start = "+", .separator = "+", .end = "+\n"},
+  .header = {.start = "+", .separator = "+", .end = "+\n"},
+  .bottom = {.start = "+", .separator = "+", .end = "+\n"},
   .cells = {.start = "| ", .separator = " | ", .end = " |\n"},
   .escapes_newlines = false,
 };
 static constexpr GridStyle BOX_STYLE{
   .line = "─",
-  .top = {"┌", "┬", "┐"},
-  .header = {"├", "┼", "┤"},
-  .bottom = {"└", "┴", "┘"},
+  .top = {.start = "┌", .separator = "┬", .end = "┐\n"},
+  .header = {.start = "├", .separator = "┼", .end = "┤\n"},
+  .bottom = {.start = "└", .separator = "┴", .end = "┘\n"},
   .cells = {.start = "│ ", .separator = " │ ", .end = " │\n"},
   .escapes_newlines = true,
 };
@@ -815,28 +812,16 @@ class GridRenderer : public ColumnRenderer {
   }
 
   void RenderHeader(PrintStream& out, ResultMetadata& result) override {
-    PrintRule(out, style.top);
+    PrintRule(out, style.top, style.line, 2);
     RenderCenteredNames(out, result);
-    PrintRule(out, style.header);
+    PrintRule(out, style.header, style.line, 2);
   }
 
   void RenderFooter(PrintStream& out, ResultMetadata& result) override {
-    PrintRule(out, style.bottom);
+    PrintRule(out, style.bottom, style.line, 2);
   }
 
  private:
-  void PrintRule(PrintStream& out, const GridRule& rule) {
-    std::string text;
-    for (idx_t c = 0; c < column_width.size(); c++) {
-      text += c == 0 ? rule.left : rule.middle;
-      for (idx_t i = 0; i < column_width[c] + 2; i++) {
-        text += style.line;
-      }
-    }
-    absl::StrAppend(&text, text.empty() ? "" : rule.right, "\n");
-    out.Print(text);
-  }
-
   const GridStyle& style;
 };
 

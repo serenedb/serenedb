@@ -184,7 +184,6 @@ struct BoxRendererImplementation : public BoxRendererState {
   std::vector<LogicalType> result_types;
   const ColumnDataCollectionRenderInterface& result;
   std::vector<idx_t> column_widths;
-  std::vector<idx_t> column_boundary_positions;
   idx_t total_render_length = 0;
   std::vector<BoxRenderRow> header_rows;
   BoxRendererFooter footer;
@@ -249,9 +248,7 @@ struct BoxRendererImplementation : public BoxRendererState {
   std::string ConvertRenderValue(std::string_view input,
                                  const LogicalType& type);
   std::string ConvertRenderValue(std::string_view input);
-  void RenderLayoutLine(BaseResultRenderer& ss, const char* layout,
-                        const char* boundary, const char* left_corner,
-                        const char* right_corner);
+  void RenderLayoutLine(BaseResultRenderer& ss, const LineStyle& style);
   //! Try to format a large number in a readable way (e.g. 1234567 -> 1.23
   //! million)
   std::string TryFormatLargeNumber(std::string_view numeric);
@@ -378,17 +375,6 @@ void BoxRendererImplementation::Initialize() {
   // name and column type
   idx_t min_width = footer.must_show_footer ? footer.render_length : 0;
   ComputeRenderWidths(render_collections, min_width, max_width);
-
-  // render boundaries for the individual columns
-  for (idx_t c = 0; c < column_widths.size(); c++) {
-    idx_t render_boundary;
-    if (c == 0) {
-      render_boundary = column_widths[c] + 2;
-    } else {
-      render_boundary = column_boundary_positions[c - 1] + column_widths[c] + 3;
-    }
-    column_boundary_positions.push_back(render_boundary);
-  }
 }
 
 void BoxRendererImplementation::Render(BaseResultRenderer& ss) {
@@ -2006,23 +1992,17 @@ void BoxRendererImplementation::ComputeRenderWidths(
 }
 
 void BoxRendererImplementation::RenderLayoutLine(BaseResultRenderer& ss,
-                                                 const char* layout,
-                                                 const char* boundary,
-                                                 const char* left_corner,
-                                                 const char* right_corner) {
-  // render the top line
-  ss << left_corner;
-  idx_t column_index = 0;
-  for (idx_t k = 0; k < total_render_length - 2; k++) {
-    if (column_index < column_boundary_positions.size() &&
-        k == column_boundary_positions[column_index]) {
-      ss << boundary;
-      column_index++;
-    } else {
-      ss << layout;
+                                                 const LineStyle& style) {
+  ss << style.start;
+  for (idx_t c = 0; c < column_widths.size(); c++) {
+    if (c > 0) {
+      ss << style.separator;
+    }
+    for (idx_t i = 0; i < column_widths[c] + 2; i++) {
+      ss << config.HORIZONTAL;
     }
   }
-  ss << right_corner;
+  ss << style.end;
   ss << '\n';
 }
 
@@ -2099,8 +2079,9 @@ void BoxRendererImplementation::RenderRow(BaseResultRenderer& ss,
   auto column_count = column_widths.size();
   if (row.row_type == RenderRowType::SEPARATOR) {
     // render separator
-    RenderLayoutLine(ss, config.HORIZONTAL, config.MIDDLE, config.LMIDDLE,
-                     config.RMIDDLE);
+    RenderLayoutLine(ss, {.start = config.LMIDDLE,
+                          .separator = config.MIDDLE,
+                          .end = config.RMIDDLE});
     return;
   }
   if (row.row_type == RenderRowType::DIVIDER) {
@@ -2132,8 +2113,9 @@ void BoxRendererImplementation::RenderRow(BaseResultRenderer& ss,
 
 void BoxRendererImplementation::RenderHeader(BaseResultRenderer& ss) {
   // render the header
-  RenderLayoutLine(ss, config.HORIZONTAL, config.TMIDDLE, config.LTCORNER,
-                   config.RTCORNER);
+  RenderLayoutLine(ss, {.start = config.LTCORNER,
+                        .separator = config.TMIDDLE,
+                        .end = config.RTCORNER});
 
   std::vector<BoxRenderRow> rows_to_render;
   for (auto& row : header_rows) {
@@ -2302,8 +2284,9 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer& ss,
     render_anything = false;
   }
   // render the bottom of the result values, if there are any
-  RenderLayoutLine(ss, config.HORIZONTAL, config.DMIDDLE, config.LDCORNER,
-                   config.RDCORNER);
+  RenderLayoutLine(ss, {.start = config.LDCORNER,
+                        .separator = config.DMIDDLE,
+                        .end = config.RDCORNER});
   if (!render_anything) {
     return;
   }

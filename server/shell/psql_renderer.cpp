@@ -256,24 +256,13 @@ class PsqlAlignedRenderer : public PsqlRenderer {
   }
 
   void RenderRule(PrintStream& out) {
+    static constexpr duckdb::LineStyle STYLES[] = {
+      {.start = "", .separator = " ", .end = "\n"},
+      {.start = "-", .separator = "-+-", .end = "-\n"},
+      {.start = "+-", .separator = "-+-", .end = "-+\n"},
+    };
     buffer.clear();
-    if (border == 1) {
-      buffer += '-';
-    } else if (border == 2) {
-      buffer += "+-";
-    }
-    for (idx_t c = 0; c < column_count; c++) {
-      buffer.append(column_widths[c], '-');
-      if (c + 1 < column_count) {
-        buffer += border == 0 ? " " : "-+-";
-      }
-    }
-    if (border == 2) {
-      buffer += "-+";
-    } else if (border == 1) {
-      buffer += '-';
-    }
-    buffer += '\n';
+    duckdb::AppendRule(buffer, STYLES[border], "-", column_widths, 0);
     out.Print(buffer);
   }
 

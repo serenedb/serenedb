@@ -192,12 +192,11 @@ void TableMetadataLine::RenderLine(
   duckdb::BoxRendererConfig config;
   const auto print_rule = [&](const char* left_corner,
                               const char* right_corner) {
-    std::string line = left_corner;
-    for (idx_t i = 0; i < render_width - 2; i++) {
-      line += config.HORIZONTAL;
-    }
-    line += right_corner;
-    highlight.PrintText(line, PrintOutput::STDOUT, layout_type);
+    highlight.PrintText(
+      absl::StrCat(left_corner,
+                   StringUtil::Repeat(config.HORIZONTAL, render_width - 2),
+                   right_corner),
+      PrintOutput::STDOUT, layout_type);
   };
   const auto print_centered = [&](std::string_view text, idx_t text_width,
                                   HighlightElementType type) {

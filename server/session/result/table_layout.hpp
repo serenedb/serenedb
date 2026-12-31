@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -62,6 +63,32 @@ IRS_FORCE_INLINE inline void AppendAligned(std::string& out,
   if (padding > left) {
     out.append(padding - left, ' ');
   }
+}
+
+struct LineStyle {
+  std::string_view start;
+  std::string_view separator;
+  std::string_view end;
+};
+
+inline void AppendRule(std::string& out, const LineStyle& style,
+                       std::string_view line, std::span<const idx_t> widths,
+                       idx_t padding) {
+  out += style.start;
+  for (idx_t c = 0; c < widths.size(); c++) {
+    if (c > 0) {
+      out += style.separator;
+    }
+    const auto count = widths[c] + padding;
+    if (line.size() == 1) {
+      out.append(count, line[0]);
+    } else {
+      for (idx_t i = 0; i < count; i++) {
+        out += line;
+      }
+    }
+  }
+  out += style.end;
 }
 
 }  // namespace duckdb

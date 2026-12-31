@@ -118,6 +118,51 @@ def test_column_widths_and_alignment(shell, mode, expected):
     result = test.run()
     result.check_stdout(expected)
 
+def test_duckbox_hidden_rows(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".maxrows 4")
+        .statement(
+            "SELECT i AS id, CASE WHEN i <> 2 THEN 'customer ' || i END AS name, i * 100 AS total FROM range(1, 13) t(i)")
+    )
+
+    result = test.run()
+    result.check_stdout([
+        "┌───────┬─────────────┬───────┐",
+        "│  id   │    name     │ total │",
+        "│ int64 │   varchar   │ int64 │",
+        "├───────┼─────────────┼───────┤",
+        "│     1 │ customer 1  │   100 │",
+        "│     2 │ NULL        │   200 │",
+        "│     · │  ·          │    ·  │",
+        "│     · │  ·          │    ·  │",
+        "│     · │  ·          │    ·  │",
+        "│    11 │ customer 11 │  1100 │",
+        "│    12 │ customer 12 │  1200 │",
+        "└───────┴─────────────┴───────┘",
+        "  12 rows (4 shown) 3 columns",
+    ])
+
+def test_duckbox_hidden_columns(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".maxwidth 80")
+        .statement(
+            "SELECT repeat('abcde', 10) AS column_1, 'value 2' AS column_2, 3000 AS column_3, 'value 4' AS column_4, "
+            "5000 AS column_5, 'value 6' AS column_6, 7000 AS column_7, 'value 8' AS column_8")
+    )
+
+    result = test.run()
+    result.check_stdout([
+        "┌──────────────────────────────┬──────────┬──────────┬───┬──────────┬──────────┐",
+        "│           column_1           │ column_2 │ column_3 │ … │ column_7 │ column_8 │",
+        "│           varchar            │ varchar  │  int32   │ … │  int32   │ varchar  │",
+        "├──────────────────────────────┼──────────┼──────────┼───┼──────────┼──────────┤",
+        "│ abcdeabcdeabcdeabcdeabcdeab… │ value 2  │     3000 │ … │     7000 │ value 8  │",
+        "└──────────────────────────────┴──────────┴──────────┴───┴──────────┴──────────┘",
+        "  1 rows          use .last to show entire result          8 columns (5 shown)",
+    ])
+
 def test_latex_aligns_by_type(shell):
     test = (
         ShellTest(shell)

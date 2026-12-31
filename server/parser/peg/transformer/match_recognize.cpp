@@ -232,13 +232,6 @@ PEGTransformerFactory::TransformMeasureSemanticsExpression(
   return std::move(marker);
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefineElement(
-  PEGTransformer& transformer, const Identifier& col_label_or_string,
-  std::unique_ptr<ParsedExpression> expression) {
-  expression->SetAlias(col_label_or_string);
-  return expression;
-}
-
 MatchRecognizeSubset PEGTransformerFactory::TransformSubsetElement(
   PEGTransformer& transformer, const Identifier& col_label_or_string,
   const std::vector<Identifier>& col_label_or_string_1) {
@@ -268,13 +261,6 @@ MatchRecognizeAfterMatchClause PEGTransformerFactory::TransformSkipToFirstVar(
   PEGTransformer& transformer, const Identifier& col_label_or_string) {
   return MatchRecognizeAfterMatchClause{
     MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR,
-    col_label_or_string.GetIdentifierName()};
-}
-
-MatchRecognizeAfterMatchClause PEGTransformerFactory::TransformSkipToLastVar(
-  PEGTransformer& transformer, const Identifier& col_label_or_string) {
-  return MatchRecognizeAfterMatchClause{
-    MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR,
     col_label_or_string.GetIdentifierName()};
 }
 

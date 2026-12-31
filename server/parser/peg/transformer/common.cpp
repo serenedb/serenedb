@@ -71,13 +71,6 @@ std::string_view TimestampWithPrecision(const ParsedExpression& modifier,
                           : "timestamp_ns";
 }
 
-[[noreturn]] void ThrowIntervalRange(DatePartSpecifier from,
-                                     DatePartSpecifier to) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG(magic_enum::enum_name(from), " TO ",
-                          magic_enum::enum_name(to), " is not supported"));
-}
-
 }  // namespace
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformStatement(
@@ -188,19 +181,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDecimalType(
   return TypeNamed("decimal", std::move(modifiers));
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDecType(
-  PEGTransformer& transformer,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
-  return TypeNamed("decimal", std::move(modifiers));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformNumericModType(
-  PEGTransformer& transformer,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
-  return TypeNamed("decimal", std::move(modifiers));
-}
-
 std::vector<std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformTypeModifiers(
   PEGTransformer& transformer,
@@ -230,22 +210,6 @@ PEGTransformerFactory::TransformQualifiedSimpleType(
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
   return std::make_unique<TypeExpression>(
     std::move(name), modifiers ? std::move(*modifiers) : Expressions{});
-}
-
-QualifiedName PEGTransformerFactory::TransformTypeNameAsQualifiedName(
-  PEGTransformer& transformer, Identifier name) {
-  return name;
-}
-
-QualifiedName PEGTransformerFactory::TransformSchemaReservedTypeName(
-  PEGTransformer& transformer, Identifier schema, Identifier name) {
-  return QualifiedName::FromParts({std::move(schema), std::move(name)});
-}
-
-QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaTypeName(
-  PEGTransformer& transformer, const Identifier& place,
-  const std::vector<Identifier>& schemas, const Identifier& name) {
-  return JoinParts(place, schemas, name);
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformMapType(
@@ -332,57 +296,17 @@ DatePartSpecifier PEGTransformerFactory::TransformIntervalToIntervalAsType(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformIntervalWithRangeSpecifier(
-  PEGTransformer& transformer, const DatePartSpecifier& range) {
-  return TypeNamed("interval");
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformIntervalWithSimpleSpecifier(
   PEGTransformer& transformer, const DatePartSpecifier& unit) {
   return TypeNamed("interval");
 }
 
-DatePartSpecifier PEGTransformerFactory::TransformYearToMonth(
+DatePartSpecifier PEGTransformerFactory::TransformIntervalRange(
   PEGTransformer& transformer, const DatePartSpecifier& from,
   const DatePartSpecifier& to) {
-  ThrowIntervalRange(from, to);
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformDayToHour(
-  PEGTransformer& transformer, const DatePartSpecifier& from,
-  const DatePartSpecifier& to) {
-  ThrowIntervalRange(from, to);
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformDayToMinute(
-  PEGTransformer& transformer, const DatePartSpecifier& from,
-  const DatePartSpecifier& to) {
-  ThrowIntervalRange(from, to);
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformDayToSecond(
-  PEGTransformer& transformer, const DatePartSpecifier& from,
-  const DatePartSpecifier& to) {
-  ThrowIntervalRange(from, to);
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformHourToMinute(
-  PEGTransformer& transformer, const DatePartSpecifier& from,
-  const DatePartSpecifier& to) {
-  ThrowIntervalRange(from, to);
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformHourToSecond(
-  PEGTransformer& transformer, const DatePartSpecifier& from,
-  const DatePartSpecifier& to) {
-  ThrowIntervalRange(from, to);
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformMinuteToSecond(
-  PEGTransformer& transformer, const DatePartSpecifier& from,
-  const DatePartSpecifier& to) {
-  ThrowIntervalRange(from, to);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(magic_enum::enum_name(from), " TO ",
+                          magic_enum::enum_name(to), " is not supported"));
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberLiteral(

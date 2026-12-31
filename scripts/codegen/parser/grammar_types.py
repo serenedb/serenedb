@@ -107,6 +107,7 @@ def load_grammar_types(types_file):
             "matcher_rule_overrides",
             "packrat_memoized_rules",
             "collapsible_rules",
+            "shared_transforms",
         ):
             continue
         if not isinstance(value, dict):
@@ -145,6 +146,20 @@ def load_matcher_rule_overrides(types_file):
         print(f"Error: matcher_rule_overrides in {types_file} must be a mapping.", file=sys.stderr)
         sys.exit(1)
     return overrides
+
+
+def load_shared_transforms(types_file):
+    """Load shared_transforms from grammar_types.yml. Returns the function of every rule that shares one."""
+    data = load_grammar_types_yaml(types_file)
+
+    functions = {}
+    for function, rules in data.get("shared_transforms", {}).items():
+        for rule in rules:
+            if rule in functions:
+                print(f"Error: shared_transforms in {types_file} lists '{rule}' twice.", file=sys.stderr)
+                sys.exit(1)
+            functions[rule] = function
+    return functions
 
 
 def load_rule_name_list(types_file, key, known_rules):

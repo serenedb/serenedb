@@ -125,18 +125,6 @@ AlterTarget PEGTransformerFactory::TransformRenamedTarget(
   return TargetOf(type, if_exists, name);
 }
 
-AlterTarget PEGTransformerFactory::TransformRenamedPlaceTarget(
-  PEGTransformer& transformer, const ObjectType& type,
-  const QualifiedName& name) {
-  return TargetOf(type, false, name);
-}
-
-AlterTarget PEGTransformerFactory::TransformMovedTarget(
-  PEGTransformer& transformer, const ObjectType& type,
-  const std::optional<bool>& if_exists, const QualifiedName& name) {
-  return TargetOf(type, if_exists, name);
-}
-
 AlterTarget PEGTransformerFactory::TransformRoutineTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const ObjectName& routine) {

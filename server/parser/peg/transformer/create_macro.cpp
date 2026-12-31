@@ -240,11 +240,6 @@ FunctionBodyClause PEGTransformerFactory::TransformAtomicMacroBody(
   return TransformTableMacroDefinition(transformer, std::move(query));
 }
 
-FunctionBodyClause PEGTransformerFactory::TransformReturnMacroBody(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return TransformScalarMacroDefinition(transformer, std::move(expression));
-}
-
 FunctionBodyClause PEGTransformerFactory::TransformScalarMacroDefinition(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
   return {.body = SharedExpression{std::move(expression)}};

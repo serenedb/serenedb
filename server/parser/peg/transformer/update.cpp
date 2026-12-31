@@ -75,7 +75,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUpdateStatement(
   return std::move(result);
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableSet(
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTable(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> base_table_name) {
   return std::move(base_table_name);
 }

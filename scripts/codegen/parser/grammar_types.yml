@@ -28,6 +28,10 @@
 #   - a std::string rule that is one literal returns it as the grammar spells it
 # The generator names the rules that lack a function.
 #
+# shared_transforms: functions that several rules need, each with the rules that
+# have none of their own because of it. PEGTransformerFactory::Transform<name> is
+# the function of the rule with this name, if there is one, and of all listed rules.
+#
 # Edge cases:
 #   Rules with unique or complex return types that don't share a category with
 #   other rules are listed in the top-level 'overrides' map:
@@ -2049,6 +2053,101 @@ overrides:
   WithStatement: "WithStatement"
   SampleProperties: "std::pair<SampleMethod, optional_idx>"
   SampleFunction: "SampleMethod"
+
+shared_transforms:
+  UnqualifiedName:
+    - TypeNameAsQualifiedName
+    - QualifiedIndexNameString
+    - FunctionNameAsQualifiedName
+    - TableFunctionNameAsQualifiedName
+  SchemaReservedIdentifier:
+    - SchemaReservedTypeName
+    - SchemaReservedFunctionName
+  CatalogReservedSchemaIdentifier:
+    - CatalogReservedSchemaTypeName
+  CatalogReservedSchemaFunctionName:
+    - CatalogReservedSchemaTableFunctionName
+  IdentifierOrStringLiteral:
+    - UsePlace
+  SingleName:
+    - SinglePartitionByColumnList
+    - UnpivotHeaderSingle
+  StringConstant:
+    - DefArgKeyword
+    - DotColumnOperator
+  NameConstant:
+    - CopyFileNameIdentifierColId
+    - ExplainKeywordValue
+  DefaultExpression:
+    - ZoneLocal
+  ParenthesisExpression:
+    - RowExpression
+  OverlapsRowExpression:
+    - OverlapsParenthesisExpression
+  LogicalOrExpression:
+    - ColDefOrExpr
+  LogicalAndExpression:
+    - ColDefAndExpr
+  ComparisonExpression:
+    - IsDistinctFromExpression
+  ComparisonExpressionTail:
+    - IsDistinctFromTail
+  MultiplicativeExpressionTail:
+    - ExponentiationExpressionTail
+  PrefixedCustomExpression:
+    - PrefixedQualifiedExpression
+  CustomPrefixExpression:
+    - QualifiedPrefixExpression
+  NotNullOperator:
+    - NotNullKeyword
+  ExpressionPair:
+    - ExtractArguments
+    - NullIfArguments
+    - MapStructField
+  ColIdExpression:
+    - DefineElement
+  IntervalLiteral:
+    - JobIntervalUnit
+  SkipToVar:
+    - SkipToLastVar
+  DecimalType:
+    - DecType
+    - NumericModType
+  IntervalWithSimpleSpecifier:
+    - IntervalWithRangeSpecifier
+  IntervalRange:
+    - YearToMonth
+    - DayToHour
+    - DayToMinute
+    - DayToSecond
+    - HourToMinute
+    - HourToSecond
+    - MinuteToSecond
+  SelectSetOpChainTail:
+    - IntersectChainTail
+  NearestJoin:
+    - NearestJoinAliased
+    - NearestJoinBare
+  BaseTable:
+    - DescribeBaseTableName
+    - BaseTableSet
+  OwnedTarget:
+    - MovedTarget
+  OwnedPlaceTarget:
+    - RenamedPlaceTarget
+  DropNamed:
+    - DropType
+    - DropPlace
+  CommentNamed:
+    - CommentPlace
+  AddServerOption:
+    - PlainServerOption
+  UpdateFirstKeyActions:
+    - DeleteFirstKeyActions
+  NamedColumnConstraint:
+    - NamedDomainConstraint
+  ScalarMacroDefinition:
+    - ReturnMacroBody
 
 matcher_rule_overrides:
   Identifier:

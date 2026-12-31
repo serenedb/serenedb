@@ -202,14 +202,6 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformIntersectChain(
   return select;
 }
 
-std::pair<std::unique_ptr<SetOperationNode>, std::unique_ptr<SelectStatement>>
-PEGTransformerFactory::TransformIntersectChainTail(
-  PEGTransformer& transformer,
-  std::unique_ptr<SetOperationNode> set_intersect_clause,
-  std::unique_ptr<SelectStatement> select_atom) {
-  return {std::move(set_intersect_clause), std::move(select_atom)};
-}
-
 std::unique_ptr<SetOperationNode>
 PEGTransformerFactory::TransformSetIntersectClause(
   PEGTransformer& transformer, const std::optional<bool>& distinct_or_all) {
@@ -308,6 +300,11 @@ QualifiedName PEGTransformerFactory::TransformSchemaReservedIdentifier(
   Identifier reserved_identifier) {
   return QualifiedName::FromParts(
     {std::move(schema_qualification), std::move(reserved_identifier)});
+}
+
+QualifiedName PEGTransformerFactory::TransformUnqualifiedName(
+  PEGTransformer& transformer, Identifier name) {
+  return name;
 }
 
 static std::unique_ptr<TableRef> ApplyJoinOrPivot(
@@ -557,8 +554,9 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformRegularJoinClause(
 }
 
 //! Shared builder for both NEAREST BY alternatives (aliased and bare target).
-static std::unique_ptr<TableRef> BuildNearestJoin(
-  const std::optional<JoinType>& join_type, std::unique_ptr<TableRef> table_ref,
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestJoin(
+  PEGTransformer& transformer, const std::optional<JoinType>& join_type,
+  std::unique_ptr<TableRef> table_ref,
   const std::optional<bool>& approx_or_exact,
   std::optional<std::unique_ptr<ParsedExpression>> number_literal,
   const OrderType& distance_or_similarity,
@@ -589,30 +587,6 @@ static std::unique_ptr<TableRef> BuildNearestJoin(
   result->ranking_expression = std::move(expression);
   result->right = std::move(table_ref);
   return std::move(result);
-}
-
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestJoinAliased(
-  PEGTransformer& transformer, const std::optional<JoinType>& join_type,
-  std::unique_ptr<TableRef> table_ref,
-  const std::optional<bool>& approx_or_exact,
-  std::optional<std::unique_ptr<ParsedExpression>> number_literal,
-  const OrderType& distance_or_similarity,
-  std::unique_ptr<ParsedExpression> expression) {
-  return BuildNearestJoin(join_type, std::move(table_ref), approx_or_exact,
-                          std::move(number_literal), distance_or_similarity,
-                          std::move(expression));
-}
-
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestJoinBare(
-  PEGTransformer& transformer, const std::optional<JoinType>& join_type,
-  std::unique_ptr<TableRef> nearest_bare_table_ref,
-  const std::optional<bool>& approx_or_exact,
-  std::optional<std::unique_ptr<ParsedExpression>> number_literal,
-  const OrderType& distance_or_similarity,
-  std::unique_ptr<ParsedExpression> expression) {
-  return BuildNearestJoin(join_type, std::move(nearest_bare_table_ref),
-                          approx_or_exact, std::move(number_literal),
-                          distance_or_similarity, std::move(expression));
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestValuesRef(
@@ -1373,22 +1347,6 @@ PEGTransformerFactory::TransformCatalogReservedSchemaTable(
   const Identifier& reserved_table_name) {
   return std::make_unique<BaseTableRef>(JoinParts(
     catalog_qualification, reserved_schema_qualification, reserved_table_name));
-}
-
-QualifiedName
-PEGTransformerFactory::TransformCatalogReservedSchemaTableFunctionName(
-  PEGTransformer& transformer, const Identifier& place,
-  const std::optional<std::vector<Identifier>>& schemas,
-  const Identifier& name) {
-  return JoinParts(place,
-                   schemas ? std::span<const Identifier>{*schemas}
-                           : std::span<const Identifier>{},
-                   name);
-}
-
-QualifiedName PEGTransformerFactory::TransformTableFunctionNameAsQualifiedName(
-  PEGTransformer&, Identifier name) {
-  return name;
 }
 
 std::vector<FunctionArgument>

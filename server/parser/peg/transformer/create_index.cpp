@@ -192,11 +192,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgNull(
   return ConstantExpression::Null();
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgKeyword(
-  PEGTransformer& transformer, std::string keyword) {
-  return ConstantExpression::String(std::move(keyword));
-}
-
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNoneLiteral(
   PEGTransformer& transformer) {
   return ConstantExpression::Null();

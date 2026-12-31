@@ -182,13 +182,6 @@ AlterServerInfo::Option PEGTransformerFactory::TransformDropServerOption(
   return {.action = AlterServerInfo::Action::Drop, .name = std::move(name)};
 }
 
-AlterServerInfo::Option PEGTransformerFactory::TransformPlainServerOption(
-  PEGTransformer& transformer, std::string name, std::string value) {
-  return {.action = AlterServerInfo::Action::Add,
-          .name = std::move(name),
-          .value = std::move(value)};
-}
-
 std::unique_ptr<CreateInfo>
 PEGTransformerFactory::TransformCreateTablespaceStmt(
   PEGTransformer& transformer, const Identifier& name,

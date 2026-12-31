@@ -129,11 +129,4 @@ PEGTransformerFactory::TransformJobIntervalShort(
   return result;
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformJobIntervalUnit(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> number,
-  const DatePartSpecifier& interval) {
-  return TransformIntervalLiteral(transformer, std::move(number), interval);
-}
-
 }  // namespace duckdb

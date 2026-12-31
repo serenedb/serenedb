@@ -88,12 +88,6 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentTrigger(
   return info;
 }
 
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentPlace(
-  PEGTransformer& transformer, const ObjectType& type,
-  const QualifiedName& name) {
-  return CommentOn(TargetOf(type, false, name));
-}
-
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentNamed(
   PEGTransformer& transformer, const ObjectType& type,
   const QualifiedName& name) {

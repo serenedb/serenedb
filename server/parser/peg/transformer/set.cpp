@@ -25,7 +25,6 @@
 #include "server/formats/values/input_error.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
-#include "server/parser/expression/default.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
 #include "server/parser/statement/set_constraints.hpp"
 #include "server/session/settings/settings.hpp"
@@ -212,12 +211,6 @@ std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetSchema(
   auto value = ConstantExpression::String(string_literal);
   return std::make_unique<SetVariableStatement>(
     "schema", std::move(value), setting_scope.value_or(SetScope::AUTOMATIC));
-}
-
-// ZoneLocal <- 'LOCAL'
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformZoneLocal(
-  PEGTransformer& transformer) {
-  return std::make_unique<DefaultExpression>();
 }
 
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTimeZone(

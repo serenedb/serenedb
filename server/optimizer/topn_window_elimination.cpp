@@ -659,8 +659,7 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
   while (child.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(child.get());
     D_ASSERT(row_number.table_index == projection.table_index);
-    if (!ExtractSingleBinding(&projection.expressions[row_number.column_index],
-                              row_number, true)) {
+    if (!projection.RebindToInput(row_number)) {
       return false;
     }
     child = *child.get().children[0];

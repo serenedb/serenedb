@@ -52,21 +52,6 @@ static bool ContainsCTEJoinKeys(LogicalOperator& op,
   return true;
 }
 
-static bool MapCTEJoinProjection(LogicalProjection& projection,
-                                 std::vector<ColumnBinding>& keys) {
-  for (auto& key : keys) {
-    if (key.table_index != projection.table_index) {
-      return false;
-    }
-    auto& expr = projection.GetExpression(key);
-    if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-      return false;
-    }
-    key = downCast<BoundColumnRefExpression>(expr).Binding();
-  }
-  return true;
-}
-
 static optional_ptr<LogicalCTERef> FindCTEJoinSource(
   LogicalOperator& op, std::vector<ColumnBinding>& keys) {
   if (!ContainsCTEJoinKeys(op, keys)) {
@@ -78,7 +63,7 @@ static optional_ptr<LogicalCTERef> FindCTEJoinSource(
       return ref.is_recurring ? nullptr : &ref;
     }
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      if (!MapCTEJoinProjection(downCast<LogicalProjection>(op), keys)) {
+      if (!downCast<LogicalProjection>(op).RebindToInput(keys)) {
         return nullptr;
       }
       break;
@@ -150,7 +135,7 @@ void CTEJoinFilterCollector::PushFilter(
                  comparisons);
       return;
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      if (!MapCTEJoinProjection(downCast<LogicalProjection>(op), target_keys)) {
+      if (!downCast<LogicalProjection>(op).RebindToInput(target_keys)) {
         return;
       }
       break;

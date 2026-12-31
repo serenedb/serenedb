@@ -942,31 +942,6 @@ static bool IsTautologicalNotDistinctComparison(const Expression& expr) {
          lhs_colref.Binding() == rhs_colref.Binding();
 }
 
-static bool FindAndReplaceBindings(
-  std::vector<ColumnBinding>& traced_bindings,
-  const std::vector<std::unique_ptr<Expression>>& expressions,
-  const std::vector<ColumnBinding>& current_bindings) {
-  for (auto& binding : traced_bindings) {
-    idx_t current_idx;
-    for (current_idx = 0; current_idx < expressions.size(); current_idx++) {
-      if (binding == current_bindings[current_idx]) {
-        break;
-      }
-    }
-
-    if (current_idx == expressions.size() ||
-        expressions[current_idx]->GetExpressionType() !=
-          ExpressionType::BOUND_COLUMN_REF) {
-      return false;
-    }
-
-    auto& colref =
-      downCast<BoundColumnRefExpression>(*expressions[current_idx]);
-    binding = colref.Binding();
-  }
-  return true;
-}
-
 class ExpressionBindingReplacer : public LogicalOperatorVisitor {
  public:
   ExpressionBindingReplacer(
@@ -2013,8 +1988,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
       return false;
     }
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      if (!FindAndReplaceBindings(traced_bindings, op.expressions,
-                                  op.GetColumnBindings())) {
+      if (!downCast<LogicalProjection>(op).RebindToInput(traced_bindings)) {
         return false;
       }
     } else if (op.type != LogicalOperatorType::LOGICAL_FILTER) {

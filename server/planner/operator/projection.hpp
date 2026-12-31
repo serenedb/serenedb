@@ -56,6 +56,8 @@ class LogicalProjection : public LogicalOperator {
     TableIndex table_index, std::unique_ptr<LogicalOperator> child);
 
   bool RebindToInput(Expression& expression) const;
+  bool RebindToInput(ColumnBinding& column) const;
+  bool RebindToInput(std::span<ColumnBinding> columns) const;
 
   std::vector<ColumnBinding> GetColumnBindings() override {
     return GenerateColumnBindings(table_index, expressions.size());

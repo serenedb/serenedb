@@ -205,25 +205,11 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
     if (projection.children.size() != 1) {
       return false;
     }
-    auto current_bindings = projection.GetColumnBindings();
     for (auto& binding : traced_bindings) {
-      auto binding_idx = ColumnBinding::IndexOf(current_bindings, binding);
-      if (!binding_idx.IsValid()) {
-        continue;
-      }
-      if (binding_idx.GetIndex() >= projection.expressions.size()) {
+      if (binding.table_index == projection.table_index &&
+          !projection.RebindToInput(binding)) {
         return false;
       }
-      auto& expr =
-        projection.GetExpression(ProjectionIndex(binding_idx.GetIndex()));
-      if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-        return false;
-      }
-      auto& colref = downCast<BoundColumnRefExpression>(expr);
-      if (colref.Depth() != 0) {
-        return false;
-      }
-      binding = colref.Binding();
     }
     current_op = *projection.children[0];
   }
@@ -289,17 +275,9 @@ static bool JoinsEachRowWithItself(
   }
   auto binding = downCast<BoundColumnRefExpression>(unnest_key).Binding();
   for (auto& op : path) {
-    auto& projection = downCast<LogicalProjection>(*op.get());
-    const auto column =
-      ColumnBinding::IndexOf(projection.GetColumnBindings(), binding);
-    if (!column.IsValid() ||
-        projection.expressions[column.GetIndex()]->GetExpressionType() !=
-          ExpressionType::BOUND_COLUMN_REF) {
+    if (!downCast<LogicalProjection>(*op.get()).RebindToInput(binding)) {
       return false;
     }
-    binding = downCast<BoundColumnRefExpression>(
-                *projection.expressions[column.GetIndex()])
-                .Binding();
   }
   const auto key = ColumnBinding::IndexOf(dedup_bindings, binding);
   const auto column = ColumnBinding::IndexOf(

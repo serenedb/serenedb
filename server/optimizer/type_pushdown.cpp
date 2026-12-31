@@ -189,11 +189,9 @@ std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
       return std::nullopt;
     }
     projection = projection_it->second;
-    const auto& inner = projection->expressions[binding.column_index];
-    if (inner->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+    if (!projection->RebindToInput(binding)) {
       return std::nullopt;
     }
-    binding = downCast<BoundColumnRefExpression>(*inner).Binding();
     it = analyses.find(binding.table_index);
     if (it == analyses.end()) {
       return std::nullopt;

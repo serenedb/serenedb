@@ -25,7 +25,6 @@
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/join_filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
-#include "server/planner/expression/columnref.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/cross_product.hpp"
@@ -446,24 +445,8 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
   auto current = cte.children[0].get();
   while (current->type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(*current);
-    for (auto& binding : correlated_bindings) {
-      if (binding.table_index != projection.table_index ||
-          binding.column_index.GetIndexUnsafe() >=
-            projection.expressions.size()) {
-        return nullptr;
-      }
-      auto& expression = projection.GetExpression(binding);
-      if (expression.GetExpressionClass() !=
-          ExpressionClass::BOUND_COLUMN_REF) {
-        return nullptr;
-      }
-      auto& column_ref = downCast<BoundColumnRefExpression>(expression);
-      if (column_ref.Depth() != 0) {
-        return nullptr;
-      }
-      binding = column_ref.Binding();
-    }
-    if (projection.children.size() != 1) {
+    if (!projection.RebindToInput(correlated_bindings) ||
+        projection.children.size() != 1) {
       return nullptr;
     }
     current = projection.children[0].get();

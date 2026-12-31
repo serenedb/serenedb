@@ -136,15 +136,9 @@ static optional_idx OrderColumn(LogicalOperator& op, const Expression& expr,
   for (auto child = op.children[0].get();
        child->type == LogicalOperatorType::LOGICAL_PROJECTION;
        child = child->children[0].get()) {
-    auto& projection = downCast<LogicalProjection>(*child);
-    if (binding.table_index != projection.table_index) {
+    if (!downCast<LogicalProjection>(*child).RebindToInput(binding)) {
       return optional_idx();
     }
-    auto& projected = *projection.expressions[binding.column_index];
-    if (projected.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-      return optional_idx();
-    }
-    binding = downCast<BoundColumnRefExpression>(projected).Binding();
   }
   if (binding.table_index == aggregate.group_index) {
     return optional_idx(binding.column_index.GetIndex());

@@ -837,6 +837,15 @@ std::unique_ptr<duckdb::FunctionData> RegexpBind(
   re2::RE2::Options options{re2::RE2::Quiet};
   options.set_thread_safe(false);
   options.set_valid_utf8(true);
+  const auto& types = input.GetBoundFunction().GetArguments();
+  for (duckdb::idx_t i = 2; i != types.size(); ++i) {
+    if (types[i] != duckdb::LogicalType::VARCHAR) {
+      continue;
+    }
+    if (const auto flags = input.GetConstant(i); !flags.IsNull()) {
+      duckdb::regexp_util::ParseRegexOptions(flags, options);
+    }
+  }
   const auto constant = input.TryGetConstant(1);
   std::string pattern;
   const bool compiled =
@@ -844,10 +853,13 @@ std::unique_ptr<duckdb::FunctionData> RegexpBind(
     re2::RE2{pattern, options}.ok();
   bool fallible =
     compiled ? MatchesSingleBytes(pattern) : !constant || !constant->IsNull();
-  for (duckdb::idx_t i = 2; i != input.GetArguments().size(); ++i) {
+  for (duckdb::idx_t i = 2; i != types.size(); ++i) {
+    if (types[i] == duckdb::LogicalType::VARCHAR) {
+      continue;
+    }
     const auto position = input.TryGetConstant(i);
     fallible |=
-      !position || (!position->IsNull() && position->GetValue<int64_t>() < 1);
+      !position || (!position->IsNull() && position->GetValue<int64_t>() != 1);
   }
   if (fallible) {
     input.GetBoundFunction().SetFallible();
@@ -856,22 +868,8 @@ std::unique_ptr<duckdb::FunctionData> RegexpBind(
     options, std::move(pattern), compiled, 0);
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowBelowOne(std::string_view parameter,
-                                              int64_t value) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid value for parameter \"", parameter, "\": ", value));
-}
-
-size_t SearchStart(re2::StringPiece input, int64_t start) {
-  const auto skipped = static_cast<size_t>(start - 1);
-  const auto position =
-    duckdb::Utf8CharacterOffset(input.data(), input.size(), skipped);
-  const bool behind_end =
-    position == input.size() &&
-    duckdb::Utf8CharacterCount(input.data(), position) < skipped;
-  return position + behind_end;
-}
+using duckdb::regexp_util::CheckAtLeast;
+using duckdb::regexp_util::SearchStart;
 
 constexpr int64_t kEveryMatch = std::numeric_limits<int64_t>::max();
 
@@ -881,12 +879,8 @@ void SearchRows(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   using Text = duckdb::string_t;
   duckdb::RegexRowPattern patterns{state};
   const auto check = [](int64_t start, int64_t n) {
-    if (start < 1) [[unlikely]] {
-      ThrowBelowOne("start", start);
-    }
-    if (n < 1) [[unlikely]] {
-      ThrowBelowOne("n", n);
-    }
+    CheckAtLeast("start", start, 1);
+    CheckAtLeast("n", n, 1);
   };
   const auto search = [&](const auto& next_match, re2::StringPiece input,
                           int64_t start, int64_t n) {
@@ -952,9 +946,115 @@ void SearchRows(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   }
 }
 
+struct SearchColumns {
+  size_t n = 0;
+  size_t endoption = 0;
+  size_t subexpr = 0;
+};
+
+class NumberColumn {
+ public:
+  NumberColumn(const duckdb::DataChunk& args, size_t column, int64_t missing)
+    : _missing{missing} {
+    if (column != 0 && column < args.ColumnCount()) {
+      _values.emplace(args.data[column].Values<int64_t>());
+    }
+  }
+
+  bool IsValid(duckdb::idx_t row) const {
+    return !_values || (*_values)[row].IsValid();
+  }
+
+  int64_t operator[](duckdb::idx_t row) const {
+    return _values ? (*_values)[row].GetValue() : _missing;
+  }
+
+ private:
+  std::optional<duckdb::VectorIterator<int64_t>> _values;
+  int64_t _missing;
+};
+
+template<typename T, typename Answer>
+void SearchGroups(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                  duckdb::Vector& result, SearchColumns columns,
+                  int64_t default_n, const Answer& answer) {
+  const auto count = args.size();
+  const auto texts = args.data[0].Values<duckdb::string_t>();
+  const auto patterns = args.data[1].Values<duckdb::string_t>();
+  const NumberColumn starts{args, 2, 1};
+  const NumberColumn ns{args, columns.n, default_n};
+  const NumberColumn endoptions{args, columns.endoption, 0};
+  const NumberColumn subexprs{args, columns.subexpr, 0};
+  duckdb::RegexRowPattern row_pattern{state};
+  std::vector<re2::StringPiece> groups;
+  auto rows = duckdb::FlatVector::Writer<T>(result, count);
+
+  for (duckdb::idx_t row = 0; row < count; row++) {
+    const auto text = texts[row];
+    const auto pattern = patterns[row];
+    if (!text.IsValid() || !pattern.IsValid() || !starts.IsValid(row) ||
+        !ns.IsValid(row) || !endoptions.IsValid(row) ||
+        !subexprs.IsValid(row)) {
+      rows.WriteNull();
+      continue;
+    }
+    const auto n = ns[row];
+    const auto endoption = endoptions[row];
+    const auto subexpr = subexprs[row];
+    CheckAtLeast("start", starts[row], 1);
+    CheckAtLeast("n", n, 1);
+    CheckAtLeast("endoption", endoption, 0);
+    CheckAtLeast("subexpr", subexpr, 0);
+    if (endoption > 1) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"endoption\": ", endoption));
+    }
+
+    auto& re = row_pattern.Get(pattern.GetValue());
+    const int64_t captures = re.NumberOfCapturingGroups();
+    const auto group = captures == 0 ? 0 : std::min(subexpr, captures);
+    groups.resize(group + 1);
+    const re2::StringPiece input = text.GetValue().AsView();
+    duckdb::idx_t position = SearchStart(input, starts[row]);
+    int64_t found = 0;
+    while (found != n &&
+           duckdb::regexp_util::NextMatch(re, input, position, groups.data(),
+                                          static_cast<int>(groups.size()))) {
+      if (++found % duckdb::regexp_util::MATCHES_PER_INTERRUPT_CHECK == 0) {
+        state.InterruptCheck();
+      }
+    }
+    const bool is_there =
+      found == n && subexpr <= std::max<int64_t>(captures, 1);
+    const auto value =
+      answer(input, is_there ? groups[group] : re2::StringPiece{}, found,
+             endoption == 1);
+    if constexpr (requires { value.has_value(); }) {
+      if (!value) {
+        rows.WriteNull();
+        continue;
+      }
+      rows.WriteStringRef(*value);
+    } else {
+      rows.WriteValue(value);
+    }
+  }
+}
+
+int64_t PositionOf(re2::StringPiece input, const char* found) {
+  return duckdb::Utf8CharacterCount(input.data(), found - input.data()) + 1;
+}
+
 void RegexpCountFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
+  if (args.ColumnCount() > 3) {
+    SearchGroups<int64_t>(args, state, result, {}, kEveryMatch,
+                          [](re2::StringPiece, re2::StringPiece, int64_t found,
+                             bool) { return found; });
+    return;
+  }
   SearchRows<int64_t, kEveryMatch>(
     args, state, result,
     [](re2::StringPiece, re2::StringPiece, int64_t found, int64_t) {
@@ -965,15 +1065,22 @@ void RegexpCountFunction(duckdb::DataChunk& args,
 void RegexpInstrFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
+  if (args.ColumnCount() > 4) {
+    SearchGroups<int64_t>(
+      args, state, result, {.n = 3, .endoption = 4, .subexpr = 6}, 1,
+      [](re2::StringPiece input, re2::StringPiece part, int64_t,
+         bool behind) -> int64_t {
+        return part.data()
+                 ? PositionOf(input, part.data() + (behind ? part.size() : 0))
+                 : 0;
+      });
+    return;
+  }
   SearchRows<int64_t, 1>(args, state, result,
                          [](re2::StringPiece input, re2::StringPiece match,
                             int64_t found, int64_t n) -> int64_t {
-                           if (found != n) {
-                             return 0;
-                           }
-                           return duckdb::Utf8CharacterCount(
-                                    input.data(), match.data() - input.data()) +
-                                  1;
+                           return found == n ? PositionOf(input, match.data())
+                                             : 0;
                          });
 }
 
@@ -999,6 +1106,19 @@ IRS_NO_INLINE duckdb::string_t WholeCharacters(re2::StringPiece part,
 void RegexpSubstrFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
+  if (args.ColumnCount() > 4) {
+    duckdb::StringVector::AddHeapReference(result, args.data[0]);
+    SearchGroups<duckdb::string_t>(
+      args, state, result, {.n = 3, .subexpr = 5}, 1,
+      [](re2::StringPiece input, re2::StringPiece part, int64_t,
+         bool) -> std::optional<duckdb::string_t> {
+        if (!part.data()) {
+          return std::nullopt;
+        }
+        return WholeCharacters(part, input);
+      });
+    return;
+  }
   SearchRows<duckdb::string_t, 1>(
     args, state, result,
     [](re2::StringPiece input, re2::StringPiece match, int64_t found,
@@ -1021,6 +1141,10 @@ void RegexpMatchFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
   const auto count = args.size();
+  if (args.ColumnCount() > 2 && duckdb::ConstantVector::IsNull(args.data[2])) {
+    duckdb::ConstantVector::SetNull(result, duckdb::count_t{count});
+    return;
+  }
   const auto texts = args.data[0].Values<duckdb::string_t>();
   const auto patterns = args.data[1].Values<duckdb::string_t>();
   auto rows =
@@ -1536,35 +1660,68 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
     LikeEscapeFunction,
     LikeEscapeBind});
 
-  // regexp_match(text, pattern) -> text[]
-  {
-    duckdb::ScalarFunction func{
-      "regexp_match",
-      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
-      duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
-      RegexpMatchFunction,
-      RegexpBind,
-      nullptr,
-      duckdb::RegexInitLocalState};
-    func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    loader.AddFunction(func);
-  }
+  const duckdb::LogicalType varchar = duckdb::LogicalType::VARCHAR;
+  const duckdb::LogicalType number = duckdb::LogicalType::BIGINT;
+  using Parameters = std::vector<std::pair<const char*, duckdb::LogicalType>>;
+  const auto overload = [](const char* name, const Parameters& parameters,
+                           const duckdb::LogicalType& type,
+                           duckdb::scalar_function_t function,
+                           duckdb::bind_scalar_function_t bind = nullptr,
+                           duckdb::init_local_state_t init = nullptr) {
+    duckdb::ScalarFunction result{name, {},      type, std::move(function),
+                                  bind, nullptr, init};
+    for (const auto& [parameter, argument] : parameters) {
+      result.GetSignature().AddParameter(parameter, argument);
+    }
+    return result;
+  };
 
-  for (const auto& [name, type, function, most] :
-       {std::tuple{"regexp_count", duckdb::LogicalType::BIGINT,
-                   RegexpCountFunction, size_t{3}},
-        std::tuple{"regexp_instr", duckdb::LogicalType::BIGINT,
-                   RegexpInstrFunction, size_t{4}},
-        std::tuple{"regexp_substr", duckdb::LogicalType::VARCHAR,
-                   RegexpSubstrFunction, size_t{4}}}) {
+  struct Regexp {
+    const char* name;
+    duckdb::LogicalType type;
+    duckdb::scalar_function_t function;
+    Parameters further;
+    duckdb::FunctionNullHandling nulls =
+      duckdb::FunctionNullHandling::DEFAULT_NULL_HANDLING;
+  };
+  for (const auto& [name, type, function, further, nulls] :
+       {Regexp{"regexp_match",
+               duckdb::LogicalType::LIST(varchar),
+               RegexpMatchFunction,
+               {{"flags", varchar}},
+               duckdb::FunctionNullHandling::SPECIAL_HANDLING},
+        Regexp{"regexp_count",
+               number,
+               RegexpCountFunction,
+               {{"start", number}, {"flags", varchar}}},
+        Regexp{"regexp_instr",
+               number,
+               RegexpInstrFunction,
+               {{"start", number},
+                {"N", number},
+                {"endoption", number},
+                {"flags", varchar},
+                {"subexpr", number}}},
+        Regexp{"regexp_substr",
+               varchar,
+               RegexpSubstrFunction,
+               {{"start", number},
+                {"N", number},
+                {"flags", varchar},
+                {"subexpr", number}}}}) {
     duckdb::ScalarFunctionSet set{name};
-    for (std::vector<duckdb::LogicalType> arguments(
-           2, duckdb::LogicalType::VARCHAR);
-         arguments.size() <= most;
-         arguments.emplace_back(duckdb::LogicalType::BIGINT)) {
-      set.AddFunction(duckdb::ScalarFunction{name, arguments, type, function,
-                                             RegexpBind, nullptr,
-                                             duckdb::RegexInitLocalState});
+    Parameters parameters{{"string", varchar}, {"pattern", varchar}};
+    const auto add = [&] {
+      auto function_overload =
+        overload(name, parameters, type, function, RegexpBind,
+                 duckdb::RegexInitLocalState);
+      function_overload.SetNullHandling(nulls);
+      set.AddFunction(std::move(function_overload));
+    };
+    add();
+    for (const auto& parameter : further) {
+      parameters.push_back(parameter);
+      add();
     }
     loader.AddFunction(std::move(set));
   }
@@ -1625,12 +1782,13 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
 
   {
     duckdb::ScalarFunctionSet set{"parse_ident"};
-    for (const auto& arguments : {std::vector<duckdb::LogicalType>{text},
-                                  std::vector<duckdb::LogicalType>{
-                                    text, duckdb::LogicalType::BOOLEAN}}) {
-      duckdb::ScalarFunction func{set.name, arguments,
-                                  duckdb::LogicalType::LIST(text),
-                                  ParseIdentFunction};
+    for (const auto& parameters :
+         {Parameters{{"str", varchar}},
+          Parameters{{"str", varchar},
+                     {"strict", duckdb::LogicalType::BOOLEAN}}}) {
+      auto func =
+        overload("parse_ident", parameters, duckdb::LogicalType::LIST(varchar),
+                 ParseIdentFunction);
       func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       set.AddFunction(std::move(func));
     }

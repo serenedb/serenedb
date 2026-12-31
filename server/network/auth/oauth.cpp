@@ -529,16 +529,19 @@ std::shared_ptr<const Provider> LoadJwtKeys(const hba::JwtOptions& options) {
   Document jwks;
   if (!file) {
     jwks = Fetch(options.jwks_url);
-  } else if (const auto error =
-               ReadAuthConfig("JWT key set", options.jwks_path, jwks.body);
-             !error.empty()) {
-    SDB_INFO(GENERAL, error);
-    return nullptr;
+  } else {
+    auto error = ReadAuthConfig("JWT key set", options.jwks_path, jwks.body);
+    if (!error.empty()) {
+      SDB_INFO(GENERAL, ToUtf8(std::move(error)));
+      return nullptr;
+    }
+    jwks.body = ToUtf8(std::move(jwks.body));
   }
   auto provider = std::make_shared<Provider>();
   if (!ParseKeys(jwks.body, file, provider->keys)) {
     SDB_INFO(GENERAL, "JWT key set \"",
-             file ? options.jwks_path : options.jwks_url, "\" has no keys");
+             file ? ToUtf8(options.jwks_path) : options.jwks_url,
+             "\" has no keys");
     return nullptr;
   }
   if (!file) {

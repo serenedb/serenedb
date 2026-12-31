@@ -565,12 +565,21 @@ double get_perimeter(const geometry& geom);
 // Get the total number of vertices in all parts of the geometry
 uint32_t get_total_vertex_count(const geometry& geom);
 
+bool has_empty_parts_only(const geometry& geom);
+
+inline bool is_empty(const geometry& geom) {
+  return geom.is_empty() ||
+         (geom.is_multi_part() && has_empty_parts_only(geom));
+}
+
+bool has_empty_part(const geometry& geom);
+
 // Get the max surface dimension of the geometry, ignoring empty parts
 // Empty geometries are not counted, and if the whole geometry is empty, -1 is
 // returned
 int32_t get_max_surface_dimension(const geometry& geom, bool ignore_empty);
 
-bool get_centroid(const geometry& geom, vertex_xyzm& centroid);
+bool get_centroid(const geometry& geom, vertex_xy& centroid);
 
 bool get_euclidean_distance(const geometry& lhs_geom, const geometry& rhs_geom,
                             std::vector<prepared_geometry::index_pair>& pairs,
@@ -596,6 +605,8 @@ void force_zm(allocator& alloc, geometry& geom, bool set_z, bool set_m,
 // multipoint geometry with the same vertex type as the input geometry.
 void collect_vertices(allocator& alloc, const geometry& geom, geometry& result);
 
+bool is_closed(const geometry& geom);
+
 // Moves all parts of the type out of the geometry and into the result, which
 // becomes a multi geometry of this type
 void extract_parts(geometry& geom, geometry_type type, geometry& result);
@@ -611,12 +622,14 @@ void locate_between(allocator& alloc, const geometry& linear_geom,
 // TODO: Move these
 namespace linestring {
 
+bool is_closed_xy(const geometry& geom);
 bool is_closed(const geometry& geom);
 bool interpolate(const geometry& geom, double frac, vertex_xyzm& out);
 
-// returns a multipoint with interpolated points
-void interpolate_points(allocator& alloc, const geometry& geom, double frac,
-                        geometry& result);
+// returns a multipoint with interpolated points, or false when there would be
+// more than max_points
+bool interpolate_points(allocator& alloc, const geometry& geom, double frac,
+                        size_t max_points, geometry& result);
 void substring(allocator& alloc, const geometry& geom, double beg_frac,
                double end_frac, geometry& result);
 
@@ -631,10 +644,6 @@ void locate_between(allocator& alloc, const geometry& linear_geom,
 double line_locate_point(const geometry& line_geom, const geometry& point_geom);
 
 }  // namespace linestring
-namespace multi_linestring {
-
-bool is_closed(const geometry& geom);
-}
 
 class box_polygon : public geometry {
  public:
@@ -683,7 +692,8 @@ inline double haversine_distance(const double lat1_p, const double lon1_p,
   const auto a =
     std::pow(std::sin(dlat / 2.0), 2.0) +
     std::cos(lat1) * std::cos(lat2) * std::pow(std::sin(dlon / 2.0), 2.0);
-  const auto c = 2.0 * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
+  const auto c =
+    2.0 * std::atan2(std::sqrt(a), std::sqrt(std::max(0.0, 1.0 - a)));
 
   return R * c;
 }

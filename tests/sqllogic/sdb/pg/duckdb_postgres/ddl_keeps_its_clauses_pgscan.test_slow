@@ -71,11 +71,15 @@ INSERT INTO dkc_${__DATABASE__}.dkc_shop.item (id, email, active) VALUES (1, 'b'
 
 statement ok
 CREATE TABLE dkc_${__DATABASE__}.dkc_shop.named (id int CONSTRAINT named_key PRIMARY KEY, a int CONSTRAINT a_given NOT NULL CONSTRAINT a_once UNIQUE, c int CONSTRAINT c_positive CHECK (c > 0),
-  late int UNIQUE DEFERRED, part int CONSTRAINT part_of REFERENCES dkc_${__DATABASE__}.dkc_shop.named (id), CONSTRAINT pair UNIQUE (a, c));
+  late int UNIQUE DEFERRED, part int CONSTRAINT part_of REFERENCES dkc_${__DATABASE__}.dkc_shop.named (id) DEFERRABLE, other int CONSTRAINT other_of REFERENCES dkc_${__DATABASE__}.dkc_shop.named (id) DEFERRABLE INITIALLY DEFERRED, CONSTRAINT pair UNIQUE (a, c));
 
 
 statement ok
 ALTER TABLE dkc_${__DATABASE__}.dkc_shop.named ADD COLUMN u text CONSTRAINT u_given NOT NULL;
+
+
+statement ok
+ALTER TABLE dkc_${__DATABASE__}.dkc_shop.named ALTER CONSTRAINT other_of NOT DEFERRABLE;
 
 
 query
@@ -88,8 +92,9 @@ c_positive	CHECK ((c > 0))
 named_id_not_null	NOT NULL id
 named_key	PRIMARY KEY (id)
 named_late_key	UNIQUE (late) DEFERRABLE INITIALLY DEFERRED
+other_of	FOREIGN KEY (other) REFERENCES named(id)
 pair	UNIQUE (a, c)
-part_of	FOREIGN KEY (part) REFERENCES named(id)
+part_of	FOREIGN KEY (part) REFERENCES named(id) DEFERRABLE
 u_given	NOT NULL u
 
 

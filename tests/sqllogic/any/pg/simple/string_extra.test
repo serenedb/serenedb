@@ -665,6 +665,30 @@ t	f	f	t	t	NULL
 
 
 query
+SELECT s IS NORMALIZED AS nfc, s IS NOT NORMALIZED AS not_nfc, s IS NFD NORMALIZED AS nfd, s IS NOT nfkd normalized AS not_nfkd, s || 'x' IS NFKC NORMALIZED AS longer, NOT s IS NORMALIZED IS TRUE AS nested
+FROM (VALUES (1, chr(233)), (2, 'e' || chr(769)), (3, 'plain'), (4, NULL)) v(i, s) ORDER BY i;
+----
+nfc	not_nfc	nfd	not_nfkd	longer	nested
+t	f	f	t	t	f
+f	t	t	f	f	t
+t	f	t	f	t	f
+NULL	NULL	NULL	NULL	NULL	t
+
+
+query
+SELECT normalized, nfc FROM (SELECT 1 AS normalized, 2 nfc) q;
+----
+normalized	nfc
+1	2
+
+
+statement error
+SELECT 'a' IS foo NORMALIZED;
+----
+db error: ERROR: syntax error at or near "foo"
+
+
+query
 SELECT form, count(*), sum(octet_length("normalize"(s, form))), count(*) FILTER (WHERE is_normalized(s, form)) AS already
 FROM (SELECT concat(i, chr(233), 'a part longer than twelve bytes', CASE WHEN i % 3 = 0 THEN chr(769) END) AS s, CASE i % 2 WHEN 0 THEN 'NFC' ELSE 'NFD' END AS form FROM generate_series(1, 6000) t(i)) v
 GROUP BY form ORDER BY form;

@@ -31,12 +31,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op) {
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
                                                     PhysicalOperator& plan) {
-  if (op.use_tmp_file) {
-    auto& fs = FileSystem::GetFileSystem(context);
-    auto path = StringUtil::GetFilePath(op.file_path);
-    auto base = StringUtil::GetFileName(op.file_path);
-    op.file_path = fs.JoinPath(path, absl::StrCat("tmp_", base));
-  }
   bool preserve_insertion_order =
     PhysicalPlanGenerator::PreserveInsertionOrder(context, plan);
   bool supports_batch_index =
@@ -77,7 +71,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
 
     auto& cast_copy = downCast<PhysicalBatchCopyToFile>(copy);
     cast_copy.file_path = op.file_path;
-    cast_copy.use_tmp_file = op.use_tmp_file;
+    cast_copy.temp_file = op.temp_file;
     cast_copy.children.push_back(plan);
     cast_copy.return_type = op.return_type;
     cast_copy.write_empty_file = op.write_empty_file;
@@ -94,7 +88,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
 
   auto& cast_copy = downCast<PhysicalCopyToFile>(copy);
   cast_copy.file_path = op.file_path;
-  cast_copy.use_tmp_file = op.use_tmp_file;
+  cast_copy.temp_file = op.temp_file;
   cast_copy.overwrite_mode = op.overwrite_mode;
   cast_copy.filename_pattern = op.filename_pattern;
   cast_copy.file_extension = op.file_extension;

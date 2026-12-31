@@ -29,6 +29,7 @@
 #include "server/catalog/relation.hpp"
 #include "server/catalog/scope.hpp"
 #include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/row_id_handling.hpp"
 
 namespace duckdb {
 
@@ -41,6 +42,7 @@ class LogicalWrite : public LogicalOperator {
   void Serialize(Serializer& serializer) const final;
 
   bool return_chunk = false;
+  RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
   sdb::catalog::Relation relation;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   TableIndex table_index;

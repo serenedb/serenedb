@@ -20,7 +20,8 @@
 
 #include "server/function/window/aggregator/tree_states.hpp"
 
-#include "iresearch/utils/math/arithmetic.hpp"
+#include <algorithm>
+
 #include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
@@ -44,16 +45,13 @@ WindowTreeStates::~WindowTreeStates() {
 
 void WindowTreeStates::Initialize(SharedSteps& steps, const idx_t step) {
   static constexpr idx_t UNIT_STATES = 16 * STANDARD_VECTOR_SIZE;
-  steps.Run(
-    step, irs::math::DivCeil64(Count(), UNIT_STATES), [&](const idx_t unit) {
-      const auto begin = unit * UNIT_STATES;
+  steps.RunRows(
+    step, Count(), UNIT_STATES, [&](const idx_t begin, const idx_t end) {
       AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
-      VisitBatches(begin, std::min<idx_t>(begin + UNIT_STATES, Count()),
-                   [&](Vector& batch, const idx_t count) {
-                     aggr.function.GetStateInitCallback()(
-                       state_input,
-                       FlatVector::GetDataMutable<data_ptr_t>(batch), count);
-                   });
+      VisitBatches(begin, end, [&](Vector& batch, const idx_t count) {
+        aggr.function.GetStateInitCallback()(
+          state_input, FlatVector::GetDataMutable<data_ptr_t>(batch), count);
+      });
     });
   initialized.store(true, std::memory_order_relaxed);
 }

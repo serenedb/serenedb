@@ -409,7 +409,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   copy.partition_columns = {0};
   copy.write_partition_columns = false;
   copy.hive_file_pattern = true;
-  copy.use_tmp_file = false;
+  copy.temp_file = CopyTempFile::Never;
   copy.write_empty_file = true;
   copy.overwrite_mode = CopyOverwriteMode::COPY_OVERWRITE;
   copy.return_type = CopyFunctionReturnType::CHANGED_ROWS;

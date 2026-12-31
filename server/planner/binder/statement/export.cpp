@@ -323,9 +323,11 @@ BoundStatement Binder::Bind(ExportStatement& statement) {
       ERR_HINT("Copy it into a database with COPY FROM DATABASE first."));
   }
   auto& info = *statement.copy;
-  if (info.format == "csv" && !info.options.contains("header") &&
-      !info.parsed_options.contains("header")) {
-    info.options.emplace("header", std::vector{Value::BOOLEAN(true)});
+  if (info.format == "csv" && !info.parsed_options.contains("header")) {
+    const auto [header, is_new] = info.options.try_emplace("header");
+    if (is_new) {
+      header->second.push_back(Value::BOOLEAN(true));
+    }
   }
   BindCopyOptions(info);
   info.is_format_auto_detected = false;

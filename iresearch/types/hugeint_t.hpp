@@ -18,6 +18,7 @@
 #include <compare>
 #include <concepts>
 #include <string>
+#include <utility>
 
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -194,15 +195,9 @@ struct hugeint_t {  // NOLINT: use numeric casing
   }
 };
 
+template<typename H>
+H AbslHashValue(H state, const hugeint_t& value) {
+  return H::combine(std::move(state), value.ToInt128());
+}
+
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::hugeint_t> {
-  size_t operator()(const duckdb::hugeint_t& val) const {
-    using std::hash;
-    return hash<int64_t>{}(val.upper) ^ hash<uint64_t>{}(val.lower);
-  }
-};
-
-}  // namespace std

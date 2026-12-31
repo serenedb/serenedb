@@ -19,6 +19,7 @@
 #include <limits>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/utils/compiler.hpp"
 
@@ -303,15 +304,9 @@ struct uhugeint_t {  // NOLINT
   }
 };
 
+template<typename H>
+H AbslHashValue(H state, const uhugeint_t& value) {
+  return H::combine(std::move(state), value.ToUint128());
+}
+
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::uhugeint_t> {
-  size_t operator()(const duckdb::uhugeint_t& val) const {
-    using std::hash;
-    return hash<uint64_t>{}(val.upper) ^ hash<uint64_t>{}(val.lower);
-  }
-};
-
-}  // namespace std

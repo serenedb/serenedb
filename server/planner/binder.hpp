@@ -406,7 +406,7 @@ struct GlobalBinderState {
   StatementProperties prop;
   std::vector<std::unique_ptr<UsingColumnSet>> using_column_sets;
   optional_ptr<BoundParameterMap> parameters;
-  irs::containers::FlatHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
+  irs::containers::NodeHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
     expanded_triggers;
   irs::containers::FlatHashMap<const QueryNode*, TriggerBase> trigger_bases;
   const sdb::catalog::Object* created = nullptr;
@@ -773,9 +773,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     explicit CTEChain(Binder& root) : root{root} {}
 
     std::reference_wrapper<Binder> root;
-    irs::containers::FlatHashMap<Identifier, absl::InlinedVector<Link, 1>,
-                                 IdentifierHashFunction, IdentifierEquality>
-      bindings;
+    identifier_map_t<absl::InlinedVector<Link, 1>> bindings;
   };
 
   Binder(ClientContext& context, std::shared_ptr<Binder> parent,

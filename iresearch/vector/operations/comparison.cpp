@@ -831,9 +831,14 @@ static void CompareFlat(const T* IRS_RESTRICT ldata, const RIGHT right,
                         int8_t* IRS_RESTRICT orders, const idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     const T rvalue = right(i);
-    orders[i] =
-      static_cast<int8_t>(CompareInLoop<GreaterThan>(ldata[i], rvalue) -
-                          CompareInLoop<GreaterThan>(rvalue, ldata[i]));
+    const auto is_greater = CompareInLoop<GreaterThan>(ldata[i], rvalue);
+    if constexpr (std::is_integral_v<T>) {
+      orders[i] =
+        static_cast<int8_t>((ldata[i] >= rvalue) + is_greater - 1);
+    } else {
+      orders[i] = static_cast<int8_t>(
+        is_greater - CompareInLoop<GreaterThan>(rvalue, ldata[i]));
+    }
   }
 }
 
@@ -863,10 +868,9 @@ static void OrderNulls(const ValidityMask& lmask, const ValidityMask& rmask,
     read(lmask, false, lvalid);
     read(rmask, right_is_constant, rvalid);
     for (idx_t i = 0; i < rows; i++) {
+      const auto order = orders[first + i] & -(lvalid[i] & rvalid[i]);
       orders[first + i] =
-        (lvalid[i] & rvalid[i]) != 0
-          ? orders[first + i]
-          : static_cast<int8_t>((rvalid[i] - lvalid[i]) * null_order);
+        static_cast<int8_t>(order + (rvalid[i] - lvalid[i]) * null_order);
     }
   }
 }

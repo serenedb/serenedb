@@ -627,10 +627,10 @@ class TableFunctionMultiFileWrapper {
     ClientContext& context, CopyFromFunctionBindInput& input,
     std::vector<Identifier>& expected_names,
     std::vector<LogicalType>& expected_types) {
-    return MultiFileBindCopyWith(
-      context, input, expected_names, expected_types,
-      FORMAT::GetSingleFileFunction(), FORMAT::GetMultiFileSettings(),
-      FORMAT::BLOCK_CODECS);
+    return MultiFileBindCopyWith(context, input, expected_names, expected_types,
+                                 FORMAT::GetSingleFileFunction(),
+                                 FORMAT::GetMultiFileSettings(),
+                                 FORMAT::BLOCK_CODECS);
   }
 
   static std::unique_ptr<FunctionData> MultiFileBindCopyRules(

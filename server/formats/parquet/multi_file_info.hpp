@@ -89,11 +89,8 @@ void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
 class ParquetScanFunction {
  public:
   static constexpr std::initializer_list<BlockCodec> BLOCK_CODECS = {
-    BlockCodec::SNAPPY,
-    BlockCodec::GZIP,
-    BlockCodec::ZSTD,
-    BlockCodec::BROTLI,
-    BlockCodec::LZ4,
+    BlockCodec::SNAPPY, BlockCodec::GZIP, BlockCodec::ZSTD,
+    BlockCodec::BROTLI, BlockCodec::LZ4,
   };
 
   //! The single-file parquet reader that the multi-file reader is built on

@@ -9,7 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+
+#include <algorithm>
+#include <memory>
+#include <span>
+#include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
@@ -18,6 +24,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/catalog/builtin.hpp"
+#include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/list/functions.hpp"
@@ -32,21 +39,185 @@
 namespace duckdb {
 namespace {
 
+class ElementUpdate {
+ public:
+  ElementUpdate(ExpressionState& state,
+                const BoundAggregateExpression& aggregate)
+    : _state{state}, _aggregate{aggregate} {
+    const auto& children = aggregate.GetChildren();
+    for (const auto& child : children) {
+      _types.push_back(child->GetReturnType());
+    }
+    const auto more = std::span{children}.subspan(1);
+    const auto& function = aggregate.Function();
+    if (function.GetStateClusterUpdateCallback() && function.HasExactRuns() &&
+        absl::c_all_of(more, [](const auto& child) {
+          return child->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
+        })) {
+      _runs = std::make_unique_for_overwrite<Run[]>(STANDARD_VECTOR_SIZE);
+    }
+    if (!more.empty()) {
+      _executor = std::make_unique<ExpressionExecutor>(state);
+      for (const auto& child : more) {
+        _executor->AddExpression(*child);
+      }
+      _computed.Initialize(state.GetAllocator(), std::span{_types}.subspan(1));
+    }
+  }
+
+  void Update(const UnifiedVectorFormat& lists, const data_ptr_t* states,
+              idx_t count, const Vector& elements, AggregateInputData& input,
+              ValidityMask& result_validity) {
+    static constexpr idx_t MIN_ROWS_PER_RUN = 2;
+    DataChunk arguments;
+    arguments.InitializeEmpty(_types);
+    if (_runs && elements.size() >= MIN_ROWS_PER_RUN * count) {
+      UpdateRuns(lists, states, count, elements, arguments, input,
+                 result_validity);
+    } else {
+      UpdateRows(lists, states, count, elements, arguments, input,
+                 result_validity);
+    }
+  }
+
+ private:
+  using Run = ClusteredAggr::GroupRun;
+
+  void UpdateRuns(const UnifiedVectorFormat& lists, const data_ptr_t* states,
+                  idx_t count, const Vector& elements, DataChunk& arguments,
+                  AggregateInputData& input, ValidityMask& result_validity) {
+    const auto& children = _aggregate.GetChildren();
+    arguments.data[0].Reference(elements);
+    for (idx_t i = 1; i < children.size(); ++i) {
+      arguments.data[i].Reference(
+        downCast<BoundConstantExpression>(*children[i]).GetValue(),
+        count_t(elements.size()));
+    }
+    arguments.SetCardinalityUnsafe(elements.size());
+    const auto update = [&](std::span<Run> runs) {
+      _state.InterruptCheck();
+      const ClusteredAggr clustered{runs, _clustering};
+      _aggregate.Function().GetStateClusterUpdateCallback()(
+        arguments.data.data(), input, arguments.ColumnCount(), clustered,
+        elements.size());
+    };
+    const auto* const entries =
+      UnifiedVectorFormat::GetData<list_entry_t>(lists);
+    auto* const runs = _runs.get();
+    idx_t size = 0;
+    for (idx_t i = 0; i < count; ++i) {
+      const auto list = lists.sel->get_index(i);
+      if (!lists.validity.RowIsValid(list)) {
+        result_validity.SetInvalid(i);
+        continue;
+      }
+      const auto [offset, rows] = entries[list];
+      runs[size].state = states[i];
+      runs[size].begin = offset;
+      runs[size].count = rows;
+      size += rows != 0;
+    }
+    if (size == 0) {
+      return;
+    }
+    const std::span lists_with_rows{runs, size};
+    if (elements.size() > STANDARD_VECTOR_SIZE) {
+      for (auto& run : lists_with_rows) {
+        while (run.count > STANDARD_VECTOR_SIZE) {
+          auto part = run;
+          part.count = STANDARD_VECTOR_SIZE;
+          update({&part, 1});
+          run.begin += STANDARD_VECTOR_SIZE;
+          run.count -= STANDARD_VECTOR_SIZE;
+        }
+      }
+    }
+    update(lists_with_rows);
+  }
+
+  void UpdateRows(const UnifiedVectorFormat& lists, const data_ptr_t* states,
+                  idx_t count, const Vector& elements, DataChunk& arguments,
+                  AggregateInputData& input, ValidityMask& result_validity) {
+    if (!_rows.IsSet()) {
+      _rows.Initialize(STANDARD_VECTOR_SIZE);
+    }
+    auto* const rows = _rows.data();
+    auto* const row_states =
+      FlatVector::GetDataMutable<data_ptr_t>(_row_states);
+    const auto* const entries =
+      UnifiedVectorFormat::GetData<list_entry_t>(lists);
+    idx_t size = 0;
+    for (idx_t i = 0; i < count; ++i) {
+      const auto list = lists.sel->get_index(i);
+      if (!lists.validity.RowIsValid(list)) {
+        result_validity.SetInvalid(i);
+        continue;
+      }
+      const auto end = entries[list].offset + entries[list].length;
+      for (auto row = entries[list].offset; row < end; ++row) {
+        if (size == STANDARD_VECTOR_SIZE) {
+          UpdateBatch(std::exchange(size, 0), elements, arguments, input);
+        }
+        rows[size] = UnsafeNumericCast<sel_t>(row);
+        row_states[size++] = states[i];
+      }
+    }
+    if (size != 0) {
+      UpdateBatch(size, elements, arguments, input);
+    }
+  }
+
+  void UpdateBatch(idx_t size, const Vector& elements, DataChunk& arguments,
+                   AggregateInputData& input) {
+    _state.InterruptCheck();
+    const auto* const rows = _rows.data();
+    bool is_range = true;
+    for (idx_t i = 0; i < size; ++i) {
+      is_range &= rows[i] == static_cast<sel_t>(rows[0] + i);
+    }
+    if (is_range) {
+      arguments.data[0].Slice(elements, rows[0], rows[0] + size);
+    } else {
+      arguments.data[0].Slice(elements, _rows, size);
+    }
+    arguments.SetCardinalityUnsafe(size);
+    if (_executor) {
+      _computed.Reset();
+      _executor->Execute(arguments, _computed);
+      for (idx_t i = 0; i < _computed.ColumnCount(); ++i) {
+        arguments.data[i + 1].Reference(_computed.data[i]);
+      }
+    }
+    FlatVector::SetSize(_row_states, count_t(size));
+    _aggregate.Function().GetStateUpdateCallback()(
+      arguments.data.data(), input, arguments.ColumnCount(), _row_states, size);
+  }
+
+  ExpressionState& _state;
+  const BoundAggregateExpression& _aggregate;
+  std::vector<LogicalType> _types;
+  std::unique_ptr<Run[]> _runs;
+  ClusteredAggrState _clustering;
+  SelectionVector _rows;
+  Vector _row_states{LogicalType::POINTER};
+  std::unique_ptr<ExpressionExecutor> _executor;
+  DataChunk _computed;
+};
+
 struct ListAggregatesLocalState : public FunctionLocalState {
-  explicit ListAggregatesLocalState(Allocator& allocator) : arena(allocator) {}
+  ListAggregatesLocalState(ExpressionState& state,
+                           const BoundAggregateExpression& aggregate)
+    : arena(BufferAllocator::Get(state.GetContext())),
+      elements(state, aggregate) {}
 
   ArenaAllocator arena;
-  std::unique_ptr<ExpressionExecutor> element_executor;
-  DataChunk elements;
-  DataChunk element_results;
+  ElementUpdate elements;
 };
 
 bool ReferencesListElement(const Expression& expr) {
   return ExpressionIterator::AnyExpression<BoundReferenceExpression>(
     expr, [](const BoundReferenceExpression&) { return true; });
 }
-// FIXME: benchmark the use of cluster_update against using update (if
-// applicable)
 
 std::unique_ptr<FunctionData> ListAggregatesBindFailure(
   BoundScalarFunction& bound_function) {
@@ -120,31 +291,12 @@ ListAggregatesBindData::~ListAggregatesBindData() = default;
 std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto result = std::make_unique<ListAggregatesLocalState>(
-    BufferAllocator::Get(state.GetContext()));
   if (!bind_data) {
-    return std::move(result);
+    return nullptr;
   }
-  auto& aggr = downCast<BoundAggregateExpression>(
-    *downCast<ListAggregatesBindData>(*bind_data).aggr_expr);
-  auto& aggr_children = aggr.GetChildren();
-  std::vector<LogicalType> result_types;
-  for (idx_t child_idx = 1; child_idx < aggr_children.size(); child_idx++) {
-    auto& child = *aggr_children[child_idx];
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      continue;
-    }
-    if (!result->element_executor) {
-      result->element_executor = std::make_unique<ExpressionExecutor>(state);
-    }
-    result->element_executor->AddExpression(child);
-    result_types.push_back(child.GetReturnType());
-  }
-  if (result->element_executor) {
-    result->elements.InitializeEmpty({aggr_children[0]->GetReturnType()});
-    result->element_results.Initialize(state.GetAllocator(), result_types);
-  }
-  return std::move(result);
+  return std::make_unique<ListAggregatesLocalState>(
+    state, downCast<BoundAggregateExpression>(
+             *downCast<ListAggregatesBindData>(*bind_data).aggr_expr));
 }
 
 void ListAggregateFunction(DataChunk& args, ExpressionState& state,
@@ -174,15 +326,11 @@ void ListAggregateFunction(DataChunk& args, ExpressionState& state,
 
   D_ASSERT(aggr.Function().HasStateUpdateCallback());
 
-  auto& child_vector = ListVector::GetChildMutable(lists);
-  child_vector.Flatten();
-
-  UnifiedVectorFormat child_data;
-  child_vector.ToUnifiedFormat(child_data);
+  auto& elements = ListVector::GetChildMutable(lists);
+  elements.Flatten();
 
   UnifiedVectorFormat lists_data;
   lists.ToUnifiedFormat(lists_data);
-  auto list_entries = UnifiedVectorFormat::GetData<list_entry_t>(lists_data);
 
   // state_buffer holds the state for each list of this chunk
   const idx_t size = aggr.Function().GetStateSize(aggr.BindInfo().get());
@@ -193,87 +341,9 @@ void ListAggregateFunction(DataChunk& args, ExpressionState& state,
   SetStateAddresses(state_vector, state_buffer.get(), size, count);
   const AggregateStates owned_states(aggr.Function(), aggr.BindInfo().get(),
                                      state_vector, count, allocator);
-  auto states = FlatVector::GetData<data_ptr_t>(state_vector);
-
-  // state vector of STANDARD_VECTOR_SIZE holds the pointers to the states
-  Vector state_vector_update = Vector(LogicalType::POINTER);
-  auto states_update =
-    FlatVector::GetDataMutable<data_ptr_t>(state_vector_update);
-
-  // selection vector pointing to the data
-  SelectionVector sel_vector(STANDARD_VECTOR_SIZE);
-
-  auto update_states = [&](idx_t update_count) {
-    state.InterruptCheck();
-    std::vector<Vector> inputs;
-    inputs.reserve(aggr.GetChildren().size());
-    inputs.emplace_back(child_vector, sel_vector, update_count);
-    if (local_state.element_executor) {
-      local_state.elements.data[0].Slice(child_vector, sel_vector,
-                                         update_count);
-      local_state.elements.SetCardinalityUnsafe(update_count);
-      local_state.element_results.Reset();
-      local_state.element_executor->Execute(local_state.elements,
-                                            local_state.element_results);
-    }
-    idx_t element_result_idx = 0;
-    for (idx_t child_idx = 1; child_idx < aggr.GetChildren().size();
-         child_idx++) {
-      auto& child = *aggr.GetChildren()[child_idx];
-      if (child.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-        inputs.emplace_back(
-          local_state.element_results.data[element_result_idx++], 0,
-          update_count);
-        continue;
-      }
-      inputs.emplace_back(downCast<BoundConstantExpression>(child).GetValue(),
-                          count_t(update_count));
-    }
-    aggr.Function().GetStateUpdateCallback()(inputs.data(), aggr_input_data,
-                                             inputs.size(), state_vector_update,
-                                             update_count);
-  };
-  idx_t states_idx = 0;
-
-  for (idx_t i = 0; i < count; i++) {
-    auto state_ptr = states[i];
-
-    auto lists_index = lists_data.sel->get_index(i);
-    const auto& list_entry = list_entries[lists_index];
-
-    // nothing to do for this list
-    if (!lists_data.validity.RowIsValid(lists_index)) {
-      result_validity.SetInvalid(i);
-      continue;
-    }
-
-    // skip empty list
-    if (list_entry.length == 0) {
-      continue;
-    }
-
-    for (idx_t child_idx = 0; child_idx < list_entry.length; child_idx++) {
-      // states vector is full, update
-      if (states_idx == STANDARD_VECTOR_SIZE) {
-        // update the aggregate state(s)
-        update_states(states_idx);
-
-        // reset values
-        states_idx = 0;
-      }
-
-      auto source_idx =
-        child_data.sel->get_index(list_entry.offset + child_idx);
-      sel_vector.set_index(states_idx, source_idx);
-      states_update[states_idx] = state_ptr;
-      states_idx++;
-    }
-  }
-
-  // update the remaining elements of the last list(s)
-  if (states_idx != 0) {
-    update_states(states_idx);
-  }
+  local_state.elements.Update(
+    lists_data, FlatVector::GetData<data_ptr_t>(state_vector), count, elements,
+    aggr_input_data, result_validity);
 
   // finalize all the aggregate states
   aggr.Function().GetStateFinalizeCallback()(state_vector, aggr_input_data,

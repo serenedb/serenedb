@@ -261,7 +261,7 @@ void WindowConstantAggregatorLocalState::Sink(
         kept = end;
       }
       if (kept_begin < kept) {
-        runs.Add(kept_begin, state);
+        runs.Add(kept_begin, kept - kept_begin, state);
       }
     });
   if (kept) {

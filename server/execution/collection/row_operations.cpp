@@ -73,7 +73,6 @@ void RowOperations::UpdateStates(RowOperationsState& state,
                                  optional_ptr<const ClusteredAggr> clustered) {
   AggregateInputData aggr_input_data(aggr, state.allocator);
   auto cluster_update = aggr.function.GetStateClusterUpdateCallback();
-  aggr_input_data.clustered = cluster_update ? clustered : nullptr;
   auto inputs = aggr.child_count ? payload.data.data() + arg_idx : nullptr;
   if (clustered && cluster_update) {
     cluster_update(inputs, aggr_input_data, aggr.child_count, *clustered,

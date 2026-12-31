@@ -11,11 +11,11 @@
 
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <complex>
 
-#include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "server/function/aggregate/algebraic/pair_moments.hpp"
 #include "server/function/aggregate_function.hpp"
 
@@ -34,6 +34,7 @@ struct StddevState {
 // method, DOI: 10.2307/1266577
 struct STDDevBaseOperation {
   static constexpr bool PLAIN_STATE = true;
+  static constexpr bool EXACT_RUNS = false;
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
@@ -51,66 +52,30 @@ struct STDDevBaseOperation {
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
+                                AggregateUnaryInput&, idx_t count) {
+    Merge(state, {.count = count, .mean_x = input, .squares_x = input - input});
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput&, const ROWS& rows) {
+    if constexpr (ROWS::CONSECUTIVE && !ROWS::CAN_HAVE_NULL) {
+      AddRun(state, values + rows[0], rows.count);
+    } else {
+      SDB_ASSERT(rows.count <= STANDARD_VECTOR_SIZE);
+      std::array<INPUT_TYPE, STANDARD_VECTOR_SIZE> valid;
+      AddRun(state, valid.data(), rows.CopyValid(values, valid.data()));
     }
   }
 
-  template<typename INPUT_TYPE, typename STATE_TYPE, bool ALL_VALID,
-           bool DIRECT>
-  static void ClusteredOpInternal(STATE_TYPE& state, const INPUT_TYPE* vals,
-                                  const sel_t* sel, const SelectionVector& isel,
-                                  const ValidityMask& validity, idx_t pos,
-                                  idx_t end) {
-    auto index = [&](idx_t k) {
-      return DIRECT ? k : isel.get_index(sel ? sel[k] : k);
-    };
-    while (pos < end && !ALL_VALID && !validity.RowIsValidUnsafe(index(pos))) {
-      pos++;
-    }
-    if (pos == end) {
-      return;
-    }
-    const auto first = static_cast<double>(vals[index(pos)]);
-    double offsets = 0;
-    uint64_t count = 0;
-    for (idx_t k = pos; k < end; k++) {
-      auto idx = index(k);
-      if (ALL_VALID || validity.RowIsValidUnsafe(idx)) {
-        offsets += static_cast<double>(vals[idx]) - first;
-        count++;
-      }
-    }
-    const double mean = first + offsets / static_cast<double>(count);
-    double dsquared = 0;
-    for (idx_t k = pos; k < end; k++) {
-      auto idx = index(k);
-      if (ALL_VALID || validity.RowIsValidUnsafe(idx)) {
-        const double delta = static_cast<double>(vals[idx]) - mean;
-        dsquared += delta * delta;
-      }
-    }
-    STATE_TYPE chunk;
-    chunk.count = count;
-    chunk.mean = mean;
-    chunk.dsquared = dsquared;
-    CombineStates(chunk, state);
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    Merge(target, Moments(source));
   }
 
-  template<typename INPUT_TYPE, typename STATE_TYPE, typename OP>
-  static void ClusteredOp(STATE_TYPE& state, const INPUT_TYPE* vals,
-                          AggregateUnaryInput&, const sel_t* sel,
-                          const SelectionVector& isel,
-                          const ValidityMask& validity, idx_t pos, idx_t end) {
-    irs::ResolveFlags(
-      {validity.CannotHaveNull(), !sel && !isel.IsSet()},
-      [&]<bool ALL_VALID, bool DIRECT> IRS_FORCE_INLINE {
-        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, ALL_VALID, DIRECT>(
-          state, vals, sel, isel, validity, pos, end);
-      });
-  }
+  static bool IgnoreNull() { return true; }
 
+ private:
   template<typename STATE>
   static PairMoments Moments(const STATE& state) {
     return {
@@ -118,18 +83,18 @@ struct STDDevBaseOperation {
   }
 
   template<typename STATE>
-  static void CombineStates(const STATE& source, STATE& target) {
-    auto moments = Moments(target);
-    moments.Merge(Moments(source));
-    target = {moments.count, moments.mean_x, moments.squares_x};
+  static void Merge(STATE& state, const PairMoments& added) {
+    auto moments = Moments(state);
+    moments.Merge(added);
+    state = {moments.count, moments.mean_x, moments.squares_x};
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    CombineStates(source, target);
+  template<typename STATE>
+  static void AddRun(STATE& state, const double* values, idx_t count) {
+    if (count != 0) {
+      Merge(state, PairMoments::Of(values, count));
+    }
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
 struct VarSampOperation : public STDDevBaseOperation {

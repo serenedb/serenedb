@@ -86,6 +86,9 @@ struct AverageDecimalBindData : public FunctionData {
 };
 
 struct AverageSetOperation {
+  using RepeatedState = RepeatedAverageState;
+  static constexpr bool COUNTS_VALUES = true;
+
   template<typename STATE>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     target.Combine(source);
@@ -107,13 +110,7 @@ T GetAverageDivident(uint64_t count, optional_ptr<FunctionData> bind_data) {
 }
 
 struct IntegerAverageOperation
-  : public BaseSumOperation<AverageSetOperation, RegularAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+  : public ClusteredSumOperation<AverageSetOperation, RegularAdd> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -128,14 +125,8 @@ struct IntegerAverageOperation
 };
 
 struct IntegerAverageOperationHugeint
-  : public BaseSumOperation<AverageSetOperation, AddToHugeint>,
+  : public ClusteredSumOperation<AverageSetOperation, AddToHugeint>,
     public SmallHugeintInputs<AverageSetOperation> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -150,14 +141,8 @@ struct IntegerAverageOperationHugeint
 };
 
 struct DiscreteAverageOperation
-  : public BaseSumOperation<AverageSetOperation, AddToHugeint>,
+  : public ClusteredSumOperation<AverageSetOperation, AddToHugeint>,
     public SmallHugeintInputs<AverageSetOperation> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -276,13 +261,7 @@ struct TimeAverageOperation : public DiscreteAverageOperation {
 };
 
 struct HugeintAverageOperation
-  : public BaseSumOperation<AverageSetOperation, HugeintAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+  : public ClusteredSumOperation<AverageSetOperation, HugeintAdd> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -297,13 +276,7 @@ struct HugeintAverageOperation
 };
 
 struct NumericAverageOperation
-  : public BaseSumOperation<AverageSetOperation, RegularAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+  : public ClusteredSumOperation<AverageSetOperation, RegularAdd> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -316,22 +289,7 @@ struct NumericAverageOperation
 };
 
 struct KahanAverageOperation
-  : public BaseSumOperation<AverageSetOperation, KahanAdd>,
-    public ClusteredStateCopy {
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count = 1) {
-    local.count += count;
-    KahanAdd::AddConstant(local, input, count);
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocalRun(STATE& local, const INPUT_TYPE* input,
-                                      idx_t count) {
-    local.count += count;
-    KahanAddRun(input, count, local.value, local.err);
-  }
-
+  : public ClusteredKahanOperation<AverageSetOperation> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -345,13 +303,7 @@ struct KahanAverageOperation
 };
 
 struct IntervalAverageOperation
-  : public BaseSumOperation<AverageSetOperation, IntervalAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+  : public ClusteredSumOperation<AverageSetOperation, IntervalAdd> {
   template<typename RESULT_TYPE, typename STATE>
   static void Finalize(STATE& state, RESULT_TYPE& target,
                        AggregateFinalizeData& finalize_data) {

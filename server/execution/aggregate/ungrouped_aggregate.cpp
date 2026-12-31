@@ -383,7 +383,6 @@ void LocalUngroupedAggregateState::Sink(DataChunk& payload_chunk,
   if (cluster_update) {
     ClusteredAggr clustered;
     clustered.SetSingleRun(address, count);
-    aggr_input_data.clustered = &clustered;
     cluster_update(start_of_input, aggr_input_data, payload_cnt, clustered,
                    count);
   } else {

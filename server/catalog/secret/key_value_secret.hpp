@@ -81,11 +81,11 @@ class KeyValueSecret final {
       _name{std::move(name)} {}
   explicit KeyValueSecret(const CreateSecretInput& input,
                           std::span<const std::string_view> default_scope = {})
-    : KeyValueSecret{input.scope.empty()
-                       ? std::vector<std::string>{default_scope.begin(),
-                                                  default_scope.end()}
-                       : input.scope,
-                     input.type, input.provider, input.name} {}
+    : KeyValueSecret{
+        input.scope.empty()
+          ? std::vector<std::string>{default_scope.begin(), default_scope.end()}
+          : input.scope,
+        input.type, input.provider, input.name} {}
 
   const std::vector<std::string>& GetScope() const noexcept { return _scope; }
   const Identifier& GetType() const noexcept { return _type; }

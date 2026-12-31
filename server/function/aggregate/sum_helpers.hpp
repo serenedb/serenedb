@@ -97,16 +97,10 @@ struct RepeatedStateValue {
     SDB_ASSERT(std::in_range<int64_t>(count));
     if constexpr (std::is_floating_point_v<T>) {
       return input * static_cast<T>(count);
-    } else if (count == 1) {
-      return input;
-    } else if constexpr (std::is_same_v<T, hugeint_t>) {
-      return Hugeint::Multiply(input, Hugeint::Convert(count));
-    } else if constexpr (std::is_same_v<T, uhugeint_t>) {
-      return Uhugeint::Multiply(input, Uhugeint::Convert(count));
     } else if constexpr (std::is_same_v<T, interval_t>) {
       return MultiplyOperator::Operation<interval_t, int64_t, interval_t>(
         input, static_cast<int64_t>(count));
-    } else {
+    } else if constexpr (std::is_integral_v<T>) {
       static_assert(sizeof(T) == sizeof(count));
       T result;
       if (!TryMultiplyOperator::Operation(input, static_cast<T>(count),
@@ -114,6 +108,13 @@ struct RepeatedStateValue {
         ThrowRepeatedCombineOverflow();
       }
       return result;
+    } else if (count == 1) {
+      return input;
+    } else if constexpr (std::is_same_v<T, hugeint_t>) {
+      return Hugeint::Multiply(input, Hugeint::Convert(count));
+    } else {
+      static_assert(std::is_same_v<T, uhugeint_t>);
+      return Uhugeint::Multiply(input, Uhugeint::Convert(count));
     }
   }
 

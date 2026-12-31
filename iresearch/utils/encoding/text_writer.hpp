@@ -32,6 +32,7 @@
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/piece_learner.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
+#include "iresearch/utils/encoding/text_fields.hpp"
 #include "iresearch/utils/encoding/texts.hpp"
 
 namespace irs::encoding {
@@ -40,6 +41,7 @@ struct TextConfig {
   LearnConfig learn;
   SharePrices prices;
   double binned = 0.88;
+  bool shapes = true;
 };
 
 inline constexpr TextConfig kCompactTexts{
@@ -107,6 +109,8 @@ class TextWriter {
                   Buffer& out);
   size_t WritePieces(std::span<const std::string_view> texts,
                      const PiecePool& pool, Buffer& out);
+  size_t WriteFields(const TextInput& input, const TextShape& shape,
+                     const TextConfig& config, PiecePool& pool, Buffer& out);
 
   NumberWriter& _numbers;
   PieceLearner _learner;
@@ -134,6 +138,7 @@ class TextWriter {
   std::vector<uint16_t> _code_of;
   CodeBook _book;
   Buffer _data;
+  FieldValues _fields;
 };
 
 }  // namespace irs::encoding

@@ -123,7 +123,7 @@ IndexSettings NewIndexSettings(duckdb::ClientContext& context,
     }
     if (const auto it = settings.options.find(option.name);
         it != settings.options.end()) {
-      it->second = connector::ValidateSetting(context, option.name, it->second);
+      it->second = CheckedOption(context, option.name, it->second);
     } else {
       TakeSessionValue(context, settings.options, option.name);
     }
@@ -135,8 +135,7 @@ void SetIndexOption(duckdb::ClientContext& context, Options& options,
                     std::string_view name, const duckdb::Value& value,
                     bool of_view) {
   RequireAlterableOption(name, of_view);
-  options.insert_or_assign(name,
-                           connector::ValidateSetting(context, name, value));
+  options.insert_or_assign(name, CheckedOption(context, name, value));
 }
 
 void ResetIndexOption(duckdb::ClientContext& context, Options& options,

@@ -110,11 +110,7 @@ class NumberPart {
  private:
   encoding::NumbersPtr<U> Open(uint64_t rows, U bias) {
     auto in = _bytes.Cursor();
-    auto nulls_in = static_cast<NullsIn>(*in.at++);
-    if (nulls_in == NullsIn::Elsewhere) {
-      in = encoding::PartCursor{in.source};
-      nulls_in = static_cast<NullsIn>(*in.at++);
-    }
+    const auto nulls_in = TakeNullsIn(in);
     auto numbers = encoding::OpenNumbers<U>(in, rows, bias);
     _nulls.Open(nulls_in, numbers.get(), in, rows);
     _bytes.CheckEnd(in);

@@ -77,6 +77,8 @@ void RenameConstraint(Change& change, const Object& table,
 [[noreturn]] void ThrowCannotTruncate(const Object& table,
                                       const Object* referencing);
 
+duckdb::Value CheckedOption(duckdb::ClientContext& context,
+                            std::string_view name, const duckdb::Value& value);
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,
                       std::string_view name);
 void RefuseOptionOfTable(std::string_view name);

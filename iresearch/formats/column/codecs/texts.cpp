@@ -550,7 +550,8 @@ class TextScan final : public SegmentScanState {
       ScanRows(first, count, result, offset);
       return;
     }
-    if (scan_type == ScanVectorType::SCAN_ENTIRE_VECTOR && _entries.Fits()) {
+    if (scan_type == ScanVectorType::SCAN_ENTIRE_VECTOR &&
+        count == STANDARD_VECTOR_SIZE && _entries.Fits()) {
       result.Dictionary(_entries.Whole(), Codes(first, count), count);
       return;
     }

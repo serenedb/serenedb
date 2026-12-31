@@ -94,21 +94,6 @@ void RequireAlterable(const TableOption& option) {
   }
 }
 
-duckdb::Value CheckedOption(duckdb::ClientContext& context,
-                            std::string_view name, const duckdb::Value& value) {
-  if (name == kOptimizeTopKSetting) {
-    auto scorer = value.CastAs(context, duckdb::LogicalType::VARCHAR);
-    search::ParseScorerExpression(nullptr, scorer.GetValue<std::string>());
-    return scorer;
-  }
-  if (name == kCompressionOption) {
-    const auto text = value.CastAs(context, duckdb::LogicalType::VARCHAR);
-    return duckdb::Value{
-      NameOf(CompressionNamed(duckdb::StringValue::Get(text)))};
-  }
-  return connector::ValidateSetting(context, name, value);
-}
-
 void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
   if (!tree || !Reads(*tree, column)) {
     return;
@@ -292,6 +277,21 @@ void RenameConstraint(Change& change, const Object& table,
     }
   }
   change.PutNamed({table.header, std::move(definition), table.running});
+}
+
+duckdb::Value CheckedOption(duckdb::ClientContext& context,
+                            std::string_view name, const duckdb::Value& value) {
+  if (name == kOptimizeTopKSetting) {
+    auto scorer = value.CastAs(context, duckdb::LogicalType::VARCHAR);
+    search::ParseScorerExpression(nullptr, scorer.GetValue<std::string>());
+    return scorer;
+  }
+  if (name == kCompressionOption && !value.IsNull()) {
+    const auto text = value.CastAs(context, duckdb::LogicalType::VARCHAR);
+    return duckdb::Value{
+      NameOf(CompressionNamed(duckdb::StringValue::Get(text)))};
+  }
+  return connector::ValidateSetting(context, name, value);
 }
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,

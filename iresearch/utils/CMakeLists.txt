@@ -41,6 +41,7 @@ target_sources(
         encoding/pivot_tree.cpp
         encoding/row_set.cpp
         encoding/shared_index.cpp
+        encoding/text_fields.cpp
         encoding/text_pages.cpp
         encoding/text_writer.cpp
         encoding/texts.cpp

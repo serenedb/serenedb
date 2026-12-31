@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,11 +32,13 @@
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
 #include "iresearch/utils/encoding/piece_table.hpp"
+#include "iresearch/utils/encoding/text_fields.hpp"
 #include "iresearch/utils/encoding/text_pages.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::encoding {
 
-enum class TextForm : uint8_t { Raw, Pieces };
+enum class TextForm : uint8_t { Raw, Pieces, Fields };
 
 constexpr size_t PagesOf(size_t texts) noexcept {
   return (texts + kPageTexts - 1) / kPageTexts;
@@ -43,6 +46,10 @@ constexpr size_t PagesOf(size_t texts) noexcept {
 
 class Texts {
  public:
+  Texts();
+  Texts(Texts&&) noexcept;
+  ~Texts();
+
   void OpenSizes(PartCursor& in, size_t texts);
 
   void OpenTexts(PartCursor& in, const PoolView& pool);
@@ -75,7 +82,12 @@ class Texts {
   void Describe(std::string& out);
 
  private:
+  struct Others;
+
   const PieceTable& Table();
+  void OpenFields(PartCursor& in, const PoolView& pool);
+  void ReadFields(size_t page, char* out, uint32_t* ends);
+  std::string_view ReadField(size_t text);
 
   TextForm _form = TextForm::Raw;
   size_t _size = 0;
@@ -88,6 +100,9 @@ class Texts {
   CodeBook _codes;
   PieceTable _table;
   PageReader _pages;
+  FieldTexts _fields;
+  std::unique_ptr<Others> _others;
+  ScratchVector<char> _one;
 };
 
 }  // namespace irs::encoding

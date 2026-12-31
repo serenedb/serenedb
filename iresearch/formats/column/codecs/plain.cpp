@@ -35,18 +35,21 @@ using duckdb::idx_t;
 
 struct PlainScan final : SegmentScanState {
   PlainScan(const ColumnSegment& segment, size_t width)
-    : bytes{segment.Pin()} {
-    if (segment.size / width < segment.count) [[unlikely]] {
+    : part{segment.PinPart()}, elsewhere{part.source.IsValid()} {
+    const auto size = elsewhere ? part.source_size : part.own_size;
+    if (size / width < segment.count) [[unlikely]] {
       ThrowCorrupted("column", "its bytes don't hold its rows");
     }
   }
 
   template<typename T>
   const T* Values() const noexcept {
+    const auto& bytes = elsewhere ? part.source : part.own;
     return reinterpret_cast<const T*>(bytes.Ptr());
   }
 
-  duckdb::BufferHandle bytes;
+  PinnedPart part;
+  bool elsewhere;
 };
 
 template<typename T>

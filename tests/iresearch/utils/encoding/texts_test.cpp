@@ -21,14 +21,17 @@
 #include "iresearch/utils/encoding/texts.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/encoding/text_writer.hpp"
@@ -248,6 +251,84 @@ TEST(TextsTest, VeryLongTexts) {
       }
       return text;
     })));
+  }
+}
+
+TEST(TextsTest, IdsOfOneShape) {
+  Random gen{24};
+  constexpr std::string_view kBase32 = "234567abcdefghijklmnopqrstuvwxyz";
+  const auto digits = [&](std::string_view alphabet, size_t count) {
+    std::string text;
+    for (size_t i = 0; i != count; ++i) {
+      text += alphabet[gen() % alphabet.size()];
+    }
+    return text;
+  };
+  const auto hex = [&](size_t count) {
+    return digits("0123456789abcdef", count);
+  };
+  const auto numbers = [&](size_t count) {
+    return digits("0123456789", count);
+  };
+  const std::vector<
+    std::pair<std::string_view, std::function<std::string(size_t)>>>
+    shapes{
+      {"trace ids", [&](size_t) { return hex(32); }},
+      {"short ids", [&](size_t) { return hex(5); }},
+      {"upper case", [&](size_t) { return digits("0123456789ABCDEF", 13); }},
+      {"uuids",
+       [&](size_t) {
+         return absl::StrCat(hex(8), "-", hex(4), "-4", hex(3), "-",
+                             digits("89ab", 1), hex(3), "-", hex(12));
+       }},
+      {"addresses with an id",
+       [&](size_t) {
+         return absl::StrCat("https://api.example.org/1.1/geo/id/", hex(16),
+                             ".json");
+       }},
+      {"customers",
+       [](size_t i) {
+         return absl::StrCat("Customer#", absl::Dec(i + 995, absl::kZeroPad9));
+       }},
+      {"phones",
+       [&](size_t) {
+         return absl::StrCat(numbers(2), "-", numbers(3), "-", numbers(3), "-",
+                             numbers(4));
+       }},
+      {"long numbers", [&](size_t) { return numbers(39); }},
+      {"times",
+       [&](size_t i) {
+         return absl::StrFormat("2025-0%d-%02d %02d:%02d:%02d",
+                                1 + i / 2000 % 9, 1 + i / 90 % 28, i / 4 % 24,
+                                gen() % 60, gen() % 60);
+       }},
+      {"names of accounts",
+       [&](size_t) { return absl::StrCat("did:plc:", digits(kBase32, 24)); }},
+      {"content ids",
+       [&](size_t) { return absl::StrCat("bafyrei", digits(kBase32, 52)); }},
+      {"keys and some words",
+       [&](size_t) {
+         return gen() % 50 == 0 ? std::string{"self"} : digits(kBase32, 13);
+       }},
+      {"ids and empty texts",
+       [&](size_t) { return gen() % 6 == 0 ? std::string{} : hex(16); }},
+      {"ids and other ids",
+       [&](size_t) { return gen() % 6 == 0 ? numbers(9) : hex(16); }},
+      {"one odd text",
+       [&](size_t i) { return i == 1700 ? std::string{"zz"} : hex(16); }},
+      {"other letters late",
+       [&](size_t i) {
+         return i % 2000 == 1999 ? digits("ghijkl", 16) : hex(16);
+       }},
+    };
+  for (const auto& [name, text] : shapes) {
+    SCOPED_TRACE(name);
+    for (const size_t texts : {size_t{130}, size_t{1024}, size_t{5000}}) {
+      ASSERT_NO_FATAL_FAILURE(CheckEveryWay(Groups(2, texts, text)));
+    }
+    std::string how;
+    Check(Groups(1, 3000, text), false, false, &how);
+    EXPECT_NE(std::string::npos, how.find("fields")) << how;
   }
 }
 

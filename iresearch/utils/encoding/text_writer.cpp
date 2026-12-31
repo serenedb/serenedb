@@ -49,6 +49,7 @@ inline constexpr size_t kMostRun = 16384;
 inline constexpr size_t kAhead = 8;
 inline constexpr uint32_t kCodeBits = kCodeSpace - 1;
 inline constexpr double kRawShare = 0.97;
+inline constexpr size_t kLeastShaped = 4;
 
 size_t DropEnds(byte_type* text, size_t size) noexcept {
   size_t kept = 0;
@@ -560,6 +561,52 @@ size_t TextWriter::WritePieces(std::span<const std::string_view> texts,
   return front;
 }
 
+size_t TextWriter::WriteFields(const TextInput& input, const TextShape& shape,
+                               const TextConfig& config, PiecePool& pool,
+                               Buffer& out) {
+  const auto texts = input.texts;
+  WriteSizes(TextForm::Fields, texts, out);
+  const size_t front = out.size();
+  const auto& others = _fields.others;
+  std::vector<uint8_t> any(others.empty() ? 0 : texts.size());
+  std::vector<std::string_view> rest;
+  std::vector<uint32_t> shared;
+  size_t bytes = 0;
+  size_t behind = 0;
+  for (const uint32_t other : others) {
+    any[other] = 1;
+    rest.push_back(texts[other]);
+    bytes += texts[other].size();
+    if (!input.shared.empty()) {
+      const auto between = input.shared.subspan(behind, other + 1 - behind);
+      shared.push_back(rest.size() == 1 ? 0 : *absl::c_min_element(between));
+      behind = other + 1;
+    }
+  }
+  WriteRowSet(others, texts.size(), out);
+  WriteShape(shape, out);
+  for (size_t i = 0; i != shape.fields.size(); ++i) {
+    auto& values = _fields.fields[i];
+    for (const uint32_t other : others) {
+      values[other] = other == 0 ? 0 : values[other - 1];
+    }
+    if (shape.fields[i].Narrow()) {
+      const std::vector<uint32_t> narrow{values.begin(), values.end()};
+      _numbers.Write<uint32_t>({.values = narrow, .any = any}, out);
+    } else {
+      _numbers.Write<uint64_t>({.values = values, .any = any}, out);
+    }
+  }
+  if (!rest.empty()) {
+    Write({.texts = rest,
+           .shared = shared,
+           .bytes = bytes,
+           .holds_ends = input.holds_ends},
+          config, pool, out);
+  }
+  return front;
+}
+
 size_t TextWriter::Write(const TextInput& input, const TextConfig& config,
                          PiecePool& pool, Buffer& out) {
   const auto texts = input.texts;
@@ -568,6 +615,11 @@ size_t TextWriter::Write(const TextInput& input, const TextConfig& config,
   _holds_ends = input.holds_ends;
   if (bytes < kLeastText) {
     return WriteRaw(texts, bytes, out);
+  }
+  if (const auto shape = config.shapes ? ShapeOf(texts) : std::nullopt;
+      shape &&
+      ReadFields(*shape, texts, texts.size() / kLeastShaped, _fields)) {
+    return WriteFields(input, *shape, config, pool, out);
   }
   Share(input, config.prices);
   if (!Cut(texts, config, pool)) {

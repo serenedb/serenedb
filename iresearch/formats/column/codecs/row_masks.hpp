@@ -84,6 +84,15 @@ IRS_FORCE_INLINE void ForEachValid(const uint64_t* valid, const Piece& piece,
 
 enum class NullsIn : uint8_t { Nowhere, Values, RowSet, Elsewhere };
 
+inline NullsIn TakeNullsIn(encoding::PartCursor& in) noexcept {
+  auto nulls_in = static_cast<NullsIn>(*in.at++);
+  if (nulls_in == NullsIn::Elsewhere) {
+    in = encoding::PartCursor{in.source};
+    nulls_in = static_cast<NullsIn>(*in.at++);
+  }
+  return nulls_in;
+}
+
 class RowNulls {
  public:
   void Open(NullsIn in, encoding::NullSource* values, encoding::PartCursor& at,

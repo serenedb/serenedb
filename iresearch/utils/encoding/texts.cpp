@@ -23,12 +23,71 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
+#include <memory>
+#include <span>
 
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::encoding {
+namespace {
+
+inline constexpr size_t kCopyStep = 32;
+
+void Copy(const char* from, size_t size, char* to) noexcept {
+  for (size_t at = 0; at < size; at += kCopyStep) {
+    std::memcpy(to + at, from + at, kCopyStep);
+  }
+}
+
+void EndsOf(std::span<const uint32_t> sizes, uint32_t* ends) noexcept {
+  uint32_t end = 0;
+  ends[0] = 0;
+  for (size_t i = 0; i != sizes.size(); ++i) {
+    end += sizes[i];
+    ends[i + 1] = end;
+  }
+}
+
+}  // namespace
+
+struct Texts::Others {
+  std::span<const uint16_t> In(size_t block) {
+    if (block != listed) {
+      listed = block;
+      const auto& place = places.At(block);
+      before = place.before;
+      count = places->List(block, place, rows.data());
+    }
+    return {rows.data(), count};
+  }
+
+  std::string_view Read(size_t text) {
+    if (const size_t wanted = text / kPageTexts; wanted != page) {
+      page = wanted;
+      texts.Read(page, RoomFor(bytes, texts.BytesIn(page) + 2 * kCopyStep),
+                 ends.data());
+    }
+    const size_t at = text % kPageTexts;
+    return {bytes.data() + ends[at], ends[at + 1] - ends[at]};
+  }
+
+  RowSetWalk places;
+  size_t listed = ~size_t{0};
+  size_t before = 0;
+  size_t count = 0;
+  std::array<uint16_t, kBlockRows + 1> rows;
+  Texts texts;
+  size_t page = ~size_t{0};
+  ScratchVector<char> bytes;
+  std::array<uint32_t, kPageTexts + 1> ends;
+};
+
+Texts::Texts() = default;
+Texts::Texts(Texts&&) noexcept = default;
+Texts::~Texts() = default;
 
 void Texts::OpenSizes(PartCursor& in, size_t texts) {
   _size = texts;
@@ -43,6 +102,10 @@ void Texts::OpenTexts(PartCursor& in, const PoolView& pool) {
     in.at += Bytes();
     return;
   }
+  if (_form == TextForm::Fields) {
+    OpenFields(in, pool);
+    return;
+  }
   const size_t visible = vread<uint64_t>(in.at);
   _pool = &pool;
   _kinds = OpenNumbers<uint8_t>(in, visible);
@@ -50,6 +113,55 @@ void Texts::OpenTexts(PartCursor& in, const PoolView& pool) {
   in.at = _starts.Open(in.at, Pages() + 1);
   _data = in.at;
   in.at += _starts[Pages()];
+}
+
+void Texts::OpenFields(PartCursor& in, const PoolView& pool) {
+  RowSetWalk others;
+  in.at = others.Open(in.at, _size);
+  _fields.Open(in, _size);
+  if (others->Size() != 0) {
+    _others = std::make_unique<Others>();
+    _others->places = others;
+    _others->texts.OpenSizes(in, others->Size());
+    _others->texts.OpenTexts(in, pool);
+  }
+}
+
+void Texts::ReadFields(size_t page, char* out, uint32_t* ends) {
+  const std::span sizes{Sizes(page), TextsIn(page)};
+  EndsOf(sizes, ends);
+  const size_t first = page * kPageTexts;
+  const size_t size = _fields.TextSize();
+  const auto others = _others ? _others->In(first / kBlockRows)
+                              : std::span<const uint16_t>{};
+  const size_t from = first % kBlockRows;
+  auto other = std::lower_bound(others.begin(), others.end(), from);
+  const auto end = std::lower_bound(other, others.end(), from + sizes.size());
+  if (other == end) {
+    _fields.Read(first, sizes.size(), out);
+    return;
+  }
+  auto* const flat = RoomFor(_one, sizes.size() * size + 2 * kCopyStep);
+  _fields.Read(first, sizes.size(), flat);
+  size_t next = _others->before + static_cast<size_t>(other - others.begin());
+  size_t done = 0;
+  for (; other != end; ++other) {
+    const size_t at = *other - from;
+    Copy(flat + done * size, (at - done) * size, out + ends[done]);
+    const auto text = _others->Read(next++);
+    Copy(text.data(), text.size(), out + ends[at]);
+    done = at + 1;
+  }
+  Copy(flat + done * size, (sizes.size() - done) * size, out + ends[done]);
+}
+
+std::string_view Texts::ReadField(size_t text) {
+  if (_others && _others->places->Contains(text)) {
+    return _others->texts.ReadOne(_others->places->Rank(text));
+  }
+  auto* const out = RoomFor(_one, _fields.TextSize() + kCopyStep);
+  _fields.ReadOne(text, out);
+  return {out, _fields.TextSize()};
 }
 
 const PieceTable& Texts::Table() {
@@ -66,21 +178,23 @@ const PieceTable& Texts::Table() {
 }
 
 void Texts::Read(size_t page, char* out, uint32_t* ends) {
+  if (_form == TextForm::Fields) {
+    ReadFields(page, out, ends);
+    return;
+  }
   const std::span sizes{Sizes(page), TextsIn(page)};
   if (_form == TextForm::Pieces) {
     _pages.Read(_data + _starts[page], sizes, Table(), out, ends);
     return;
   }
   std::memcpy(out, _data + _bytes[page], BytesIn(page));
-  uint32_t end = 0;
-  ends[0] = 0;
-  for (size_t i = 0; i != sizes.size(); ++i) {
-    end += sizes[i];
-    ends[i + 1] = end;
-  }
+  EndsOf(sizes, ends);
 }
 
 std::string_view Texts::ReadOne(size_t text) {
+  if (_form == TextForm::Fields) {
+    return ReadField(text);
+  }
   const size_t page = text / kPageTexts;
   const size_t at = text % kPageTexts;
   const std::span sizes{Sizes(page), TextsIn(page)};
@@ -99,6 +213,15 @@ void Texts::Describe(std::string& out) {
     out += "raw(";
     (*_sizes)->Describe(out);
     out += ")";
+    return;
+  }
+  if (_form == TextForm::Fields) {
+    _fields.Describe(out);
+    if (_others) {
+      absl::StrAppend(&out, "+", _others->texts.Size(), "(");
+      _others->texts.Describe(out);
+      out += ")";
+    }
     return;
   }
   absl::StrAppend(&out, "pieces", Table().Size());

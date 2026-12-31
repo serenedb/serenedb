@@ -137,7 +137,7 @@ class WideScan final : public SegmentScanState {
  public:
   explicit WideScan(const ColumnSegment& segment) : _bytes{segment.PinPart()} {
     auto in = _bytes.Cursor();
-    const auto nulls_in = static_cast<NullsIn>(*in.at++);
+    const auto nulls_in = TakeNullsIn(in);
     _fields = WideFields<T>::Take(in.at);
     for (auto& numbers : _numbers) {
       numbers.emplace(encoding::OpenNumbers<uint64_t>(in, segment.count));

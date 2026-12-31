@@ -489,15 +489,6 @@ void StrfTimeFormat::FormatString(date_t date, int32_t data[8],
   memcpy(target, literals[i].c_str(), literals[i].size());
 }
 
-string_t StrfTimeFormat::FormatRow(date_t date, int32_t data[8],
-                                   const char* tz_name,
-                                   StringHeap& heap) const {
-  string_t target = heap.EmptyString(GetLength(date, data, tz_name));
-  FormatString(date, data, tz_name, target.GetDataWriteable());
-  target.Finalize();
-  return target;
-}
-
 namespace {
 
 // year, month, day, hour, min, sec, ns, offset
@@ -757,10 +748,10 @@ void StrTimeFormat::ParseOrThrow(std::string_view format_string,
                                  QueryLocation location) {
   const auto error = ParseFormatSpecifier(format_string, format);
   if (!error.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-                    ERR_MSG("Failed to parse format specifier ", format_string,
-                            ": ", error),
-                    CURSOR_POS(location));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+      ERR_MSG("Failed to parse format specifier ", format_string, ": ", error),
+      CURSOR_POS(location));
   }
 }
 
@@ -1123,10 +1114,9 @@ bool TryParseOffset(const char* data, idx_t& pos, idx_t size, int32_t& offset) {
     pos = at;
     return false;
   }
-  offset =
-    sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
-              Interval::SECS_PER_MINUTE +
-            seconds);
+  offset = sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
+                     Interval::SECS_PER_MINUTE +
+                   seconds);
   pos = at;
   return true;
 }
@@ -1878,8 +1868,7 @@ bool StrpTimeFormat::ParseResult::TryTo(timestamp_ns_t& result) {
   }
 
   // Don't use rounded µs
-  const auto value =
-    __int128{date.days} * Interval::NANOS_PER_DAY + ToTimeNS();
+  const auto value = __int128{date.days} * Interval::NANOS_PER_DAY + ToTimeNS();
   result.value = static_cast<int64_t>(value);
   return result.value == value && result.IsFinite();
 }

@@ -369,6 +369,12 @@ TEST_F(ExternalCachePolicyTest, SequentialPositionSurvivesDisabling) {
   auto handle = CachedFile::Open(
     *tracking_fs, MakeTestOpenFileInfo(test_file.Path()), flags, nullptr);
   ASSERT_EQ(ReadSequential(*handle, block_size), first_block);
+  const auto deadline =
+    timestamp_t(Timestamp::GetCurrentTimestamp().value + 60 * 1000000LL);
+  while (CountCachedBlocks(cache) < 2 &&
+         Timestamp::GetCurrentTimestamp() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
   ASSERT_EQ(CountCachedBlocks(cache), 2);
 
   cache.SetEnabled(false);

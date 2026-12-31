@@ -20,7 +20,9 @@
 
 #include <algorithm>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/ann/maxsim.hpp"
 #include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -123,6 +125,16 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g,
   return kept;
 }
 
+void CheckWindow(ScanGlobalState& g, StreamLocalState<true>& l,
+                 duckdb::idx_t n) {
+  const auto* entries =
+    g.reader[l.unit.seg].Base().Reader().Entries(g.vector_scorer->field_id);
+  CheckNullVectors(
+    g, l, l.unit.seg,
+    irs::ann::NullVectors(*entries, {l.hit_batcher->WindowHead(), n},
+                          l.hit_batcher->ScoreHead()));
+}
+
 template<bool Scored>
 void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   auto& batcher = *l.hit_batcher;
@@ -174,6 +186,11 @@ void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     }();
     if (sample_rows) {
       n = KeepSampledHits(g, l, n);
+    }
+    if constexpr (Scored) {
+      if (n != 0 && g.vector_scorer && g.vector_scorer->maxsim) {
+        CheckWindow(g, l, n);
+      }
     }
     batcher.CommitWindow(n);
     l.next_row = row + width;

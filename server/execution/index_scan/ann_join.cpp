@@ -235,10 +235,11 @@ void Drain(AnnJoinLocalState& l, uint32_t query, uint32_t segment) {
   collector.Clear();
 }
 
-void SearchMaxSim(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
+void SearchMaxSim(AnnJoinGlobalState& g, AnnJoinLocalState& l,
                   const irs::SegmentView& segment, uint32_t seg) {
   l.maxsim.Search(g.scan.vector_scorer->dims, segment, {}, *g.options,
                   g.options->nprobe, l.vectors, l.ends);
+  CheckNullVectors(g.scan, l, seg, {std::from_range, l.maxsim.NullVectors()});
   for (uint32_t q = 0; q < l.ends.size(); ++q) {
     for (const auto& bound : l.maxsim.Group(q)) {
       l.pools[q].push_back(
@@ -257,8 +258,8 @@ std::span<const float> QueryOf(const AnnJoinGlobalState& g,
   return {l.vectors.data() + first * d, (l.ends[query] - first) * d};
 }
 
-void SearchExactly(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
-                   uint32_t seg, uint32_t query) {
+void SearchExactly(AnnJoinGlobalState& g, AnnJoinLocalState& l, uint32_t seg,
+                   uint32_t query) {
   const auto& vs = *g.scan.vector_scorer;
   const auto prepared = irs::PrepareExactVectors(
     g.scan.reader[seg], {}, vs.field_id, QueryOf(g, l, query), vs.ann_id,
@@ -272,10 +273,11 @@ void SearchExactly(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
     {.scorer = scorer, .fetcher = l.score_fetcher, .k = collector.K()});
   EnsurePlanned(static_cast<bool>(root));
   root->Run(collector);
+  CheckNullVectors(g.scan, l, seg, collector.Flush());
   Drain(l, query, seg);
 }
 
-void SearchIndexed(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
+void SearchIndexed(AnnJoinGlobalState& g, AnnJoinLocalState& l,
                    std::span<irs::ann::Collector> collectors) {
   const auto& vs = *g.scan.vector_scorer;
   const irs::ann::QueryBatch batch{.vectors = l.vectors, .d = vs.dims};

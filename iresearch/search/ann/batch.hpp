@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstdint>
 #include <deque>
 #include <span>
@@ -73,8 +75,11 @@ inline bool HasIndex(const SegmentView& segment, field_id ann) {
   return segment.Hnsw(ann) || segment.Centroids(ann);
 }
 
-void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
-                 const VectorFilterOptions& opts, const QueryBatch& batch,
-                 uint32_t effort, std::span<Collector> collectors);
+void SearchBatch(
+  const SegmentView& segment, const PrepareContext& ctx,
+  const VectorFilterOptions& opts, const QueryBatch& batch, uint32_t effort,
+  std::span<Collector> collectors,
+  absl::FunctionRef<bool(uint64_t scored, uint32_t record_size)> proceed =
+    [](uint64_t, uint32_t) { return true; });
 
 }  // namespace irs::ann

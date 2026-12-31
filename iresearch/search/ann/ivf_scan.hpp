@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/optimization.h>
+#include <absl/functional/function_ref.h>
 
 #include <array>
 #include <cstdint>
@@ -100,9 +101,11 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
                      std::span<IvfQueryScan> scans,
                      std::span<Collector> collectors, const uint64_t* admitted);
 
-void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
-                    const PrepareContext& ctx, const VectorFilterOptions& opts,
-                    const QueryBatch& batch, uint32_t effort,
-                    std::span<Collector> collectors, const uint64_t* admitted);
+void IvfSearchBatch(
+  const CentroidsTree& tree, const SegmentView& segment,
+  const PrepareContext& ctx, const VectorFilterOptions& opts,
+  const QueryBatch& batch, uint32_t effort, std::span<Collector> collectors,
+  const uint64_t* admitted,
+  absl::FunctionRef<bool(uint64_t scored, uint32_t record_size)> proceed);
 
 }  // namespace irs::ann

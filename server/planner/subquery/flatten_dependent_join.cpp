@@ -2231,7 +2231,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(
   for (auto& binding : result.bindings) {
     const auto position =
       ColumnBinding::IndexOf(child_bindings, binding).GetIndex();
-    get.projected_input.push_back(position);
+    if (!get.ProjectsAllInput()) {
+      get.projected_input.push_back(position);
+    }
     binding = fixed_bindings[position];
   }
 

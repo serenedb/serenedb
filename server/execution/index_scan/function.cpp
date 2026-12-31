@@ -490,6 +490,9 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   } else if (state->shape == ScanShape::Ann) {
     BuildFetchedCopy(*state);
     InitAnnGlobal(*state, context);
+  } else if (state->has_lookup_filter && ss.score.vector &&
+             ss.score.vector->maxsim) {
+    BuildFetchedCopy(*state);
   }
   return state;
 }

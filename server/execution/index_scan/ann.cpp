@@ -21,14 +21,21 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
+#include <limits>
+#include <memory>
+#include <ranges>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/filters/vector_similarity.hpp"
 #include "iresearch/search/queries/vector_similarity.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/select.hpp"
 #include "server/execution/index_scan/plan.hpp"
@@ -70,6 +77,62 @@ irs::detail::RawVectorReader* VectorScanLocalState::Rescorer(
 }
 
 namespace {
+
+void LookUpHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
+                RankedLocalState& l, std::span<irs::ScoreDoc> hits,
+                duckdb::DataChunk& batch,
+                std::vector<irs::ScoreDoc>& row_hits) {
+  SortByAddress(hits);
+  const auto units = FetchUnitsOf(g, hits);
+  PrefetchColumns(g, l, hits, units);
+  for (size_t u = 0; u < units.size(); ++u) {
+    const auto& unit = units[u];
+    const auto part = hits.subspan(unit.first, unit.count);
+    auto fetched = FetchHits(ctx, g, l, l.fetch_tmp, unit.seg, part,
+                             u == 0 || units[u - 1].seg != unit.seg);
+    MaterializeHits(ctx, g, l, *fetched.chunk, *fetched.pk, part, batch,
+                    row_hits);
+  }
+}
+
+std::span<irs::ScoreDoc> ScoredHits(std::span<irs::ScoreDoc> hits) {
+  return {hits.begin(), absl::c_partition(hits, [](const irs::ScoreDoc& hit) {
+            return !std::isnan(hit.score);
+          })};
+}
+
+size_t PartitionByScore(const ScanGlobalState& g, AnnLocalState& l,
+                        std::span<irs::ScoreDoc> hits) {
+  const auto condition = absl::c_find_if(
+    g.col_filters, [](const auto& filter) { return filter.is_score; });
+  if (!g.vector_scorer->maxsim || condition == g.col_filters.end() ||
+      hits.empty()) {
+    return hits.size();
+  }
+  l.rescore_docs.resize(hits.size());
+  l.rescore_scores.resize(hits.size());
+  for (size_t i = 0; i < hits.size(); ++i) {
+    l.rescore_docs[i] = static_cast<irs::doc_id_t>(i);
+    l.rescore_scores[i] = hits[i].score;
+  }
+  const auto kept = irs::ColFilterChain::FilterDocsScores(
+    l.filter_states.State(*g.client_context, *condition->filter),
+    l.rescore_docs.data(), l.rescore_scores.data(), hits.size());
+  for (size_t i = 0; i < kept; ++i) {
+    std::swap(hits[i], hits[l.rescore_docs[i]]);
+  }
+  return kept;
+}
+
+std::span<irs::ScoreDoc> KeepByBound(ScanGlobalState& g, AnnLocalState& l,
+                                     std::span<irs::ScoreDoc> hits) {
+  const auto kept = PartitionByScore(g, l, hits);
+  if (kept != hits.size()) {
+    absl::MutexLock lock{&g.ann.best_mutex};
+    g.ann.rejected.append_range(hits.subspan(kept));
+  }
+  return hits.first(kept);
+}
 
 void RescoreUnit(const ScanGlobalState& g, AnnLocalState& l,
                  std::span<irs::ScoreDoc> hits) {
@@ -132,6 +195,11 @@ void RescoreWhileReachable(ScanGlobalState& g, AnnLocalState& l,
   std::array<Row, kAhead + 1> rows;
   std::array<irs::ScoreDoc, kPushBatch> pending;
   size_t pending_size = 0;
+  const auto push = [&] {
+    const auto hits = std::span{pending}.first(pending_size);
+    PushBest(g, hits.first(PartitionByScore(g, l, hits)));
+    pending_size = 0;
+  };
   size_t heap_size = pool.size();
   for (size_t i = 0;; ++i) {
     const auto bar = RescoreBar(a);
@@ -165,18 +233,20 @@ void RescoreWhileReachable(ScanGlobalState& g, AnnLocalState& l,
     if (hit.score >= a.rescore_bar.load(std::memory_order_relaxed)) {
       pending[pending_size++] = hit;
       if (pending_size == kPushBatch) {
-        PushBest(g, pending);
-        pending_size = 0;
+        push();
       }
     }
   }
   if (pending_size != 0) {
-    PushBest(g, std::span{pending}.first(pending_size));
+    push();
   }
 }
 
 void FlushSegment(ScanGlobalState& g, AnnLocalState& l) {
   auto pool = l.collector->Flush();
+  if (g.vector_scorer->maxsim) {
+    pool = CheckNullVectors(g, l, l.pool_seg, pool);
+  }
   if (!pool.empty()) {
     for (auto& hit : pool) {
       hit.segment_idx = l.pool_seg;
@@ -190,9 +260,11 @@ void FlushSegment(ScanGlobalState& g, AnnLocalState& l) {
           return hit.score >= floor;
         });
       pool = pool.first(static_cast<size_t>(ranked - pool.begin()));
+      pool = KeepByBound(g, l, pool);
       if (rescore && !pool.empty()) {
         SortByAddress(pool);
         RescoreUnit(g, l, pool);
+        pool = pool.first(PartitionByScore(g, l, pool));
       }
       for (const auto& hit : pool) {
         if (hit.score > g.score_static_floor) {
@@ -219,19 +291,34 @@ void CollectMaxSim(ScanGlobalState& g, AnnLocalState& l) {
   const auto d = g.vector_scorer->dims;
   const uint32_t ends[] = {static_cast<uint32_t>(opts.query.size() / d)};
   l.maxsim.Search(d, seg, {}, opts, opts.nprobe, opts.query, ends);
-  const auto bounds = l.maxsim.Group(0);
-  l.rescore_docs.resize(bounds.size());
-  l.rescore_scores.resize(bounds.size());
-  for (size_t i = 0; i < bounds.size(); ++i) {
-    l.rescore_docs[i] = bounds[i].doc;
-    l.rescore_scores[i] = bounds[i].upper;
+  CheckNullVectors(g, l, l.unit.seg, {std::from_range, l.maxsim.NullVectors()});
+  auto* table = BeginVerify(l.col_verify, seg, g, l);
+  const bool conditional = absl::c_any_of(
+    g.col_filters, [](const auto& filter) { return filter.is_score; });
+  const auto append = [&](bool decided) {
+    l.rescore_docs.clear();
+    l.rescore_scores.clear();
+    for (const auto& bound : l.maxsim.Group(0)) {
+      if (decided == (!conditional || bound.exact)) {
+        l.rescore_docs.push_back(bound.doc);
+        l.rescore_scores.push_back(bound.upper);
+      }
+    }
+    auto n = static_cast<uint32_t>(l.rescore_docs.size());
+    if (table && n != 0) {
+      table->Rewind();
+      n = decided
+            ? table->Narrow(l.rescore_docs.data(), l.rescore_scores.data(), n)
+            : l.col_verify.NarrowByColumns(l.rescore_docs.data(),
+                                           l.rescore_scores.data(), n);
+    }
+    l.collector->AppendBounds(l.rescore_docs.data(), l.rescore_scores.data(),
+                              n);
+  };
+  append(true);
+  if (conditional) {
+    append(false);
   }
-  auto n = static_cast<uint32_t>(bounds.size());
-  if (auto* table = BeginVerify(l.col_verify, seg, g, l); table && n != 0) {
-    table->Rewind();
-    n = table->Narrow(l.rescore_docs.data(), l.rescore_scores.data(), n);
-  }
-  l.collector->AppendBounds(l.rescore_docs.data(), l.rescore_scores.data(), n);
 }
 
 void CollectUnit(ScanGlobalState& g, AnnLocalState& l) {
@@ -274,7 +361,7 @@ void PublishHits(ScanGlobalState& g, AnnLocalState& l) {
     FlushSegment(g, l);
   }
   if (!g.has_lookup_filter) {
-    RescoreWhileReachable(g, l, l.pending);
+    RescoreWhileReachable(g, l, KeepByBound(g, l, l.pending));
   } else if (!l.rescored.empty()) {
     absl::MutexLock lock{&g.ann.best_mutex};
     g.ann.rescored.append_range(l.rescored);
@@ -285,6 +372,14 @@ void Merge(ScanGlobalState& g, AnnLocalState& l) {
   auto& t = g.topk;
   auto& a = g.ann;
   if (!g.has_lookup_filter) {
+    std::vector<irs::ScoreDoc> rejected;
+    {
+      absl::MutexLock lock{&a.best_mutex};
+      if (a.best && a.best->Full()) {
+        rejected = std::move(a.rejected);
+      }
+    }
+    RescoreWhileReachable(g, l, rejected);
     {
       absl::MutexLock lock{&a.best_mutex};
       const auto best =
@@ -337,7 +432,7 @@ std::vector<irs::ScoreDoc> RankExactly(ScanGlobalState& g, RankedLocalState& l,
                .k = static_cast<uint32_t>(slots)});
     EnsurePlanned(static_cast<bool>(root));
     root->Run(collector);
-    auto hits = collector.Flush();
+    auto hits = ScoredHits(collector.Flush());
     if (hits.size() > slots) {
       irs::ordering::Select(hits.data(), hits.size(), slots, BetterScore{});
       hits = hits.first(slots);
@@ -367,6 +462,64 @@ void FillShortAnswer(ScanGlobalState& g, RankedLocalState& l) {
 }
 
 }  // namespace
+
+void CheckNullVectors(ScanGlobalState& g, FetchLocalState& l, uint32_t seg,
+                      std::vector<irs::doc_id_t> rows) {
+  if (rows.empty()) {
+    return;
+  }
+  auto& ctx = *g.client_context;
+  const auto& segment = g.reader[seg];
+  irs::ColFilterStateCache states;
+  irs::ColFilterClassification columns;
+  irs::ColFilterClassification duals;
+  ClassifySegmentColFilters(segment, g, g.col_filters, states, columns);
+  ClassifySegmentColFilters(segment, g, g.dual_filters, states, duals);
+  if (columns.segment_dead || duals.segment_dead) {
+    return;
+  }
+  columns.active.append_range(duals.active);
+  ColFilterVerify verify;
+  verify.Begin(segment, columns.active, ctx, states);
+  rows.resize(verify.NarrowByColumns(rows.data(), nullptr, rows.size()));
+  if (g.has_lookup_filter && !rows.empty()) {
+    EnsureIndexSource(ctx, g, l);
+    RankedLocalState lookup;
+    lookup.BindOffsets(g);
+    lookup.index_source = l.index_source;
+    lookup.answer_chunk = std::make_unique<duckdb::DataChunk>();
+    lookup.answer_chunk->Initialize(ctx, g.projected_types);
+    duckdb::DataChunk batch;
+    batch.Initialize(ctx, g.projected_types);
+    std::vector<irs::ScoreDoc> hits;
+    hits.reserve(rows.size());
+    for (const auto row : rows) {
+      hits.push_back({.doc = row, .segment_idx = seg});
+    }
+    std::vector<irs::ScoreDoc> kept;
+    LookUpHits(ctx, g, lookup, hits, batch, kept);
+    if (kept.empty()) {
+      return;
+    }
+  }
+  if (!rows.empty()) {
+    duckdb::ThrowMaxSimNullDocument();
+  }
+}
+
+std::span<irs::ScoreDoc> CheckNullVectors(ScanGlobalState& g,
+                                          FetchLocalState& l, uint32_t seg,
+                                          std::span<irs::ScoreDoc> hits) {
+  const auto scored = ScoredHits(hits);
+  std::vector<irs::doc_id_t> rows;
+  rows.reserve(hits.size() - scored.size());
+  for (const auto& hit : hits.subspan(scored.size())) {
+    rows.push_back(hit.doc);
+  }
+  absl::c_sort(rows);
+  CheckNullVectors(g, l, seg, std::move(rows));
+  return scored;
+}
 
 void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
                 RankedLocalState& l, std::vector<irs::ScoreDoc>& row_hits) {
@@ -399,19 +552,37 @@ void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
     const auto take = std::min(ranked.size() - verified, step);
     hits.assign(ranked.begin() + verified, ranked.begin() + verified + take);
     verified += take;
-    SortByAddress(hits);
-    const auto units = FetchUnitsOf(g, hits);
-    PrefetchColumns(g, l, hits, units);
-    for (size_t u = 0; u < units.size(); ++u) {
-      const auto& unit = units[u];
-      const std::span<const irs::ScoreDoc> part{hits.data() + unit.first,
-                                                unit.count};
-      auto fetched = FetchHits(ctx, g, l, l.fetch_tmp, unit.seg, part,
-                               u == 0 || units[u - 1].seg != unit.seg);
-      MaterializeHits(ctx, g, l, *fetched.chunk, *fetched.pk, part, batch,
-                      row_hits);
-    }
+    LookUpHits(ctx, g, l, hits, batch, row_hits);
   }
+  if (!exact.empty()) {
+    return;
+  }
+  auto rejected = [&] {
+    absl::MutexLock lock{&g.ann.best_mutex};
+    return std::move(g.ann.rejected);
+  }();
+  auto bar = std::numeric_limits<irs::score_t>::max();
+  for (const auto& hit : row_hits) {
+    bar = std::min(bar, hit.score);
+  }
+  std::erase_if(rejected,
+                [bar](const irs::ScoreDoc& hit) { return hit.score < bar; });
+  auto& ann = irs::utils::downCast<AnnLocalState>(l);
+  SortByAddress(rejected);
+  for (std::span rest{rejected}; !rest.empty();) {
+    const auto next = absl::c_find_if(
+      rest, [seg = rest.front().segment_idx](const irs::ScoreDoc& hit) {
+        return hit.segment_idx != seg;
+      });
+    const auto unit = rest.first(static_cast<size_t>(next - rest.begin()));
+    RescoreUnit(g, ann, unit);
+    rest = rest.subspan(unit.size());
+  }
+  rejected.resize(PartitionByScore(g, ann, rejected));
+  std::erase_if(rejected, [&](const irs::ScoreDoc& hit) {
+    return !(hit.score > g.score_static_floor);
+  });
+  LookUpHits(ctx, g, l, rejected, batch, row_hits);
 }
 
 void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {

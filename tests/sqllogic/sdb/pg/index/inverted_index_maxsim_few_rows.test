@@ -1,0 +1,156 @@
+control substitution on
+
+# When WHERE keeps few rows, a MaxSim search through an IVF index finds the same
+# rows as one without the index
+
+statement ok
+CREATE MACRO few_rows_vec(n) AS
+  list_transform(range(8), lambda c: ((hash(n * 8 + c) % 20001) / 10000.0 - 1)::FLOAT)::FLOAT[8];
+
+statement ok
+CREATE MACRO few_rows_query(n) AS
+  [few_rows_vec(1000000 + n * 4), few_rows_vec(1000001 + n * 4), few_rows_vec(1000002 + n * 4), few_rows_vec(1000003 + n * 4)]::FLOAT[8][];
+
+statement ok
+CREATE TABLE plain AS
+  SELECT i AS id, i % 400 AS cat, 'n' || (i % 7) AS name,
+         [few_rows_vec(i * 4), few_rows_vec(i * 4 + 1), few_rows_vec(i * 4 + 2), few_rows_vec(i * 4 + 3)] AS toks
+  FROM range(20000) t(i);
+
+statement ok
+CREATE TABLE probes AS SELECT s, few_rows_query(s) AS q FROM range(8) t(s);
+
+statement ok
+CREATE TABLE indexed AS SELECT * FROM plain;
+
+statement ok
+CREATE INDEX x_none ON indexed USING inverted (id, cat, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+CREATE INDEX x_sq8 ON indexed USING inverted (id, cat, toks ivf (metric = 'ip', quant = 'sq8'));
+
+statement ok
+CREATE INDEX x_rabitq ON indexed USING inverted (id, cat, toks ivf (metric = 'ip', quant = 'rabitq'));
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+statement ok
+VACUUM (COMPACT_TABLE) indexed;
+
+# Several segments, deleted rows, rows no flush has indexed, and among the others
+# rows with a NULL vector that WHERE excludes
+
+statement ok
+CREATE TABLE mixed (id INTEGER, cat INTEGER, name TEXT, toks FLOAT[8][]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX x_mixed ON mixed USING inverted (id, cat, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+INSERT INTO mixed SELECT * FROM plain WHERE id < 9000;
+
+statement ok
+INSERT INTO mixed SELECT 100000 + id, cat, 'gone', [few_rows_vec(1000000 + id % 32)]::FLOAT[8][] FROM plain WHERE id < 3000;
+
+statement ok
+VACUUM (FLUSH_TABLE) mixed;
+
+statement ok
+INSERT INTO mixed SELECT * FROM plain WHERE id BETWEEN 9000 AND 17999
+  UNION ALL SELECT 200000 + id, cat, 'null', [few_rows_vec(id), NULL]::FLOAT[8][] FROM plain WHERE id < 3000;
+
+statement ok
+VACUUM (FLUSH_TABLE) mixed;
+
+statement ok
+INSERT INTO mixed SELECT * FROM plain WHERE id >= 18000;
+
+statement ok
+DELETE FROM mixed WHERE name = 'gone';
+
+# Rows whose name is read from the file, after the index has found them: only then
+# are the ones with a NULL vector excluded
+
+statement ok
+COPY (
+  SELECT * FROM plain
+  UNION ALL SELECT 200000 + id, cat, 'null', [few_rows_vec(id), NULL]::FLOAT[8][] FROM plain WHERE id < 3000
+) TO '${__TEST_DIR__}/maxsim_few_rows.parquet';
+
+statement ok
+CREATE VIEW files AS SELECT id, cat, name, toks::FLOAT[8][] AS toks
+FROM read_parquet('${__TEST_DIR__}/maxsim_few_rows.parquet');
+
+statement ok
+CREATE INDEX x_view ON files USING inverted (id, cat, toks ivf (metric = 'ip', quant = 'none'));
+
+foreach source x_none x_sq8 x_rabitq x_mixed x_view
+
+foreach cat 3 41 77
+
+foreach probe 0 3 6
+
+query
+SELECT (SELECT list(id ORDER BY id) FROM (
+          SELECT id FROM ${source} WHERE cat = ${cat} AND name <> 'null'
+          ORDER BY maxsim(toks, few_rows_query(${probe})) DESC LIMIT 10))
+     = (SELECT list(id ORDER BY id) FROM (
+          SELECT id FROM plain WHERE cat = ${cat}
+          ORDER BY maxsim(toks, few_rows_query(${probe})) DESC LIMIT 10)) AS same;
+----
+same
+t
+
+query
+SELECT (SELECT list(id ORDER BY id) FROM (
+          SELECT id FROM ${source} WHERE cat = ${cat} AND name <> 'null' AND maxsim(toks, few_rows_query(${probe})) < 2
+          ORDER BY maxsim(toks, few_rows_query(${probe})) DESC LIMIT 10))
+     = (SELECT list(id ORDER BY id) FROM (
+          SELECT id FROM plain WHERE cat = ${cat} AND maxsim(toks, few_rows_query(${probe})) < 2
+          ORDER BY maxsim(toks, few_rows_query(${probe})) DESC LIMIT 10)) AS same;
+----
+same
+t
+
+endloop
+
+endloop
+
+endloop
+
+# The same for a join, which searches for many rows at once
+
+foreach source x_none x_sq8 x_rabitq
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE w.id IS NULL) AS wrong FROM (
+  SELECT p.s, x.id FROM probes p, LATERAL (
+    SELECT id FROM ${source} WHERE cat = 7 ORDER BY maxsim(toks, p.q) DESC LIMIT 10) x) f
+LEFT JOIN (
+  SELECT p.s, x.id FROM probes p, LATERAL (
+    SELECT id FROM plain WHERE cat = 7 ORDER BY maxsim(toks, p.q) DESC LIMIT 10) x) w USING (s, id);
+----
+n	wrong
+80	0
+
+endloop
+
+query
+EXPLAIN SELECT id FROM x_none WHERE cat = 7 ORDER BY maxsim(toks, few_rows_query(0)) DESC LIMIT 10;
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────╮
+│ Index: x_none                   │
+│ Lookup: search                  │
+│ Index Filter:                   │
+│ ╭─ Term ──────────────╮         │
+│ │ Field: cat(numeric) │         │
+│ │ Value: 7            │         │
+│ ╰─────────────────────╯         │
+│ Index or Column Filter: cat = 7 │
+│ Score: maxsim(toks, FLOAT[8][]) │
+│ Top: 10                         │
+│ Projections: id                 │
+│ ~4,000 rows                     │
+╰─────────────────────────────────╯

@@ -35,6 +35,8 @@
 
 namespace irs::detail {
 
+inline constexpr uint32_t kVectorDecodeFloats = 1024;
+
 class ExactScanner {
  public:
   static constexpr uint32_t kRun = doc_limits::kBlockSize;

@@ -175,10 +175,12 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
   });
 }
 
-void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
-                    const PrepareContext& ctx, const VectorFilterOptions& opts,
-                    const QueryBatch& batch, uint32_t effort,
-                    std::span<Collector> collectors, const uint64_t* admitted) {
+void IvfSearchBatch(
+  const CentroidsTree& tree, const SegmentView& segment,
+  const PrepareContext& ctx, const VectorFilterOptions& opts,
+  const QueryBatch& batch, uint32_t effort, std::span<Collector> collectors,
+  const uint64_t* admitted,
+  absl::FunctionRef<bool(uint64_t scored, uint32_t record_size)> proceed) {
   const auto d = static_cast<uint32_t>(tree.Dim());
   if (tree.Empty() || batch.d != d || !field_limits::valid(opts.ann_id) ||
       batch.Size() == 0) {
@@ -272,6 +274,13 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
       refs.push_back({.query = probes[i].query,
                       .centroid = centroids ? probes[i].centroid : nullptr});
     }
+  }
+  uint64_t scored = 0;
+  for (const auto& cluster : clusters) {
+    scored += uint64_t{cluster.count} * cluster.record.meta.docs_count;
+  }
+  if (!proceed(scored, scans.front().Reader().BlockSetting().record_size)) {
+    return;
   }
   ScanIvfClusters(doc_in, *payload, clusters, refs, scans, collectors,
                   admitted);

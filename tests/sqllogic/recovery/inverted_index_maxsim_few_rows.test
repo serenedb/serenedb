@@ -1,0 +1,96 @@
+# A MaxSim search scores every row that WHERE keeps, without scanning the index's
+# clusters, when these rows are few and the clusters hold more bytes. The fault
+# point fails the query the moment a segment does so.
+
+statement ok
+CREATE MACRO few_rows_vec(n) AS
+  list_transform(range(8), lambda c: ((hash(n * 8 + c) % 20001) / 10000.0 - 1)::FLOAT)::FLOAT[8];
+
+
+statement ok
+CREATE TABLE few_rows AS
+  SELECT i AS id, i % 400 AS cat,
+         [few_rows_vec(i * 4), few_rows_vec(i * 4 + 1), few_rows_vec(i * 4 + 2), few_rows_vec(i * 4 + 3)] AS toks
+  FROM range(20000) t(i);
+
+
+statement ok
+CREATE INDEX few_rows_ivf ON few_rows
+  USING inverted (id, cat, toks ivf (metric = 'ip', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) few_rows;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) few_rows;
+
+
+statement ok
+CREATE TABLE few_rows_probes AS
+  SELECT s, [few_rows_vec(1000000 + s), few_rows_vec(2000000 + s), few_rows_vec(3000000 + s)] AS q FROM range(4) t(s);
+
+
+statement ok
+SET sdb_faults = 'irs::MaxSimScoresEveryRow';
+
+
+statement error
+SELECT id FROM few_rows_ivf WHERE cat = 7
+  ORDER BY maxsim(toks, [few_rows_vec(1000000), few_rows_vec(2000000), few_rows_vec(3000000)]) DESC LIMIT 10;
+----
+db error: ERROR: intentional debug error
+
+
+statement error
+SELECT p.s, x.id FROM few_rows_probes p, LATERAL (
+  SELECT id FROM few_rows_ivf WHERE cat = 7 ORDER BY maxsim(toks, p.q) DESC LIMIT 10) x;
+----
+db error: ERROR: intentional debug error
+
+
+# Many rows, enough rows for the clusters to fill the answer, more rows for each
+# probe than its search may keep, and clusters that hold less than the rows
+
+query
+SELECT count(*) AS n FROM (
+  SELECT id FROM few_rows_ivf WHERE cat < 200
+    ORDER BY maxsim(toks, [few_rows_vec(1000000), few_rows_vec(2000000), few_rows_vec(3000000)]) DESC LIMIT 10) t;
+----
+n
+10
+
+
+query
+SELECT count(*) AS n FROM (
+  SELECT id FROM few_rows_ivf WHERE cat < 8
+    ORDER BY maxsim(toks, [few_rows_vec(1000000), few_rows_vec(2000000), few_rows_vec(3000000)]) DESC LIMIT 1) t;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM few_rows_probes p, LATERAL (
+  SELECT id FROM few_rows_ivf WHERE cat < 3 ORDER BY maxsim(toks, p.q[1:1]) DESC LIMIT 10) x;
+----
+n
+40
+
+
+statement ok
+SET sdb_ivf_search_nprobe = 1;
+
+
+query
+SELECT count(*) AS n FROM (
+  SELECT id FROM few_rows_ivf WHERE cat = 7
+    ORDER BY maxsim(toks, [few_rows_vec(1000000), few_rows_vec(2000000), few_rows_vec(3000000)]) DESC LIMIT 10) t;
+----
+n
+10
+
+
+statement ok
+RESET sdb_faults;

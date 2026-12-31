@@ -1,0 +1,206 @@
+control substitution on
+
+# A condition on the score is checked on the score itself, never on the bound
+# the index ranks its candidates by. Row 1 scores 1.05 + 0.1; its bound is 1.341,
+# since the second query vector finds only the rows from 200 on.
+
+statement ok
+CREATE TABLE plain (id INTEGER, name TEXT, toks FLOAT[2][]);
+
+statement ok
+INSERT INTO plain
+  SELECT 1, 'best', [[1.05, 0.1]]::FLOAT[2][]
+  UNION ALL SELECT 100 + i, 'first', [[0.9 - i * 0.001, 0]]::FLOAT[2][] FROM range(30) t(i)
+  UNION ALL SELECT 200 + i, 'second', [[0, 0.3 - i * 0.001]]::FLOAT[2][] FROM range(30) t(i);
+
+statement ok
+CREATE TABLE indexed AS SELECT * FROM plain;
+
+statement ok
+CREATE INDEX x_ivf ON indexed USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+CREATE INDEX x_ivf_sq8 ON indexed USING inverted (id, toks ivf (metric = 'ip', quant = 'sq8'));
+
+statement ok
+CREATE INDEX x_hnsw ON indexed USING inverted (id, toks hnsw (metric = 'ip', quant = 'none'));
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+# The best row in another segment than the ones that fill the answer first
+
+statement ok
+CREATE TABLE parts (id INTEGER, name TEXT, toks FLOAT[2][]);
+
+statement ok
+CREATE INDEX x_parts ON parts USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+INSERT INTO parts SELECT * FROM plain WHERE id BETWEEN 100 AND 199;
+
+statement ok
+VACUUM (FLUSH_TABLE) parts;
+
+statement ok
+INSERT INTO parts SELECT * FROM plain WHERE id NOT BETWEEN 100 AND 199;
+
+statement ok
+VACUUM (FLUSH_TABLE) parts;
+
+# Rows whose name is read from the file, after the index has found them
+
+statement ok
+COPY plain TO '${__TEST_DIR__}/maxsim_score_condition.parquet';
+
+statement ok
+CREATE VIEW files AS SELECT id, name, toks::FLOAT[2][] AS toks
+FROM read_parquet('${__TEST_DIR__}/maxsim_score_condition.parquet');
+
+statement ok
+CREATE INDEX x_view ON files USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+foreach source plain x_ivf x_ivf_sq8 x_hnsw x_parts x_view
+
+query
+SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) < 1.3
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+id
+1
+
+query
+SELECT id FROM ${source} WHERE name <> 'second' AND maxsim(toks, [[1, 0], [0, 1]]) < 1.3
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+id
+1
+
+query
+SELECT id FROM ${source} WHERE name <> 'best' AND maxsim(toks, [[1, 0], [0, 1]]) < 1.3
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+id
+100
+
+query
+SELECT id FROM ${source} WHERE name <> 'second' AND maxsim(toks, [[1, 0], [0, 1]]) > 1.18
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+id
+
+query
+SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) < 1 AND maxsim(toks, [[1, 0], [0, 1]]) > 0.5
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 2;
+----
+id
+100
+101
+
+query
+SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) > 1.18
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+id
+
+query
+SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) > 0.899
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 5;
+----
+id
+1
+100
+
+statement ok
+PREPARE below AS SELECT id FROM ${source} WHERE maxsim(toks, [[1, 0], [0, 1]]) < 1.3
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT $1;
+
+query
+EXECUTE below(1);
+----
+id
+1
+
+statement ok
+DEALLOCATE below;
+
+endloop
+
+# Rows 1 to 1000 score id / 1000. The index's candidates are the best of them and
+# the worst, so that few pass the condition, and the best that passes is none of
+# them.
+
+statement ok
+CREATE TABLE ladder (id INTEGER, name TEXT, toks FLOAT[2][]);
+
+statement ok
+INSERT INTO ladder
+  SELECT i, 'a', [[i / 1000.0, 0]]::FLOAT[2][] FROM range(1, 1001) t(i)
+  UNION ALL SELECT 2000 + i, 'b', [[-1, 0.5]]::FLOAT[2][] FROM range(20) t(i);
+
+statement ok
+CREATE TABLE ladder_table AS SELECT * FROM ladder;
+
+statement ok
+CREATE INDEX l_table ON ladder_table USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+VACUUM (FLUSH_TABLE) ladder_table;
+
+statement ok
+COPY ladder TO '${__TEST_DIR__}/maxsim_score_ladder.parquet';
+
+statement ok
+CREATE VIEW ladder_files AS SELECT id, name, toks::FLOAT[2][] AS toks
+FROM read_parquet('${__TEST_DIR__}/maxsim_score_ladder.parquet');
+
+statement ok
+CREATE INDEX l_view ON ladder_files USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+CREATE INDEX l_view_hnsw ON ladder_files USING inverted (id, toks hnsw (metric = 'ip', quant = 'none'));
+
+foreach source ladder l_table l_view l_view_hnsw
+
+query
+SELECT id FROM ${source} WHERE name <> 'c' AND maxsim(toks, [[1, 0], [0, 1]]) < 0.5
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 2;
+----
+id
+499
+498
+
+query
+SELECT id FROM ${source} WHERE name <> 'c' AND maxsim(toks, [[1, 0]]) < 0.995
+ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 2;
+----
+id
+994
+993
+
+query
+SELECT id FROM ${source} WHERE name = 'b' AND maxsim(toks, [[1, 0], [0, 1]]) < 0.5
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC, id LIMIT 1;
+----
+id
+2000
+
+endloop
+
+# The index still ranks the rows
+
+query
+EXPLAIN SELECT id FROM x_ivf WHERE maxsim(toks, [[1, 0], [0, 1]]) < 1.3
+ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 1;
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────╮
+│ Index: x_ivf                    │
+│ Lookup: search                  │
+│ Score: maxsim(toks, FLOAT[2][]) │
+│ Top: 1                          │
+│ Projections: id                 │
+│ Column Filter:                  │
+│ sdb_inverted_index_score < 1.3  │
+│ ~12 rows                        │
+╰─────────────────────────────────╯

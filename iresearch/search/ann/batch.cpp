@@ -120,9 +120,11 @@ void NormalizeQuery(std::span<const float> query,
   duckdb::L2NormalizeOp::Operation(query.data(), out.data(), query.size());
 }
 
-void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
-                 const VectorFilterOptions& opts, const QueryBatch& batch,
-                 uint32_t effort, std::span<Collector> collectors) {
+void SearchBatch(
+  const SegmentView& segment, const PrepareContext& ctx,
+  const VectorFilterOptions& opts, const QueryBatch& batch, uint32_t effort,
+  std::span<Collector> collectors,
+  absl::FunctionRef<bool(uint64_t scored, uint32_t record_size)> proceed) {
   SDB_ASSERT(batch.d != 0 && collectors.size() == batch.Size());
   SDB_ASSERT(opts.maxsim == (batch.tokens != nullptr));
   if (collectors.empty() || !segment.LiveDocs()) {
@@ -144,7 +146,8 @@ void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
     const auto* words = batch.tokens ? batch.tokens->admitted
                         : admitted   ? admitted->Words()
                                      : nullptr;
-    IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors, words);
+    IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors, words,
+                   proceed);
   }
 }
 

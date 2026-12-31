@@ -662,6 +662,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::optional<irs::ordering::TopValues<irs::ScoreDoc, BetterScore>> best
       ABSL_GUARDED_BY(best_mutex);
     std::vector<irs::ScoreDoc> rescored ABSL_GUARDED_BY(best_mutex);
+    std::vector<irs::ScoreDoc> rejected ABSL_GUARDED_BY(best_mutex);
   };
   AnnState ann;
 
@@ -891,6 +892,13 @@ irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
 irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
                                             ScanGlobalState& g,
                                             AnnLocalState& l);
+
+void CheckNullVectors(ScanGlobalState& g, FetchLocalState& l, uint32_t seg,
+                      std::vector<irs::doc_id_t> rows);
+
+std::span<irs::ScoreDoc> CheckNullVectors(ScanGlobalState& g,
+                                          FetchLocalState& l, uint32_t seg,
+                                          std::span<irs::ScoreDoc> hits);
 
 ScanChecks ColumnChecks(const ScanGlobalState& g);
 

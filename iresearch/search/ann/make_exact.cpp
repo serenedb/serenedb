@@ -28,6 +28,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/ann/family.hpp"
+#include "iresearch/search/ann/maxsim.hpp"
 #include "iresearch/search/ann/route.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
@@ -38,7 +39,6 @@
 namespace irs::ann {
 namespace {
 
-constexpr double kVectorDecodeFloats = 1024;
 constexpr double kExactSkipCost = 0.5;
 
 double ScanCost(const QueryBuilder* prefilter, double docs,
@@ -53,7 +53,7 @@ Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
     query, ctx, [&](const QueryBuilder& inner, const QueryBuilder* index_part) {
       const auto docs = static_cast<double>(query.Segment().Docs());
       const auto rows_per_decode =
-        std::max(1.0, kVectorDecodeFloats /
+        std::max(1.0, double{irs::detail::kVectorDecodeFloats} /
                         static_cast<double>(query.Column().ArraySize()));
       if (ScanCost(&inner, docs, rows_per_decode) <=
           ScanCost(index_part, docs, rows_per_decode)) {
@@ -72,6 +72,7 @@ class ExactChain : public Root {
              const Route& route)
     : _scanner{query, route.prefilter, false},
       _codes{query.Codes()},
+      _entries{query.Entries()},
       _fetcher{route.ctx.fetcher},
       _table{route.ctx.table},
       _floor{std::max<size_t>(route.ctx.k, 1)},
@@ -97,6 +98,12 @@ class ExactChain : public Root {
         }
       }
       _scanner.Distances({batch.docs, n}, batch.dists);
+      if (_entries) {
+        for (const auto doc :
+             NullVectors(*_entries, {batch.docs, n}, batch.dists)) {
+          collector.Append(&doc, &kNoScore, &kNoSpread, 1);
+        }
+      }
       const auto bar = Bar(collector);
       uint32_t kept = 0;
       for (uint32_t i = 0; i < n; ++i) {
@@ -121,6 +128,8 @@ class ExactChain : public Root {
 
  private:
   static constexpr uint32_t kRun = irs::detail::ExactScanner::kRun;
+  static constexpr score_t kNoScore = std::numeric_limits<score_t>::quiet_NaN();
+  static constexpr score_t kNoSpread = 0;
 
   struct Batch {
     ABSL_CACHELINE_ALIGNED score_t scores[kRun];
@@ -183,6 +192,7 @@ class ExactChain : public Root {
   ABSL_CACHELINE_ALIGNED score_t _block[kRun];
   irs::detail::ExactScanner _scanner;
   AnnExactCodes _codes;
+  const AnnEntries* _entries;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;

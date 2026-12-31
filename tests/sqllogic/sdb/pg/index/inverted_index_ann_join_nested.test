@@ -1,0 +1,193 @@
+# Nearest-neighbour joins inside a LATERAL or correlated subquery whose outer
+# side reads the enclosing query. docs_plain has the same rows and no index.
+
+statement ok
+CREATE TABLE docs (id INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX docs_ivf ON docs USING inverted (id, emb ivf (metric = 'l2', quant = 'none'));
+
+statement ok
+CREATE INDEX docs_hnsw ON docs USING inverted (id, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO docs VALUES (1, [0, 0]), (2, [10, 0]), (3, [20, 0]);
+
+statement ok
+VACUUM (FLUSH_TABLE) docs;
+
+statement ok
+CREATE TABLE docs_plain AS SELECT * FROM docs;
+
+statement ok
+CREATE TABLE probes (pid INTEGER, team TEXT, grp INTEGER, q FLOAT[2]);
+
+statement ok
+INSERT INTO probes VALUES
+  (1, 'a team with a long name', 1, [1, 0]),
+  (2, 'another team with a long name', 2, [19, 0]),
+  (3, 'another team with a long name', 2, [11, 0]),
+  (4, 'another team with a long name', 3, NULL);
+
+statement ok
+CREATE TABLE teams (team TEXT, grp INTEGER);
+
+statement ok
+INSERT INTO teams VALUES
+  ('a team with a long name', 1),
+  ('another team with a long name', 2),
+  ('another team with a long name', 2),
+  ('a team without probes', 4);
+
+query
+SELECT t.team, r.pid, r.id FROM teams t, LATERAL (
+  SELECT p.pid, d.id FROM (SELECT * FROM probes WHERE team = t.team) p
+    JOIN docs_plain d NEAREST 1 BY DISTANCE p.q <-> d.emb) r
+ORDER BY t.team, r.pid;
+----
+team	pid	id
+a team with a long name	1	1
+another team with a long name	2	3
+another team with a long name	2	3
+another team with a long name	3	2
+another team with a long name	3	2
+
+query
+SELECT t.team, r.pid, r.id FROM teams t, LATERAL (
+  SELECT p.pid, d.id FROM (SELECT * FROM probes WHERE team = t.team) p
+    JOIN docs_ivf d NEAREST 1 BY DISTANCE p.q <-> d.emb) r
+ORDER BY t.team, r.pid;
+----
+team	pid	id
+a team with a long name	1	1
+another team with a long name	2	3
+another team with a long name	2	3
+another team with a long name	3	2
+another team with a long name	3	2
+
+query
+SELECT t.team, r.pid, r.id FROM teams t, LATERAL (
+  SELECT p.pid, d.id FROM (SELECT * FROM probes WHERE team = t.team) p
+    JOIN docs_hnsw d NEAREST 1 BY DISTANCE p.q <-> d.emb) r
+ORDER BY t.team, r.pid;
+----
+team	pid	id
+a team with a long name	1	1
+another team with a long name	2	3
+another team with a long name	2	3
+another team with a long name	3	2
+another team with a long name	3	2
+
+# Two correlated columns of different types
+
+query
+SELECT t.grp, t.team, r.pid, r.id FROM teams t, LATERAL (
+  SELECT p.pid, d.id
+  FROM (SELECT * FROM probes WHERE team = t.team AND grp = t.grp) p
+    JOIN docs_ivf d NEAREST 2 BY DISTANCE p.q <-> d.emb) r
+ORDER BY t.grp, r.pid, r.id;
+----
+grp	team	pid	id
+1	a team with a long name	1	1
+1	a team with a long name	1	2
+2	another team with a long name	2	2
+2	another team with a long name	2	2
+2	another team with a long name	2	3
+2	another team with a long name	2	3
+2	another team with a long name	3	2
+2	another team with a long name	3	2
+2	another team with a long name	3	3
+2	another team with a long name	3	3
+
+# A LEFT join keeps the probe without a vector
+
+query
+SELECT DISTINCT t.team, r.pid, r.id FROM teams t, LATERAL (
+  SELECT p.pid, d.id FROM (SELECT * FROM probes WHERE team = t.team) p
+    LEFT JOIN docs_ivf d NEAREST 1 BY DISTANCE p.q <-> d.emb) r
+ORDER BY t.team, r.pid;
+----
+team	pid	id
+a team with a long name	1	1
+another team with a long name	2	3
+another team with a long name	3	2
+another team with a long name	4	NULL
+
+# A hand-written top-k, one level deeper
+
+query
+SELECT DISTINCT t.team, r.pid, r.id FROM teams t, LATERAL (
+  SELECT p.pid, n.id FROM (SELECT * FROM probes WHERE team = t.team) p,
+    LATERAL (SELECT id FROM docs_ivf ORDER BY emb <-> p.q LIMIT 1) n) r
+ORDER BY t.team, r.pid;
+----
+team	pid	id
+a team with a long name	1	1
+another team with a long name	2	3
+another team with a long name	3	2
+
+# Correlated scalar subquery and EXISTS
+
+query
+SELECT DISTINCT t.team, (
+  SELECT sum(d.id) FROM (SELECT * FROM probes WHERE team = t.team) p
+    JOIN docs_ivf d NEAREST 1 BY DISTANCE p.q <-> d.emb) AS ids
+FROM teams t ORDER BY t.team;
+----
+team	ids
+a team with a long name	1
+a team without probes	NULL
+another team with a long name	5
+
+query
+SELECT DISTINCT t.team FROM teams t WHERE EXISTS (
+  SELECT 1 FROM (SELECT * FROM probes WHERE team = t.team) p
+    JOIN docs_ivf d NEAREST 1 BY DISTANCE p.q <-> d.emb WHERE d.id = 3)
+ORDER BY t.team;
+----
+team
+another team with a long name
+
+# The inner join is answered by the index
+
+# Dev builds compress what a join materializes whatever its size, release
+# builds only above a threshold.
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+query
+EXPLAIN SELECT t.team, r.pid, r.id FROM teams t, LATERAL (
+  SELECT p.pid, d.id FROM (SELECT * FROM probes WHERE team = t.team) p
+    JOIN docs_ivf d NEAREST 1 BY DISTANCE p.q <-> d.emb) r;
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────╮
+│ Projections: team, pid, id        │
+│ ~4 rows                           │
+╰─────────────────┬─────────────────╯
+╭─ HASH_JOIN ─────┴─────────────────╮
+│ Join Type: INNER                  │
+│ Conditions:                       │
+│ team IS NOT DISTINCT FROM team    │
+│ ~4 rows                           │
+╰─────────────────┬─────────────────╯
+                  ├──────────────────────────────╮
+╭─ INOUT_FUNCTION ┴─────────────────╮  ╭─ IRESEARCH_SCAN ──╮
+│ Index: docs_ivf                   │  │ Table: teams      │
+│ Lookup: search                    │  │ Projections: team │
+│ Score: l2_distance(emb, FLOAT[2]) │  │ ~4 rows           │
+│ Top: 1                            │  ╰───────────────────╯
+│ ~4 rows                           │
+╰─────────────────┬─────────────────╯
+╭─ PROJECTION ────┴─────────────────╮
+│ Projections: q, #0, #1, #2, #3,   │
+│              #4                   │
+│ ~4 rows                           │
+╰─────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ┴─────────────────╮
+│ Table: probes                     │
+│ Projections: pid, team, grp, q,   │
+│              team                 │
+│ Column Filter: team IS NOT NULL   │
+│ ~4 rows                           │
+╰───────────────────────────────────╯

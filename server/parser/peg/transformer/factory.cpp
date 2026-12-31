@@ -171,6 +171,17 @@ std::string PEGTransformerFactory::ConstantText(
   return {};
 }
 
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::NameAsText(
+  std::unique_ptr<ParsedExpression> value) {
+  if (value->GetExpressionType() != ExpressionType::COLUMN_REF) {
+    return value;
+  }
+  const auto& name = downCast<ColumnRefExpression>(*value);
+  return ConstantExpression::String(
+    name.IsQualified() ? name.ToString()
+                       : name.GetColumnName().GetIdentifierName());
+}
+
 int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
   const auto& constant = WithoutPlus(expression);
   if (constant.GetExpressionClass() != ExpressionClass::CONSTANT) {

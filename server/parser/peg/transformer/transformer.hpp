@@ -329,6 +329,8 @@ class PEGTransformerFactory {
                                  std::span<const Identifier> schemas,
                                  const Identifier& name);
   static std::string ConstantText(const ParsedExpression& expression);
+  static std::unique_ptr<ParsedExpression> NameAsText(
+    std::unique_ptr<ParsedExpression> value);
   static int64_t IntegerOf(const ParsedExpression& expression);
   static sdb::catalog::Options ValuesOf(const ParsedOptions& options);
   static ObjectName NameOf(ObjectType type, const QualifiedName& name);

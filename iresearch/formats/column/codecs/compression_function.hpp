@@ -139,7 +139,6 @@ struct ColumnScanState {
   bool dynamic_filter = false;
   bool filter_only = false;
   bool strings_follow = false;
-  bool reads_entries = false;
   AcrossBlocks across = AcrossBlocks::No;
   BlockLooks looks;
 };
@@ -320,7 +319,7 @@ struct PickedRuns {
   const uint64_t* kept = nullptr;
 };
 
-struct Scanned {
+struct DistinctScan {
   duckdb::idx_t values = 0;
   uint64_t rows = 0;
   uint64_t different = 0;
@@ -355,10 +354,11 @@ struct DecompressionFunction {
   void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
                      const PickedRuns& runs, duckdb::Vector& result,
                      duckdb::idx_t at) = nullptr;
-  Scanned (*scan_distinct)(const ColumnSegment& segment, ColumnScanState& state,
-                           uint64_t rows, duckdb::idx_t most,
-                           duckdb::TableFilterState* filter_state,
-                           duckdb::Vector& result) = nullptr;
+  DistinctScan (*scan_distinct)(const ColumnSegment& segment,
+                                ColumnScanState& state, uint64_t rows,
+                                duckdb::idx_t most,
+                                duckdb::TableFilterState* filter_state,
+                                duckdb::Vector& result) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   duckdb::FileRange (*codes_range)(duckdb::const_data_ptr_t base, uint64_t size,

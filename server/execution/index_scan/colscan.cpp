@@ -48,8 +48,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
       l.filter_states, g.Bind().share_payloads, read_share,
-      g.distinct_hint ? &l.unread_codes : nullptr,
-      g.distinct_hint && g.distinct_hint->reads_entries);
+      g.distinct_hint ? &l.unread_codes : nullptr);
   }
   l.scanner = slot.get();
 }
@@ -121,7 +120,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
-    if (scanner.DropsRepeats(l.doc_cursor)) {
+    if (g.distinct_hint) {
       if (const auto values = ScanDistinct(g, l, output)) {
         if (*values == 0) {
           output.Reset();

@@ -23,7 +23,6 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -58,8 +57,7 @@ class FullScanner {
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
               bool share_payloads, double read_share = 0,
-              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr,
-              bool reads_entries = false);
+              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr);
   ~FullScanner();
 
   FullScanner(const FullScanner&) = delete;
@@ -97,8 +95,7 @@ class FullScanner {
     return _selection;
   }
 
-  bool DropsRepeats(uint64_t row) const noexcept { return row >= _resume_at; }
-  std::optional<irs::codecs::Scanned> ScanDistinct(
+  std::optional<irs::codecs::DistinctScan> ScanDistinct(
     uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
     absl::FunctionRef<void()> read_ahead);
 
@@ -136,7 +133,6 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
-  uint64_t _resume_at = std::numeric_limits<uint64_t>::max();
   std::unique_ptr<Distinct> _distinct;
 };
 

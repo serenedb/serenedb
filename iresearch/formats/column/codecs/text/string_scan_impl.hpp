@@ -746,12 +746,12 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
-Scanned ScanDistinct(const ColumnSegment&, ColumnScanState& state,
-                     uint64_t rows, idx_t most,
-                     duckdb::TableFilterState* filter_state,
-                     duckdb::Vector& result) {
+DistinctScan ScanDistinct(const ColumnSegment& segment, ColumnScanState& state,
+                          uint64_t rows, idx_t most,
+                          duckdb::TableFilterState* filter_state,
+                          duckdb::Vector& result) {
   return utils::downCast<Scan>(*state.scan_state)
-    .ScanDistinct(state, rows, most, filter_state, result);
+    .ScanDistinct(segment, state, rows, most, filter_state, result);
 }
 
 template<typename Scan>

@@ -290,7 +290,7 @@ class ColumnReader {
 
   virtual void Skip(ScanState& s, duckdb::idx_t count) const;
 
-  std::optional<codecs::Scanned> ScanDistinct(
+  std::optional<codecs::DistinctScan> ScanDistinct(
     ScanState& s, uint64_t row, uint64_t end, duckdb::idx_t most,
     duckdb::TableFilterState* filter_state, duckdb::Vector& result) const;
 
@@ -583,10 +583,10 @@ class ColumnReader {
                      duckdb::Vector& out, duckdb::idx_t at) const;
   void OpenScanSegment(ScanState& s) const;
   void OpenAt(ScanState& s, uint64_t row) const;
-  codecs::Scanned ScanRuns(ScanState& s, uint64_t row, uint64_t end,
-                           duckdb::idx_t most,
-                           duckdb::TableFilterState* filter_state,
-                           duckdb::Vector& result) const;
+  codecs::DistinctScan ScanRuns(ScanState& s, uint64_t row, uint64_t end,
+                                duckdb::idx_t most,
+                                duckdb::TableFilterState* filter_state,
+                                duckdb::Vector& result) const;
   uint64_t SeekRun(ScanState& s, uint64_t row,
                    duckdb::TableFilterState* filter_state = nullptr) const;
   const uint64_t* ValidRows(ScanState& s, const RunWindow& window) const;

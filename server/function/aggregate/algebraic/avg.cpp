@@ -17,6 +17,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -122,8 +123,10 @@ T GetAverageDivident(uint64_t count, optional_ptr<FunctionData> bind_data) {
 template<typename ADD>
 struct AverageOperation : BaseSumOperation<AverageSetOperation, ADD> {
   template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData&, idx_t count) {
+  IRS_FORCE_INLINE static void RepeatedCombine(const STATE& source,
+                                               STATE& target,
+                                               AggregateInputData&,
+                                               idx_t count) {
     if (source.count == 0) {
       return;
     }
@@ -243,8 +246,10 @@ struct TimestampAverageOperation : AverageOperation<AddToHugeint> {
   }
 
   template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
+  IRS_FORCE_INLINE static void RepeatedCombine(const STATE& source,
+                                               STATE& target,
+                                               AggregateInputData& input,
+                                               idx_t count) {
     if (source.count == INFINITE_COUNT || target.count == INFINITE_COUNT) {
       Combine<STATE, OP>(source, target, input);
     } else {

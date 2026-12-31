@@ -13,6 +13,7 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
@@ -81,8 +82,10 @@ struct DecimalAvgOperation {
   }
 
   template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
+  IRS_FORCE_INLINE static void RepeatedCombine(const STATE& source,
+                                               STATE& target,
+                                               AggregateInputData& input,
+                                               idx_t count) {
     const STATE repeated{
       .sum = RepeatedStateValue::Multiply(source.sum, count),
       .count = RepeatedStateValue::Multiply(source.count, count),

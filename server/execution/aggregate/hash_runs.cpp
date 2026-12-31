@@ -197,13 +197,15 @@ void TopKeys::KeepBest() {
   }
 }
 
-uint64_t KeyCounter::LeastCount(size_t part) const {
+uint64_t KeyCounter::LeastCount(size_t part, int part_bits) const {
   const uint64_t floor = _top.Floor();
   const uint64_t count = KeyRank::CountOf(floor);
-  return count + (KeyRank::Of(count, part) < floor);
+  const uint64_t first_place = std::rotr(uint64_t{part}, part_bits);
+  return count + (KeyRank::Of(count, first_place) < floor);
 }
 
-void KeyCounter::CountExactly(uint64_t least, uint64_t* runs, size_t count) {
+void KeyCounter::CountExactly(uint64_t least, uint64_t* runs, size_t count,
+                              int part_bits) {
   const size_t rounds = least == 1 ? 1 : kShifts.size();
   for (size_t round = 1; round < rounds && count > kFewRuns; ++round) {
     _finer.Restart(count, kShifts[round]);
@@ -228,7 +230,8 @@ void KeyCounter::CountExactly(uint64_t least, uint64_t* runs, size_t count) {
     if (slot.count < least) {
       continue;
     }
-    const uint64_t rank = KeyRank::Of(slot.count, HashRun::PartOf(slot.key));
+    const uint64_t rank =
+      KeyRank::Of(slot.count, HashRun::PartFirst(slot.key, part_bits));
     if (rank >= floor) {
       _top.Add({slot.key, rank});
     }

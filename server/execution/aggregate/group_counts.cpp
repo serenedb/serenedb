@@ -478,6 +478,7 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
       counter = std::make_unique<KeyCounter>(_floor, _limit, _spare);
     }
     counter->Count(pass.number * pass.parts + part,
+                   std::countr_zero(_passes * pass.parts),
                    [&](const auto& use) IRS_FORCE_INLINE {
                      for (const auto& divider : pass.dividers) {
                        if (divider) {

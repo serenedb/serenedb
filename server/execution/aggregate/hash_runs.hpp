@@ -62,6 +62,9 @@ class HashRun {
   }
   static size_t BinOf(uint64_t run) { return run >> 48; }
   static size_t PartOf(uint64_t run) { return run >> kLengthBits; }
+  static uint64_t PartFirst(uint64_t key, int part_bits) {
+    return std::rotr(key, static_cast<int>(kLengthBits) + part_bits);
+  }
 
  private:
   static constexpr size_t kLengthBits = 12;
@@ -177,9 +180,8 @@ class HashRunDivider {
 
 class KeyRank {
  public:
-  static uint64_t Of(uint64_t count, size_t part) {
-    return LowestOf(count) |
-           ~__builtin_bitreverse64(part) >> (11 + std::bit_width(count));
+  static uint64_t Of(uint64_t count, uint64_t place) {
+    return LowestOf(count) | ~place >> (11 + std::bit_width(count));
   }
   static uint64_t LowestOf(uint64_t count) {
     return std::bit_cast<uint64_t>(static_cast<double>(count));
@@ -221,7 +223,7 @@ class KeyCounter {
     : _top{floor, limit, spare} {}
 
   template<typename ForEachChunk>
-  void Count(size_t part, const ForEachChunk& for_each_chunk);
+  void Count(size_t part, int part_bits, const ForEachChunk& for_each_chunk);
 
   TopKeys& Top() { return _top; }
 
@@ -250,8 +252,9 @@ class KeyCounter {
   static constexpr std::array<size_t, 4> kShifts{24, 41, 33, 28};
   static constexpr size_t kFewRuns = 1024;
 
-  uint64_t LeastCount(size_t part) const;
-  void CountExactly(uint64_t least, uint64_t* runs, size_t count);
+  uint64_t LeastCount(size_t part, int part_bits) const;
+  void CountExactly(uint64_t least, uint64_t* runs, size_t count,
+                    int part_bits);
 
   TopKeys _top;
   Loads _loads;
@@ -262,7 +265,8 @@ class KeyCounter {
 };
 
 template<typename ForEachChunk>
-void KeyCounter::Count(size_t part, const ForEachChunk& for_each_chunk) {
+void KeyCounter::Count(size_t part, int part_bits,
+                       const ForEachChunk& for_each_chunk) {
   size_t runs = 0;
   for_each_chunk([&](HashRuns chunk) { runs += chunk.size(); });
   if (runs == 0) {
@@ -271,7 +275,7 @@ void KeyCounter::Count(size_t part, const ForEachChunk& for_each_chunk) {
   _loads.Restart(runs, kShifts[0]);
   for_each_chunk([&](HashRuns chunk) { _loads.Add(chunk); });
   const auto count_taken = [&] {
-    const uint64_t least = LeastCount(part);
+    const uint64_t least = LeastCount(part, part_bits);
     const auto taken = _rounds.Taken(least);
     if (!_loads.Reach(taken.low)) {
       return;
@@ -281,10 +285,11 @@ void KeyCounter::Count(size_t part, const ForEachChunk& for_each_chunk) {
     for_each_chunk([&](HashRuns chunk) {
       count += _loads.Select(chunk, taken, left + count);
     });
-    CountExactly(least, left, count);
+    CountExactly(least, left, count, part_bits);
   };
   _rounds.TakeAll();
-  if (LeastCount(part) == 1 && _rounds.Start(_loads.All(), _top.Most(), 0)) {
+  if (LeastCount(part, part_bits) == 1 &&
+      _rounds.Start(_loads.All(), _top.Most(), 0)) {
     count_taken();
     _rounds.TakeRest();
   }

@@ -36,20 +36,20 @@ using absl::little_endian::Load64;
 using fsst::detail::kCorruptSymbol;
 using fsst::detail::KeptBits;
 using fsst::detail::kVersion;
+using fsst::detail::NextRandom;
 
 constexpr uint32_t kCodeMax = 4096;
 constexpr uint32_t kCodeMask = kCodeMax - 1;
-constexpr uint32_t kHashSize = 1 << 14;
+constexpr uint32_t kSlotBits = 14;
+constexpr uint32_t kSlots = 1 << kSlotBits;
 constexpr size_t kSampleTarget = size_t{1} << 17;
 constexpr int64_t kSampleMax = 2 * int64_t{kSampleTarget};
 
-constexpr uint64_t Hash(uint64_t w) noexcept {
-  return (w * 2971215073ULL) ^ ((w * 2971215073ULL) >> 13);
+IRS_FORCE_INLINE constexpr size_t SlotOf(uint64_t text) noexcept {
+  return fsst::detail::SlotOf<kSlotBits>(static_cast<uint32_t>(text));
 }
 
 using Symbol = fsst::detail::PackedSymbol<uint32_t, kCodeMask>;
-
-uint64_t HashOf(const Symbol& s) noexcept { return Hash(s.num & 0xFFFFFFFF); }
 
 struct Map {
   Map() {
@@ -81,7 +81,7 @@ struct Map {
     const Symbol s{.num = num, .word = Symbol::Pack(count, length)};
     if (length == 2) {
       short_codes[s.num & 0xFFFF] = static_cast<uint16_t>(8192 + count);
-    } else if (!hash[HashOf(s) & (kHashSize - 1)].Claim(s)) {
+    } else if (!hash[SlotOf(s.num)].Claim(s)) {
       return false;
     }
     symbols[count++] = s;
@@ -90,7 +90,7 @@ struct Map {
   }
 
   uint32_t HashFind(const Symbol& s) const noexcept {
-    const Symbol& slot = hash[HashOf(s) & (kHashSize - 1)];
+    const Symbol& slot = hash[SlotOf(s.num)];
     if (slot.word <= s.word && slot.num == (s.num & KeptBits(slot.word))) {
       return slot.word >> 16;
     }
@@ -107,7 +107,7 @@ struct Map {
 
   uint16_t short_codes[65536];
   Symbol symbols[kCodeMax];
-  Symbol hash[kHashSize];
+  Symbol hash[kSlots];
   uint32_t count = 256;
   uint16_t len_histo[8] = {};
 };
@@ -132,7 +132,7 @@ int64_t MakeSample(std::vector<size_t>& sample, size_t n,
   size_t i;
   do {
     for (i = 0; i < n; ++i) {
-      rnd = Hash(rnd);
+      rnd = NextRandom(rnd);
       if ((rnd & 255) < prob) {
         sample.push_back(i);
         size += lengths[i];
@@ -179,7 +179,7 @@ class Builder {
 
  private:
   uint64_t Random(size_t i) const noexcept {
-    return 1 + (Hash((i + 1) * _frac) & 127);
+    return 1 + (NextRandom((i + 1) * _frac) & 127);
   }
 
   int64_t CompressCount(const Map& map) noexcept {
@@ -205,8 +205,7 @@ class Builder {
         uint32_t pos2;
         if (cur < end - 7) {
           uint64_t word = Load64(cur);
-          const Symbol s =
-            map.hash[Hash(static_cast<uint32_t>(word)) & (kHashSize - 1)];
+          const Symbol s = map.hash[SlotOf(word)];
           pos2 = map.short_codes[word & 0xFFFF];
           word &= KeptBits(s.word);
           if (s.word < Symbol::kFree && s.num == word) {
@@ -305,8 +304,7 @@ size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
   const auto next = [&](const uint8_t*& cur) {
     uint64_t word = Load64(cur);
     uint32_t code = map.short_codes[word & 0xFFFF];
-    const Symbol s =
-      map.hash[Hash(static_cast<uint32_t>(word)) & (kHashSize - 1)];
+    const Symbol s = map.hash[SlotOf(word)];
     word &= KeptBits(s.word);
     if (s.word < Symbol::kFree && s.num == word) {
       code = s.word >> 16;

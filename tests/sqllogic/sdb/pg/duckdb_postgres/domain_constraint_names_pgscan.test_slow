@@ -1,0 +1,37 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS dcn_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('dcn_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_dcn CASCADE');
+
+statement ok
+CREATE SCHEMA dcn_${__DATABASE__}.s${__DATABASE__}_dcn;
+
+statement ok
+CREATE DOMAIN dcn_${__DATABASE__}.s${__DATABASE__}_dcn.code AS int
+    CONSTRAINT "Code required" NOT NULL CONSTRAINT positive CHECK (VALUE > 0);
+
+statement ok
+CREATE DOMAIN dcn_${__DATABASE__}.s${__DATABASE__}_dcn.quantity AS int NOT NULL;
+
+query
+SELECT conname, kind FROM postgres_query('dcn_${__DATABASE__}',
+    'SELECT conname::text, contype::text AS kind FROM pg_constraint
+     WHERE contypid IN (''s${__DATABASE__}_dcn.code''::regtype, ''s${__DATABASE__}_dcn.quantity''::regtype)')
+ORDER BY conname;
+----
+conname	kind
+Code required	n
+positive	c
+quantity_not_null	n
+
+statement ok
+CALL postgres_execute('dcn_${__DATABASE__}', 'ALTER DOMAIN s${__DATABASE__}_dcn.code DROP CONSTRAINT "Code required"');
+
+statement ok
+CALL postgres_execute('dcn_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_dcn CASCADE');
+
+statement ok
+DETACH dcn_${__DATABASE__};

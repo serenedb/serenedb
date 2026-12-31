@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -38,6 +36,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -246,14 +245,7 @@ struct ColumnType<irs::containers::FlatHashMap<int32_t, T>> {
     }
   }
   static void Write(auto& writer, const Map& member) {
-    std::vector<const typename Map::value_type*> items;
-    items.reserve(member.size());
-    for (const auto& item : member) {
-      items.push_back(&item);
-    }
-    absl::c_sort(items, [](const auto* left, const auto* right) {
-      return left->first < right->first;
-    });
+    const auto items = irs::containers::EntriesByKey(member);
     auto item = items.begin();
     for (auto& item_writer : writer.WriteList(items.size())) {
       item_writer.WriteValue([&](auto& key, auto& value) {

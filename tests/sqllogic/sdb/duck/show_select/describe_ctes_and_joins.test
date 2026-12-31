@@ -1,0 +1,108 @@
+statement ok
+CREATE TABLE users(id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, mail VARCHAR UNIQUE, city VARCHAR DEFAULT 'Berlin');
+
+statement ok
+CREATE TABLE orders(id INTEGER PRIMARY KEY, buyer INTEGER NOT NULL, note VARCHAR);
+
+query
+DESCRIBE WITH u AS (SELECT * FROM users) SELECT * FROM u;
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	NO	PRI	NULL	NULL
+name	VARCHAR	NO	NULL	NULL	NULL
+mail	VARCHAR	YES	UNI	NULL	NULL
+city	VARCHAR	YES	NULL	'Berlin'	NULL
+
+query
+DESCRIBE WITH u AS MATERIALIZED (SELECT name AS n, id + 1 AS next, id FROM users) SELECT id, next, n FROM u;
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	NO	PRI	NULL	NULL
+next	INTEGER	YES	NULL	NULL	NULL
+n	VARCHAR	NO	NULL	NULL	NULL
+
+query
+DESCRIBE WITH u AS NOT MATERIALIZED (SELECT * FROM users), v AS (SELECT id AS x, name AS y FROM u) SELECT v.y, w.x FROM v JOIN v AS w ON v.x = w.x;
+----
+column_name	column_type	null	key	default	extra
+y	VARCHAR	NO	NULL	NULL	NULL
+x	INTEGER	NO	PRI	NULL	NULL
+
+query
+DESCRIBE WITH RECURSIVE n AS (SELECT id FROM users UNION ALL SELECT id + 1 FROM n WHERE id < 3) SELECT * FROM n;
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	YES	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT id, name FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.buyer = u.id);
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	NO	PRI	NULL	NULL
+name	VARCHAR	NO	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT u.name, (SELECT o.buyer FROM orders o WHERE o.id = u.id) AS buyer FROM users u;
+----
+column_name	column_type	null	key	default	extra
+name	VARCHAR	NO	NULL	NULL	NULL
+buyer	INTEGER	YES	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT id, row_number() OVER (ORDER BY name) AS n, unnest([1, 2]) AS e FROM users;
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	NO	PRI	NULL	NULL
+n	BIGINT	YES	NULL	NULL	NULL
+e	INTEGER	YES	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT u.name, o.id, o.buyer FROM users u JOIN orders o ON o.buyer = u.id;
+----
+column_name	column_type	null	key	default	extra
+name	VARCHAR	NO	NULL	NULL	NULL
+id	INTEGER	NO	PRI	NULL	NULL
+buyer	INTEGER	NO	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT u.name, o.id, o.buyer FROM users u LEFT JOIN orders o ON o.buyer = u.id;
+----
+column_name	column_type	null	key	default	extra
+name	VARCHAR	NO	NULL	NULL	NULL
+id	INTEGER	YES	PRI	NULL	NULL
+buyer	INTEGER	YES	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT u.name, o.buyer FROM users u RIGHT JOIN orders o ON o.buyer = u.id;
+----
+column_name	column_type	null	key	default	extra
+name	VARCHAR	YES	NULL	NULL	NULL
+buyer	INTEGER	NO	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT u.name, o.buyer FROM users u FULL JOIN orders o ON o.buyer = u.id;
+----
+column_name	column_type	null	key	default	extra
+name	VARCHAR	YES	NULL	NULL	NULL
+buyer	INTEGER	YES	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT u.name, o.buyer FROM users u LEFT JOIN orders o ON o.buyer < u.id;
+----
+column_name	column_type	null	key	default	extra
+name	VARCHAR	NO	NULL	NULL	NULL
+buyer	INTEGER	YES	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT u.name, o.buyer FROM users u ASOF LEFT JOIN orders o ON u.id >= o.id;
+----
+column_name	column_type	null	key	default	extra
+name	VARCHAR	NO	NULL	NULL	NULL
+buyer	INTEGER	YES	NULL	NULL	NULL
+
+query
+DESCRIBE SELECT u.name, o.buyer FROM users u CROSS JOIN orders o;
+----
+column_name	column_type	null	key	default	extra
+name	VARCHAR	NO	NULL	NULL	NULL
+buyer	INTEGER	NO	NULL	NULL	NULL

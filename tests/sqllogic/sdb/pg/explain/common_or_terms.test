@@ -1,0 +1,70 @@
+statement ok
+CREATE TABLE terms (x INTEGER, y INTEGER, z INTEGER);
+
+
+statement ok
+INSERT INTO terms SELECT i % 3, i % 5, i % 7 FROM range(100) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT (x = 1 AND y = 1 AND z = 2) OR (z = 2 AND x = 1 AND y = 3) OR (z = 2 AND y = 4 AND x = 1) FROM terms;
+----
+QUERY PLAN
+PROJECTION (est=100) Projections: ((x = 1) AND (z = 2) AND ((y = 1) OR (y = 3) OR (y = 4)))
+  IRESEARCH_SCAN (est=100) Table: terms; Projections: x, y, z
+
+
+query
+SELECT count(*) FROM terms WHERE (x = 1 AND y = 1 AND z = 2) OR (z = 2 AND x = 1 AND y = 3) OR (z = 2 AND y = 4 AND x = 1);
+----
+count
+3
+
+
+query
+EXPLAIN (FORMAT compact) SELECT (x + y = 3 AND y = 1) OR (z = 2 AND x + y = 3) OR (x + y = 3 AND z = 4) FROM terms;
+----
+QUERY PLAN
+PROJECTION (est=100) Projections: (((x + y) = 3) AND ((y = 1) OR (z = 2) OR (z = 4)))
+  IRESEARCH_SCAN (est=100) Table: terms; Projections: x, y, z
+
+
+query
+EXPLAIN (FORMAT compact) SELECT (y = 1 AND x = 1 AND z = 4) OR (x = 1 AND y = 1) FROM terms;
+----
+QUERY PLAN
+PROJECTION (est=100) Projections: ((x = 1) AND (y = 1))
+  IRESEARCH_SCAN (est=100) Table: terms; Projections: y, x
+
+
+query
+EXPLAIN (FORMAT compact) SELECT (x = 1 AND x = 1 AND y = 1) OR (z = 4 AND x = 1) FROM terms;
+----
+QUERY PLAN
+PROJECTION (est=100) Projections: (#0 AND ((z = 4) OR (#0 AND (y = 1))))
+  PROJECTION (est=100) Projections: (x = 1), y, z
+    IRESEARCH_SCAN (est=100) Table: terms; Projections: x, y, z
+
+
+query
+EXPLAIN (FORMAT compact) SELECT (x = 1 AND y = 1) OR (x = 2 AND y = 2) FROM terms;
+----
+QUERY PLAN
+PROJECTION (est=100) Projections: (((x = 1) AND (y = 1)) OR ((x = 2) AND (y = 2)))
+  IRESEARCH_SCAN (est=100) Table: terms; Projections: x, y
+
+
+query
+EXPLAIN (FORMAT compact) SELECT (x = 1 AND random() < 2) OR (random() < 2 AND x = 1) FROM terms;
+----
+QUERY PLAN
+PROJECTION (est=100) Projections: ((x = 1) AND ((random() < 2) OR (random() < 2)))
+  IRESEARCH_SCAN (est=100) Table: terms; Projections: x
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM terms WHERE (x = 1 AND random() < 2) OR (random() < 2 AND x = 1);
+----
+QUERY PLAN
+FILTER (est=6) Expression: (random() < 2)
+  IRESEARCH_SCAN (est=34) Table: terms; Projections: x, y, z; Column Filter: (x = 1)

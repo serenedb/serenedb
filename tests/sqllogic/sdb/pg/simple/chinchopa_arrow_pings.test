@@ -1,0 +1,85 @@
+control substitution on
+
+statement count 1
+COPY (SELECT from_base64(
+  '/////8ABAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAQAAQADAAIAAAAAQAAAAAAAAAEAAAABAAAAFgBAADgAAAAOAAAAAQAAADI/v//' ||
+  'AAABCxAAAAAcAAAABAAAAAAAAAAFAAAAd2FyZHMABgAIAAYABgAAAAAAAgD4/v//AAABFhgAAAAgAAAABAAAAAIAAABYAAAAFAAAAAQAAAB0ZWFt' ||
+  'AAAAAPD+//8o////AAABAhAAAAAYAAAABAAAAAAAAAAGAAAAdmFsdWVzAABg////AAAAASAAAAAQABQACAAAAAcADAAAABAAEAAAAAAAAAIQAAAA' ||
+  'HAAAAAQAAAAAAAAACAAAAHJ1bl9lbmRzAAAAAKT///8AAAABEAAAAJz///8AAAEaFAAAABwAAAAEAAAAAQAAABQAAAAFAAAAcGluZ3MAAACQ////' ||
+  'yP///wAAAQIQAAAAIAAAAAQAAAAAAAAABAAAAGl0ZW0AAAAACAAMAAgABwAIAAAAAAAAASAAAAAQABQACAAGAAcADAAAABAAEAAAAAAAARgQAAAA' ||
+  'HAAAAAQAAAAAAAAABAAAAGhlcm8AAAAABAAEAAQAAAAAAAAA/////8ABAAAUAAAAAAAAAAwAFgAGAAUACAAMAAwAAAAAAwQAHAAAAMgAAAAAAAAA' ||
+  'AAAOABwAEAAEAAgAAAAMAA4AAAAQAQAAJAAAABAAAAADAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' ||
+  'AAAAADAAAAAAAAAAMAAAAAAAAAAWAAAAAAAAAEgAAAAAAAAAAAAAAAAAAABIAAAAAAAAABgAAAAAAAAAYAAAAAAAAAAYAAAAAAAAAHgAAAAAAAAA' ||
+  'AAAAAAAAAAB4AAAAAAAAABAAAAAAAAAAiAAAAAAAAAAAAAAAAAAAAIgAAAAAAAAABAAAAAAAAACQAAAAAAAAAAAAAAAAAAAAkAAAAAAAAAAIAAAA' ||
+  'AAAAAJgAAAAAAAAAAAAAAAAAAACYAAAAAAAAADAAAAAAAAAAAAAAAAcAAAADAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAQAAAAAAAAA' ||
+  'AAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAABVB1ZGdlAAAA' ||
+  'AAAAAAAAABZjaGluAAAAAAAAAAAAAAAMcG9yZCB3ZWF0aGVyY2hpbmNob3BhIGJvdWdodCB3YXJkcwAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAB' ||
+  'AAAAAAAAAAIAAAAAAAAAAgAAAAAAAAABAAABQgAAAAAAACMpAAAAAQACAAMAAAAAAAAAAQAAAAIAAAABAAAAAgAAAAAAAAu4AAAAAAAAAAEAAAAA' ||
+  'AAAD6AAAAAAAAAAAAAAAAAAAAAD/////AAAAAA=='))
+TO '${__TEST_DIR__}/pings.arrows' (FORMAT blob);
+
+query
+SELECT hero, team, pings[1] AS first_ping, pings[2] AS second_ping,
+       date_part('month', wards) AS months, date_part('day', wards) AS days,
+       date_part('microseconds', wards) AS micros
+FROM read_arrow('${__TEST_DIR__}/pings.arrows')
+ORDER BY team, first_ping DESC;
+----
+hero	team	first_ping	second_ping	months	days	micros
+Pudge	1	9001	1	1	2	3
+chinchopa bought wards	1	322	0	0	1	1
+pord weather	2	0	NULL	0	0	0
+
+statement count 1
+COPY (SELECT overlay(content placing '\xff'::BYTEA from 913)
+      FROM read_blob('${__TEST_DIR__}/pings.arrows'))
+TO '${__TEST_DIR__}/negative_name.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/negative_name.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a view has a negative length
+
+
+statement count 1
+COPY (SELECT overlay(content placing '\x01'::BYTEA from 940)
+      FROM read_blob('${__TEST_DIR__}/pings.arrows'))
+TO '${__TEST_DIR__}/missing_name.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/missing_name.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a view points outside of its data buffers
+
+
+statement count 1
+COPY (SELECT overlay(content placing '\x01'::BYTEA from 988)
+      FROM read_blob('${__TEST_DIR__}/pings.arrows'))
+TO '${__TEST_DIR__}/lost_ping.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/lost_ping.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a list view points outside of its child
+
+
+statement count 1
+COPY (SELECT overlay(content placing '\x02'::BYTEA from 1052)
+      FROM read_blob('${__TEST_DIR__}/pings.arrows'))
+TO '${__TEST_DIR__}/same_team.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/same_team.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: run ends are not increasing
+
+
+statement count 1
+COPY (SELECT overlay(content placing '\x00010002'::BYTEA from 1049)
+      FROM read_blob('${__TEST_DIR__}/pings.arrows'))
+TO '${__TEST_DIR__}/short_team.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/short_team.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: the last run end is before the field's end

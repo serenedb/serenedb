@@ -35,6 +35,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/types/cast.hpp"
 
@@ -43,13 +44,6 @@ namespace {
 
 constexpr uint64_t kMacaddrMask = 0xFFFF'FFFF'FFFF;
 constexpr uint64_t kEui48Marker = 0xFFFE;
-
-irs::pg::SqlErrorData SyntaxError(std::string_view type,
-                                  std::string_view text) {
-  return SQL_ERROR_DATA(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-    ERR_MSG("invalid input syntax for type ", type, ": \"", text, "\""));
-}
 
 bool ScanHex(const char*& p, const char* end, size_t width, int64_t& value) {
   while (p != end && absl::ascii_isspace(static_cast<unsigned char>(*p))) {
@@ -113,7 +107,7 @@ std::optional<irs::pg::SqlErrorData> TryParseMacaddr(std::string_view text,
   if (!absl::c_any_of(kMacaddrShapes, [&](std::string_view shape) {
         return MatchShape(text, shape, octets);
       })) {
-    return SyntaxError("macaddr", text);
+    return InvalidSyntax("macaddr", text);
   }
   mac = 0;
   for (const auto octet : octets) {
@@ -139,10 +133,10 @@ std::optional<irs::pg::SqlErrorData> TryParseMacaddr8(std::string_view text,
   char spacer = '\0';
   while (i + 1 < text.size()) {
     if (++count > 8) {
-      return SyntaxError("macaddr8", text);
+      return InvalidSyntax("macaddr8", text);
     }
     if (!absl::IsHexDigit(text[i]) || !absl::IsHexDigit(text[i + 1])) {
-      return SyntaxError("macaddr8", text);
+      return InvalidSyntax("macaddr8", text);
     }
     value =
       (value << 8) | static_cast<uint64_t>(absl::HexDigitValue(text[i]) * 16 +
@@ -153,7 +147,7 @@ std::optional<irs::pg::SqlErrorData> TryParseMacaddr8(std::string_view text,
       if (spacer == '\0') {
         spacer = text[i];
       } else if (spacer != text[i]) {
-        return SyntaxError("macaddr8", text);
+        return InvalidSyntax("macaddr8", text);
       }
       ++i;
     }
@@ -164,14 +158,14 @@ std::optional<irs::pg::SqlErrorData> TryParseMacaddr8(std::string_view text,
         ++i;
       }
       if (i < text.size()) {
-        return SyntaxError("macaddr8", text);
+        return InvalidSyntax("macaddr8", text);
       }
     }
   }
   if (count == 6) {
     value = ((value >> 24) << 40) | (kEui48Marker << 24) | (value & 0xFFFFFF);
   } else if (count != 8) {
-    return SyntaxError("macaddr8", text);
+    return InvalidSyntax("macaddr8", text);
   }
   mac = value;
   return std::nullopt;

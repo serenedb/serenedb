@@ -102,7 +102,7 @@ void ShellHighlight::PrintText(std::string_view text, PrintOutput output,
        intensity == PrintIntensity::STANDARD) ||
       !IsEnabled()) {
     // no highlighting - print directly
-    state.Print(output, text.data(), text.size());
+    state.Print(output, text);
     return;
   }
 #ifdef _WIN32
@@ -162,7 +162,7 @@ void ShellHighlight::PrintText(std::string_view text, PrintOutput output,
       SetConsoleTextAttribute(out, wAttributes);
     }
 
-    state.Print(output, text.data(), text.size());
+    state.Print(output, text);
 
     SetConsoleTextAttribute(out, defaultScreenInfo.wAttributes);
     return;
@@ -171,7 +171,7 @@ void ShellHighlight::PrintText(std::string_view text, PrintOutput output,
   std::string terminal_code = TerminalCode(color, intensity);
   if (terminal_code.empty()) {
     // no highlighting - print directly
-    state.Print(output, text.data(), text.size());
+    state.Print(output, text);
     return;
   }
   absl::StrAppend(&terminal_code, text, ResetTerminalCode());

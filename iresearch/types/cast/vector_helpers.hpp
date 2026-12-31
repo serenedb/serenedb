@@ -505,4 +505,7 @@ bool SplitStructText(const string_t& input, idx_t row,
                      StructFieldNames& child_names, Vector& key_strings,
                      std::span<NestedTextParts> children);
 
+std::string MalformedNestedText(const string_t& text,
+                                const LogicalType& target);
+
 }  // namespace duckdb

@@ -413,9 +413,7 @@ static std::optional<list_entry_t> CastArrayLiteralToJSONList(
   std::string error_message;
   NestedTextParts parts(child);
   if (!SplitListText(input, ',', end, parts, parameters)) {
-    error_message = absl::StrCat("Type VARCHAR with value '", input.AsView(),
-                                 "' can't be cast to the destination type ",
-                                 result.GetType().ToString());
+    error_message = MalformedNestedText(input, result.GetType());
   }
   const auto elements = FlatVector::GetData<string_t>(child);
   for (idx_t i = current_size; error_message.empty() && i < end; i++) {

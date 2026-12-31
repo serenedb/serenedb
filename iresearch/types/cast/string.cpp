@@ -158,8 +158,11 @@ static bool SplitTexts(const Vector& source, Vector& result, idx_t count,
     if (!text.IsValid()) {
       validity.SetInvalid(row);
     } else if (!split(row, text.GetValue())) [[unlikely]] {
-      VectorTryCastStringFailure<string_t>(text.GetValue(), validity, row,
-                                           cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        HandleVectorCastError::NeedsMessage(cast_data)
+          ? MalformedNestedText(text.GetValue(), result.GetType())
+          : std::string(),
+        validity, row, cast_data, ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
   }
   return cast_data.all_converted;
@@ -341,7 +344,7 @@ struct TextToArray {
         if (std::exchange(all_lengths_match, false)) {
           HandleCastError::AssignError(
             absl::StrCat(
-              CastExceptionText<string_t>(text, result.GetType()),
+              MalformedNestedText(text, result.GetType()),
               ", the size of the array must match the destination type"),
             parameters, ERRCODE_INVALID_TEXT_REPRESENTATION);
         }

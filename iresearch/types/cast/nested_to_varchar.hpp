@@ -11,9 +11,10 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include <bit>
 #include <cstring>
-#include <memory>
 #include <string_view>
 #include <utility>
 
@@ -21,6 +22,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -103,14 +105,14 @@ class NestedTextRows {
 
   template<typename WALK>
   IRS_FORCE_INLINE void Write(idx_t max_values, WALK&& walk) {
-    if (max_values > _capacity) [[unlikely]] {
-      _capacity = std::bit_ceil(max_values);
-      _needs_quotes = std::make_unique_for_overwrite<bool[]>(_capacity);
+    if (max_values > _needs_quotes.size()) [[unlikely]] {
+      _needs_quotes.resize(std::bit_ceil(max_values));
     }
-    NestedTextLength length(_needs_quotes.get());
+    bool* const needs_quotes = _needs_quotes.data();
+    NestedTextLength length(needs_quotes);
     walk(length);
     auto& text = _rows.WriteEmptyString(length.Length());
-    NestedTextWriter writer(text.GetDataWriteable(), _needs_quotes.get());
+    NestedTextWriter writer(text.GetDataWriteable(), needs_quotes);
     walk(writer);
     SDB_ASSERT(writer.End() == text.GetData() + length.Length());
     text.Finalize();
@@ -118,8 +120,7 @@ class NestedTextRows {
 
  private:
   VectorWriter<string_t> _rows;
-  std::unique_ptr<bool[]> _needs_quotes;
-  idx_t _capacity = 0;
+  absl::InlinedVector<bool, 16, irs::DefaultInitAllocator<bool>> _needs_quotes;
 };
 
 struct StructBoundCastData;

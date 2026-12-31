@@ -12,6 +12,7 @@
 #include "iresearch/types/cast/vector_helpers.hpp"
 
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/types/cast/array_tokenizer.hpp"
 #include "iresearch/types/cast/function_set.hpp"
@@ -201,6 +202,13 @@ bool SplitStructText(const string_t& input, idx_t row,
       }
       return true;
     });
+}
+
+std::string MalformedNestedText(const string_t& text,
+                                const LogicalType& target) {
+  return absl::StrCat("Type VARCHAR with value '", text.AsView(),
+                      "' can't be cast to the destination type ",
+                      target.ToString());
 }
 
 }  // namespace duckdb

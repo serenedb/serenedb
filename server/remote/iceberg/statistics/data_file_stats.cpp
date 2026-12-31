@@ -97,23 +97,15 @@ void IcebergDataFileStats::Populate(
                               metrics.mode == IcebergMetricsMode::FULL;
 
     if (write_bounds && !stats.min.IsNull()) {
-      auto serialized_value = IcebergValue::SerializeValue(
+      auto lower = IcebergValue::SerializeValue(
         stats.min, column_info.type, SerializeBound::LOWER_BOUND, metrics);
-      if (serialized_value.HasError()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG(serialized_value.GetError()));
-      } else if (serialized_value.HasValue()) {
-        data_file.lower_bounds[column_info.id] = serialized_value.GetValue();
+      if (!lower.IsNull()) {
+        data_file.lower_bounds[column_info.id] = std::move(lower);
       }
-    }
-    if (write_bounds && !stats.max.IsNull()) {
-      auto serialized_value = IcebergValue::SerializeValue(
+      auto upper = IcebergValue::SerializeValue(
         stats.max, column_info.type, SerializeBound::UPPER_BOUND, metrics);
-      if (serialized_value.HasError()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG(serialized_value.GetError()));
-      } else if (serialized_value.HasValue()) {
-        data_file.upper_bounds[column_info.id] = serialized_value.GetValue();
+      if (!upper.IsNull()) {
+        data_file.upper_bounds[column_info.id] = std::move(upper);
       }
     }
     //! Iceberg v3 Appendix D geometry bounding-box encoding.

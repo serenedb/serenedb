@@ -11,21 +11,21 @@
 
 #include <bit>
 #include <optional>
+#include <span>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/random/functions.hpp"
+#include "server/function/scalar/random/random_state.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/scalar_fast.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -67,23 +67,31 @@ void ExtractTimestampFunction(DataChunk& args, ExpressionState&,
     args.data[0], result, [](hugeint_t uuid) { return TimestampOf(uuid); });
 }
 
-struct RandomLocalState : public FunctionLocalState {
-  explicit RandomLocalState(uint64_t seed) : random_engine(0) {
-    random_engine.SetSeed(seed);
-  }
+RandomEngine& RandomOf(ExpressionState& state) {
+  return downCast<sdb::connector::RandomState>(
+           *ExecuteFunctionState::GetFunctionState(state))
+    .random;
+}
 
-  RandomEngine random_engine;
+constexpr auto kFillDoubles = [](RandomEngine& random, double* rows,
+                                 idx_t count) {
+  random.NextRandom(rows, count);
 };
 
-void RandomFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  D_ASSERT(args.ColumnCount() == 0);
-  auto& lstate =
-    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
+constexpr auto kFillUUIDv7 = [](RandomEngine& random, hugeint_t* rows,
+                                idx_t count) {
+  const auto millis = Timestamp::GetEpochMs(Timestamp::GetCurrentTimestamp());
+  for (auto& row : std::span{rows, count}) {
+    row = UUIDv7::GenerateRandomUUID(random, millis);
+  }
+};
 
+template<typename T, auto FILL>
+void FillFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  D_ASSERT(args.ColumnCount() == 0);
   result.SetVectorType(VectorType::FLAT_VECTOR);
   FlatVector::SetSize(result, args.size());
-  lstate.random_engine.NextRandom(FlatVector::GetDataMutable<double>(result),
-                                  args.size());
+  FILL(RandomOf(state), FlatVector::GetDataMutable<T>(result), args.size());
 }
 
 template<typename T>
@@ -105,9 +113,7 @@ T RandomBetween(RandomEngine& engine, T min, T max) {
 template<typename T>
 void RandomBetweenFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {
-  auto& engine =
-    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state))
-      .random_engine;
+  auto& engine = RandomOf(state);
   const auto mins = args.data[0].Values<T>();
   const auto maxs = args.data[1].Values<T>();
   auto rows = FlatVector::Writer<T>(result, args.size());
@@ -122,49 +128,9 @@ void RandomBetweenFunction(DataChunk& args, ExpressionState& state,
   }
 }
 
-std::unique_ptr<FunctionLocalState> RandomInitLocalState(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  auto& random_engine =
-    sdb::ConnectionContext::Get(state.GetContext()).random_engine;
-  absl::MutexLock guard(random_engine.lock);
-  return std::make_unique<RandomLocalState>(
-    random_engine.NextRandomInteger64());
-}
-
-void GenerateUUIDv4Function(DataChunk& args, ExpressionState& state,
-                            Vector& result) {
-  D_ASSERT(args.ColumnCount() == 0);
-  auto& lstate =
-    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
-
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-  FlatVector::SetSize(result, args.size());
-  UUIDv4::GenerateRandomUUIDs(lstate.random_engine,
-                              FlatVector::GetDataMutable<hugeint_t>(result),
-                              args.size());
-}
-
-void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,
-                            Vector& result) {
-  D_ASSERT(args.ColumnCount() == 0);
-  auto& lstate =
-    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
-
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
-  const auto millis = Timestamp::GetEpochMs(Timestamp::GetCurrentTimestamp());
-  for (idx_t i = 0; i < args.size(); i++) {
-    result_data.WriteValue(
-      UUIDv7::GenerateRandomUUID(lstate.random_engine, millis));
-  }
-}
-
 void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& engine =
-    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state))
-      .random_engine;
+  auto& engine = RandomOf(state);
   const auto& info = downCast<ICUDateFunc::BindData>(
     *downCast<BoundFunctionExpression>(state.expr).BindInfo());
   const timestamp_tz_t now{Timestamp::GetCurrentTimestamp()};
@@ -210,7 +176,7 @@ ScalarFunction VolatileFunction(std::vector<LogicalType> arguments,
                                 const LogicalType& type,
                                 scalar_function_t function) {
   ScalarFunction result(std::move(arguments), type, std::move(function),
-                        nullptr, nullptr, RandomInitLocalState);
+                        nullptr, nullptr, sdb::connector::InitRandomState);
   result.SetStability(FunctionStability::VOLATILE);
   return result;
 }
@@ -219,7 +185,8 @@ ScalarFunction VolatileFunction(std::vector<LogicalType> arguments,
 
 ScalarFunctionSet RandomFun::GetFunctions() {
   ScalarFunctionSet set("random");
-  set.AddFunction(VolatileFunction({}, LogicalType::DOUBLE, RandomFunction));
+  set.AddFunction(VolatileFunction({}, LogicalType::DOUBLE,
+                                   FillFunction<double, kFillDoubles>));
   for (const auto& [type, function] : {
          std::pair{LogicalType::INTEGER, RandomBetweenFunction<int32_t>},
          std::pair{LogicalType::BIGINT, RandomBetweenFunction<int64_t>},
@@ -235,17 +202,15 @@ ScalarFunctionSet RandomFun::GetFunctions() {
 ScalarFunction UUIDFun::GetFunction() { return UUIDv4Fun::GetFunction(); }
 
 ScalarFunction UUIDv4Fun::GetFunction() {
-  ScalarFunction uuid_v4_function({}, LogicalType::UUID, GenerateUUIDv4Function,
-                                  nullptr, nullptr, RandomInitLocalState);
-  // generate a random uuid v4
-  uuid_v4_function.SetStability(FunctionStability::VOLATILE);
-  return uuid_v4_function;
+  return VolatileFunction(
+    {}, LogicalType::UUID,
+    FillFunction<hugeint_t, &UUIDv4::GenerateRandomUUIDs>);
 }
 
 ScalarFunctionSet UUIDv7Fun::GetFunctions() {
   ScalarFunctionSet set("uuidv7");
-  set.AddFunction(
-    VolatileFunction({}, LogicalType::UUID, GenerateUUIDv7Function));
+  set.AddFunction(VolatileFunction({}, LogicalType::UUID,
+                                   FillFunction<hugeint_t, kFillUUIDv7>));
   auto shifted =
     VolatileFunction({}, LogicalType::UUID, GenerateShiftedUUIDv7Function);
   shifted.GetSignature().AddParameter("shift", LogicalType::INTERVAL);

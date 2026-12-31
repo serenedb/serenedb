@@ -32,6 +32,7 @@
 #include "server/function/window/equal_rows.hpp"
 #include "server/function/window/shared_expressions.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/window_bounds.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -177,7 +178,9 @@ WindowAggregateExecutorGlobalState::WindowAggregateExecutorGlobalState(
                               order_mask),
     filter_ref(executor.filter_ref.get()) {
   const auto& aggregator = *executor.aggregator;
-  gsink = aggregator.GetGlobalState(client, group_count, partition_mask);
+  const auto& group_starts =
+    HasPeerBounds(executor.wexpr) ? order_mask : partition_mask;
+  gsink = aggregator.GetGlobalState(client, group_count, group_starts);
   if (executor.without_distinct) {
     equal_rows.emplace(client, aggregator.arg_types, aggregator.child_idx,
                        group_count, &partition_mask, false);

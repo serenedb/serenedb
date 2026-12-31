@@ -204,11 +204,6 @@ CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context) {
     duckdb::Settings::Get<"createrole_self_grant", std::string>(context));
 }
 
-duckdb::ReplicationRole GetReplicationRole(duckdb::ClientContext& context) {
-  return duckdb::Settings::Get<"session_replication_role",
-                               duckdb::ReplicationRole>(context);
-}
-
 }  // namespace sdb
 namespace duckdb {
 namespace {
@@ -428,9 +423,7 @@ void SegmentMemoryMaxSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   }
 }
 
-namespace {
-
-void CheckApplicationName(SettingCallbackInfo&, Value& input) {
+void ApplicationNameSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto raw = input.ToString();
   std::string clean;
   clean.reserve(raw.size());
@@ -448,7 +441,7 @@ void CheckApplicationName(SettingCallbackInfo&, Value& input) {
   }
 }
 
-void SetClientEncoding(SettingCallbackInfo& info, Value& input) {
+void ClientEncodingSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto given = input.ToString();
   std::string name;
   absl::c_copy_if(given, std::back_inserter(name), absl::ascii_isalnum);
@@ -456,13 +449,13 @@ void SetClientEncoding(SettingCallbackInfo& info, Value& input) {
       !absl::EqualsIgnoreCase(name, "unicode")) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
-      ERR_MSG("parameter \"", info.option.name,
-              "\" cannot be changed from \"UTF8\" to \"", given, "\""));
+      ERR_MSG("parameter \"", Name, "\" cannot be changed from \"UTF8\" to \"",
+              given, "\""));
   }
   input = Value{"UTF8"};
 }
 
-void ClientMinMessages(SettingCallbackInfo& info, Value& input) {
+void ClientMinMessagesSetting::OnSet(SettingCallbackInfo&, Value& input) {
   static constexpr auto kListed = [] {
     constexpr auto kLevels = magic_enum::enum_names<sdb::MessageLevel>();
     std::array<std::string_view, kLevels.size() - 1> listed;
@@ -477,12 +470,12 @@ void ClientMinMessages(SettingCallbackInfo& info, Value& input) {
   }
   const auto level = TryEnumFromString<sdb::MessageLevel>(text);
   if (!level) {
-    Settings::ThrowNotOneOf(info.option.name, text, kListed);
+    Settings::ThrowNotOneOf(Name, text, kListed);
   }
   input = Value{absl::AsciiStrToLower(magic_enum::enum_name(*level))};
 }
 
-void CheckDateStyle(SettingCallbackInfo& info, Value& input) {
+void DateStyleSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto raw = input.ToString();
   for (std::string_view field : absl::StrSplit(raw, ',', absl::SkipEmpty())) {
     const auto token = absl::AsciiStrToUpper(absl::StripAsciiWhitespace(field));
@@ -492,21 +485,33 @@ void CheckDateStyle(SettingCallbackInfo& info, Value& input) {
       absl::StartsWith(token, "EURO") || absl::StartsWith(token, "NONEURO") ||
       absl::c_any_of(kKnown, [&](std::string_view k) { return k == token; });
     if (!ok) {
-      Settings::ThrowInvalidValue(info.option.name, raw);
+      Settings::ThrowInvalidValue(Name, raw);
     }
   }
 }
 
-void CheckIntervalStyle(SettingCallbackInfo& info, Value& input) {
+void IntervalStyleSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto raw = input.ToString();
   const auto token = absl::AsciiStrToUpper(raw);
   if (token != "POSTGRES" && token != "POSTGRES_VERBOSE" &&
       token != "SQL_STANDARD" && token != "ISO_8601") {
-    Settings::ThrowInvalidValue(info.option.name, raw);
+    Settings::ThrowInvalidValue(Name, raw);
   }
 }
 
-void CheckTimeZone(SettingCallbackInfo& info, Value& input) {
+Value MaxIdentifierLengthSetting::GetDefault() {
+  return Value::INTEGER(irs::pg::kNameDataLen - 1);
+}
+
+Value ServerVersionSetting::GetDefault() {
+  return Value{sdb::pg::kPgServerVersion};
+}
+
+Value ServerVersionNumSetting::GetDefault() {
+  return Value::INTEGER(sdb::pg::kPgServerVersionNum);
+}
+
+void TimeZoneSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto& raw = StringValue::Get(input);
   const auto text = absl::StripAsciiWhitespace(raw);
   double hours = 0;
@@ -520,10 +525,10 @@ void CheckTimeZone(SettingCallbackInfo& info, Value& input) {
     constexpr double kDay = Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR;
     const double exact = hours * Interval::MINS_PER_HOUR;
     if (!(exact > -kDay && exact < kDay)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("invalid value for parameter \"",
-                              info.option.name, "\": \"", raw, "\""),
-                      ERR_DETAIL("UTC timezone offset is out of range."));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"", Name, "\": \"", raw, "\""),
+        ERR_DETAIL("UTC timezone offset is out of range."));
     }
     const auto minutes = std::lround(exact);
     zone = datetime::TimeZone::FixedOffsetId(
@@ -533,12 +538,10 @@ void CheckTimeZone(SettingCallbackInfo& info, Value& input) {
   }
   std::string error;
   if (!ICUHelpers::GetTimeZone(zone, &error)) {
-    Settings::ThrowInvalidValue(info.option.name, raw);
+    Settings::ThrowInvalidValue(Name, raw);
   }
   input = Value{std::move(zone)};
 }
-
-}  // namespace
 
 namespace {
 
@@ -703,53 +706,14 @@ constexpr duckdb::SettingAccess kSuperuserSetting{
   duckdb::SettingContext::SUPERUSER};
 constexpr duckdb::SettingAccess kSessionIdentitySetting{
   duckdb::SettingContext::USER, false, true, true};
-constexpr duckdb::SettingAccess kInternalSetting{
-  duckdb::SettingContext::INTERNAL};
 constexpr duckdb::SettingAccess kHiddenInternalSetting{
   duckdb::SettingContext::INTERNAL, false, true};
-constexpr duckdb::SettingAccess kSuperuserReadInternalSetting{
-  duckdb::SettingContext::INTERNAL, true};
 constexpr duckdb::SettingAccess kSecretSetting{
   .context = duckdb::SettingContext::SUPERUSER, .secret = true};
 [[maybe_unused]] constexpr duckdb::SettingAccess kHiddenSetting{
   duckdb::SettingContext::SUPERUSER, false, true};
 
 constexpr NamedVariable kSettings[] = {
-  {
-    "extra_float_digits",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "Sets the number of digits displayed for floating-point values.",
-      [] { return duckdb::Value{"1"}; },
-      duckdb::InRange<-15, 3>,
-    },
-  },
-  {
-    "bytea_output",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Sets the output format for bytea.",
-      [] { return duckdb::Value{"hex"}; },
-      duckdb::OneOfEnum<irs::pg::ByteaOutput>,
-      duckdb::SetScope::AUTOMATIC,
-      duckdb::SettingNumber<irs::pg::ByteaOutput>,
-    },
-  },
-  {
-    "xmloption",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Sets whether XML data in implicit parsing and serialization "
-      "operations is to be considered as documents or content fragments.",
-      [] { return duckdb::Value{"content"}; },
-      duckdb::OneOfEnum<irs::pg::XmlOption>,
-      duckdb::SetScope::AUTOMATIC,
-      duckdb::SettingNumber<irs::pg::XmlOption>,
-    },
-  },
   {
     "hba",
     {
@@ -821,22 +785,6 @@ constexpr NamedVariable kSettings[] = {
   // / disabled_log_types / logging_storage / logging_mode. The previous
   // sdb_log_level extension option was dropped in favour of those.
   {
-    "sdb_rendering",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "The text form of the values in query results sent as text: "
-      "'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans "
-      "as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true "
-      "and false). COPY takes its RENDERING option instead. Default "
-      "'postgres'.",
-      [] { return duckdb::Value{"postgres"}; },
-      duckdb::OneOfEnum<Rendering>,
-      duckdb::SetScope::AUTOMATIC,
-      duckdb::SettingNumber<Rendering>,
-    },
-  },
-  {
     "sdb_job_history_size",
     {
       kSuperuserSetting,
@@ -888,46 +836,6 @@ constexpr NamedVariable kSettings[] = {
     },
   },
   {
-    "client_encoding",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Sets the client's character set encoding.",
-      [] { return duckdb::Value{"UTF8"}; },
-      duckdb::SetClientEncoding,
-    },
-  },
-  {
-    "application_name",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Sets the application name to be reported in statistics and logs.",
-      [] { return duckdb::Value{""}; },
-      duckdb::CheckApplicationName,
-    },
-  },
-  {
-    "in_hot_standby",
-    {
-      kInternalSetting,
-      LogicalTypeId::BOOLEAN,
-      "Shows whether hot standby is currently active.",
-      [] { return duckdb::Value{false}; },
-      nullptr,
-    },
-  },
-  {
-    "integer_datetimes",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "Shows whether datetimes are integer based.",
-      [] { return duckdb::Value{true}; },
-      duckdb::WarnNotEnforced,
-    },
-  },
-  {
     "createrole_self_grant",
     {
       kUserSetting,
@@ -948,174 +856,6 @@ constexpr NamedVariable kSettings[] = {
       duckdb::OneOfEnum<PasswordEncryption>,
       duckdb::SetScope::AUTOMATIC,
       duckdb::SettingNumber<PasswordEncryption>,
-    },
-  },
-  {
-    "scram_iterations",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "Sets the iteration count for SCRAM secret generation.",
-      [] { return duckdb::Value{"4096"}; },
-      duckdb::WarnNotEnforced,
-    },
-  },
-  {
-    "server_encoding",
-    {
-      kInternalSetting,
-      LogicalTypeId::VARCHAR,
-      "Shows the server (database) character set encoding.",
-      [] { return duckdb::Value{"UTF8"}; },
-      nullptr,
-    },
-  },
-  {
-    "server_version",
-    {
-      kInternalSetting,
-      LogicalTypeId::VARCHAR,
-      "Shows the server version.",
-      [] { return duckdb::Value{pg::kPgServerVersion}; },
-      nullptr,
-    },
-  },
-  {
-    "server_version_num",
-    {
-      kInternalSetting,
-      LogicalTypeId::INTEGER,
-      "Shows the server version as an integer.",
-      [] { return duckdb::Value::INTEGER(pg::kPgServerVersionNum); },
-      nullptr,
-    },
-  },
-  {
-    "archive_mode",
-    {
-      kInternalSetting,
-      LogicalTypeId::VARCHAR,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value{"off"}; },
-      nullptr,
-    },
-  },
-  {
-    "archive_command",
-    {
-      kInternalSetting,
-      LogicalTypeId::VARCHAR,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value{""}; },
-      nullptr,
-    },
-  },
-  {
-    "checkpoint_timeout",
-    {
-      kInternalSetting,
-      LogicalTypeId::INTEGER,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value::INTEGER(300); },
-      nullptr,
-    },
-  },
-  {
-    "max_parallel_workers_per_gather",
-    {
-      kUserSetting,
-      LogicalTypeId::INTEGER,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value::INTEGER(2); },
-    },
-  },
-  {
-    "standard_conforming_strings",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "Causes '...' strings to treat backslashes literally.",
-      [] { return duckdb::Value{true}; },
-      duckdb::WarnNotEnforced,
-    },
-  },
-  {
-    "client_min_messages",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Sets the message levels that are sent to the client.",
-      [] { return duckdb::Value{"notice"}; },
-      duckdb::ClientMinMessages,
-      duckdb::SetScope::AUTOMATIC,
-      duckdb::SettingNumber<MessageLevel>,
-    },
-  },
-  {
-    "lock_timeout",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value{"0"}; },
-      duckdb::WarnNotEnforced,
-    },
-  },
-  {
-    "idle_in_transaction_session_timeout",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value{"0"}; },
-      duckdb::WarnNotEnforced,
-    },
-  },
-  {
-    "transaction_timeout",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value{"0"}; },
-      duckdb::WarnNotEnforced,
-    },
-  },
-  {
-    "check_function_bodies",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.",
-      [] { return duckdb::Value{true}; },
-    },
-  },
-  {
-    "row_security",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value{true}; },
-    },
-  },
-  {
-    "default_table_access_method",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value{"heap"}; },
-      duckdb::WarnNotEnforced,
-    },
-  },
-  {
-    "synchronize_seqscans",
-    {
-      kUserSetting,
-      LogicalTypeId::BOOLEAN,
-      "Not used. Added for PostgreSQL compatibility only.",
-      [] { return duckdb::Value{true}; },
     },
   },
   {
@@ -1189,18 +929,6 @@ constexpr NamedVariable kSettings[] = {
     },
   },
   {
-    "session_replication_role",
-    {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "Sets the session's behavior for triggers and rewrite rules.",
-      .default_value = [] { return duckdb::Value{"origin"}; },
-      .set_callback = duckdb::OneOfEnum<duckdb::ReplicationRole>,
-      .number = duckdb::SettingNumber<duckdb::ReplicationRole>,
-    },
-  },
-  {
     "role",
     {
       .access = kSessionIdentitySetting,
@@ -1242,66 +970,6 @@ constexpr NamedVariable kSettings[] = {
       "Shows whether the current session's user is a superuser.",
       [] { return duckdb::Value{true}; },
       nullptr,
-    },
-  },
-  {
-    "DateStyle",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Sets the display format for date and time values.",
-      [] { return duckdb::Value{"ISO, MDY"}; },
-      duckdb::CheckDateStyle,
-    },
-  },
-  {
-    "IntervalStyle",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Sets the display format for interval values.",
-      [] { return duckdb::Value{"postgres"}; },
-      duckdb::CheckIntervalStyle,
-    },
-  },
-  {
-    "TimeZone",
-    {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "Sets the time zone for displaying and interpreting time stamps.",
-      .default_value = [] { return duckdb::Value{"Etc/UTC"}; },
-      .set_callback = duckdb::CheckTimeZone,
-    },
-  },
-  {
-    "max_identifier_length",
-    {
-      kInternalSetting,
-      LogicalTypeId::INTEGER,
-      "Shows the maximum identifier length. SereneDB keeps longer "
-      "identifiers in full.",
-      [] { return duckdb::Value::INTEGER(irs::pg::kNameDataLen - 1); },
-    },
-  },
-  {
-    "max_index_keys",
-    {
-      kInternalSetting,
-      LogicalTypeId::INTEGER,
-      "Shows the maximum number of index keys. Clients read it as the bound "
-      "of index and constraint key arrays, such as pg_index.indkey and "
-      "pg_constraint.conkey.",
-      [] { return duckdb::Value::INTEGER(32); },
-    },
-  },
-  {
-    "data_directory",
-    {
-      kSuperuserReadInternalSetting,
-      LogicalTypeId::VARCHAR,
-      "Shows the server directory.",
     },
   },
 };

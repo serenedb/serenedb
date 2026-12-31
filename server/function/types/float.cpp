@@ -22,10 +22,10 @@
 
 #include <cstdlib>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/formats/values/text.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::pg {
 namespace {
@@ -66,7 +66,7 @@ duckdb::BoundCastInfo BindFloatToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&,
                                       const duckdb::LogicalType&) {
   const auto extra_float_digits =
-    duckdb::Settings::Get<"extra_float_digits", int8_t>(*input.context);
+    duckdb::Settings::Get<duckdb::ExtraFloatDigitsSetting>(*input.context);
   auto data = std::make_unique<FloatTextCastData>(
     duckdb::PostgresFloatDigits<T>(extra_float_digits));
   if (duckdb::PostgresFloatShortest(extra_float_digits)) {

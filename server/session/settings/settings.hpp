@@ -41,10 +41,14 @@
 #include "iresearch/utils/sort/order_type.hpp"
 #include "server/catalog/rights/role_graph.hpp"
 #include "server/catalog/scope.hpp"
+#include "server/catalog/trigger_type.hpp"
 #include "server/execution/explain/output_type.hpp"
 #include "server/formats/arrow/version.hpp"
 #include "server/function/integer_overflow_mode.hpp"
+#include "server/function/types/bytea.hpp"
+#include "server/function/types/xml_option.hpp"
 #include "server/parser/info/transaction.hpp"
+#include "server/session/settings/config.hpp"
 
 namespace duckdb {
 

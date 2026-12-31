@@ -186,6 +186,8 @@ enum class CopyDialectKind : uint8_t {
 CsvOptionValue ParseReadCsvOption(const Identifier& key, const Value& value);
 
 std::string ParseDateFormatOption(LogicalTypeId type, std::string text);
+const Value& SingleCopyOption(std::span<const Value> values,
+                              const Identifier& key);
 bool CopyOptionBool(const Value& value, const Identifier& key);
 bool CopyOptionBool(std::span<const Value> values, const Identifier& key);
 std::string CopyOptionString(const Value& value, const Identifier& key);

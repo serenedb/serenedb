@@ -411,6 +411,28 @@ SELECT count(*) FROM double_keyed WHERE s <> 'hidden' AND ((__internal_barrier(s
 ----
 2
 
+statement ok
+ALTER TABLE located ADD COLUMN added VARCHAR
+
+statement error
+SELECT id FROM located_idx WHERE id <> 1 AND coalesce(added, 'view')::INT > 5 AND __internal_barrier(s::INT > 2) ORDER BY emb <-> [5000, 0, 0]::FLOAT[3] LIMIT 2
+----
+db error: ERROR: Could not convert string 'view' to INT32
+
+
+statement ok
+PREPARE by_added AS SELECT count(*) FROM located WHERE id < 5000 AND coalesce(added, $1)::INT > 5 AND __internal_barrier(s::INT > 2)
+
+query
+EXECUTE by_added('9')
+----
+2997
+
+query
+EXECUTE by_added('1')
+----
+0
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

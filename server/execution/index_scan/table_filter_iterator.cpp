@@ -621,16 +621,12 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   }
   std::span<Row> rows{_rows};
   for (duckdb::idx_t i = _movable; i < _order.size() && survivors != 0; ++i) {
-    if (const auto before = RowsBefore(rows, _order[i])) {
-      survivors = FilterRows(anchor, span, sel, survivors, rows.first(before));
-      rows = rows.subspan(before);
-      if (survivors == 0) {
-        break;
-      }
-    }
+    survivors =
+      FilterRows(anchor, span, sel, survivors, TakeRowsBefore(rows, _order[i]));
     auto& f = _cols[_order[i]];
     f.state->speculative = false;
-    survivors = Apply(f, anchor, span, sel, survivors, output);
+    survivors =
+      survivors != 0 ? Apply(f, anchor, span, sel, survivors, output) : 0;
   }
   if (_adaptive) {
     _adaptive->EndFilter(timing);
@@ -640,10 +636,13 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                       : FilterRows(anchor, span, sel, survivors, rows);
 }
 
-size_t ColFilterChain::RowsBefore(std::span<const Row> rows, size_t col) {
-  return absl::c_find_if(
-           rows, [&](const Row& row) { return row.cols_before > col; }) -
-         rows.begin();
+std::span<ColFilterChain::Row> ColFilterChain::TakeRowsBefore(
+  std::span<Row>& rows, size_t col) {
+  const auto end = absl::c_find_if(
+    rows, [&](const Row& row) { return row.cols_before > col; });
+  const std::span taken{rows.begin(), end};
+  rows = {end, rows.end()};
+  return taken;
 }
 
 IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
@@ -793,16 +792,9 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
   };
   std::span<Row> rows{_rows};
   for (duckdb::idx_t i = 0; i < _order.size(); ++i) {
-    if (i == _movable && failed && rejects(*failed, false)) {
+    if ((i == _movable && failed && rejects(*failed, false)) ||
+        (i >= _movable && !AdmitRows(row, TakeRowsBefore(rows, _order[i])))) {
       return false;
-    }
-    if (i >= _movable) {
-      if (const auto before = RowsBefore(rows, _order[i])) {
-        if (!AdmitRows(row, rows.first(before))) {
-          return false;
-        }
-        rows = rows.subspan(before);
-      }
     }
     auto& f = _cols[_order[i]];
     if (!f.point) {

@@ -351,7 +351,7 @@ class ColFilterChain {
     size_t cols_before = 0;
   };
 
-  static size_t RowsBefore(std::span<const Row> rows, size_t col);
+  static std::span<Row> TakeRowsBefore(std::span<Row>& rows, size_t col);
 
   void OrderFilters();
   duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,

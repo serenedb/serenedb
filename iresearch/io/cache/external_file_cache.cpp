@@ -23,6 +23,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/dynamic_annotations.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 
 #include <bit>
 #include <cstring>
@@ -405,6 +407,19 @@ void InputFile::Prefetch(std::span<FileRange> ranges) const noexcept {
     GetCache().Prefetch(Mutable(), ranges, ExternalFileCachePrefetch::NEED);
   } catch (...) {  // NOLINT: the read of the bytes reports what failed
   }
+}
+
+void InputFile::Await(idx_t offset, idx_t nr_bytes) const noexcept {
+  if (!mapping || !paged ||
+      (!SDB_FAILURE_ARMED("pages_stay_on_the_disk") &&
+       PageResidency::IsResident(data + offset, nr_bytes))) {
+    return;
+  }
+  const TaskScheduler::BlockingScope blocking;
+  while (SDB_FAILURE_ARMED("pages_stay_on_the_disk")) {
+    absl::SleepFor(absl::Milliseconds(1));
+  }
+  mapping->Populate(offset, nr_bytes);
 }
 
 idx_t InputFile::ReadAhead(idx_t offset, idx_t nr_bytes,

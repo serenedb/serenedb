@@ -9,9 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <span>
+#include <utility>
+#include <vector>
+
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/statistics/struct.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -62,6 +65,16 @@ void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
                  std::span<const RemapColumnInfo> remap_info);
 
+static void KeepValidRows(Vector& vector, const ValidityMask& rows,
+                          idx_t count) {
+  FlatVector::ValidityMutable(vector).Combine(rows, count);
+  if (vector.GetType().InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      KeepValidRows(entry, rows, count);
+    }
+  }
+}
+
 void RemapChildVectors(
   const Vector& result,
   std::span<const std::reference_wrapper<Vector>> input_vectors,
@@ -71,16 +84,31 @@ void RemapChildVectors(
   // set up the correct vector references
   for (idx_t i = 0; i < remap_info.size(); i++) {
     auto& remap = remap_info[i];
-    if (remap.index.IsValid() && remap.is_nested) {
+    if (remap.is_nested) {
       // nested remap - recurse
-      auto& input_vector = input_vectors[remap.index.GetIndex()];
       std::reference_wrapper<Vector> child_default = default_vector;
       if (remap.default_index.IsValid()) {
         auto& defaults = StructVector::GetEntries(default_vector);
         child_default = defaults[remap.default_index.GetIndex()];
       }
-      RemapNested(input_vector, child_default.get(), result_vectors[i], count,
+      auto& target = result_vectors[i].get();
+      if (remap.index.IsValid()) {
+        RemapNested(input_vectors[remap.index.GetIndex()], child_default,
+                    target, count, remap.child_remap_info);
+        continue;
+      }
+      if (ConstantVector::IsNull(child_default)) {
+        ValidityMask no_rows(count);
+        no_rows.SetAllInvalid(count);
+        KeepValidRows(target, no_rows, count);
+        continue;
+      }
+      RemapNested(child_default, child_default, target, count,
                   remap.child_remap_info);
+      target.Flatten();
+      if (has_top_level_null) {
+        KeepValidRows(target, FlatVector::Validity(result), count);
+      }
       continue;
     }
     // primitive type remap
@@ -99,8 +127,7 @@ void RemapChildVectors(
       if (has_top_level_null && !default_is_null) {
         // if we have any top-level NULL values and the default value is not
         // NULL, we need to propagate the NULL values to the default value
-        FlatVector::SetValidity(result_vectors[i],
-                                FlatVector::Validity(result));
+        KeepValidRows(result_vectors[i], FlatVector::Validity(result), count);
       }
     } else {
       result_vectors[i].get().Reference(input_vectors[remap.index.GetIndex()]);
@@ -446,8 +473,15 @@ struct RemapEntry {
       // add to the map at this level only if it does not yet exist
       auto result_entry = result.find(default_target);
       if (result_entry == result.end()) {
-        result.emplace(default_target, std::move(remap));
-        result_entry = result.find(default_target);
+        if (target_type.id() != LogicalTypeId::STRUCT) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+            ERR_MSG("Default value ", default_target,
+                    " fills in fields of the elements of a ",
+                    target_type.ToString(),
+                    " - the target value needs a source for these elements"));
+        }
+        result_entry = result.emplace(default_target, std::move(remap)).first;
         result_entry->second.child_remaps =
           std::make_unique<identifier_map_t<RemapEntry>>();
       } else {
@@ -539,44 +573,37 @@ struct RemapEntry {
 
   static child_list_t<LogicalType> RemapCastChildren(
     std::span<const std::pair<Identifier, LogicalType>> source_children,
-    const identifier_map_t<RemapEntry>& remap_map,
-    const irs::containers::FlatHashMap<idx_t, std::string>& source_name_map) {
-    child_list_t<LogicalType> new_source_children;
-    for (idx_t source_idx = 0; source_idx < source_children.size();
-         source_idx++) {
-      auto& child_name = source_children[source_idx].first;
-      auto& child_type = source_children[source_idx].second;
-      auto entry = source_name_map.find(source_idx);
-      if (entry != source_name_map.end()) {
-        auto remap_entry = remap_map.find(entry->second);
-        D_ASSERT(remap_entry != remap_map.end());
-        // this entry is remapped - fetch the target type
-        if (HasMappedChildren(child_type) && remap_entry->second.child_remaps) {
-          // type is nested and a mapping for it is given - recurse
-          new_source_children.emplace_back(
-            child_name,
-            RemapCast(child_type, *remap_entry->second.child_remaps));
-        } else {
-          new_source_children.emplace_back(child_name,
-                                           remap_entry->second.target_type);
-        }
-      } else {
-        // entry is not remapped - keep the original type
-        new_source_children.push_back(source_children[source_idx]);
+    const identifier_map_t<RemapEntry>& remap_map) {
+    // entries that are not remapped keep the original type
+    child_list_t<LogicalType> new_source_children{source_children.begin(),
+                                                  source_children.end()};
+    std::vector<bool> is_remapped(source_children.size());
+    for (const auto& [_, remap] : remap_map) {
+      if (!remap.index.IsValid()) {
+        continue;
       }
+      const auto source_idx = remap.index.GetIndex();
+      const auto& source_type = source_children[source_idx].second;
+      // if the type is nested and a mapping for it is given - recurse
+      auto target_type = HasMappedChildren(source_type) && remap.child_remaps
+                           ? RemapCast(source_type, *remap.child_remaps)
+                           : remap.target_type;
+      auto& [child_name, child_type] = new_source_children[source_idx];
+      if (is_remapped[source_idx] && child_type != target_type) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("Can't remap ", SQLQuotedIdentifier::ToString(child_name),
+                  " to both ", child_type.ToString(), " and ",
+                  target_type.ToString()));
+      }
+      child_type = std::move(target_type);
+      is_remapped[source_idx] = true;
     }
     return new_source_children;
   }
 
   static LogicalType RemapCast(const LogicalType& type,
                                const identifier_map_t<RemapEntry>& remap_map) {
-    irs::containers::FlatHashMap<idx_t, std::string> source_name_map;
-    for (auto& entry : remap_map) {
-      if (entry.second.index.IsValid()) {
-        source_name_map.emplace(entry.second.index.GetIndex(), entry.first);
-      }
-    }
-
     child_list_t<LogicalType> source_children;
     switch (type.id()) {
       case LogicalTypeId::STRUCT:
@@ -595,7 +622,7 @@ struct RemapEntry {
           ERR_MSG("Can't RemapCast for type '", type.ToString(), "'"));
     }
     return LogicalType::ConstructNestedType(
-      type, RemapCastChildren(source_children, remap_map, source_name_map));
+      type, RemapCastChildren(source_children, remap_map));
   }
 };
 

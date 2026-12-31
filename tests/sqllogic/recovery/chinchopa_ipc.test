@@ -1,0 +1,60 @@
+control substitution on
+
+statement ok
+COPY (SELECT ''::BLOB AS ipc) TO '${__TEST_DIR__}/no_replay.arrows' (FORMAT BLOB);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/no_replay.arrows');
+----
+db error: ERROR: Expected Schema Arrow IPC message but got end of stream
+
+
+statement ok
+SET arrow_output_version = '1.5';
+
+statement ok
+SET arrow_lossless_conversion = false;
+
+statement ok
+COPY (
+    SELECT ipc FROM to_arrow_ipc((
+        SELECT 3.22::DECIMAL(4,2) AS tip, -9001.123::DECIMAL(9,3) AS pudge_mmr,
+               123456789012345.678::DECIMAL(18,3) AS chinchopa_mmr,
+               '03:22:05.123456789'::TIME_NS AS hook, '03:22:05+03'::TIMETZ AS dodge
+    ), compression := 'zstd', compression_level := 2)
+) TO '${__TEST_DIR__}/chinchopa.arrows' (FORMAT BLOB);
+
+query
+SELECT tip, pudge_mmr, chinchopa_mmr, hook = '03:22:05.123456789'::TIME_NS AS precise, dodge
+FROM read_arrow('${__TEST_DIR__}/chinchopa.arrows');
+----
+tip	pudge_mmr	chinchopa_mmr	precise	dodge
+3.22	-9001.123	123456789012345.678	t	03:22:05
+
+statement ok
+COPY (
+    SELECT ipc FROM to_arrow_ipc((SELECT 322 AS pings)) WHERE NOT header
+) TO '${__TEST_DIR__}/no_draft.arrows' (FORMAT BLOB);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/no_draft.arrows');
+----
+db error: ERROR: Expected Schema Arrow IPC message but got RecordBatch
+
+
+statement ok
+SET arrow_output_list_view = true;
+
+statement error
+SELECT * FROM to_arrow_ipc((SELECT [322, 420] AS hooks));
+----
+db error: ERROR: Arrow IPC output does not support the Arrow view type "+vl" in column "hooks", reset arrow_output_version or the arrow view settings
+
+
+statement ok
+SET arrow_large_buffer_size = true;
+
+statement error
+SELECT * FROM to_arrow_ipc((SELECT [322, 420] AS hooks));
+----
+db error: ERROR: Arrow IPC output does not support the Arrow view type "+vL" in column "hooks", reset arrow_output_version or the arrow view settings

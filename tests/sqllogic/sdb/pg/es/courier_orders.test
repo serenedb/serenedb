@@ -1,0 +1,38 @@
+statement ok
+CALL es_create_index('courier_orders', '{"mappings":{"properties":{"cargo":{"type":"keyword"}}}}');
+
+statement error
+SELECT * FROM es_bulk('courier_orders', '');
+----
+db error: ERROR: no requests added
+
+
+statement error
+INSERT INTO es.courier_orders SELECT * FROM es_bulk('courier_orders',
+  '{"index":{"_id":"Pudge"}}' || chr(10) || '{"cargo":"' || repeat('g', 270000) || '"}' || chr(10) ||
+  '{"index":{"_id":"Lion"}}' || chr(10) || '{"create":{}}' || chr(10) ||
+  '{"index":{"_id":"Chinchopa"}}' || chr(10));
+----
+db error: ERROR: Malformed action/metadata line [6]: document is missing
+
+
+query
+SELECT count(*) AS delivered FROM es.courier_orders;
+----
+delivered
+0
+
+statement count 2
+INSERT INTO es.courier_orders SELECT * FROM es_bulk('courier_orders',
+  '{"index":{"_id":"Pudge"}}' || chr(10) || '{"cargo":"' || repeat('g', 270000) || '"}' || chr(10) ||
+  '{"index":{"_id":"Lion"}}' || chr(10) || '{"create":{}}' || chr(10));
+
+query
+SELECT _id, length(cargo) AS letters FROM es.courier_orders ORDER BY _id;
+----
+_id	letters
+Lion	NULL
+Pudge	270000
+
+statement ok
+CALL es_drop_index('courier_orders');

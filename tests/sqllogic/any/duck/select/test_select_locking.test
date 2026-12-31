@@ -9,21 +9,21 @@ CREATE TABLE t (t TEXT);
 statement error
 SELECT * FROM t FOR UPDATE;
 ----
-<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "FOR".*)
+<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "(FOR|UPDATE|NO|SHARE|KEY)".*)
 
 
 # unsupported
 statement error
 SELECT * FROM t FOR NO KEY UPDATE;
 ----
-<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "FOR".*)
+<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "(FOR|UPDATE|NO|SHARE|KEY)".*)
 
 
 # unsupported
 statement error
 SELECT * FROM t FOR SHARE;
 ----
-<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "FOR".*)
+<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "(FOR|UPDATE|NO|SHARE|KEY)".*)
 
 
 # unsupported

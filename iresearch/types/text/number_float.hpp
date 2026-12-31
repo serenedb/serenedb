@@ -26,6 +26,7 @@
 #define FMT_ZMIJ_ONLY
 #endif
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 
 #include <bit>
 #include <cstdint>
@@ -57,7 +58,7 @@ constexpr Tables MakeTables() {
   return t;
 }
 
-alignas(64) inline constexpr Tables TABLES = MakeTables();
+ABSL_CACHELINE_ALIGNED inline constexpr Tables TABLES = MakeTables();
 
 template<typename T>
 struct Traits;

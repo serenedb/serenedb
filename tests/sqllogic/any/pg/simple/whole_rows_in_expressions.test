@@ -75,12 +75,12 @@ other	t
 # A table of an outer query comes before a column with its name
 
 query
-SELECT wre.a, (SELECT wre.* IS DISTINCT FROM n.* FROM wre_new AS n WHERE n.a = wre.a) AS changed, (SELECT (wre.*)::text FROM (SELECT 5 AS wre) AS q) AS as_text, (SELECT ROW(wre.*, q.z) = ROW(wre.a, wre.b, 5) FROM (SELECT 5 AS z) AS q) AS and_more FROM wre ORDER BY wre.a;
+SELECT wre.a, (SELECT wre.* IS DISTINCT FROM n.* FROM wre_new AS n WHERE n.a = wre.a) AS changed, (SELECT to_json(wre.*)::text FROM (SELECT 5 AS wre) AS q) AS document, (SELECT ROW(wre.*, q.z) = ROW(wre.a, wre.b, 5) FROM (SELECT 5 AS z) AS q) AS and_more FROM wre ORDER BY wre.a;
 ----
-a	changed	as_text	and_more
-1	f	(1,x)	t
-2	t	(2,)	NULL
-3	NULL	(3,z)	t
+a	changed	document	and_more
+1	f	{"a":1,"b":"x"}	t
+2	t	{"a":2,"b":null}	NULL
+3	NULL	{"a":3,"b":"z"}	t
 
 
 query

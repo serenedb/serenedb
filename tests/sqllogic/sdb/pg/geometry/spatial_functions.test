@@ -298,6 +298,50 @@ v
 16
 
 query
+SELECT n, ST_Area(ST_Union_Agg(g)) AS area, ST_Area(ST_MemUnion_Agg(g)) AS mem_area
+FROM (
+    SELECT n, CASE WHEN i < n THEN ST_MakeEnvelope(i, 0, i + 2, 1) END AS g
+    FROM (VALUES (0), (1), (8), (13)) sizes(n) CROSS JOIN range(14) r(i)
+) t
+GROUP BY n ORDER BY n;
+----
+n	area	mem_area
+0	NULL	NULL
+1	2	2
+8	9	9
+13	14	14
+
+query
+SELECT count(*) AS n
+FROM (
+    SELECT ST_Union_Agg('POINT(2 3)'::GEOMETRY) OVER () AS g
+    FROM range(4097)
+) t
+WHERE ST_AsText(g) = 'POINT (2 3)';
+----
+n
+4097
+
+query
+SELECT ST_AsText(ST_Union_Agg('POINT(2 3)'::GEOMETRY)) AS same_point,
+       ST_NumGeometries(ST_MemUnion_Agg(ST_Point(i % 4, 0))) AS unique_points
+FROM range(4097) r(i);
+----
+same_point	unique_points
+POINT (2 3)	4
+
+query
+SELECT count(*) AS wrong
+FROM (
+    SELECT i, ST_Union_Agg(ST_Point(i, 0)) OVER (ORDER BY i ROWS 36 PRECEDING) AS g
+    FROM range(96) r(i)
+) t
+WHERE ST_NumGeometries(g) IS DISTINCT FROM least(i + 1, 37);
+----
+wrong
+0
+
+query
 SELECT ST_Area(ST_MemUnion_Agg(g)) AS v FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) t(g);
 ----
 v

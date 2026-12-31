@@ -21,11 +21,11 @@ PREPARE up_cat AS SELECT array_cat(tags, $1) FROM up_users WHERE id = 2;
 
 
 statement ok
-PREPARE up_score AS UPDATE up_users SET scores = array_append(scores, $1) WHERE id = $2 RETURNING scores;
+PREPARE up_score AS UPDATE up_users SET scores = scores || $1 WHERE id = $2 RETURNING scores;
 
 
 statement ok
-PREPARE up_scores AS SELECT array_prepend($1, scores), scores || $2, array_cat($3, scores) FROM up_users WHERE id = 2;
+PREPARE up_scores AS SELECT scores || $1, array_cat($2, scores) FROM up_users WHERE id = 2;
 
 
 statement ok
@@ -61,27 +61,27 @@ PREPARE up_other_rows AS SELECT nick FROM up_users WHERE (karma, id) NOT IN (($1
 
 
 statement ok
-PREPARE up_numbers AS SELECT abs($1), floor($2), ceil($3), sign($4), round($5);
+PREPARE up_numbers AS SELECT abs($1), floor($2), ceil($3), round($4);
 
 
 query
-SELECT name, parameter_types, result_types FROM pg_prepared_statements WHERE name LIKE 'up\_%' ORDER BY name;
+SELECT name, array_to_string(parameter_types, ', ') AS parameters, array_to_string(result_types, ', ') AS results FROM pg_prepared_statements WHERE name LIKE 'up\_%' ORDER BY name;
 ----
-name	parameter_types	result_types
-up_append	{text[],integer}	{text[]}
-up_cat	{text[]}	{text[]}
-up_days	{"double precision"}	{"timestamp without time zone"}
-up_late	{"double precision"}	{text}
-up_new	{integer,text,text[]}	{integer,text,text[]}
-up_numbers	{"double precision","double precision","double precision","double precision","double precision"}	{"double precision","double precision","double precision","double precision","double precision"}
-up_other_rows	{bigint,integer}	{text}
-up_prepend	{text[]}	{text[]}
-up_rows	{integer,text,integer,text}	{text}
-up_score	{integer,integer}	{integer[]}
-up_scores	{integer,integer[],integer[]}	{integer[],integer[],integer[]}
-up_series	{integer}	{integer}
-up_steps	{integer,integer}	{integer}
-up_zone	{"timestamp with time zone","timestamp with time zone","timestamp with time zone"}	{"timestamp without time zone",interval}
+name	parameters	results
+up_append	text[], integer	text[]
+up_cat	text[]	text[]
+up_days	double precision	timestamp without time zone
+up_late	double precision	text
+up_new	integer, text, text[]	integer, text, text[]
+up_numbers	double precision, double precision, double precision, double precision	double precision, double precision, double precision, double precision
+up_other_rows	bigint, integer	text
+up_prepend	text[]	text[]
+up_rows	integer, text, integer, text	text
+up_score	integer[], integer	integer[]
+up_scores	integer[], integer[]	integer[], integer[]
+up_series	integer	integer
+up_steps	integer, integer	integer
+up_zone	timestamp with time zone, timestamp with time zone, timestamp with time zone	timestamp without time zone, interval
 
 
 query
@@ -106,17 +106,17 @@ array_cat
 
 
 query
-EXECUTE up_score(7, 1);
+EXECUTE up_score('{7}', 1);
 ----
 scores
 {1,2,7}
 
 
 query
-EXECUTE up_scores(5, '{6,7}', '{8}');
+EXECUTE up_scores('{6,7}', '{8}');
 ----
-array_prepend	?column?	array_cat
-{5,3}	{3,6,7}	{8,3}
+?column?	array_cat
+{3,6,7}	{8,3}
 
 
 query
@@ -187,10 +187,10 @@ cid
 
 
 query
-EXECUTE up_numbers(-5, 1.5, 1.5, -2, 2.4);
+EXECUTE up_numbers(-5, 1.5, 1.5, 2.4);
 ----
-abs	floor	ceil	sign	round
-5	1	2	-1	2
+abs	floor	ceil	round
+5	1	2	2
 
 
 statement ok

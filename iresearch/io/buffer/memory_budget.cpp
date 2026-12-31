@@ -70,6 +70,7 @@ idx_t SharedBudget::TrySetLimit(idx_t bytes) noexcept {
   if (const auto too_much = missing(); too_much != 0) {
     return too_much;
   }
+  SDB_PARK_ONCE_ON_FAILURE("budget_before_limit");
   const auto previous = _limit.exchange(bytes);
   const auto charged_since = missing();
   if (charged_since != 0) {

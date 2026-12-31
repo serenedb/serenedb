@@ -11,15 +11,26 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <span>
 #include <vector>
 
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
 
 namespace duckdb {
+
+inline std::vector<idx_t> PercentileOrder(std::span<const double> percentiles) {
+  auto order = irs::Indexes<idx_t>(percentiles.size());
+  absl::c_sort(order, [&](idx_t lhs, idx_t rhs) {
+    return percentiles[lhs] < percentiles[rhs];
+  });
+  return order;
+}
 
 // Avoid using naked Values in inner loops...
 struct QuantileValue {

@@ -33,6 +33,7 @@
 #include "iresearch/vector/list.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/quantile_helpers.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
@@ -190,23 +191,16 @@ struct ReservoirQuantileState {
 };
 
 struct ReservoirQuantileBindData : public FunctionData {
-  ReservoirQuantileBindData() : decimal_type(LogicalType::INVALID) {}
-  ReservoirQuantileBindData(double quantile_p, idx_t sample_size_p)
-    : quantiles(1, quantile_p),
-      sample_size(sample_size_p),
-      decimal_type(LogicalType::INVALID) {}
-
   ReservoirQuantileBindData(std::vector<double> quantiles_p,
-                            idx_t sample_size_p)
+                            idx_t sample_size_p,
+                            LogicalType decimal_type_p = LogicalType::INVALID)
     : quantiles(std::move(quantiles_p)),
+      order(PercentileOrder(quantiles)),
       sample_size(sample_size_p),
-      decimal_type(LogicalType::INVALID) {}
+      decimal_type(std::move(decimal_type_p)) {}
 
   std::unique_ptr<FunctionData> Copy() const override {
-    auto result =
-      std::make_unique<ReservoirQuantileBindData>(quantiles, sample_size);
-    result->decimal_type = decimal_type;
-    return std::move(result);
+    return std::make_unique<ReservoirQuantileBindData>(*this);
   }
 
   bool Equals(const FunctionData& other_p) const override {
@@ -226,16 +220,19 @@ struct ReservoirQuantileBindData : public FunctionData {
 
   static std::unique_ptr<FunctionData> Deserialize(
     Deserializer& deserializer, BoundAggregateFunction& function) {
-    auto result = std::make_unique<ReservoirQuantileBindData>();
-    deserializer.ReadProperty(100, "quantiles", result->quantiles);
-    deserializer.ReadProperty(101, "sample_size", result->sample_size);
-    result->decimal_type =
+    auto quantiles =
+      deserializer.ReadProperty<std::vector<double>>(100, "quantiles");
+    const auto sample_size =
+      deserializer.ReadProperty<idx_t>(101, "sample_size");
+    auto decimal_type =
       deserializer.ReadPropertyWithExplicitDefault<LogicalType>(
         102, "decimal_type", LogicalType::INVALID);
-    return std::move(result);
+    return std::make_unique<ReservoirQuantileBindData>(
+      std::move(quantiles), sample_size, std::move(decimal_type));
   }
 
   std::vector<double> quantiles;
+  std::vector<idx_t> order;
   idx_t sample_size;
   LogicalType decimal_type;
 };
@@ -390,11 +387,13 @@ struct ReservoirQuantileListOperation : public ReservoirQuantileOperation {
     auto& entry = target;
     entry.offset = ridx;
     entry.length = bind_data.quantiles.size();
-    for (size_t q = 0; q < entry.length; ++q) {
-      const auto& quantile = bind_data.quantiles[q];
-      auto offset = (idx_t)((double)(state.count - 1) * quantile);
-      SelectOffset(state.sample, state.count, offset);
+    const auto last = static_cast<double>(state.count - 1);
+    idx_t begin = 0;
+    for (const auto q : bind_data.order) {
+      const auto offset = static_cast<idx_t>(last * bind_data.quantiles[q]);
+      SelectOffset(state.sample + begin, state.count - begin, offset - begin);
       rdata[ridx + q] = state.sample[offset];
+      begin = offset;
     }
 
     ListVector::SetListSize(finalize_data.result, entry.offset + entry.length);

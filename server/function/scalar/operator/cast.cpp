@@ -152,9 +152,6 @@ static std::unique_ptr<FunctionLocalState> CastInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
   auto& cast_data = downCast<CastFunctionData>(*bind_data);
-  if (!cast_data.bound_cast.HasInitLocalState()) {
-    return nullptr;
-  }
   auto context_ptr = state.root.executor->HasContext()
                        ? &state.root.executor->GetContext()
                        : nullptr;

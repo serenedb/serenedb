@@ -200,7 +200,7 @@ CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
 
 CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context) {
   return ParseCreateroleSelfGrant(
-    duckdb::Settings::Get<"createrole_self_grant", std::string>(context));
+    duckdb::Settings::Get<duckdb::CreateroleSelfGrantSetting>(context));
 }
 
 }  // namespace sdb
@@ -552,35 +552,32 @@ void MaxLogicalReplicationWorkersSetting::OnSet(SettingCallbackInfo&,
   sdb::replication::WorkerSlots::Get().SetLimit(input.GetValue<uint32_t>());
 }
 
-namespace {
-
-void SetCreateroleSelfGrant(SettingCallbackInfo&, Value& input) {
+void CreateroleSelfGrantSetting::OnSet(SettingCallbackInfo&, Value& input) {
   sdb::ParseCreateroleSelfGrant(input.ToString());
 }
 
-void SetHba(SettingCallbackInfo& info, Value& input) {
+void HbaSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   SetAuthText(info, input, "hba ruleset",
               sdb::network::pg::hba::SetHbaFromTextString);
 }
 
-void SetIdent(SettingCallbackInfo& info, Value& input) {
+void SdbIdentSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   SetAuthText(info, input, "ident map",
               sdb::network::pg::hba::SetIdentFromTextString);
 }
 
-void SetJwtClaims(SettingCallbackInfo& info, Value& input) {
+void RequestJwtClaimsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (info.only_checks) {
     return;
   }
   const auto claims = sdb::ConnectionContext::Get(*info.context).LoginClaims();
   if (!claims.empty() && input.ToString() != claims) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
-      ERR_MSG("parameter \"", info.option.name, "\" cannot be changed"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                    ERR_MSG("parameter \"", Name, "\" cannot be changed"));
   }
 }
 
-void SetRole(SettingCallbackInfo& info, Value& input) {
+void RoleSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (info.only_checks) {
     return;
   }
@@ -601,7 +598,12 @@ void SetRole(SettingCallbackInfo& info, Value& input) {
   conn.ChooseRole(role.header.oid);
 }
 
-void SetSessionAuthorization(SettingCallbackInfo& info, Value& input) {
+Value SessionAuthorizationSetting::GetDefault() {
+  return Value{irs::StaticStrings::kDefaultUser};
+}
+
+void SessionAuthorizationSetting::OnSet(SettingCallbackInfo& info,
+                                        Value& input) {
   if (info.only_checks) {
     return;
   }
@@ -609,7 +611,7 @@ void SetSessionAuthorization(SettingCallbackInfo& info, Value& input) {
   const auto login = conn.Session().LoggedIn().role;
   if (info.is_reset) {
     conn.SetSessionRole(login);
-    sdb::SessionSettings::Reset(*info.context, "role", info.scope);
+    sdb::SessionSettings::Reset(*info.context, RoleSetting::Name, info.scope);
     return;
   }
   const auto name = input.ToString();
@@ -620,10 +622,8 @@ void SetSessionAuthorization(SettingCallbackInfo& info, Value& input) {
       .Require(name);
   }
   conn.SetSessionRole(role);
-  conn.SetSetting("role", "none");
+  conn.SetSetting(RoleSetting::Name, "none");
 }
-
-}  // namespace
 
 namespace {
 
@@ -705,48 +705,10 @@ struct NamedVariable {
 constexpr duckdb::SettingAccess kUserSetting{duckdb::SettingContext::USER};
 constexpr duckdb::SettingAccess kSuperuserSetting{
   duckdb::SettingContext::SUPERUSER};
-constexpr duckdb::SettingAccess kSessionIdentitySetting{
-  duckdb::SettingContext::USER, false, true, true};
-constexpr duckdb::SettingAccess kHiddenInternalSetting{
-  duckdb::SettingContext::INTERNAL, false, true};
-constexpr duckdb::SettingAccess kSecretSetting{
-  .context = duckdb::SettingContext::SUPERUSER, .secret = true};
 [[maybe_unused]] constexpr duckdb::SettingAccess kHiddenSetting{
   duckdb::SettingContext::SUPERUSER, false, true};
 
 constexpr NamedVariable kSettings[] = {
-  {
-    "hba",
-    {
-      kSecretSetting,
-      LogicalTypeId::VARCHAR,
-      "Host-based authentication ruleset (pg_hba.conf syntax) as a single "
-      "string: one rule per line, first match wins, applied to connections "
-      "opened after the SET. An un-removable local + loopback rule for the "
-      "bootstrap superuser is force-prepended so a bad ruleset cannot lock "
-      "you out; it asks for the superuser's password once it has one. An "
-      "empty value restores the default (SCRAM for every role). "
-      "Server-global.",
-      [] { return duckdb::Value{""}; },
-      duckdb::SetHba,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    "sdb_ident",
-    {
-      kSecretSetting,
-      LogicalTypeId::VARCHAR,
-      "User name maps (pg_ident.conf syntax) as a single string: one "
-      "\"map system-user role\" line per mapping, used by the map= option "
-      "of ident, peer, cert, oauth and jwt rules in hba; applied to "
-      "connections opened after the SET. Empty means no maps. "
-      "Server-global.",
-      [] { return duckdb::Value{""}; },
-      duckdb::SetIdent,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
 #ifdef SDB_FAULT_INJECTION
   {
     "sdb_faults",
@@ -834,73 +796,6 @@ constexpr NamedVariable kSettings[] = {
       "report in time is returned with no frames. Default: 100.",
       [] { return duckdb::Value::UINTEGER(100); },
       duckdb::StackTraceTimeout,
-    },
-  },
-  {
-    "createrole_self_grant",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Sets whether a CREATEROLE user automatically grants the role to "
-      "themselves, and with which options.",
-      [] { return duckdb::Value{""}; },
-      duckdb::SetCreateroleSelfGrant,
-    },
-  },
-  {
-    "password_encryption",
-    {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "Chooses the algorithm for encrypting passwords.",
-      [] { return duckdb::Value{"scram-sha-256"}; },
-      duckdb::OneOfEnum<PasswordEncryption>,
-      duckdb::SetScope::AUTOMATIC,
-      duckdb::SettingNumber<PasswordEncryption>,
-    },
-  },
-  {
-    "role",
-    {
-      .access = kSessionIdentitySetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Sets the current role.",
-      .default_value = [] { return duckdb::Value{"none"}; },
-      .set_callback = duckdb::SetRole,
-    },
-  },
-  {
-    "session_authorization",
-    {
-      .access = kSessionIdentitySetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Sets the current session's user name.",
-      .default_value =
-        [] { return duckdb::Value{irs::StaticStrings::kDefaultUser}; },
-      .set_callback = duckdb::SetSessionAuthorization,
-    },
-  },
-  {
-    "request.jwt.claims",
-    {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "The claims of the token the session logged in with, as JSON, "
-        "which such a session cannot change. Other sessions may set it.",
-      .default_value =
-        [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
-      .set_callback = duckdb::SetJwtClaims,
-    },
-  },
-  {
-    "is_superuser",
-    {
-      kHiddenInternalSetting,
-      LogicalTypeId::BOOLEAN,
-      "Shows whether the current session's user is a superuser.",
-      [] { return duckdb::Value{true}; },
-      nullptr,
     },
   },
 };

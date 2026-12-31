@@ -14,12 +14,17 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 
+#include <algorithm>
+#include <array>
+
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -29,111 +34,6 @@
 #include "iresearch/vector/struct.hpp"
 
 namespace duckdb {
-
-template<typename T>
-static bool EqualsFloat(T left, T right) {
-  if (Value::IsNan(left) && Value::IsNan(right)) [[unlikely]] {
-    return true;
-  }
-  return left == right;
-}
-
-template<>
-bool Equals::Operation(const float& left, const float& right) {
-  return EqualsFloat<float>(left, right);
-}
-
-template<>
-bool Equals::Operation(const double& left, const double& right) {
-  return EqualsFloat<double>(left, right);
-}
-
-template<typename T>
-static bool GreaterThanFloat(T left, T right) {
-  // handle nans
-  // nan is always bigger than everything else
-  bool left_is_nan = Value::IsNan(left);
-  bool right_is_nan = Value::IsNan(right);
-  // if right is nan, there is no number that is bigger than right
-  if (right_is_nan) [[unlikely]] {
-    return false;
-  }
-  // if left is nan, but right is not, left is always bigger
-  if (left_is_nan) [[unlikely]] {
-    return true;
-  }
-  return left > right;
-}
-
-template<>
-bool GreaterThan::Operation(const float& left, const float& right) {
-  return GreaterThanFloat<float>(left, right);
-}
-
-template<>
-bool GreaterThan::Operation(const double& left, const double& right) {
-  return GreaterThanFloat<double>(left, right);
-}
-
-template<typename T>
-static bool GreaterThanEqualsFloat(T left, T right) {
-  // handle nans
-  // nan is always bigger than everything else
-  bool left_is_nan = Value::IsNan(left);
-  bool right_is_nan = Value::IsNan(right);
-  // if right is nan, there is no bigger number
-  // we only return true if left is also nan (in which case the numbers are
-  // equal)
-  if (right_is_nan) [[unlikely]] {
-    return left_is_nan;
-  }
-  // if left is nan, but right is not, left is always bigger
-  if (left_is_nan) [[unlikely]] {
-    return true;
-  }
-  return left >= right;
-}
-
-template<>
-bool GreaterThanEquals::Operation(const float& left, const float& right) {
-  return GreaterThanEqualsFloat<float>(left, right);
-}
-
-template<>
-bool GreaterThanEquals::Operation(const double& left, const double& right) {
-  return GreaterThanEqualsFloat<double>(left, right);
-}
-
-template<typename T>
-static int8_t ComparatorFloat(T left, T right) {
-  bool left_is_nan = Value::IsNan(left);
-  bool right_is_nan = Value::IsNan(right);
-  if (left_is_nan || right_is_nan) [[unlikely]] {
-    if (left_is_nan && right_is_nan) {
-      return Comparator::VALUES_ARE_EQUAL;
-    }
-    // NaN is bigger than anything
-    return left_is_nan ? Comparator::LEFT_IS_GREATER
-                       : Comparator::RIGHT_IS_GREATER;
-  }
-  if (left < right) {
-    return Comparator::RIGHT_IS_GREATER;
-  }
-  if (left > right) {
-    return Comparator::LEFT_IS_GREATER;
-  }
-  return Comparator::VALUES_ARE_EQUAL;
-}
-
-template<>
-int8_t Comparator::Operation(const float& left, const float& right) {
-  return ComparatorFloat<float>(left, right);
-}
-
-template<>
-int8_t Comparator::Operation(const double& left, const double& right) {
-  return ComparatorFloat<double>(left, right);
-}
 
 //===--------------------------------------------------------------------===//
 // Fast path: direct BinaryExecutor for primitive types (single pass, no
@@ -926,38 +826,51 @@ static void DistinctExecuteConstantRightLoop(const T* IRS_RESTRICT ldata,
   }
 }
 
-template<typename T>
-static constexpr bool COMPARES_FLAT =
-  std::is_integral_v<T> && sizeof(T) >= sizeof(int32_t);
-
 template<typename T, typename RIGHT>
 static void CompareFlat(const T* IRS_RESTRICT ldata, const RIGHT right,
-                        int8_t* IRS_RESTRICT result_data, const idx_t count) {
+                        int8_t* IRS_RESTRICT orders, const idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     const T rvalue = right(i);
-    result_data[i] =
-      static_cast<int8_t>((ldata[i] >= rvalue) + (ldata[i] > rvalue) - 1);
+    const auto is_greater = CompareInLoop<GreaterThan>(ldata[i], rvalue);
+    if constexpr (std::is_integral_v<T>) {
+      orders[i] = static_cast<int8_t>((ldata[i] >= rvalue) + is_greater - 1);
+    } else {
+      orders[i] = static_cast<int8_t>(
+        is_greater - CompareInLoop<GreaterThan>(rvalue, ldata[i]));
+    }
   }
 }
 
-template<typename T, typename OP, bool LEFT_FLAT>
-static void DistinctExecuteConstantRight(const UnifiedVectorFormat& ldata,
-                                         const T& rvalue, int8_t* result_data,
-                                         idx_t count) {
-  const auto lvalues = UnifiedVectorFormat::GetData<T>(ldata);
-  if constexpr (LEFT_FLAT && COMPARES_FLAT<T>) {
-    if (ldata.validity.CannotHaveNull()) {
-      CompareFlat(
-        lvalues, [rvalue](idx_t) { return rvalue; }, result_data, count);
-      return;
-    }
+template<typename OP>
+static void OrderNulls(const ValidityMask& lmask, const ValidityMask& rmask,
+                       const bool right_is_constant,
+                       int8_t* IRS_RESTRICT orders, const idx_t count) {
+  if (lmask.CannotHaveNull() && rmask.CannotHaveNull()) {
+    return;
   }
-  if (ldata.validity.CanHaveNull()) {
-    DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT, true>(
-      lvalues, rvalue, result_data, *ldata.sel, count, ldata.validity);
-  } else {
-    DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT, false>(
-      lvalues, rvalue, result_data, *ldata.sel, count, ldata.validity);
+  const auto null_order = OP::template Operation<int8_t>(0, 0, true, false);
+  std::array<uint8_t, STANDARD_VECTOR_SIZE> lvalid;
+  std::array<uint8_t, STANDARD_VECTOR_SIZE> rvalid;
+  for (idx_t first = 0; first < count; first += STANDARD_VECTOR_SIZE) {
+    const auto rows = std::min<idx_t>(count - first, STANDARD_VECTOR_SIZE);
+    const auto read = [&](const ValidityMask& mask, bool is_constant,
+                          auto& valid) {
+      if (is_constant || mask.CannotHaveNull()) {
+        valid.fill(mask.RowIsValid(0));
+        return;
+      }
+      bitpacking::UnpackValues(
+        const_data_ptr_cast(mask.GetData() +
+                            first / ValidityMask::BITS_PER_VALUE),
+        0, valid.data(), rows, 1);
+    };
+    read(lmask, false, lvalid);
+    read(rmask, right_is_constant, rvalid);
+    for (idx_t i = 0; i < rows; i++) {
+      const auto order = orders[first + i] & -(lvalid[i] & rvalid[i]);
+      orders[first + i] =
+        static_cast<int8_t>(order + (rvalid[i] - lvalid[i]) * null_order);
+    }
   }
 }
 
@@ -974,50 +887,50 @@ static void DistinctExecuteConstant(const Vector& left, const Vector& right,
 }
 
 template<typename T, typename OP>
-static void DistinctExecuteLoop(const UnifiedVectorFormat& ldata,
-                                const UnifiedVectorFormat& rdata,
-                                int8_t* result_data, idx_t count) {
-  const auto lvalues = UnifiedVectorFormat::GetData<T>(ldata);
-  const auto rvalues = UnifiedVectorFormat::GetData<T>(rdata);
-  if constexpr (COMPARES_FLAT<T>) {
-    if (!ldata.sel->IsSet() && !rdata.sel->IsSet() &&
-        ldata.validity.CannotHaveNull() && rdata.validity.CannotHaveNull()) {
-      CompareFlat(
-        lvalues, [rvalues](idx_t i) { return rvalues[i]; }, result_data, count);
+static void DistinctExecute(const Vector& left, const Vector& right,
+                            Vector& result, idx_t count) {
+  const bool right_is_constant =
+    right.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+      right_is_constant) {
+    DistinctExecuteConstant<T, OP>(left, right, result);
+    return;
+  }
+  UnifiedVectorFormat ldata, rdata;
+  left.ToUnifiedFormat(ldata);
+  right.ToUnifiedFormat(rdata);
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  auto* const orders = FlatVector::GetDataMutable<int8_t>(result);
+  const auto* const lvalues = UnifiedVectorFormat::GetData<T>(ldata);
+  const auto* const rvalues = UnifiedVectorFormat::GetData<T>(rdata);
+  const bool right_is_null = right_is_constant && ConstantVector::IsNull(right);
+  if constexpr (COMPARES_ANY_BITS<T>) {
+    if (!ldata.sel->IsSet() && (right_is_constant || !rdata.sel->IsSet())) {
+      if (!right_is_constant) {
+        CompareFlat(
+          lvalues, [rvalues](idx_t i) { return rvalues[i]; }, orders, count);
+      } else if (!right_is_null) {
+        CompareFlat(
+          lvalues, [rvalue = *rvalues](idx_t) { return rvalue; }, orders,
+          count);
+      }
+      OrderNulls<OP>(ldata.validity, rdata.validity, right_is_constant, orders,
+                     count);
       return;
     }
   }
-  DistinctExecuteGenericLoop<T, OP>(lvalues, rvalues, result_data, ldata.sel,
+  if (right_is_constant && !right_is_null) {
+    irs::ResolveFlags(
+      {!ldata.sel->IsSet(), ldata.validity.CanHaveNull()},
+      [&]<bool LEFT_FLAT, bool LEFT_NULLS> {
+        DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT, LEFT_NULLS>(
+          lvalues, *rvalues, orders, *ldata.sel, count, ldata.validity);
+      });
+    return;
+  }
+  DistinctExecuteGenericLoop<T, OP>(lvalues, rvalues, orders, ldata.sel,
                                     rdata.sel, count, ldata.validity,
                                     rdata.validity);
-}
-
-template<typename T, typename OP>
-static void DistinctExecute(const Vector& left, const Vector& right,
-                            Vector& result, idx_t count) {
-  if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    DistinctExecuteConstant<T, OP>(left, right, result);
-  } else {
-    UnifiedVectorFormat ldata, rdata;
-    left.ToUnifiedFormat(ldata);
-    right.ToUnifiedFormat(rdata);
-    result.SetVectorType(VectorType::FLAT_VECTOR);
-    auto result_data = FlatVector::GetDataMutable<int8_t>(result);
-    if (right.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-        !ConstantVector::IsNull(right)) {
-      const auto& rvalue = *UnifiedVectorFormat::GetData<T>(rdata);
-      if (ldata.sel->IsSet()) {
-        DistinctExecuteConstantRight<T, OP, false>(ldata, rvalue, result_data,
-                                                   count);
-      } else {
-        DistinctExecuteConstantRight<T, OP, true>(ldata, rvalue, result_data,
-                                                  count);
-      }
-    } else {
-      DistinctExecuteLoop<T, OP>(ldata, rdata, result_data, count);
-    }
-  }
 }
 
 template<typename OP>

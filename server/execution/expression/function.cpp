@@ -245,28 +245,6 @@ static void VerifyNullHandling(const BoundFunctionExpression& expr,
   }
 }
 
-static idx_t SelectBooleanResult(Vector& result, const SelectionVector* sel,
-                                 idx_t count, SelectionVector* true_sel,
-                                 SelectionVector* false_sel) {
-  return UnaryExecutor::Select<bool>(
-    result, sel, count, [](bool value) { return value; }, true_sel, false_sel);
-}
-
-static void ExecuteConstantSelectFunction(const BoundFunctionExpression& expr,
-                                          DataChunk& args,
-                                          ExpressionState& state,
-                                          Vector& result) {
-  D_ASSERT(args.size() == 1);
-  result.SetVectorType(VectorType::CONSTANT_VECTOR);
-  ConstantVector::Validity(result).SetAllValid(1);
-
-  SelectionVector true_sel(1);
-  SelectionVector false_sel(1);
-  auto true_count =
-    expr.Function().Select(args, state, nullptr, &true_sel, &false_sel);
-  *ConstantVector::GetData<bool>(result) = true_count == 1;
-}
-
 void ExpressionExecutor::ExecuteArgument(ExpressionState& state, idx_t child,
                                          const SelectionVector* sel,
                                          idx_t count, Vector& result) {
@@ -345,8 +323,9 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
   if (!dictionary_executed) {
     if (expr.Function().HasFunctionCallback()) {
       expr.Function().Execute(arguments, *state, result);
-    } else if (all_constant && expr.Function().HasSelectCallback()) {
-      ExecuteConstantSelectFunction(expr, arguments, *state, result);
+    } else if (all_constant && expr.Function().HasMatchCallback()) {
+      const bool matches = expr.Function().Match(arguments, *state).Any();
+      result.Reference(Value::BOOLEAN(matches), count_t(1));
     } else {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -365,65 +344,47 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
   D_ASSERT(result.GetType() == expr.GetReturnType());
 }
 
-idx_t ExpressionExecutor::Select(const BoundFunctionExpression& expr,
-                                 ExpressionState* state,
-                                 const SelectionVector* sel, idx_t count,
-                                 SelectionVector* true_sel,
-                                 SelectionVector* false_sel) {
-  if (!expr.Function().HasSelectCallback()) {
-    return DefaultSelect(expr, state, sel, count, true_sel, false_sel);
-  }
-  state->intermediate_chunk.Reset();
-  auto& arguments = state->intermediate_chunk;
+RowMask ExpressionExecutor::Match(const BoundFunctionExpression& expr,
+                                  ExpressionState& state,
+                                  const SelectionVector* sel, idx_t count) {
+  state.intermediate_chunk.Reset();
+  auto& arguments = state.intermediate_chunk;
+  auto& function_state = downCast<ExecuteFunctionState>(state);
   if (expr.Function().GetLazyArguments()) {
-    downCast<ExecuteFunctionState>(*state).input_sel = sel;
+    function_state.input_sel = sel;
     arguments.SetCardinalityUnsafe(count);
-    return expr.Function().GetCallbacks().select_function(
-      arguments, *state, sel, true_sel, false_sel);
+    return expr.Function().GetCallbacks().match(arguments, state);
   }
-  bool all_constant = true;
-  if (expr.Function().GetStability() == FunctionStability::VOLATILE) {
-    all_constant = false;
-  }
-  auto default_null_handling = expr.Function().GetNullHandling() ==
-                               FunctionNullHandling::DEFAULT_NULL_HANDLING;
+  bool all_constant =
+    expr.Function().GetStability() != FunctionStability::VOLATILE;
+  const bool default_null_handling =
+    expr.Function().GetNullHandling() ==
+    FunctionNullHandling::DEFAULT_NULL_HANDLING;
   for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
-    D_ASSERT(state->types[i] == expr.GetChildren()[i]->GetReturnType());
-    Execute(*expr.GetChildren()[i], state->child_states[i].get(), sel, count,
-            arguments.data[i]);
-    if (arguments.data[i].GetVectorType() != VectorType::CONSTANT_VECTOR) {
+    auto& argument = arguments.data[i];
+    D_ASSERT(state.types[i] == expr.GetChildren()[i]->GetReturnType());
+    Execute(*expr.GetChildren()[i], state.child_states[i].get(), sel, count,
+            argument);
+    if (argument.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       all_constant = false;
-    } else if (default_null_handling &&
-               ConstantVector::IsNull(arguments.data[i])) {
-      Vector result(LogicalType::BOOLEAN);
-      ConstantVector::SetNull(result, count_t(1));
-      return SelectBooleanResult(result, sel, count, true_sel, false_sel);
+    } else if (default_null_handling && ConstantVector::IsNull(argument)) {
+      return RowMask(count, false);
     }
   }
   SetRowCount(arguments, all_constant ? 1 : count);
   arguments.Verify();
   if (all_constant) {
-    Vector result(LogicalType::BOOLEAN);
-    if (expr.Function().HasFunctionCallback()) {
-      expr.Function().Execute(arguments, *state, result);
-      result.FlattenAndSetConstant();
-    } else {
-      ExecuteConstantSelectFunction(expr, arguments, *state, result);
-    }
-    return SelectBooleanResult(result, sel, count, true_sel, false_sel);
+    return RowMask(count, expr.Function().Match(arguments, state).Any());
   }
-  auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
   if (expr.Function().HasFunctionCallback() &&
-      execute_function_state.MayExecuteDictionaryExpression(arguments)) {
+      function_state.MayExecuteDictionaryExpression(arguments)) {
     Vector result(LogicalType::BOOLEAN);
-    auto dictionary_executed =
-      execute_function_state.TryExecuteDictionaryExpression(expr, arguments,
-                                                            *state, result);
-    if (dictionary_executed) {
-      return SelectBooleanResult(result, sel, count, true_sel, false_sel);
+    if (function_state.TryExecuteDictionaryExpression(expr, arguments, state,
+                                                      result)) {
+      return RowMask::OfTrue(result, count);
     }
   }
-  return expr.Function().Select(arguments, *state, sel, true_sel, false_sel);
+  return expr.Function().Match(arguments, state);
 }
 
 }  // namespace duckdb

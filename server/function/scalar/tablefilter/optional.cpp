@@ -49,11 +49,8 @@ static void OptionalFilterFunction(DataChunk& args, ExpressionState& state,
   ConstantVector::GetData<bool>(result)[0] = true;
 }
 
-static idx_t OptionalFilterSelect(DataChunk& args, ExpressionState& state,
-                                  optional_ptr<const SelectionVector> sel,
-                                  optional_ptr<SelectionVector> true_sel,
-                                  optional_ptr<SelectionVector> false_sel) {
-  return SetAllTrueSelection(args.size(), sel, true_sel, false_sel);
+static RowMask MatchOptionalFilter(DataChunk& args, ExpressionState&) {
+  return RowMask(args.size(), true);
 }
 
 ScalarFunction OptionalFilterScalarFun::GetFunction(
@@ -61,7 +58,7 @@ ScalarFunction OptionalFilterScalarFun::GetFunction(
   ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN,
                       OptionalFilterFunction, TableFilterFunctions::Bind);
   func.GetSignature().GetParameter(0).SetName("col");
-  func.SetSelectCallback(OptionalFilterSelect);
+  func.SetMatchCallback(MatchOptionalFilter);
   func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   func.SetFilterPruneCallback(OptionalFilterScalarFun::FilterPrune);
   func.SetSerializeCallback(OptionalFilterSerialize);

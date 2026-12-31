@@ -108,22 +108,16 @@ static void SelectivityOptionalFilterSerialize(
                                              data.n_vectors_to_check);
 }
 
-struct SelectivityOptionalFilterLocalState : public FunctionLocalState {
+struct SelectivityOptionalFilterLocalState
+  : public SelectivityTrackingLocalState {
   SelectivityOptionalFilterLocalState(ClientContext& context,
                                       const Expression& child_filter_expr,
                                       idx_t n_vectors_to_check,
                                       float selectivity_threshold)
-    : stats(n_vectors_to_check, selectivity_threshold),
+    : SelectivityTrackingLocalState(n_vectors_to_check, selectivity_threshold),
       executor(context, child_filter_expr) {}
 
-  bool IsActive() const { return stats.IsActive(); }
-  void Update(idx_t accepted, idx_t processed) {
-    stats.Update(accepted, processed);
-  }
-
-  SelectivityStats stats;
   ExpressionExecutor executor;
-  SelectionVector result_sel;
 };
 
 static std::unique_ptr<FunctionLocalState>
@@ -139,31 +133,22 @@ SelectivityOptionalFilterInitLocalState(ExpressionState& state,
     data.selectivity_threshold);
 }
 
-static idx_t SelectivityOptionalFilterSelect(
-  DataChunk& args, ExpressionState& state,
-  optional_ptr<const SelectionVector> sel,
-  optional_ptr<SelectionVector> true_sel,
-  optional_ptr<SelectionVector> false_sel) {
+static RowMask MatchSelectivityOptionalFilter(DataChunk& args,
+                                              ExpressionState& state) {
+  const auto count = args.size();
   auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
   if (!local_state_ptr) {
-    return SetAllTrueSelection(args.size(), sel, true_sel, false_sel);
+    return RowMask(count, true);
   }
   auto& local_state =
     downCast<SelectivityOptionalFilterLocalState>(*local_state_ptr);
-  auto count = args.size();
   if (!local_state.IsActive()) {
     local_state.Update(0, 0);
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+    return RowMask(count, true);
   }
-
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
-  auto approved_count =
-    local_state.executor.SelectExpression(args, result_true_sel);
-  approved_count = TranslateSelection(count, sel, result_true_sel,
-                                      approved_count, true_sel, false_sel);
-  local_state.Update(approved_count, count);
-  return approved_count;
+  auto rows = local_state.executor.MatchExpression(args);
+  local_state.Update(rows.Count(), count);
+  return rows;
 }
 
 ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(
@@ -174,7 +159,7 @@ ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(
   func.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
   func.GetSignature().GetParameter(0).SetName("col");
   func.SetInitStateCallback(SelectivityOptionalFilterInitLocalState);
-  func.SetSelectCallback(SelectivityOptionalFilterSelect);
+  func.SetMatchCallback(MatchSelectivityOptionalFilter);
   func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   func.SetFilterPruneCallback(SelectivityOptionalFilterScalarFun::FilterPrune);
   func.SetSerializeCallback(SelectivityOptionalFilterSerialize);

@@ -12,22 +12,63 @@
 #pragma once
 
 #include <cstring>
+#include <type_traits>
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
+
+template<typename T>
+inline constexpr bool IS_WIDE_INTEGER =
+  std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>;
+
+template<typename T>
+inline constexpr bool COMPARES_ANY_BITS =
+  std::is_arithmetic_v<T> || IS_WIDE_INTEGER<T>;
+
+template<typename T>
+struct IntegerHalves {
+  explicit IntegerHalves(const T& value)
+    : lower(value.lower), upper(value.upper) {}
+
+  bool operator==(const IntegerHalves& other) const {
+    return ((lower ^ other.lower) |
+            (uint64_t(upper) ^ uint64_t(other.upper))) == 0;
+  }
+  bool operator>(const IntegerHalves& other) const {
+    return (upper > other.upper) |
+           ((upper == other.upper) & (lower > other.lower));
+  }
+
+  uint64_t lower;
+  decltype(T::upper) upper;
+};
+
+template<typename OP, typename T>
+IRS_FORCE_INLINE bool CompareInLoop(const T& left, const T& right) {
+  if constexpr (IS_WIDE_INTEGER<T>) {
+    return OP::Operation(IntegerHalves(left), IntegerHalves(right));
+  } else {
+    return OP::template Operation<T>(left, right);
+  }
+}
 
 //===--------------------------------------------------------------------===//
 // Comparison Operations
 //===--------------------------------------------------------------------===//
 struct Equals {
   template<typename T>
-  static bool Operation(const T& left, const T& right) {
-    return left == right;
+  static inline bool Operation(const T& left, const T& right) {
+    if constexpr (std::is_floating_point_v<T>) {
+      return (left == right) | ((left != left) & (right != right));
+    } else {
+      return left == right;
+    }
   }
 };
 struct NotEquals {
@@ -39,8 +80,12 @@ struct NotEquals {
 
 struct GreaterThan {
   template<typename T>
-  static bool Operation(const T& left, const T& right) {
-    return left > right;
+  static inline bool Operation(const T& left, const T& right) {
+    if constexpr (std::is_floating_point_v<T>) {
+      return (right == right) & !(right >= left);
+    } else {
+      return left > right;
+    }
   }
 };
 
@@ -83,29 +128,10 @@ struct Comparator {
 };
 
 template<>
-int8_t Comparator::Operation(const float& left, const float& right);
-template<>
-int8_t Comparator::Operation(const double& left, const double& right);
-template<>
 inline int8_t Comparator::Operation(const string_t& left,
                                     const string_t& right) {
   return string_t::StringComparisonOperators::Compare(left, right);
 }
-
-template<>
-bool Equals::Operation(const float& left, const float& right);
-template<>
-bool Equals::Operation(const double& left, const double& right);
-
-template<>
-bool GreaterThan::Operation(const float& left, const float& right);
-template<>
-bool GreaterThan::Operation(const double& left, const double& right);
-
-template<>
-bool GreaterThanEquals::Operation(const float& left, const float& right);
-template<>
-bool GreaterThanEquals::Operation(const double& left, const double& right);
 
 // Distinct semantics are from Postgres record sorting. NULL = NULL and not-NULL
 // < NULL Deferring to the non-distinct operations removes the need for further

@@ -19,13 +19,14 @@
 #include <string>
 
 #include "iresearch/utils/bits/count_zeros.hpp"
-#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/system/printer.hpp"
+#include "iresearch/vector/row_mask.hpp"
 
 namespace duckdb {
 
@@ -47,19 +48,14 @@ constexpr idx_t WORD_ROWS = 64;
 template<bool MAPPED>
 uint64_t MatchMask(const bool* matches, const sel_t* selection,
                    const idx_t first) {
-  using Flags = irs::simd::U8x32;
-  std::array<bool, WORD_ROWS> mapped;
-  const auto* flags = matches + first;
   if constexpr (MAPPED) {
+    std::array<bool, WORD_ROWS> mapped;
     for (idx_t i = 0; i < WORD_ROWS; i++) {
       mapped[i] = matches[selection[first + i]];
     }
-    flags = mapped.data();
+    return RowMask::Pack(mapped.data());
   }
-  const auto low = irs::simd::MoveMask(irs::simd::Load<Flags>(flags) != 0);
-  const auto high =
-    irs::simd::MoveMask(irs::simd::Load<Flags>(flags + sizeof(Flags)) != 0);
-  return uint64_t(low) | (uint64_t(high) << sizeof(Flags));
+  return RowMask::Pack(matches + first);
 }
 
 template<bool MAPPED, bool HAS_TRUE, bool HAS_FALSE>
@@ -155,16 +151,24 @@ template<idx_t SPARSE_ROWS>
 idx_t SelectMaskRows(const uint64_t* mask, idx_t count, sel_t* result,
                      auto row_of) {
   idx_t result_count = 0;
-  const auto write_word = [&](uint64_t bits, idx_t word) {
-    if (UnsafeNumericCast<idx_t>(std::popcount(bits)) <= SPARSE_ROWS) {
+  const auto write_word = [&](uint64_t bits, idx_t word) IRS_FORCE_INLINE {
+    auto first = UnsafeNumericCast<sel_t>(word * WORD_ROWS);
+    const auto rows = UnsafeNumericCast<idx_t>(std::popcount(bits));
+    if (rows <= SPARSE_ROWS) {
       for (; bits != 0; bits &= bits - 1) {
         result[result_count++] =
-          row_of(UnsafeNumericCast<sel_t>(word * 64 + std::countr_zero(bits)));
+          row_of(first + UnsafeNumericCast<sel_t>(std::countr_zero(bits)));
       }
       return;
     }
-    for (auto first = UnsafeNumericCast<sel_t>(word * 64); bits != 0;
-         bits >>= 8, first += 8) {
+    if (rows == WORD_ROWS) {
+      for (idx_t j = 0; j < WORD_ROWS; j++) {
+        result[result_count + j] = row_of(first + UnsafeNumericCast<sel_t>(j));
+      }
+      result_count += WORD_ROWS;
+      return;
+    }
+    for (; bits != 0; bits >>= 8, first += 8) {
       const auto& positions = SET_BIT_POSITIONS[bits & 0xFF];
       for (idx_t j = 0; j < 8; j++) {
         result[result_count + j] = row_of(first + positions[j]);

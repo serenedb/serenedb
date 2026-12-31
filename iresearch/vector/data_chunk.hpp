@@ -155,6 +155,9 @@ class DataChunk {
   //! Turning all Vectors into Dictionary Vectors, using 'sel'
   void Slice(const DataChunk& other, const SelectionVector& sel, idx_t count,
              idx_t col_offset = 0);
+  void SliceColumns(const DataChunk& other, const SelectionVector& sel,
+                    idx_t count, idx_t first_column, idx_t column_count,
+                    idx_t col_offset = 0);
   //! Slice all vectors from other.data from "offset..end"
   void Slice(const DataChunk& other, idx_t offset, idx_t end);
 

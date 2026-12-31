@@ -11,6 +11,8 @@
 
 #include "server/execution/expression/state.hpp"
 
+#include <algorithm>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -18,6 +20,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -69,6 +72,38 @@ ClientContext& ExpressionState::GetContext() {
               " in this context"));
   }
   return root.executor->GetContext();
+}
+
+static bool TakesRemainder(const Expression& operand) {
+  return ExpressionIterator::AnyNode(operand, [](const Expression& node) {
+    return node.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+           downCast<BoundFunctionExpression>(node)
+               .Function()
+               .GetPrimaryName() == "%";
+  });
+}
+
+void OperandState::AddOperand(const Expression& operand) {
+  AddChild(operand);
+  costs.push_back(operand.CanThrow() || operand.IsVolatile() ||
+                      TakesRemainder(operand)
+                    ? NEEDED_ROWS_ONLY
+                    : ExpressionHeuristics::Cost(operand));
+}
+
+bool OperandState::IsCheapOnAllRows(idx_t operand, idx_t needed_rows,
+                                    idx_t row_count) const {
+  static constexpr idx_t MAX_COST_PER_NEEDED_ROW = 256;
+  return costs[operand] * row_count <= needed_rows * MAX_COST_PER_NEEDED_ROW;
+}
+
+const SelectionVector& OperandState::Locate(
+  const RowMask& rows, optional_ptr<const SelectionVector> sel) {
+  if (located.Capacity() < rows.size()) {
+    located.Initialize(std::max<idx_t>(rows.size(), STANDARD_VECTOR_SIZE));
+  }
+  rows.Select(sel, &located, nullptr);
+  return located;
 }
 
 void ExpressionState::Verify(ExpressionExecutorState& root_executor) {

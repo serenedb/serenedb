@@ -21,70 +21,13 @@
 namespace duckdb {
 
 template<ExpressionType TYPE>
-void ComparisonFunction(DataChunk& args, ExpressionState& state,
-                        Vector& result) {
-  const auto& left = args.data[0];
-  const auto& right = args.data[1];
-
-  if constexpr (TYPE == ExpressionType::COMPARE_EQUAL) {
-    VectorOperations::Equals(left, right, result);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_NOTEQUAL) {
-    VectorOperations::NotEquals(left, right, result);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_LESSTHAN) {
-    VectorOperations::LessThan(left, right, result);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_GREATERTHAN) {
-    VectorOperations::GreaterThan(left, right, result);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_LESSTHANOREQUALTO) {
-    VectorOperations::LessThanEquals(left, right, result);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
-    VectorOperations::GreaterThanEquals(left, right, result);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_DISTINCT_FROM) {
-    VectorOperations::DistinctFrom(left, right, result);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-    VectorOperations::NotDistinctFrom(left, right, result);
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unknown comparison type!"));
-  }
+void ComparisonFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  VectorOperations::Compare(TYPE, args.data[0], args.data[1], result);
 }
 
 template<ExpressionType TYPE>
-idx_t ComparisonSelect(DataChunk& args, ExpressionState& state,
-                       optional_ptr<const SelectionVector> sel,
-                       optional_ptr<SelectionVector> true_sel,
-                       optional_ptr<SelectionVector> false_sel) {
-  const auto& left = args.data[0];
-  const auto& right = args.data[1];
-  auto count = args.size();
-
-  if constexpr (TYPE == ExpressionType::COMPARE_EQUAL) {
-    return VectorOperations::Equals(left, right, sel, count, true_sel,
-                                    false_sel);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_NOTEQUAL) {
-    return VectorOperations::NotEquals(left, right, sel, count, true_sel,
-                                       false_sel);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_LESSTHAN) {
-    return VectorOperations::LessThan(left, right, sel, count, true_sel,
-                                      false_sel);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_GREATERTHAN) {
-    return VectorOperations::GreaterThan(left, right, sel, count, true_sel,
-                                         false_sel);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_LESSTHANOREQUALTO) {
-    return VectorOperations::LessThanEquals(left, right, sel, count, true_sel,
-                                            false_sel);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
-    return VectorOperations::GreaterThanEquals(left, right, sel, count,
-                                               true_sel, false_sel);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_DISTINCT_FROM) {
-    return VectorOperations::DistinctFrom(left, right, sel, count, true_sel,
-                                          false_sel);
-  } else if constexpr (TYPE == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-    return VectorOperations::NotDistinctFrom(left, right, sel, count, true_sel,
-                                             false_sel);
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unknown comparison type!"));
-  }
+RowMask MatchComparison(DataChunk& args, ExpressionState&) {
+  return VectorOperations::Match(TYPE, args.data[0], args.data[1], args.size());
 }
 
 template<ExpressionType TYPE>
@@ -104,7 +47,7 @@ static ScalarFunction GetComparisonFunctionInternal(const std::string& name) {
   if constexpr (ComparisonAcceptsNulls(TYPE)) {
     comparison_fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   }
-  comparison_fun.SetSelectCallback(ComparisonSelect<TYPE>);
+  comparison_fun.SetMatchCallback(MatchComparison<TYPE>);
   return comparison_fun;
 }
 

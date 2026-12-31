@@ -8,7 +8,9 @@ target_sources(
         operations/generators.cpp
         operations/hash.cpp
         operations/is_distinct_from.cpp
+        operations/match.cpp
         operations/null.cpp
         operations/numeric_inplace.cpp
         operations/storage.cpp
+        row_mask.cpp
 )

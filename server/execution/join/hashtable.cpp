@@ -3818,13 +3818,13 @@ void JoinHashTable::ProbeAndSpill(ScanStructure& scan_structure,
   sel_t false_rows[STANDARD_VECTOR_SIZE];
   SelectionVector false_sel{false_rows, STANDARD_VECTOR_SIZE};
   const auto bits = radix_bits;
-  const auto true_count = UnaryExecutor::Select<hash_t>(
-    hashes, nullptr, probe_keys.size(),
-    [&](const hash_t hash) {
-      return current_partitions.RowIsValidUnsafe(
-        RadixPartitioning::ApplyMask(hash, bits));
-    },
-    &true_sel, &false_sel);
+  const auto true_count =
+    UnaryExecutor::Match<hash_t>(hashes, probe_keys.size(),
+                                 [&](const hash_t& hash) {
+                                   return current_partitions.RowIsValidUnsafe(
+                                     RadixPartitioning::ApplyMask(hash, bits));
+                                 })
+      .Select(nullptr, &true_sel, &false_sel);
 
   // can't probe these values right now, append to spill
   probe_spill.Append(spill_local, probe_chunk, hashes, false_sel,

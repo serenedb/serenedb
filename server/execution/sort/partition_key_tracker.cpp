@@ -149,8 +149,10 @@ void PartitionKeyTracker::CompareCandidates(const DataChunk& keys,
     Vector representative_slice(representatives.data[col_idx],
                                 candidate_rep_sel, candidate_count);
     const auto mismatch_count =
-      VectorOperations::DistinctFrom(input_slice, representative_slice, nullptr,
-                                     candidate_count, &mismatch_sel, nullptr);
+      VectorOperations::Match(ExpressionType::COMPARE_DISTINCT_FROM,
+                              input_slice, representative_slice,
+                              candidate_count)
+        .Select(nullptr, &mismatch_sel, nullptr);
     for (idx_t mismatch_idx = 0; mismatch_idx < mismatch_count;
          mismatch_idx++) {
       const auto candidate_idx = mismatch_sel.get_index_unsafe(mismatch_idx);

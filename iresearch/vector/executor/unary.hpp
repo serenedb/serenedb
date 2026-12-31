@@ -123,31 +123,12 @@ struct UnaryScalarAdapter {
   }
 };
 
-template<typename INPUT_TYPE, typename FUNC>
-struct UnarySelectAdapter {
-  explicit UnarySelectAdapter(FUNC& fun_p) : fun(fun_p) {}
-
-  inline bool Operation(const INPUT_TYPE& input) { return fun(input); }
-
-  inline bool OperationNoNull(const INPUT_TYPE& input) {
-    return Operation(input);
-  }
-
-  FUNC& fun;
-};
-
 struct UnaryExecutor {
  private:
   struct ExecutePolicy {
     static constexpr bool SPECIALIZE_FLAT = true;
     static constexpr bool SPECIALIZE_GENERIC_SELECTIONS = false;
     static constexpr bool PRESERVE_RESULT_VALIDITY = true;
-  };
-
-  struct SelectPolicy {
-    static constexpr uint64_t SPECIALIZED_MASKS = 1;
-    static constexpr bool SPECIALIZE_OUTPUTS = true;
-    static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0;
   };
 
   template<bool ADDS_NULLS, typename INPUT_TYPE, typename RESULT_TYPE,
@@ -248,15 +229,10 @@ struct UnaryExecutor {
     ExecuteString<INPUT_TYPE, RESULT_TYPE, OP>(input, result, input.size());
   }
 
-  template<typename INPUT_TYPE, typename FUNC>
-  static idx_t Select(const Vector& input, const SelectionVector* sel,
-                      idx_t count, FUNC fun, SelectionVector* true_sel,
-                      SelectionVector* false_sel) {
-    RequireInlineCall<FUNC>();
-    std::array<ScalarExecutor::VectorRef, 1> inputs = {{input}};
-    UnarySelectAdapter<INPUT_TYPE, FUNC> adapter(fun);
-    return ScalarExecutor::Select<SelectPolicy, decltype(adapter), INPUT_TYPE>(
-      inputs, sel, count, true_sel, false_sel, adapter);
+  template<typename INPUT_TYPE, typename MATCH>
+  static RowMask Match(const Vector& input, idx_t count, const MATCH& match) {
+    const std::array<ScalarExecutor::VectorRef, 1> inputs = {{input}};
+    return ScalarExecutor::Match<INPUT_TYPE>(inputs, count, match);
   }
 };
 

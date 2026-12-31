@@ -205,30 +205,30 @@ static idx_t SelectDistinctPayloadRows(const Vector& previous,
                                        idx_t candidate_count,
                                        SelectionVector& changed,
                                        SelectionVector& unchanged) {
+  const auto select = [&](const Vector& left, const Vector& right) {
+    return VectorOperations::Match(ExpressionType::COMPARE_DISTINCT_FROM, left,
+                                   right, candidate_count)
+      .Select(candidates.get(), &changed, &unchanged);
+  };
   if (!candidates) {
-    return VectorOperations::DistinctFrom(
-      previous, current, nullptr, candidate_count, &changed, &unchanged);
+    return select(previous, current);
   }
-  Vector previous_candidates(previous, *candidates, candidate_count);
-  Vector current_candidates(current, *candidates, candidate_count);
-  return VectorOperations::DistinctFrom(previous_candidates, current_candidates,
-                                        candidates.get(), candidate_count,
-                                        &changed, &unchanged);
+  return select(Vector(previous, *candidates, candidate_count),
+                Vector(current, *candidates, candidate_count));
 }
 
 //! Whether the finalized payload of every row equals the candidate payload that
 //! produced it
-static bool FinalizedPayloadsEqualCandidates(RecursiveCTEKeyDeltaState& delta,
-                                             const PhysicalRecursiveCTE& op,
+static bool FinalizedPayloadsEqualCandidates(const PhysicalRecursiveCTE& op,
                                              DataChunk& finalized,
                                              DataChunk& candidates,
                                              idx_t count) {
   for (idx_t payload_idx = 0; payload_idx < op.payload_idx.size();
        payload_idx++) {
-    const auto mismatch_count = VectorOperations::DistinctFrom(
-      finalized.data[payload_idx], candidates.data[op.payload_idx[payload_idx]],
-      nullptr, count, &delta.changed_column_groups, &delta.equal_groups_a);
-    if (mismatch_count != 0) {
+    if (VectorOperations::Match(
+          ExpressionType::COMPARE_DISTINCT_FROM, finalized.data[payload_idx],
+          candidates.data[op.payload_idx[payload_idx]], count)
+          .Any()) {
       return false;
     }
   }
@@ -432,7 +432,7 @@ void RecursiveCTEKeyedState::ValidateDeferredUsingKeyCandidateReuse(
   FinalizeAggregateRows(delta.row_state, delta.finalize_addresses,
                         delta.updated_aggregate_rows, delta.deferred_count);
 
-  if (!FinalizedPayloadsEqualCandidates(delta, op, delta.updated_aggregate_rows,
+  if (!FinalizedPayloadsEqualCandidates(op, delta.updated_aggregate_rows,
                                         candidates, delta.deferred_count)) {
     AppendPreviousUsingKeyDeltaRows(delta.matched_addresses,
                                     delta.aggregate_rows, delta.deferred_count);
@@ -562,8 +562,8 @@ bool RecursiveCTEKeyedState::TryReuseChangedGroupCandidates(
     FinalizeAggregateRows(delta.row_state, delta.finalize_addresses,
                           delta.aggregate_rows, row_count);
 
-    if (!FinalizedPayloadsEqualCandidates(delta, op, delta.aggregate_rows,
-                                          update_rows, row_count)) {
+    if (!FinalizedPayloadsEqualCandidates(op, delta.aggregate_rows, update_rows,
+                                          row_count)) {
       return false;
     }
 

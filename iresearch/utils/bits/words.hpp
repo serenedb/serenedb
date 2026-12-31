@@ -88,6 +88,20 @@ IRS_FORCE_INLINE constexpr uint64_t TailMask(uint32_t end) noexcept {
   return ~uint64_t{0} >> ((~end + 1) % BitsRequired<uint64_t>());
 }
 
+IRS_FORCE_INLINE inline uint64_t DepositBits(uint64_t bits,
+                                             uint64_t positions) noexcept {
+#ifdef __BMI2__
+  return _pdep_u64(bits, positions);
+#else
+  uint64_t deposited = 0;
+  for (; positions != 0; positions = PopBit(positions), bits >>= 1) {
+    const auto lowest = positions & (uint64_t{0} - positions);
+    deposited |= lowest & (uint64_t{0} - (bits & 1));
+  }
+  return deposited;
+#endif
+}
+
 template<typename Visit>
 IRS_FORCE_INLINE void ForEachSetBit(uint64_t word, Visit&& visit) {
   for (; word != 0; word = PopBit(word)) {

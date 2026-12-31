@@ -72,15 +72,6 @@ struct VariadicStandardAdapter {
   }
 };
 
-template<typename OP, typename... ARGS>
-struct VariadicSelectAdapter {
-  inline bool Operation(const ARGS&... args) { return OP::Operation(args...); }
-
-  inline bool OperationNoNull(const ARGS&... args) {
-    return Operation(args...);
-  }
-};
-
 //! VariadicExecutor is the generic public facade over ScalarExecutor.
 //! Template parameter ordering remains <RESULT_TYPE, INPUT_TYPES...>.
 struct VariadicExecutor {
@@ -97,15 +88,6 @@ struct VariadicExecutor {
     static constexpr bool SPECIALIZE_FLAT = SpecializeFlat<ARGS...>();
     static constexpr bool SPECIALIZE_GENERIC_SELECTIONS = false;
     static constexpr bool PRESERVE_RESULT_VALIDITY = false;
-  };
-
-  template<typename... ARGS>
-  struct SelectPolicy {
-    static constexpr uint64_t SPECIALIZED_MASKS =
-      SpecializeFlat<ARGS...>() ? 1 : 0;
-    static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS =
-      sizeof...(ARGS) == 3 && SpecializeFlat<ARGS...>() ? uint64_t(1) << 6 : 0;
-    static constexpr bool SPECIALIZE_OUTPUTS = true;
   };
 
   template<size_t N, size_t... Is>
@@ -164,16 +146,6 @@ struct VariadicExecutor {
     ScalarExecutor::Execute<ExecutePolicy<ARGS...>, RESULT_TYPE,
                             decltype(adapter), ARGS...>(inputs, result, count,
                                                         adapter);
-  }
-
-  template<typename OP, typename... ARGS>
-  static idx_t Select(std::array<VectorRef, sizeof...(ARGS)> inputs,
-                      const SelectionVector* sel, idx_t count,
-                      SelectionVector* true_sel, SelectionVector* false_sel) {
-    VariadicSelectAdapter<OP, ARGS...> adapter;
-    return ScalarExecutor::Select<SelectPolicy<ARGS...>, decltype(adapter),
-                                  ARGS...>(inputs, sel, count, true_sel,
-                                           false_sel, adapter);
   }
 };
 

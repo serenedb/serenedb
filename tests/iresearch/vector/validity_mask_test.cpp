@@ -130,7 +130,6 @@ TEST(validity_mask_test, flags_follow_byte_order_in_memory) {
     const auto mask = std::bit_cast<uint64_t>(bytes);
     EXPECT_EQ(duckdb::SwarWord::FirstFlagged(mask),
               std::countr_zero(static_cast<uint8_t>(flags)));
-    EXPECT_EQ(duckdb::SwarWord::PackFlags(mask), flags);
   }
 }
 

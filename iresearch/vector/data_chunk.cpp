@@ -420,8 +420,14 @@ void DataChunk::Slice(const DataChunk& other, idx_t offset, idx_t end) {
 void DataChunk::Slice(const DataChunk& other, const SelectionVector& sel,
                       idx_t count_p, idx_t col_offset) {
   D_ASSERT(other.ColumnCount() <= col_offset + ColumnCount());
+  SliceColumns(other, sel, count_p, 0, other.ColumnCount(), col_offset);
+}
+
+void DataChunk::SliceColumns(const DataChunk& other, const SelectionVector& sel,
+                             idx_t count_p, idx_t first_column,
+                             idx_t column_count, idx_t col_offset) {
   SelCache merge_cache;
-  for (idx_t c = 0; c < other.ColumnCount(); c++) {
+  for (idx_t c = first_column; c < first_column + column_count; c++) {
     if (other.data[c].GetVectorType() == VectorType::DICTIONARY_VECTOR) {
       // already a dictionary! merge the dictionaries
       data[col_offset + c].Reference(other.data[c]);

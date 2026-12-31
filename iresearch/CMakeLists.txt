@@ -112,7 +112,6 @@ sdb_unity_sources(
     vector/list.cpp
     vector/map.cpp
     vector/operations/create_sort_key.cpp
-    vector/operations/select_comparison.cpp
     vector/selection.cpp
     vector/sequence.cpp
     vector/shredded.cpp

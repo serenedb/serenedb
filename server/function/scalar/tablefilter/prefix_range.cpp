@@ -564,44 +564,8 @@ bool PrefixRangeFunctionData::Equals(const FunctionData& other_p) const {
 struct PrefixRangeLocalState : public SelectivityTrackingLocalState {
   using SelectivityTrackingLocalState::SelectivityTrackingLocalState;
 
-  SelectionVector filter_sel;
-  SelectionVector result_sel;
+  SelectionVector found;
 };
-
-static idx_t SelectPrefixRange(Vector& input,
-                               const PrefixRangeFunctionData& func_data,
-                               SelectionVector& filter_sel,
-                               SelectionVector& result_sel, idx_t count) {
-  D_ASSERT(func_data.filter);
-  const auto filter_count =
-    func_data.filter->LookupKeys(input, nullptr, result_sel, count);
-  if (func_data.filters_null_values || filter_count == count) {
-    return filter_count;
-  }
-
-  UnifiedVectorFormat input_data;
-  input.ToUnifiedFormat(input_data);
-  if (input_data.validity.CannotHaveNull()) {
-    return filter_count;
-  }
-
-  if (filter_sel.Capacity() < count) {
-    filter_sel.Initialize(count);
-  }
-  std::copy_n(result_sel.data(), filter_count, filter_sel.data());
-  idx_t result_count = 0;
-  idx_t filter_idx = 0;
-  for (idx_t i = 0; i < count; i++) {
-    const auto matched =
-      filter_idx < filter_count && filter_sel.get_index_unsafe(filter_idx) == i;
-    filter_idx += matched;
-    const auto input_idx = input_data.sel->get_index(i);
-    if (matched || !input_data.validity.RowIsValid(input_idx)) {
-      result_sel.set_index(result_count++, i);
-    }
-  }
-  return result_count;
-}
 
 static std::unique_ptr<FunctionLocalState> PrefixRangeInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
@@ -614,34 +578,37 @@ static std::unique_ptr<FunctionLocalState> PrefixRangeInitLocalState(
                                                  data.selectivity_threshold);
 }
 
-static idx_t PrefixRangeSelect(DataChunk& args, ExpressionState& state,
-                               optional_ptr<const SelectionVector> sel,
-                               optional_ptr<SelectionVector> true_sel,
-                               optional_ptr<SelectionVector> false_sel) {
+static RowMask MatchPrefixRange(DataChunk& args, ExpressionState& state) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& func_data = downCast<PrefixRangeFunctionData>(*func_expr.BindInfo());
-  auto count = args.size();
+  const auto count = args.size();
   if (!func_data.filter || !func_data.filter->IsInitialized()) {
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+    return RowMask(count, true);
   }
   auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
   D_ASSERT(local_state_ptr);
   auto& local_state = downCast<PrefixRangeLocalState>(*local_state_ptr);
-  if (func_data.n_vectors_to_check != 0 && !local_state.IsActive()) {
+  const bool is_tracked = func_data.n_vectors_to_check != 0;
+  if (is_tracked && !local_state.IsActive()) {
     local_state.Update(0, 0);
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+    return RowMask(count, true);
   }
 
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
-  auto approved_count = SelectPrefixRange(
-    args.data[0], func_data, local_state.filter_sel, result_true_sel, count);
-  approved_count = TranslateSelection(count, sel, result_true_sel,
-                                      approved_count, true_sel, false_sel);
-  if (func_data.n_vectors_to_check != 0) {
-    local_state.Update(approved_count, count);
+  if (local_state.found.Capacity() < count) {
+    local_state.found.Initialize(count);
   }
-  return approved_count;
+  const auto found = func_data.filter->LookupKeys(args.data[0], nullptr,
+                                                  local_state.found, count);
+  auto rows = found == count
+                ? RowMask(count, true)
+                : RowMask::OfSelection(local_state.found, found, count);
+  if (!func_data.filters_null_values) {
+    rows |= ~RowMask::OfValid(args.data[0], count);
+  }
+  if (is_tracked) {
+    local_state.Update(rows.Count(), count);
+  }
+  return rows;
 }
 
 ScalarFunction PrefixRangeScalarFun::GetFunction(
@@ -650,7 +617,7 @@ ScalarFunction PrefixRangeScalarFun::GetFunction(
                       TableFilterFunctions::Bind);
   func.GetSignature().GetParameter(0).SetName("col");
   func.SetInitStateCallback(PrefixRangeInitLocalState);
-  func.SetSelectCallback(PrefixRangeSelect);
+  func.SetMatchCallback(MatchPrefixRange);
   func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   func.SetFilterPruneCallback(PrefixRangeScalarFun::FilterPrune);
   func.SetSerializeCallback(TableFilterFunctionSerialize);

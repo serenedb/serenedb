@@ -210,8 +210,7 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
   }
 
   auto& scanned = cursor->chunk;
-  auto l = cursor->RowOffset(lhs);
-  SelectionVector lsel(&l, 1);
+  const auto l = cursor->RowOffset(lhs);
 
   auto rreader = cursor.get();
   if (!cursor->RowIsVisible(rhs)) {
@@ -220,17 +219,11 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
     rreader->Seek(rhs);
   }
   auto rscanned = &rreader->chunk;
-  auto r = rreader->RowOffset(rhs);
-  SelectionVector rsel(&r, 1);
-
-  sel_t f = 0;
-  SelectionVector fsel(&f, 1);
+  const auto r = rreader->RowOffset(rhs);
 
   for (column_t c = 0; c < scanned.ColumnCount(); ++c) {
-    Vector left(scanned.data[c], lsel, 1);
-    Vector right(rscanned->data[c], rsel, 1);
-    if (!VectorOperations::NotDistinctFrom(left, right, nullptr, 1, nullptr,
-                                           &fsel)) {
+    if (!VectorOperations::IsSameValue(scanned.data[c], l, rscanned->data[c],
+                                       r)) {
       return false;
     }
   }

@@ -47,9 +47,9 @@ bool ExpressionExecutor::ExecuteUndecided(ExpressionState& state, idx_t operand,
   return true;
 }
 
-struct ConjunctionState : public ExpressionState {
+struct ConjunctionState : public OperandState {
   ConjunctionState(const Expression& expr, ExpressionExecutorState& root)
-    : ExpressionState(expr, root), undecided(expr) {
+    : OperandState(expr, root), undecided(expr) {
     if (HasContext()) {
       adaptive_filter = std::make_unique<AdaptiveFilter>(
         OrderOf(expr, Settings::Get<FilterReorderSetting>(GetContext())));
@@ -61,33 +61,16 @@ struct ConjunctionState : public ExpressionState {
         std::make_unique<AdaptiveFilter>(OrderOf(expr, kDefaultReorder));
     }
   }
-  SelectionVector& TempTrue() {
-    if (!temp_true.data()) {
-      temp_true.Initialize(STANDARD_VECTOR_SIZE);
-    }
-    return temp_true;
-  }
-
-  SelectionVector& TempFalse() {
-    if (!temp_false.data()) {
-      temp_false.Initialize(STANDARD_VECTOR_SIZE);
-    }
-    return temp_false;
-  }
 
   std::unique_ptr<AdaptiveFilter> adaptive_filter;
   UndecidedRows undecided;
-
- private:
-  SelectionVector temp_true;
-  SelectionVector temp_false;
 };
 
 std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   const BoundConjunctionExpression& expr, ExpressionExecutorState& root) {
   auto result = std::make_unique<ConjunctionState>(expr, root);
   for (auto& child : expr.GetChildren()) {
-    result->AddChild(*child);
+    result->AddOperand(*child);
   }
   if (expr.GetChildren().size() > 1) {
     for (idx_t i = 0; i < 2; i++) {
@@ -134,95 +117,31 @@ void ExpressionExecutor::Execute(const BoundConjunctionExpression& expr,
   }
 }
 
-idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
-                                 ExpressionState* state_p,
-                                 const SelectionVector* sel, idx_t count,
-                                 SelectionVector* true_sel,
-                                 SelectionVector* false_sel) {
-  auto& state = downCast<ConjunctionState>(*state_p);
-
-  if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    // get runtime statistics
-    auto filter_state = state.adaptive_filter->BeginFilter();
-    const auto& permutation = state.adaptive_filter->GetPermutation();
-    const SelectionVector* current_sel = sel;
-    idx_t current_count = count;
-    idx_t false_count = 0;
-
-    optional_ptr<SelectionVector> temp_false;
-    if (false_sel) {
-      temp_false = &state.TempFalse();
+RowMask ExpressionExecutor::Match(const BoundConjunctionExpression& expr,
+                                  ExpressionState& state_p,
+                                  const SelectionVector* sel,
+                                  const RowMask& among) {
+  auto& state = downCast<ConjunctionState>(state_p);
+  const bool is_and =
+    expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
+  const auto filter_state = state.adaptive_filter->BeginFilter();
+  const auto& permutation = state.adaptive_filter->GetPermutation();
+  RowMask open = among;
+  for (idx_t i = 0; i < expr.GetChildren().size() && open.Any(); i++) {
+    const auto matches = MatchOperand(state, permutation[i], sel, open);
+    if (is_and) {
+      open &= matches;
+    } else {
+      open -= matches;
     }
-    if (!true_sel) {
-      true_sel = &state.TempTrue();
-    }
-    for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
-      idx_t tcount =
-        Select(*expr.GetChildren()[permutation[i]],
-               state.child_states[permutation[i]].get(), current_sel,
-               current_count, true_sel, temp_false.get());
-      idx_t fcount = current_count - tcount;
-      if (fcount > 0 && false_sel) {
-        // move failing tuples into the false_sel
-        // tuples passed, move them into the actual result vector
-        for (idx_t i = 0; i < fcount; i++) {
-          false_sel->set_index(false_count++, temp_false->get_index(i));
-        }
-      }
-      current_count = tcount;
-      if (current_count == 0) {
-        break;
-      }
-      if (current_count < count) {
-        // tuples were filtered out: move on to using the true_sel to only
-        // evaluate passing tuples in subsequent iterations
-        current_sel = true_sel;
-      }
-    }
-    // adapt runtime statistics
-    state.adaptive_filter->EndFilter(filter_state);
-    return current_count;
-  } else {
-    // get runtime statistics
-    auto filter_state = state.adaptive_filter->BeginFilter();
-    const auto& permutation = state.adaptive_filter->GetPermutation();
-
-    const SelectionVector* current_sel = sel;
-    idx_t current_count = count;
-    idx_t result_count = 0;
-
-    optional_ptr<SelectionVector> temp_true;
-    if (true_sel) {
-      temp_true = &state.TempTrue();
-    }
-    if (!false_sel) {
-      false_sel = &state.TempFalse();
-    }
-    for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
-      idx_t tcount =
-        Select(*expr.GetChildren()[permutation[i]],
-               state.child_states[permutation[i]].get(), current_sel,
-               current_count, temp_true.get(), false_sel);
-      if (tcount > 0) {
-        if (true_sel) {
-          // tuples passed, move them into the actual result vector
-          for (idx_t i = 0; i < tcount; i++) {
-            true_sel->set_index(result_count++, temp_true->get_index(i));
-          }
-        }
-        // now move on to check only the non-passing tuples
-        current_count -= tcount;
-        current_sel = false_sel;
-      }
-    }
-    if (true_sel) {
-      true_sel->Sort(result_count);
-    }
-
-    // adapt runtime statistics
-    state.adaptive_filter->EndFilter(filter_state);
-    return result_count;
   }
+  state.adaptive_filter->EndFilter(filter_state);
+  if (is_and) {
+    return open;
+  }
+  RowMask matches = among;
+  matches -= open;
+  return matches;
 }
 
 }  // namespace duckdb

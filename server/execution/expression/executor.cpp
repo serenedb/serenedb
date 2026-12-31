@@ -139,10 +139,19 @@ void ExpressionExecutor::ExecuteExpression(DataChunk& input, Vector& result,
                                            const SelectionVector& sel,
                                            idx_t count) {
   SetChunk(&input);
-  D_ASSERT(!expressions.empty());
-  auto& expression = expressions[0];
-  D_ASSERT(result.GetType().id() == expression->GetReturnType().id());
-  Execute(*expression, RootState(0), &sel, count, result);
+  ExecuteExpression(0, result, &sel, count);
+}
+
+RowMask ExpressionExecutor::MatchExpression(DataChunk& input) {
+  return MatchExpression(input, nullptr, input.size());
+}
+
+RowMask ExpressionExecutor::MatchExpression(
+  DataChunk& input, optional_ptr<const SelectionVector> sel, idx_t count) {
+  D_ASSERT(expressions.size() == 1);
+  D_ASSERT(count <= input.size());
+  SetChunk(&input);
+  return Match(*expressions[0], *RootState(0), sel.get(), count);
 }
 
 idx_t ExpressionExecutor::SelectExpression(
@@ -156,13 +165,8 @@ idx_t ExpressionExecutor::SelectExpression(
   DataChunk& input, optional_ptr<SelectionVector> true_sel,
   optional_ptr<SelectionVector> false_sel,
   optional_ptr<SelectionVector> current_sel, idx_t current_count) {
-  D_ASSERT(expressions.size() == 1);
-  D_ASSERT(current_count <= input.size());
-  SetChunk(&input);
-  idx_t selected_tuples =
-    Select(*expressions[0], RootState(0), current_sel.get(), current_count,
-           true_sel.get(), false_sel.get());
-  return selected_tuples;
+  return MatchExpression(input, current_sel.get(), current_count)
+    .Select(current_sel.get(), true_sel, false_sel);
 }
 
 void ExpressionExecutor::ExecuteExpression(Vector& result) {
@@ -171,11 +175,16 @@ void ExpressionExecutor::ExecuteExpression(Vector& result) {
 }
 
 void ExpressionExecutor::ExecuteExpression(idx_t expr_idx, Vector& result) {
+  ExecuteExpression(expr_idx, result, nullptr, chunk ? chunk->size() : 1);
+}
+
+void ExpressionExecutor::ExecuteExpression(idx_t expr_idx, Vector& result,
+                                           const SelectionVector* sel,
+                                           idx_t count) {
   D_ASSERT(expr_idx < expressions.size());
   D_ASSERT(result.GetType().id() ==
            expressions[expr_idx]->GetReturnType().id());
-  Execute(*expressions[expr_idx], RootState(expr_idx), nullptr,
-          chunk ? chunk->size() : 1, result);
+  Execute(*expressions[expr_idx], RootState(expr_idx), sel, count, result);
 }
 
 static bool TryFoldNestedValue(ClientContext& context, const Expression& expr,
@@ -544,112 +553,56 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
   Verify(expr, result, count);
 }
 
+RowMask ExpressionExecutor::Match(const Expression& expr,
+                                  ExpressionState& state,
+                                  const SelectionVector* sel, idx_t count) {
+  D_ASSERT(expr.GetReturnType().id() == LogicalTypeId::BOOLEAN);
+  if (count == 0) {
+    return RowMask(count, false);
+  }
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
+    return Match(downCast<BoundConjunctionExpression>(expr), state, sel,
+                 RowMask(count, true));
+  }
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+      downCast<BoundFunctionExpression>(expr).Function().HasMatchCallback()) {
+    return Match(downCast<BoundFunctionExpression>(expr), state, sel, count);
+  }
+  bool booleans[STANDARD_VECTOR_SIZE];
+  Vector result(LogicalType::BOOLEAN, data_ptr_cast(booleans),
+                STANDARD_VECTOR_SIZE);
+  Execute(expr, &state, sel, count, result);
+  return RowMask::OfTrue(result, count);
+}
+
+RowMask ExpressionExecutor::MatchOperand(OperandState& state, idx_t operand,
+                                         const SelectionVector* sel,
+                                         const RowMask& among) {
+  auto& operand_state = *state.child_states[operand];
+  const auto& expr = operand_state.expr;
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
+    return Match(downCast<BoundConjunctionExpression>(expr), operand_state, sel,
+                 among);
+  }
+  const auto count = among.size();
+  const auto needed = among.Count();
+  const bool on_all_rows =
+    needed == count ||
+    (!lazy_columns && state.IsCheapOnAllRows(operand, needed, count));
+  if (!on_all_rows) {
+    const auto& rows = state.Locate(among, sel);
+    return Match(expr, operand_state, &rows, needed).Spread(among);
+  }
+  auto matches = Match(expr, operand_state, sel, count);
+  matches &= among;
+  return matches;
+}
+
 idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
                                  const SelectionVector* sel, idx_t count,
                                  SelectionVector* true_sel,
                                  SelectionVector* false_sel) {
-  if (count == 0) {
-    return 0;
-  }
-  D_ASSERT(true_sel || false_sel);
-  D_ASSERT(expr.GetReturnType().id() == LogicalTypeId::BOOLEAN);
-  switch (expr.GetExpressionClass()) {
-    case ExpressionClass::BOUND_CONJUNCTION:
-      return Select(downCast<BoundConjunctionExpression>(expr), state, sel,
-                    count, true_sel, false_sel);
-    case ExpressionClass::BOUND_FUNCTION:
-      return Select(downCast<BoundFunctionExpression>(expr), state, sel, count,
-                    true_sel,
-                    false_sel);  // NOLINT: c-style cast
-    default:
-      return DefaultSelect(expr, state, sel, count, true_sel, false_sel);
-  }
-}
-
-template<bool NO_NULL, bool HAS_TRUE_SEL, bool HAS_FALSE_SEL>
-static inline idx_t DefaultSelectLoop(const SelectionVector* bsel,
-                                      const uint8_t* IRS_RESTRICT bdata,
-                                      ValidityMask& mask,
-                                      const SelectionVector* sel, idx_t count,
-                                      SelectionVector* true_sel,
-                                      SelectionVector* false_sel) {
-  idx_t true_count = 0, false_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    auto bidx = bsel->get_index(i);
-    auto result_idx = sel->get_index(i);
-    if ((NO_NULL || mask.RowIsValid(bidx)) && bdata[bidx] > 0) {
-      if constexpr (HAS_TRUE_SEL) {
-        true_sel->set_index(true_count++, result_idx);
-      }
-    } else {
-      if constexpr (HAS_FALSE_SEL) {
-        false_sel->set_index(false_count++, result_idx);
-      }
-    }
-  }
-  if constexpr (HAS_TRUE_SEL) {
-    return true_count;
-  } else {
-    return count - false_count;
-  }
-}
-
-template<bool NO_NULL>
-static inline idx_t DefaultSelectSwitch(UnifiedVectorFormat& idata,
-                                        const SelectionVector* sel, idx_t count,
-                                        SelectionVector* true_sel,
-                                        SelectionVector* false_sel) {
-  if (true_sel && false_sel) {
-    return DefaultSelectLoop<NO_NULL, true, true>(
-      idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
-      sel, count, true_sel, false_sel);
-  } else if (true_sel) {
-    return DefaultSelectLoop<NO_NULL, true, false>(
-      idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
-      sel, count, true_sel, false_sel);
-  } else {
-    D_ASSERT(false_sel);
-    return DefaultSelectLoop<NO_NULL, false, true>(
-      idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
-      sel, count, true_sel, false_sel);
-  }
-}
-
-idx_t ExpressionExecutor::DefaultSelect(const Expression& expr,
-                                        ExpressionState* state,
-                                        const SelectionVector* sel, idx_t count,
-                                        SelectionVector* true_sel,
-                                        SelectionVector* false_sel) {
-  // generic selection of boolean expression:
-  // resolve the true/false expression first
-  // then use that to generate the selection vector
-  bool intermediate_bools[STANDARD_VECTOR_SIZE];
-  Vector intermediate(LogicalType::BOOLEAN, data_ptr_cast(intermediate_bools),
-                      STANDARD_VECTOR_SIZE);
-  Execute(expr, state, sel, count, intermediate);
-
-  if (!sel) {
-    sel = FlatVector::IncrementalSelectionVector();
-  }
-  if (intermediate.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    const bool selected = !ConstantVector::IsNull(intermediate) &&
-                          *ConstantVector::GetData<bool>(intermediate);
-    if (auto* target = selected ? true_sel : false_sel) {
-      for (idx_t i = 0; i < count; i++) {
-        target->set_index(i, sel->get_index(i));
-      }
-    }
-    return selected ? count : 0;
-  }
-
-  UnifiedVectorFormat idata;
-  intermediate.ToUnifiedFormat(idata);
-
-  if (idata.validity.CanHaveNull()) {
-    return DefaultSelectSwitch<false>(idata, sel, count, true_sel, false_sel);
-  } else {
-    return DefaultSelectSwitch<true>(idata, sel, count, true_sel, false_sel);
-  }
+  return Match(expr, *state, sel, count).Select(sel, true_sel, false_sel);
 }
 
 }  // namespace duckdb

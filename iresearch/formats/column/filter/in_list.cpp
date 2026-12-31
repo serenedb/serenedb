@@ -120,7 +120,7 @@ class InFilterExecutor final : public FilterExecutor {
   bool Contains(const T& value) const {
     bool match = false;
     for (const auto& constant : constants) {
-      match |= InlineComparison::CompareInline<T, Equals>(value, constant);
+      match |= CompareInLoop<Equals, T>(value, constant);
     }
     return match;
   }
@@ -135,13 +135,12 @@ class InFilterExecutor final : public FilterExecutor {
         rows == 64 ? ~uint64_t(0) : (uint64_t(1) << rows) - 1;
       const auto valid = validity ? validity[first / 64] & in_rows : in_rows;
       const auto dense =
-        rows == 64 &&
-        (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
+        rows == 64 && (COMPARES_ANY_BITS<T> || valid == in_rows);
       uint64_t bits = 0;
       if (dense) {
         for (const auto& constant : constants) {
           for (idx_t j = 0; j < 64; j++) {
-            bits |= uint64_t(InlineComparison::CompareInline<T, Equals>(
+            bits |= uint64_t(CompareInLoop<Equals, T>(
                       static_cast<T>(data[first + j]), constant))
                     << j;
           }

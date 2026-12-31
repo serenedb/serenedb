@@ -11,12 +11,14 @@
 
 #pragma once
 
+#include <limits>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/row_mask.hpp"
 #include "server/function/function.hpp"
 
 namespace duckdb {
@@ -53,6 +55,23 @@ struct ExpressionState {
   //! Reset any cached dictionary expression states in this expression state and
   //! its children
   virtual void ResetDictionaryStates();
+};
+
+struct OperandState : public ExpressionState {
+  using ExpressionState::ExpressionState;
+
+  void AddOperand(const Expression& operand);
+  bool IsCheapOnAllRows(idx_t operand, idx_t needed_rows,
+                        idx_t row_count) const;
+  const SelectionVector& Locate(const RowMask& rows,
+                                optional_ptr<const SelectionVector> sel);
+
+ private:
+  static constexpr idx_t NEEDED_ROWS_ONLY =
+    std::numeric_limits<uint32_t>::max();
+
+  std::vector<idx_t> costs;
+  SelectionVector located;
 };
 
 struct ExecuteFunctionState : public ExpressionState {

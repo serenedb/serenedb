@@ -191,26 +191,28 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
     }
 
     idx_t payload_cnt = 0;
-    idx_t chunk_count;
+    idx_t chunk_count = input.size();
+    const SelectionVector* rows = nullptr;
     // resolve the filter (if any)
     if (aggregate.GetFilter()) {
       auto& filtered_data = filter_set.GetFilterData(aggr_idx);
-      chunk_count = filtered_data.ApplyFilter(input);
+      const auto matches = filtered_data.filter_executor.MatchExpression(input);
+      chunk_count = matches.Count();
       if (chunk_count == 0) {
         continue;
       }
-
-      child_executor.SetChunk(filtered_data.filtered_payload);
-    } else {
-      chunk_count = input.size();
-      child_executor.SetChunk(input);
+      if (chunk_count < input.size() && !aggregate.GetChildren().empty()) {
+        matches.Select(nullptr, &filtered_data.true_sel, nullptr);
+        rows = &filtered_data.true_sel;
+      }
     }
 
     // resolve the child expressions of the aggregate (if any)
+    child_executor.SetChunk(input);
     for (idx_t i = 0; i < aggregate.GetChildren().size(); ++i) {
       child_executor.ExecuteExpression(
         payload_idx + payload_cnt,
-        payload_chunk.data[payload_idx + payload_cnt]);
+        payload_chunk.data[payload_idx + payload_cnt], rows, chunk_count);
       payload_cnt++;
     }
 
@@ -339,7 +341,7 @@ void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
 
       // Apply the filter before inserting into the hashtable
       auto& filtered_data = sink.execute_state.filter_set.GetFilterData(idx);
-      if (filtered_data.ApplyFilter(chunk) == 0) {
+      if (filtered_data.ApplyFilter(chunk, 0, chunk.ColumnCount()) == 0) {
         continue;
       }
 

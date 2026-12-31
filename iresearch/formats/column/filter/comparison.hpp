@@ -129,20 +129,19 @@ class ComparisonFilterExecutor final : public FilterExecutor {
         rows == 64 ? ~uint64_t(0) : (uint64_t(1) << rows) - 1;
       const auto valid = validity ? validity[first / 64] & in_rows : in_rows;
       const auto dense =
-        rows == 64 &&
-        (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
+        rows == 64 && (COMPARES_ANY_BITS<T> || valid == in_rows);
       uint64_t bits = 0;
       if (dense) {
         for (idx_t j = 0; j < 64; j++) {
-          bits |= uint64_t(InlineComparison::CompareInline<T, OP>(
-                    static_cast<T>(data[first + j]), predicate))
+          bits |= uint64_t(CompareInLoop<OP, T>(static_cast<T>(data[first + j]),
+                                                predicate))
                   << j;
         }
         bits &= valid;
       } else {
         for (auto rest = valid; rest != 0; rest &= rest - 1) {
           const auto j = std::countr_zero(rest);
-          bits |= uint64_t(InlineComparison::CompareInline<T, OP>(
+          bits |= uint64_t(OP::template Operation<T>(
                     static_cast<T>(data[first + j]), predicate))
                   << j;
         }

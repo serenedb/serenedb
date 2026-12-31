@@ -62,7 +62,7 @@ struct AggregateFilterData {
   AggregateFilterData(ClientContext& context, const Expression& filter_expr,
                       std::span<const LogicalType> payload_types);
 
-  idx_t ApplyFilter(DataChunk& payload);
+  idx_t ApplyFilter(DataChunk& payload, idx_t first_column, idx_t column_count);
 
   ExpressionExecutor filter_executor;
   DataChunk filtered_payload;

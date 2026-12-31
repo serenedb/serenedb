@@ -47,7 +47,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
-#include "iresearch/vector/selection_mask.hpp"
+#include "iresearch/vector/row_mask.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar/string/distance_check.hpp"
 #include "server/function/scalar/string/functions.hpp"
@@ -816,20 +816,10 @@ void CheckDistances(DataChunk& args, ExpressionState& state, Vector& result) {
                  [&](idx_t row) { validity.SetInvalid(row); });
 }
 
-idx_t SelectClose(DataChunk& args, ExpressionState& state,
-                  optional_ptr<const SelectionVector> sel,
-                  optional_ptr<SelectionVector> true_sel,
-                  optional_ptr<SelectionVector> false_sel) {
-  using Bools = irs::simd::U8x64;
+RowMask MatchClose(DataChunk& args, ExpressionState& state) {
   std::array<bool, STANDARD_VECTOR_SIZE> answers;
   ComputeAnswers(args, state, answers.data(), [](idx_t) {});
-  std::array<uint64_t, STANDARD_VECTOR_SIZE / sizeof(Bools)> accepted;
-  const idx_t count = args.size();
-  for (idx_t word = 0; word * sizeof(Bools) < count; ++word) {
-    accepted[word] = irs::simd::MoveMask(
-      irs::simd::Load<Bools>(answers.data() + word * sizeof(Bools)) != 0);
-  }
-  return SplitSelection(accepted.data(), count, sel, *true_sel, false_sel);
+  return RowMask::Of(args.size(), [&](idx_t row) { return answers[row]; });
 }
 
 std::string CheckToString(FunctionToStringInput& input) {
@@ -869,7 +859,7 @@ void SerializeCheck(Serializer& serializer,
 ScalarFunction MakeDistanceCheck(std::vector<LogicalType> arguments) {
   ScalarFunction function(DistanceCheckFun::Name, std::move(arguments),
                           LogicalType::BOOLEAN, CheckDistances, BindCheck);
-  function.SetSelectCallback(SelectClose);
+  function.SetMatchCallback(MatchClose);
   function.SetUnbindCallback(UnbindCheck);
   function.SetToStringCallback(CheckToString);
   function.SetSerializeCallback(SerializeCheck);

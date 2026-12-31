@@ -222,7 +222,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   sdb::pg::CommandTag TagOf(const duckdb::SQLStatement& statement) const;
 
   yaclib::Task<bool> Authenticate();
-  bool AuthFailed(hba::Method method);
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);
   yaclib::Task<LoginStatus> AuthenticateMd5(std::string stored_md5);
@@ -314,13 +313,13 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
                       std::span<const duckdb::Value> values);
   std::unique_ptr<duckdb::PreparedStatement> PrepareInternal(
     std::unique_ptr<duckdb::SQLStatement> statement);
-  BindInfo ParseBindVars(std::string_view cursor, const Statement& stmt,
+  BindInfo ParseBindVars(irs::pg::WireReader& message, const Statement& stmt,
                          std::string_view statement_name,
                          std::string_view portal_name);
 
   std::string_view DatabaseName() const;
   std::string_view UserName() const;
-  bool SetupConnection();
+  void SetupConnection();
   void SendStartupBurst();
   std::unique_ptr<duckdb::QueryResult> Submit(
     duckdb::PreparedStatement& prepared,

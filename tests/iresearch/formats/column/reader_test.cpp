@@ -3480,7 +3480,7 @@ TEST_F(RemoteColumnTest, LengthsAskForWholeBlocksAhead) {
   EXPECT_TRUE(cache.IsCached(*file, begin, bytes));
 }
 
-TEST_F(ColumnReaderTest, LengthsAskForTheNextBlocksBeforeTheLastAreUsed) {
+TEST_F(ColumnReaderTest, LengthsWaitForNoPageAndLeaveTheTextsUnread) {
   constexpr uint32_t kRowGroup = 2 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 24 * kRowGroup;
   constexpr irs::field_id kTexts = 1;
@@ -3544,10 +3544,10 @@ TEST_F(ColumnReaderTest, LengthsAskForTheNextBlocksBeforeTheLastAreUsed) {
   for (const auto& b : blocks) {
     const auto& function = b.codec->Functions(lengths.Output());
     const auto codes =
-      function.ends_with_codes
-        ? function.codes_range(base + b.file_offset, b.byte_size, b.tuple_count,
-                               b.codec->type)
-        : duckdb::FileRange{.offset = b.byte_size};
+      function.reads_texts
+        ? duckdb::FileRange{.offset = b.byte_size}
+        : function.codes_range(base + b.file_offset, b.byte_size, b.tuple_count,
+                               b.codec->type);
     texts_at.push_back(codes.offset + codes.size);
   }
   ASSERT_EQ(blocks[first_part + 1].byte_size, 0);
@@ -3569,12 +3569,6 @@ TEST_F(ColumnReaderTest, LengthsAskForTheNextBlocksBeforeTheLastAreUsed) {
                 length_of((pos + k) % kRows))
         << "row " << pos + k;
     }
-    if (const auto next = pos / kRowGroup + 1;
-        next > first_part + 1 && next < blocks.size()) {
-      EXPECT_TRUE(duckdb::PageResidency::IsResident(
-        base + blocks[next].file_offset, texts_at[next]))
-        << "block " << next;
-    }
   }
   EXPECT_EQ(mapping.faults, 0);
   EXPECT_EQ(duckdb::PageResidency::Epoch(), epoch);
@@ -3590,6 +3584,59 @@ TEST_F(ColumnReaderTest, LengthsAskForTheNextBlocksBeforeTheLastAreUsed) {
     }
   }
   EXPECT_GT(unread * 20, texts * 19);
+}
+
+TEST_F(ColumnReaderTest, LengthsCountOnlyWhatTheyAskForInTheirWindow) {
+  constexpr uint32_t kRowGroup = 4 * STANDARD_VECTOR_SIZE;
+  constexpr uint64_t kRows = 160 * kRowGroup;
+  constexpr irs::field_id kField = 1;
+  tests::IndexDir mem{TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    auto& writer = w.OpenColumn(
+      kField, duckdb::LogicalType::VARCHAR,
+      {.row_group_size = kRowGroup, .compression = COMPRESSION_DICT_LZ4});
+    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector values{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+      auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(values);
+      for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
+        data[k] = duckdb::StringVector::AddString(
+          values, absl::StrCat((pos + k + 1) * 0x9E3779B97F4A7C15ULL));
+      }
+      duckdb::FlatVector::SetSize(values, STANDARD_VECTOR_SIZE);
+      writer.Append(values, STANDARD_VECTOR_SIZE);
+    }
+    w.Commit(0);
+    mem.Seal("seg", *w.TakeReader());
+  }
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::SegmentReader r{irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       mem.ReadMeta("seg")};
+  auto& mapping = *fs.mapped;
+  const auto& col = *r.Column(kField);
+  ASSERT_NO_FATAL_FAILURE(mapping.DropAll());
+  duckdb::PageResidency::Invalidate();
+  auto state = col.InitScan(r.Ctx());
+  state.column = irs::ScanColumn{irs::ColumnOutput::ByteLength};
+  const auto blocks = col.DataBlocks();
+  const auto bytes =
+    blocks.back().file_offset + blocks.back().byte_size - blocks[0].file_offset;
+  ASSERT_GT(bytes, 4 * duckdb::InputFile::MAX_HINT);
+  for (uint64_t pos = 0; pos <= col.DataBlockFirstRow(1);
+       pos += STANDARD_VECTOR_SIZE) {
+    duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+    col.Scan(state, out, STANDARD_VECTOR_SIZE);
+  }
+  uint64_t asked = 0;
+  for (const auto& range : mapping.prefetched) {
+    asked += range.size;
+  }
+  EXPECT_LT(asked, duckdb::InputFile::MAX_HINT);
+  EXPECT_TRUE(duckdb::PageResidency::IsResident(
+    r.File()->Data() + blocks.back().file_offset, 1));
 }
 
 template<typename T>
@@ -3708,30 +3755,19 @@ void CheckWindowsOfRuns(const RunsColumn<T>& runs) {
     }
     col.MarkChanges(state, window);
     ASSERT_GT(window.End(), row);
-    irs::WindowBits live{};
-    std::bernoulli_distribution passes{rng() % 2 == 0 ? 0.9 : 0.05};
-    const bool every_row = rng() % 2 == 0;
     std::vector<uint64_t> kept;
-    bool last_run_is_live = false;
     for (auto at = row; at != window.End(); ++at) {
-      const auto bit = at - window.Begin();
-      const bool is_live = every_row || passes(rng);
-      irs::SetBit(live[bit / 64], bit % 64, is_live);
-      const bool goes_on = at != row && same_run(at - 1, at);
-      last_run_is_live &= goes_on;
-      if (is_live && !last_run_is_live) {
+      if (at == row || !same_run(at - 1, at)) {
         kept.push_back(at);
-        last_run_is_live = true;
       }
     }
-    irs::RunWork work;
-    window.Keep(every_row ? nullptr : live.data(), work);
-    ASSERT_TRUE(!every_row || work.Pays());
+    window.Close();
+    ASSERT_TRUE(window.RunsPay());
     size_t given = 0;
     while (!window.Take(0) &&
            window.Take(rng() % 2 == 0 ? STANDARD_VECTOR_SIZE : 100)) {
       duckdb::Vector out{runs.type, STANDARD_VECTOR_SIZE};
-      const auto one_run_end = col.SelectMask(state, window, out, 0);
+      const auto one_run_end = col.RepeatRuns(state, window, out, 0);
       ASSERT_LE(given + window.Count(), kept.size());
       for (duckdb::idx_t i = 0; i != window.Count(); ++i) {
         const auto at = kept[given++];
@@ -3748,7 +3784,6 @@ void CheckWindowsOfRuns(const RunsColumn<T>& runs) {
     }
     ASSERT_EQ(given, kept.size());
     ASSERT_TRUE(window.IsGiven());
-    ASSERT_TRUE(last_run_is_live || window.Next() == window.End());
     for (auto at = window.End(); at != window.Next(); ++at) {
       ASSERT_TRUE(same_run(at, window.End() - 1)) << "row " << at;
     }
@@ -3760,66 +3795,7 @@ void CheckWindowsOfRuns(const RunsColumn<T>& runs) {
 }
 
 template<typename T>
-void CheckFilteredRuns(const RunsColumn<T>& runs,
-                       const tests::ColumnFilter& filter,
-                       const std::function<bool(const duckdb::Value&)>& keep,
-                       bool& declined) {
-  const auto& col = runs.Column();
-  const auto filter_state = filter.State();
-  auto state = col.InitScan(runs.reader->Ctx());
-  std::mt19937_64 rng{runs.nulls + 11};
-  for (uint64_t row = 0; row != runs.kRows;) {
-    const auto begin = row - row % 64;
-    const auto end =
-      std::min(row + 1 + rng() % irs::kWindowRows,
-               std::min(begin + irs::kWindowRows,
-                        (row / runs.kRowGroup + 1) * runs.kRowGroup));
-    if (rng() % 5 == 0) {
-      row = end;
-      continue;
-    }
-    irs::WindowBits asked;
-    const bool few = rng() % 2 == 0;
-    absl::c_generate(asked, [&] {
-      return few ? rng() & rng() & rng() & rng() & rng() & rng()
-                 : rng() | rng();
-    });
-    auto live = asked;
-    const bool may_decline = rng() % 2 == 0;
-    const auto masked =
-      col.FilterMask(state, row, row % 64, static_cast<uint32_t>(end - begin),
-                     live.data(), *filter_state, may_decline);
-    if (may_decline && masked.known_until == 0) {
-      ASSERT_EQ(live, asked);
-      declined = true;
-      continue;
-    }
-    ASSERT_GT(masked.known_until, row);
-    ASSERT_LE(masked.known_until, end);
-    ASSERT_LE(masked.known_until, masked.same_until);
-    const auto passes = [&](uint64_t at) {
-      return keep(runs.IsNull(at) ? duckdb::Value{runs.type}
-                                  : duckdb::Value::CreateValue(
-                                      runs.value_of(runs.RunOf(at))));
-    };
-    for (uint64_t at = begin; at != begin + irs::kWindowRows; ++at) {
-      const auto bit = at - begin;
-      const bool judged = at >= row && at < masked.known_until;
-      ASSERT_EQ(live[bit / 64] >> bit % 64 & 1,
-                asked[bit / 64] >> bit % 64 & (!judged || passes(at)))
-        << "row " << at;
-    }
-    for (auto at = masked.known_until; at < masked.same_until; at += 7) {
-      ASSERT_FALSE(passes(at)) << "row " << at;
-    }
-    row = masked.known_until;
-  }
-}
-
-template<typename T>
-void CheckRuns(const duckdb::LogicalType& type, bool& declined,
-               T (*value_of)(uint64_t)) {
-  using enum duckdb::ExpressionType;
+void CheckRuns(const duckdb::LogicalType& type, T (*value_of)(uint64_t)) {
   for (const auto codec :
        {COMPRESSION_RLE, COMPRESSION_COL_RLE_LZ4, COMPRESSION_COL_RLE_ZSTD}) {
     SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
@@ -3827,7 +3803,7 @@ void CheckRuns(const duckdb::LogicalType& type, bool& declined,
     {
       const RunsColumn<T> runs{codec, type, value_of};
       ASSERT_NO_FATAL_FAILURE(CheckValuesOfRuns(runs, codec));
-      if (!runs.Column().DataBlocks()[0].codec->decompression.select_mask) {
+      if (!runs.Column().DataBlocks()[0].codec->decompression.repeat_runs) {
         continue;
       }
     }
@@ -3836,48 +3812,26 @@ void CheckRuns(const duckdb::LogicalType& type, bool& declined,
       SCOPED_TRACE(absl::StrCat("NULLs in every ", null_every, " rows"));
       const RunsColumn<T> runs{codec, type, value_of, null_every};
       ASSERT_NO_FATAL_FAILURE(CheckWindowsOfRuns(runs));
-      const auto low = duckdb::Value::CreateValue(value_of(900));
-      const auto one = duckdb::Value::CreateValue(value_of(5000));
-      const auto check = [&](const tests::ColumnFilter& filter,
-                             const auto& keep) {
-        ASSERT_NO_FATAL_FAILURE(
-          CheckFilteredRuns(runs, filter, keep, declined));
-      };
-      ASSERT_NO_FATAL_FAILURE(
-        check(tests::Compared(COMPARE_GREATERTHAN, low),
-              [&](const auto& v) { return !v.IsNull() && v > low; }));
-      ASSERT_NO_FATAL_FAILURE(
-        check(tests::Compared(COMPARE_EQUAL, one),
-              [&](const auto& v) { return !v.IsNull() && v == one; }));
-      ASSERT_NO_FATAL_FAILURE(check(tests::NullChecked(true),
-                                    [&](const auto& v) { return v.IsNull(); }));
-      ASSERT_NO_FATAL_FAILURE(
-        check(tests::Joined(false, tests::Compared(COMPARE_EQUAL, one),
-                            tests::NullChecked(true)),
-              [&](const auto& v) { return v.IsNull() || v == one; }));
     }
   }
 }
 
 TEST_F(ColumnReaderTest, RunsAreGivenOncePerRun) {
-  bool declined = false;
-  CheckRuns<int64_t>(duckdb::LogicalType::BIGINT, declined, [](uint64_t run) {
+  CheckRuns<int64_t>(duckdb::LogicalType::BIGINT, [](uint64_t run) {
     return static_cast<int64_t>(run * 7919 % 5003) * 1000;
   });
-  CheckRuns<int32_t>(duckdb::LogicalType::INTEGER, declined, [](uint64_t run) {
+  CheckRuns<int32_t>(duckdb::LogicalType::INTEGER, [](uint64_t run) {
     return static_cast<int32_t>(run) - 70000;
   });
-  CheckRuns<int16_t>(duckdb::LogicalType::SMALLINT, declined, [](uint64_t run) {
+  CheckRuns<int16_t>(duckdb::LogicalType::SMALLINT, [](uint64_t run) {
     return static_cast<int16_t>(run % 1009);
   });
-  CheckRuns<double>(duckdb::LogicalType::DOUBLE, declined, [](uint64_t run) {
+  CheckRuns<double>(duckdb::LogicalType::DOUBLE, [](uint64_t run) {
     return static_cast<double>(run % 3001) / 7;
   });
-  CheckRuns<duckdb::hugeint_t>(
-    duckdb::LogicalType::HUGEINT, declined, [](uint64_t run) {
-      return duckdb::hugeint_t{int64_t{1} << 20, run * 7919 % 5003 * 1000003};
-    });
-  EXPECT_TRUE(declined);
+  CheckRuns<duckdb::hugeint_t>(duckdb::LogicalType::HUGEINT, [](uint64_t run) {
+    return duckdb::hugeint_t{int64_t{1} << 20, run * 7919 % 5003 * 1000003};
+  });
 }
 
 TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {

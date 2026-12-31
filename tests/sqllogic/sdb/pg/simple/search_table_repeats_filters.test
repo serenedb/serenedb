@@ -99,48 +99,48 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=9830, rows=1500) Projections: 42
           PERFECT_HASH_GROUP_BY (est=9830, rows=1500) Groups: #0
-            PROJECTION (est=19660, rows=3137) Projections: CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=3137) Table: rep_filter_runs; Projections: u
+            PROJECTION (est=19660, rows=15394) Projections: CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=15394) Table: rep_filter_runs; Projections: u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: day; Check: day >= '2026-01-05'::DATE}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=14202, rows=3133) Projections: 42
           PERFECT_HASH_GROUP_BY (est=14202, rows=3133) Groups: #0, #1
-            PROJECTION (est=19660, rows=3137) Projections: day, CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=3137) Table: rep_filter_runs; Projections: day, u
+            PROJECTION (est=19660, rows=15394) Projections: day, CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=15394) Table: rep_filter_runs; Projections: day, u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: day; Check: day >= '2026-01-05'::DATE}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=0, rows=1500) Projections: 42
           PERFECT_HASH_GROUP_BY (est=0, rows=1500) Groups: #0
-            PROJECTION (est=1, rows=3938) Projections: CAST(u AS SMALLINT)
-              TABLE_SCAN (est=1, rows=3938) Table: rep_filter_runs; Projections: u
+            PROJECTION (est=1, rows=49152) Projections: CAST(u AS SMALLINT)
+              TABLE_SCAN (est=1, rows=49152) Table: rep_filter_runs; Projections: u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: id; Check: (id % 2) = 0}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=19604, rows=3497) Projections: 42
           HASH_GROUP_BY (est=19604, rows=3497) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=19660, rows=3499) Projections: CAST(r AS SMALLINT), CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=3499) Table: rep_filter_runs; Projections: r, u
+            PROJECTION (est=19660, rows=12063) Projections: CAST(r AS SMALLINT), CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=12063) Table: rep_filter_runs; Projections: r, u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: r; Check: r > 1000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=39, rows=2) Projections: 42
           PERFECT_HASH_GROUP_BY (est=39, rows=2) Groups: #0, #1
-            PROJECTION (est=40, rows=2) Projections: __internal_compress_integral_utinyint(r, 1000), CAST(u AS SMALLINT)
-              TABLE_SCAN (est=40, rows=2) Table: rep_filter_runs; Projections: r, u
+            PROJECTION (est=40, rows=40) Projections: __internal_compress_integral_utinyint(r, 1000), CAST(u AS SMALLINT)
+              TABLE_SCAN (est=40, rows=40) Table: rep_filter_runs; Projections: r, u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: r; Check: r = 1000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=19591, rows=3933) Projections: 42
           HASH_GROUP_BY (est=19591, rows=3933) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=19660, rows=3959) Projections: CAST(n AS SMALLINT), CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=3959) Table: rep_filter_runs; Projections: n, u
+            PROJECTION (est=19660, rows=98284) Projections: CAST(n AS SMALLINT), CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=98284) Table: rep_filter_runs; Projections: n, u
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: n; Check: n IS NOT NULL}
@@ -373,7 +373,7 @@ every	98304	98304
 none	98304	0
 entries	98304	49151
 runs	98304	49160
-columns	98304	49160
+columns	49160	49160
 
 statement ok
 CREATE TABLE rep_filter_types (b BIGINT USING COMPRESSION rle, i INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0, row_group_size = 4096)

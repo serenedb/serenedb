@@ -102,7 +102,8 @@ struct RangeTransform {
 };
 
 struct IdentityTransform : RangeTransform {
-  static Value ApplyTransform(const Value& constant, const IcebergTransform&) {
+  static const Value& ApplyTransform(const Value& constant,
+                                     const IcebergTransform&) {
     return constant;
   }
   static bool CompareLessThan(const Value& constant,

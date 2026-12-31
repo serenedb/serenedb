@@ -1,58 +1,59 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include "server/formats/parquet/encoding/dbp_encoder.hpp"
 
 namespace duckdb {
 
 class DlbaEncoder {
  public:
-  DlbaEncoder(const idx_t total_value_count_p, const idx_t string_buffer_size_p)
-    : dbp_encoder(total_value_count_p),
-      string_buffer_size(string_buffer_size_p) {}
+  DlbaEncoder(Allocator& allocator, idx_t total_count, idx_t text_bytes)
+    : _lengths{total_count},
+      _buffer{allocator.Allocate(text_bytes + 1)},
+      _texts{_buffer.get(), _buffer.GetSize()} {}
 
- public:
-  void BeginWrite(Allocator& allocator, WriteStream& writer,
-                  const string_t& first_value) {
-    buffer = allocator.Allocate(string_buffer_size + 1);
-    stream = std::make_unique<MemoryStream>(buffer.get(), buffer.GetSize());
-    dbp_encoder.BeginWrite(writer, first_value.GetSize());
-    WriteText(first_value);
+  void Write(WriteStream& writer, std::span<const string_t> values) {
+    _lengths.Write(writer, values,
+                   [](const string_t& value) { return value.GetSize(); });
+    for (const auto& value : values) {
+      _texts.WriteData(const_data_ptr_cast(value.GetData()), value.GetSize());
+    }
   }
 
-  void WriteValue(WriteStream& writer, const string_t& value) {
-    dbp_encoder.WriteValue(writer, value.GetSize());
-    WriteText(value);
-  }
-
-  void FinishWrite(WriteStream& writer) {
-    dbp_encoder.FinishWrite(writer);
-    writer.WriteData(buffer.get(), stream->GetPosition());
+  void Finish(WriteStream& writer) {
+    _lengths.Finish(writer);
+    writer.WriteData(_buffer.get(), _texts.GetPosition());
   }
 
  private:
-  void WriteText(const string_t& value) {
-    stream->WriteData(const_data_ptr_cast(value.GetData()), value.GetSize());
-  }
-
-  DbpEncoder dbp_encoder;
-  const idx_t string_buffer_size;
-  AllocatedData buffer;
-  std::unique_ptr<MemoryStream> stream;
+  DbpEncoder _lengths;
+  AllocatedData _buffer;
+  MemoryStream _texts;
 };
 
 }  // namespace duckdb

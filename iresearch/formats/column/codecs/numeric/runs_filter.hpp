@@ -26,12 +26,9 @@
 #include <cstring>
 #include <iterator>
 
-#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/utils/bits/simd.hpp"
-#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -144,46 +141,7 @@ class RunsFilter {
     return true;
   }
 
-  uint32_t FilterMask(R& frames, uint64_t row, uint32_t rows,
-                      duckdb::TableFilterState& filter_state,
-                      uint32_t first_bit, uint64_t* mask) {
-    auto runs = frames.RunsOf(row, rows);
-    const auto* ends = frames.RunEnds() + runs.first;
-    const auto skipped = static_cast<uint32_t>(row - frames.FrameBegin());
-    if (runs.count > kRows) {
-      runs.count = kRows;
-      rows = ends[kRows - 1] - skipped;
-    }
-    const auto begin_of = [&](uint32_t run) {
-      return first_bit +
-             (run == 0 ? 0 : std::min(ends[run - 1] - skipped, rows));
-    };
-    Accept(frames, runs.first, runs.count, filter_state);
-    const auto words = (first_bit + rows + 63) / 64;
-    if (CountChanges(runs.count) > 2 * words) {
-      RowMask(runs.count, ends, skipped, rows, first_bit, mask);
-      return rows;
-    }
-    for (uint32_t w = 0; w * 64 < runs.count; ++w) {
-      for (auto bits = _run_mask[w]; bits != 0; bits &= bits + (bits & -bits)) {
-        const auto first = w * 64 + std::countr_zero(bits);
-        const auto length = std::countr_one(bits >> first % 64);
-        SetBitRange(mask, begin_of(first), begin_of(first + length));
-      }
-    }
-    return rows;
-  }
-
  private:
-  uint32_t Accept(R& frames, uint32_t first, uint32_t n,
-                  duckdb::TableFilterState& filter_state) {
-    SDB_ASSERT(n <= kRows);
-    frames.RunValues(first, n, _values);
-    const auto padded = n >= 64 ? (n + 63) / 64 * 64 : n;
-    std::fill(_values + n, _values + padded, _values[0]);
-    return MaskOf(_runs, padded, n, _run_mask, filter_state);
-  }
-
   IRS_FORCE_INLINE Step Part(const Pass& pass, uint64_t row, uint32_t rows,
                              idx_t kept, idx_t next, bool alone) {
     auto& frames = pass.frames;
@@ -203,7 +161,11 @@ class RunsFilter {
     }
     const bool dense = uint64_t{n} * kWalkedRunRows > rows;
     const bool guessed = dense && (pass.projected || !pass.every_row);
-    const auto accepted = Accept(frames, runs.first, n, pass.filter_state);
+    frames.RunValues(runs.first, n, _values);
+    const auto padded = n >= 64 ? (n + 63) / 64 * 64 : n;
+    std::fill(_values + n, _values + padded, _values[0]);
+    const auto accepted =
+      MaskOf(_runs, padded, n, _run_mask, pass.filter_state);
     bool few = pass.every_row ? accepted <= kFewRuns
                               : uint64_t{accepted} * 64 <= 256 + listed;
     if (!few && !dense && accepted != n &&
@@ -236,7 +198,7 @@ class RunsFilter {
     if (few) {
       return Walk(pass, n, ends, pos0, pos1, first, kept, next, end);
     }
-    RowMask(n, ends, pos0, rows, 0, _row_mask);
+    RowMask(n, ends, pos0, rows);
     if (pass.projected) {
       frames.CopyFrom(runs.first, row, rows, pass.out + first);
     }
@@ -253,20 +215,16 @@ class RunsFilter {
     return {kept, next, false};
   }
 
-  IRS_FORCE_INLINE uint64_t CountChanges(uint32_t n) const noexcept {
+  bool PrefersWalk(const Pass& pass, uint32_t n, uint32_t accepted,
+                   uint32_t rows, idx_t listed) const {
+    const auto words = (n + 63) / 64;
     uint64_t changes = 0;
     uint64_t prev = 0;
-    for (uint32_t w = 0; w * 64 < n; ++w) {
+    for (uint32_t w = 0; w < words; ++w) {
       const auto m = _run_mask[w];
       changes += static_cast<uint64_t>(std::popcount(m ^ ((m << 1) | prev)));
       prev = m >> 63;
     }
-    return changes;
-  }
-
-  bool PrefersWalk(const Pass& pass, uint32_t n, uint32_t accepted,
-                   uint32_t rows, idx_t listed) const {
-    const auto changes = CountChanges(n);
     const uint64_t copy =
       pass.frames.ShortRuns()
         ? 120 * uint64_t{rows} + 500 * uint64_t{n}
@@ -390,12 +348,9 @@ class RunsFilter {
     return passed;
   }
 
-  IRS_FORCE_INLINE void RowMask(uint32_t n, const uint32_t* ends, uint32_t pos0,
-                                uint32_t rows, uint32_t first_bit,
-                                uint64_t* mask) {
-    const auto words = (first_bit + rows + 63) / 64;
-    alignas(64) uint8_t marks[kMostWords * 64];
-    std::memset(marks, 0, size_t{words} * 64);
+  void RowMask(uint32_t n, const uint32_t* ends, uint32_t pos0, uint32_t rows) {
+    const auto words = (rows + 63) / 64;
+    std::memset(_marks, 0, size_t{words} * 64);
     const auto run_words = (n + 63) / 64;
     uint64_t prev = 0;
     for (uint32_t w = 0; w < run_words; ++w) {
@@ -408,14 +363,16 @@ class RunsFilter {
       for (; changes != 0; changes &= changes - 1) {
         const auto j =
           w * 64 + static_cast<uint32_t>(std::countr_zero(changes));
-        marks[first_bit + (j == 0 ? 0 : ends[j - 1] - pos0)] = 0xFF;
+        _marks[j == 0 ? 0 : ends[j - 1] - pos0] = 0xFF;
       }
     }
     uint64_t carry = 0;
     for (uint32_t w = 0; w < words; ++w) {
+      simd::Vec<int8_t, 64> marks;
+      std::memcpy(&marks, _marks + size_t{w} * 64, sizeof(marks));
       const auto row_mask =
-        simd::PrefixXor(WordOfMarks(marks + size_t{w} * 64)) ^ carry;
-      mask[w] = row_mask;
+        simd::PrefixXor(simd::MoveMask(marks < int8_t{0})) ^ carry;
+      _row_mask[w] = row_mask;
       carry = 0 - (row_mask >> 63);
     }
   }
@@ -483,6 +440,7 @@ class RunsFilter {
   duckdb::Vector _runs;
   uint64_t _run_mask[kWords + 1];
   uint64_t _row_mask[kWords];
+  alignas(64) uint8_t _marks[kRows];
   uint32_t _probe = 0;
   bool _rows_mode = false;
 };

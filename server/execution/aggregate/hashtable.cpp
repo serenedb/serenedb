@@ -956,7 +956,11 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
     sink_count += groups.size();
     return result.GetIndex();
   }
-  state.runs.Reduce(groups, true).Hash(state.hashes);
+  const auto repeated_eighths =
+    keeps_lookups ? 1 + idx_t{!layout_ptr->GetAggregates().empty()} +
+                      idx_t{payload.ColumnCount() != 0}
+                  : 1;
+  state.runs.Reduce(groups, repeated_eighths, true).Hash(state.hashes);
   return AddChunk(groups, state.runs, state.hashes, payload, filter);
 }
 

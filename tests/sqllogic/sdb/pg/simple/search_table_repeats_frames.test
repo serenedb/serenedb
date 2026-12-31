@@ -126,8 +126,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=4, rows=4058) Projections: 42
           HASH_GROUP_BY (est=4, rows=4058) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=5, rows=4059) Projections: CAST(a AS SMALLINT), b
-              TABLE_SCAN (est=5, rows=4059) Table: rep_frames; Projections: a, b
+            PROJECTION (est=5, rows=14045) Projections: CAST(a AS SMALLINT), b
+              TABLE_SCAN (est=5, rows=14045) Table: rep_frames; Projections: a, b
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: a; Check: (a % 7) = 3}
@@ -476,10 +476,10 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=3000, rows=3000) Projections: 42
           STREAMING_LIMIT (est=3000, rows=3000) Limit: 3000
-            PROJECTION (est=65536, rows=3209) Projections: CAST(#0 AS INTEGER)
-              PERFECT_HASH_GROUP_BY (est=65536, rows=3209) Groups: #0; Group Limit: 3000
-                PROJECTION (est=65536, rows=3210) Projections: CAST(n AS SMALLINT)
-                  TABLE_SCAN (est=65536, rows=3210) Table: rep_limit; Projections: n
+            PROJECTION (est=65536, rows=3310) Projections: CAST(#0 AS INTEGER)
+              PERFECT_HASH_GROUP_BY (est=65536, rows=3310) Groups: #0; Group Limit: 3000
+                PROJECTION (est=65536, rows=3311) Projections: CAST(n AS SMALLINT)
+                  TABLE_SCAN (est=65536, rows=3311) Table: rep_limit; Projections: n
                     Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=10, rows=10) Projections: 42

@@ -402,7 +402,6 @@ struct GlobalBinderState {
   bool follows_types = false;
   bool leaves_text_bodies = false;
   BindingMode mode = BindingMode::STANDARD_BINDING;
-  bool leaves_text_bodies = false;
   uint32_t open_calls = 0;
   idx_t bound_tables = 0;
   idx_t shared_macro_arguments = 0;

@@ -104,7 +104,8 @@ static bool PushdownJoinFilterExpressionInternal(const Expression& expr,
       !(allow_struct && StructType::IsStruct(return_type))) {
     return false;
   }
-  if (return_type.id() == LogicalTypeId::INTERVAL || expr.IsVolatile()) {
+  if (return_type.id() == LogicalTypeId::INTERVAL ||
+      return_type.id() == LogicalTypeId::TIME_TZ || expr.IsVolatile()) {
     return false;
   }
   switch (expr.GetExpressionClass()) {

@@ -1429,6 +1429,9 @@ void ColumnDataCollection::Serialize(Serializer& serializer) const {
 
 std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
   Deserializer& deserializer) {
+  if (deserializer.IsText()) {
+    deserializer.ThrowInvalid("A statement can't hold a collection of rows");
+  }
   auto types =
     deserializer.ReadProperty<std::vector<LogicalType>>(100, "types");
   auto values =

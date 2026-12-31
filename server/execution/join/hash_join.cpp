@@ -1689,7 +1689,6 @@ class HashJoinOperatorState : public CachingOperatorState {
   DataChunk lhs_join_keys;
   TupleDataChunkState join_key_state;
   DataChunk lhs_probe_data;
-  DataChunk lhs_output_data;
 
   ExpressionExecutor probe_executor;
   JoinHashTable::ScanStructure scan_structure;
@@ -1710,7 +1709,6 @@ class HashJoinOperatorState : public CachingOperatorState {
     ResetCachingState();
     lhs_join_keys.Reset();
     lhs_probe_data.Reset();
-    lhs_output_data.Reset();
     scan_structure.Reset();
     spill_local = nullptr;
     TupleDataCollection::InitializeChunkState(join_key_state,
@@ -1735,9 +1733,6 @@ std::unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(
   // initialize probe data with ALL probe columns (output + predicate)
   if (!lhs_probe_columns.col_types.empty()) {
     state->lhs_probe_data.InitializeEmpty(lhs_probe_columns.col_types);
-  }
-  if (!lhs_output_columns.col_types.empty()) {
-    state->lhs_output_data.InitializeEmpty(lhs_output_columns.col_types);
   }
 
   for (auto& cond : conditions) {
@@ -1788,10 +1783,8 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(
         state.lhs_join_keys, state.lhs_probe_data, chunk, nullptr);
       return OperatorResultType::NEED_MORE_INPUT;
     }
-    // for empty result, only need output columns (no predicate evaluation)
-    state.lhs_output_data.ReferenceColumns(input, lhs_output_columns.col_idxs);
-    return JoinEmptyRight(state.lhs_output_data, chunk,
-                          sink.hash_table->has_null);
+    return JoinEmptyRight(input, chunk, sink.hash_table->has_null,
+                          &lhs_output_columns.col_idxs);
   }
 
   if (sink.external && !state.spill_local) {
@@ -1970,7 +1963,6 @@ class HashJoinLocalSourceState : public LocalSourceState {
   DataChunk lhs_probe_chunk;
   DataChunk lhs_join_keys;
   DataChunk lhs_probe_data;
-  DataChunk lhs_output_data;
   TupleDataChunkState join_key_state;
   ExpressionExecutor lhs_join_key_executor;
 
@@ -1999,7 +1991,6 @@ class HashJoinLocalSourceState : public LocalSourceState {
     lhs_probe_chunk.Reset();
     lhs_join_keys.Reset();
     lhs_probe_data.Reset();
-    lhs_output_data.Reset();
     TupleDataCollection::InitializeChunkState(join_key_state,
                                               op.condition_types);
     scan_structure.Reset();
@@ -2221,7 +2212,6 @@ HashJoinLocalSourceState::HashJoinLocalSourceState(
 
   // initialize with PROBE columns (not just output)
   lhs_probe_data.InitializeEmpty(op.lhs_probe_columns.col_types);
-  lhs_output_data.InitializeEmpty(op.lhs_output_columns.col_types);
 
   TupleDataCollection::InitializeChunkState(join_key_state, op.condition_types);
 
@@ -2318,11 +2308,11 @@ void HashJoinLocalSourceState::ExternalProbe(HashJoinGlobalSinkState& sink,
     empty_ht_probe_in_progress = true;
     return;
   }
-  if (sink.hash_table->Count() == 0 && !gstate.op.EmptyResultIfRHSIsEmpty()) {
-    // for empty result, only need output columns (no predicate evaluation)
-    lhs_output_data.ReferenceColumns(lhs_probe_chunk,
-                                     gstate.op.lhs_output_columns.col_idxs);
-    gstate.op.JoinEmptyRight(lhs_output_data, chunk, sink.hash_table->has_null);
+  if (sink.hash_table->Count() == 0 &&
+      gstate.op.JoinEmptyRight(lhs_probe_chunk, chunk,
+                               sink.hash_table->has_null,
+                               &gstate.op.lhs_output_columns.col_idxs) ==
+        OperatorResultType::NEED_MORE_INPUT) {
     empty_ht_probe_in_progress = true;
     return;
   }

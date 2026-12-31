@@ -39,15 +39,15 @@ struct FixedBytes {
     return result;
   }
 
-  friend bool operator<(const FixedBytes& lhs, const FixedBytes& rhs) {
+  bool operator<(const FixedBytes& other) const {
     if constexpr (SIGNED) {
-      const auto left = static_cast<int8_t>(lhs.bytes[0]);
-      const auto right = static_cast<int8_t>(rhs.bytes[0]);
+      const auto left = static_cast<int8_t>(bytes[0]);
+      const auto right = static_cast<int8_t>(other.bytes[0]);
       if (left != right) {
         return left < right;
       }
     }
-    return memcmp(lhs.bytes, rhs.bytes, SIZE) < 0;
+    return memcmp(bytes, other.bytes, SIZE) < 0;
   }
 };
 

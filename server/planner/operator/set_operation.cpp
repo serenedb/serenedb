@@ -11,7 +11,56 @@
 
 #include "server/planner/operator/set_operation.hpp"
 
+#include <memory>
+#include <span>
+
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression_binder.hpp"
+
 namespace duckdb {
+namespace {
+
+bool ComparesArguments(const Expression& expr) {
+  switch (expr.GetExpressionType()) {
+    case ExpressionType::COMPARE_BETWEEN:
+    case ExpressionType::COMPARE_IN:
+      return true;
+    default:
+      return BoundComparisonExpression::IsComparison(expr);
+  }
+}
+
+bool HasCollation(ClientContext& context, const LogicalType& type) {
+  std::unique_ptr<Expression> value =
+    std::make_unique<BoundReferenceExpression>(type, 0);
+  return ExpressionBinder::PushCollation(context, value, type,
+                                         CollationType::EQUALITY_COLLATIONS);
+}
+
+}  // namespace
+
+bool AgreesOnEqualValues(ClientContext& context, const Expression& expr,
+                         std::span<const LogicalType> columns) {
+  const auto type = expr.GetExpressionType();
+  const bool tests_null = type == ExpressionType::OPERATOR_IS_NULL ||
+                          type == ExpressionType::OPERATOR_IS_NOT_NULL;
+  const bool compares = ComparesArguments(expr);
+  return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
+    if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+      const auto& column = columns
+        [downCast<BoundColumnRefExpression>(child).Binding().column_index];
+      return tests_null ||
+             (!HasCollation(context, column) &&
+              (compares || !TypeVisitor::EqualValuesCanDiffer(column)));
+    }
+    return AgreesOnEqualValues(context, child, columns);
+  });
+}
 
 LogicalSetOperation::LogicalSetOperation(
   TableIndex table_index, idx_t column_count,
@@ -42,6 +91,14 @@ LogicalSetOperation::LogicalSetOperation(
            type == LogicalOperatorType::LOGICAL_INTERSECT);
   children.push_back(std::move(top));
   children.push_back(std::move(bottom));
+}
+
+bool LogicalSetOperation::AgreesOnEqualRows(ClientContext& context,
+                                            const Expression& condition) {
+  if (types.empty()) {
+    ResolveOperatorTypes();
+  }
+  return AgreesOnEqualValues(context, condition, types);
 }
 
 }  // namespace duckdb

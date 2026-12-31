@@ -743,7 +743,7 @@ void RemoveUnusedColumns::PruneOperator(
       auto& aggr = downCast<LogicalAggregate>(op);
       ReferenceVolatile(aggr.expressions, aggr.aggregate_index);
       if (analyze) {
-        RemoveUnusedColumns remove(*this, everything_referenced);
+        RemoveUnusedColumns remove(*this, false);
         for (auto& group : aggr.groups) {
           remove.VisitExpression(&group);
         }
@@ -783,7 +783,7 @@ void RemoveUnusedColumns::PruneOperator(
       // pruning) to run below ROLLUP The duplicate groups optimizer will be
       // responsible for not breaking ROLLUP by skipping when multiple grouping
       // sets are present
-      RemoveUnusedColumns remove(*this, everything_referenced);
+      RemoveUnusedColumns remove(*this, false);
       remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;

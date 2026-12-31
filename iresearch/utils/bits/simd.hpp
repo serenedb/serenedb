@@ -35,6 +35,7 @@
 #endif
 
 #include <absl/base/dynamic_annotations.h>
+#include <absl/base/internal/endian.h>
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -255,16 +256,6 @@ IRS_FORCE_INLINE inline U8x64 Lookup16(const U8x16& table,
                                        const U8x64& index) noexcept {
   const auto halves = Halves(index);
   return Join(Lookup16(table, halves[0]), Lookup16(table, halves[1]));
-}
-
-IRS_FORCE_INLINE inline uint64_t PrefixXor(uint64_t bits) noexcept {
-#if defined(__x86_64__)
-  return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_clmulepi64_si128(
-    _mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
-#else
-  return vgetq_lane_u64(vreinterpretq_u64_p128(vmull_p64(bits, ~uint64_t{0})),
-                        0);
-#endif
 }
 
 IRS_FORCE_INLINE inline U8x32 Lookup16PerHalf(U8x32 tables,
@@ -710,6 +701,24 @@ IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
     out[i] = base[index[i]];
   }
   return out;
+#endif
+}
+
+IRS_FORCE_INLINE inline uint64_t PrefixXor(uint64_t bits) noexcept {
+#if defined(__PCLMUL__)
+  return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_clmulepi64_si128(
+    _mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
+#elif defined(__aarch64__)
+  const auto product = vmull_p64(bits, ~uint64_t{0});
+  return absl::little_endian::Load64(&product);
+#else
+  bits ^= bits << 1;
+  bits ^= bits << 2;
+  bits ^= bits << 4;
+  bits ^= bits << 8;
+  bits ^= bits << 16;
+  bits ^= bits << 32;
+  return bits;
 #endif
 }
 

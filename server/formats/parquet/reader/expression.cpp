@@ -11,6 +11,7 @@
 
 #include "server/formats/parquet/reader/expression.hpp"
 
+#include <ranges>
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -36,16 +37,16 @@ ExpressionColumnReader::ExpressionColumnReader(
   ClientContext& context_p,
   std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
   std::unique_ptr<Expression> expr_p, const ParquetColumnSchema& schema_p)
-  : GroupColumnReader(child_readers_p[0]->Reader(), schema_p,
-                      std::move(child_readers_p)),
+  : GroupColumnReader{child_readers_p[0]->Reader(), schema_p,
+                      std::move(child_readers_p)},
     expr(std::move(expr_p)),
     executor(context_p, expr.get()),
     context(context_p) {
-  std::vector<LogicalType> intermediate_types;
-  intermediate_types.reserve(child_readers.size());
-  for (auto& child_reader : child_readers) {
-    intermediate_types.push_back(child_reader->Type());
-  }
+  const std::vector<LogicalType> intermediate_types{
+    std::from_range,
+    std::views::transform(
+      child_readers,
+      [](const auto& child) -> const LogicalType& { return child->Type(); })};
   intermediate_chunk.Initialize(reader.allocator, intermediate_types);
 }
 

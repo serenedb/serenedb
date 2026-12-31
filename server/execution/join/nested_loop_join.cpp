@@ -422,14 +422,13 @@ OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(
   GlobalOperatorState& gstate_p, OperatorState& state_p) const {
   auto& gstate = downCast<NestedLoopJoinGlobalState>(*sink_state);
   auto& state = downCast<PhysicalNestedLoopJoinState>(state_p);
-  if (join_type == JoinType::MARK) {
-    state.mark_payload.ReferenceColumns(input, mark_projection_map);
-  }
-
   if (gstate.right_payload_data.Count() == 0) {
     return JoinEmptyRight(
-      join_type == JoinType::MARK ? state.mark_payload : input, chunk,
-      gstate.has_null);
+      input, chunk, gstate.has_null,
+      join_type == JoinType::MARK ? &mark_projection_map : nullptr);
+  }
+  if (join_type == JoinType::MARK) {
+    state.mark_payload.ReferenceColumns(input, mark_projection_map);
   }
 
   switch (join_type) {

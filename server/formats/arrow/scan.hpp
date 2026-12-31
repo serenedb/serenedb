@@ -253,9 +253,6 @@ struct ArrowTableFunction {
                                 TableFunctionInput& data, DataChunk& output);
   static void PopulateArrowTableSchema(ArrowTableSchema& arrow_table,
                                        const ArrowSchema& arrow_schema);
-  static void BindSchema(ArrowScanFunctionData& data,
-                         std::vector<LogicalType>& return_types,
-                         std::vector<Identifier>& names);
   static std::vector<idx_t> StoredColumns(std::span<const column_t> column_ids);
 
  protected:

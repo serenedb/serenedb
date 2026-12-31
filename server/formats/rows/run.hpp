@@ -25,6 +25,7 @@
 #include <bit>
 #include <cstring>
 
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "server/formats/rows/lexer.hpp"
 

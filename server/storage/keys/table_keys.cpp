@@ -89,7 +89,7 @@ std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
   const auto& definition = table.As<catalog::TableDefinition>();
   std::vector<ConflictKey> keys;
   for (const auto& constraint : definition.constraints) {
-    if (!constraint.IsKey() || constraint.IsDeferred()) {
+    if (!constraint.IsKey() || constraint.IsDeferrable()) {
       continue;
     }
     UniqueForm key;

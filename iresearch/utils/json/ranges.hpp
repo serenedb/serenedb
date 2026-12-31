@@ -23,6 +23,7 @@
 #include <bit>
 #include <cstring>
 
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"

@@ -4,7 +4,6 @@ target_sources(
         ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp
         arrow/ipc/array_stream.cpp
         arrow/ipc/base_stream_reader.cpp
-        arrow/ipc/buffer_stream_reader.cpp
         arrow/ipc/codecs.cpp
         arrow/ipc/file_stream_reader.cpp
         arrow/ipc/stream_factory.cpp
@@ -13,7 +12,6 @@ target_sources(
         arrow/scanner/kv_metadata.cpp
         arrow/scanner/multi_file_info.cpp
         arrow/scanner/read_arrow.cpp
-        arrow/scanner/scan_arrow_ipc.cpp
         arrow/writer/column_data_collection_serializer.cpp
         arrow/writer/stream_writer.cpp
         arrow/writer/to_arrow_ipc.cpp

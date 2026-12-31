@@ -86,23 +86,17 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
   }
   auto res = std::make_unique<ArrowScanFunctionData>(
     downCast<ArrowScanFactory>(input.ref.bind_info));
-  BindSchema(*res, return_types, names);
-  return std::move(res);
-}
-
-void ArrowTableFunction::BindSchema(ArrowScanFunctionData& data,
-                                    std::vector<LogicalType>& return_types,
-                                    std::vector<Identifier>& names) {
-  data.factory->GetSchema(data.schema_root.arrow_schema);
-  PopulateArrowTableSchema(data.arrow_table, data.schema_root.arrow_schema);
-  names = StringsToIdentifiers(data.arrow_table.GetNames());
-  return_types = data.arrow_table.GetTypes();
-  data.all_types = return_types;
+  res->factory->GetSchema(res->schema_root.arrow_schema);
+  PopulateArrowTableSchema(res->arrow_table, res->schema_root.arrow_schema);
+  names = StringsToIdentifiers(res->arrow_table.GetNames());
+  return_types = res->arrow_table.GetTypes();
+  res->all_types = return_types;
   if (return_types.empty()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Provided table/dataframe must have at least one column"));
   }
+  return std::move(res);
 }
 
 std::vector<idx_t> ArrowTableFunction::StoredColumns(

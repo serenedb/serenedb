@@ -218,9 +218,9 @@ class DamagedPartsTest : public TestBase {
       SCOPED_TRACE(damage.name);
       Refused(dir, FirstPart, damage, kField,
               [&](irs::SegmentReader& r, const irs::ColumnReader& col) {
-                duckdb::Vector out{col.Type(), 1};
-                irs::ColumnReader::PointReader reader{r, col};
-                reader.FetchRow(0, out, 0);
+                irs::ReadContext context{r};
+                const auto part = col.OpenSegment(0, context);
+                part->function.init_scan(*part);
               });
     }
   }

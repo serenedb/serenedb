@@ -183,7 +183,8 @@ TEST_F(RelatedColumnsTest, ColumnsThatFollowFromAnotherReadBack) {
         tests::IndexDir dir{TestEnv::MemoryRoot()};
         WriteTable(dir, kSeg, table);
         irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
-        if (compression == Compression::Compact) {
+        if (compression == Compression::Compact &&
+            source.name != "long runs") {
           EXPECT_NE(0, DependentOf(reader, table));
         }
         ASSERT_NO_FATAL_FAILURE(

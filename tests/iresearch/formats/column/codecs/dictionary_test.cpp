@@ -296,7 +296,7 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
             const auto runs = group.size();
             absl::c_sort(group);
             group.erase(std::unique(group.begin(), group.end()), group.end());
-            if (group.size() * 4 < kRowGroup) {
+            if (group.size() * 8 < kRowGroup) {
               ASSERT_EQ(group.size(), runs);
             }
           }

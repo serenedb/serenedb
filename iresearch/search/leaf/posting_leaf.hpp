@@ -506,10 +506,7 @@ class PostingLeaf {
   ScoreFunction MakeDeferredScore() {
     static_assert(Shape.defer && Shape.gather);
     _provider.freq.value = _gather.data;
-    const auto& recipe = _provider.recipe;
-    SDB_ASSERT(recipe.segment && recipe.field);
-    return PrepareScore(recipe.args, *recipe.segment, recipe.field->meta(),
-                        _provider);
+    return PrepareScore(_provider);
   }
 
   IRS_FORCE_INLINE void SkipFreqs(uint32_t len) {

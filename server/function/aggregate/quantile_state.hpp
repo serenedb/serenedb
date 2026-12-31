@@ -27,7 +27,7 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -38,7 +38,6 @@
 #include "server/function/aggregate/list_segment.hpp"
 #include "server/function/aggregate/quantile_sort_tree.hpp"
 #include "server/function/aggregate_function.hpp"
-#include "server/function/scalar/operator/negate.hpp"
 
 namespace duckdb {
 
@@ -331,7 +330,7 @@ struct QuantileOperation {
     state.~STATE();
   }
 
-  template<typename STATE, typename INPUT_TYPE>
+  template<typename STATE>
   static void WindowInit(AggregateInputData& aggr_input_data,
                          const WindowPartitionInput& partition,
                          data_ptr_t g_state) {
@@ -340,33 +339,11 @@ struct QuantileOperation {
     const auto threads =
       std::max<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1);
     auto& state = *reinterpret_cast<STATE*>(g_state);
-    state.window_tree = std::make_unique<QuantileWindowTree<INPUT_TYPE>>(
-      partition.count, threads);
+    state.window_tree =
+      std::make_unique<QuantileWindowTree<typename STATE::InputType>>(
+        partition.count, threads);
   }
 };
-
-//! Creates a quantile aggregate that buffers the input values in a linked list,
-//! sharing the "list" aggregate callbacks for update/combine - the operation
-//! only provides the finalizer. Quantiles ignore NULL values, so they are
-//! filtered out while appending. The quantile parameter is folded into the bind
-//! data by the bind, but stays part of the expression tree - the update
-//! callback is handed it along with the input and simply does not read it
-template<typename STATE, typename RESULT_TYPE, typename OP>
-AggregateFunction QuantileBufferingAggregate(const LogicalType& input_type,
-                                             const LogicalType& result_type) {
-  AggregateFunction fun(
-    {}, result_type, AggregateFunction::StateSize<STATE>,
-    AggregateFunction::StateInitialize<STATE, OP,
-                                       AggregateDestructorType::LEGACY>,
-    ListUpdateFunction<true>, ListCombineFunction<OP>,
-    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, nullptr,
-    AggregateFunction::StateDestroy<STATE, OP>);
-  fun.GetSignature().AddParameter("x", input_type);
-  fun.SetInitLocalStateFinalizeCallback(
-    FlattenedQuantileValues<typename STATE::InputType>::Init);
-  return fun;
-}
 
 template<typename T>
 struct QuantileWindowLess {
@@ -548,8 +525,8 @@ using QuantileWindowValues = QuantileWindowValuesOf<T>::Type;
 
 template<typename INPUT_TYPE>
 struct WindowQuantileState {
-  using IncludedType = QuantileIncluded<INPUT_TYPE>;
-  using CursorType = QuantileCursor<INPUT_TYPE>;
+  using IncludedType = WindowIncludedRows<INPUT_TYPE>;
+  using CursorType = WindowColumnCursor<INPUT_TYPE>;
 
   SubFrames prevs;
   QuantileWindowValues<INPUT_TYPE> values;
@@ -599,55 +576,63 @@ struct WindowQuantileState {
       if (!leaving) {
         leaving = std::make_unique<CursorType>(partition);
       }
-      IncludedType leaving_included(partition.filter_mask, *leaving);
+      IncludedType leaving_included{partition.filter_mask, *leaving};
       FrameUpdater updater{values, *leaving, leaving_included, data, included};
       AggregateExecutor::IntersectFrames(prevs, frames, updater);
     }
     prevs = frames;
   }
+};
+
+template<typename INPUT_TYPE>
+struct QuantileWindowFrame {
+  const QuantileSortTree<INPUT_TYPE>* tree = nullptr;
+  const QuantileWindowValues<INPUT_TYPE>& values;
+  WindowColumnCursor<INPUT_TYPE>& data;
+  const WindowIncludedRows<INPUT_TYPE>& included;
+  const QuantileSortTree<INPUT_TYPE>::Ranges& ranges;
+  bool desc = false;
+  std::span<const FrameBounds> bounds{};
+  idx_t count = 0;
+
+  template<size_t M>
+  IRS_FORCE_INLINE std::array<INPUT_TYPE, M> Select(
+    const std::array<idx_t, M>& ranks) const {
+    if (tree) {
+      return tree->SelectValues(data, ranges, bounds.size(), ranks);
+    }
+    std::array<INPUT_TYPE, M> selected;
+    for (idx_t m = 0; m < M; ++m) {
+      selected[m] = values.Select(ranks[m]);
+    }
+    return selected;
+  }
 
   template<typename RESULT_TYPE, bool DISCRETE>
-  RESULT_TYPE WindowScalar(const idx_t n, Vector& result,
-                           const QuantileValue& q, const bool desc) const {
-    D_ASSERT(n > 0);
-    D_ASSERT(n == values.Size());
-    QuantileInterpolator<DISCRETE> interp(q, n);
-    const auto select = [&](idx_t index) {
-      return values.Select(desc ? n - 1 - index : index);
+  IRS_FORCE_INLINE RESULT_TYPE Percentile(const QuantileValue& quantile,
+                                          Vector& result) const {
+    D_ASSERT(count > 0);
+    const QuantileInterpolator<DISCRETE> interp(quantile, count);
+    const auto rank = [&](const idx_t index) {
+      return desc && !tree ? count - 1 - index : index;
     };
-    std::array<INPUT_TYPE, 2> dest;
-    dest[0] = select(interp.FRN);
-    dest[1] = interp.CRN == interp.FRN ? dest[0] : select(interp.CRN);
-    return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(dest.data(),
+    std::array<INPUT_TYPE, 2> selected;
+    if (interp.CRN == interp.FRN) {
+      selected[0] = Select(std::array{rank(interp.FRN)})[0];
+    } else {
+      selected = Select(std::array{rank(interp.FRN), rank(interp.CRN)});
+    }
+    return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(selected.data(),
                                                             result);
   }
 };
-
-template<typename CHILD_TYPE, typename SCALAR>
-void WriteQuantileList(Vector& list, const idx_t lidx,
-                       const QuantileBindData& bind_data, SCALAR&& scalar) {
-  // Result is a constant LIST<CHILD_TYPE> with a fixed length
-  auto ldata = FlatVector::GetDataMutable<list_entry_t>(list);
-  auto& lentry = ldata[lidx];
-  lentry.offset = ListVector::GetListSize(list);
-  lentry.length = bind_data.quantiles.size();
-
-  ListVector::Reserve(list, lentry.offset + lentry.length);
-  ListVector::SetListSize(list, lentry.offset + lentry.length);
-  auto& result = ListVector::GetChildMutable(list);
-  auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
-
-  for (const auto& q : bind_data.order) {
-    rdata[lentry.offset + q] = scalar(bind_data.quantiles[q], result);
-  }
-}
 
 //! Regular aggregation buffers the values in the linked list of the
 //! ListAggState base, shared with the "list" aggregate callbacks
 template<typename INPUT_TYPE>
 struct QuantileState : ListAggState {
   using InputType = INPUT_TYPE;
-  using CursorType = QuantileCursor<INPUT_TYPE>;
+  using CursorType = WindowColumnCursor<INPUT_TYPE>;
 
   // Window Quantile State (only used for window execution)
   std::unique_ptr<QuantileWindowTree<INPUT_TYPE>> window_tree;
@@ -669,34 +654,53 @@ struct QuantileState : ListAggState {
   }
 };
 
-//===--------------------------------------------------------------------===//
-// Quantile State Export
-//===--------------------------------------------------------------------===//
-template<typename T>
-inline T QuantileNeg(const T& t) {
-  return NegateOperator::Operation<T, T>(t);
-}
+template<typename STATE, typename WRITE>
+void ForEachQuantileFrame(AggregateInputData& aggr_input_data,
+                          const WindowPartitionInput& partition,
+                          const_data_ptr_t g_state, data_ptr_t l_state,
+                          const SubFrames* subframes_per_row, const idx_t count,
+                          const idx_t selects, Vector& result, WRITE write) {
+  auto& state = *reinterpret_cast<STATE*>(l_state);
+  const auto gstate = reinterpret_cast<const STATE*>(g_state);
 
-//! Restores the sign of a normalized quantile parameter (see QuantileAbs)
-template<>
-inline Value QuantileNeg(const Value& v) {
-  const auto& type = v.type();
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL: {
-      const auto integral = IntegralValue::Get(v);
-      const auto width = DecimalType::GetWidth(type);
-      const auto scale = DecimalType::GetScale(type);
-      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
-        return Value::DECIMAL(
-          QuantileNeg<T>(Cast::Operation<hugeint_t, T>(integral)), width,
-          scale);
-      });
+  auto& data = state.GetOrCreateWindowCursor(partition);
+  WindowIncludedRows<typename STATE::InputType> included{partition.filter_mask,
+                                                         data};
+
+  D_ASSERT(aggr_input_data.bind_data);
+  auto& window_state = state.GetOrCreateWindowState();
+  D_ASSERT(gstate && gstate->window_tree);
+  typename QuantileSortTree<typename STATE::InputType>::Ranges ranges;
+  QuantileWindowFrame<typename STATE::InputType> frame{
+    .tree = gstate->window_tree->ForBatch(aggr_input_data, partition,
+                                          subframes_per_row, count, selects,
+                                          window_state.prevs),
+    .values = window_state.values,
+    .data = data,
+    .included = included,
+    .ranges = ranges,
+    .desc = downCast<QuantileBindData>(*aggr_input_data.bind_data).desc,
+  };
+  auto& validity = FlatVector::ValidityMutable(result);
+  for (idx_t row = 0; row < count; ++row) {
+    const auto& frames = subframes_per_row[row];
+    if (!frame.tree) {
+      window_state.UpdateFrames(partition, data, included, frames);
     }
-    default:
-      return Value::DOUBLE(QuantileNeg<double>(v.GetValue<double>()));
+    frame.bounds = frames;
+    frame.count = frame.tree ? frame.tree->FrameRanges(frames, ranges)
+                             : window_state.values.Size();
+    if (!frame.count) {
+      validity.Set(row, false);
+      continue;
+    }
+    write(row, frame);
   }
 }
 
+//===--------------------------------------------------------------------===//
+// Quantile State Export
+//===--------------------------------------------------------------------===//
 //! Reconstructs the quantile parameter (e.g. 0.5 or [0.25, 0.75]) from the bind
 //! data, so that it can be recorded in the AGGREGATE_STATE type - param_type is
 //! the declared type of the (erased) parameter argument
@@ -706,18 +710,14 @@ inline Value QuantileParameterValue(const QuantileBindData& bind_data,
   for (auto& q : bind_data.quantiles) {
     // the bind data holds the normalized (absolute) quantiles - restore the
     // sign of descending quantiles
-    quantiles.push_back(bind_data.desc ? QuantileNeg(q.val) : q.val);
+    quantiles.push_back(Value::DOUBLE(bind_data.desc ? -q.dbl : q.dbl));
   }
   if (param_type.id() != LogicalTypeId::LIST &&
       param_type.id() != LogicalTypeId::ARRAY) {
     D_ASSERT(quantiles.size() == 1);
     return quantiles[0];
   }
-  if (quantiles.empty()) {
-    return Value::LIST(LogicalType::DOUBLE, std::move(quantiles));
-  }
-  auto child_type = quantiles[0].type();
-  return Value::LIST(child_type, std::move(quantiles));
+  return Value::LIST(LogicalType::DOUBLE, std::move(quantiles));
 }
 
 template<typename STATE,
@@ -747,6 +747,33 @@ AggregateStateLayout QuantileStateLayout(AggregateLayoutInput& input) {
       1, QuantileParameterValue(bind_data, function.GetArguments()[1]));
   }
   return layout;
+}
+
+//! Creates a quantile aggregate that buffers the input values in a linked list,
+//! sharing the "list" aggregate callbacks for update/combine - the operation
+//! only provides the finalizer and the window version. Quantiles ignore NULL
+//! values, so they are filtered out while appending. The quantile parameter is
+//! folded into the bind data by the bind, but stays part of the expression tree
+//! - the update callback is handed it along with the input and simply does not
+//! read it
+template<typename STATE, typename RESULT_TYPE, typename OP>
+AggregateFunction QuantileBufferingAggregate(const LogicalType& input_type,
+                                             const LogicalType& result_type) {
+  AggregateFunction fun(
+    {}, result_type, AggregateFunction::StateSize<STATE>,
+    AggregateFunction::StateInitialize<STATE, OP,
+                                       AggregateDestructorType::LEGACY>,
+    ListUpdateFunction<true>, ListCombineFunction<OP>,
+    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>,
+    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, nullptr,
+    AggregateFunction::StateDestroy<STATE, OP>);
+  fun.GetSignature().AddParameter("x", input_type);
+  fun.SetInitLocalStateFinalizeCallback(
+    FlattenedQuantileValues<typename STATE::InputType>::Init);
+  fun.SetStructStateExport(QuantileStateLayout<STATE>);
+  fun.SetWindowBatchCallback(OP::template Window<STATE>);
+  fun.SetWindowInitCallback(OP::template WindowInit<STATE>);
+  return fun;
 }
 
 }  // namespace duckdb

@@ -13,8 +13,6 @@
 
 #include <stdint.h>
 
-#include <memory>
-
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/parquet/encoding/dbp_decoder.hpp"
 #include "server/formats/parquet/resizable_buffer.hpp"
@@ -30,16 +28,14 @@ class DeltaLengthByteArrayDecoder {
   explicit DeltaLengthByteArrayDecoder(ColumnReader& reader);
 
  public:
-  void InitializePage();
-
-  void Read(std::shared_ptr<ResizeableBuffer>& block, uint8_t* defines,
-            idx_t read_count, Vector& result, idx_t result_offset);
+  void Read(uint8_t* defines, idx_t read_count, Vector& result,
+            idx_t result_offset);
   void Skip(uint8_t* defines, idx_t skip_count);
 
  private:
   template<bool HAS_DEFINES>
-  void ReadInternal(std::shared_ptr<ResizeableBuffer>& block, uint8_t* defines,
-                    idx_t read_count, Vector& result, idx_t result_offset);
+  void ReadInternal(uint8_t* defines, idx_t read_count, Vector& result,
+                    idx_t result_offset);
   template<bool HAS_DEFINES>
   void ReadLengthsInternal(uint8_t* defines, idx_t read_count, Vector& result,
                            idx_t result_offset);
@@ -51,7 +47,7 @@ class DeltaLengthByteArrayDecoder {
   ResizeableBuffer& length_buffer;
   idx_t byte_array_count = 0;
   idx_t length_idx{0};
-  bool reads_lengths = false;
+  const bool reads_lengths;
 };
 
 }  // namespace duckdb

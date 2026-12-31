@@ -215,6 +215,7 @@ bool QueryProfiler::OperatorRequiresProfiling(
     case PhysicalOperatorType::CROSS_PRODUCT:
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN:
+    case PhysicalOperatorType::SPATIAL_JOIN:
     case PhysicalOperatorType::UNION:
     case PhysicalOperatorType::CTE:
     case PhysicalOperatorType::CTE_SCAN:
@@ -222,7 +223,11 @@ bool QueryProfiler::OperatorRequiresProfiling(
     case PhysicalOperatorType::RECURSIVE_KEY_CTE:
     case PhysicalOperatorType::RECURSIVE_KEY_JOIN:
     case PhysicalOperatorType::EMPTY_RESULT:
-    case PhysicalOperatorType::EXTENSION:
+    case PhysicalOperatorType::TABLE_WRITE:
+    case PhysicalOperatorType::REMOTE_WRITE:
+    case PhysicalOperatorType::REMOTE_ROWS:
+    case PhysicalOperatorType::BUILD_INDEX:
+    case PhysicalOperatorType::MERGE_WORK:
       return true;
     default:
       return false;

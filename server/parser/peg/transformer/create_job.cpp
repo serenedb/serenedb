@@ -136,13 +136,4 @@ PEGTransformerFactory::TransformJobIntervalUnit(
   return TransformIntervalLiteral(transformer, std::move(number), interval);
 }
 
-bool PEGTransformerFactory::TransformJobConcurrent(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformJobSuspended(PEGTransformer& transformer) {
-  return true;
-}
-
 }  // namespace duckdb

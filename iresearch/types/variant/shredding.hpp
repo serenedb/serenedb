@@ -29,8 +29,7 @@ struct VariantShreddingState {
                         VariantTypes::Set supported = ~VariantTypes::Set{0});
 
  public:
-  bool ValueIsShredded(UnifiedVariantVectorData& variant, idx_t row,
-                       uint32_t values_index);
+  bool ValueIsShredded(PlainVariantNode value) const;
   void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
 
  public:

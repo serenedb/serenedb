@@ -18,22 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/parser/tableref/file_ref.hpp"
+#pragma once
 
-#include "iresearch/types/name/quoting.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace duckdb {
 
-bool FileRef::Equals(const TableRef& other_ref) const {
-  return TableRef::Equals(other_ref) &&
-         path == downCast<FileRef>(other_ref).path;
-}
+using ValueComparisons = irs::TypeAxis<
+  irs::TypeEntry<ExpressionType::COMPARE_EQUAL, Equals>,
+  irs::TypeEntry<ExpressionType::COMPARE_NOTEQUAL, NotEquals>,
+  irs::TypeEntry<ExpressionType::COMPARE_LESSTHAN, LessThan>,
+  irs::TypeEntry<ExpressionType::COMPARE_GREATERTHAN, GreaterThan>,
+  irs::TypeEntry<ExpressionType::COMPARE_LESSTHANOREQUALTO, LessThanEquals>,
+  irs::TypeEntry<ExpressionType::COMPARE_GREATERTHANOREQUALTO,
+                 GreaterThanEquals>>;
 
-std::unique_ptr<TableRef> FileRef::Copy() {
-  auto copy = std::make_unique<FileRef>(path);
-  CopyProperties(*copy);
-  return copy;
-}
+using Comparisons = ValueComparisons::With<
+  irs::TypeEntry<ExpressionType::COMPARE_DISTINCT_FROM, DistinctFrom>,
+  irs::TypeEntry<ExpressionType::COMPARE_NOT_DISTINCT_FROM, NotDistinctFrom>>;
 
 }  // namespace duckdb

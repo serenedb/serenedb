@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 
@@ -56,6 +57,12 @@ struct FrameResult {
 
 FrameResult ParseFrame(std::string_view input, FrameKind kind,
                        uint32_t max_len) noexcept;
+
+enum class WireField : uint8_t {
+  Malformed,
+  Null,
+  Value,
+};
 
 class WireReader {
  public:
@@ -101,6 +108,26 @@ class WireReader {
     ((values = absl::big_endian::Load<T>(std::exchange(at, at + sizeof(T)))),
      ...);
     return true;
+  }
+
+  template<size_t Skipped = 0>
+  IRS_FORCE_INLINE WireField Field(std::string_view& value) noexcept {
+    constexpr size_t kHeader = Skipped + sizeof(int32_t);
+    if (Left() < kHeader) [[unlikely]] {
+      Fail();
+      return WireField::Malformed;
+    }
+    const auto size = absl::big_endian::Load<int32_t>(
+      std::exchange(_at, _at + kHeader) + Skipped);
+    if (size == -1) {
+      return WireField::Null;
+    }
+    if (Left() < static_cast<size_t>(size)) [[unlikely]] {
+      Fail();
+      return WireField::Malformed;
+    }
+    value = {std::exchange(_at, _at + size), static_cast<size_t>(size)};
+    return WireField::Value;
   }
 
   template<typename T, typename Value = T>

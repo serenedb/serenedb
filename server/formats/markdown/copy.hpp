@@ -47,8 +47,6 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
 
   // Common options
   std::string null_value;
-  FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-  std::optional<int64_t> compression_level;
 
   // Document mode options (mirror reader)
   std::string frontmatter;  // Raw YAML or empty
@@ -79,13 +77,6 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(
     ClientContext& context) const final;
   void WriteHeader(ClientContext& context, message::Buffer& out) const final;
-  FileCompressionType Compression() const final { return compression; }
-  std::optional<int64_t> CompressionLevel() const final {
-    return compression_level;
-  }
-  bool WholeDocument() const final {
-    return markdown_mode == MarkdownMode::BLOCKS;
-  }
 };
 
 //===--------------------------------------------------------------------===//

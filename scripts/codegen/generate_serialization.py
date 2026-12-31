@@ -18,6 +18,19 @@ INCLUDES = [
     "iresearch/utils/serializer/deserializer.hpp",
 ]
 
+STACK_DEPTH = "iresearch/utils/system/stack_depth.hpp"
+
+FUNCTIONS = {
+    "Children": (
+        "iresearch/utils/error/errcodes.hpp",
+        "iresearch/utils/error/sql_exception_macro.hpp",
+        "iresearch/utils/meta/down_cast.hpp",
+    ),
+    "Copy": ("iresearch/utils/debug/assert.hpp", "iresearch/utils/meta/copy_of.hpp", STACK_DEPTH),
+    "Equals": ("iresearch/utils/meta/are_equal.hpp", "iresearch/utils/meta/down_cast.hpp", STACK_DEPTH),
+    "Hash": ("<absl/hash/hash.h>", STACK_DEPTH),
+}
+
 CLASS_KEYS = {
     "class",
     "class_type",
@@ -96,13 +109,42 @@ STATEMENT_PARTS = {
     "UpdateSetInfo",
 }
 
-COPIED_BY_METHOD = ("BoundLimitNode", "BoundOrderByNode", "BoundPivotInfo", "JoinCondition")
+OWNERS = (
+    "BoundLimitNode",
+    "BoundOrderByNode",
+    "BoundPivotInfo",
+    "CaseCheck",
+    "FunctionArgument",
+    "JoinCondition",
+    "OrderByNode",
+    "PivotColumn",
+)
+
+WRAPPED = {"CommonTableExpressionMap": ".map"}
+
+LARGE = EMPTY_BY_DEFAULT | {"Literal", "LogicalType", "QualifiedName", "Reference", "qualified_column_set_t"}
+
+CHILDREN = {
+    "std::vector<std::unique_ptr<ParsedExpression>>": ("child", ("*child",), ("child",)),
+    "std::vector<CaseCheck>": (
+        "check",
+        ("*check.when_expr", "*check.then_expr"),
+        ("check.when_expr", "check.then_expr"),
+    ),
+    "std::vector<FunctionArgument>": ("arg", ("arg.GetExpression()",), ("arg.GetExpressionMutable()",)),
+    "std::vector<OrderByNode>": ("order", ("*order.expression",), ("order.expression",)),
+    "identifier_map_t<std::unique_ptr<ParsedExpression>>": ("item", ("*item.second",), ("item.second",)),
+}
 
 
 def check_keys(what, entry, known):
     unknown = entry.keys() - known
     if unknown:
         raise ValueError(f"{what}: unknown keys {sorted(unknown)}, there are {sorted(known)}")
+
+
+def indent(code):
+    return "".join(f"\t{line}" for line in code.splitlines(keepends=True))
 
 
 def holds_statement_part(type):
@@ -133,6 +175,15 @@ class Member:
         self.is_nullable = entry.get("nullable", False)
         self.is_required = not self.default and not self.is_nullable and holds_statement_part(self.type)
         self.is_filled = entry.get("filled", False)
+
+        self.contents = self.property + WRAPPED.get(self.type, "")
+        self.holds_nodes = "*" in self.type or any(name in self.type for name in ("unique_ptr<", *OWNERS, *WRAPPED))
+        self.is_map = self.holds_nodes and "map" in self.type.lower()
+        self.cost = 2 if self.holds_nodes else int("<" in self.type or self.type in LARGE)
+        self.is_compared = not entry.get("equals_skip", False)
+        self.is_named = entry.get("named", False)
+        self.accessor_mut = entry.get("accessor_mut", self.property)
+        self.accessor = entry.get("accessor", self.accessor_mut)
 
     def write(self):
         method = "WritePropertyWithDefault" if self.has_default else "WriteProperty"
@@ -170,10 +221,40 @@ class Member:
     def taken(self):
         return f"std::move({self.local})" if self.is_moved else self.local
 
-    def copied(self):
-        if self.is_pointer or any(name in self.type for name in COPIED_BY_METHOD):
-            return f"irs::utils::CopyOf({self.property})"
-        return self.property
+    def copied(self, source=""):
+        value = f"{source}{self.property}"
+        return f"irs::utils::CopyOf({value})" if self.holds_nodes else value
+
+    def copy_to(self, target, source=""):
+        if self.is_map:
+            return f"\tirs::utils::CopyEntries({source}{self.contents}, {target}{self.contents});\n"
+        return f"\t{target}{self.property} = {self.copied(source)};\n"
+
+    def equals(self):
+        if self.is_named:
+            return f"ParsedExpression::NamedListEquals({self.property}, other.{self.property})"
+        if self.holds_nodes:
+            return f"irs::utils::AreEqual({self.contents}, other.{self.contents})"
+        return f"{self.property} == other.{self.property}"
+
+    def hashed(self):
+        return f"HashColumns({self.property})" if self.type.startswith("qualified_column_") else self.property
+
+    def children(self, is_const):
+        access = f"cast_expr.{self.accessor if is_const else self.accessor_mut}"
+        star = "*" if is_const else ""
+        if self.cpp_type == "std::unique_ptr<ParsedExpression>":
+            if self.is_nullable:
+                return f"if ({access}) {{\n\tresult.Append({star}{access});\n}}\n"
+            return f"result.Append({star if self.accessor == self.property else ''}{access});\n"
+        if self.cpp_type == "std::unique_ptr<OrderModifier>":
+            append = f"\t\tresult.Append({star}order.expression);\n"
+            return f"if ({access}) {{\n\tfor (auto &order : {access}->orders) {{\n{append}\t}}\n}}\n"
+        if self.cpp_type not in CHILDREN:
+            return ""
+        name, const_parts, parts = CHILDREN[self.cpp_type]
+        appends = "".join(f"\tresult.Append({part});\n" for part in (const_parts if is_const else parts))
+        return f"for (auto &{name} : {access}) {{\n{appends}}}\n"
 
 
 class TextMember(Member):
@@ -212,7 +293,7 @@ class TextMember(Member):
 
 
 def in_text(stream, code):
-    return f"\tif ({stream}.IsText()) {{\n" + "".join(f"\t{line}" for line in code.splitlines(keepends=True)) + "\t}"
+    return f"\tif ({stream}.IsText()) {{\n{indent(code)}\t}}"
 
 
 class Class:
@@ -220,13 +301,16 @@ class Class:
         self.name = entry["class"]
         check_keys(self.name, entry, CLASS_KEYS)
         self.base = classes[entry["base"]] if "base" in entry else None
+        self.root = self.base.root if self.base else self
         self.class_type = entry.get("class_type")
+        self.is_group = bool(self.class_type and self.base)
+        self.inherited = self.base.inherited + self.base.members if self.base else []
         self.members = [Member(self.name, member) for member in entry.get("members", [])]
         self.text = [
             self.find(member) if isinstance(member, str) else TextMember(self.name, member)
             for member in entry.get("text", [])
         ]
-        self.is_generated = "members" in entry and not entry.get("custom_implementation", False)
+        self.is_serialized = "members" in entry and not entry.get("custom_implementation", False)
         self.constructor = entry.get("constructor", [])
         self.switch_code = entry.get("custom_switch_code")
         self.verify = entry.get("verify")
@@ -236,8 +320,16 @@ class Class:
         self.pointer_type = entry.get("pointer_type", inherited.pointer_type)
         self.write_only = entry.get("write_only", inherited.write_only)
         self.copied = entry.get("copied", False)
+        self.functions = entry.get("functions", inherited.functions)
+        check_keys(self.name, dict.fromkeys(self.functions), FUNCTIONS.keys())
         self.set_parameters = [self.find(name) for name in entry.get("set_parameters", [])]
         self.check_members()
+        self.kind = next(
+            (member for member in self.inherited + self.members if member.property == self.class_type),
+            None,
+        )
+        if self.is_group and (self.members or self.kind not in self.base.set_parameters):
+            raise ValueError(f"{self.name}: a class between others only passes on a member that {self.base.name} sets")
 
         values = entry.get("enum", [])
         for value in [values] if isinstance(values, str) else values:
@@ -246,10 +338,10 @@ class Class:
             self.base.children[value] = self
 
     def find(self, name):
-        return next(member for member in self.members if member.name == name)
+        return next(member for member in self.members + self.inherited if member.name == name)
 
     def check_members(self):
-        inherited = self.base.members if self.base else []
+        inherited = [member for member in self.inherited if member.serialized]
         for attribute in ("name", "id"):
             values = [getattr(member, attribute) for member in inherited + self.members]
             values = [value for value in values if value is not None]
@@ -260,14 +352,14 @@ class Class:
         return [member for member in self.members if member.serialized]
 
     def serialize(self):
-        code = f"\t{self.base.name}::Serialize(serializer);\n" if self.base else ""
+        code = f"\t{self.root.name}::Serialize(serializer);\n" if self.base else ""
         if self.text:
             code += in_text("serializer", "".join(member.write() for member in self.text) + "\treturn;\n") + "\n"
         code += "".join(member.write() for member in self.serialized())
         return f"\nvoid {self.name}::Serialize(Serializer &serializer) const {{\n{code}}}\n"
 
     def deserialize(self):
-        type = (self.base or self).name
+        type = self.root.name
         if self.pointer_type != "none":
             type = f"std::{self.pointer_type}<{type}>"
         code = self.dispatch() if self.class_type else self.construct()
@@ -275,25 +367,25 @@ class Class:
 
     def dispatch(self):
         members = self.serialized()
-        type = next(member for member in members if member.property == self.class_type)
-        if self.text:
+        if self.is_group:
+            code = f"\tauto {self.kind.local} = deserializer.Get<{self.kind.type}>();\n"
+        elif self.text:
 
             def read(fields):
                 return "".join(f"\t{field.read(f', {field.local}')}" for field in fields)
 
             code = "".join(f"\t{member.cpp_type} {member.local}{{}};\n" for member in members)
-            code += in_text("deserializer", read(self.text)) + " else {\n"
-            code += "".join(f"\t{line}" for line in read(members).splitlines(keepends=True)) + "\t}\n"
+            code += f"{in_text('deserializer', read(self.text))} else {{\n{indent(read(members))}\t}}\n"
         else:
             code = "".join(member.read_local() for member in members)
         for member in self.set_parameters:
             code += f"\tdeserializer.Set<{member.type}>({member.local});\n"
-        code += f"\tstd::{self.pointer_type}<{self.name}> result;\n\tswitch ({self.class_type}) {{\n"
+        code += f"\tstd::{self.pointer_type}<{self.root.name}> result;\n\tswitch ({self.class_type}) {{\n"
         for value, child in sorted(self.children.items()):
             if child.write_only:
                 continue
             lines = child.switch_code or f"result = {child.name}::Deserialize(deserializer);\nbreak;"
-            code += f"\tcase {type.type}::{value}:\n"
+            code += f"\tcase {self.kind.type}::{value}:\n"
             code += "".join(f"\t\t{line}\n" for line in lines.split("\n"))
         code += (
             f'\tdefault:\n\t\tdeserializer.ThrowInvalid("Unsupported type for deserialization of {self.name}!");\n'
@@ -302,7 +394,7 @@ class Class:
         for member in self.set_parameters:
             code += f"\tdeserializer.Unset<{member.type}>();\n"
         for member in members:
-            if member is not type and member not in self.set_parameters:
+            if member is not self.kind and member not in self.set_parameters:
                 code += f"\tresult->{member.property} = {member.taken()};\n"
         return code + "\treturn result;\n"
 
@@ -310,7 +402,7 @@ class Class:
         members = self.serialized()
         own = {member.name: member for member in members}
         arguments = ", ".join(
-            own[name].taken() if name in own else f"deserializer.Get<{self.base.find(name).type}>()"
+            own[name].taken() if name in own else f"deserializer.Get<{self.find(name).type}>()"
             for name in self.constructor
         )
         first_read = 1 + max((members.index(own[name]) for name in self.constructor if name in own), default=-1)
@@ -335,23 +427,113 @@ class Class:
         code += "".join(member.read_into(result) for member in members[first_read:])
         return code + returned
 
+    def own(self):
+        inherited = {member.name for member in self.inherited}
+        wholes = {member.property for member in self.members}
+        return [
+            member
+            for member in self.members
+            if member.name not in inherited and member.property.rpartition(".")[0] not in wholes
+        ]
+
+    def compared(self):
+        return [member for member in self.own() if member.is_compared]
+
+    def equals(self):
+        own = " && ".join(member.equals() for member in sorted(self.compared(), key=lambda member: member.cost))
+        root = self.root.name
+        if self is self.root:
+            check = "\tStackDepth::Check();\n" if self.class_type else ""
+            return f"\nbool {root}::Equals(const {root} &other) const {{\n{check}\treturn {own};\n}}\n"
+        if not own:
+            return f"\nbool {self.name}::Equals(const {root} &other) const {{\n\treturn {root}::Equals(other);\n}}\n"
+        return (
+            f"\nbool {self.name}::Equals(const {root} &other_p) const {{\n"
+            f"\tif (!{root}::Equals(other_p)) {{\n\t\treturn false;\n\t}}\n"
+            f"\tauto &other = downCast<{self.name}>(other_p);\n\treturn {own};\n}}\n"
+        )
+
+    def hash(self):
+        hashed = [member.hashed() for member in self.compared() if member.type != "SelectStatement*"]
+        check = "\tStackDepth::Check();\n" if self is self.root else ""
+        state = "std::move(state)" if self is self.root else f"{self.root.name}::HashTo(std::move(state))"
+        if not hashed:
+            return ""
+        return (
+            f"\nabsl::HashState {self.name}::HashTo(absl::HashState state) const {{\n{check}"
+            f"\treturn absl::HashState::combine({', '.join([state, *hashed])});\n}}\n"
+        )
+
+    def append_children(self, is_const):
+        code = childless = ""
+        for value, child in self.children.items():
+            label = f"case {self.kind.type}::{value}:"
+            appends = child.append_children(is_const) if child.is_group else ""
+            if not child.is_group:
+                appends = "".join(member.children(is_const) for member in child.members)
+                appends = appends and f"auto &cast_expr = downCast<{child.name}>(*this);\n{appends}"
+            if appends:
+                code += f"{label} {{\n{indent(appends)}\tbreak;\n}}\n"
+            else:
+                childless += f"{label}\n"
+        unknown = 'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented expression class"));'
+        childless = childless and f"{childless}\tbreak;\n"
+        return f"switch ({self.class_type}) {{\n{code}{childless}default:\n\t{unknown}\n}}\n"
+
+    def child_views(self):
+        return "".join(
+            f"\n{view} {self.name}::{signature} {{\n\t{view} result;\n"
+            f"{indent(self.append_children(is_const))}\treturn result;\n}}\n"
+            for view, signature, is_const in (
+                ("ConstChildrenView", "Children() const", True),
+                ("ChildrenView", "ChildrenMutable()", False),
+            )
+        )
+
+    def copy_base(self):
+        code = "".join(
+            f"\tSDB_ASSERT({member.property} == other.{member.property});\n"
+            if member.property == self.class_type
+            else member.copy_to("", "other.")
+            for member in self.own()
+        )
+        return f"\nvoid {self.name}::CopyBase(const {self.name} &other) {{\n{code}}}\n"
+
     def copy(self):
-        known = {member.name: member for member in self.base.members + self.members}
-        arguments = ", ".join(known[name].copied() for name in self.constructor)
+        arguments = ", ".join(self.find(name).copied() for name in self.constructor)
+        members = [member for member in self.own() if member.name not in self.constructor]
+        if self.pointer_type == "none":
+            code = f"\t{self.name} copy{f'({arguments})' if arguments else ''};\n"
+            code += "".join(member.copy_to("copy.") for member in members)
+            return f"\n{self.name} {self.name}::Copy() const {{\n{code}\treturn copy;\n}}\n"
         code = f"\tauto copy = std::unique_ptr<{self.name}>(new {self.name}({arguments}));\n"
-        for member in self.members:
-            if member.name not in self.constructor:
-                code += f"\tcopy->{member.property} = {member.copied()};\n"
-        code += "\treturn WithChildren(std::move(copy));\n"
-        return f"\nstd::unique_ptr<{self.base.name}> {self.name}::Copy() const {{\n{code}}}\n"
+        code += "".join(member.copy_to("copy->") for member in members)
+        if not self.base:
+            code += "\treturn copy;\n"
+        elif self.base.copied:
+            code += "\treturn WithChildren(std::move(copy));\n"
+        else:
+            code = f"\tStackDepth::Check();\n{code}\tcopy->CopyBase(*this);\n\treturn copy;\n"
+        return f"\nstd::unique_ptr<{self.root.name}> {self.name}::Copy() const {{\n{code}}}\n"
 
     def generate(self):
-        if not self.is_generated:
-            return ""
-        code = self.serialize()
-        if not self.write_only:
-            code += self.deserialize()
-        if self.base and self.base.copied:
+        if self.is_group:
+            return self.deserialize()
+        code = ""
+        if self.is_serialized:
+            code += self.serialize()
+            if not self.write_only:
+                code += self.deserialize()
+        if "Equals" in self.functions:
+            code += self.equals()
+        if "Hash" in self.functions:
+            code += self.hash()
+        if self.class_type:
+            if "Children" in self.functions:
+                code += self.child_views()
+            if "Copy" in self.functions:
+                code += self.copy_base()
+        elif "Copy" in self.functions or (self.base and self.base.copied):
             code += self.copy()
         return code
 
@@ -359,23 +541,31 @@ class Class:
 class Root:
     pointer_type = "unique_ptr"
     write_only = False
+    functions = ()
 
 
 Class.ROOT = Root
 
 
+def include(file):
+    return f"#include {file}\n" if file.startswith("<") else f'#include "{file}"\n'
+
+
 def generate(entries):
-    includes = list(INCLUDES)
+    files = list(INCLUDES)
     classes = {}
     for entry in entries:
-        includes += [include for include in entry.get("includes", []) if include not in includes]
+        files += [file for file in entry.get("includes", []) if file not in files]
         if entry["class"] in classes:
             raise ValueError(f"{entry['class']} is specified twice")
         classes[entry["class"]] = Class(entry, classes)
+    for function, needed in FUNCTIONS.items():
+        if any(function in spec.functions for spec in classes.values()):
+            files += [file for file in needed if file not in files]
     ordered = sorted(classes.values(), key=lambda spec: (not spec.class_type, spec.name if not spec.class_type else ""))
     return (
         HEADER
-        + "".join(f'#include "{include}"\n' for include in includes)
+        + "".join(map(include, files))
         + "\nnamespace duckdb {\n"
         + "".join(spec.generate() for spec in ordered)
         + "\n} // namespace duckdb\n"

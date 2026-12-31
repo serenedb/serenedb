@@ -83,40 +83,4 @@ TransactionInfo PEGTransformerFactory::TransformIsolationLevelClause(
   return {.isolation_level = isolation_level};
 }
 
-TransactionIsolationLevel PEGTransformerFactory::TransformReadCommitted(
-  PEGTransformer&) {
-  return TransactionIsolationLevel::READ_COMMITTED;
-}
-
-TransactionIsolationLevel PEGTransformerFactory::TransformReadUncommitted(
-  PEGTransformer&) {
-  return TransactionIsolationLevel::READ_UNCOMMITTED;
-}
-
-TransactionIsolationLevel PEGTransformerFactory::TransformRepeatableRead(
-  PEGTransformer&) {
-  return TransactionIsolationLevel::REPEATABLE_READ;
-}
-
-TransactionIsolationLevel PEGTransformerFactory::TransformSerializable(
-  PEGTransformer&) {
-  return TransactionIsolationLevel::SERIALIZABLE;
-}
-
-TransactionInfo PEGTransformerFactory::TransformReadOnly(PEGTransformer&) {
-  return {.modifier = TransactionModifierType::TRANSACTION_READ_ONLY};
-}
-
-TransactionInfo PEGTransformerFactory::TransformReadWrite(PEGTransformer&) {
-  return {.modifier = TransactionModifierType::TRANSACTION_READ_WRITE};
-}
-
-TransactionInfo PEGTransformerFactory::TransformDeferrable(PEGTransformer&) {
-  return {.deferrable = true};
-}
-
-TransactionInfo PEGTransformerFactory::TransformNotDeferrable(PEGTransformer&) {
-  return {.deferrable = false};
-}
-
 }  // namespace duckdb

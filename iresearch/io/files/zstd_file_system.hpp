@@ -24,10 +24,6 @@ namespace duckdb {
 
 class ZStdFileSystem : public CompressedFileSystem {
  public:
-  std::unique_ptr<FileHandle> OpenCompressedFile(
-    QueryContext context, std::unique_ptr<FileHandle> handle,
-    bool write) override;
-
   std::string GetName() const override { return "ZStdFileSystem"; }
 
   FileCompressionType GetCompressionType() override {

@@ -34,12 +34,6 @@
 
 namespace irs::term_dict {
 
-enum class Position : uint8_t {
-  Before,
-  At,
-  After,
-};
-
 struct ColdBlocks {
   virtual void Reached(uint32_t block) = 0;
 

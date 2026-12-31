@@ -1,0 +1,14 @@
+statement ok
+CREATE MACRO ten(x) AS ROW(x, x, x, x, x, x, x, x, x, x);
+
+statement ok
+CREATE TABLE texts AS SELECT
+	repeat('a', 20000000) a,
+	repeat('b', 20000000) b,
+	repeat('c', 2948672) c,
+	('"' || repeat('d', 200000) || '"')::JSON d;
+
+statement error
+SELECT CAST(ROW(ten(ten(a)), ten(ten(b)), ten(ten(c)), d) AS VARIANT) IS NOT NULL FROM texts;
+----
+db error: ERROR: Cannot convert value to VARIANT: encoded row size exceeds the maximum supported 4294967295 bytes

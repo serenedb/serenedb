@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE visits AS
+SELECT g, copies, count(*) EXPORT_STATE AS every_row, count(x) EXPORT_STATE AS known,
+       count_if(x > 1) EXPORT_STATE AS large, regr_count(x, y) EXPORT_STATE AS pairs
+FROM (VALUES (1, 5, 1, 1), (1, 5, 2, NULL), (1, 5, NULL, 3), (1, 5, 4, 4),
+             (2, 2, NULL, NULL), (3, 0, 7, 7), (4, 1, 2, 2)) AS t(g, copies, x, y)
+GROUP BY g, copies;
+
+query
+SELECT g, finalize(combine_aggr(every_row, copies)) AS every_row_count,
+       finalize(combine_aggr(known, copies)) AS known_count,
+       finalize(combine_aggr(large, copies)) AS large_count,
+       finalize(combine_aggr(pairs, copies)) AS pair_count
+FROM visits GROUP BY g ORDER BY g;
+----
+g	every_row_count	known_count	large_count	pair_count
+1	20	15	10	10
+2	2	0	0	0
+3	0	0	0	0
+4	1	1	1	1
+
+query
+SELECT finalize(combine_aggr(every_row, copies)) AS every_row_count,
+       finalize(combine_aggr(known, copies)) AS known_count,
+       finalize(combine_aggr(large, copies)) AS large_count,
+       finalize(combine_aggr(pairs, copies)) AS pair_count
+FROM visits;
+----
+every_row_count	known_count	large_count	pair_count
+23	16	11	11
+
+statement error
+WITH states AS (SELECT regr_count(1, 1) EXPORT_STATE AS state FROM range(3))
+SELECT finalize(combine_aggr(state, 9223372036854775807)) FROM states;
+----
+db error: ERROR: Overflow in repeated aggregate state combine

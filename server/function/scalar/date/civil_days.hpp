@@ -31,6 +31,7 @@ namespace irs::civil {
 inline constexpr int64_t kMicrosPerDay = duckdb::CIVIL_MICROS_PER_DAY;
 inline constexpr uint32_t kDaysPer400Years = 146'097;
 inline constexpr uint32_t kDaysPer4Years = 1'461;
+inline constexpr uint32_t kDaysMarchToDecember = 306;
 inline constexpr uint32_t kEpochDay = 719'468;
 inline constexpr int32_t kFirstDay = duckdb::CIVIL_FOUR_DIGIT_MIN_DAYS;
 inline constexpr int32_t kLastDay = duckdb::CIVIL_FOUR_DIGIT_MAX_DAYS;
@@ -81,6 +82,10 @@ IRS_FORCE_INLINE inline uint32_t DayOfMicros(uint64_t micros) {
   return FloorDivide(micros / kUnit, double{kMicrosPerDay / kUnit});
 }
 
+constexpr bool IsLeap(uint32_t century, uint32_t year) {
+  return ((year ? year : century) & 3) == 0;
+}
+
 struct CivilDay {
   uint32_t century;
   uint32_t year;
@@ -89,6 +94,7 @@ struct CivilDay {
 
   uint32_t Month() const { return month_and_day >> 16; }
   uint32_t Day() const { return ((month_and_day & 0xFFFF) * 31'345 >> 26) + 1; }
+  uint32_t NextYear() const { return day_of_year >= kDaysMarchToDecember; }
 };
 
 IRS_FORCE_INLINE inline CivilDay SplitDay(uint32_t day) {
@@ -102,6 +108,41 @@ IRS_FORCE_INLINE inline CivilDay SplitDay(uint32_t day) {
           .day_of_year = day_of_year,
           .month_and_day = 2'141 * day_of_year + 197'913};
 }
+
+IRS_FORCE_INLINE inline uint32_t IsoWeekday(uint32_t day) {
+  return (day + 2) % 7 + 1;
+}
+
+struct FourDigitYearDay {
+  uint32_t year;
+  uint32_t day;
+};
+
+struct FourDigitDay {
+  uint32_t day;
+
+  IRS_FORCE_INLINE FourDigitYearDay YearDay() const {
+    constexpr uint32_t kDaysInJanuaryAndFebruary = 59;
+    const auto civil = SplitDay(day);
+    const uint32_t next_year = civil.NextYear();
+    const uint32_t before_march =
+      kDaysInJanuaryAndFebruary + IsLeap(civil.century, civil.year);
+    return {.year = 100 * civil.century + civil.year + next_year,
+            .day = civil.day_of_year + 1 +
+                   (next_year ? -kDaysMarchToDecember : before_march)};
+  }
+  IRS_FORCE_INLINE uint32_t Month() const {
+    const auto civil = SplitDay(day);
+    return civil.Month() - 12 * civil.NextYear();
+  }
+  IRS_FORCE_INLINE uint32_t Day() const { return SplitDay(day).Day(); }
+  IRS_FORCE_INLINE uint32_t IsoWeekday() const {
+    return civil::IsoWeekday(day);
+  }
+  IRS_FORCE_INLINE FourDigitDay Thursday() const {
+    return {day + 4 - IsoWeekday()};
+  }
+};
 
 IRS_FORCE_INLINE inline uint32_t MonthStart(uint32_t century, uint32_t year,
                                             uint32_t month) {

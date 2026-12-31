@@ -181,21 +181,6 @@ struct ArrowBodyHolder {
   std::vector<ArrowIpcCompressedBuffer> compressed;
 };
 
-class ArrowBodyPiece final : public AsyncWriteBuffer {
- public:
-  ArrowBodyPiece(std::shared_ptr<ArrowBodyHolder> holder_p,
-                 const_data_ptr_t data, idx_t size)
-    : holder(std::move(holder_p)), data(data), size(size) {}
-
-  data_ptr_t Ptr() override { return const_cast<data_ptr_t>(data); }
-  idx_t Size() const override { return size; }
-
- private:
-  std::shared_ptr<ArrowBodyHolder> holder;
-  const_data_ptr_t data;
-  idx_t size;
-};
-
 constexpr idx_t kOwnedPieceBytes = 64 * 1024;
 constexpr uint8_t kPadding[8] = {};
 
@@ -213,7 +198,8 @@ ArrowIpcBlock ColumnDataCollectionSerializer::Flush(CopyFileWriter& file) {
   for (const auto& piece : body_pieces) {
     if (piece.size >= kOwnedPieceBytes) {
       batch.WriteData(
-        std::make_unique<ArrowBodyPiece>(holder, piece.data, piece.size));
+        std::make_unique<HeldPayload<std::shared_ptr<ArrowBodyHolder>>>(
+          holder, const_cast<data_ptr_t>(piece.data), piece.size));
     } else if (piece.size > 0) {
       batch.WriteData(piece.data, piece.size);
     }

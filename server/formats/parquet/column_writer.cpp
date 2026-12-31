@@ -130,6 +130,22 @@ void ColumnWriter::DecrementMaxDefineRecursive() {
   }
 }
 
+duckdb_parquet::SchemaElement& ColumnWriter::AddSchemaElement(
+  std::vector<duckdb_parquet::SchemaElement>& schemas) {
+  column_schema.SetSchemaIndex(schemas.size());
+  auto& element = schemas.emplace_back();
+  element.__set_repetition_type(column_schema.repetition_type);
+  element.name = writer.KeepString(column_schema.name);
+  if (!child_writers.empty()) {
+    element.__set_num_children(NumericCast<int32_t>(child_writers.size()));
+  }
+  if (column_schema.field_id.IsValid()) {
+    element.__set_field_id(
+      NumericCast<int32_t>(column_schema.field_id.GetIndex()));
+  }
+  return element;
+}
+
 bool ColumnWriter::TryExportPreparedShreddingType(ShreddingType& result) const {
   bool has_shredding = false;
   auto writer_shredding_type = ShreddingType(Type());
@@ -296,6 +312,11 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   if (shredding_types) {
     shredding_type = shredding_types->GetChild(name);
   }
+  auto schema = ParquetColumnSchema::FromLogicalType(
+    name, type, max_define, max_repeat, 0, null_type, allow_geometry);
+  if (field_id && field_id->set) {
+    schema.field_id = field_id->field_id;
+  }
 
   if (type.id() == LogicalTypeId::VARIANT) {
     const bool is_shredded =
@@ -313,16 +334,9 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         VariantColumnWriter::TransformTypedValueRecursive(typed_value_type));
     }
 
-    //! Construct the column schema
-    auto variant_column = ParquetColumnSchema::FromLogicalType(
-      name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-    if (field_id && field_id->set) {
-      variant_column.field_id = field_id->field_id;
-    }
+    //! Construct the child writers for the Parquet VARIANT
     std::vector<std::unique_ptr<ColumnWriter>> child_writers;
     child_writers.reserve(child_types.size());
-
-    //! Then construct the child writers for the Parquet VARIANT
     for (auto& [child_name, child_type] : child_types) {
       optional_ptr<const ShreddingType> child_shredding;
       bool is_optional;
@@ -349,8 +363,8 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         is_optional));
     }
     return std::make_unique<VariantColumnWriter>(
-      writer, std::move(variant_column), path_in_schema,
-      std::move(child_writers), !shredding_type);
+      writer, std::move(schema), path_in_schema, std::move(child_writers),
+      !shredding_type);
   }
 
   if (StructType::IsStruct(type.id()) || type.id() == LogicalTypeId::UNION) {
@@ -360,11 +374,6 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(
           "Empty STRUCT columns are not supported in the Parquet format"));
-    }
-    auto struct_column = ParquetColumnSchema::FromLogicalType(
-      name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-    if (field_id && field_id->set) {
-      struct_column.field_id = field_id->field_id;
     }
 
     // construct the child schemas recursively
@@ -379,8 +388,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         child_field_ids, shredding_type, max_repeat, max_define + 1, true));
     }
     return std::make_unique<StructColumnWriter>(
-      writer, std::move(struct_column), path_in_schema,
-      std::move(child_writers));
+      writer, std::move(schema), path_in_schema, std::move(child_writers));
   }
 
   if (type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::ARRAY) {
@@ -391,20 +399,12 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
       context, writer, path_in_schema, child_type, "element", allow_geometry,
       child_field_ids, shredding_type, max_repeat + 1, max_define + 2, true);
 
-    auto list_column = ParquetColumnSchema::FromLogicalType(
-      name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-    if (field_id && field_id->set) {
-      list_column.field_id = field_id->field_id;
-    }
-
     if (type.id() == LogicalTypeId::LIST) {
-      return std::make_unique<ListColumnWriter>(writer, std::move(list_column),
-                                                path_in_schema,
-                                                std::move(child_writer));
+      return std::make_unique<ListColumnWriter>(
+        writer, std::move(schema), path_in_schema, std::move(child_writer));
     } else {
-      return std::make_unique<ArrayColumnWriter>(writer, std::move(list_column),
-                                                 path_in_schema,
-                                                 std::move(child_writer));
+      return std::make_unique<ArrayColumnWriter>(
+        writer, std::move(schema), path_in_schema, std::move(child_writer));
     }
   }
 
@@ -414,12 +414,6 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     // construct the child types recursively
     auto key_value = LogicalType::GetNamedChildTypes(type);
     auto key_value_type = LogicalType::STRUCT(key_value);
-
-    auto map_column = ParquetColumnSchema::FromLogicalType(
-      name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-    if (field_id && field_id->set) {
-      map_column.field_id = field_id->field_id;
-    }
 
     std::vector<std::unique_ptr<ColumnWriter>> child_writers;
     child_writers.reserve(2);
@@ -443,13 +437,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
       writer, std::move(key_value_schema), path_in_schema,
       std::move(child_writers));
     return std::make_unique<ListColumnWriter>(
-      writer, std::move(map_column), path_in_schema, std::move(struct_writer));
-  }
-
-  auto schema = ParquetColumnSchema::FromLogicalType(
-    name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-  if (field_id && field_id->set) {
-    schema.field_id = field_id->field_id;
+      writer, std::move(schema), path_in_schema, std::move(struct_writer));
   }
 
   switch (type.id()) {

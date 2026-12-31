@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <span>
 
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/function/serialization.hpp"
@@ -140,54 +141,34 @@ void BoundWindowExpression::RetainSQLRange(optional_ptr<const Expression> start,
 }
 
 std::unique_ptr<Expression> BoundWindowExpression::Copy() const {
-  std::unique_ptr<BoundAggregateFunction> agg_copy;
-  if (aggregate) {
-    agg_copy = std::make_unique<BoundAggregateFunction>(*aggregate);
-  }
-  std::unique_ptr<BoundWindowFunction> win_copy;
-  if (window) {
-    win_copy = std::make_unique<BoundWindowFunction>(*window);
-  }
-  std::unique_ptr<FunctionData> bind_copy;
-  if (bind_info) {
-    bind_copy = bind_info->Copy();
-  }
+  const auto copy_stats =
+    [](const std::vector<std::unique_ptr<BaseStatistics>>& all) {
+      std::vector<std::unique_ptr<BaseStatistics>> copies;
+      copies.reserve(all.size());
+      for (const auto& stats : all) {
+        copies.push_back(stats ? stats->ToUnique() : nullptr);
+      }
+      return copies;
+    };
   auto new_window = std::make_unique<BoundWindowExpression>(
-    return_type, std::move(agg_copy), std::move(win_copy),
-    std::move(bind_copy));
+    return_type,
+    aggregate ? std::make_unique<BoundAggregateFunction>(*aggregate) : nullptr,
+    window ? std::make_unique<BoundWindowFunction>(*window) : nullptr,
+    irs::utils::CopyOf(bind_info));
   new_window->CopyProperties(*this);
-  for (auto& child : children) {
-    new_window->children.push_back(child->Copy());
-  }
-  for (auto& e : partitions) {
-    new_window->partitions.push_back(e->Copy());
-  }
-  for (auto& ps : partitions_stats) {
-    if (ps) {
-      new_window->partitions_stats.push_back(ps->ToUnique());
-    } else {
-      new_window->partitions_stats.push_back(nullptr);
-    }
-  }
-  for (auto& o : orders) {
-    new_window->orders.emplace_back(o.type, o.null_order, o.expression->Copy());
-  }
-
-  for (auto& o : arg_orders) {
-    new_window->arg_orders.emplace_back(o.type, o.null_order,
-                                        o.expression->Copy());
-  }
-
-  new_window->filter_expr = filter_expr ? filter_expr->Copy() : nullptr;
-
+  new_window->children = irs::utils::CopyOf(children);
+  new_window->partitions = irs::utils::CopyOf(partitions);
+  new_window->partitions_stats = copy_stats(partitions_stats);
+  new_window->orders = irs::utils::CopyOf(orders);
+  new_window->arg_orders = irs::utils::CopyOf(arg_orders);
+  new_window->filter_expr = irs::utils::CopyOf(filter_expr);
   new_window->start = start;
   new_window->end = end;
   new_window->exclude_clause = exclude_clause;
-  new_window->start_expr = start_expr ? start_expr->Copy() : nullptr;
-  new_window->end_expr = end_expr ? end_expr->Copy() : nullptr;
-  new_window->sql_range_start =
-    sql_range_start ? sql_range_start->Copy() : nullptr;
-  new_window->sql_range_end = sql_range_end ? sql_range_end->Copy() : nullptr;
+  new_window->start_expr = irs::utils::CopyOf(start_expr);
+  new_window->end_expr = irs::utils::CopyOf(end_expr);
+  new_window->sql_range_start = irs::utils::CopyOf(sql_range_start);
+  new_window->sql_range_end = irs::utils::CopyOf(sql_range_end);
   new_window->sql_range_order_type = sql_range_order_type;
   new_window->sql_range_start_boundary =
     sql_range_start_boundary
@@ -200,14 +181,7 @@ std::unique_ptr<Expression> BoundWindowExpression::Copy() const {
   new_window->sql_range_order_casts = sql_range_order_casts;
   new_window->ignore_nulls = ignore_nulls;
   new_window->distinct = distinct;
-
-  for (auto& es : expr_stats) {
-    if (es) {
-      new_window->expr_stats.push_back(es->ToUnique());
-    } else {
-      new_window->expr_stats.push_back(nullptr);
-    }
-  }
+  new_window->expr_stats = copy_stats(expr_stats);
   return std::move(new_window);
 }
 

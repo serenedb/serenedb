@@ -13,6 +13,7 @@
 
 #include <ranges>
 
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression_util.hpp"
@@ -78,9 +79,7 @@ bool BoundConjunctionExpression::Equals(const BaseExpression& other_p) const {
 
 std::unique_ptr<Expression> BoundConjunctionExpression::Copy() const {
   auto copy = std::make_unique<BoundConjunctionExpression>(type);
-  for (auto& expr : children) {
-    copy->children.push_back(expr->Copy());
-  }
+  copy->children = irs::utils::CopyOf(children);
   copy->CopyProperties(*this);
   return std::move(copy);
 }

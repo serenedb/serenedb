@@ -225,6 +225,32 @@ constexpr bool IsEqualityComparison(ExpressionType type) noexcept {
          type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
 }
 
+constexpr bool IsOrderingComparison(ExpressionType type) noexcept {
+  switch (type) {
+    case ExpressionType::COMPARE_LESSTHAN:
+    case ExpressionType::COMPARE_GREATERTHAN:
+    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+      return true;
+    default:
+      return false;
+  }
+}
+
+constexpr bool IsPlainComparison(ExpressionType type) noexcept {
+  switch (type) {
+    case ExpressionType::COMPARE_EQUAL:
+    case ExpressionType::COMPARE_NOTEQUAL:
+    case ExpressionType::COMPARE_LESSTHAN:
+    case ExpressionType::COMPARE_GREATERTHAN:
+    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+      return true;
+    default:
+      return false;
+  }
+}
+
 std::string_view ExpressionTypeToString(ExpressionType type);
 std::string_view ExpressionTypeToOperator(ExpressionType type);
 
@@ -239,5 +265,7 @@ constexpr bool ComparisonAcceptsNulls(const ExpressionType type) {
   return type == ExpressionType::COMPARE_DISTINCT_FROM ||
          type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
 }
+
+[[noreturn]] void ThrowUnsupportedComparison(ExpressionType type);
 
 }  // namespace duckdb

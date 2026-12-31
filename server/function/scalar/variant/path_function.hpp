@@ -84,12 +84,13 @@ struct VariantPathFunction {
     auto row_writer = FlatVector::Writer<RESULT_TYPE>(result, count);
 
     for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-      if (!variants.RowIsValid(row_idx)) {
+      const auto variant = variants[row_idx];
+      if (variant.IsNull()) {
         row_writer.WriteNull();
         continue;
       }
 
-      write_fn(ResolvePath(variants[row_idx], path), row_writer);
+      write_fn(ResolvePath(variant, path), row_writer);
     }
   }
 
@@ -106,13 +107,13 @@ struct VariantPathFunction {
       FlatVector::Writer<VectorListType<RESULT_TYPE>>(result, count);
 
     for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-      if (!variants.RowIsValid(row_idx)) {
+      const auto variant = variants[row_idx];
+      if (variant.IsNull()) {
         result_writer.WriteNull();
         continue;
       }
 
       auto row_writer = result_writer.WriteList(paths.size());
-      const auto variant = variants[row_idx];
 
       idx_t path_idx = 0;
       for (auto& path_writer : row_writer) {
@@ -133,24 +134,11 @@ struct VariantPathFunction {
           ERR_CODE(ERRCODE_INTERNAL_ERROR),
           ERR_MSG("Path indexes are not supported for this function"));
       }
-      if (node.IsNull() || node.IsMissing()) {
-        return {};
-      }
-
       if (node.GetTypeId() != VariantLogicalType::OBJECT) {
         return {};
       }
-
-      bool found = false;
-      for (const auto& [key, value] : node.GetObjectChildren()) {
-        if (key == component.key) {
-          node = value;
-          found = true;
-          break;
-        }
-      }
-
-      if (!found) {
+      node = node.GetField(component.key);
+      if (node.IsMissing()) {
         return {};
       }
     }

@@ -18,6 +18,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "server/execution/dml/row_checks.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
 #include "server/remote/iceberg/metadata/table_schema.hpp"
@@ -46,28 +47,6 @@ std::string GetColumnNameBySourceId(const IcebergTableSchema& schema,
   return schema.GetColumnByFieldId(source_id).name;
 }
 
-std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
-  if (pos >= input.size() || input[pos] != '"') {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Failed to parse quoted value - expected a quote"));
-  }
-  std::string result;
-  pos++;
-  for (; pos < input.size(); pos++) {
-    if (input[pos] == '"') {
-      pos++;
-      if (pos < input.size() && input[pos] == '"') {
-        result += '"';
-        continue;
-      }
-      return result;
-    }
-    result += input[pos];
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("Failed to parse quoted value - unterminated quote"));
-}
-
 std::vector<std::string> ParseQuotedList(const std::string& input,
                                          char list_separator) {
   std::vector<std::string> result;
@@ -76,7 +55,10 @@ std::vector<std::string> ParseQuotedList(const std::string& input,
   }
   idx_t pos = 0;
   while (true) {
-    result.push_back(ParseQuotedValue(input, pos));
+    if (!StringUtil::TryParseQuotedString(input, pos, result.emplace_back())) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to parse quoted value"));
+    }
     if (pos >= input.size()) {
       break;
     }

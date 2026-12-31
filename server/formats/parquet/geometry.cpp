@@ -11,6 +11,7 @@
 
 #include "server/formats/parquet/geometry.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
 #include <utility>
@@ -22,8 +23,6 @@
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/find.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -232,54 +231,36 @@ void GeoParquetFileMetadata::AddGeoParquetStats(const std::string& column_name,
   // Lock the metadata
   absl::MutexLock glock(write_lock);
 
-  const auto it = geometry_columns.find(column_name);
-  if (it == geometry_columns.end()) {
-    // Add a new column to the metadata
-    auto& column = geometry_columns[column_name];
-
+  const auto [it, is_new] = geometry_columns.try_emplace(column_name);
+  auto& column = it->second;
+  if (is_new) {
     // Attempt to convert the CRS to PROJJSON
     if (GeoType::HasCRS(type)) {
       ConvertCRS(column, column_name, GeoType::GetCRS(type), version);
     }
-
-    // Merge the stats
-    column.stats.Merge(stats);
     column.insertion_index = geometry_columns.size() - 1;
-
-  } else {
-    it->second.stats.Merge(stats);
   }
+
+  // Merge the stats
+  column.stats.Merge(stats);
 }
 
 bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
                                            duckdb_parquet::KeyValue& kv) {
   // GeoParquet does not support M or ZM coordinates. So remove any columns that
   // have them.
-  irs::containers::FlatHashSet<std::string> invalid_columns;
-  for (auto& column : geometry_columns) {
-    if (column.second.stats.extent.HasM()) {
-      invalid_columns.insert(column.first);
-    }
-  }
-  for (auto& col_name : invalid_columns) {
-    geometry_columns.erase(col_name);
-  }
+  absl::erase_if(geometry_columns, [](const auto& column) {
+    return column.second.stats.extent.HasM();
+  });
   // No columns remaining, nothing to write
   if (geometry_columns.empty()) {
     return false;
   }
 
-  // Find the primary geometry column
-  const auto& random_first_column = *geometry_columns.begin();
-  auto primary_geometry_column = random_first_column.first;
-  auto primary_insertion_index = random_first_column.second.insertion_index;
-
-  for (auto& column : geometry_columns) {
-    if (column.second.insertion_index < primary_insertion_index) {
-      primary_insertion_index = column.second.insertion_index;
-      primary_geometry_column = column.first;
-    }
-  }
+  const auto primary =
+    absl::c_min_element(geometry_columns, [](const auto& lhs, const auto& rhs) {
+      return lhs.second.insertion_index < rhs.second.insertion_index;
+    });
 
   JSONStringWriter writer;
   writer.StartObject();
@@ -305,7 +286,7 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
 
   // Add the primary column
   writer.Key("primary_column");
-  writer.String(primary_geometry_column);
+  writer.String(primary->first);
 
   // Add the columns
   writer.Key("columns");
@@ -313,26 +294,26 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
 
   JSONTreeParser crs_parser;
   JSONParseError crs_error;
-  for (auto& column : geometry_columns) {
-    writer.Key(column.first);
+  for (const auto& [name, column] : geometry_columns) {
+    writer.Key(name);
     writer.StartObject();
     writer.Key("encoding");
     writer.String("WKB");
     writer.Key("geometry_types");
     writer.StartArray();
 
-    for (auto& type_name : column.second.stats.types.ToString(false)) {
+    for (auto& type_name : column.stats.types.ToString(false)) {
       writer.String(type_name);
     }
     writer.EndArray();
 
-    const auto& bbox = column.second.stats.extent;
+    const auto& bbox = column.stats.extent;
 
     if (bbox.HasXY()) {
       writer.Key("bbox");
       writer.StartArray();
 
-      if (!column.second.stats.extent.HasZ()) {
+      if (!bbox.HasZ()) {
         writer.Double(bbox.x_min);
         writer.Double(bbox.y_min);
         writer.Double(bbox.x_max);
@@ -349,10 +330,9 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
     }
 
     // If the CRS is present, add it
-    if (!column.second.projjson.empty()) {
-      const auto crs_root =
-        crs_parser.Parse(column.second.projjson.c_str(),
-                         column.second.projjson.size(), crs_error);
+    if (!column.projjson.empty()) {
+      const auto crs_root = crs_parser.Parse(column.projjson.c_str(),
+                                             column.projjson.size(), crs_error);
       if (crs_root) {
         writer.Key("crs");
         writer.Value(*crs_root);
@@ -361,9 +341,9 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
         // other CRS formats
         if (version != GeoParquetVersion::V2) {
           // Skip adding the CRS
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                          ERR_MSG("Failed to parse CRS PROJJSON for column '",
-                                  column.first, "'"));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+            ERR_MSG("Failed to parse CRS PROJJSON for column '", name, "'"));
         }
       }
     }

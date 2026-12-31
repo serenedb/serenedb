@@ -1,0 +1,242 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (0, 'loss'), (1, 'this is fine'), (2, 'stonks')) AS memes(id, caption) ORDER BY id)
+TO '${__TEST_DIR__}/memes' (FORMAT iceberg, "format-version" 3);
+
+statement count 1
+CREATE TABLE meme_plan AS SELECT * FROM iceberg_scan_plan('${__TEST_DIR__}/memes');
+
+statement ok
+CREATE MACRO with_deletion(start_byte, bytes) AS (
+  SELECT list(t) FROM (
+    SELECT * REPLACE ([{
+      file_path: '${__TEST_DIR__}/loss.puffin', file_format: 'PUFFIN', content: 1,
+      file_size_in_bytes: (start_byte + bytes)::BIGINT, record_count: 1::BIGINT, equality_ids: []::INTEGER[],
+      referenced_data_file: file_path, content_offset: start_byte::BIGINT, content_size_in_bytes: bytes::BIGINT
+    }] AS delete_files) FROM meme_plan
+  ) t
+);
+
+statement ok
+SET VARIABLE tasks = with_deletion(4, 42);
+
+statement ok
+SET VARIABLE bitmap = unhex('d1d339640100000000000000000000003a3000000100000000000000100000000000');
+
+statement ok
+SET VARIABLE prefix = 'PFA1'::BLOB || unhex('00000022') || getvariable('bitmap')
+                    || unhex(lpad(hex(crc32(getvariable('bitmap'))), 8, '0'));
+
+statement ok
+SET VARIABLE deletion = json('{
+  "type":"deletion-vector-v1", "fields":[], "snapshot-id":-1, "sequence-number":-1, "offset":4, "length":42,
+  "properties":{"caption":"loss"}
+}');
+
+statement ok
+CREATE MACRO puffin(footer) AS getvariable('prefix') || 'PFA1'::BLOB || encode(footer)
+    || unhex(lpad(hex(octet_length(encode(footer)) % 256), 2, '0')
+          || lpad(hex(octet_length(encode(footer)) // 256), 2, '0') || '000000000000') || 'PFA1'::BLOB;
+
+statement ok
+PREPARE write_footer AS COPY (SELECT puffin($1::VARCHAR)) TO '${__TEST_DIR__}/loss.puffin' (FORMAT blob);
+
+statement ok
+PREPARE write_blob AS COPY (
+  SELECT puffin(json_object('blobs', json_array(json_merge_patch(getvariable('deletion'), $1)),
+                            'properties', json_object('weather', 'pord'))::VARCHAR)
+) TO '${__TEST_DIR__}/loss.puffin' (FORMAT blob);
+
+statement ok
+EXECUTE write_blob('{}');
+
+query
+SELECT id, caption FROM iceberg_scan_tasks(getvariable('tasks')) ORDER BY id;
+----
+id	caption
+1	this is fine
+2	stonks
+
+statement ok
+EXECUTE write_blob('{"offset":5}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Deletion vector blob with offset (4) and length (42) not found in Puffin file '<slt:ignore>/loss.puffin'. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_footer('{}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin file metadata property 'blobs' is missing or not an array. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_blob('{"type":"ketchup","compression-codec":"zstd"}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Deletion vector Puffin blob type mismatch in Puffin file '<slt:ignore>/loss.puffin': expected deletion-vector-v1. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_footer('{"blobs":[{},{"type":"ketchup"}]}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin blob metadata property 'type' is missing or not a string. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_blob('{"fields":false}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin blob metadata property 'fields' is missing or not an array. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_blob('{"fields":[1,"pord"]}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin blob metadata field-id is not an integer. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_blob('{"compression-codec":42}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin blob metadata property 'compression-codec' is not a string. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_blob('{"properties":[]}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin blob metadata properties is not an object. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_blob('{"properties":{"wow":false}}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin blob metadata property value is not a string. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+foreach field snapshot-id sequence-number offset length
+
+statement ok
+EXECUTE write_blob('{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin blob metadata property '<slt:ignore>' is missing. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_blob('{"${field}":"pord"}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin blob metadata property '<slt:ignore>' is not an integer. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+endloop
+
+statement ok
+EXECUTE write_footer('{"blobs":[],"properties":{"mood":1}}');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Puffin file metadata property value is not a string. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_footer('pord');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid footer JSON at byte 0: unexpected character, expected a JSON value. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+PREPARE write_trailer AS COPY (
+  SELECT getvariable('prefix') || $1::BLOB || unhex($2) || 'PFA1'::BLOB
+) TO '${__TEST_DIR__}/loss.puffin' (FORMAT blob);
+
+statement ok
+EXECUTE write_trailer('PFA1', '0000000001000000');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' uses a compressed footer payload, which is not supported. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_trailer('PFA1', 'FFFFFFFF00000000');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has a negative footer payload size. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_trailer('PFA1', 'FF00000000000000');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' footer extends past the end of the file. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+EXECUTE write_trailer('DOGE', '0000000000000000');
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid footer leading magic. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+SET VARIABLE short_vector = with_deletion(4, 12);
+
+statement ok
+COPY (SELECT 'PFA1this is fine'::BLOB) TO '${__TEST_DIR__}/loss.puffin' (FORMAT blob);
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('short_vector'));
+----
+db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' is too small to be valid. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+DEALLOCATE write_trailer;
+
+statement ok
+DEALLOCATE write_footer;
+
+statement ok
+DEALLOCATE write_blob;

@@ -1,0 +1,52 @@
+statement ok
+SET SESSION TimeZone = 'Asia/Kathmandu';
+
+statement ok
+SET SESSION Calendar = 'buddhist';
+
+statement ok
+CREATE TABLE pauses(hero TEXT, paused TIMESTAMPTZ, replay TIMESTAMP_NS);
+
+statement ok
+INSERT INTO pauses VALUES
+    ('Pudge', '2024-12-31 18:15:12+00', TIMESTAMP_NS '2024-12-31 18:15:12.123456789'),
+    ('Riki', NULL, NULL);
+
+query
+SELECT part, date_part(part, paused) AS local_time
+FROM pauses CROSS JOIN unnest(['year', 'month', 'day', 'hour', 'minute', 'timezone_minute']) t(part)
+WHERE hero = 'Pudge' ORDER BY part;
+----
+part	local_time
+day	1
+hour	0
+minute	0
+month	1
+timezone_minute	45
+year	2568
+
+query
+SELECT key, value FROM json_tree(json_serialize_plan(
+    'SELECT date_part([''year'', ''month'', ''day''], paused), date_part([''hour'', ''minute''], replay) FROM pauses'
+)) WHERE key IN ('error', 'part_codes', 'cal_setting', 'tz_setting') ORDER BY key, value;
+----
+key	value
+cal_setting	"buddhist"
+error	false
+part_codes	["HOUR","MINUTE"]
+part_codes	["YEAR","MONTH","DAY"]
+tz_setting	"Asia/Kathmandu"
+
+query
+WITH clips AS (
+    SELECT hero, date_part(['year', 'month', 'day'], paused) AS local_date,
+           date_part(['hour', 'minute'], replay) AS utc_time
+    FROM pauses
+)
+SELECT hero, local_date.year AS y, local_date.month AS m, local_date.day AS d,
+       utc_time.hour AS h, utc_time.minute AS mins
+FROM clips ORDER BY hero;
+----
+hero	y	m	d	h	mins
+Pudge	2568	1	1	18	15
+Riki	NULL	NULL	NULL	NULL	NULL

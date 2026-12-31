@@ -1,0 +1,68 @@
+statement ok
+CREATE TABLE replays (hero TEXT, preferred TEXT, draft TIMESTAMP);
+
+statement ok
+INSERT INTO replays VALUES
+    ('Pudge', 'week', TIMESTAMP '2024-12-30 18:02:06.123456'),
+    ('Chinchopa', 'day', TIMESTAMP '2023-12-31 13:37:05.001002'),
+    ('Riki', 'hour', NULL);
+
+statement ok
+SET VARIABLE use_preferred = false;
+
+statement ok
+CREATE MACRO replay_clock(unit, preference, moment) AS
+    date_part(CASE WHEN getvariable('use_preferred') THEN preference ELSE unit END, moment);
+
+query
+WITH runs AS (
+    SELECT unit, json_serialize_plan(format('SELECT replay_clock(%L, preferred, draft) FROM replays', unit),
+                     optimize := true, skip_default := true) -> 'plans' -> 0 -> 'expressions' AS calls
+    FROM unnest(['year', 'quarter', 'month', 'dow', 'doy', 'day', 'isodow', 'decade', 'century',
+                 'millennium', 'week', 'yearweek', 'isoyear', 'hour', 'minute', 'second',
+                 'milliseconds', 'microseconds']) t(unit)
+)
+SELECT unit, x.value #>> '{}' AS clock
+FROM runs CROSS JOIN LATERAL json_tree(calls) x
+WHERE x.key = 'name' ORDER BY unit;
+----
+unit	clock
+century	century
+day	day
+decade	decade
+dow	dayofweek
+doy	dayofyear
+hour	hour
+isodow	isodow
+isoyear	date_part
+microseconds	microsecond
+millennium	millennium
+milliseconds	millisecond
+minute	minute
+month	month
+quarter	quarter
+second	second
+week	week
+year	year
+yearweek	yearweek
+
+query
+SELECT hero, replay_clock(NULL, preferred, draft) AS no_clock,
+       replay_clock('isoyear', preferred, draft) AS iso_year
+FROM replays ORDER BY hero;
+----
+hero	no_clock	iso_year
+Chinchopa	NULL	2023
+Pudge	NULL	2025
+Riki	NULL	NULL
+
+statement ok
+SET VARIABLE use_preferred = true;
+
+query
+SELECT hero, replay_clock('year', preferred, draft) AS clock FROM replays ORDER BY hero;
+----
+hero	clock
+Chinchopa	31
+Pudge	1
+Riki	NULL

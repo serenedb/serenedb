@@ -26,6 +26,7 @@ enum class RowIdHandling : uint8_t {
   //! Deduplicate row-ids, keeping the first occurrence of each. Used by UPDATE
   //! ... FROM.
   KEEP_FIRST = 1,
+  KEEP_FIRST_OF_STATEMENT = 2,
 };
 
 }  // namespace duckdb

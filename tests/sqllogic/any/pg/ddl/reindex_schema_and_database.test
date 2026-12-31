@@ -1,0 +1,147 @@
+# REINDEX of a schema and of the database, and the options in parentheses.
+statement ok
+CREATE SCHEMA rsd_s;
+
+statement ok
+CREATE TABLE rsd_s.one (x INTEGER PRIMARY KEY, y TEXT);
+
+statement ok
+CREATE TABLE rsd_s.two (x INTEGER);
+
+statement ok
+CREATE TABLE rsd_s.three (x INTEGER);
+
+statement ok
+INSERT INTO rsd_s.one SELECT i, 'row ' || i FROM generate_series(1, 100) i;
+
+statement ok
+INSERT INTO rsd_s.two SELECT i FROM generate_series(1, 100) i;
+
+statement ok
+CREATE INDEX one_y ON rsd_s.one (y);
+
+statement ok
+CREATE UNIQUE INDEX two_x ON rsd_s.two (x);
+
+statement ok
+REINDEX SCHEMA rsd_s;
+
+statement ok
+REINDEX SCHEMA CONCURRENTLY rsd_s;
+
+statement ok
+REINDEX DATABASE;
+
+statement ok
+REINDEX (VERBOSE false, CONCURRENTLY) SCHEMA rsd_s;
+
+statement ok
+REINDEX (VERBOSE off) TABLE rsd_s.one;
+
+statement ok
+REINDEX (CONCURRENTLY true) INDEX rsd_s.two_x;
+
+query
+SELECT (SELECT count(*) FROM rsd_s.one WHERE y = 'row 50') AS one, (SELECT count(*) FROM rsd_s.two WHERE x = 50) AS two;
+----
+one	two
+1	1
+
+statement error duplicate key value violates unique constraint "two_x"
+INSERT INTO rsd_s.two VALUES (50);
+
+statement error
+REINDEX DATABASE rsd_other;
+----
+db error: ERROR: can only reindex the currently open database
+
+
+statement error (0A000)
+REINDEX SYSTEM CONCURRENTLY;
+
+statement error (42601)
+REINDEX (BOGUS) TABLE rsd_s.one;
+
+statement error
+REINDEX SCHEMA rsd_missing;
+----
+db error: ERROR: schema "rsd_missing" does not exist<slt:ignore>
+
+
+statement ok
+BEGIN;
+
+statement ok
+REINDEX TABLE rsd_s.one;
+
+statement error
+REINDEX SCHEMA rsd_s;
+----
+db error: ERROR: REINDEX SCHEMA cannot run inside a transaction block
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement error
+REINDEX DATABASE;
+----
+db error: ERROR: REINDEX DATABASE cannot run inside a transaction block
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement error
+REINDEX (CONCURRENTLY) TABLE rsd_s.one;
+----
+db error: ERROR: REINDEX CONCURRENTLY cannot run inside a transaction block
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+CREATE ROLE rsd_user;
+
+statement ok
+GRANT USAGE ON SCHEMA rsd_s TO rsd_user;
+
+statement ok
+SET ROLE rsd_user;
+
+statement error
+REINDEX SCHEMA rsd_s;
+----
+db error: ERROR: must be owner of schema rsd_s
+
+
+statement error (42501)
+REINDEX DATABASE;
+
+statement ok
+RESET ROLE;
+
+statement ok
+GRANT pg_maintain TO rsd_user;
+
+statement ok
+SET ROLE rsd_user;
+
+statement ok
+REINDEX SCHEMA rsd_s;
+
+statement ok
+RESET ROLE;
+
+statement ok
+DROP OWNED BY rsd_user;
+
+statement ok
+DROP ROLE rsd_user;

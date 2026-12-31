@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS prize_${__DATABASE__} (TYPE postgres);
+
+query
+SELECT hero, gold FROM postgres_query('prize_${__DATABASE__}', $$
+    VALUES ('Chinchopa', 322.50::numeric), ('Pudge', $1::numeric)
+$$, params = row('NaN')) AS pot(hero, gold) ORDER BY hero;
+----
+hero	gold
+Chinchopa	322.5000000000
+Pudge	NULL
+
+statement ok
+SET pg_numeric_nan_as_null = false;
+
+statement error
+SELECT * FROM postgres_query('prize_${__DATABASE__}', 'SELECT $1::numeric AS gold', params = row('NaN'));
+----
+db error: ERROR: Could not cast value NaN to DECIMAL(38,10)
+
+
+statement ok
+ALTER SERVER prize_${__DATABASE__} OPTIONS (ADD use_text_protocol 'true');
+
+statement error
+SELECT * FROM postgres_query('prize_${__DATABASE__}', 'SELECT ''NaN''::numeric AS gold');
+----
+db error: ERROR: invalid input syntax for type numeric: "NaN"
+
+
+statement ok
+RESET pg_numeric_nan_as_null;
+
+query
+SELECT hero, gold FROM postgres_query('prize_${__DATABASE__}', $$
+    VALUES ('Chinchopa', 322.50::numeric), ('Pudge', 'NaN'::numeric)
+$$) AS pot(hero, gold) ORDER BY hero;
+----
+hero	gold
+Chinchopa	322.5000000000
+Pudge	NULL
+
+statement ok
+DETACH prize_${__DATABASE__};

@@ -76,7 +76,7 @@ bool KeyLook::Add(duckdb::DataChunk& rows) {
   auto& read = _keys.Read(rows);
   _passed_rows += read.size();
   if (const size_t left = _most_rows - _rows; read.size() > left) {
-    read.Slice(0, left);
+    read.Slice(read, 0, left);
   }
   auto& keys = _runs.Reduce(read);
   for (auto& key : keys.data) {

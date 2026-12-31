@@ -129,11 +129,7 @@ struct ICUDatePart : public ICUDateFunc {
   }
 
   static string_t MonthName(Calendar* calendar) {
-    const auto mm = ExtractField(calendar, CAL_MONTH);
-    if (mm == 12) {
-      return "Undecimber";
-    }
-    return Date::MONTH_NAMES[mm];
+    return Date::MONTH_NAMES[ExtractField(calendar, CAL_MONTH)];
   }
 
   template<typename RESULT_TYPE, typename EXTRACT>

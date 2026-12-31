@@ -85,8 +85,8 @@ class Date {
   static const DateSpecial NINF;   // NOLINT
   static const DateSpecial EPOCH;  // NOLINT
 
-  static const string_t MONTH_NAMES[12];
-  static const string_t MONTH_NAMES_ABBREVIATED[12];
+  static const string_t MONTH_NAMES[13];
+  static const string_t MONTH_NAMES_ABBREVIATED[13];
   static const string_t DAY_NAMES[7];
   static const string_t DAY_NAMES_ABBREVIATED[7];
 
@@ -234,17 +234,6 @@ class Date {
     int32_t week;
     ExtractISOYearWeek(date, year, week);
     return year;
-  }
-  //! Extract the week number as Python handles it.
-  //! Either Monday or Sunday is the first day of the week,
-  //! and any date before the first Monday/Sunday returns week 0
-  //! This is a bit more consistent because week numbers in a year are always
-  //! incrementing
-  static constexpr int32_t ExtractWeekNumberRegular(date_t date,
-                                                    bool monday_first = true) {
-    const auto weekday = ExtractISODayOfTheWeek(date);
-    const auto since_first = monday_first ? weekday - 1 : weekday % 7;
-    return (ExtractDayOfTheYear(date) + 6 - since_first) / 7;
   }
   //! Returns the date of the monday of the current week.
   static date_t GetMondayOfCurrentWeek(date_t date);

@@ -502,7 +502,7 @@ template<typename V>
 void CheckDenseMoveMask(std::mt19937_64& gen) {
   constexpr size_t kN = simd::kLanes<V>;
   constexpr uint64_t kAll = ~uint64_t{0} >> (64 - kN);
-  const auto check = [](uint64_t hits) {
+  const auto check = [&](uint64_t hits) {
     V v{};
     for (size_t i = 0; i != kN; ++i) {
       v[i] = static_cast<uint8_t>(hits >> i & 1);

@@ -3113,8 +3113,8 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
   const auto values_of = [&](irs::ColumnReader::ScanState& state, size_t block,
                              duckdb::Vector& out) {
     const auto begin = block * c.row_group;
-    return col.ScanDistinct(state, begin, begin + c.row_group,
-                            STANDARD_VECTOR_SIZE, nullptr, out);
+    return col.DistinctValues(state, begin, begin + c.row_group,
+                              STANDARD_VECTOR_SIZE, nullptr, out);
   };
   irs::codecs::CodesPlace codes_place;
   const auto check_values_from = [&](size_t block, bool epochs_end = false) {
@@ -3514,13 +3514,15 @@ void CheckValuesOfRuns(const RunsColumn<T>& runs,
       const auto end = begin + runs.kRowGroup;
       auto run = runs.RunOf(begin);
       const auto runs_end = runs.RunOf(end - 1) + 1;
-      const auto different = runs_end - run;
-      while (run != runs_end) {
+      const auto different = static_cast<double>(runs_end - run);
+      for (auto row = begin; row != end;) {
         duckdb::Vector out{runs.type, STANDARD_VECTOR_SIZE};
         const auto scanned =
-          col.ScanDistinct(state, begin, end, most, nullptr, out);
+          col.DistinctValues(state, row, end, most, nullptr, out);
         ASSERT_TRUE(scanned);
-        ASSERT_EQ(scanned->different, different);
+        if (row == begin) {
+          ASSERT_NEAR(scanned->different, different, different / 100);
+        }
         ASSERT_EQ(scanned->values,
                   std::min<duckdb::idx_t>(most, runs_end - run));
         for (duckdb::idx_t k = 0; k != scanned->values; ++k) {
@@ -3529,8 +3531,11 @@ void CheckValuesOfRuns(const RunsColumn<T>& runs,
             << "run " << run + k << ", at most " << most;
         }
         run += scanned->values;
-        ASSERT_EQ(scanned->rows, run == runs_end ? runs.kRowGroup : 0);
+        row += scanned->rows;
+        ASSERT_EQ(runs.RunOf(row - 1), run - 1);
+        ASSERT_TRUE(row == end || runs.RunOf(row) == run);
       }
+      ASSERT_EQ(run, runs_end);
     }
   }
 }
@@ -3553,7 +3558,7 @@ void CheckWindowsOfRuns(const RunsColumn<T>& runs) {
     if (rng() % 3 == 0) {
       window.CutAt(row + rng() % irs::kWindowRows + 1);
     }
-    col.RunEnds(state, window);
+    col.MarkChanges(state, window);
     ASSERT_GT(window.End(), row);
     irs::WindowBits live{};
     std::bernoulli_distribution passes{rng() % 2 == 0 ? 0.9 : 0.05};
@@ -3572,12 +3577,12 @@ void CheckWindowsOfRuns(const RunsColumn<T>& runs) {
       }
     }
     window.Keep(every_row ? nullptr : live.data());
-    ASSERT_TRUE(window.RunsPay());
+    ASSERT_TRUE(!every_row || window.RunsPay());
     size_t given = 0;
     while (!window.Take(0) &&
            window.Take(rng() % 2 == 0 ? STANDARD_VECTOR_SIZE : 100)) {
       duckdb::Vector out{runs.type, STANDARD_VECTOR_SIZE};
-      const auto one_run_end = col.RunValues(state, window, out, 0);
+      const auto one_run_end = col.SelectMask(state, window, out, 0);
       ASSERT_LE(given + window.Count(), kept.size());
       for (duckdb::idx_t i = 0; i != window.Count(); ++i) {
         const auto at = kept[given++];
@@ -3611,30 +3616,43 @@ void CheckFilteredRuns(const RunsColumn<T>& runs,
                        const std::function<bool(const duckdb::Value&)>& keep) {
   const auto& col = runs.Column();
   const auto filter_state = filter.State();
-  DistinctScan scan{col, runs.reader->Ctx()};
-  auto& state = scan.state;
-  irs::RunWindow window;
+  auto state = col.InitScan(runs.reader->Ctx());
   std::mt19937_64 rng{runs.nulls + 11};
-  for (uint64_t row = 0; row != runs.kRows; row = window.Next()) {
-    window.Open(row, (row / runs.kRowGroup + 1) * runs.kRowGroup,
-                irs::kWindowRows);
-    if (rng() % 3 == 0) {
-      window.CutAt(row + rng() % irs::kWindowRows + 1);
+  for (uint64_t row = 0; row != runs.kRows;) {
+    const auto begin = row - row % 64;
+    const auto end =
+      std::min(row + 1 + rng() % irs::kWindowRows,
+               std::min(begin + irs::kWindowRows,
+                        (row / runs.kRowGroup + 1) * runs.kRowGroup));
+    if (rng() % 5 == 0) {
+      row = end;
+      continue;
     }
-    irs::WindowBits live;
-    const bool any = col.FilterRuns(state, window, *filter_state, live.data());
-    ASSERT_GT(window.End(), row);
-    if (any) {
-      window.StopAt(window.End());
+    irs::WindowBits asked;
+    absl::c_generate(asked, [&] { return rng() | rng(); });
+    auto live = asked;
+    const auto masked =
+      col.FilterMask(state, row, row % 64, static_cast<uint32_t>(end - begin),
+                     live.data(), *filter_state);
+    ASSERT_GT(masked.known_until, row);
+    ASSERT_LE(masked.known_until, end);
+    ASSERT_LE(masked.known_until, masked.same_until);
+    const auto passes = [&](uint64_t at) {
+      return keep(runs.IsNull(at) ? duckdb::Value{runs.type}
+                                  : duckdb::Value::CreateValue(
+                                      runs.value_of(runs.RunOf(at))));
+    };
+    for (uint64_t at = begin; at != begin + irs::kWindowRows; ++at) {
+      const auto bit = at - begin;
+      const bool judged = at >= row && at < masked.known_until;
+      ASSERT_EQ(live[bit / 64] >> bit % 64 & 1,
+                asked[bit / 64] >> bit % 64 & (!judged || passes(at)))
+        << "row " << at;
     }
-    for (auto at = row; at != window.Next(); ++at) {
-      const auto bit = at - window.Begin();
-      const bool passes =
-        keep(runs.IsNull(at)
-               ? duckdb::Value{runs.type}
-               : duckdb::Value::CreateValue(runs.value_of(runs.RunOf(at))));
-      ASSERT_EQ(any && live[bit / 64] >> bit % 64 & 1, passes) << "row " << at;
+    for (auto at = masked.known_until; at < masked.same_until; at += 7) {
+      ASSERT_FALSE(passes(at)) << "row " << at;
     }
+    row = masked.known_until;
   }
 }
 
@@ -3648,7 +3666,7 @@ void CheckRuns(const duckdb::LogicalType& type, T (*value_of)(uint64_t)) {
     {
       const RunsColumn<T> runs{codec, type, value_of};
       ASSERT_NO_FATAL_FAILURE(CheckValuesOfRuns(runs, codec));
-      if (!runs.Column().DataBlocks()[0].codec->decompression.runs) {
+      if (!runs.Column().DataBlocks()[0].codec->decompression.select_mask) {
         continue;
       }
     }

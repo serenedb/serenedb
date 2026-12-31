@@ -34,7 +34,7 @@ constexpr uint64_t kBegin = 5 * kBits;
 constexpr uint64_t kFarEnd = 100000;
 constexpr double kShares[] = {0, 0.0003, 0.02, 0.5, 0.98, 1};
 
-bool IsSet(const irs::WindowBits& bits, uint32_t row) {
+bool IsSet(std::span<const uint64_t> bits, uint32_t row) {
   return bits[row / kBits] >> row % kBits & 1;
 }
 
@@ -88,13 +88,11 @@ std::vector<irs::WindowBits> BitsOfRowNumbers() {
 }
 
 void CheckKept(irs::RunWindow& window, const Expected& expected,
-               const std::vector<uint32_t>& ends, const irs::WindowBits& bits,
-               uint32_t room) {
+               const irs::WindowBits& bits, uint32_t room) {
   static const auto kNumbers = BitsOfRowNumbers();
   const auto& kept = expected.kept;
   ASSERT_EQ(window.Next(), expected.next);
   uint32_t given = 0;
-  uint32_t ended = 0;
   while (!window.Take(0) && window.Take(room)) {
     const auto count = window.Count();
     ASSERT_LE(count, room);
@@ -103,24 +101,24 @@ void CheckKept(irs::RunWindow& window, const Expected& expected,
     for (size_t bit = 0; bit != kNumbers.size(); ++bit) {
       const auto picked = window.Pick(kNumbers[bit].data());
       for (uint32_t i = 0; i != count; ++i) {
-        rows[i] |= uint32_t{picked[i]} << bit;
+        rows[i] |= uint32_t{IsSet(picked, i)} << bit;
       }
     }
     const auto picked = window.Pick(bits.data());
-    uint32_t set = 0;
     for (uint32_t i = 0; i != count; ++i) {
       ASSERT_EQ(rows[i], kept[given + i]) << i;
-      ASSERT_EQ(picked[i], IsSet(bits, rows[i])) << i;
-      set += picked[i];
+      ASSERT_EQ(IsSet(picked, i), IsSet(bits, rows[i])) << i;
     }
-    ASSERT_EQ(picked.count, set);
-    irs::codecs::PickedRuns words;
-    ASSERT_EQ(window.EndsBefore(bits.data()), ended);
-    window.PickWords(bits.data(), words);
-    for (size_t word = 0; word != words.ends.size(); ++word) {
-      ASSERT_EQ(words.kept[word] & ~words.ends[word], 0);
-      ended += std::popcount(words.ended[word] & words.ends[word]);
+    const auto chosen = window.Rows();
+    ASSERT_EQ(chosen.count, count);
+    const auto first = window.Taken(bits) - bits.data();
+    auto row = kept.begin() + given;
+    for (size_t word = 0; word != chosen.mask.size(); ++word) {
+      irs::ForEachSetBit(chosen.mask[word], [&](uint32_t bit) {
+        EXPECT_EQ((first + word) * kBits + bit, *row++);
+      });
     }
+    ASSERT_EQ(row - kept.begin(), given + count);
     given += count;
     if (given != kept.size()) {
       ASSERT_GT(count + kBits, room);
@@ -129,10 +127,6 @@ void CheckKept(irs::RunWindow& window, const Expected& expected,
   }
   ASSERT_EQ(given, kept.size());
   ASSERT_TRUE(window.IsGiven());
-  if (given != 0) {
-    ASSERT_EQ(ended, std::ranges::count_if(
-                       ends, [&](uint32_t row) { return IsSet(bits, row); }));
-  }
 }
 
 }  // namespace
@@ -169,35 +163,32 @@ TEST(RunWindowTest, KeepsOneRowOfEachRunLikeAWalkByRow) {
             window.Open(kBegin + first, kFarEnd, opened);
             ASSERT_EQ(window.Begin(), kBegin);
             if (ended != 0) {
-              window.AddEnds(first_ends.data());
+              window.AddChanges(first_ends.data());
             }
             window.CutAt(kBegin + end);
             if (rng() % 2 == 0 || ends != first_ends) {
-              window.AddEnds(later_ends.data());
+              window.AddChanges(later_ends.data());
             }
           };
           ASSERT_NO_FATAL_FAILURE(open());
           window.Keep(lives.data());
           const auto each = KeepByRow(ends, nullptr, first, end, opened);
           const auto live_runs = KeepByRow(ends, &lives, first, end, opened);
-          const bool all_live = live_runs.kept.size() == each.kept.size();
-          ASSERT_EQ(window.KeepsEachRun(), all_live);
-          ASSERT_NO_FATAL_FAILURE(
-            CheckKept(window, live_runs, each.kept, bits, room));
+          uint64_t live_rows = 0;
+          for (auto row = first; row != end; ++row) {
+            live_rows += IsSet(lives, row);
+          }
+          const auto kept = live_runs.kept.size();
+          if (end % kBits == 0) {
+            ASSERT_EQ(window.RunsPay(), 8 * kept <= 5 * live_rows + 8 &&
+                                          32 * live_rows >= end - first);
+          }
+          ASSERT_NO_FATAL_FAILURE(CheckKept(window, live_runs, bits, room));
           ASSERT_NO_FATAL_FAILURE(open());
           window.Keep();
-          ASSERT_TRUE(window.KeepsEachRun());
-          ASSERT_NO_FATAL_FAILURE(
-            CheckKept(window, each, each.kept, bits, room));
-          for (const auto& [until, next] :
-               {std::pair{kBegin + first + 1, kBegin + first + 1},
-                std::pair{kBegin + 50000, kBegin + 50000},
-                std::pair{kFarEnd + 1, kFarEnd}}) {
-            ASSERT_NO_FATAL_FAILURE(open());
-            window.KeepNone(until);
-            ASSERT_NO_FATAL_FAILURE(
-              CheckKept(window, {.kept = {}, .next = next}, {}, bits, room));
-          }
+          ASSERT_EQ(window.RunsPay(),
+                    8 * each.kept.size() <= 5 * (end - first) + 8);
+          ASSERT_NO_FATAL_FAILURE(CheckKept(window, each, bits, room));
         }
       }
     }

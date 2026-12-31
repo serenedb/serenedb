@@ -818,8 +818,8 @@ struct ScanState final : SegmentScanState {
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
-  uint32_t entries = 0;
   uint32_t listed = 0;
+  uint32_t run = 0;
   std::unique_ptr<RunsFilter<R>> runs;
   [[no_unique_address]] R::Matches matches;
 };
@@ -1083,8 +1083,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
       }
     }
   }
-  if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-      verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+  if (ZoneDead(verdict)) {
     sel_count = 0;
     return;
   }
@@ -1119,6 +1118,107 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   }
   FilterRows(sel, result, filter_state, vector_count, sel_count);
   state.looks.NoteKept(sel_count);
+}
+
+template<typename R>
+MaskedRows MaskPassing(const ColumnSegment& segment, ColumnScanState& state,
+                       uint32_t first_bit, uint32_t bits,
+                       duckdb::TableFilterState& filter_state, uint64_t* mask) {
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
+  auto& frames = scan.frames;
+  const auto& type = segment.stats.GetType();
+  const uint64_t row = state.GetPositionInSegment();
+  const auto end = row + bits - first_bit;
+  std::fill_n(mask, (bits + 63) / 64, uint64_t{0});
+  if constexpr (std::is_integral_v<typename R::Value>) {
+    const auto& checker = *filter_state.zonemap_checker;
+    const auto verdict = [&](uint32_t frame) {
+      return VerdictOf(scan, scan.frame_verdict, type, frames.FrameMin(frame),
+                       frames.FrameMax(frame), checker);
+    };
+    if (checker.IsFullyCompiled()) {
+      if (state.dynamic_filter) {
+        scan.frame_verdict = {};
+      }
+      auto frame = frames.FrameOf(row);
+      auto until = frames.EndRow(frame);
+      if (verdict(frame) == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+        until = std::min(until, end);
+        SetBitRange(mask, first_bit,
+                    first_bit + static_cast<uint32_t>(until - row));
+        return {.known_until = until, .same_until = until};
+      }
+      if (ZoneDead(verdict(frame))) {
+        while (until != segment.count && ZoneDead(verdict(frame + 1))) {
+          until = frames.EndRow(++frame);
+        }
+        return {.known_until = std::min(until, end), .same_until = until};
+      }
+    }
+  }
+  frames.Seek(row);
+  if (frames.FrameEnd() <= row) {
+    return {};
+  }
+  const auto until = std::min(end, frames.FrameEnd());
+  scan.Runs(type).FilterMask(frames, row, static_cast<uint32_t>(until - row),
+                             filter_state, first_bit, mask);
+  return {.known_until = until, .same_until = until};
+}
+
+template<typename R>
+MaskedRows MaskChanges(ColumnScanState& state, uint32_t first_bit,
+                       uint32_t bits, uint64_t* mask) {
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
+  auto& frames = scan.frames;
+  const auto row = state.GetPositionInSegment();
+  if (row < frames.FrameBegin() || row >= frames.FrameEnd()) {
+    scan.run = 0;
+    frames.Seek(row);
+  }
+  const auto end = frames.FrameEnd();
+  if (end <= row) {
+    return {};
+  }
+  const std::span ends{frames.RunEnds(), frames.RunCount()};
+  const auto from = static_cast<uint32_t>(row - frames.FrameBegin());
+  if (scan.run != 0 && ends[scan.run - 1] > from) {
+    scan.run = 0;
+  }
+  scan.run = static_cast<uint32_t>(GallopIndex(
+    scan.run, ends.size(), [&](size_t run) { return ends[run] <= from; }));
+  const auto next = MarkRunEnds(
+    ends, scan.run, from - first_bit,
+    static_cast<uint32_t>(std::min<uint64_t>(bits, first_bit + end - row)),
+    mask);
+  return {
+    .known_until = end,
+    .same_until = next == ends.size() ? end : frames.FrameBegin() + ends[next],
+  };
+}
+
+template<typename R>
+MaskedRows FilterMask(const ColumnSegment& segment, ColumnScanState& state,
+                      uint32_t first_bit, uint32_t bits,
+                      duckdb::TableFilterState* filter_state, uint64_t* mask) {
+  return filter_state ? MaskPassing<R>(segment, state, first_bit, bits,
+                                       *filter_state, mask)
+                      : MaskChanges<R>(state, first_bit, bits, mask);
+}
+
+template<typename R>
+uint64_t SelectMask(const ColumnSegment&, ColumnScanState& state,
+                    const uint64_t* changes, const PickedRows& picked,
+                    duckdb::Vector& result, idx_t result_offset) {
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
+  auto& frames = scan.frames;
+  const auto run_end = frames.FrameBegin() + frames.RunEnds()[scan.run];
+  const auto changed = frames.SelectMask(
+    scan.run, changes, picked,
+    duckdb::FlatVector::GetDataMutable<typename R::Value>(result) +
+      result_offset);
+  scan.run += changed;
+  return changed == 0 ? run_end : 0;
 }
 
 template<typename R>
@@ -1212,83 +1312,86 @@ inline duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
 }
 
 template<typename R>
-uint64_t SkipDeadFrames(const ColumnSegment& segment, ScanState<R>& scan,
-                        uint64_t row, duckdb::TableFilterState& filter_state) {
-  const auto& checker = *filter_state.zonemap_checker;
-  scan.frame_verdict = {};
-  while (checker.IsFullyCompiled() && row < segment.count) {
-    const auto frame = scan.frames.FrameOf(row);
-    const auto verdict =
-      FramesVerdict(scan, segment.stats.GetType(), row, row + 1, checker);
-    if (verdict != duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE &&
-        verdict != duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL) {
-      break;
-    }
-    row = scan.frames.EndRow(frame);
-  }
-  return row;
-}
-
-template<typename R>
-FrameRuns RunsAt(const ColumnSegment& segment, ColumnScanState& state,
-                 [[maybe_unused]] duckdb::TableFilterState* filter_state) {
+DistinctScan ListRuns(const ColumnSegment& segment, ColumnScanState& state,
+                      uint64_t rows, idx_t most,
+                      duckdb::TableFilterState* filter_state,
+                      duckdb::Vector& result) {
   auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
-  const auto row = state.GetPositionInSegment();
-  if constexpr (std::is_integral_v<typename R::Value>) {
-    if (filter_state) {
-      const auto live = SkipDeadFrames(segment, scan, row, *filter_state);
-      if (live != row) {
-        return {.begin = live, .end = live};
+  auto& frames = scan.frames;
+  auto* out = duckdb::FlatVector::GetDataMutable<typename R::Value>(result);
+  const auto begin = state.GetPositionInSegment();
+  const auto* checker = filter_state ? filter_state->zonemap_checker : nullptr;
+  scan.frame_verdict = {};
+  DistinctScan scanned;
+  for (auto frame = frames.FrameOf(begin);
+       scanned.values != most && scanned.rows != rows; ++frame) {
+    const auto row = begin + scanned.rows;
+    const auto end = std::min(frames.EndRow(frame), begin + rows);
+    if constexpr (std::is_integral_v<typename R::Value>) {
+      if (checker && checker->IsFullyCompiled() &&
+          ZoneDead(VerdictOf(scan, scan.frame_verdict, segment.stats.GetType(),
+                             frames.FrameMin(frame), frames.FrameMax(frame),
+                             *checker))) {
+        scanned.rows = end - begin;
+        continue;
       }
     }
+    if (row == 0) {
+      scanned.different =
+        uint64_t{frames.RunsIn(frame)} * segment.count / frames.EndRow(frame);
+    }
+    const auto room = most - scanned.values;
+    auto next = end;
+    idx_t count = frames.ListFrame(frame, row, end, room, out + scanned.values);
+    if (count == 0) {
+      frames.Seek(row);
+      if (frames.FrameEnd() <= row) {
+        return {};
+      }
+      const auto runs = frames.RunsOf(row, end - row);
+      count = std::min<idx_t>(runs.count, room);
+      frames.RunValues(runs.first, count, out + scanned.values);
+      next = std::min<uint64_t>(
+        frames.FrameBegin() + frames.RunEnds()[runs.first + count - 1], end);
+    }
+    scanned.values += count;
+    scanned.rows = next - begin;
   }
-  return scan.frames.RunsAt(row);
+  return scanned;
 }
 
 template<typename R>
-void RunValues(const ColumnSegment&, ColumnScanState& state,
-               const PickedRuns& runs, duckdb::Vector& result, idx_t at) {
-  utils::downCast<ScanState<R>>(*state.scan_state)
-    .frames.RunValues(
-      runs, duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at);
-}
-
-template<typename R>
-DistinctScan ScanDistinct(const ColumnSegment& segment, ColumnScanState& state,
-                          uint64_t rows, idx_t most,
-                          duckdb::TableFilterState* filter_state,
-                          duckdb::Vector& result) {
-  constexpr bool kHasRuns = requires(R& frames) { frames.RunsAt(0); };
+DistinctScan ListEntries(const ColumnSegment& segment, ColumnScanState& state,
+                         uint64_t rows, idx_t most, duckdb::TableFilterState*,
+                         duckdb::Vector& result) {
   auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
-  if (rows != segment.count || (kHasRuns && filter_state)) {
+  const auto entries = scan.frames.EntryCount();
+  if (rows != segment.count || entries == 0) {
     return {};
   }
-  SDB_ASSERT(scan.listed == 0 || scan.listed < scan.entries);
-  if (scan.listed == 0) {
-    scan.entries = scan.frames.EntryCount();
-  }
-  const auto count = std::min<idx_t>(scan.entries - scan.listed, most);
-  if (count != 0) {
-    scan.frames.Entries(
-      scan.listed, static_cast<uint32_t>(count),
-      duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
-    scan.listed += static_cast<uint32_t>(count);
-  }
+  SDB_ASSERT(scan.listed < entries);
+  const auto count = std::min<idx_t>(entries - scan.listed, most);
+  scan.frames.Entries(
+    scan.listed, static_cast<uint32_t>(count),
+    duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
+  scan.listed += static_cast<uint32_t>(count);
   return {
     .values = count,
-    .rows = scan.listed == scan.entries ? rows : 0,
-    .different = scan.entries,
+    .rows = scan.listed == entries ? rows : 0,
+    .different = entries,
   };
 }
 
 template<typename R>
 constexpr DecompressionFunction WithDistinct(DecompressionFunction function) {
-  if constexpr (requires(R& frames) { frames.RunsAt(0); }) {
-    function.runs = RunsAt<R>;
-    function.run_values = RunValues<R>;
+  if constexpr (R::kHasRuns) {
+    function.filter_mask = FilterMask<R>;
+    function.distinct_values = ListRuns<R>;
+  } else if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
+    function.distinct_values = ListEntries<R>;
   }
-  if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
-    function.scan_distinct = ScanDistinct<R>;
+  if constexpr (std::is_same_v<R, RunsReader<typename R::Value>>) {
+    function.select_mask = SelectMask<R>;
   }
   if constexpr (requires { R::CodesRange; }) {
     function.codes_range = R::CodesRange;
@@ -1514,6 +1617,20 @@ class WideReader {
     }
   }
 
+  uint32_t FrameOf(uint64_t row) const noexcept { return _low.FrameOf(row); }
+
+  uint64_t EndRow(uint32_t f) const noexcept { return _low.EndRow(f); }
+
+  uint32_t RunsIn(uint32_t f) const { return _low.RunsIn(f); }
+
+  uint32_t ListFrame(uint32_t f, uint64_t row, uint64_t end, uint64_t room,
+                     W* out) {
+    const auto count =
+      _high ? 0 : _low.ListFrame(f, row, end, room, Sized(_lows, room));
+    Widen(count, out);
+    return count;
+  }
+
   void Seek(uint64_t row) { _low.Seek(row); }
 
   uint64_t FrameBegin() const noexcept { return _low.FrameBegin(); }
@@ -1572,15 +1689,9 @@ class WideReader {
     return _high ? 0 : _low.EntryCount();
   }
 
-  IRS_NO_INLINE void Entries(uint32_t first, uint32_t count, W* out) {
-    if (_lows.size() < count) {
-      _lows.resize(count);
-    }
-    _low.Entries(first, count, _lows.data());
-    const auto base = Base();
-    for (uint32_t i = 0; i < count; ++i) {
-      out[i] = WideValue<W>(base + _lows[i]);
-    }
+  void Entries(uint32_t first, uint32_t count, W* out) {
+    _low.Entries(first, count, Sized(_lows, count));
+    Widen(count, out);
   }
 
  private:

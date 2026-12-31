@@ -11,21 +11,18 @@
 
 #pragma once
 
+#include <string_view>
+
+#include "server/execution/collection/row_appender.hpp"
 #include "server/execution/operator.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/session/profiler/print_format.hpp"
 
 namespace duckdb {
 
-class ColumnDataCollection;
-
-//! Splits `text` on newlines (skipping empty lines) and appends each line as a
-//! Value in column 0 of `chunk`; whenever the chunk fills up it is flushed to
-//! `collection` and reset. The caller flushes the final partial chunk.
-void AppendExplainLines(const std::string& text, DataChunk& chunk,
-                        ColumnDataCollection& collection);
-void AppendExplainOutput(const std::string& text, bool split_lines,
-                         DataChunk& chunk, ColumnDataCollection& collection);
+void AppendExplainLines(std::string_view text, RowAppender& rows);
+void AppendExplainOutput(std::string_view text, bool split_lines,
+                         RowAppender& rows);
 
 class PhysicalExplainAnalyze : public PhysicalOperator {
  public:

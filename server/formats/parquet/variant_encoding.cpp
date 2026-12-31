@@ -494,20 +494,10 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
 
   std::vector<NestedEntry> entries;
   for (idx_t i = 0; i < count; i++) {
-    idx_t value_index = 0;
-    if (value_index_sel) {
-      value_index = value_index_sel->get_index(i);
-    }
-
-    idx_t row = i;
-    if (sel) {
-      row = sel->get_index(i);
-    }
-
-    idx_t result_index = i;
-    if (result_sel) {
-      result_index = result_sel->get_index(i);
-    }
+    const idx_t value_index =
+      value_index_sel ? value_index_sel->get_index(i) : 0;
+    const auto row = sel ? sel->get_index(i) : i;
+    const auto result_index = result_sel ? result_sel->get_index(i) : i;
 
     [[maybe_unused]] bool is_shredded = false;
     if (variant.RowIsValid(row) && shredding_state &&
@@ -580,30 +570,7 @@ void ParquetVariantShredding::WriteVariantValues(
     CreateValues(variant, *value, sel, value_index_sel, result_sel,
                  &shredding_state, count);
 
-    SelectionVector null_values;
-    if (shredding_state.count) {
-      WriteTypedValues(variant, *typed_value, shredding_state.shredded_sel,
-                       shredding_state.values_index_sel,
-                       shredding_state.result_sel, shredding_state.count);
-      //! 'shredding_state.result_sel' will always be a subset of 'result_sel',
-      //! set the rows not in the subset to NULL
-      idx_t sel_idx = 0;
-      for (idx_t i = 0; i < count; i++) {
-        auto original_index = result_sel ? result_sel->get_index(i) : i;
-        if (sel_idx < shredding_state.count &&
-            shredding_state.result_sel[sel_idx] == original_index) {
-          sel_idx++;
-          continue;
-        }
-        FlatVector::SetNull(*typed_value, original_index, true);
-      }
-    } else {
-      //! Set all rows of the typed_value to NULL, nothing is shredded on
-      for (idx_t i = 0; i < count; i++) {
-        FlatVector::SetNull(*typed_value,
-                            result_sel ? result_sel->get_index(i) : i, true);
-      }
-    }
+    WriteTypedOrNull(variant, *typed_value, shredding_state, result_sel, count);
   } else {
     CreateValues(variant, *value, sel, value_index_sel, result_sel, nullptr,
                  count);

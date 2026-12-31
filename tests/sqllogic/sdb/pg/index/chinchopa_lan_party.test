@@ -1,0 +1,69 @@
+statement ok
+CREATE TABLE lan_party (seat INT PRIMARY KEY, hero TEXT, ip INET);
+
+statement ok
+INSERT INTO lan_party VALUES
+  (1, 'Pudge', '192.0.2.1'),
+  (2, 'Chinchopa', '192.0.2.2'),
+  (3, 'Rubick', '192.0.2.3'),
+  (4, 'Riki', NULL);
+
+statement ok
+CREATE INDEX lan_idx ON lan_party USING inverted (ip) INCLUDE (seat, hero);
+
+statement ok
+SET VARIABLE host_ip = '192.0.2.2'::INET;
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter,search_constant_folding';
+
+query
+EXPLAIN (FORMAT json)
+SELECT hero FROM lan_idx
+WHERE inet_sort_key(getvariable('host_ip')) <= inet_sort_key(ip);
+----
+QUERY PLAN
+<slt:ignore>"Index": "lan_idx"<slt:ignore>"Index Filter"<slt:ignore>"name": "Range"<slt:ignore>"Field": "ip(inet)"<slt:ignore>
+
+query
+SELECT
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE inet_sort_key(getvariable('host_ip')) > inet_sort_key(ip)) AS before_host,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE inet_sort_key(getvariable('host_ip')) >= inet_sort_key(ip)) AS through_host,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE inet_sort_key(getvariable('host_ip')) <= inet_sort_key(ip)) AS from_host,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE inet_sort_key(getvariable('host_ip')) < inet_sort_key(ip)) AS after_host;
+----
+before_host	through_host	from_host	after_host
+Pudge	Pudge,Chinchopa	Chinchopa,Rubick	Rubick
+
+statement ok
+SET VARIABLE gateway = '192.0.2.2/32'::CIDR;
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter,search_constant_folding,statistics_propagation';
+
+query
+SELECT
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE NOT ((getvariable('gateway')::INET <= ip)::boost(2))) AS before_gateway,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE NOT ((getvariable('gateway')::INET < ip)::boost(2))) AS through_gateway,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE NOT ((getvariable('gateway')::INET > ip)::boost(2))) AS from_gateway,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE NOT ((getvariable('gateway')::INET >= ip)::boost(2))) AS after_gateway;
+----
+before_gateway	through_gateway	from_gateway	after_gateway
+Pudge	Pudge,Chinchopa	Chinchopa,Rubick	Rubick
+
+statement ok
+RESET VARIABLE gateway;
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+RESET VARIABLE host_ip;

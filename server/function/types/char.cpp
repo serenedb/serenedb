@@ -22,7 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <limits>
+#include <optional>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -42,23 +44,20 @@ std::optional<irs::pg::SqlErrorData> ParseChar(std::string_view text,
 
 bool IntegerToChar(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  bool converted = true;
-  duckdb::UnaryExecutor::Execute<int32_t, duckdb::string_t>(
-    source, result, count,
-    [&](int32_t value) -> std::optional<duckdb::string_t> {
+  return ConvertValues<int32_t, duckdb::string_t>(
+    source, result, count, parameters,
+    [](int32_t value,
+       duckdb::string_t& text) -> std::optional<irs::pg::SqlErrorData> {
       if (value < std::numeric_limits<int8_t>::min() ||
           value > std::numeric_limits<int8_t>::max()) {
-        InputError(SQL_ERROR_DATA(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                                  ERR_MSG("\"char\" out of range")),
-                   parameters);
-        converted = false;
-        return std::nullopt;
+        return SQL_ERROR_DATA(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                              ERR_MSG("\"char\" out of range"));
       }
       char buffer[kCharText];
-      return duckdb::string_t{buffer, static_cast<uint32_t>(WriteChar(
-                                        static_cast<uint8_t>(value), buffer))};
+      text = {buffer, static_cast<uint32_t>(
+                        WriteChar(static_cast<uint8_t>(value), buffer))};
+      return std::nullopt;
     });
-  return converted;
 }
 
 bool CharToInteger(duckdb::Vector& source, duckdb::Vector& result,
@@ -68,6 +67,19 @@ bool CharToInteger(duckdb::Vector& source, duckdb::Vector& result,
       return static_cast<int32_t>(static_cast<int8_t>(CharIn(text.AsView())));
     });
   return true;
+}
+
+std::optional<duckdb::string_t> CharOfName(duckdb::string_t name,
+                                           int64_t place) {
+  const auto text = name.AsView();
+  const auto index = static_cast<uint64_t>(place);
+  if (index >= std::max(text.size(), kNameDataLen)) {
+    return std::nullopt;
+  }
+  char buffer[kCharText];
+  const auto byte = index < text.size() ? static_cast<uint8_t>(text[index]) : 0;
+  return duckdb::string_t{buffer,
+                          static_cast<uint32_t>(WriteChar(byte, buffer))};
 }
 
 }  // namespace
@@ -97,13 +109,19 @@ size_t WriteChar(uint8_t value, char* buffer) {
   return kCharText;
 }
 
-void RegisterChar(duckdb::CastFunctionSet& casts) {
+void RegisterChar(duckdb::CastFunctionSet& casts, Functions& functions) {
   const auto type = CHAR();
   ReplaceTextInput(casts, type, TextInputCast<duckdb::string_t, ParseChar>);
   casts.RegisterCastFunction(duckdb::LogicalType::INTEGER, type, IntegerToChar,
                              -1);
   casts.RegisterCastFunction(type, duckdb::LogicalType::INTEGER, CharToInteger,
                              -1);
+  Add(
+    functions, "array_extract",
+    duckdb::ScalarFunction{
+      {NAME(), duckdb::LogicalType::BIGINT},
+      type,
+      BinaryExecute<duckdb::string_t, int64_t, duckdb::string_t, CharOfName>});
 }
 
 }  // namespace irs::pg

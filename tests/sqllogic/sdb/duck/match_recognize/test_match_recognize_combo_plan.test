@@ -1,0 +1,52 @@
+statement ok
+CREATE TABLE casts (tick INTEGER, hero VARCHAR);
+
+statement ok
+INSERT INTO casts VALUES (1, 'Pudge'), (2, 'Pudge'), (3, 'Pudge'),
+                         (4, 'Chinchopa'), (5, 'Chinchopa'), (6, 'Pudge');
+
+query
+SELECT opener, caster, spells FROM casts MATCH_RECOGNIZE (
+    ORDER BY tick
+    MEASURES first(hook.tick) AS opener, first(hook.hero) AS caster, count(*) AS spells
+    ONE ROW PER MATCH PATTERN (hook+)
+    DEFINE hook AS min(hook.hero) = max(hook.hero) AND count(*) <= 2
+) ORDER BY opener;
+----
+opener	caster	spells
+1	Pudge	2
+3	Pudge	1
+4	Chinchopa	2
+6	Pudge	1
+
+query
+SELECT plan ->> 'error' AS failed,
+       contains(plan::VARCHAR, '"aggregates":[{"symbol":"__mr_define_hook","operand":') AS reads_hero,
+       contains(plan::VARCHAR, '"symbol":""') AS counts_match
+FROM (SELECT json_serialize_plan('
+    SELECT spells FROM casts MATCH_RECOGNIZE (
+        ORDER BY tick MEASURES count(*) AS spells
+        ONE ROW PER MATCH PATTERN (hook+)
+        DEFINE hook AS min(hook.hero) = max(hook.hero) AND count(*) <= 2
+    )'
+) AS plan) AS replay;
+----
+failed	reads_hero	counts_match
+false	t	t
+
+query
+SELECT json_serialize_plan(command, optimize := true) ->> 'error_message' AS message, count(*) AS plans
+FROM (VALUES ('EXPLAIN CREATE VIEW missed_hooks AS SELECT hero FROM casts'),
+             ('CREATE VIEW missed_hooks AS SELECT hero FROM casts')) AS draft(command)
+GROUP BY json_serialize_plan(command, optimize := true) ->> 'error_message';
+----
+message	plans
+Operator 'LOGICAL_COMMAND' does not support serialization	2
+
+statement error
+SELECT spells FROM casts MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES count(*) AS spells ONE ROW PER MATCH
+    PATTERN (hook+) DEFINE hook AS mode(hook.hero) = 'Pudge'
+);
+----
+db error: ERROR: An aggregate whose state holds its own memory is not supported in a DEFINE condition yet

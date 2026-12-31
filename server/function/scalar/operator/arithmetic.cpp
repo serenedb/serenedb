@@ -1452,11 +1452,62 @@ double InterpolateOperator::Operation(const double& lo, const double d,
   return lo * (1.0 - d) + hi * d;
 }
 
+template<typename T>
+static T InterpolateExactly(const T lo, const double d, const T hi) {
+  if (d <= 0 || d >= 1) {
+    return d <= 0 ? lo : hi;
+  }
+  constexpr int DIGITS = std::numeric_limits<double>::digits;
+  const auto delta = __int128(hi) - lo;
+  __int128 whole;
+  bool has_fraction;
+  if (InterpolateOperator::FitsDouble(delta)) {
+    const auto offset = static_cast<double>(delta) * d;
+    const auto rounded_down = std::floor(offset);
+    whole = static_cast<__int128>(rounded_down);
+    has_fraction = rounded_down != offset;
+  } else {
+    int exponent;
+    const auto mantissa =
+      static_cast<int64_t>(std::ldexp(std::frexp(d, &exponent), DIGITS));
+    const auto shift = std::min(DIGITS - exponent, 127);
+    const auto product = delta * mantissa;
+    whole = product >> shift;
+    has_fraction = (whole << shift) != product;
+  }
+  const auto sum = lo + whole;
+  return static_cast<T>(sum + (sum < 0 && has_fraction));
+}
+
+int64_t InterpolateOperator::InterpolateLarge(int64_t lo, double d,
+                                              int64_t hi) {
+  return InterpolateExactly(lo, d, hi);
+}
+
+uint64_t InterpolateOperator::InterpolateLarge(uint64_t lo, double d,
+                                               uint64_t hi) {
+  return InterpolateExactly(lo, d, hi);
+}
+
+static int64_t InterpolateInstants(const int64_t lo, const double d,
+                                   const int64_t hi) {
+  int64_t near;
+  if (TrySubtractOperator::Operation(hi, lo, near) &&
+      InterpolateOperator::FitsDouble(near)) [[likely]] {
+    return lo + std::llround(static_cast<double>(near) * d);
+  }
+  const auto delta = __int128(hi) - lo;
+  const auto offset =
+    static_cast<__int128>(std::round(static_cast<double>(delta) * d));
+  return static_cast<int64_t>(lo + std::clamp(offset,
+                                              std::min<__int128>(delta, 0),
+                                              std::max<__int128>(delta, 0)));
+}
+
 template<>
 dtime_t InterpolateOperator::Operation(const dtime_t& lo, const double d,
                                        const dtime_t& hi) {
-  return dtime_t(std::llround(static_cast<double>(lo.value) * (1.0 - d) +
-                              static_cast<double>(hi.value) * d));
+  return dtime_t(InterpolateInstants(lo.value, d, hi.value));
 }
 
 template<>
@@ -1473,17 +1524,28 @@ template<>
 timestamp_t InterpolateOperator::Operation(const timestamp_t& lo,
                                            const double d,
                                            const timestamp_t& hi) {
-  return timestamp_t(std::llround(static_cast<double>(lo.value) * (1.0 - d) +
-                                  static_cast<double>(hi.value) * d));
+  if (!lo.IsFinite() || !hi.IsFinite()) [[unlikely]] {
+    if (lo != hi && !lo.IsFinite() && !hi.IsFinite()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Cannot interpolate between -infinity and infinity"));
+    }
+    return lo.IsFinite() ? hi : lo;
+  }
+  return timestamp_t(InterpolateInstants(lo.value, d, hi.value));
 }
 
 template<>
 hugeint_t InterpolateOperator::Operation(const hugeint_t& lo, const double d,
                                          const hugeint_t& hi) {
-  hugeint_t delta_hugeint = hi;
-  if (Hugeint::TrySubtractInPlace(delta_hugeint, lo)) {
-    const auto delta = Hugeint::Cast<double>(delta_hugeint);
-    return lo + Hugeint::Convert(delta * d);
+  if (d >= 1) {
+    return hi;
+  }
+  hugeint_t delta = hi;
+  if (Hugeint::TrySubtractInPlace(delta, lo)) {
+    const auto offset = Hugeint::Convert(Hugeint::Cast<double>(delta) * d);
+    return lo + std::clamp(offset, std::min(delta, hugeint_t(0)),
+                           std::max(delta, hugeint_t(0)));
   }
 
   // if delta overflows, we fall back to original subtraction to avoid UB
@@ -1491,13 +1553,6 @@ hugeint_t InterpolateOperator::Operation(const hugeint_t& lo, const double d,
   // stored in a hugeint
   return Hugeint::Convert(
     Operation(Hugeint::Cast<double>(lo), d, Hugeint::Cast<double>(hi)));
-}
-
-template<>
-uhugeint_t InterpolateOperator::Operation(const uhugeint_t& lo, const double d,
-                                          const uhugeint_t& hi) {
-  return Uhugeint::Convert(
-    Operation(Uhugeint::Cast<double>(lo), d, Uhugeint::Cast<double>(hi)));
 }
 
 static interval_t MultiplyByDouble(const interval_t& i,

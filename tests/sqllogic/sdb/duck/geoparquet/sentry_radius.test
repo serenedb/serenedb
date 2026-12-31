@@ -1,0 +1,53 @@
+control substitution on
+
+statement count 3
+COPY (
+    SELECT player, spot::GEOMETRY AS spot, radius, area::GEOMETRY AS area
+    FROM (VALUES
+        ('Pudge', 'POINT (0 0)', 5, 'POLYGON ((0 0, 5 0, 0 5, 0 0))'),
+        ('Riki', 'POINT M (0 0 322)', 4, 'MULTIPOLYGON (EMPTY, ((0 0, 4 0, 0 4, 0 0)))'),
+        ('Chinchopa', 'POINT EMPTY', 8, 'MULTIPOLYGON EMPTY')
+    ) t(player, spot, radius, area)
+) TO '${__TEST_DIR__}/sentries.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'V2');
+
+query
+SELECT player, ST_M(spot) AS tick, ST_Hilbert(spot) IS NULL AS hidden,
+       ST_NumGeometries(ST_Multi(area)) AS zones,
+       ST_AsText(ST_ExteriorRing(area)) AS border
+FROM read_parquet('${__TEST_DIR__}/sentries.parquet') ORDER BY player;
+----
+player	tick	hidden	zones	border
+Chinchopa	NULL	t	0	NULL
+Pudge	NULL	f	1	LINESTRING (0 0, 5 0, 0 5, 0 0)
+Riki	322	f	2	NULL
+
+query
+SELECT ST_AsText(ST_PointOnSurface(area)) AS lookout
+FROM read_parquet('${__TEST_DIR__}/sentries.parquet') WHERE player = 'Riki';
+----
+lookout
+POINT (1 2)
+
+query
+SELECT player, count(camp) AS visible
+FROM read_parquet('${__TEST_DIR__}/sentries.parquet') s
+LEFT JOIN (VALUES (ST_Point(3, 4)), (ST_Point(3, 0))) t(camp)
+    ON ST_DWithin(spot, camp, radius)
+GROUP BY player ORDER BY player;
+----
+player	visible
+Chinchopa	0
+Pudge	2
+Riki	1
+
+query
+SELECT player, count(camp) AS same_lane
+FROM read_parquet('${__TEST_DIR__}/sentries.parquet') s
+LEFT JOIN (VALUES (ST_Point(3, 4)), (ST_Point(5, 0))) t(camp)
+    ON ST_DWithin(spot, ST_Point(ST_X(camp), ST_Y(spot)), 3)
+GROUP BY player ORDER BY player;
+----
+player	same_lane
+Chinchopa	0
+Pudge	1
+Riki	1

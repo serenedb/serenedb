@@ -18,7 +18,7 @@ c1	c2	d	e
 1	1	1	1
 
 statement ok
-SET preserve_insertion_order = false;
+SET SESSION preserve_insertion_order = false;
 
 query
 WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i)),

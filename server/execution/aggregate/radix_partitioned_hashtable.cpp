@@ -1759,9 +1759,22 @@ static bool MustLeaveMemory(ClientContext& context,
   return false;
 }
 
+static idx_t TableSize(const RadixHTGlobalSinkState& gstate,
+                       const GroupedAggregateHashTable& ht,
+                       const idx_t rows_to_come) {
+  const auto& rows = ht.GetPartitionedData();
+  const auto slots_size = ht.Capacity() * sizeof(ht_entry_t);
+  if (!gstate.radix_ht.StoresHashOnly()) {
+    return rows.SizeInBytes() + slots_size;
+  }
+  const auto grows = ht.Count() + rows_to_come > ht.ResizeThreshold();
+  return rows.GetAllocatedSizeInBytes() + (grows ? 3 : 1) * slots_size;
+}
+
 static void KeepWithinLimit(ClientContext& context,
                             RadixHTGlobalSinkState& gstate,
-                            RadixHTLocalSinkState& lstate) {
+                            RadixHTLocalSinkState& lstate,
+                            const idx_t rows_to_come) {
   auto& config = gstate.config;
   auto& ht = *lstate.ht;
   if (lstate.bounded_groups) {
@@ -1771,9 +1784,8 @@ static void KeepWithinLimit(ClientContext& context,
   // Check if we're approaching the memory limit
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
-  const auto total_size = aggregate_allocator_size +
-                          ht.GetPartitionedData().SizeInBytes() +
-                          ht.Capacity() * sizeof(ht_entry_t);
+  const auto total_size =
+    aggregate_allocator_size + TableSize(gstate, ht, rows_to_come);
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {
@@ -1944,7 +1956,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
 
   // Check if we need to repartition
   const auto radix_bits_before = ht.GetRadixBits();
-  KeepWithinLimit(context, gstate, lstate);
+  KeepWithinLimit(context, gstate, lstate, STANDARD_VECTOR_SIZE);
   if (is_done) {
     MaybeRepartition(context, gstate, lstate, false);
   }
@@ -2122,7 +2134,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     const absl::MutexLock guard{gstate.lock};
     gstate.any_combined = true;
   }
-  KeepWithinLimit(context.client, gstate, lstate);
+  KeepWithinLimit(context.client, gstate, lstate, 0);
   if (lstate.bounded_groups) {
     lstate.bounded_groups->AddPoints();
   }

@@ -21,45 +21,14 @@
 #include "server/formats/arrow/format.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
 #include <array>
-#include <utility>
 
 namespace duckdb {
 namespace {
-
-constexpr std::pair<std::string_view, ArrowFormatKind> kPlainFormats[] = {
-  {"n", ArrowFormatKind::Null},
-  {"b", ArrowFormatKind::Bool},
-  {"c", ArrowFormatKind::Int8},
-  {"C", ArrowFormatKind::UInt8},
-  {"s", ArrowFormatKind::Int16},
-  {"S", ArrowFormatKind::UInt16},
-  {"i", ArrowFormatKind::Int32},
-  {"I", ArrowFormatKind::UInt32},
-  {"l", ArrowFormatKind::Int64},
-  {"L", ArrowFormatKind::UInt64},
-  {"e", ArrowFormatKind::Half},
-  {"f", ArrowFormatKind::Float},
-  {"g", ArrowFormatKind::Double},
-  {"z", ArrowFormatKind::Binary},
-  {"Z", ArrowFormatKind::LargeBinary},
-  {"vz", ArrowFormatKind::BinaryView},
-  {"u", ArrowFormatKind::Utf8},
-  {"U", ArrowFormatKind::LargeUtf8},
-  {"vu", ArrowFormatKind::Utf8View},
-  {"+l", ArrowFormatKind::List},
-  {"+L", ArrowFormatKind::LargeList},
-  {"+vl", ArrowFormatKind::ListView},
-  {"+vL", ArrowFormatKind::LargeListView},
-  {"+s", ArrowFormatKind::Struct},
-  {"+m", ArrowFormatKind::Map},
-  {"+r", ArrowFormatKind::RunEnd},
-};
 
 bool ParseNumber(std::string_view text, int32_t& value) {
   constexpr fast_float::parse_options kLenient{
@@ -84,10 +53,19 @@ std::optional<ArrowFormat> ParseDecimal(std::string_view text) {
   return format;
 }
 
-std::optional<ArrowFormat> ParseUnion(std::string_view text) {
-  ArrowFormat format{.kind = text[0] == 'd' ? ArrowFormatKind::DenseUnion
-                                            : ArrowFormatKind::SparseUnion};
-  for (const auto id : absl::StrSplit(text.substr(2), ',', absl::SkipEmpty())) {
+std::optional<ArrowFormat> ParseSized(ArrowFormatKind kind,
+                                      std::string_view size) {
+  ArrowFormat format{.kind = kind};
+  if (!ParseNumber(size, format.size)) {
+    return std::nullopt;
+  }
+  return format;
+}
+
+std::optional<ArrowFormat> ParseUnion(ArrowFormatKind kind,
+                                      std::string_view ids) {
+  ArrowFormat format{.kind = kind};
+  for (const auto id : absl::StrSplit(ids, ',', absl::SkipEmpty())) {
     int32_t value;
     if (!ParseNumber(id, value) || value > 127) {
       return std::nullopt;
@@ -130,30 +108,105 @@ std::optional<ArrowFormat> ParseTemporal(std::string_view text) {
   }
 }
 
+std::optional<ArrowFormat> ParseNested(std::string_view text) {
+  using enum ArrowFormatKind;
+  if (text.size() == 1) {
+    switch (text[0]) {
+      case 'l':
+        return ArrowFormat{.kind = List};
+      case 'L':
+        return ArrowFormat{.kind = LargeList};
+      case 's':
+        return ArrowFormat{.kind = Struct};
+      case 'm':
+        return ArrowFormat{.kind = Map};
+      case 'r':
+        return ArrowFormat{.kind = RunEnd};
+      default:
+        return std::nullopt;
+    }
+  }
+  if (text == "vl") {
+    return ArrowFormat{.kind = ListView};
+  }
+  if (text == "vL") {
+    return ArrowFormat{.kind = LargeListView};
+  }
+  if (absl::ConsumePrefix(&text, "w:")) {
+    return ParseSized(FixedList, text);
+  }
+  if (absl::ConsumePrefix(&text, "us:")) {
+    return ParseUnion(SparseUnion, text);
+  }
+  if (absl::ConsumePrefix(&text, "ud:")) {
+    return ParseUnion(DenseUnion, text);
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 std::optional<ArrowFormat> ArrowFormat::Parse(std::string_view text) {
-  for (const auto& [plain, kind] : kPlainFormats) {
-    if (plain == text) {
-      return ArrowFormat{.kind = kind};
+  using enum ArrowFormatKind;
+  if (text.size() == 1) {
+    switch (text[0]) {
+      case 'n':
+        return ArrowFormat{.kind = Null};
+      case 'b':
+        return ArrowFormat{.kind = Bool};
+      case 'c':
+        return ArrowFormat{.kind = Int8};
+      case 'C':
+        return ArrowFormat{.kind = UInt8};
+      case 's':
+        return ArrowFormat{.kind = Int16};
+      case 'S':
+        return ArrowFormat{.kind = UInt16};
+      case 'i':
+        return ArrowFormat{.kind = Int32};
+      case 'I':
+        return ArrowFormat{.kind = UInt32};
+      case 'l':
+        return ArrowFormat{.kind = Int64};
+      case 'L':
+        return ArrowFormat{.kind = UInt64};
+      case 'e':
+        return ArrowFormat{.kind = Half};
+      case 'f':
+        return ArrowFormat{.kind = Float};
+      case 'g':
+        return ArrowFormat{.kind = Double};
+      case 'z':
+        return ArrowFormat{.kind = Binary};
+      case 'Z':
+        return ArrowFormat{.kind = LargeBinary};
+      case 'u':
+        return ArrowFormat{.kind = Utf8};
+      case 'U':
+        return ArrowFormat{.kind = LargeUtf8};
+      default:
+        return std::nullopt;
     }
   }
-  if (text.starts_with('t') && text.size() >= 3) {
+  if (text == "vz") {
+    return ArrowFormat{.kind = BinaryView};
+  }
+  if (text == "vu") {
+    return ArrowFormat{.kind = Utf8View};
+  }
+  if (text.starts_with('t')) {
     return ParseTemporal(text);
+  }
+  if (absl::ConsumePrefix(&text, "+")) {
+    return ParseNested(text);
   }
   if (absl::ConsumePrefix(&text, "d:")) {
     return ParseDecimal(text);
   }
-  if (text.starts_with("+us:") || text.starts_with("+ud:")) {
-    return ParseUnion(text.substr(2));
+  if (absl::ConsumePrefix(&text, "w:")) {
+    return ParseSized(FixedBinary, text);
   }
-  ArrowFormat format{.kind = absl::ConsumePrefix(&text, "+")
-                               ? ArrowFormatKind::FixedList
-                               : ArrowFormatKind::FixedBinary};
-  if (!absl::ConsumePrefix(&text, "w:") || !ParseNumber(text, format.size)) {
-    return std::nullopt;
-  }
-  return format;
+  return std::nullopt;
 }
 
 }  // namespace duckdb

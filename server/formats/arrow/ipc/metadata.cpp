@@ -127,14 +127,34 @@ constexpr int64_t FEATURE_DICTIONARY_REPLACEMENT = 1;
 constexpr int64_t FEATURE_COMPRESSED_BODY = 2;
 constexpr idx_t MAX_DEPTH = 64;
 
-constexpr std::string_view kTimeUnits = "smun";
-constexpr std::string_view kIntervalUnits = "MDn";
-
-std::string_view UnitIn(std::string_view units, int16_t unit) {
-  if (unit < 0 || static_cast<size_t>(unit) >= units.size()) {
-    ThrowIpc("a time unit is invalid");
+char UnitChar(int16_t unit) {
+  switch (unit) {
+    case 0:
+      return 's';
+    case 1:
+      return 'm';
+    case 2:
+      return 'u';
+    case 3:
+      return 'n';
+    default:
+      ThrowIpc("a time unit is invalid");
   }
-  return units.substr(unit, 1);
+}
+
+int16_t UnitOf(char unit) {
+  switch (unit) {
+    case 's':
+      return 0;
+    case 'm':
+      return 1;
+    case 'u':
+      return 2;
+    case 'n':
+      return 3;
+    default:
+      ThrowIpc("a time unit is invalid");
+  }
 }
 
 std::string IntFormat(int32_t bit_width, bool is_signed) {
@@ -162,6 +182,8 @@ std::string IntTableFormat(FlatBufferTable table) {
 //! The format of a Field's type, and the flags the type adds
 std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
   switch (type_id) {
+    case TYPE_NULL:
+      return "n";
     case TYPE_INT:
       return IntTableFormat(type);
     case TYPE_FLOAT:
@@ -175,6 +197,12 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
         default:
           ThrowIpc("a floating point precision is invalid");
       }
+    case TYPE_BINARY:
+      return "z";
+    case TYPE_UTF8:
+      return "u";
+    case TYPE_BOOL:
+      return "b";
     case TYPE_DECIMAL: {
       const auto precision = type.Scalar<int32_t>(0, 0);
       const auto scale = type.Scalar<int32_t>(1, 0);
@@ -200,19 +228,33 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
           ThrowIpc("a date unit is invalid");
       }
     case TYPE_TIME: {
-      const auto unit = type.Scalar<int16_t>(0, 1);
-      const auto format = absl::StrCat("tt", UnitIn(kTimeUnits, unit));
-      if (type.Scalar<int32_t>(1, 32) != (unit <= 1 ? 32 : 64)) {
+      const auto unit = UnitChar(type.Scalar<int16_t>(0, 1));
+      const auto bit_width = type.Scalar<int32_t>(1, 32);
+      if (bit_width != ((unit == 's' || unit == 'm') ? 32 : 64)) {
         ThrowIpc("a time's bit width does not match its unit");
       }
-      return format;
+      return std::string{'t', 't', unit};
     }
-    case TYPE_TIMESTAMP:
-      return absl::StrCat("ts", UnitIn(kTimeUnits, type.Scalar<int16_t>(0, 0)),
-                          ":", type.String(1));
+    case TYPE_TIMESTAMP: {
+      const char unit = UnitChar(type.Scalar<int16_t>(0, 0));
+      return absl::StrCat("ts", std::string_view(&unit, 1), ":",
+                          type.String(1));
+    }
     case TYPE_INTERVAL:
-      return absl::StrCat("ti",
-                          UnitIn(kIntervalUnits, type.Scalar<int16_t>(0, 0)));
+      switch (type.Scalar<int16_t>(0, 0)) {
+        case 0:
+          return "tiM";
+        case 1:
+          return "tiD";
+        case 2:
+          return "tin";
+        default:
+          ThrowIpc("an interval unit is invalid");
+      }
+    case TYPE_LIST:
+      return "+l";
+    case TYPE_STRUCT:
+      return "+s";
     case TYPE_UNION: {
       const auto mode = type.Scalar<int16_t>(0, 0);
       if (mode != 0 && mode != 1) {
@@ -222,8 +264,14 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
       return absl::StrCat(mode == 0 ? "+us:" : "+ud:",
                           absl::StrJoin(std::views::iota(idx_t{0}, ids.Size()),
                                         ",", [&](std::string* out, idx_t i) {
-                                          absl::StrAppend(
-                                            out, ids.Scalar<int32_t>(i));
+                                          const auto id =
+                                            ids.Scalar<int32_t>(i);
+                                          if (id < 0 || id > 127) {
+                                            ThrowIpc(
+                                              "a union type id is out of "
+                                              "range");
+                                          }
+                                          absl::StrAppend(out, id);
                                         }));
     }
     case TYPE_FIXED_BINARY:
@@ -236,19 +284,7 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
       }
       return "+m";
     case TYPE_DURATION:
-      return absl::StrCat("tD", UnitIn(kTimeUnits, type.Scalar<int16_t>(0, 1)));
-    case TYPE_NULL:
-      return "n";
-    case TYPE_BINARY:
-      return "z";
-    case TYPE_UTF8:
-      return "u";
-    case TYPE_BOOL:
-      return "b";
-    case TYPE_LIST:
-      return "+l";
-    case TYPE_STRUCT:
-      return "+s";
+      return std::string{'t', 'D', UnitChar(type.Scalar<int16_t>(0, 1))};
     case TYPE_LARGE_BINARY:
       return "Z";
     case TYPE_LARGE_UTF8:
@@ -1714,9 +1750,6 @@ Ref EncodeType(FlatBufferBuilder& builder, const ArrowSchema& schema,
     (builder.AddScalar(field++, scalars), ...);
     return builder.EndTable();
   };
-  const auto unit_in = [&](std::string_view units) {
-    return static_cast<int16_t>(units.find(format.unit));
-  };
   switch (format.kind) {
     case Int8:
     case UInt8:
@@ -1740,7 +1773,7 @@ Ref EncodeType(FlatBufferBuilder& builder, const ArrowSchema& schema,
     case Date:
       return table(TYPE_DATE, static_cast<int16_t>(format.unit == 'm'));
     case Time: {
-      const auto unit = unit_in(kTimeUnits);
+      const auto unit = UnitOf(format.unit);
       return table(TYPE_TIME, unit, int32_t{unit <= 1 ? 32 : 64});
     }
     case Timestamp: {
@@ -1748,16 +1781,18 @@ Ref EncodeType(FlatBufferBuilder& builder, const ArrowSchema& schema,
         format.zone.empty() ? 0 : builder.CreateString(format.zone);
       type_id = TYPE_TIMESTAMP;
       builder.StartTable();
-      builder.AddScalar<int16_t>(0, unit_in(kTimeUnits));
+      builder.AddScalar<int16_t>(0, UnitOf(format.unit));
       if (zone) {
         builder.AddOffset(1, zone);
       }
       return builder.EndTable();
     }
     case Duration:
-      return table(TYPE_DURATION, unit_in(kTimeUnits));
+      return table(TYPE_DURATION, UnitOf(format.unit));
     case Interval:
-      return table(TYPE_INTERVAL, unit_in(kIntervalUnits));
+      return table(TYPE_INTERVAL, format.unit == 'M'   ? int16_t{0}
+                                  : format.unit == 'D' ? int16_t{1}
+                                                       : int16_t{2});
     case Decimal:
       return table(TYPE_DECIMAL, format.size, format.scale, format.bits);
     case FixedBinary:

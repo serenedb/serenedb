@@ -139,6 +139,15 @@ bool NotesEveryRow(const ScanGlobalState& g) {
          });
 }
 
+uint32_t CountEmptyRowGroups(const irs::EmptyRows& known,
+                             const SegmentRowGroups& groups) {
+  uint32_t empty = 0;
+  for (uint32_t rg = 0; rg != groups.Count(); ++rg) {
+    empty += known.Hold(groups.Begin(rg), groups.End(rg));
+  }
+  return empty;
+}
+
 void ClassifySegments(ScanGlobalState& g) {
   const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
   absl::Cleanup classified = [&] {
@@ -155,21 +164,27 @@ void ClassifySegments(ScanGlobalState& g) {
   g.segment_order.reserve(g.total_segments);
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
-  const bool lasts = FindLastingFilters(g);
-  const auto notes =
-    lasts ? NotesOfScan(g, init_states) : irs::NotesFor::Nothing;
-  g.completes_notes = notes != irs::NotesFor::Nothing && NotesEveryRow(g);
+  bool may_save_threads = FindLastingFilters(g);
+  if (may_save_threads) {
+    g.notes_for = NotesOfScan(g, init_states);
+    g.completes_notes =
+      g.notes_for != irs::NotesFor::Nothing && NotesEveryRow(g);
+    g.known_segments =
+      std::vector<ScanGlobalState::KnownSegment>(g.total_segments);
+  }
   for (uint32_t si = 0; si < g.total_segments; ++si) {
     const auto& segment = g.reader[si];
     ClassifySegmentColFilters(segment, g, g.col_filters, init_states, cls);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);
-      auto& memory = segment.Base().Reader().Filters();
-      if (notes != irs::NotesFor::Nothing || (lasts && !memory.Empty())) {
-        g.known_empty.resize(g.total_segments);
-        g.known_empty[si].Recall(memory, irs::LastingFilters(cls.active),
-                                 segment.Docs(), notes);
+      if (may_save_threads) {
+        auto& empty = g.known_segments[si].empty_row_groups;
+        if (const auto& known = g.KnownEmpty(si, cls.active)) {
+          empty = CountEmptyRowGroups(
+            *known, {segment, g.Bind().relation.RowGroupSize()});
+        }
+        may_save_threads = empty != 0;
       }
     }
   }

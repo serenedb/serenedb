@@ -231,7 +231,7 @@ void TsDictLocalState::StartSegment(const irs::SegmentView& seg,
     return;
   }
   _col_verify.Begin(seg, seg_cls.active, *g.client_context, filter_states,
-                    g.KnownEmpty(seg_idx));
+                    g.KnownEmpty(seg_idx, seg_cls.active));
   count_mode =
     seg.LiveDocs() != seg.Docs() ? CountMode::Masked : CountMode::Meta;
   where_query = nullptr;

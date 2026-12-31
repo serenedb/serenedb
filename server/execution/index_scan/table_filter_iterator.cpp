@@ -99,6 +99,7 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
 std::vector<FilterOnColumn> LastingFilters(
   std::span<const ColFilterSpec> specs) {
   std::vector<FilterOnColumn> filters;
+  filters.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.lasting) {
       filters.push_back({
@@ -218,7 +219,8 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                           irs::ReadContext& ctx,
                           std::span<const ColFilterSpec> specs,
                           duckdb::ClientContext& context,
-                          ColFilterStateCache& states, const EmptyRows* known) {
+                          ColFilterStateCache& states,
+                          std::shared_ptr<const EmptyRows> known) {
   _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
@@ -285,17 +287,18 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   if (!known) {
     return;
   }
-  _known = known->Any() ? known : nullptr;
+  _known_rows = std::move(known);
+  _known = _known_rows->Any() ? _known_rows.get() : nullptr;
   _has_deletes = segment.HasDeletes();
-  if (known->CountNotes() == 0) {
+  if (_known_rows->CountNotes() == 0) {
     return;
   }
   _notes_for = NotesFor::AllFilters;
-  _empty = known->Notes(0);
+  _empty = _known_rows->Notes(0);
   size_t at = 0;
   for (auto& col : _cols) {
-    if (col.lasting && ++at < known->CountNotes()) {
-      col.empty = known->Notes(at);
+    if (col.lasting && ++at < _known_rows->CountNotes()) {
+      col.empty = _known_rows->Notes(at);
     }
   }
 }

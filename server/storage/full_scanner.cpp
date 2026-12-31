@@ -48,7 +48,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads, double read_share,
-  const irs::EmptyRows* known)
+  std::shared_ptr<const irs::EmptyRows> known)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -69,7 +69,7 @@ FullScanner::FullScanner(
   }
 
   // `.col` filters (the score is computed, not stored -- never a bulk filter).
-  _filters.Bind(segment, *_ctx, filters, *context, states, known);
+  _filters.Bind(segment, *_ctx, filters, *context, states, std::move(known));
 
   _bound.reserve(projections.size());
   for (const auto& projection : projections) {

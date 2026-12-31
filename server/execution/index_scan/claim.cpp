@@ -731,23 +731,11 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
   const auto live_count = [&](uint32_t seg) {
     const auto& segment = g.segments[seg];
-    if (segment.skips) {
-      return static_cast<uint32_t>(live_rgs[seg].size());
-    }
-    const auto& groups = segment.groups;
-    auto count = groups.Count();
-    if (const auto* known = g.KnownEmpty(seg); known && known->Any()) {
-      for (uint32_t rg = 0; rg != groups.Count(); ++rg) {
-        count -= known->Hold(groups.Begin(rg), groups.End(rg));
-      }
-    }
-    return count;
+    return segment.skips ? static_cast<uint32_t>(live_rgs[seg].size())
+                         : segment.groups.Count() - g.EmptyRowGroups(seg);
   };
-  std::vector<uint32_t> live_counts(g.total_segments);
-  std::erase_if(g.segment_order, [&](uint32_t seg) {
-    live_counts[seg] = live_count(seg);
-    return live_counts[seg] == 0;
-  });
+  std::erase_if(g.segment_order,
+                [&](uint32_t seg) { return live_count(seg) == 0; });
 
   const auto& version = *g.view.version;
   if (!ordered && !g.in_order) {
@@ -816,7 +804,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     segment.split = split;
     segment.planned = true;
     if (count > 1 && split) {
-      parallel += live_counts[seg];
+      parallel += live_count(seg);
     } else {
       ++whole;
       whole_docs += sub.Docs();
@@ -866,7 +854,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   for (const auto seg : g.segment_order) {
     if (auto& segment = g.segments[seg]; segment.split) {
       segment.folds.emplace(std::min(certain / g.units.Left(seg), 1.0) *
-                            live_counts[seg] / segment.groups.Count());
+                            live_count(seg) / segment.groups.Count());
     }
   }
   constexpr uint64_t kFoldSharers = 4;
@@ -989,8 +977,8 @@ void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,
                          irs::ColFilterStateCache& states,
                          RowGroupChecks& checks) {
   const auto& col_reader = g.reader[seg];
-  if (const auto* known = g.KnownEmpty(seg); known && known->Any()) {
-    checks.known_empty = known;
+  if (const auto& known = g.KnownEmpty(seg, active); known && known->Any()) {
+    checks.known_empty = known.get();
   }
   for (const auto& spec : active) {
     if (spec.is_score || spec.row_gather || !spec.row_fields.empty()) {
@@ -1083,8 +1071,15 @@ bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (!g.units.Finish(l.unit)) {
     return false;
   }
-  if (g.completes_notes) {
-    g.known_empty[l.unit.seg].Complete();
+  if (!g.known_segments.empty()) {
+    auto& known = g.known_segments[l.unit.seg].empty_rows;
+    if (const auto* rows = known.TryGet(); rows && g.completes_notes) {
+      rows->Complete();
+    }
+    const bool read_ahead_may_ask = g.remote;
+    if (!read_ahead_may_ask) {
+      known.Reset();
+    }
   }
   if (auto& folds = g.segments[l.unit.seg].folds) {
     folds->Clear();

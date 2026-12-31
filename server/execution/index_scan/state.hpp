@@ -556,7 +556,12 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   std::vector<ColFilter> col_filters;
   std::vector<ColFilter> dual_filters;
-  std::vector<irs::EmptyRows> known_empty;
+  struct KnownSegment {
+    irs::Lazy<std::shared_ptr<const irs::EmptyRows>> empty_rows;
+    uint32_t empty_row_groups = 0;
+  };
+  std::vector<KnownSegment> known_segments;
+  irs::NotesFor notes_for = irs::NotesFor::Nothing;
   bool completes_notes = false;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
@@ -681,8 +686,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     return scan->plan_cache.deferred ? owned_index_only
                                      : scan->search.index_only;
   }
-  const irs::EmptyRows* KnownEmpty(uint32_t seg) const noexcept {
-    return known_empty.empty() ? nullptr : &known_empty[seg];
+  const std::shared_ptr<const irs::EmptyRows>& KnownEmpty(
+    uint32_t seg, std::span<const irs::ColFilterSpec> active) const;
+  uint32_t EmptyRowGroups(uint32_t seg) const noexcept {
+    return known_segments.empty() ? 0 : known_segments[seg].empty_row_groups;
   }
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
   irs::detail::FoldReach UnitSpan(const ScanUnit& unit) const noexcept;

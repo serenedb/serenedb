@@ -33,7 +33,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             std::span<const irs::ColFilterSpec> active,
                             duckdb::ClientContext& context,
                             irs::ColFilterStateCache& states,
-                            const irs::EmptyRows* known) {
+                            std::shared_ptr<const irs::EmptyRows> known) {
   _chain.Clear();
   _active = active;
   _score_state = nullptr;
@@ -55,7 +55,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
   } else {
     _ctx = std::make_unique<irs::ReadContext>(columns);
   }
-  _chain.Bind(seg, *_ctx, active, context, states, known);
+  _chain.Bind(seg, *_ctx, active, context, states, std::move(known));
   _chain.FinishBind();
 }
 
@@ -202,6 +202,29 @@ bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
   return !g.vector_scorer && !g.dual_filters.empty() && RowsOnlySegment(seg);
 }
 
+const std::shared_ptr<const irs::EmptyRows>& ScanGlobalState::KnownEmpty(
+  uint32_t seg, std::span<const irs::ColFilterSpec> active) const {
+  static const std::shared_ptr<const irs::EmptyRows> kNothing;
+  if (known_segments.empty()) {
+    return kNothing;
+  }
+  return known_segments[seg].empty_rows.Get([&] {
+    std::shared_ptr<const irs::EmptyRows> known;
+    auto& memory = reader[seg].Base().Reader().Filters();
+    if (notes_for == irs::NotesFor::Nothing && memory.Empty()) {
+      return known;
+    }
+    if (auto filters = irs::LastingFilters(active); !filters.empty()) {
+      known = std::make_shared<const irs::EmptyRows>(
+        memory, std::move(filters), reader[seg].Docs(), notes_for);
+      if (!known->Any() && known->CountNotes() == 0) {
+        known = nullptr;
+      }
+    }
+    return known;
+  });
+}
+
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   if (classified_seg == seg) {
     return;
@@ -225,7 +248,7 @@ irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
                                       const irs::SegmentView& seg,
                                       ScanGlobalState& g, ScanLocalState& l) {
   verify.Begin(seg, l.seg_cls.active, *g.client_context, l.filter_states,
-               g.KnownEmpty(l.classified_seg));
+               g.KnownEmpty(l.classified_seg, l.seg_cls.active));
   return verify.Empty() ? nullptr : &verify;
 }
 

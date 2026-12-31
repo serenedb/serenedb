@@ -234,6 +234,7 @@ class ColFilterChain {
     _cols.clear();
     _rows.clear();
     _known = nullptr;
+    _known_rows = nullptr;
     _live_rows = 0;
     _notes_for = NotesFor::Nothing;
     _empty = {};
@@ -251,7 +252,7 @@ class ColFilterChain {
   void Bind(const irs::SegmentView& segment, irs::ReadContext& ctx,
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states,
-            const EmptyRows* known = nullptr);
+            std::shared_ptr<const EmptyRows> known = nullptr);
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::ScanColumn& output);
   // Allocates the private scratches of filter-only columns; call once after
@@ -395,6 +396,7 @@ class ColFilterChain {
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
+  std::shared_ptr<const EmptyRows> _known_rows;
   const EmptyRows* _known = nullptr;
   uint64_t _live_begin = 0;
   uint64_t _live_rows = 0;

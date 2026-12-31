@@ -358,17 +358,12 @@ void EmptyNotes::Write() {
   _begin = _end;
 }
 
-void EmptyRows::Recall(FilterMemory& memory,
-                       std::vector<FilterOnColumn> filters, uint64_t rows,
-                       NotesFor notes_for) {
-  if (filters.empty()) {
-    return;
-  }
-  _memory = &memory;
-  _filters = std::move(filters);
-  _rows = rows;
-  _recalled = memory.Recall(_filters, rows, notes_for);
-}
+EmptyRows::EmptyRows(FilterMemory& memory, std::vector<FilterOnColumn> filters,
+                     uint64_t rows, NotesFor notes_for)
+  : _memory{memory},
+    _filters{std::move(filters)},
+    _rows{rows},
+    _recalled{memory.Recall(_filters, rows, notes_for)} {}
 
 void EmptyRows::Complete() const {
   if (CountNotes() == 0 || !_recalled.notes.front()) {
@@ -377,14 +372,14 @@ void EmptyRows::Complete() const {
   const auto& places = _recalled.notes.front();
   places->complete.store(true, std::memory_order_relaxed);
   if (!places->any.load(std::memory_order_relaxed)) {
-    _memory->Keep(_filters, places, _rows);
+    _memory.Keep(_filters, places, _rows);
   }
 }
 
 EmptyNotes EmptyRows::Notes(size_t at) const noexcept {
   SDB_ASSERT(at < _recalled.notes.size() && at <= _filters.size());
   const std::span<const FilterOnColumn> filters{_filters};
-  return {*_memory, at == 0 ? filters : filters.subspan(at - 1, 1),
+  return {_memory, at == 0 ? filters : filters.subspan(at - 1, 1),
           _recalled.notes[at], _rows};
 }
 

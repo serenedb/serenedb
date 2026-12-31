@@ -218,8 +218,9 @@ class EmptyRows {
     duckdb::idx_t kept = 0;
   };
 
-  void Recall(FilterMemory& memory, std::vector<FilterOnColumn> filters,
-              uint64_t rows, NotesFor notes_for);
+  EmptyRows(FilterMemory& memory, std::vector<FilterOnColumn> filters,
+            uint64_t rows, NotesFor notes_for);
+
   void Complete() const;
 
   bool Any() const noexcept { return !_recalled.known.empty(); }
@@ -239,10 +240,10 @@ class EmptyRows {
   uint64_t Pieces(uint64_t vector) const noexcept;
   uint64_t NextVector(uint64_t vector, uint64_t end) const noexcept;
 
-  FilterMemory* _memory = nullptr;
-  std::vector<FilterOnColumn> _filters;
-  uint64_t _rows = 0;
-  FilterMemory::Recalled _recalled;
+  FilterMemory& _memory;
+  const std::vector<FilterOnColumn> _filters;
+  const uint64_t _rows;
+  const FilterMemory::Recalled _recalled;
 };
 
 }  // namespace irs

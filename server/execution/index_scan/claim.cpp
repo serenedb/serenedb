@@ -36,6 +36,7 @@
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
@@ -715,27 +716,22 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
 
 static void ChooseFirstUnits(ScanGlobalState& g,
                              duckdb::ClientContext& context) {
-  static constexpr size_t kLeastUnits = 8;
-  static constexpr size_t kFewUnits = 32;
   static constexpr size_t kUnitsPerPlace = 8;
-  static constexpr double kGoldenRatio = 0.6180339887498949;
+  static constexpr size_t kEnoughPlaces = irs::KeySampler::kEnoughPlaces;
   const size_t units = g.units.Size();
-  if (units < kLeastUnits || (g.workers == 1 && g.trial->DependsOnOrder())) {
+  if (units < kUnitsPerPlace || (g.workers == 1 && g.trial->DependsOnOrder())) {
     g.trial = nullptr;
     return;
   }
   const size_t places = std::clamp<size_t>(
-    g.workers, units < kFewUnits ? 2 : irs::KeySampler::kEnoughPlaces,
-    std::clamp(units / kUnitsPerPlace, irs::KeySampler::kEnoughPlaces,
+    g.workers, units < kUnitsPerPlace * kEnoughPlaces ? 2 : kEnoughPlaces,
+    std::clamp(units / kUnitsPerPlace, kEnoughPlaces,
                irs::KeySampler::kMostPlaces));
-  for (size_t place = 0; place < places; ++place) {
-    const double at = (static_cast<double>(place) + 0.5) * kGoldenRatio;
-    g.first_units.push_back(static_cast<uint32_t>((at - std::floor(at)) *
-                                                  static_cast<double>(units)));
+  for (size_t place = 1; place <= places; ++place) {
+    g.first_units.push_back(
+      static_cast<uint32_t>(irs::ScatteredPlace(place, units)));
   }
-  const size_t rows_in_vain =
-    places > g.workers ? (places - g.workers) * g.rg_size : 0;
-  g.trial->StartTrial(context, places, g.view.version->LiveDocs(), rows_in_vain,
+  g.trial->StartTrial(context, places, g.view.version->LiveDocs(),
                       g.view.version);
 }
 
@@ -762,10 +758,17 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
+  size_t windows = 0;
   for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
     auto& segment = g.segments[seg];
     segment.groups = SegmentRowGroups{g.reader[seg], g.rg_size};
+    segment.first_window = windows;
     row_groups += segment.groups.Count();
+    windows += segment.groups.docs / STANDARD_VECTOR_SIZE +
+               segment.groups.Count();
+  }
+  if (g.counts && !g.reads_winners) {
+    g.counts->SetWindows(windows);
   }
   const bool limit_prunes =
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
@@ -1068,15 +1071,11 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   if (unit.whole) {
     return true;
   }
-  if (!MayHaveWinners(g, unit.seg, unit.rg_begin)) {
-    l.rg_units -= unit.live;
-    return false;
-  }
   if (l.checked_seg != unit.seg) {
     l.checked_seg = unit.seg;
     l.rg_checks.Clear();
-    BuildRowGroupChecks(g, g.reader[unit.seg], l.seg_cls.active,
-                        *g.client_context, l.filter_states, l.rg_checks);
+    BuildRowGroupChecks(g, unit.seg, l.seg_cls.active, *g.client_context,
+                        l.filter_states, l.rg_checks);
   }
   if (l.rg_checks.Empty()) {
     return true;
@@ -1092,12 +1091,14 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
 
 }  // namespace
 
-void BuildRowGroupChecks(const ScanGlobalState& g,
-                         const irs::SegmentView& col_reader,
+void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,
                          std::span<const irs::ColFilterSpec> active,
                          duckdb::ClientContext& context,
                          irs::ColFilterStateCache& states,
                          RowGroupChecks& checks) {
+  const auto& col_reader = g.reader[seg];
+  checks.winners = g.reads_winners ? g.counts : nullptr;
+  checks.segment = &g.segments[seg];
   for (const auto& spec : active) {
     if (spec.is_score || spec.row_gather || !spec.row_fields.empty()) {
       continue;
@@ -1159,19 +1160,19 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
 
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end) {
+  if (checks.winners) {
+    const auto& segment = *checks.segment;
+    if (!checks.winners->HasWinnersIn(
+          segment.FirstWindow(segment.groups.Of(begin)),
+          irs::math::DivCeil64(end - begin, STANDARD_VECTOR_SIZE))) {
+      return false;
+    }
+  }
   return absl::c_none_of(std::span<RowGroupCheck>{checks.columns},
                          [&](RowGroupCheck& check) {
                            return RowGroupDead(check, begin, end);
                          }) &&
          !MultiColumnDead(context, checks, begin, end);
-}
-
-bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg) {
-  if (!g.counts || !g.counts->HasWinners()) {
-    return true;
-  }
-  const auto& first_windows = g.first_windows[seg];
-  return g.counts->HasWinnersIn(first_windows[rg], first_windows[rg + 1]);
 }
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {

@@ -24,7 +24,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -65,6 +64,17 @@ class KeyReader {
   duckdb::DataChunk _values;
 };
 
+class KeyRuns {
+ public:
+  size_t Find(duckdb::DataChunk& keys);
+  size_t Write(uint64_t* out) const;
+
+ private:
+  duckdb::GroupRuns _runs;
+  duckdb::Vector _hashes{duckdb::LogicalType::HASH};
+  size_t _rows = 0;
+};
+
 struct HashRunBlock {
   std::shared_ptr<duckdb::BlockHandle> handle;
   size_t runs = 0;
@@ -82,14 +92,15 @@ struct HashRunWindow {
 class HashRunWriter {
  public:
   HashRunWriter(duckdb::ClientContext& context, const GroupKeys& keys,
-                std::span<HashRunWindow> windows);
+                std::span<HashRunWindow> windows)
+    : _context{context}, _windows{windows}, _keys{context, keys} {}
 
   void Write(duckdb::DataChunk& rows, size_t window, size_t offset,
              const duckdb::SelectionVector* sel);
   void Close() { _pin.Destroy(); }
 
   std::deque<HashRunBlock>& Blocks() { return _blocks; }
-  void AddLoadsTo(std::span<uint64_t> sums, size_t first_bin) const;
+  std::span<const duckdb::AllocatedData> Loads() const { return _loads; }
 
  private:
   HashRunBlock& BlockFor(size_t words);
@@ -98,8 +109,7 @@ class HashRunWriter {
   duckdb::ClientContext& _context;
   const std::span<HashRunWindow> _windows;
   KeyReader _keys;
-  duckdb::GroupRuns _runs;
-  duckdb::Vector _hashes{duckdb::LogicalType::HASH};
+  KeyRuns _runs;
   std::vector<duckdb::AllocatedData> _loads;
   size_t _rows_in_loads = 0;
   std::deque<HashRunBlock> _blocks;
@@ -109,7 +119,8 @@ class HashRunWriter {
 
 class PinnedHashRuns {
  public:
-  explicit PinnedHashRuns(duckdb::BufferManager& buffers) : _buffers{buffers} {}
+  explicit PinnedHashRuns(duckdb::ClientContext& context)
+    : _buffers{duckdb::BufferManager::GetBufferManager(context)} {}
 
   const uint64_t* Of(HashRunBlock& block);
 
@@ -121,37 +132,28 @@ class PinnedHashRuns {
 
 class Winners {
  public:
-  explicit Winners(std::span<const KeyCount> keys);
+  explicit Winners(std::span<const RankedKey> keys);
 
-  std::span<const KeyCount> Slots() const { return _slots; }
-  size_t Count() const { return _slots.size() - 1; }
-  bool HasAny(HashRuns runs) const;
+  size_t Count() const { return _keys.size() - 1; }
 
   template<typename Use>
   IRS_FORCE_INLINE void ForEachIn(HashRuns runs, const Use& use) const {
     _bins.ForEachIn(runs, [&](size_t i) IRS_FORCE_INLINE {
-      if (const size_t slot = SlotOf(runs[i]); slot != kNone) {
+      const uint64_t key = HashRun::KeyOf(runs[i]);
+      size_t slot = _first_slots[HashRun::BinOf(key)];
+      while (_keys[slot] < key) {
+        ++slot;
+      }
+      if (_keys[slot] == key && slot != Count()) {
         use(i, slot);
       }
     });
   }
 
  private:
-  static constexpr size_t kNone = std::numeric_limits<size_t>::max();
-
-  size_t SlotOf(uint64_t run) const {
-    const uint64_t key = HashRun::KeyOf(run);
-    size_t slot = _first_slots[HashRun::BinOf(run)];
-    while (_slots[slot].key < key) {
-      ++slot;
-    }
-    const auto& winner = _slots[slot];
-    return winner.key == key && winner.count != 0 ? slot : kNone;
-  }
-
   BinSet _bins;
   std::unique_ptr<uint32_t[]> _first_slots;
-  std::vector<KeyCount> _slots;
+  std::vector<uint64_t> _keys;
 };
 
 class WinnerKeys {
@@ -205,7 +207,7 @@ class GroupCounts {
   void CollectRuns();
   void Search(size_t thread);
   bool HasWinners() const { return static_cast<bool>(_winners); }
-  bool HasWinnersIn(size_t first_window, size_t end_window) const;
+  bool HasWinnersIn(size_t first_window, size_t windows) const;
   WinnerReader& NewReader();
   void AddGroups(size_t groups) {
     _groups.fetch_add(groups, std::memory_order_relaxed);
@@ -230,9 +232,9 @@ class GroupCounts {
 
   void SumLoads(size_t range);
   void ChooseFirstBins();
-  void TakeBins();
+  uint64_t TakeBins();
+  void PlanPasses(uint64_t rows);
   void RunPass(Pass& pass, size_t thread);
-  void Divide(HashRunBlock& block, HashRunDivider& divider) const;
   void EndPass(Pass& pass);
   bool Settle();
 
@@ -252,21 +254,19 @@ class GroupCounts {
   duckdb::SharedSteps _steps{2};
   std::vector<HashRunBlock*> _blocks;
   size_t _runs = 0;
-  size_t _spare_ties = 0;
+  size_t _spare = 0;
   std::vector<uint64_t> _loads;
   uint64_t _rows = 0;
-  uint64_t _usual_load = 0;
   HeaviestFirst<uint64_t> _rounds;
-  BinSet _joined;
+  BinSet _bins;
   size_t _joined_bins = 0;
-  bool _takes_all = false;
   uint64_t _most_left_out = 0;
   size_t _parts = 0;
   size_t _passes = 0;
   std::unique_ptr<Pass> _first_pass;
-  TopFloor _floor{1};
-  std::vector<std::unique_ptr<TopKeys>> _tops;
-  std::unique_ptr<KeyCandidates> _found;
+  std::atomic<uint64_t> _floor{KeyRank::LowestOf(1)};
+  std::vector<std::unique_ptr<KeyCounter>> _counters;
+  std::unique_ptr<TopKeys> _top;
 
   std::unique_ptr<Winners> _winners;
   std::atomic<size_t> _groups{0};

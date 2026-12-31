@@ -163,7 +163,10 @@ void GroupPruning::Sample(const GroupedAggregateHashTable& table) {
     sampled_rows.fetch_add(known, std::memory_order_relaxed);
   }
   if (limit != 0) {
-    floor.Raise(NthLargest(amounts.get(), found), false);
+    const auto nth = NthLargest(amounts.get(), found);
+    if (nth != UNKNOWN) {
+      RaiseFloor(nth - int64_t(strict));
+    }
   }
 }
 
@@ -228,7 +231,7 @@ void GroupPruning::FindNegative(const Vector& input, const idx_t count) {
 }
 
 void GroupPruning::Reset() {
-  floor.Restart(minimum);
+  floor = minimum;
   sampled_amount = 0;
   sampled_rows = 0;
   unsound = false;
@@ -238,8 +241,15 @@ void TopCandidates::Reset(const idx_t partition_rows) {
   maximum = std::max<idx_t>(
     std::max<idx_t>(8 * pruning.limit, 2 * STANDARD_VECTOR_SIZE),
     partition_rows / 16);
-  top.Clear(std::min<idx_t>(2 * maximum, partition_rows) +
-            STANDARD_VECTOR_SIZE);
+  const auto needed =
+    std::min<idx_t>(2 * maximum, partition_rows) + STANDARD_VECTOR_SIZE;
+  if (needed > capacity) {
+    capacity = needed;
+    rows = std::make_unique_for_overwrite<data_ptr_t[]>(capacity);
+    amounts = std::make_unique_for_overwrite<int64_t[]>(capacity);
+  }
+  row_count = 0;
+  known_count = 0;
   next_compaction = FirstCompaction();
   filtering = false;
   distinct = true;
@@ -251,10 +261,13 @@ void TopCandidates::Offer(const data_ptr_t group_rows[],
   if (gave_up) {
     return;
   }
-  const auto out = top.RoomAtEnd(count);
+  D_ASSERT(row_count + count <= capacity);
+  const auto out = rows.get() + row_count;
   idx_t offered = 0;
   if (filtering) {
-    const auto minimum = top.LeastKept();
+    const auto floor = pruning.Floor();
+    const auto minimum =
+      floor + (pruning.DropsTies(floor) && known_count >= pruning.limit);
     pruning.Resolve(pruning.KeptUnset(), [&](const auto amount_of) {
       for (idx_t i = 0; i < count; i++) {
         const auto row = group_rows[i];
@@ -270,41 +283,73 @@ void TopCandidates::Offer(const data_ptr_t group_rows[],
       offered += row == row_locations[i];
     }
   }
-  top.Added(offered);
-  if (top.Size() >= next_compaction) {
+  row_count += offered;
+  if (row_count >= next_compaction) {
     Shrink();
   }
 }
 
 void TopCandidates::Shrink() {
   Compact();
-  if (top.Size() > maximum) {
+  if (row_count > maximum) {
     gave_up = true;
-    top.Clear();
+    row_count = 0;
     return;
   }
-  next_compaction = std::max<idx_t>(2 * top.Size(), FirstCompaction());
+  next_compaction = std::max<idx_t>(2 * row_count, FirstCompaction());
 }
 
 void TopCandidates::Compact() {
+  const auto begin = rows.get();
+  auto count = row_count;
   if (!distinct) {
-    const auto rows = top.Items();
-    irs::ordering::UnstableSort(rows);
-    top.Truncate(std::ranges::unique(rows).begin() - rows.begin());
+    irs::ordering::UnstableSort(std::span(begin, count));
+    count = NumericCast<idx_t>(
+      std::ranges::unique(begin, begin + count).begin() - begin);
     distinct = true;
   }
-  top.Compact(
-    [&](const std::span<const data_ptr_t> rows, int64_t amounts[]) {
-      pruning.ReadAmounts(rows.data(), rows.size(), amounts, top.kUnknown);
-    },
-    pruning.nulls_first);
+  static constexpr auto UNKNOWN = std::numeric_limits<int64_t>::min();
+  pruning.ReadAmounts(begin, count, amounts.get(), UNKNOWN);
+  if (count >= pruning.limit) {
+    best.Restart(pruning.limit);
+    for (idx_t i = 0; i < count; i++) {
+      best.Add(amounts[i]);
+    }
+    pruning.RaiseFloor(*best.Worst());
+  }
+  const auto floor = pruning.Floor();
+  const auto drops_ties = pruning.DropsTies(floor);
+  const auto minimum = floor + drops_ties;
+  idx_t kept = 0;
+  idx_t known = 0;
+  for (idx_t i = 0; i < count; i++) {
+    const auto row = begin[i];
+    const auto amount = amounts[i];
+    const auto is_known = amount != UNKNOWN;
+    const auto keeps =
+      is_known ? amount >= minimum : pruning.nulls_first || minimum == UNKNOWN;
+    begin[i] = begin[kept];
+    amounts[i] = amounts[kept];
+    begin[kept] = row;
+    amounts[kept] = amount;
+    kept += keeps;
+    known += keeps && is_known;
+  }
+  for (idx_t i = kept; drops_ties && i < count && known < pruning.limit; i++) {
+    const auto ties = amounts[i] == floor;
+    begin[kept] = begin[i];
+    kept += ties;
+    known += ties;
+  }
+  row_count = kept;
+  known_count = known;
   filtering = true;
 }
 
 idx_t TopCandidates::Finish() {
   D_ASSERT(!gave_up);
   Compact();
-  return top.Size();
+  return row_count;
 }
 
 static constexpr idx_t MINIMUM_BIN_BITS = 6;
@@ -312,6 +357,7 @@ static constexpr idx_t MAXIMUM_WIDE_BITS = 16;
 static constexpr idx_t ROWS_PER_WIDE_BIN = 16;
 static constexpr idx_t PACKED_BINS_PER_GROUP = 4;
 static constexpr idx_t SCALED_FLOOR_BITS = 24;
+static constexpr idx_t HEAVIEST_BINS_PER_GROUP = 4;
 static constexpr double GROUP_ROWS_NOISE = 1.2;
 
 RowBins::RowBins(GroupPruning& pruning_p, const TupleDataLayout& layout)
@@ -378,12 +424,13 @@ static uint64_t ExtremeLoad(const int64_t key, const int64_t lowest_key) {
 }
 
 uint64_t RowBins::Threshold() const {
-  const auto least =
-    packed ? pruning.floor.LeastKept() : pruning.floor.Proven();
+  const auto floor = pruning.Floor();
   if (!pruning.value.Adds()) {
-    return ExtremeLoad(least, lowest_key);
+    return ExtremeLoad(floor, lowest_key);
   }
-  return least <= 0 ? 0 : uint64_t(least) >> amount_shift;
+  return floor <= 0
+           ? 0
+           : (uint64_t(floor) >> amount_shift) + (packed && pruning.strict);
 }
 
 bool RowBins::Prunes(const idx_t row_count, const double mean_amount,
@@ -391,7 +438,7 @@ bool RowBins::Prunes(const idx_t row_count, const double mean_amount,
   packed = false;
   bits = MINIMUM_BIN_BITS;
   if (!pruning.value.Adds()) {
-    lowest_key = pruning.floor.Proven();
+    lowest_key = pruning.Floor();
     if (lowest_key == std::numeric_limits<int64_t>::min() ||
         double(lowest_key) <= mean_amount) {
       return false;
@@ -402,9 +449,9 @@ bool RowBins::Prunes(const idx_t row_count, const double mean_amount,
     }
     return true;
   }
-  const auto least = uint64_t(std::max<int64_t>(pruning.floor.Proven(), 0));
+  const auto floor = uint64_t(std::max<int64_t>(pruning.Floor(), 0));
   const auto scales = pruning.value.amount != PrunedAmount::COUNT;
-  const auto floor_bits = scales ? idx_t(std::bit_width(least)) : 0;
+  const auto floor_bits = scales ? idx_t(std::bit_width(floor)) : 0;
   amount_shift = std::max(floor_bits, SCALED_FLOOR_BITS) - SCALED_FLOOR_BITS;
   mean_load = mean_amount / double(uint64_t(1) << amount_shift);
   while (bits < MAXIMUM_WIDE_BITS && (ROWS_PER_WIDE_BIN << bits) < row_count) {
@@ -458,7 +505,8 @@ irs::LoadRange RowBins::MergedLoads(const uint32_t maximum) const {
 
 bool RowBins::MergeHeaviestFirst() {
   return !packed && rounds.Start(std::span<const uint32_t>(wide_words),
-                                 4 * pruning.limit, Threshold());
+                                 HEAVIEST_BINS_PER_GROUP * pruning.limit,
+                                 Threshold());
 }
 
 idx_t PackedBins::KeptLoad(std::span<const Word> words, const uint64_t low) {

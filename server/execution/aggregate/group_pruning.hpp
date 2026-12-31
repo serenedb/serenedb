@@ -34,7 +34,7 @@
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
-#include "server/execution/aggregate/top_amounts.hpp"
+#include "server/execution/aggregate/heaviest_first.hpp"
 
 namespace duckdb {
 
@@ -117,9 +117,9 @@ class GroupPruning {
       nulls_first(nulls_first_p),
       state_offset(state_offset_p),
       limit(limit_p),
-      floor(minimum_p),
       minimum(minimum_p),
       sign_column(sign_column_p),
+      floor(minimum_p),
       sign_type(sign_type_p) {}
 
   int64_t KeptUnset() const {
@@ -155,15 +155,15 @@ class GroupPruning {
   }
   void ReadAmounts(const data_ptr_t rows[], idx_t count, int64_t amounts[],
                    int64_t unset) const;
-
   int64_t NthLargest(int64_t amounts[], idx_t count) const;
 
-  void RaiseFloor(const int64_t kept) {
-    floor.Raise(kept, strict && kept != std::numeric_limits<int64_t>::min() &&
-                        kept != std::numeric_limits<int64_t>::max());
+  int64_t Floor() const { return floor.load(std::memory_order_relaxed); }
+  bool DropsTies(const int64_t proven) const {
+    return strict && proven != std::numeric_limits<int64_t>::min() &&
+           proven != std::numeric_limits<int64_t>::max();
   }
-  bool FloorIsAbove(const double amount) const {
-    return double(floor.LeastKept()) - double(strict) > amount;
+  void RaiseFloor(int64_t proven) {
+    floor.fetch_max(proven, std::memory_order_relaxed);
   }
   bool Samples() const {
     return limit != 0 || value.amount != PrunedAmount::COUNT;
@@ -185,13 +185,13 @@ class GroupPruning {
   const bool nulls_first;
   const idx_t state_offset;
   const idx_t limit;
-  irs::TopFloor floor;
 
  private:
   void FindNegative(const Vector& input, idx_t count);
 
   const int64_t minimum;
   const optional_idx sign_column;
+  std::atomic<int64_t> floor;
   std::atomic<double> sampled_amount{0};
   std::atomic<idx_t> sampled_rows{0};
   std::atomic<bool> unsound{false};
@@ -200,21 +200,19 @@ class GroupPruning {
 
 class TopCandidates {
  public:
-  explicit TopCandidates(GroupPruning& pruning_p)
-    : pruning(pruning_p),
-      top(pruning.floor, pruning.limit, 0, pruning.strict) {}
+  explicit TopCandidates(GroupPruning& pruning_p) : pruning(pruning_p) {}
 
   void Reset(idx_t partition_rows);
   void Offer(const data_ptr_t group_rows[], const data_ptr_t row_locations[],
              idx_t count);
   bool GaveUp() const { return gave_up; }
   void Refresh() {
-    if (!gave_up && top.CanRaiseFloor()) {
+    if (!gave_up && row_count >= pruning.limit) {
       Shrink();
     }
   }
   idx_t Finish();
-  data_ptr_t* Rows() { return top.Items().data(); }
+  data_ptr_t* Rows() { return rows.get(); }
 
  private:
   idx_t FirstCompaction() const {
@@ -224,8 +222,13 @@ class TopCandidates {
   void Shrink();
 
   GroupPruning& pruning;
-  irs::TopByAmount<data_ptr_t> top;
   idx_t maximum = 0;
+  idx_t capacity = 0;
+  std::unique_ptr<data_ptr_t[]> rows;
+  std::unique_ptr<int64_t[]> amounts;
+  irs::ordering::BestValues<int64_t> best;
+  idx_t row_count = 0;
+  idx_t known_count = 0;
   idx_t next_compaction = 0;
   bool filtering = false;
   bool distinct = true;
@@ -239,7 +242,7 @@ struct WideBins {
   static constexpr uint32_t MAXIMUM = std::numeric_limits<uint32_t>::max();
 
   static void Add(Word words[], const uint32_t bin, const uint64_t amount) {
-    irs::AddLoad(words[bin], amount);
+    words[bin] = uint32_t(std::min<uint64_t>(words[bin] + amount, MAXIMUM));
   }
   static uint32_t Get(const Word words[], const uint32_t bin) {
     return words[bin];

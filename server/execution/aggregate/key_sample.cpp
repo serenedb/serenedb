@@ -28,8 +28,8 @@
 #include <functional>
 #include <span>
 
-#include "iresearch/vector/constant.hpp"
-#include "iresearch/vector/flat.hpp"
+#include "iresearch/utils/hash/probe.hpp"
+#include "iresearch/utils/math/distinct_estimate.hpp"
 
 namespace irs {
 namespace {
@@ -42,32 +42,11 @@ struct SampledKey {
   uint8_t last_place;
 };
 
-struct KeyEstimate {
-  double groups;
-  double rare_keys;
-};
-
-KeyEstimate EstimateKeys(std::span<const int64_t> keys_in, size_t looks) {
-  static constexpr double kGroupsOfTable = 43690;
-  const auto places = static_cast<double>(looks);
-  const auto once = static_cast<double>(keys_in[1]);
-  const auto twice = static_cast<double>(std::max<int64_t>(keys_in[2], 1));
-  const auto thrice = static_cast<double>(std::max<int64_t>(keys_in[3], 1));
-  const auto known =
-    static_cast<double>(absl::c_accumulate(keys_in.subspan(1), int64_t{0}));
-  const double groups =
-    known + (places - 1) / places * once * once / (2 * twice);
-  if (groups >= kGroupsOfTable) {
-    return {.groups = groups, .rare_keys = once};
-  }
-  if (looks < 3) {
-    return {.groups = groups, .rare_keys = 0};
-  }
-  const double as_rare_as_twice = 2 * (places - 2) / (3 * (places - 1)) *
-                                  twice * twice / thrice *
-                                  (1 + 2 / std::sqrt(thrice));
-  return {.groups = groups,
-          .rare_keys = std::max(once - as_rare_as_twice, 0.0)};
+double RarerThanTwice(const TimesDrawn& met, double places) {
+  const double as_rare = 2 * (places - 2) / (3 * (places - 1)) * met.twice *
+                         met.twice / met.thrice *
+                         (1 + 2 / std::sqrt(met.thrice));
+  return std::max(met.once - as_rare, 0.0);
 }
 
 }  // namespace
@@ -78,24 +57,10 @@ bool KeyLook::Add(duckdb::DataChunk& rows) {
   if (const size_t left = _most_rows - _rows; read.size() > left) {
     read.Slice(read, 0, left);
   }
-  _runs.Hash(read, _hashes);
-  const size_t count = read.size();
-  _rows += count;
-  if (_hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
-    _words.push_back(HashRun::Of(
-      *duckdb::ConstantVector::GetData<duckdb::hash_t>(_hashes), count));
-    return _rows == _most_rows;
-  }
-  const auto* const hashes =
-    duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
-  const auto* const starts = _runs.starts.data();
-  const bool has_single_rows = _runs.count == count;
-  const size_t known = _words.size();
-  _words.resize(known + _runs.count);
-  for (size_t i = 0; i < _runs.count; ++i) {
-    _words[known + i] =
-      HashRun::Of(hashes[i], has_single_rows ? 1 : starts[i + 1] - starts[i]);
-  }
+  _rows += read.size();
+  const size_t known = _found.size();
+  _found.resize(known + _runs.Find(read));
+  _found.resize(known + _runs.Write(_found.data() + known));
   return _rows == _most_rows;
 }
 
@@ -115,6 +80,7 @@ bool KeySampler::Leave(size_t place, size_t read_rows) {
 KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   static constexpr size_t kSlotsPerRun = 2;
   static constexpr size_t kFrequentKeys = 256;
+  static constexpr double kGroupsOfTable = 43690;
   KeySample sample;
   std::vector<const KeyLook*> looks;
   size_t runs = 0;
@@ -140,11 +106,10 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
     ++place;
     for (const uint64_t run : look->Runs()) {
       const uint64_t key_of_run = HashRun::KeyOf(run);
-      size_t slot = HashRun::PartOf(run) & (keys.size() - 1);
-      while (keys[slot].key != key_of_run && keys[slot].key != 0) {
-        slot = (slot + 1) & (keys.size() - 1);
-      }
-      auto& key = keys[slot];
+      auto& key =
+        keys[ProbeSlots(keys.size(), HashRun::PartOf(run), [&](size_t at) {
+          return keys[at].key == key_of_run || keys[at].key == 0;
+        })];
       key.key = key_of_run;
       key.rows += HashRun::LengthOf(run);
       if (++key.runs == runs_of_frequent) {
@@ -165,9 +130,22 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
                              &SampledKey::rows);
     frequent.resize(limit);
   }
-  sample.runs = static_cast<double>(runs);
-  const auto [groups, rare_keys] = EstimateKeys(keys_in, looks.size());
-  sample.rare_keys = rare_keys;
+  const auto keys_met_in = [&](size_t count) {
+    return static_cast<double>(std::max<int64_t>(keys_in[count], 1));
+  };
+  const TimesDrawn met{.once = static_cast<double>(keys_in[1]),
+                       .twice = keys_met_in(2),
+                       .thrice = keys_met_in(3)};
+  const auto met_in = static_cast<double>(looks.size());
+  const auto known = static_cast<double>(
+    absl::c_accumulate(std::span{keys_in}.subspan(1), int64_t{0}));
+  const double groups =
+    known + (met_in - 1) / met_in * met.once * met.once / (2 * met.twice);
+  if (groups >= kGroupsOfTable) {
+    sample.rare_keys = met.once;
+  } else if (looks.size() > 2) {
+    sample.rare_keys = RarerThanTwice(met, met_in);
+  }
   sample.rows_of_winners =
     sample.rows * std::min(static_cast<double>(limit) / groups, 1.0);
   double rows_of_frequent = 0;

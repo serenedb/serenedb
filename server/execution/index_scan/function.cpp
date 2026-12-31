@@ -36,7 +36,6 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/catalog/column_id.hpp"
@@ -299,8 +298,7 @@ void CountGroups(ScanGlobalState& g, irs::TopGroups& top) {
   const auto is_key = [&](const irs::ColumnstoreProjection& projection) {
     return absl::c_linear_search(top.Keys().columns, projection.output_slot);
   };
-  if (g.shape != ScanShape::ColScan || g.in_order ||
-      g.sampling.do_system_sample || g.NumbersRows() ||
+  if (g.shape != ScanShape::ColScan || !g.TakesAnyHint() ||
       static_cast<size_t>(absl::c_count_if(g.cs_projections, is_key)) !=
         top.Keys().columns.size()) {
     return;
@@ -312,24 +310,11 @@ void CountGroups(ScanGlobalState& g, irs::TopGroups& top) {
   }
   SDB_ENSURE(top.Reads(g.view.version),
              "both reads of a scan that counts groups see the same rows");
-  size_t windows = 0;
-  g.first_windows.reserve(g.reader.size());
-  for (const auto& segment : g.reader) {
-    const SegmentRowGroups groups{segment, g.rg_size};
-    auto& first_windows = g.first_windows.emplace_back();
-    first_windows.reserve(groups.Count() + 1);
-    for (uint32_t rg = 0; rg != groups.Count(); ++rg) {
-      first_windows.push_back(windows);
-      windows += irs::math::DivCeil64(groups.End(rg) - groups.Begin(rg),
-                                      STANDARD_VECTOR_SIZE);
-    }
-    first_windows.push_back(windows);
-  }
-  if (g.counts->HasWinners()) {
+  g.reads_winners = g.counts->HasWinners();
+  if (g.reads_winners) {
     g.col_filters.clear();
     g.pushed_filters = nullptr;
   } else {
-    g.counts->SetWindows(windows);
     std::erase_if(g.cs_projections,
                   [&](const auto& projection) { return !is_key(projection); });
   }
@@ -399,8 +384,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->shape = DecideShape(*state, ss);
   state->in_order = EmitsUnits(state->shape) && input.partition_info &&
                     input.partition_info->RequiresOrder();
-  if (!state->in_order && !state->sampling.do_system_sample &&
-      !state->NumbersRows() &&
+  if (state->TakesAnyHint() &&
       state->row_id_output_idx == duckdb::DConstants::INVALID_INDEX &&
       state->doc_address_output_idx == duckdb::DConstants::INVALID_INDEX &&
       !(state->pushed_filters &&
@@ -702,7 +686,10 @@ duckdb::OperatorPartitionData IResearchGetPartitionData(
 double IResearchScanProgress(duckdb::ClientContext&,
                              const duckdb::FunctionData*,
                              const duckdb::GlobalTableFunctionState* gstate_p) {
-  return irs::utils::downCast<ScanGlobalState>(*gstate_p).units.Progress();
+  const auto& g = irs::utils::downCast<ScanGlobalState>(*gstate_p);
+  const double done = g.units.Progress();
+  return g.counts && done >= 0 ? (g.reads_winners ? 100 + done : done) / 2
+                               : done;
 }
 
 void IResearchSetScanOrder(

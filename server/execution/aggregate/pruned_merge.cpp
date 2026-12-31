@@ -45,8 +45,9 @@ bool FloorMayRise(const PrunedMergeInput& input, const PrunedMergePlan& plan) {
   if (plan.filter != RowFilter::WaitsForFloor || !input.candidates) {
     return false;
   }
-  return plan.may_pack || (input.has_combined_rows &&
-                           input.pruning.FloorIsAbove(input.mean_amount));
+  return plan.may_pack ||
+         (input.has_combined_rows &&
+          static_cast<double>(input.pruning.Floor()) > input.mean_amount);
 }
 
 bool GroupsFitTable(const PrunedMergeInput& input,

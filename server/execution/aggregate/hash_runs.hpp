@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -36,7 +37,7 @@
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/size.hpp"
-#include "server/execution/aggregate/top_amounts.hpp"
+#include "server/execution/aggregate/heaviest_first.hpp"
 
 namespace irs {
 
@@ -61,9 +62,6 @@ class HashRun {
   }
   static size_t BinOf(uint64_t run) { return run >> 48; }
   static size_t PartOf(uint64_t run) { return run >> kLengthBits; }
-  static uint64_t PartFirst(uint64_t key, int part_bits) {
-    return std::rotr(key, static_cast<int>(kLengthBits) + part_bits);
-  }
 
  private:
   static constexpr size_t kLengthBits = 12;
@@ -75,8 +73,8 @@ using HashRuns = std::span<const uint64_t>;
 
 class BinSet {
  public:
-  void Set(size_t bin, bool has) { _has[bin] = has; }
-  bool Has(uint64_t run) const { return _has[HashRun::BinOf(run)] != 0; }
+  void Set(size_t bin, uint8_t kind) { _kinds[bin] = kind; }
+  uint8_t KindOf(uint64_t run) const { return _kinds[HashRun::BinOf(run)]; }
 
   template<typename Use>
   IRS_FORCE_INLINE void ForEachIn(HashRuns runs, const Use& use) const {
@@ -89,13 +87,13 @@ class BinSet {
         }
       }
       for (size_t i = block * kBlock; i < (block + 1) * kBlock; ++i) {
-        if (Has(runs[i])) {
+        if (KindOf(runs[i]) != 0) {
           use(i);
         }
       }
     }
     for (size_t i = blocks * kBlock; i < runs.size(); ++i) {
-      if (Has(runs[i])) {
+      if (KindOf(runs[i]) != 0) {
         use(i);
       }
     }
@@ -107,17 +105,23 @@ class BinSet {
   bool HasAny(const uint64_t* block) const {
     uint8_t any = 0;
     for (size_t i = 0; i < kBlock; ++i) {
-      any |= _has[HashRun::BinOf(block[i])];
+      any |= KindOf(block[i]);
     }
     return any != 0;
   }
   size_t NextBlock(const uint64_t* runs, size_t block, size_t blocks) const;
 
-  std::array<uint8_t, HashRun::kBins> _has{};
+  std::array<uint8_t, HashRun::kBins> _kinds{};
 };
 
 class HashRunDivider {
  public:
+  enum Kind : uint8_t {
+    kLeftOut,
+    kTaken,
+    kJoined,
+  };
+
   HashRunDivider(duckdb::Allocator& allocator, size_t parts, size_t pass,
                  size_t passes, size_t joined_bins);
 
@@ -128,7 +132,7 @@ class HashRunDivider {
   }
 
   void Divide(HashRuns runs);
-  void Divide(HashRuns runs, const BinSet& joined, bool takes_others);
+  void Divide(HashRuns runs, const BinSet& bins, bool takes_all);
   void Finish();
 
   template<typename Use>
@@ -171,38 +175,55 @@ class HashRunDivider {
   uint64_t* _room_end = nullptr;
 };
 
-struct KeyCount {
-  uint64_t key;
-  uint64_t count;
+class KeyRank {
+ public:
+  static uint64_t Of(uint64_t count, size_t part) {
+    return LowestOf(count) |
+           ~__builtin_bitreverse64(part) >> (11 + std::bit_width(count));
+  }
+  static uint64_t LowestOf(uint64_t count) {
+    return std::bit_cast<uint64_t>(static_cast<double>(count));
+  }
+  static uint64_t CountOf(uint64_t rank) {
+    return static_cast<uint64_t>(std::bit_cast<double>(rank));
+  }
 };
 
-using KeyCandidates = TopByAmount<KeyCount>;
-
-inline void CompactCounts(KeyCandidates& candidates, size_t parts) {
-  const auto place = [bits = std::countr_zero(parts)](const KeyCount& key) {
-    return HashRun::PartFirst(key.key, bits);
-  };
-  candidates.Compact(
-    [](std::span<const KeyCount> keys, int64_t* counts) {
-      absl::c_transform(keys, counts, [](const KeyCount& key) {
-        return static_cast<int64_t>(key.count);
-      });
-    },
-    false,
-    [&](const KeyCount& l, const KeyCount& r) { return place(l) < place(r); });
-}
+struct RankedKey {
+  uint64_t key;
+  uint64_t rank;
+};
 
 class TopKeys {
  public:
-  TopKeys(size_t limit, size_t spare_ties, TopFloor& floor)
-    : _most_ties{limit + spare_ties},
-      _floor{floor},
-      _candidates{floor, limit, spare_ties, true} {}
+  TopKeys(std::atomic<uint64_t>& floor, size_t limit, size_t spare)
+    : _floor{floor}, _limit{limit}, _most{limit + spare} {}
+
+  uint64_t Floor() const { return _floor.load(std::memory_order_relaxed); }
+  size_t Most() const { return _most; }
+  bool ReachLimit() const { return _keys.size() >= _limit; }
+  std::span<const RankedKey> Keys() const { return _keys; }
+
+  void Add(RankedKey key) { _keys.push_back(key); }
+  void TakeFrom(TopKeys& other);
+  void KeepBest();
+
+ private:
+  std::atomic<uint64_t>& _floor;
+  const size_t _limit;
+  const size_t _most;
+  std::vector<RankedKey> _keys;
+};
+
+class KeyCounter {
+ public:
+  KeyCounter(std::atomic<uint64_t>& floor, size_t limit, size_t spare)
+    : _top{floor, limit, spare} {}
 
   template<typename ForEachChunk>
-  void Count(size_t part, size_t parts, const ForEachChunk& for_each_chunk);
+  void Count(size_t part, const ForEachChunk& for_each_chunk);
 
-  KeyCandidates& Candidates() { return _candidates; }
+  TopKeys& Top() { return _top; }
 
  private:
   class Loads {
@@ -221,38 +242,36 @@ class TopKeys {
     size_t _shift = 0;
   };
 
+  struct KeyCount {
+    uint64_t key;
+    uint64_t count;
+  };
+
   static constexpr std::array<size_t, 4> kShifts{24, 41, 33, 28};
   static constexpr size_t kFewRuns = 1024;
 
-  uint64_t LeastKept(size_t part) const {
-    return static_cast<uint64_t>(
-      std::max(_floor.LeastKept(part), _candidates.LeastKept()));
-  }
-  void CountExactly(uint64_t least, uint64_t* runs, size_t count, size_t parts);
+  uint64_t LeastCount(size_t part) const;
+  void CountExactly(uint64_t least, uint64_t* runs, size_t count);
 
-  const size_t _most_ties;
-  TopFloor& _floor;
+  TopKeys _top;
   Loads _loads;
   Loads _finer;
   HeaviestFirst<uint16_t> _rounds;
   ScratchVector<uint64_t> _left;
   std::vector<KeyCount> _table;
-  KeyCandidates _candidates;
 };
 
 template<typename ForEachChunk>
-void TopKeys::Count(size_t part, size_t parts,
-                    const ForEachChunk& for_each_chunk) {
+void KeyCounter::Count(size_t part, const ForEachChunk& for_each_chunk) {
   size_t runs = 0;
   for_each_chunk([&](HashRuns chunk) { runs += chunk.size(); });
   if (runs == 0) {
     return;
   }
-  _candidates.StartPart(part);
   _loads.Restart(runs, kShifts[0]);
   for_each_chunk([&](HashRuns chunk) { _loads.Add(chunk); });
   const auto count_taken = [&] {
-    const uint64_t least = LeastKept(part);
+    const uint64_t least = LeastCount(part);
     const auto taken = _rounds.Taken(least);
     if (!_loads.Reach(taken.low)) {
       return;
@@ -262,10 +281,10 @@ void TopKeys::Count(size_t part, size_t parts,
     for_each_chunk([&](HashRuns chunk) {
       count += _loads.Select(chunk, taken, left + count);
     });
-    CountExactly(least, left, count, parts);
+    CountExactly(least, left, count);
   };
   _rounds.TakeAll();
-  if (LeastKept(part) == 1 && _rounds.Start(_loads.All(), _most_ties, 0)) {
+  if (LeastCount(part) == 1 && _rounds.Start(_loads.All(), _top.Most(), 0)) {
     count_taken();
     _rounds.TakeRest();
   }

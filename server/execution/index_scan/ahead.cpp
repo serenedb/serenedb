@@ -108,7 +108,8 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
     SDB_ASSERT(sub.Docs() != 0);
     const auto& columns = sub.Base().Reader();
     const auto& groups = g.segments[seg].groups;
-    bool classified = g.col_filters.empty() && !g.pushed_filters;
+    bool classified =
+      g.col_filters.empty() && !g.pushed_filters && !g.reads_winners;
     bool dead = false;
     scratch.checks.Clear();
     extents.clear();
@@ -130,12 +131,11 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
             dead = true;
             break;
           }
-          BuildRowGroupChecks(g, sub, scratch.cls.active, scratch.context,
+          BuildRowGroupChecks(g, seg, scratch.cls.active, scratch.context,
                               scratch.states, scratch.checks);
           classified = true;
         }
-        if (!MayHaveWinners(g, seg, rg) ||
-            !RowGroupLive(scratch.context, scratch.checks, group.begin,
+        if (!RowGroupLive(scratch.context, scratch.checks, group.begin,
                           group.end)) {
           extents.resize(kept);
         }
@@ -237,8 +237,7 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
     static_cast<uint32_t>(std::min<uint64_t>(end, first + ahead));
   for (auto next = declared; next < stop; ++next) {
     const auto group = RowGroupRows(groups, next);
-    if (MayHaveWinners(g, l.unit.seg, next) &&
-        RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
+    if (RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                      group.end)) {
       CollectRowGroup(col_reader, g.ahead_projections, group, l.ahead_extents);
     }
@@ -308,7 +307,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
     if (l.ahead_seg != seg || rg < l.ahead_from || rg > l.ahead_rg) {
       l.ahead_seg = seg;
       l.ahead_checks.Clear();
-      BuildRowGroupChecks(g, g.reader[seg], l.seg_cls.active, *g.client_context,
+      BuildRowGroupChecks(g, seg, l.seg_cls.active, *g.client_context,
                           l.filter_states, l.ahead_checks);
       l.ahead_live.clear();
       l.ahead_rg = rg;
@@ -351,8 +350,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
       CollectRowGroup(columns, g.ahead_fields, group, l.ahead_extents);
     if (Cached(columns, std::span{l.ahead_extents}.subspan(kept))) {
       l.ahead_extents.resize(kept);
-    } else if (!MayHaveWinners(g, l.unit.seg, next) ||
-               !RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
+    } else if (!RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                              group.end)) {
       l.ahead_extents.resize(kept);
       continue;

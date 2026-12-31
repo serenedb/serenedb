@@ -29,9 +29,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
-#include "server/execution/group_runs.hpp"
 
 namespace irs {
 
@@ -44,13 +42,12 @@ class KeyLook {
 
   size_t Rows() const { return _rows; }
   size_t PassedRows() const { return _passed_rows; }
-  HashRuns Runs() const { return _words; }
+  HashRuns Runs() const { return _found; }
 
  private:
   KeyReader _keys;
-  duckdb::GroupRuns _runs;
-  duckdb::Vector _hashes{duckdb::LogicalType::HASH};
-  std::vector<uint64_t> _words;
+  KeyRuns _runs;
+  std::vector<uint64_t> _found;
   const size_t _most_rows;
   size_t _rows = 0;
   size_t _passed_rows = 0;
@@ -58,7 +55,6 @@ class KeyLook {
 
 struct KeySample {
   double rows = 0;
-  double runs = 0;
   double rare_keys = 0;
   double rows_of_winners = 0;
   double rows_of_table = 0;

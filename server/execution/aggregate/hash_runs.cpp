@@ -23,7 +23,9 @@
 #include <bit>
 #include <utility>
 
+#include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/sort/select.hpp"
 
 namespace irs {
 
@@ -81,33 +83,33 @@ void HashRunDivider::Divide(HashRuns runs) {
   }
 }
 
-void HashRunDivider::Divide(HashRuns runs, const BinSet& joined,
-                            bool takes_others) {
+void HashRunDivider::Divide(HashRuns runs, const BinSet& bins,
+                            bool takes_all) {
   runs = OfPass(runs);
   uint64_t** const open = _open.data();
   const size_t mask = _chunks.size() - 1;
   uint64_t* const slots = _join_slots.data();
   const size_t slot_mask = _join_slots.size() - 1;
-  const auto join = [&](uint64_t run) IRS_FORCE_INLINE {
-    uint64_t& joined_run = slots[HashRun::BinOf(run) & slot_mask];
-    if (HashRun::Join(joined_run, run)) {
+  const auto take = [&](uint64_t run) IRS_FORCE_INLINE {
+    if (bins.KindOf(run) != kJoined) {
+      Put(run, open, mask);
       return;
     }
-    if (joined_run != 0) {
-      Put(joined_run, open, mask);
+    uint64_t& joined = slots[HashRun::BinOf(run) & slot_mask];
+    if (HashRun::Join(joined, run)) {
+      return;
     }
-    joined_run = run;
+    if (joined != 0) {
+      Put(joined, open, mask);
+    }
+    joined = run;
   };
-  if (!takes_others) {
-    joined.ForEachIn(runs, [&](size_t i) IRS_FORCE_INLINE { join(runs[i]); });
-    return;
-  }
-  for (const uint64_t run : runs) {
-    if (joined.Has(run)) {
-      join(run);
-    } else {
-      Put(run, open, mask);
+  if (takes_all) {
+    for (const uint64_t run : runs) {
+      take(run);
     }
+  } else {
+    bins.ForEachIn(runs, [&](size_t i) IRS_FORCE_INLINE { take(runs[i]); });
   }
 }
 
@@ -131,12 +133,12 @@ IRS_NO_INLINE uint64_t* HashRunDivider::NewChunk(size_t part) {
   return _chunks[part].back();
 }
 
-void TopKeys::Loads::Restart(size_t runs, size_t shift) {
+void KeyCounter::Loads::Restart(size_t runs, size_t shift) {
   _loads.assign(std::min(std::bit_ceil(2 * runs), kMostBins), 0);
   _shift = shift;
 }
 
-void TopKeys::Loads::Add(HashRuns runs) {
+void KeyCounter::Loads::Add(HashRuns runs) {
   uint16_t* const loads = _loads.data();
   const size_t mask = _loads.size() - 1;
   const size_t shift = _shift;
@@ -145,7 +147,7 @@ void TopKeys::Loads::Add(HashRuns runs) {
   }
 }
 
-bool TopKeys::Loads::Reach(uint64_t least) const {
+bool KeyCounter::Loads::Reach(uint64_t least) const {
   uint16_t most = 0;
   for (const uint16_t load : _loads) {
     most = std::max(most, load);
@@ -153,7 +155,7 @@ bool TopKeys::Loads::Reach(uint64_t least) const {
   return most >= std::min(least, kMostLoad);
 }
 
-size_t TopKeys::Loads::Select(HashRuns runs, LoadRange taken,
+size_t KeyCounter::Loads::Select(HashRuns runs, LoadRange taken,
                               uint64_t* out) const {
   const uint16_t* const loads = _loads.data();
   const size_t mask = _loads.size() - 1;
@@ -168,8 +170,38 @@ size_t TopKeys::Loads::Select(HashRuns runs, LoadRange taken,
   return count;
 }
 
-void TopKeys::CountExactly(uint64_t least, uint64_t* runs, size_t count,
-                           size_t parts) {
+void TopKeys::TakeFrom(TopKeys& other) {
+  _keys.append_range(std::exchange(other._keys, {}));
+}
+
+void TopKeys::KeepBest() {
+  if (!ReachLimit()) {
+    return;
+  }
+  const auto rank_of_nth = [&](size_t n) {
+    ordering::Select(_keys.data(), _keys.size(), n - 1,
+                     [](const RankedKey& l, const RankedKey& r) {
+                       return l.rank > r.rank;
+                     });
+    return _keys[n - 1].rank;
+  };
+  uint64_t least = KeyRank::LowestOf(KeyRank::CountOf(rank_of_nth(_limit)));
+  if (_keys.size() > _most) {
+    least = std::max(least, rank_of_nth(_most));
+  }
+  std::erase_if(_keys, [&](const RankedKey& key) { return key.rank < least; });
+  if (Floor() < least) {
+    _floor.fetch_max(least, std::memory_order_relaxed);
+  }
+}
+
+uint64_t KeyCounter::LeastCount(size_t part) const {
+  const uint64_t floor = _top.Floor();
+  const uint64_t count = KeyRank::CountOf(floor);
+  return count + (KeyRank::Of(count, part) < floor);
+}
+
+void KeyCounter::CountExactly(uint64_t least, uint64_t* runs, size_t count) {
   const size_t rounds = least == 1 ? 1 : kShifts.size();
   for (size_t round = 1; round < rounds && count > kFewRuns; ++round) {
     _finer.Restart(count, kShifts[round]);
@@ -179,24 +211,28 @@ void TopKeys::CountExactly(uint64_t least, uint64_t* runs, size_t count,
       {.low = least, .high = std::numeric_limits<uint64_t>::max()}, runs);
   }
   _table.assign(std::bit_ceil(count * 3 / 2 + 1), KeyCount{});
-  const size_t mask = _table.size() - 1;
   for (const uint64_t run : HashRuns{runs, count}) {
     const uint64_t key = HashRun::KeyOf(run);
-    size_t slot = (key >> 20) & mask;
-    while (_table[slot].count != 0 && _table[slot].key != key) {
-      slot = (slot + 1) & mask;
-    }
-    _table[slot].key = key;
-    _table[slot].count += HashRun::LengthOf(run);
+    auto& slot = _table[ProbeSlots(
+      _table.size(), key >> 20, [&](size_t at) IRS_FORCE_INLINE {
+        return _table[at].count == 0 || _table[at].key == key;
+      })];
+    slot.key = key;
+    slot.count += HashRun::LengthOf(run);
   }
-  const size_t known = _candidates.Size();
+  const size_t known = _top.Keys().size();
+  const uint64_t floor = _top.Floor();
   for (const KeyCount& slot : _table) {
-    if (slot.count >= least) {
-      _candidates.Add(slot);
+    if (slot.count < least) {
+      continue;
+    }
+    const uint64_t rank = KeyRank::Of(slot.count, HashRun::PartOf(slot.key));
+    if (rank >= floor) {
+      _top.Add({slot.key, rank});
     }
   }
-  if (_candidates.Size() != known && _candidates.CanRaiseFloor()) {
-    CompactCounts(_candidates, parts);
+  if (_top.Keys().size() != known) {
+    _top.KeepBest();
   }
 }
 

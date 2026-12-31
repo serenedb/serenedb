@@ -178,11 +178,9 @@ std::string_view TopGroups::Way() const {
 }
 
 void TopGroups::StartTrial(duckdb::ClientContext& context, size_t places,
-                           size_t rows, size_t rows_in_vain,
-                           const void* version) {
+                           size_t rows, const void* version) {
   static constexpr size_t kRowsPerSampled = 1000;
   _rows = rows;
-  _rows_in_vain = rows_in_vain;
   _version = version;
   _sampler = std::make_unique<KeySampler>(
     context, _keys, places,
@@ -203,18 +201,13 @@ void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
 
 bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
   SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
-  static constexpr double kRowsPerRareKey = 6;
-  static constexpr double kRowsPerWinner = 6;
+  static constexpr double kRowsPerGrouped = 6;
   static constexpr double kRowsPerThread = 300000;
   const double saved =
-    (kRowsPerRareKey + static_cast<double>(_aggregates)) * sample.rare_keys;
-  const double read =
-    (sample.rows + sample.runs) / 2 + kRowsPerWinner * sample.rows_of_winners;
-  const double in_vain = static_cast<double>(_rows_in_vain) /
-                         static_cast<double>(_rows) * (saved + sample.rows);
-  const double gain = (saved - read - in_vain) / std::max(sample.rows, 1.0) *
-                      sample.rows_of_table;
-  return gain >= kRowsPerThread * static_cast<double>(threads);
+    (kRowsPerGrouped + static_cast<double>(_aggregates)) * sample.rare_keys;
+  const double spent = sample.rows + kRowsPerGrouped * sample.rows_of_winners;
+  return (saved - spent) * sample.rows_of_table >
+         kRowsPerThread * static_cast<double>(threads) * sample.rows;
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

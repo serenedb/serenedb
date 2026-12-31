@@ -24,7 +24,6 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/math/arithmetic.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/index_scan/state.hpp"
@@ -82,32 +81,6 @@ duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
   return kept;
 }
 
-struct WindowPlace {
-  size_t window;
-  size_t offset;
-};
-
-WindowPlace PlaceOfCursor(const ScanGlobalState& g, ColScanLocalState& l) {
-  if (l.doc_cursor >= l.group_end) {
-    const auto& groups = g.segments[l.unit.seg].groups;
-    const auto rg = groups.Of(l.doc_cursor);
-    l.group_begin = groups.Begin(rg);
-    l.group_end = groups.End(rg);
-    l.group_window = g.first_windows[l.unit.seg][rg];
-  }
-  const auto row = l.doc_cursor - l.group_begin;
-  return {
-    .window = l.group_window + row / STANDARD_VECTOR_SIZE,
-    .offset = row % STANDARD_VECTOR_SIZE,
-  };
-}
-
-duckdb::idx_t SelectWinners(ColScanLocalState& l, WindowPlace place,
-                            duckdb::idx_t take) {
-  l.live_sel.Initialize(l.live_sel_data);
-  return l.winner_reader->Select(place.window, place.offset, take, l.live_sel);
-}
-
 void DeclareProjectedRows(ScanGlobalState& g, ColScanLocalState& l) {
   if (l.doc_cursor >= l.projected_until) [[unlikely]] {
     DeclareProjected(g, l, l.doc_cursor);
@@ -149,12 +122,6 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   const bool reads_groups = l.run_writer || l.winner_reader;
   while (l.doc_cursor < l.doc_end) {
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
-    WindowPlace place{};
-    auto end = l.doc_end;
-    if (reads_groups) {
-      place = PlaceOfCursor(g, l);
-      end = std::min(end, l.group_end);
-    }
     if (dead_end > l.doc_cursor) {
       l.doc_cursor = std::min<uint64_t>(dead_end, l.doc_end);
       continue;
@@ -172,8 +139,11 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
         return *values;
       }
     }
+    const auto row = l.doc_cursor - l.unit.rows.begin;
+    const auto window = l.first_window + row / STANDARD_VECTOR_SIZE;
+    const auto offset = reads_groups ? row % STANDARD_VECTOR_SIZE : 0;
     const auto take = static_cast<duckdb::idx_t>(std::min<uint64_t>(
-      STANDARD_VECTOR_SIZE - place.offset, end - l.doc_cursor));
+      STANDARD_VECTOR_SIZE - offset, l.doc_end - l.doc_cursor));
     if (sampled && g.sampling.is_percentage &&
         !g.sampling.KeepsVector(SampleRandom(g, l))) {
       l.doc_cursor += take;
@@ -183,7 +153,8 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     const duckdb::SelectionVector* live = nullptr;
     duckdb::idx_t live_count = take;
     if (l.winner_reader) {
-      live_count = SelectWinners(l, place, take);
+      l.live_sel.Initialize(l.live_sel_data);
+      live_count = l.winner_reader->Select(window, offset, take, l.live_sel);
       if (live_count == 0) {
         l.doc_cursor += take;
         continue;
@@ -215,8 +186,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (reads_groups) {
       output.SetChildCardinality(produced);
       if (l.run_writer) {
-        l.run_writer->Write(output, place.window, place.offset,
-                            scanner.Selection());
+        l.run_writer->Write(output, window, offset, scanner.Selection());
         l.doc_cursor += take;
         for (const auto& key : g.cs_projections) {
           output.ResetColumn(key.output_slot);
@@ -257,7 +227,7 @@ void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
   if (!l.live_sel_data) {
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
-    if (g.counts && g.counts->HasWinners()) {
+    if (g.reads_winners) {
       l.winner_reader = &g.counts->NewReader();
     } else if (g.counts) {
       l.run_writer = &g.counts->NewWriter();
@@ -279,7 +249,10 @@ void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
     const auto& sub = g.reader[l.unit.seg];
     l.doc_cursor = l.unit.rows.begin;
     l.doc_end = l.unit.rows.end;
-    l.group_end = 0;
+    if (g.counts) {
+      SDB_ASSERT(l.unit.rg_end == l.unit.rg_begin + 1);
+      l.first_window = g.segments[l.unit.seg].FirstWindow(l.unit.rg_begin);
+    }
     l.counted_end = g.units.FirstRow(l.claimed_run);
     l.counted_rows = g.units.RowsBefore(l.claimed_run);
     l.has_mask = static_cast<bool>(sub.Deleted());

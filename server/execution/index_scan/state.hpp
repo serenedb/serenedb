@@ -422,7 +422,12 @@ enum class FetchedCopy : uint8_t {
 };
 
 struct ScanSegment {
+  size_t FirstWindow(uint32_t rg) const noexcept {
+    return first_window + groups.Begin(rg) / STANDARD_VECTOR_SIZE + rg;
+  }
+
   SegmentRowGroups groups;
+  size_t first_window = 0;
   irs::BlockingOnce prepare;
   std::optional<irs::detail::SegmentFolds> folds;
   bool skips = false;
@@ -541,6 +546,9 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool NumbersRows() const noexcept {
     return numbering_output_idx != duckdb::DConstants::INVALID_INDEX;
   }
+  bool TakesAnyHint() const noexcept {
+    return !in_order && !sampling.do_system_sample && !NumbersRows();
+  }
 
   std::vector<irs::ColumnstoreProjection> cs_projections;
   std::vector<duckdb::idx_t> lookup_projected_columns;
@@ -566,10 +574,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   std::vector<ColFilter> col_filters;
   irs::GroupCounts* counts = nullptr;
+  bool reads_winners = false;
   irs::TopGroups* trial = nullptr;
   std::vector<uint32_t> first_units;
   std::atomic<size_t> next_first_unit{0};
-  std::vector<std::vector<size_t>> first_windows;
   std::vector<ColFilter> dual_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
@@ -708,12 +716,17 @@ struct RowGroupCheck {
 struct RowGroupChecks {
   std::vector<RowGroupCheck> columns;
   std::vector<MultiColumnCheck> multi;
+  const irs::GroupCounts* winners = nullptr;
+  const ScanSegment* segment = nullptr;
 
   void Clear() noexcept {
     columns.clear();
     multi.clear();
+    winners = nullptr;
   }
-  bool Empty() const noexcept { return columns.empty() && multi.empty(); }
+  bool Empty() const noexcept {
+    return columns.empty() && multi.empty() && !winners;
+  }
 };
 
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
@@ -806,9 +819,7 @@ struct ColScanLocalState final : public ScanLocalState {
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
-  uint64_t group_begin = 0;
-  uint64_t group_end = 0;
-  size_t group_window = 0;
+  size_t first_window = 0;
   irs::HashRunWriter* run_writer = nullptr;
   irs::WinnerReader* winner_reader = nullptr;
 };
@@ -886,8 +897,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);
-void BuildRowGroupChecks(const ScanGlobalState& g,
-                         const irs::SegmentView& col_reader,
+void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,
                          std::span<const irs::ColFilterSpec> active,
                          duckdb::ClientContext& context,
                          irs::ColFilterStateCache& states,
@@ -897,7 +907,6 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
-bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg);
 void LeaveFirstUnit(ScanGlobalState& g, ScanLocalState& l, uint64_t row);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);

@@ -294,11 +294,8 @@ class ColumnReader {
   bool ListsValues(size_t block, const ScanColumn& column) const noexcept {
     return Functions(block, column).distinct_values != nullptr;
   }
-  bool SelectsByMask(size_t block, const ScanColumn& column) const noexcept {
-    return Functions(block, column).select_mask != nullptr;
-  }
-  bool FiltersByMask(size_t block, const ScanColumn& column) const noexcept {
-    return Functions(block, column).filter_mask != nullptr;
+  bool RepeatsRuns(size_t block, const ScanColumn& column) const noexcept {
+    return Functions(block, column).repeat_runs != nullptr;
   }
 
   std::optional<codecs::DistinctScan> DistinctValues(
@@ -306,7 +303,7 @@ class ColumnReader {
     duckdb::TableFilterState* filter_state, duckdb::Vector& result) const;
 
   void MarkChanges(ScanState& s, RunWindow& window) const;
-  uint64_t SelectMask(ScanState& s, const RunWindow& window,
+  uint64_t RepeatRuns(ScanState& s, const RunWindow& window,
                       duckdb::Vector& result,
                       duckdb::idx_t result_offset) const;
 
@@ -329,12 +326,6 @@ class ColumnReader {
                                      duckdb::TableFilterState& filter_state,
                                      NullCheckKind null_check,
                                      duckdb::Vector& result) const;
-
-  virtual codecs::MaskedRows FilterMask(ScanState& s, uint64_t row,
-                                        uint32_t first_bit, uint32_t bits,
-                                        uint64_t* mask,
-                                        duckdb::TableFilterState& filter_state,
-                                        bool may_decline = false) const;
 
   class PointReader;
 
@@ -592,10 +583,6 @@ class ColumnReader {
                      duckdb::Vector& out, duckdb::idx_t at) const;
   void OpenScanSegment(ScanState& s) const;
   void OpenAt(ScanState& s, uint64_t row) const;
-  const uint64_t* ReturnedValidity(ScanState& s, uint64_t begin,
-                                   uint64_t end) const;
-  void ReadValidity(ScanState& s, uint64_t row, duckdb::idx_t count,
-                    uint64_t* valid) const;
   void NoteDifferentRows(size_t block, uint64_t rows) const;
   void SkipTo(ScanState& s, uint64_t row) const;
   void SkipValidity(ScanState& s, duckdb::idx_t count) const;

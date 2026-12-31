@@ -50,7 +50,7 @@ struct MultiColumnCheck {
   std::vector<duckdb::BaseStatistics> stats;
 };
 
-struct MaskPause {
+struct WindowPause {
   uint64_t end = 0;
   uint64_t length = 0;
 };
@@ -64,7 +64,7 @@ class FullScanner {
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
               bool share_payloads, double read_share = 0,
               std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr,
-              MaskPause pause = {});
+              WindowPause pause = {});
   ~FullScanner();
 
   FullScanner(const FullScanner&) = delete;
@@ -102,7 +102,7 @@ class FullScanner {
     return _selection;
   }
 
-  MaskPause PauseFrom(uint64_t row) const noexcept;
+  WindowPause PauseFrom(uint64_t row) const noexcept;
   bool DistinctIsDue(uint64_t row) const noexcept {
     return row >= _distinct_from;
   }

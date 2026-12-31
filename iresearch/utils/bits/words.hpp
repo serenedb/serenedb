@@ -108,34 +108,6 @@ inline IRS_FORCE_INLINE uint64_t CompressBits(uint64_t bits,
 #endif
 }
 
-class BitAppender {
- public:
-  explicit BitAppender(uint64_t* words) noexcept
-    : _begin{words}, _words{words} {}
-
-  IRS_FORCE_INLINE void Append(uint64_t bits, uint32_t count) noexcept {
-    _open |= bits << _filled;
-    *_words = _open;
-    const auto rest = bits >> 1 >> (63 - _filled);
-    _filled += count;
-    const bool full = _filled > 63;
-    _open = full ? rest : _open;
-    _words += full;
-    _filled &= 63;
-  }
-
-  uint32_t Finish() noexcept {
-    *_words = _open;
-    return static_cast<uint32_t>(_words - _begin) * 64 + _filled;
-  }
-
- private:
-  const uint64_t* _begin;
-  uint64_t* _words;
-  uint64_t _open = 0;
-  uint32_t _filled = 0;
-};
-
 inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__
@@ -166,21 +138,6 @@ inline uint64_t CountBits(const uint64_t* IRS_RESTRICT words,
     total += static_cast<uint64_t>(std::popcount(words[w]));
   }
   return total;
-}
-
-inline IRS_FORCE_INLINE void SetBitRange(uint64_t* words, uint32_t begin,
-                                         uint32_t end) noexcept {
-  constexpr auto kBits = BitsRequired<uint64_t>();
-  SDB_ASSERT(begin < end);
-  const auto first = begin / kBits;
-  const auto last = (end - 1) / kBits;
-  if (first == last) {
-    words[first] |= HeadMask(begin) & TailMask(end);
-    return;
-  }
-  words[first] |= HeadMask(begin);
-  std::fill(words + first + 1, words + last, ~uint64_t{0});
-  words[last] |= TailMask(end);
 }
 
 inline IRS_FORCE_INLINE uint64_t CountBitRange(

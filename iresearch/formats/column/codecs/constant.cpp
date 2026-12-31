@@ -34,7 +34,6 @@
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint.hpp"
-#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -249,29 +248,17 @@ DistinctScan DistinctValues(const ColumnSegment& segment,
   return {.values = 1, .rows = rows, .different = 1};
 }
 
-template<typename T>
-MaskedRows FilterMask(const ColumnSegment& segment, ColumnScanState& state,
-                      uint32_t, uint32_t bits,
-                      duckdb::TableFilterState* filter_state, const uint64_t*,
-                      uint64_t* mask) {
-  duckdb::SelectionVector accepted;
-  idx_t accepted_count = filter_state != nullptr;
-  if (filter_state) {
-    duckdb::Vector value{segment.column.Type(segment.stats.GetType()), 1};
-    Scan<T>(segment, state, 1, value, 0,
-            duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-    filter_state->executor->FilterSelection(accepted, value, 1, accepted_count);
-  }
-  std::fill_n(mask, (bits + 63) / 64,
-              accepted_count == 0 ? uint64_t{0} : ~uint64_t{0});
+MarkedRows MarkChanges(const ColumnSegment& segment, ColumnScanState&,
+                       uint32_t rows, uint64_t* changes) {
+  std::fill_n(changes, (rows + 63) / 64, uint64_t{0});
   return {.known_until = segment.count, .same_until = segment.count};
 }
 
 template<typename T>
-uint64_t SelectMask(const ColumnSegment& segment, ColumnScanState& state,
-                    const uint64_t*, const PickedRows& picked,
-                    duckdb::Vector& result, idx_t result_offset) {
-  Scan<T>(segment, state, picked.count, result, result_offset,
+uint64_t RepeatRuns(const ColumnSegment& segment, ColumnScanState& state,
+                    const uint64_t*, idx_t count, duckdb::Vector& result,
+                    idx_t result_offset) {
+  Scan<T>(segment, state, count, result, result_offset,
           duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
   return segment.count;
 }
@@ -282,10 +269,10 @@ constexpr DecompressionFunction kDecompression{
   .scan = Scan<T>,
   .select = Select<T>,
   .filter = Filter<T>,
-  .filter_mask = FilterMask<T>,
-  .select_mask = SelectMask<T>,
   .fetch_rows = FetchRows<T>,
   .distinct_values = DistinctValues<T>,
+  .mark_changes = MarkChanges,
+  .repeat_runs = RepeatRuns<T>,
   .validity = kStored<T> ? CompressionValidity::NoValidityRequired
                          : CompressionValidity::RequiresValidity,
   .filters_only_selected = true,

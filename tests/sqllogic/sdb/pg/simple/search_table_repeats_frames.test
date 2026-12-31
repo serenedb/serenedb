@@ -126,8 +126,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=4, rows=4058) Projections: 42
           HASH_GROUP_BY (est=4, rows=4058) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=5, rows=4059) Projections: CAST(a AS SMALLINT), b
-              TABLE_SCAN (est=5, rows=4059) Table: rep_frames; Projections: a, b
+            PROJECTION (est=5, rows=14045) Projections: CAST(a AS SMALLINT), b
+              TABLE_SCAN (est=5, rows=14045) Table: rep_frames; Projections: a, b
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: a; Check: (a % 7) = 3}

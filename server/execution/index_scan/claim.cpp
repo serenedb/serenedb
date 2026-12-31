@@ -644,19 +644,18 @@ bool KnowsDifferentRows(const ScanGlobalState& g) {
 }
 
 uint64_t CountDifferentRows(const ScanGlobalState& g) {
-  const bool one_column = g.cs_projections.size() == 1;
+  const bool alone = g.cs_projections.size() == 1;
   uint64_t rows = 0;
   for (const auto seg : g.segment_order) {
     const auto& sub = g.reader[seg];
-    const bool lists_values = one_column && !sub.HasDeletes();
     uint64_t different = 1;
     for (const auto& projection : g.cs_projections) {
       const auto* column =
         sub.Column(static_cast<irs::field_id>(projection.column_id));
       if (column) {
-        different += projection.IsExtract()
+        different += projection.IsExtract() || sub.HasDeletes()
                        ? sub.Docs()
-                       : column->DifferentRows(lists_values);
+                       : column->DifferentRows(alone);
       }
     }
     rows += std::min<uint64_t>(different, sub.Docs());

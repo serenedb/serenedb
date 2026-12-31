@@ -37,7 +37,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   }
   const auto read_share = l.scanner ? l.scanner->ReadShare() : 0;
   const auto pause =
-    l.scanner ? l.scanner->PauseFrom(l.doc_cursor) : MaskPause{};
+    l.scanner ? l.scanner->PauseFrom(l.doc_cursor) : WindowPause{};
   if (l.scanner && l.scanner_seg != l.unit.seg && !g.Ordered()) {
     l.full_scanners[l.scanner_seg].reset();
   }

@@ -790,10 +790,7 @@ idx_t RadixHTConfig::SinkCapacity() const {
 }
 
 struct LookupRest {
-  static constexpr idx_t LONG_PAUSE = 16;
-
-  idx_t next_pause = 1;
-  idx_t longest_pause = LONG_PAUSE;
+  idx_t length = 1;
   idx_t tables_left = 0;
 };
 
@@ -1122,6 +1119,7 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
 
 static void AdaptLookups(RadixHTLocalSinkState& lstate) {
   static constexpr double MOST_NEW_PART = 0.95;
+  static constexpr idx_t FIRST_LONG_REST = 16;
   auto& ht = *lstate.ht;
   auto& rest = lstate.lookup_rest;
   if (rest.tables_left != 0) {
@@ -1137,12 +1135,12 @@ static void AdaptLookups(RadixHTLocalSinkState& lstate) {
     return;
   }
   if (ht.SkipsLookups()) {
-    rest.next_pause = LookupRest::LONG_PAUSE;
-    rest.longest_pause = DConstants::INVALID_INDEX;
+    rest.length = FIRST_LONG_REST;
+  } else if (rest.length != 1) {
+    rest.length *= 2;
   }
   ht.SkipLookups();
-  rest.tables_left = rest.next_pause;
-  rest.next_pause = std::min(2 * rest.next_pause, rest.longest_pause);
+  rest.tables_left = rest.length;
 }
 
 static idx_t EstimatesOfLimit(const idx_t threads, const double input_rows) {

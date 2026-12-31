@@ -671,21 +671,24 @@ void PackRuns(const uint64_t* kept, uint32_t count, const U* runs,
 template<typename U, typename T>
 uint32_t SelectFewRuns(const uint64_t* ended, std::span<const uint64_t> mask,
                        size_t count, const U* values, T* out) noexcept {
-  const ptrdiff_t at_once = count < mask.size() ? 2 : 4;
+  const auto words = mask.size();
+  const ptrdiff_t at_once = 4 * count < words ? 0 : count < words ? 2 : 4;
   const auto* const stop = out + count;
   uint32_t run = 0;
-  for (size_t word = 0; word != mask.size(); ++word) {
+  for (size_t word = 0; word != words; ++word) {
     const auto own = ended[word];
     auto rows = mask[word];
-    const ptrdiff_t picked = std::popcount(rows);
-    const auto written =
-      stop - out < at_once ? picked : std::max(picked, at_once);
-    for (ptrdiff_t i = 0; i < written; ++i) {
-      const auto before = own & (rows ^ (rows - 1)) >> 1;
-      out[i] = std::bit_cast<T>(values[run + std::popcount(before)]);
-      rows &= rows - 1;
+    if (at_once != 0 || rows != 0) {
+      const ptrdiff_t picked = std::popcount(rows);
+      const auto written =
+        stop - out < at_once ? picked : std::max(picked, at_once);
+      for (ptrdiff_t i = 0; i < written; ++i) {
+        const auto before = own & (rows ^ (rows - 1)) >> 1;
+        out[i] = std::bit_cast<T>(values[run + std::popcount(before)]);
+        rows &= rows - 1;
+      }
+      out += picked;
     }
-    out += picked;
     run += std::popcount(own);
   }
   return run;
@@ -702,10 +705,13 @@ uint32_t SelectRuns(const uint64_t* ended, std::span<const uint64_t> mask,
     return (ended[word] & ~mask[word]) != 0;
   };
   size_t dead = 0;
-  for (const auto rows : mask) {
-    dead += rows == 0;
+  uint64_t left_out = 0;
+  for (size_t word = 0; word != mask.size(); ++word) {
+    dead += mask[word] == 0;
+    left_out |= ended[word] & ~mask[word];
   }
-  if (count < kFewRows * (mask.size() - dead)) {
+  if (4 * count < mask.size() ||
+      (left_out != 0 && count < kFewRows * (mask.size() - dead))) {
     return SelectFewRuns(ended, mask, count, values, out);
   }
   const bool stretches = kWordsPerDead * dead >= mask.size();

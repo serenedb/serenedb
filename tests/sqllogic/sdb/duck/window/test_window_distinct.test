@@ -332,3 +332,8 @@ ORDER BY i
 9	NULL	1
 NULL	b	1
 NULL	NULL	0
+
+query
+SELECT count(*) FROM (SELECT list(DISTINCT x) OVER w AS firsts, list(x) OVER w AS every_x FROM (SELECT i, i * 7919 % 41 AS x FROM range(41) AS r(i)) WINDOW w AS (ORDER BY i)) WHERE firsts <> every_x;
+----
+0

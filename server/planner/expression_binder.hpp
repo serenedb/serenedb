@@ -427,6 +427,8 @@ class ExpressionBinder {
   BindResult BindUnsupportedExpression(ParsedExpression& expr, idx_t depth,
                                        int errcode, const std::string& message);
 
+  bool IsCastToType(const FunctionExpression& call,
+                    const FoundFunctions& found);
   FoundFunctions FindFunctions(FunctionExpression& function);
   bool CallReturnsSet(const FunctionExpression& function,
                       std::span<const sdb::catalog::Object* const> routines,

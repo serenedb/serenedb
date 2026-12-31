@@ -33,6 +33,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/rights/rights.hpp"
+#include "server/catalog/secret/secret.hpp"
 #include "server/catalog/session.hpp"
 #include "server/catalog/statement/role.hpp"
 #include "server/parser/info/grant.hpp"
@@ -53,6 +54,7 @@ using sdb::catalog::NameSet;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
 using sdb::catalog::RightsOf;
+using sdb::catalog::SecretsOf;
 
 namespace {
 
@@ -161,7 +163,13 @@ std::vector<Oid> ObjectsOf(Binder& binder, const GrantInfo& info) {
                       ERR_MSG("\"", found.object->header.name, "\" is ",
                               composite ? "a composite type" : "an index"));
     }
-    objects.push_back(found.object->header.oid);
+    auto oid = found.object->header.oid;
+    if (info.type == ObjectType::Secret && sdb::catalog::IsSession(oid)) {
+      oid =
+        GetSecretByName(binder.context, SecretsOf::InstanceOnly, name.name.name)
+          ->header.oid;
+    }
+    objects.push_back(oid);
   }
   DropRepeated(objects);
   return objects;

@@ -12,7 +12,7 @@ SET perfect_ht_threshold=0
 statement ok
 PRAGMA disable_optimizer
 
-# Inverse of MurmurHash64: a key whose hash is any chosen value
+# Inverse of hash() for a BIGINT: a key whose hash is any chosen value
 statement ok
 CREATE MACRO fold32(x) AS xor(x, x >> 32)
 

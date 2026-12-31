@@ -28,6 +28,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -65,6 +66,7 @@ enum class BlockCodec : uint8_t {
   ZLIB,
 };
 
+std::string_view BlockCodecName(BlockCodec codec);
 std::optional<BlockCodec> ParseBlockCodecOption(
   const std::string& value, std::initializer_list<BlockCodec> allowed,
   std::string_view format);

@@ -61,6 +61,7 @@
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/operator/set.hpp"
 #include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 #include "server/planner/operator/top_n.hpp"
 #include "server/planner/operator/trigger.hpp"
 #include "server/planner/operator/unnest.hpp"
@@ -242,6 +243,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalPositionalJoin>(op));
     case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
       return CreatePlan(downCast<LogicalLookupJoin>(op));
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
+      return CreatePlan(downCast<LogicalSpatialJoin>(op));
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:

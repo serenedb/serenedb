@@ -24,8 +24,7 @@
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -39,17 +38,17 @@
 #include "server/formats/parquet/crypto.hpp"
 #include "server/formats/parquet/decimal_utils.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
+#include "server/formats/parquet/decoder/buffered_impl.hpp"
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/file_metadata_cache.hpp"
+#include "server/formats/parquet/fixed_bytes.hpp"
 #include "server/formats/parquet/float16.hpp"
 #include "server/formats/parquet/reader.hpp"
 #include "server/formats/parquet/reader/boolean.hpp"
 #include "server/formats/parquet/reader/callback.hpp"
-#include "server/formats/parquet/reader/interval.hpp"
 #include "server/formats/parquet/reader/null.hpp"
 #include "server/formats/parquet/reader/string.hpp"
 #include "server/formats/parquet/reader/templated.hpp"
-#include "server/formats/parquet/reader/uuid.hpp"
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/formats/parquet/timestamp.hpp"
@@ -1143,6 +1142,14 @@ static_assert(ParquetTimeLogicalType(ParquetExtraTypeInfo::UNIT_MS) !=
 static_assert(ParquetTimeLogicalType(ParquetExtraTypeInfo::UNIT_MICROS) !=
               LogicalTypeId::TIME_NS);
 
+static hugeint_t ParquetBytesToUUID(const ParquetUUIDBytes& input) {
+  return BaseUUID::FromBlob(input.bytes);
+}
+
+static interval_t ParquetBytesToInterval(const ParquetIntervalBytes& input) {
+  return Interval::FromMonthDayMillis(input.bytes);
+}
+
 std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
   const ParquetReader& reader, const ParquetColumnSchema& schema) {
   switch (schema.type.id()) {
@@ -1275,9 +1282,13 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
                           ERR_MSG("Unrecognized Parquet type for Decimal"));
       }
     case LogicalTypeId::UUID:
-      return std::make_unique<UUIDColumnReader>(reader, schema);
+      return std::make_unique<
+        CallbackColumnReader<ParquetUUIDBytes, hugeint_t, ParquetBytesToUUID>>(
+        reader, schema);
     case LogicalTypeId::INTERVAL:
-      return std::make_unique<IntervalColumnReader>(reader, schema);
+      return std::make_unique<CallbackColumnReader<
+        ParquetIntervalBytes, interval_t, ParquetBytesToInterval>>(reader,
+                                                                   schema);
     case LogicalTypeId::SQLNULL:
       return std::make_unique<NullColumnReader>(reader, schema);
     default:

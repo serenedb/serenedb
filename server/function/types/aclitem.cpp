@@ -54,22 +54,19 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters& parameters) {
   const auto& view =
     irs::utils::downCast<AclitemInputState>(*parameters.local_state).view;
-  bool converted = true;
   std::string text;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    source, result, count,
-    [&](const duckdb::string_t& input) -> std::optional<duckdb::string_t> {
+  return irs::pg::ConvertValues<duckdb::string_t, duckdb::string_t>(
+    source, result, count, parameters,
+    [&](const duckdb::string_t& input, duckdb::string_t& acl) {
       catalog::Grant grant;
-      if (auto error = ParseAcl(input.AsView(), view, false, grant)) {
-        InputError(std::move(*error), parameters);
-        converted = false;
-        return std::nullopt;
+      auto error = ParseAcl(input.AsView(), view, false, grant);
+      if (!error) {
+        text.clear();
+        AppendAcl(text, grant, view);
+        acl = duckdb::StringVector::AddString(result, text);
       }
-      text.clear();
-      AppendAcl(text, grant, view);
-      return duckdb::StringVector::AddString(result, text);
+      return error;
     });
-  return converted;
 }
 
 duckdb::BoundCastInfo BindAclitemInput(duckdb::BindCastInput& input,

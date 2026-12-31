@@ -43,15 +43,8 @@ class BlobCopyEncoder final : public CopyRowsEncoder {
 };
 
 struct WriteBlobBindData final : public CopyRowsBindData {
-  FileCompressionType compression_type = FileCompressionType::AUTO_DETECT;
-  std::optional<int64_t> compression_level;
-
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext&) const final {
     return std::make_unique<BlobCopyEncoder>();
-  }
-  FileCompressionType Compression() const final { return compression_type; }
-  std::optional<int64_t> CompressionLevel() const final {
-    return compression_level;
   }
 };
 
@@ -76,9 +69,9 @@ std::unique_ptr<FunctionData> WriteBlobBind(
     }
   }
   auto compression = ParseCompressionOptions(input.info.options);
-  result->compression_type = std::move(compression.file);
+  result->compression = std::move(compression.file);
   result->compression_level = compression.level;
-  AppendCompressionExtension(input.file_extension, result->compression_type);
+  AppendCompressionExtension(input.file_extension, result->compression);
 
   return std::move(result);
 }

@@ -532,7 +532,9 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::ColScan: {
-      result = std::make_unique<ColScanLocalState>();
+      auto l = std::make_unique<ColScanLocalState>();
+      l->next_chunk = g.first_chunk;
+      result = std::move(l);
       break;
     }
     case ScanShape::Stream: {

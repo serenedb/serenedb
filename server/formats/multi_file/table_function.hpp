@@ -16,7 +16,9 @@
 #include <span>
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/copy/from.hpp"
 #include "server/formats/multi_file/adaptive_filter_cache.hpp"
@@ -80,6 +82,7 @@ struct TableFunctionFileBindInput {
   //! when it is part of one, the path it was given otherwise
   static OpenFileInfo GetFile(ClientContext& context,
                               const TableFunctionBindInput& input);
+  static Utf8Validation GetUtf8Validation(const TableFunctionBindInput& input);
 };
 
 //! What the multi-file scan tells the initialization of the single-file
@@ -592,6 +595,14 @@ class TableFunctionMultiFileWrapper {
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
     TableFunction single_file_function,
     TableFunctionMultiFileSettings settings);
+  template<typename FORMAT>
+  static std::unique_ptr<FunctionData> MultiFileBindFormat(
+    ClientContext& context, TableFunctionBindInput& input,
+    std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
+    return MultiFileBindWith(context, input, return_types, names,
+                             FORMAT::GetSingleFileFunction(),
+                             FORMAT::GetMultiFileSettings());
+  }
 
   //! Binds a COPY ... FROM over the wrapped function - assign this to
   //! CopyFunction::copy_from_bind, together with the wrapped multi-file
@@ -608,8 +619,18 @@ class TableFunctionMultiFileWrapper {
     ClientContext& context, CopyFromFunctionBindInput& input,
     std::vector<Identifier>& expected_names,
     std::vector<LogicalType>& expected_types,
-    TableFunction single_file_function,
-    TableFunctionMultiFileSettings settings);
+    TableFunction single_file_function, TableFunctionMultiFileSettings settings,
+    std::span<const BlockCodec> block_codecs);
+  template<typename FORMAT>
+  static std::unique_ptr<FunctionData> MultiFileBindCopyFormat(
+    ClientContext& context, CopyFromFunctionBindInput& input,
+    std::vector<Identifier>& expected_names,
+    std::vector<LogicalType>& expected_types) {
+    return MultiFileBindCopyWith(context, input, expected_names, expected_types,
+                                 FORMAT::GetSingleFileFunction(),
+                                 FORMAT::GetMultiFileSettings(),
+                                 FORMAT::BLOCK_CODECS);
+  }
 
   static std::unique_ptr<FunctionData> MultiFileBindCopyRules(
     ClientContext& context, CopyFromFunctionBindInput& input,

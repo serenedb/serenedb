@@ -27,15 +27,6 @@
 
 namespace duckdb {
 
-static void UpdateClustered(const aggregate_cluster_update_t update,
-                            const ClusteredAggr& clustered,
-                            DataChunk& arguments, AggregateInputData& input) {
-  input.clustered = &clustered;
-  update(arguments.data.data(), input, arguments.ColumnCount(), clustered,
-         arguments.size());
-  input.clustered = nullptr;
-}
-
 void AggregateRuns::Update(const BoundAggregateFunction& function,
                            DataChunk& arguments, AggregateInputData& input,
                            const data_ptr_t state) {
@@ -43,7 +34,8 @@ void AggregateRuns::Update(const BoundAggregateFunction& function,
   if (const auto update = function.GetStateClusterUpdateCallback()) {
     ClusteredAggr clustered;
     clustered.SetSingleRun(state, count);
-    UpdateClustered(update, clustered, arguments, input);
+    update(arguments.data.data(), input, arguments.ColumnCount(), clustered,
+           count);
     return;
   }
   Vector states(Value::POINTER(CastPointerToValue(state)), count_t(count));
@@ -63,7 +55,8 @@ void AggregateRuns::Update(const BoundAggregateFunction& function,
   if (const auto update = function.GetStateClusterUpdateCallback()) {
     ClusteredAggr clustered;
     clustering.BuildRuns(clustered, starts.data(), count, states.data(), 0);
-    UpdateClustered(update, clustered, arguments, input);
+    update(arguments.data.data(), input, arguments.ColumnCount(), clustered,
+           rows);
     return;
   }
   auto* const pointers = FlatVector::GetDataMutable<data_ptr_t>(row_states);

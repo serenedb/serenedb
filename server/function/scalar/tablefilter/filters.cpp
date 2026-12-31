@@ -17,7 +17,10 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
+#include "server/function/scalar/tablefilter/runtime_filter.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -133,6 +136,39 @@ std::unique_ptr<Expression> CreateDynamicFilterExpression(
   arguments.push_back(std::move(input));
   return std::make_unique<BoundFunctionExpression>(
     BoundScalarFunction(function), std::move(arguments), std::move(bind_data));
+}
+
+idx_t KeepNullRows(const VectorValidityIterator& keys,
+                   const SelectionVector& sel, const SelectionVector& found,
+                   idx_t found_count, SelectionVector& rows, idx_t count) {
+  idx_t next = 0;
+  idx_t kept = 0;
+  for (idx_t i = 0; i < count; i++) {
+    const bool is_found =
+      next < found_count && found.get_index_unsafe(next) == i;
+    next += is_found;
+    const auto row = sel.get_index(i);
+    rows.AppendIf(kept, row, is_found | !keys.IsValid(row));
+  }
+  return kept;
+}
+
+ScalarFunction MakeTableFilterFunction(const char* name,
+                                       const LogicalType& input_type,
+                                       init_local_state_t init,
+                                       scalar_function_select_t select,
+                                       propagate_filter_t prune,
+                                       function_serialize_t serialize) {
+  ScalarFunction func(name, {input_type}, LogicalType::BOOLEAN, nullptr,
+                      TableFilterFunctions::Bind);
+  func.GetSignature().GetParameter(0).SetName("col");
+  func.SetInitStateCallback(init);
+  func.SetSelectCallback(select);
+  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  func.SetFilterPruneCallback(prune);
+  func.SetSerializeCallback(serialize);
+  func.SetToStringCallback(TableFilterFunctionToString);
+  return func;
 }
 
 std::string TableFilterFunctionToString(FunctionToStringInput& input) {

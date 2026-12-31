@@ -14,18 +14,32 @@
 #include <utility>
 
 #include "iresearch/runtime/runtime.hpp"
-#include "server/formats/arrow/ipc/file_stream_reader.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 #include "server/formats/rows/stream.hpp"
 
 namespace duckdb::ext_arrow {
 
-std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
+FileIPCStreamFactory::FileIPCStreamFactory(ClientContext& context,
+                                           OpenFileInfo file)
+  : allocator(BufferAllocator::Get(context)),
+    fs(FileSystem::GetFileSystem(context)),
+    scheduler(irs::Runtime::Get().Scheduler()),
+    context(context),
+    file(std::move(file)) {
+  auto stream = FindRowStream(context, this->file.path);
+  if (stream && stream->Viewable()) {
+    host = std::move(stream);
+  }
+  reader = OpenReader();
+}
+
+std::unique_ptr<ArrowArrayStreamWrapper> FileIPCStreamFactory::ProduceStream(
   std::span<const idx_t> columns) {
   if (!reader) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("IpcStreamReader was not initialized or was already moved"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("IpcStreamReader was already moved"));
   }
 
   if (!columns.empty()) {
@@ -37,34 +51,12 @@ std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
   return out;
 }
 
-void ArrowIPCStreamFactory::GetSchema(ArrowSchema& schema) {
+void FileIPCStreamFactory::GetSchema(ArrowSchema& schema) {
   if (!reader) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("IpcStreamReader is no longer valid"));
   }
   ArrowSchemaCopy(*reader->GetBaseSchema(), schema);
-}
-
-FileIPCStreamFactory::FileIPCStreamFactory(ClientContext& context,
-                                           OpenFileInfo file)
-  : ArrowIPCStreamFactory(BufferAllocator::Get(context)),
-    fs(FileSystem::GetFileSystem(context)),
-    scheduler(irs::Runtime::Get().Scheduler()),
-    context(context),
-    file(std::move(file)) {
-  auto stream = FindRowStream(context, this->file.path);
-  if (stream && stream->Viewable()) {
-    host = std::move(stream);
-  }
-}
-
-void FileIPCStreamFactory::InitReader() {
-  if (reader) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("ArrowArrayStream or IpcStreamReader already initialized"));
-  }
-  reader = OpenReader();
 }
 
 std::unique_ptr<IPCFileStreamReader> FileIPCStreamFactory::OpenReader() const {

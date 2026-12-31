@@ -46,33 +46,6 @@ namespace duckdb {
 using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
 
-class ParquetPagePayloadBuffer : public AsyncWriteBuffer {
- public:
-  ParquetPagePayloadBuffer(idx_t size_p,
-                           std::unique_ptr<MemoryStream> temp_writer_p,
-                           AllocatedData compressed_buf_p)
-    : size(size_p),
-      temp_writer(std::move(temp_writer_p)),
-      compressed_buf(std::move(compressed_buf_p)) {
-    D_ASSERT(temp_writer || compressed_buf.IsSet());
-  }
-
-  data_ptr_t Ptr() override {
-    if (compressed_buf.IsSet()) {
-      return compressed_buf.get();
-    }
-    D_ASSERT(temp_writer);
-    return temp_writer->GetData();
-  }
-
-  idx_t Size() const override { return size; }
-
- private:
-  idx_t size;
-  std::unique_ptr<MemoryStream> temp_writer;
-  AllocatedData compressed_buf;
-};
-
 static PageWriteInformation CreateDictionaryPageWriteInformation(
   idx_t uncompressed_size, idx_t row_count) {
   PageWriteInformation write_info;
@@ -515,9 +488,20 @@ void PrimitiveColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
         write_info.compressed_size + ParquetCrypto::FRAMING_BYTES);
     }
     write_info.prepared_header = writer.PrepareWrite(write_info.page_header);
-    write_info.prepared_payload = std::make_unique<ParquetPagePayloadBuffer>(
-      write_info.compressed_size, std::move(write_info.temp_writer),
-      std::move(write_info.compressed_buf));
+    D_ASSERT(write_info.temp_writer || write_info.compressed_buf.IsSet());
+    D_ASSERT(write_info.compressed_data ==
+             (write_info.compressed_buf.IsSet()
+                ? write_info.compressed_buf.get()
+                : write_info.temp_writer->GetData()));
+    const auto hold =
+      [&]<typename OWNER>(OWNER& owner) -> std::unique_ptr<AsyncWriteBuffer> {
+      return std::make_unique<HeldPayload<OWNER>>(std::move(owner),
+                                                  write_info.compressed_data,
+                                                  write_info.compressed_size);
+    };
+    write_info.prepared_payload = write_info.compressed_buf.IsSet()
+                                    ? hold(write_info.compressed_buf)
+                                    : hold(write_info.temp_writer);
   }
 }
 
@@ -597,32 +581,6 @@ idx_t PrimitiveColumnWriter::DictionarySize(PrimitiveColumnWriterState& state) {
 }
 
 void PrimitiveColumnWriter::WriteDictionary(
-  PrimitiveColumnWriterState& state, std::unique_ptr<MemoryStream> temp_writer,
-  idx_t row_count) {
-  D_ASSERT(temp_writer);
-  D_ASSERT(temp_writer->GetPosition() > 0);
-
-  auto write_info =
-    CreateDictionaryPageWriteInformation(temp_writer->GetPosition(), row_count);
-  write_info.temp_writer = std::move(temp_writer);
-
-  // compress the contents of the dictionary page
-  CompressPage(*write_info.temp_writer, write_info.compressed_size,
-               write_info.compressed_data, write_info.compressed_buf);
-  write_info.page_header.compressed_page_size =
-    UnsafeNumericCast<int32_t>(write_info.compressed_size);
-
-  if (write_info.compressed_buf.IsSet()) {
-    // if the data has been compressed, we no longer need the uncompressed data
-    D_ASSERT(write_info.compressed_buf.get() == write_info.compressed_data);
-    write_info.temp_writer.reset();
-  }
-
-  // insert the dictionary page as the first page to write for this column
-  state.write_info.insert(state.write_info.begin(), std::move(write_info));
-}
-
-void PrimitiveColumnWriter::WriteDictionary(
   PrimitiveColumnWriterState& state, PrimitiveDictionaryTargetData target_data,
   idx_t row_count) {
   D_ASSERT(target_data.data.IsSet());
@@ -650,35 +608,13 @@ void PrimitiveColumnWriter::WriteDictionary(
 
 idx_t PrimitiveColumnWriter::FinalizeSchema(
   std::vector<duckdb_parquet::SchemaElement>& schemas) {
-  idx_t schema_idx = schemas.size();
-
-  auto& schema = column_schema;
-  schema.SetSchemaIndex(schema_idx);
-
-  auto& repetition_type = schema.repetition_type;
-  auto& name = schema.name;
-  auto& field_id = schema.field_id;
-  auto& type = schema.type;
-  auto allow_geometry = schema.allow_geometry;
-
-  duckdb_parquet::SchemaElement schema_element;
-  schema_element.type = ParquetWriter::DuckDBTypeToParquetType(
-    type, writer.WriteTimestampAsInt96());
-  schema_element.repetition_type = repetition_type;
-  schema_element.__isset.num_children = false;
-  schema_element.__isset.type = true;
-  schema_element.__isset.repetition_type = true;
-  schema_element.name = writer.KeepString(name);
-  if (field_id.IsValid()) {
-    schema_element.__isset.field_id = true;
-    schema_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
-  }
-  writer.SetSchemaProperties(
-    type, schema_element, allow_geometry, writer.GetContext(),
-    writer.WriteTimestampAsInt96(), writer.TimestampIsAdjustedToUTC());
-  schemas.push_back(schema_element);
-
   D_ASSERT(child_writers.empty());
+  auto& schema_element = AddSchemaElement(schemas);
+  schema_element.__set_type(ParquetWriter::DuckDBTypeToParquetType(
+    Type(), writer.WriteTimestampAsInt96()));
+  writer.SetSchemaProperties(
+    Type(), schema_element, column_schema.allow_geometry, writer.GetContext(),
+    writer.WriteTimestampAsInt96(), writer.TimestampIsAdjustedToUTC());
   return 1;
 }
 

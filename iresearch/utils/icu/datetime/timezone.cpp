@@ -209,10 +209,7 @@ void SimpleTimeZone::GetOffset(int64_t millis, int32_t& raw_offset_out,
   dst_offset_out = GetOffsetForFields(year, month, dom, dow, mid) - raw_offset;
 }
 
-void SimpleTimeZone::GetOffsetFromLocal(int64_t millis,
-                                        LocalOption non_existing,
-                                        LocalOption duplicated,
-                                        int32_t& raw_offset_out,
+void SimpleTimeZone::GetOffsetFromLocal(int64_t millis, int32_t& raw_offset_out,
                                         int32_t& dst_offset_out) const {
   raw_offset_out = raw_offset;
   dst_offset_out = 0;
@@ -226,13 +223,9 @@ void SimpleTimeZone::GetOffsetFromLocal(int64_t millis,
   }
   dst_offset_out = GetOffsetForFields(year, month, dom, dow, mid) - raw_offset;
 
-  // the local time was interpreted as daylight savings time, so shift it if the
-  // caller asked for the offsets before the transition instead - and the other
-  // way around for duplicated times
-  const auto recalculate = dst_offset_out > 0
-                             ? non_existing == LocalOption::FORMER
-                             : duplicated == LocalOption::FORMER;
-  if (!recalculate) {
+  // the local time was interpreted as standard time, so shift it to that if it
+  // is in the daylight savings period
+  if (dst_offset_out <= 0) {
     return;
   }
   millis -= dst_savings;
@@ -359,8 +352,6 @@ const TZTypeOffset& OlsonTimeZone::OffsetsAt(int32_t transition_index) const {
 }
 
 void OlsonTimeZone::GetHistoricalOffset(int64_t millis, bool local,
-                                        LocalOption non_existing,
-                                        LocalOption duplicated,
                                         int32_t& raw_offset,
                                         int32_t& dst_offset) const {
   // the maximum absolute offset of a zone, used as a safety margin when
@@ -379,22 +370,8 @@ void OlsonTimeZone::GetHistoricalOffset(int64_t millis, bool local,
         auto transition = data.transitions[transition_index];
 
         if (local && sec >= transition - MAX_OFFSET_SECONDS) {
-          const auto& before = OffsetsAt(transition_index - 1);
           const auto& after = OffsetsAt(transition_index);
-          const auto offset_before = before.raw_offset + before.dst_offset;
-          const auto offset_after = after.raw_offset + after.dst_offset;
-
-          if (offset_after - offset_before >= 0) {
-            // a positive transition creates a local time range that does not
-            // exist
-            transition += non_existing == LocalOption::LATTER ? offset_before
-                                                              : offset_after;
-          } else {
-            // a negative transition creates a local time range that occurs
-            // twice
-            transition +=
-              duplicated == LocalOption::FORMER ? offset_before : offset_after;
-          }
+          transition += after.raw_offset + after.dst_offset;
         }
         if (sec >= transition) {
           break;
@@ -412,21 +389,16 @@ void OlsonTimeZone::GetOffset(int64_t millis, int32_t& raw_offset,
   if (final_zone && millis >= final_start_millis) {
     final_zone->GetOffset(millis, raw_offset, dst_offset);
   } else {
-    GetHistoricalOffset(millis, false, LocalOption::FORMER, LocalOption::LATTER,
-                        raw_offset, dst_offset);
+    GetHistoricalOffset(millis, false, raw_offset, dst_offset);
   }
 }
 
-void OlsonTimeZone::GetOffsetFromLocal(int64_t millis, LocalOption non_existing,
-                                       LocalOption duplicated,
-                                       int32_t& raw_offset,
+void OlsonTimeZone::GetOffsetFromLocal(int64_t millis, int32_t& raw_offset,
                                        int32_t& dst_offset) const {
   if (final_zone && millis >= final_start_millis) {
-    final_zone->GetOffsetFromLocal(millis, non_existing, duplicated, raw_offset,
-                                   dst_offset);
+    final_zone->GetOffsetFromLocal(millis, raw_offset, dst_offset);
   } else {
-    GetHistoricalOffset(millis, true, non_existing, duplicated, raw_offset,
-                        dst_offset);
+    GetHistoricalOffset(millis, true, raw_offset, dst_offset);
   }
 }
 
@@ -461,8 +433,7 @@ bool OlsonTimeZone::GetNextTransition(int64_t millis, bool inclusive,
   if (millis < final_start_millis ||
       (inclusive && millis == final_start_millis)) {
     int32_t raw_before, dst_before;
-    GetHistoricalOffset(final_start_millis - 1, false, LocalOption::FORMER,
-                        LocalOption::LATTER, raw_before, dst_before);
+    GetHistoricalOffset(final_start_millis - 1, false, raw_before, dst_before);
     int32_t raw_after, dst_after;
     final_zone->GetOffset(final_start_millis, raw_after, dst_after);
     if (raw_before != raw_after || dst_before != dst_after) {

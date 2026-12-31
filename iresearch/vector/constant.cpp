@@ -27,21 +27,7 @@ namespace duckdb {
 std::shared_ptr<VectorBuffer> CreateConstantBuffer(const Value& value,
                                                    count_t count) {
   auto& type = value.type();
-  auto internal_type = type.InternalType();
-  std::shared_ptr<VectorBuffer> result;
-  capacity_t capacity(1ULL);
-  if (internal_type == PhysicalType::STRUCT) {
-    result = std::make_shared<VectorStructBuffer>(value.type(), capacity);
-  } else if (internal_type == PhysicalType::LIST) {
-    result = std::make_shared<VectorListBuffer>(capacity, value.type());
-  } else if (internal_type == PhysicalType::ARRAY) {
-    result = std::make_shared<VectorArrayBuffer>(value.type(), capacity);
-  } else if (internal_type == PhysicalType::VARCHAR) {
-    result = std::make_shared<VectorStringBuffer>(capacity);
-  } else {
-    result = std::make_shared<StandardVectorBuffer>(
-      capacity, GetTypeIdSize(internal_type));
-  }
+  auto result = VectorBuffer::Create(type, capacity_t(1ULL));
   result->SetValue(type, 0, value);
   result->SetVectorType(VectorType::CONSTANT_VECTOR);
   result->SetVectorSize(count);

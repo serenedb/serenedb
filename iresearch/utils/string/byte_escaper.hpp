@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/bits/csv_simd.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/bits/words.hpp"
 
 namespace duckdb {
 
@@ -95,7 +96,7 @@ auto MatchAny(BYTES... bytes) {
 template<typename MATCH>
 uint64_t SpecialBits(std::string_view field, idx_t at, const MATCH& match) {
   const idx_t rest = field.size() - at;
-  return match(LoadBlock(field.data() + at, rest)) & BlockMask(rest);
+  return match(LoadBlock(field.data() + at, rest)) & irs::LowBits(rest);
 }
 
 template<typename MATCH>

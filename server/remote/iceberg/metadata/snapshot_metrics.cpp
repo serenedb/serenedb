@@ -16,9 +16,15 @@
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
+#include <iterator>
+#include <magic_enum/magic_enum.hpp>
+#include <optional>
+#include <span>
+
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -96,46 +102,98 @@ bool TryParseMetricValue(std::string_view raw_value, int64_t& value) {
            .ec == std::errc{};
 }
 
-}  // namespace
+using enum IcebergSnapshotMetricType;
 
-metrics_map_t IcebergSnapshotMetrics::EmptyMetrics() {
-  //! First snapshot of a table, start all totals at 0
-  return metrics_map_t(
-    {{IcebergSnapshotMetricType::TOTAL_DATA_FILES, 0},
-     {IcebergSnapshotMetricType::TOTAL_DELETE_FILES, 0},
-     {IcebergSnapshotMetricType::TOTAL_RECORDS, 0},
-     {IcebergSnapshotMetricType::TOTAL_FILES_SIZE, 0},
-     {IcebergSnapshotMetricType::TOTAL_POSITION_DELETES, 0},
-     {IcebergSnapshotMetricType::TOTAL_EQUALITY_DELETES, 0}});
+constexpr IcebergSnapshotMetricType kTotals[] = {
+  TOTAL_DATA_FILES, TOTAL_DELETE_FILES,     TOTAL_RECORDS,
+  TOTAL_FILES_SIZE, TOTAL_POSITION_DELETES, TOTAL_EQUALITY_DELETES,
+};
+
+struct FileMetric {
+  IcebergSnapshotMetricType added;
+  IcebergSnapshotMetricType removed;
+  std::optional<IcebergSnapshotMetricType> total;
+  int64_t IcebergFileMetrics::* field;
+};
+
+constexpr FileMetric kDataFiles{ADDED_DATA_FILES, DELETED_DATA_FILES,
+                                TOTAL_DATA_FILES,
+                                &IcebergFileMetrics::data_files};
+constexpr FileMetric kRecords{ADDED_RECORDS, DELETED_RECORDS, TOTAL_RECORDS,
+                              &IcebergFileMetrics::records};
+constexpr FileMetric kDeleteFiles{ADDED_DELETE_FILES, REMOVED_DELETE_FILES,
+                                  TOTAL_DELETE_FILES,
+                                  &IcebergFileMetrics::delete_files};
+constexpr FileMetric kPositionDeleteFiles{
+  ADDED_POSITION_DELETE_FILES, REMOVED_POSITION_DELETE_FILES, std::nullopt,
+  &IcebergFileMetrics::position_delete_files};
+constexpr FileMetric kDeletionVectors{ADDED_DVS, REMOVED_DVS, std::nullopt,
+                                      &IcebergFileMetrics::deletion_vectors};
+constexpr FileMetric kPositionDeletes{
+  ADDED_POSITION_DELETES, REMOVED_POSITION_DELETES, TOTAL_POSITION_DELETES,
+  &IcebergFileMetrics::position_deletes};
+constexpr FileMetric kEqualityDeleteFiles{
+  ADDED_EQUALITY_DELETE_FILES, REMOVED_EQUALITY_DELETE_FILES, std::nullopt,
+  &IcebergFileMetrics::equality_delete_files};
+constexpr FileMetric kEqualityDeletes{
+  ADDED_EQUALITY_DELETES, REMOVED_EQUALITY_DELETES, TOTAL_EQUALITY_DELETES,
+  &IcebergFileMetrics::equality_deletes};
+
+constexpr FileMetric kDataManifestMetrics[] = {kDataFiles, kRecords};
+constexpr FileMetric kDeleteManifestMetrics[] = {
+  kDeleteFiles,     kPositionDeleteFiles, kDeletionVectors,
+  kPositionDeletes, kEqualityDeleteFiles, kEqualityDeletes,
+};
+
+template<typename Add>
+void ForEachMetric(const IcebergDataFile& file, Add&& add) {
+  switch (file.content) {
+    case IcebergManifestEntryContentType::DATA:
+      add(kDataFiles, 1);
+      add(kRecords, file.record_count);
+      break;
+    case IcebergManifestEntryContentType::POSITION_DELETES:
+      add(kDeleteFiles, 1);
+      //! Deletion vectors contribute records, but not position delete files.
+      add(file.IsDeletionVector() ? kDeletionVectors : kPositionDeleteFiles, 1);
+      add(kPositionDeletes, file.record_count);
+      break;
+    case IcebergManifestEntryContentType::EQUALITY_DELETES:
+      add(kDeleteFiles, 1);
+      add(kEqualityDeleteFiles, 1);
+      add(kEqualityDeletes, file.record_count);
+      break;
+  }
 }
 
-IcebergSnapshotMetrics::IcebergSnapshotMetrics() : metrics(EmptyMetrics()) {}
+}  // namespace
 
-void IcebergSnapshotMetrics::InheritMetric(const IcebergSnapshotMetrics& parent,
-                                           IcebergSnapshotMetricType metric) {
-  auto it = parent.metrics.find(metric);
-  if (it == parent.metrics.end()) {
-    //! Nothing to inherit
-    return;
+void IcebergFileMetrics::Add(const IcebergDataFile& file) {
+  files_size =
+    IcebergUtils::AddFileSizeChecked(files_size, file.GetContentSizeInBytes());
+  ForEachMetric(file, [&](const FileMetric& metric, int64_t count) {
+    this->*metric.field += count;
+  });
+}
+
+IcebergSnapshotMetrics::IcebergSnapshotMetrics() {
+  //! First snapshot of a table, start all totals at 0
+  metrics.reserve(std::size(kTotals));
+  for (const auto total : kTotals) {
+    metrics.emplace(total, 0);
   }
-  metrics[metric] = it->second;
 }
 
 IcebergSnapshotMetrics::IcebergSnapshotMetrics(
   const IcebergSnapshot& parent_snapshot) {
   //! Start metrics from a parent snapshot, inherit all totals
-  InheritMetric(parent_snapshot.metrics,
-                IcebergSnapshotMetricType::TOTAL_DATA_FILES);
-  InheritMetric(parent_snapshot.metrics,
-                IcebergSnapshotMetricType::TOTAL_DELETE_FILES);
-  InheritMetric(parent_snapshot.metrics,
-                IcebergSnapshotMetricType::TOTAL_RECORDS);
-  InheritMetric(parent_snapshot.metrics,
-                IcebergSnapshotMetricType::TOTAL_FILES_SIZE);
-  InheritMetric(parent_snapshot.metrics,
-                IcebergSnapshotMetricType::TOTAL_POSITION_DELETES);
-  InheritMetric(parent_snapshot.metrics,
-                IcebergSnapshotMetricType::TOTAL_EQUALITY_DELETES);
+  metrics.reserve(std::size(kTotals));
+  for (const auto total : kTotals) {
+    if (const auto* inherited =
+          irs::FindIn(parent_snapshot.metrics.metrics, total)) {
+      metrics.emplace(total, *inherited);
+    }
+  }
 }
 
 IcebergSnapshotMetrics::IcebergSnapshotMetrics(
@@ -167,12 +225,6 @@ IcebergSnapshotMetrics::IcebergSnapshotMetrics(
     metrics.erase(IcebergSnapshotMetricType::REMOVED_FILES_SIZE);
     metrics.erase(IcebergSnapshotMetricType::TOTAL_FILES_SIZE);
   }
-}
-
-void IcebergSnapshotMetrics::AddSizeMetric(IcebergSnapshotMetricType type,
-                                           int64_t value) {
-  auto& metric = metrics.emplace(type, 0).first->second;
-  metric = IcebergUtils::AddFileSizeChecked(metric, value);
 }
 
 void IcebergSnapshotMetrics::AddMetric(IcebergSnapshotMetricType type,
@@ -224,153 +276,53 @@ void IcebergSnapshotMetrics::UpdateTotalMetric(IcebergSnapshotMetricType type,
   total_it->second = updated;
 }
 
-void IcebergSnapshotMetrics::UpdateTotalFilesSize(int64_t added,
-                                                  int64_t removed) {
-  auto total_it = metrics.find(IcebergSnapshotMetricType::TOTAL_FILES_SIZE);
-  if (total_it == metrics.end()) {
-    return;
-  }
-  int64_t with_added;
-  int64_t updated;
-  if (!TryAddOperator::Operation(total_it->second, added, with_added) ||
-      !TrySubtractOperator::Operation(with_added, removed, updated)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Iceberg snapshot 'total-files-size' exceeds the "
-                            "supported BIGINT range"));
-  }
-  if (updated < 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("Iceberg snapshot 'total-files-size' cannot be negative"));
-  }
-  total_it->second = updated;
-}
-
 void IcebergSnapshotMetrics::AddManifestListEntry(
   const IcebergManifestListEntry& manifest_list_entry) {
   if (!manifest_list_entry.metrics) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("New manifest was produced without metrics!?"));
   }
-  auto& manifest_metrics = *manifest_list_entry.metrics;
+  const auto& [added, removed] = *manifest_list_entry.metrics;
 
-  if (manifest_metrics.added_files_size > 0) {
-    AddSizeMetric(IcebergSnapshotMetricType::ADDED_FILES_SIZE,
-                  manifest_metrics.added_files_size);
+  if (added.files_size > 0) {
+    AddMetric(ADDED_FILES_SIZE, added.files_size);
   }
-  if (manifest_metrics.removed_files_size > 0) {
-    AddSizeMetric(IcebergSnapshotMetricType::REMOVED_FILES_SIZE,
-                  manifest_metrics.removed_files_size);
+  if (removed.files_size > 0) {
+    AddMetric(REMOVED_FILES_SIZE, removed.files_size);
   }
-  UpdateTotalFilesSize(manifest_metrics.added_files_size,
-                       manifest_metrics.removed_files_size);
+  UpdateTotalMetric(TOTAL_FILES_SIZE, added.files_size, removed.files_size);
 
-  auto& manifest_file = manifest_list_entry.file;
-  if (manifest_file.content == IcebergManifestContentType::DELETE) {
-    //! Delete file count metrics
-    AddMetric(IcebergSnapshotMetricType::ADDED_DELETE_FILES,
-              manifest_metrics.added_delete_files);
-    AddMetric(IcebergSnapshotMetricType::REMOVED_DELETE_FILES,
-              manifest_metrics.removed_delete_files);
-    UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_DELETE_FILES,
-                      manifest_metrics.added_delete_files,
-                      manifest_metrics.removed_delete_files);
-
-    //! Position delete file and record metrics. Deletion vectors contribute
-    //! records, but not position delete files.
-    AddMetric(IcebergSnapshotMetricType::ADDED_POSITION_DELETE_FILES,
-              manifest_metrics.added_position_delete_files);
-    AddMetric(IcebergSnapshotMetricType::REMOVED_POSITION_DELETE_FILES,
-              manifest_metrics.removed_position_delete_files);
-    AddMetric(IcebergSnapshotMetricType::ADDED_DVS,
-              manifest_metrics.added_deletion_vectors);
-    AddMetric(IcebergSnapshotMetricType::REMOVED_DVS,
-              manifest_metrics.removed_deletion_vectors);
-    AddMetric(IcebergSnapshotMetricType::ADDED_POSITION_DELETES,
-              manifest_metrics.added_position_deletes);
-    AddMetric(IcebergSnapshotMetricType::REMOVED_POSITION_DELETES,
-              manifest_metrics.removed_position_deletes);
-    UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_POSITION_DELETES,
-                      manifest_metrics.added_position_deletes,
-                      manifest_metrics.removed_position_deletes);
-
-    //! Equality delete file and record metrics
-    AddMetric(IcebergSnapshotMetricType::ADDED_EQUALITY_DELETE_FILES,
-              manifest_metrics.added_equality_delete_files);
-    AddMetric(IcebergSnapshotMetricType::REMOVED_EQUALITY_DELETE_FILES,
-              manifest_metrics.removed_equality_delete_files);
-    AddMetric(IcebergSnapshotMetricType::ADDED_EQUALITY_DELETES,
-              manifest_metrics.added_equality_deletes);
-    AddMetric(IcebergSnapshotMetricType::REMOVED_EQUALITY_DELETES,
-              manifest_metrics.removed_equality_deletes);
-    UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_EQUALITY_DELETES,
-                      manifest_metrics.added_equality_deletes,
-                      manifest_metrics.removed_equality_deletes);
-    return;
+  const bool deletes =
+    manifest_list_entry.file.content == IcebergManifestContentType::DELETE;
+  for (const auto& metric :
+       deletes ? std::span<const FileMetric>{kDeleteManifestMetrics}
+               : std::span<const FileMetric>{kDataManifestMetrics}) {
+    AddMetric(metric.added, added.*metric.field);
+    AddMetric(metric.removed, removed.*metric.field);
+    if (metric.total) {
+      UpdateTotalMetric(*metric.total, added.*metric.field,
+                        removed.*metric.field);
+    }
   }
-
-  //! Data file count metrics
-  AddMetric(IcebergSnapshotMetricType::ADDED_DATA_FILES,
-            manifest_metrics.added_data_files);
-  AddMetric(IcebergSnapshotMetricType::DELETED_DATA_FILES,
-            manifest_metrics.deleted_data_files);
-  UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_DATA_FILES,
-                    manifest_metrics.added_data_files,
-                    manifest_metrics.deleted_data_files);
-
-  //! Data record metrics
-  AddMetric(IcebergSnapshotMetricType::ADDED_RECORDS,
-            manifest_metrics.added_records);
-  AddMetric(IcebergSnapshotMetricType::DELETED_RECORDS,
-            manifest_metrics.deleted_records);
-  UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_RECORDS,
-                    manifest_metrics.added_records,
-                    manifest_metrics.deleted_records);
 }
 
 void IcebergSnapshotMetrics::RemoveManifestEntry(
   const IcebergManifestEntry& manifest_entry) {
   auto& data_file = manifest_entry.data_file;
-  auto content_size = data_file.GetContentSizeInBytes();
-  AddSizeMetric(IcebergSnapshotMetricType::REMOVED_FILES_SIZE, content_size);
-  UpdateTotalFilesSize(0, content_size);
-
-  switch (data_file.content) {
-    case IcebergManifestEntryContentType::DATA:
-      AddMetric(IcebergSnapshotMetricType::DELETED_DATA_FILES, 1);
-      AddMetric(IcebergSnapshotMetricType::DELETED_RECORDS,
-                data_file.record_count);
-      UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_DATA_FILES, 0, 1);
-      UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_RECORDS, 0,
-                        data_file.record_count);
-      break;
-    case IcebergManifestEntryContentType::POSITION_DELETES:
-      AddMetric(IcebergSnapshotMetricType::REMOVED_DELETE_FILES, 1);
-      UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_DELETE_FILES, 0, 1);
-      if (data_file.IsDeletionVector()) {
-        AddMetric(IcebergSnapshotMetricType::REMOVED_DVS, 1);
-      } else {
-        AddMetric(IcebergSnapshotMetricType::REMOVED_POSITION_DELETE_FILES, 1);
-      }
-      AddMetric(IcebergSnapshotMetricType::REMOVED_POSITION_DELETES,
-                data_file.record_count);
-      UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_POSITION_DELETES, 0,
-                        data_file.record_count);
-      break;
-    case IcebergManifestEntryContentType::EQUALITY_DELETES:
-      AddMetric(IcebergSnapshotMetricType::REMOVED_DELETE_FILES, 1);
-      AddMetric(IcebergSnapshotMetricType::REMOVED_EQUALITY_DELETE_FILES, 1);
-      AddMetric(IcebergSnapshotMetricType::REMOVED_EQUALITY_DELETES,
-                data_file.record_count);
-      UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_DELETE_FILES, 0, 1);
-      UpdateTotalMetric(IcebergSnapshotMetricType::TOTAL_EQUALITY_DELETES, 0,
-                        data_file.record_count);
-      break;
-    default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Unsupported Iceberg manifest entry content type"));
+  if (!magic_enum::enum_contains(data_file.content)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Unsupported Iceberg manifest entry content type"));
   }
+  const auto content_size =
+    IcebergUtils::AddFileSizeChecked(0, data_file.GetContentSizeInBytes());
+  AddMetric(REMOVED_FILES_SIZE, content_size);
+  UpdateTotalMetric(TOTAL_FILES_SIZE, 0, content_size);
+  ForEachMetric(data_file, [&](const FileMetric& metric, int64_t count) {
+    AddMetric(metric.removed, count);
+    if (metric.total) {
+      UpdateTotalMetric(*metric.total, 0, count);
+    }
+  });
 }
 
 void IcebergSnapshotMetrics::SetTotalFilesSize(int64_t total_files_size) {

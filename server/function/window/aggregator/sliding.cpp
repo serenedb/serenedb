@@ -248,7 +248,7 @@ WindowFrameSlider::WindowFrameSlider(const WindowSlidingGlobalState& gstate,
 }
 
 void WindowFrameSlider::SeekRest(const idx_t row) {
-  if (rest_cursor->RowIsVisible(row)) {
+  if (rest_cursor->state.Contains(row)) {
     return;
   }
   if (kernels.has_strings) {

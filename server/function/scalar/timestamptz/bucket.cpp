@@ -113,11 +113,11 @@ struct ICUBucket : public ICUDateFunc {
   static bool TryGetBucketSpec(DatePartSpecifier part, BucketSpec& spec) {
     spec = BucketSpec();
     spec.part = part;
-    DateTruncUnit unit;
-    if (!DateTrunc::TryGetUnit(part, unit)) {
+    const auto unit = DateTrunc::UnitOf(part);
+    if (!unit) {
       return false;
     }
-    switch (unit.unit) {
+    switch (unit->unit) {
       case DateTruncUnit::Unit::MICROS:
         spec.kind = BucketSpec::Kind::INSTANT;
         break;
@@ -128,8 +128,8 @@ struct ICUBucket : public ICUDateFunc {
         spec.kind = BucketSpec::Kind::LOCAL_MONTH;
         break;
     }
-    spec.width = unit.width;
-    spec.anchor = unit.anchor;
+    spec.width = unit->width;
+    spec.anchor = unit->anchor;
     return true;
   }
 

@@ -34,6 +34,7 @@ namespace irs::pg {
 inline constexpr size_t kLsnBufferSize = sizeof("FFFFFFFF/FFFFFFFF");
 
 std::optional<uint64_t> ParseLsn(std::string_view text);
+uint64_t RequireLsn(std::string_view text);
 size_t WriteLsn(uint64_t lsn, char* buffer);
 std::string FormatLsn(uint64_t lsn);
 

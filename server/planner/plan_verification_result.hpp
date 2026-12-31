@@ -62,7 +62,6 @@ enum class LogicalPlanVerificationConstructType {
   SOURCE_FUNCTION,
   LOGICAL_TYPE,
   BINDING_TYPE_MISMATCH,
-  EXTENSION,
   EXPORT_FEATURE,
 };
 
@@ -107,8 +106,6 @@ struct LogicalPlanVerificationConstructIdentity {
     LogicalPlanVerificationFunctionIdentity identity);
   static LogicalPlanVerificationConstructIdentity BindingTypeMismatch(
     LogicalType expected_type, LogicalType actual_type);
-  static LogicalPlanVerificationConstructIdentity Extension(
-    std::string identifier);
   static LogicalPlanVerificationConstructIdentity ExportFeature(
     std::string identifier);
 
@@ -125,7 +122,6 @@ enum class LogicalPlanVerificationIssueCode : int32_t {
   UNSUPPORTED_EXPRESSION,
   UNSUPPORTED_FUNCTION,
   UNSUPPORTED_SOURCE,
-  UNSUPPORTED_EXTENSION,
   UNSUPPORTED_EXPORT_FEATURE,
   INTERNAL_INVARIANT,
 };

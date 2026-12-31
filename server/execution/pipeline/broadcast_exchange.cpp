@@ -125,11 +125,6 @@ struct PipelineBroadcastExchange::ChunkPool
 struct PipelineBroadcastExchange::BroadcastSpoolReader {
   explicit BroadcastSpoolReader(BroadcastSpool& spool);
 
-  bool Contains(idx_t row_idx) const {
-    return scan_state.current_row_index <= row_idx &&
-           row_idx < scan_state.next_row_index;
-  }
-
   ColumnDataScanState scan_state;
   DataChunk scan_chunk;
   idx_t observed_generation = 0;
@@ -238,7 +233,7 @@ struct PipelineBroadcastExchange::BroadcastSpool {
   idx_t SeekLocked(idx_t position, const ChunkEntry& entry, idx_t row_idx,
                    BroadcastSpoolReader& reader) {
     if (reader.observed_generation != append_generation &&
-        !reader.Contains(row_idx)) {
+        !reader.scan_state.Contains(row_idx)) {
       ResetReaderLocked(reader);
     }
     if (!collection.Seek(row_idx, reader.scan_state, reader.scan_chunk)) {
@@ -838,10 +833,7 @@ void PipelineBroadcastExchange::ResetConsumerRegistrations() {
 }
 
 void PipelineBroadcastExchange::Reset() {
-  std::vector<InterruptState> readers;
-  std::vector<InterruptState> writers;
-  std::vector<InterruptState> appenders;
-  std::vector<ExchangeLogEntry> log_entries;
+  Wakeups wakeups;
   {
     absl::MutexLock guard(lock);
     buffer->BeginExecution();
@@ -849,14 +841,11 @@ void PipelineBroadcastExchange::Reset() {
     for (auto& consumer : consumers) {
       ResetConsumerExecutionLocked(consumer);
     }
-    WakeReadersLocked(readers);
-    WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
-    WakeAppendersLocked(appenders);
+    WakeReadersLocked(wakeups);
+    WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
+    WakeAppendersLocked(wakeups);
   }
-  CallbackAll(readers);
-  CallbackAll(writers);
-  CallbackAll(appenders);
-  LogTransitions(log_entries);
+  Run(wakeups);
 }
 
 void PipelineBroadcastExchange::ResetExchangeStateLocked() {
@@ -910,6 +899,17 @@ void PipelineBroadcastExchange::DeactivateConsumerLocked(
   }
   consumer.lifecycle = ConsumerLifecycle::INACTIVE;
   ResetConsumerReadStateLocked(consumer, position);
+}
+
+void PipelineBroadcastExchange::RetireConsumerIfDoneLocked(
+  ConsumerState& consumer) {
+  if (!consumer.exhausted || !consumer.in_flight_reads.empty() ||
+      !consumer.active_batch_positions.empty()) {
+    return;
+  }
+  consumer.lifecycle = ConsumerLifecycle::INACTIVE;
+  D_ASSERT(active_consumers > 0);
+  active_consumers--;
 }
 
 SinkResultType PipelineBroadcastExchange::Push(
@@ -1208,19 +1208,32 @@ bool PipelineBroadcastExchangeLocalState::DirectConsumersFinished() const {
            PipelineBroadcastExchangeDirectPushState::FINISHED;
 }
 
-PipelineBroadcastExchange::AppendAdmission
+PipelineBroadcastExchange::BufferedPushState
+PipelineBroadcastExchange::BlockWriterLocked(
+  idx_t chunk_count, const InterruptState& interrupt_state,
+  std::vector<ExchangeLogEntry>& log_entries) {
+  if (watermark_state == WatermarkState::BELOW_HIGH_WATERMARK) {
+    watermark_state = WatermarkState::ABOVE_HIGH_WATERMARK;
+    log_entries.push_back({ExchangeLogEvent::HIGH_WATERMARK_BLOCKED,
+                           active_consumers, chunk_count});
+  }
+  blocked_writers.push_back(interrupt_state);
+  return BufferedPushState::BLOCKED;
+}
+
+std::optional<PipelineBroadcastExchange::BufferedPushState>
 PipelineBroadcastExchange::PrepareAppendLocked(
   const InterruptState& interrupt_state,
   std::vector<ExchangeLogEntry>& log_entries) {
   if (producer_state != ProducerState::ACTIVE) {
-    return AppendAdmission::CANCELLED;
+    return BufferedPushState::CANCELLED;
   }
   if (active_consumers == 0) {
-    return AppendAdmission::UNCONSUMED;
+    return BufferedPushState::UNCONSUMED;
   }
   if (append_reservation_state == AppendReservationState::RESERVED) {
     blocked_appenders.push_back(interrupt_state);
-    return AppendAdmission::BLOCKED;
+    return BufferedPushState::BLOCKED;
   }
   if (ShouldCreateSharedSpoolLocked()) {
     CreateSharedSpoolLocked(log_entries);
@@ -1229,71 +1242,80 @@ PipelineBroadcastExchange::PrepareAppendLocked(
     RetireChunksLocked();
   }
   if (ShouldThrottleProducerLocked()) {
-    if (watermark_state == WatermarkState::BELOW_HIGH_WATERMARK) {
-      watermark_state = WatermarkState::ABOVE_HIGH_WATERMARK;
-      log_entries.push_back({ExchangeLogEvent::HIGH_WATERMARK_BLOCKED,
-                             active_consumers, buffer->BufferedCount()});
-    }
-    blocked_writers.push_back(interrupt_state);
-    return AppendAdmission::BLOCKED;
+    return BlockWriterLocked(buffer->BufferedCount(), interrupt_state,
+                             log_entries);
   }
-  return AppendAdmission::READY;
+  return std::nullopt;
 }
 
-PipelineBroadcastExchange::AppendAdmission
+std::optional<PipelineBroadcastExchange::BufferedPushState>
 PipelineBroadcastExchange::ReserveAppendLocked(
   idx_t batch_index, const InterruptState& interrupt_state,
   AppendReservation& reservation, std::vector<ExchangeLogEntry>& log_entries) {
-  auto admission = PrepareAppendLocked(interrupt_state, log_entries);
-  if (admission != AppendAdmission::READY) {
-    return admission;
+  auto refusal = PrepareAppendLocked(interrupt_state, log_entries);
+  if (refusal) {
+    return refusal;
   }
   append_reservation_state = AppendReservationState::RESERVED;
   buffer->ReserveAppend(reservation, batch_index);
-  return AppendAdmission::READY;
+  return std::nullopt;
 }
 
-PipelineBroadcastExchange::AppendAdmission
+std::optional<PipelineBroadcastExchange::BufferedPushState>
 PipelineBroadcastExchange::PrepareStageLocked(
   idx_t batch_index, const InterruptState& interrupt_state,
   std::vector<ExchangeLogEntry>& log_entries) {
   if (producer_state != ProducerState::ACTIVE) {
-    return AppendAdmission::CANCELLED;
+    return BufferedPushState::CANCELLED;
   }
   if (active_consumers == 0) {
-    return AppendAdmission::UNCONSUMED;
+    return BufferedPushState::UNCONSUMED;
   }
   if (batch_index > buffer->MinBatchIndex() &&
       buffer->PendingCount() >= PIPELINE_BROADCAST_HIGH_WATERMARK_CHUNKS) {
-    if (watermark_state == WatermarkState::BELOW_HIGH_WATERMARK) {
-      watermark_state = WatermarkState::ABOVE_HIGH_WATERMARK;
-      log_entries.push_back({ExchangeLogEvent::HIGH_WATERMARK_BLOCKED,
-                             active_consumers, buffer->PendingCount()});
-    }
-    blocked_writers.push_back(interrupt_state);
-    return AppendAdmission::BLOCKED;
+    return BlockWriterLocked(buffer->PendingCount(), interrupt_state,
+                             log_entries);
   }
-  return AppendAdmission::READY;
+  return std::nullopt;
+}
+
+void PipelineBroadcastExchange::AppendToSpool(
+  const AppendReservation& reservation, DataChunk& chunk) {
+  if (!reservation.shared_spool) {
+    return;
+  }
+  try {
+    reservation.shared_spool->Append(chunk, reservation.exchange_batch_index);
+  } catch (...) {
+    Wakeups wakeups;
+    {
+      absl::MutexLock guard(lock);
+      D_ASSERT(append_reservation_state == AppendReservationState::RESERVED);
+      append_reservation_state = AppendReservationState::IDLE;
+      CancelLocked(wakeups);
+    }
+    buffer->EndExecution();
+    Run(wakeups);
+    throw;
+  }
 }
 
 PipelineBroadcastExchange::BufferedPushState
 PipelineBroadcastExchange::CompleteAppendLocked(
   const AppendReservation& reservation, std::shared_ptr<DataChunk> copy,
-  idx_t row_count, bool record_produced_rows,
-  std::vector<InterruptState>& readers, std::vector<InterruptState>& appenders,
-  std::vector<ExchangeLogEntry>& log_entries) {
+  idx_t row_count, bool record_produced_rows, Wakeups& wakeups) {
   D_ASSERT(append_reservation_state == AppendReservationState::RESERVED);
   append_reservation_state = AppendReservationState::IDLE;
   if (producer_state == ProducerState::CANCELLED) {
     TryReleaseBufferedStorageLocked();
-    WakeReadersLocked(readers);
-    WakeAppendersLocked(appenders);
+    WakeReadersLocked(wakeups);
+    WakeAppendersLocked(wakeups);
     return BufferedPushState::CANCELLED;
   }
   D_ASSERT(producer_state == ProducerState::ACTIVE);
   if (active_consumers == 0) {
     TryReleaseBufferedStorageLocked();
-    WakeAppendersLocked(appenders);
+    WakeAppendersLocked(wakeups);
     return BufferedPushState::UNCONSUMED;
   }
   auto next_batch_sequence = buffer->NextBatchSequence();
@@ -1301,26 +1323,12 @@ PipelineBroadcastExchange::CompleteAppendLocked(
   auto reader_wake_mode = buffer->NextBatchSequence() > next_batch_sequence
                             ? ReaderWakeMode::ALL
                             : ReaderWakeMode::DATA_AVAILABLE;
-  WakeReadersLocked(readers, reader_wake_mode);
+  WakeReadersLocked(wakeups, reader_wake_mode);
   if (record_produced_rows) {
     RecordProducedRows(row_count);
   }
-  WakeAppendersLocked(appenders);
+  WakeAppendersLocked(wakeups);
   return BufferedPushState::APPENDED;
-}
-
-void PipelineBroadcastExchange::AbortAppendReservation(
-  std::vector<InterruptState>& readers, std::vector<InterruptState>& writers,
-  std::vector<InterruptState>& appenders) {
-  D_ASSERT(append_reservation_state == AppendReservationState::RESERVED);
-  append_reservation_state = AppendReservationState::IDLE;
-  producer_state = ProducerState::CANCELLED;
-  DeactivateAllConsumersLocked();
-  TryReleaseBufferedStorageLocked();
-  WakeReadersLocked(readers);
-  std::vector<ExchangeLogEntry> ignored_log_entries;
-  WakeWritersLocked(writers, ignored_log_entries, WriterWakeMode::FORCE);
-  WakeAppendersLocked(appenders);
 }
 
 PipelineBroadcastExchange::BufferedPushState
@@ -1329,84 +1337,50 @@ PipelineBroadcastExchange::FlushReadyBatches(
   D_ASSERT(SupportsBatchIndex());
   bool appended = false;
   while (true) {
-    std::vector<ExchangeLogEntry> log_entries;
-    std::vector<InterruptState> readers;
-    std::vector<InterruptState> writers;
-    AppendAdmission admission;
+    Wakeups wakeups;
+    std::optional<BufferedPushState> refusal;
     AppendReservation reservation;
     std::shared_ptr<DataChunk> copy;
     bool has_ready_batch;
     try {
       absl::MutexLock guard(lock);
       if (buffer->UpdateMinBatchIndex(min_batch_index)) {
-        WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+        WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
       }
       has_ready_batch = buffer->HasReadyBatch();
       if (has_ready_batch) {
-        admission = PrepareAppendLocked(interrupt_state, log_entries);
-        if (admission == AppendAdmission::READY) {
+        refusal = PrepareAppendLocked(interrupt_state, wakeups.log_entries);
+        if (!refusal) {
           append_reservation_state = AppendReservationState::RESERVED;
           copy = buffer->ReservePendingAppend(reservation);
         }
       } else if (buffer->CloseBatchBefore(min_batch_index)) {
-        WakeReadersLocked(readers, ReaderWakeMode::DATA_AVAILABLE);
+        WakeReadersLocked(wakeups, ReaderWakeMode::DATA_AVAILABLE);
       }
     } catch (...) {
       Cancel();
+      Run(wakeups);
       throw;
     }
-    CallbackAll(readers);
-    CallbackAll(writers);
-    LogTransitions(log_entries);
+    Run(wakeups);
     if (!has_ready_batch) {
       return appended ? BufferedPushState::APPENDED
                       : BufferedPushState::NOT_REQUIRED;
     }
-    if (admission == AppendAdmission::BLOCKED) {
-      return BufferedPushState::BLOCKED;
-    }
-    if (admission == AppendAdmission::UNCONSUMED) {
-      return BufferedPushState::UNCONSUMED;
-    }
-    if (admission == AppendAdmission::CANCELLED) {
-      return BufferedPushState::CANCELLED;
+    if (refusal) {
+      return *refusal;
     }
 
-    try {
-      if (reservation.shared_spool) {
-        reservation.shared_spool->Append(*copy,
-                                         reservation.exchange_batch_index);
-      }
-    } catch (...) {
-      std::vector<InterruptState> readers;
-      std::vector<InterruptState> writers;
-      std::vector<InterruptState> appenders;
-      {
-        absl::MutexLock guard(lock);
-        AbortAppendReservation(readers, writers, appenders);
-      }
-      CallbackAll(readers);
-      CallbackAll(writers);
-      CallbackAll(appenders);
-      buffer->EndExecution();
-      throw;
-    }
+    AppendToSpool(reservation, *copy);
 
-    readers.clear();
-    writers.clear();
-    std::vector<InterruptState> appenders;
-    log_entries.clear();
     BufferedPushState result;
     {
       absl::MutexLock guard(lock);
-      result = CompleteAppendLocked(reservation, std::move(copy), 0, false,
-                                    readers, appenders, log_entries);
-      WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+      result =
+        CompleteAppendLocked(reservation, std::move(copy), 0, false, wakeups);
+      WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
     }
-    CallbackAll(readers);
-    CallbackAll(writers);
-    CallbackAll(appenders);
-    LogTransitions(log_entries);
+    Run(wakeups);
     if (result != BufferedPushState::APPENDED) {
       return result;
     }
@@ -1441,29 +1415,22 @@ PipelineBroadcastExchange::BufferedPushState PipelineBroadcastExchange::Append(
   }
 
   std::vector<ExchangeLogEntry> log_entries;
-  AppendAdmission admission;
+  std::optional<BufferedPushState> outcome;
   try {
     absl::MutexLock guard(lock);
     if (SupportsBatchIndex()) {
       buffer->UpdateMinBatchIndex(min_batch_index);
     }
-    admission =
-      SupportsBatchIndex() && batch_index > buffer->MinBatchIndex()
-        ? PrepareStageLocked(batch_index, interrupt_state, log_entries)
-        : PrepareAppendLocked(interrupt_state, log_entries);
+    outcome = SupportsBatchIndex() && batch_index > buffer->MinBatchIndex()
+                ? PrepareStageLocked(batch_index, interrupt_state, log_entries)
+                : PrepareAppendLocked(interrupt_state, log_entries);
   } catch (...) {
     Cancel();
     throw;
   }
   LogTransitions(log_entries);
-  if (admission == AppendAdmission::BLOCKED) {
-    return BufferedPushState::BLOCKED;
-  }
-  if (admission == AppendAdmission::UNCONSUMED) {
-    return BufferedPushState::UNCONSUMED;
-  }
-  if (admission == AppendAdmission::CANCELLED) {
-    return BufferedPushState::CANCELLED;
+  if (outcome) {
+    return *outcome;
   }
 
   std::shared_ptr<DataChunk> copy;
@@ -1475,7 +1442,6 @@ PipelineBroadcastExchange::BufferedPushState PipelineBroadcastExchange::Append(
   }
   AppendReservation reservation;
   log_entries.clear();
-  bool staged = false;
   try {
     absl::MutexLock guard(lock);
     if (SupportsBatchIndex()) {
@@ -1484,72 +1450,40 @@ PipelineBroadcastExchange::BufferedPushState PipelineBroadcastExchange::Append(
     if (SupportsBatchIndex() && (batch_index > buffer->MinBatchIndex() ||
                                  buffer->HasEarlierActiveBatch(batch_index) ||
                                  buffer->HasReadyBatch())) {
-      admission = PrepareStageLocked(batch_index, interrupt_state, log_entries);
-      if (admission == AppendAdmission::READY) {
+      outcome = PrepareStageLocked(batch_index, interrupt_state, log_entries);
+      if (!outcome) {
         buffer->Stage(copy, batch_index);
         RecordProducedRows(chunk.size());
-        staged = true;
+        outcome = BufferedPushState::STAGED;
       }
     } else {
-      admission = ReserveAppendLocked(batch_index, interrupt_state, reservation,
-                                      log_entries);
+      outcome = ReserveAppendLocked(batch_index, interrupt_state, reservation,
+                                    log_entries);
     }
   } catch (...) {
     Cancel();
     throw;
   }
   LogTransitions(log_entries);
-  if (admission == AppendAdmission::BLOCKED) {
-    return BufferedPushState::BLOCKED;
-  }
-  if (admission == AppendAdmission::UNCONSUMED) {
-    return BufferedPushState::UNCONSUMED;
-  }
-  if (admission == AppendAdmission::CANCELLED) {
-    return BufferedPushState::CANCELLED;
-  }
-  if (staged) {
-    return BufferedPushState::STAGED;
+  if (outcome) {
+    return *outcome;
   }
 
-  try {
-    if (reservation.shared_spool) {
-      reservation.shared_spool->Append(*copy, reservation.exchange_batch_index);
-    }
-  } catch (...) {
-    std::vector<InterruptState> readers;
-    std::vector<InterruptState> writers;
-    std::vector<InterruptState> appenders;
-    {
-      absl::MutexLock guard(lock);
-      AbortAppendReservation(readers, writers, appenders);
-    }
-    CallbackAll(readers);
-    CallbackAll(writers);
-    CallbackAll(appenders);
-    buffer->EndExecution();
-    throw;
-  }
+  AppendToSpool(reservation, *copy);
 
-  std::vector<InterruptState> readers;
-  std::vector<InterruptState> appenders;
-  log_entries.clear();
+  Wakeups wakeups;
   BufferedPushState result;
   {
     absl::MutexLock guard(lock);
     result = CompleteAppendLocked(reservation, std::move(copy), chunk.size(),
-                                  true, readers, appenders, log_entries);
+                                  true, wakeups);
   }
-  CallbackAll(readers);
-  CallbackAll(appenders);
-  LogTransitions(log_entries);
+  Run(wakeups);
   return result;
 }
 
 void PipelineBroadcastExchange::Finish() {
-  std::vector<InterruptState> readers;
-  std::vector<InterruptState> writers;
-  std::vector<ExchangeLogEntry> log_entries;
+  Wakeups wakeups;
   {
     absl::MutexLock guard(lock);
     if (active_consumers > 0 && buffer->PendingCount() > 0) {
@@ -1563,13 +1497,11 @@ void PipelineBroadcastExchange::Finish() {
       producer_state = ProducerState::FINISHED;
     }
     TryReleaseBufferedStorageLocked();
-    WakeReadersLocked(readers);
-    WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+    WakeReadersLocked(wakeups);
+    WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
   }
   buffer->EndExecution();
-  CallbackAll(readers);
-  CallbackAll(writers);
-  LogTransitions(log_entries);
+  Run(wakeups);
 }
 
 void PipelineBroadcastExchange::FinishDirectConsumers() {
@@ -1579,26 +1511,13 @@ void PipelineBroadcastExchange::FinishDirectConsumers() {
 }
 
 void PipelineBroadcastExchange::Cancel() {
-  std::vector<InterruptState> readers;
-  std::vector<InterruptState> writers;
-  std::vector<InterruptState> appenders;
-  std::vector<ExchangeLogEntry> log_entries;
+  Wakeups wakeups;
   {
     absl::MutexLock guard(lock);
-    if (producer_state != ProducerState::CANCELLED) {
-      producer_state = ProducerState::CANCELLED;
-      DeactivateAllConsumersLocked();
-      TryReleaseBufferedStorageLocked();
-    }
-    WakeReadersLocked(readers);
-    WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
-    WakeAppendersLocked(appenders);
+    CancelLocked(wakeups);
   }
   buffer->EndExecution();
-  CallbackAll(readers);
-  CallbackAll(writers);
-  CallbackAll(appenders);
-  LogTransitions(log_entries);
+  Run(wakeups);
 }
 
 SourceResultType PipelineBroadcastExchange::Scan(
@@ -1606,9 +1525,7 @@ SourceResultType PipelineBroadcastExchange::Scan(
   PipelineBroadcastExchangeScanState& scan_state, optional_idx& batch_index,
   SourceBatchIndexState& batch_index_state,
   const InterruptState& interrupt_state) {
-  std::vector<InterruptState> writers;
-  std::vector<InterruptState> readers;
-  std::vector<ExchangeLogEntry> log_entries;
+  Wakeups wakeups;
   std::shared_ptr<DataChunk> next_chunk;
   SpoolReadReservation spool_read;
   SourceResultType result;
@@ -1616,47 +1533,32 @@ SourceResultType PipelineBroadcastExchange::Scan(
   batch_index_state = SourceBatchIndexState::UNCHANGED;
   {
     absl::MutexLock guard(lock);
-    result = ReserveScanLocked(consumer_idx, interrupt_state, scan_state,
-                               next_chunk, batch_index, batch_index_state,
-                               spool_read, readers, writers, log_entries);
+    result =
+      ReserveScanLocked(consumer_idx, interrupt_state, scan_state, next_chunk,
+                        batch_index, batch_index_state, spool_read, wakeups);
   }
 
   if (spool_read.IsSet()) {
     try {
       spool_read.spool->Read(spool_read.position, chunk, *spool_read.reader);
     } catch (...) {
-      std::vector<InterruptState> failed_readers;
-      std::vector<InterruptState> failed_writers;
-      std::vector<InterruptState> appenders;
       {
         absl::MutexLock guard(lock);
         auto& consumer = consumers[consumer_idx];
         consumer.in_flight_reads.erase(spool_read.position);
-        producer_state = ProducerState::CANCELLED;
-        DeactivateAllConsumersLocked();
-        TryReleaseBufferedStorageLocked();
-        WakeReadersLocked(failed_readers);
-        std::vector<ExchangeLogEntry> ignored_log_entries;
-        WakeWritersLocked(failed_writers, ignored_log_entries,
-                          WriterWakeMode::FORCE);
-        WakeAppendersLocked(appenders);
+        CancelLocked(wakeups);
       }
-      CallbackAll(failed_readers);
-      CallbackAll(failed_writers);
-      CallbackAll(appenders);
       buffer->EndExecution();
+      Run(wakeups);
       throw;
     }
     {
       absl::MutexLock guard(lock);
-      CompleteSpoolReadLocked(consumer_idx, spool_read, chunk, readers, writers,
-                              log_entries);
+      CompleteSpoolReadLocked(consumer_idx, spool_read, chunk, wakeups);
     }
   }
 
-  CallbackAll(readers);
-  CallbackAll(writers);
-  LogTransitions(log_entries);
+  Run(wakeups);
   if (next_chunk) {
     scan_state.current_chunk = std::move(next_chunk);
     chunk.Reference(*scan_state.current_chunk);
@@ -1669,8 +1571,7 @@ SourceResultType PipelineBroadcastExchange::ReserveScanLocked(
   PipelineBroadcastExchangeScanState& scan_state,
   std::shared_ptr<DataChunk>& next_chunk, optional_idx& batch_index,
   SourceBatchIndexState& batch_index_state, SpoolReadReservation& spool_read,
-  std::vector<InterruptState>& readers, std::vector<InterruptState>& writers,
-  std::vector<ExchangeLogEntry>& log_entries) {
+  Wakeups& wakeups) {
   D_ASSERT(consumer_idx < consumers.size());
   auto& consumer = consumers[consumer_idx];
   if (consumer.lifecycle != ConsumerLifecycle::ACTIVE ||
@@ -1680,7 +1581,7 @@ SourceResultType PipelineBroadcastExchange::ReserveScanLocked(
   if (consumer.scan_mode == PipelineBroadcastExchangeScanMode::BATCH) {
     return ReserveBatchScanLocked(consumer_idx, interrupt_state, scan_state,
                                   next_chunk, batch_index, batch_index_state,
-                                  spool_read, readers, writers, log_entries);
+                                  spool_read, wakeups);
   }
   if (consumer.position < buffer->NextPosition()) {
     auto position = consumer.position++;
@@ -1696,22 +1597,18 @@ SourceResultType PipelineBroadcastExchange::ReserveScanLocked(
     } else {
       consumer.rows_read += next_chunk->size();
       RetireChunksLocked();
-      WakeWritersLocked(writers, log_entries);
+      WakeWritersLocked(wakeups);
     }
     return SourceResultType::HAVE_MORE_OUTPUT;
   }
   if (producer_state == ProducerState::FINISHED) {
     consumer.exhausted = true;
-    if (consumer.in_flight_reads.empty()) {
-      consumer.lifecycle = ConsumerLifecycle::INACTIVE;
-      D_ASSERT(active_consumers > 0);
-      active_consumers--;
-    }
+    RetireConsumerIfDoneLocked(consumer);
     RetireChunksLocked();
-    WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+    WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
     return SourceResultType::FINISHED;
   }
-  WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+  WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
   blocked_readers.push_back(interrupt_state);
   return SourceResultType::BLOCKED;
 }
@@ -1721,8 +1618,7 @@ SourceResultType PipelineBroadcastExchange::ReserveBatchScanLocked(
   PipelineBroadcastExchangeScanState& scan_state,
   std::shared_ptr<DataChunk>& next_chunk, optional_idx& batch_index,
   SourceBatchIndexState& batch_index_state, SpoolReadReservation& spool_read,
-  std::vector<InterruptState>& readers, std::vector<InterruptState>& writers,
-  std::vector<ExchangeLogEntry>& log_entries) {
+  Wakeups& wakeups) {
   auto& consumer = consumers[consumer_idx];
   while (true) {
     if (scan_state.batch_sequence.IsValid()) {
@@ -1755,12 +1651,12 @@ SourceResultType PipelineBroadcastExchange::ReserveBatchScanLocked(
           position_entry->second++;
           consumer.rows_read += next_chunk->size();
           RetireChunksLocked();
-          WakeWritersLocked(writers, log_entries);
+          WakeWritersLocked(wakeups);
         }
         return SourceResultType::HAVE_MORE_OUTPUT;
       }
       if (!batch_range.closed) {
-        WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+        WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
         blocked_readers.push_back(interrupt_state);
         return SourceResultType::BLOCKED;
       }
@@ -1787,26 +1683,21 @@ SourceResultType PipelineBroadcastExchange::ReserveBatchScanLocked(
           batch_index = successor_batch_index;
           batch_index_state = SourceBatchIndexState::ADVANCED;
           RetireChunksLocked();
-          WakeReadersLocked(readers);
-          WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+          WakeReadersLocked(wakeups);
+          WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
           return SourceResultType::BLOCKED;
         }
         D_ASSERT(producer_state == ProducerState::FINISHED);
         consumer.exhausted = true;
-        if (consumer.active_batch_positions.empty() &&
-            consumer.in_flight_reads.empty()) {
-          consumer.lifecycle = ConsumerLifecycle::INACTIVE;
-          D_ASSERT(active_consumers > 0);
-          active_consumers--;
-        }
+        RetireConsumerIfDoneLocked(consumer);
         RetireChunksLocked();
-        WakeReadersLocked(readers);
-        WakeWritersLocked(writers, log_entries);
+        WakeReadersLocked(wakeups);
+        WakeWritersLocked(wakeups);
         return SourceResultType::FINISHED;
       }
       RetireChunksLocked();
-      WakeReadersLocked(readers, ReaderWakeMode::DATA_AVAILABLE);
-      WakeWritersLocked(writers, log_entries);
+      WakeReadersLocked(wakeups, ReaderWakeMode::DATA_AVAILABLE);
+      WakeWritersLocked(wakeups);
       continue;
     }
 
@@ -1827,14 +1718,9 @@ SourceResultType PipelineBroadcastExchange::ReserveBatchScanLocked(
 
     if (producer_state == ProducerState::FINISHED) {
       consumer.exhausted = true;
-      if (consumer.active_batch_positions.empty() &&
-          consumer.in_flight_reads.empty()) {
-        consumer.lifecycle = ConsumerLifecycle::INACTIVE;
-        D_ASSERT(active_consumers > 0);
-        active_consumers--;
-      }
+      RetireConsumerIfDoneLocked(consumer);
       RetireChunksLocked();
-      WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+      WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
       return SourceResultType::FINISHED;
     }
     auto batch_floor = GetConsumerBatchFloorLocked(consumer);
@@ -1844,10 +1730,10 @@ SourceResultType PipelineBroadcastExchange::ReserveBatchScanLocked(
       scan_state.reported_batch_index = batch_floor;
       batch_index = batch_floor;
       batch_index_state = SourceBatchIndexState::ADVANCED;
-      WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+      WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
       return SourceResultType::BLOCKED;
     }
-    WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+    WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
     blocked_batch_claim_readers.push_back(interrupt_state);
     return SourceResultType::BLOCKED;
   }
@@ -1879,8 +1765,7 @@ idx_t PipelineBroadcastExchange::GetConsumerBatchFloorLocked(
 
 void PipelineBroadcastExchange::CompleteSpoolReadLocked(
   idx_t consumer_idx, const SpoolReadReservation& spool_read, DataChunk& chunk,
-  std::vector<InterruptState>& readers, std::vector<InterruptState>& writers,
-  std::vector<ExchangeLogEntry>& log_entries) {
+  Wakeups& wakeups) {
   D_ASSERT(consumer_idx < consumers.size());
   auto& consumer = consumers[consumer_idx];
   auto entry = consumer.in_flight_reads.find(spool_read.position);
@@ -1890,8 +1775,8 @@ void PipelineBroadcastExchange::CompleteSpoolReadLocked(
       producer_state == ProducerState::CANCELLED) {
     chunk.Reset();
     RetireChunksLocked();
-    WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
-    WakeReadersLocked(readers);
+    WakeReadersLocked(wakeups);
+    WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
     return;
   }
   if (spool_read.batch_sequence.IsValid()) {
@@ -1902,22 +1787,15 @@ void PipelineBroadcastExchange::CompleteSpoolReadLocked(
     position_entry->second++;
   }
   consumer.rows_read += chunk.size();
-  if (consumer.exhausted && consumer.in_flight_reads.empty() &&
-      consumer.active_batch_positions.empty()) {
-    consumer.lifecycle = ConsumerLifecycle::INACTIVE;
-    D_ASSERT(active_consumers > 0);
-    active_consumers--;
-  }
+  RetireConsumerIfDoneLocked(consumer);
   RetireChunksLocked();
-  WakeWritersLocked(writers, log_entries);
-  WakeReadersLocked(readers, ReaderWakeMode::DATA_AVAILABLE);
+  WakeReadersLocked(wakeups, ReaderWakeMode::DATA_AVAILABLE);
+  WakeWritersLocked(wakeups);
 }
 
 void PipelineBroadcastExchange::FinishScan(
   idx_t consumer_idx, PipelineBroadcastExchangeScanState& scan_state) {
-  std::vector<InterruptState> readers;
-  std::vector<InterruptState> writers;
-  std::vector<ExchangeLogEntry> log_entries;
+  Wakeups wakeups;
   {
     absl::MutexLock guard(lock);
     if (!scan_state.batch_sequence.IsValid()) {
@@ -1931,25 +1809,16 @@ void PipelineBroadcastExchange::FinishScan(
       return;
     }
     consumer.active_batch_positions.erase(batch_sequence);
-    if (consumer.exhausted && consumer.in_flight_reads.empty() &&
-        consumer.active_batch_positions.empty()) {
-      consumer.lifecycle = ConsumerLifecycle::INACTIVE;
-      D_ASSERT(active_consumers > 0);
-      active_consumers--;
-    }
+    RetireConsumerIfDoneLocked(consumer);
     RetireChunksLocked();
-    WakeReadersLocked(readers);
-    WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
+    WakeReadersLocked(wakeups);
+    WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
   }
-  CallbackAll(readers);
-  CallbackAll(writers);
-  LogTransitions(log_entries);
+  Run(wakeups);
 }
 
 void PipelineBroadcastExchange::UnregisterConsumer(idx_t consumer_idx) {
-  std::vector<InterruptState> readers;
-  std::vector<InterruptState> writers;
-  std::vector<ExchangeLogEntry> log_entries;
+  Wakeups wakeups;
   {
     absl::MutexLock guard(lock);
     if (consumer_idx >= consumers.size()) {
@@ -1969,14 +1838,12 @@ void PipelineBroadcastExchange::UnregisterConsumer(idx_t consumer_idx) {
     D_ASSERT(active_consumers > 0);
     active_consumers--;
     RetireChunksLocked();
-    WakeReadersLocked(readers);
-    WakeWritersLocked(writers, log_entries, WriterWakeMode::FORCE);
-    log_entries.push_back({ExchangeLogEvent::CONSUMER_UNREGISTERED,
-                           active_consumers, buffer->BufferedCount()});
+    WakeReadersLocked(wakeups);
+    WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
+    wakeups.log_entries.push_back({ExchangeLogEvent::CONSUMER_UNREGISTERED,
+                                   active_consumers, buffer->BufferedCount()});
   }
-  CallbackAll(readers);
-  CallbackAll(writers);
-  LogTransitions(log_entries);
+  Run(wakeups);
 }
 
 //! The number of rows an active producer is expected to give: the estimate when
@@ -2178,19 +2045,27 @@ void PipelineBroadcastExchange::DeactivateAllConsumersLocked() {
   active_consumers = 0;
 }
 
-void PipelineBroadcastExchange::WakeReadersLocked(
-  std::vector<InterruptState>& readers, ReaderWakeMode mode) {
-  readers.append_range(blocked_readers);
+void PipelineBroadcastExchange::CancelLocked(Wakeups& wakeups) {
+  producer_state = ProducerState::CANCELLED;
+  DeactivateAllConsumersLocked();
+  TryReleaseBufferedStorageLocked();
+  WakeReadersLocked(wakeups);
+  WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
+  WakeAppendersLocked(wakeups);
+}
+
+void PipelineBroadcastExchange::WakeReadersLocked(Wakeups& wakeups,
+                                                  ReaderWakeMode mode) {
+  wakeups.tasks.append_range(blocked_readers);
   blocked_readers.clear();
   if (mode == ReaderWakeMode::ALL) {
-    readers.append_range(blocked_batch_claim_readers);
+    wakeups.tasks.append_range(blocked_batch_claim_readers);
     blocked_batch_claim_readers.clear();
   }
 }
 
-void PipelineBroadcastExchange::WakeWritersLocked(
-  std::vector<InterruptState>& writers,
-  std::vector<ExchangeLogEntry>& log_entries, WriterWakeMode mode) {
+void PipelineBroadcastExchange::WakeWritersLocked(Wakeups& wakeups,
+                                                  WriterWakeMode mode) {
   if (mode == WriterWakeMode::LOW_WATERMARK &&
       buffer->BufferedCount() > PIPELINE_BROADCAST_LOW_WATERMARK_CHUNKS &&
       producer_state == ProducerState::ACTIVE && !ShouldStopProducerLocked()) {
@@ -2199,17 +2074,23 @@ void PipelineBroadcastExchange::WakeWritersLocked(
   if (mode == WriterWakeMode::LOW_WATERMARK &&
       watermark_state == WatermarkState::ABOVE_HIGH_WATERMARK) {
     watermark_state = WatermarkState::BELOW_HIGH_WATERMARK;
-    log_entries.push_back({ExchangeLogEvent::LOW_WATERMARK_WAKE,
-                           active_consumers, buffer->BufferedCount()});
+    wakeups.log_entries.push_back({ExchangeLogEvent::LOW_WATERMARK_WAKE,
+                                   active_consumers, buffer->BufferedCount()});
   }
-  writers.append_range(blocked_writers);
+  wakeups.tasks.append_range(blocked_writers);
   blocked_writers.clear();
 }
 
-void PipelineBroadcastExchange::WakeAppendersLocked(
-  std::vector<InterruptState>& appenders) {
-  appenders.append_range(blocked_appenders);
+void PipelineBroadcastExchange::WakeAppendersLocked(Wakeups& wakeups) {
+  wakeups.tasks.append_range(blocked_appenders);
   blocked_appenders.clear();
+}
+
+void PipelineBroadcastExchange::Run(Wakeups& wakeups) const {
+  CallbackAll(wakeups.tasks);
+  LogTransitions(wakeups.log_entries);
+  wakeups.tasks.clear();
+  wakeups.log_entries.clear();
 }
 
 void PipelineBroadcastExchange::LogTransitions(

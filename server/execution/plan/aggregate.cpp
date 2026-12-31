@@ -41,7 +41,7 @@ hugeint_t GetRangeHugeint(const BaseStatistics& nstats) {
 static bool CanUsePartitionedAggregate(
   ClientContext& context, LogicalAggregate& op, PhysicalOperator& child,
   std::vector<column_t>& partition_columns) {
-  if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
+  if (!op.HasOneGrouping()) {
     return false;
   }
   for (auto& expression : op.expressions) {
@@ -144,7 +144,7 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
 static bool CanUsePerfectHashAggregate(ClientContext& context,
                                        LogicalAggregate& op,
                                        std::vector<idx_t>& bits_per_group) {
-  if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
+  if (!op.HasOneGrouping()) {
     return false;
   }
   idx_t perfect_hash_bits = 0;

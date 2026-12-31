@@ -531,8 +531,7 @@ class ColumnReader {
                            const duckdb::FileRange& codes) const noexcept;
   duckdb::FileRange GuessUnread(size_t block, BlockReads reads,
                                 const ScanState& s) const noexcept;
-  bool AskAhead(size_t last, uint64_t most, const duckdb::InputFile& file,
-                ScanState& s) const noexcept;
+  auto NextRanges(size_t last, uint64_t most, ScanState& s) const noexcept;
   bool ReadaheadParts(size_t block, const duckdb::InputFile& file,
                       const ScanColumn& column, ScanState* s) const noexcept;
   void PrefetchParts(size_t block, const ReadContext& ctx,

@@ -392,6 +392,42 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   return segment;
 }
 
+auto ColumnReader::NextRanges(size_t last, uint64_t most,
+                              ScanState& s) const noexcept {
+  constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
+  containers::SmallVector<duckdb::FileRange, kBlocksAhead> ahead;
+  const auto read = [&](uint64_t from, uint64_t to) {
+    if (!ahead.empty()) {
+      auto& before = ahead.back();
+      const auto reached = before.offset + before.size;
+      if (from >= reached && from < reached + kPage) {
+        before.size = to - before.offset;
+        return;
+      }
+    }
+    if (from != to) {
+      ahead.push_back({.offset = from, .size = to - from});
+    }
+  };
+  auto& b = s.advised_end;
+  uint64_t bytes = 0;
+  auto shared = std::numeric_limits<uint64_t>::max();
+  do {
+    const auto& m = _segments[b];
+    const auto reads = ReadsOf(b, s.column, &s);
+    if (reads.texts && m.shared_size != 0 && m.shared_offset != shared) {
+      shared = m.shared_offset;
+      read(shared, shared + m.shared_size);
+    }
+    const auto unread = GuessUnread(b, reads, s);
+    read(m.file_offset, unread.offset);
+    read(unread.offset + unread.size, m.file_offset + m.byte_size);
+    bytes += std::max(m.byte_size, kPage);
+    ++b;
+  } while (b != last && bytes < most);
+  return ahead;
+}
+
 void ColumnReader::Readahead(size_t block, ReadContext& ctx,
                              const ScanColumn& column,
                              ScanState* s) const noexcept {
@@ -457,8 +493,17 @@ void ColumnReader::ReadaheadWhole(size_t block, const duckdb::InputFile& file,
     duckdb::PageResidency::Invalidate();
   }
   s->advised_end = block;
-  AskAhead(sequential ? _segments.size() : block + 1,
-           duckdb::InputFile::MAX_HINT, file, *s);
+  auto ahead = NextRanges(sequential ? _segments.size() : block + 1,
+                          duckdb::InputFile::MAX_HINT, *s);
+  if (file.IsMapped()) {
+    for (const auto& range : ahead) {
+      file.Prefetch(range.offset, range.size);
+    }
+  } else if (sequential) {
+    file.Hint(ahead);
+  } else {
+    file.Prefetch(ahead);
+  }
 }
 
 ColumnReader::BlockNote& ColumnReader::NoteOf(size_t block) const {
@@ -557,57 +602,16 @@ bool ColumnReader::ReadaheadParts(size_t block, const duckdb::InputFile& file,
   const auto b = std::max(block, s->advised_end);
   if (b < last) {
     s->ask_at = s->advised_end = b;
-    if (!AskAhead(last, duckdb::InputFile::MAX_HINT / 2, file, *s)) {
+    bool asked = false;
+    for (const auto& range :
+         NextRanges(last, duckdb::InputFile::MAX_HINT / 2, *s)) {
+      asked |= file.Hint(range.offset, range.size);
+    }
+    if (!asked) {
       s->unseen_block = s->advised_end;
     }
   }
   return true;
-}
-
-bool ColumnReader::AskAhead(size_t last, uint64_t most,
-                            const duckdb::InputFile& file,
-                            ScanState& s) const noexcept {
-  constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
-  containers::SmallVector<duckdb::FileRange, kBlocksAhead> ahead;
-  const auto read = [&](uint64_t from, uint64_t to) {
-    if (!ahead.empty()) {
-      auto& before = ahead.back();
-      const auto reached = before.offset + before.size;
-      if (from >= reached && from < reached + kPage) {
-        before.size = to - before.offset;
-        return;
-      }
-    }
-    if (from != to) {
-      ahead.push_back({.offset = from, .size = to - from});
-    }
-  };
-  auto& b = s.advised_end;
-  const bool one = b + 1 == last;
-  uint64_t bytes = 0;
-  auto shared = std::numeric_limits<uint64_t>::max();
-  do {
-    const auto& m = _segments[b];
-    const auto reads = ReadsOf(b, s.column, &s);
-    if (reads.texts && m.shared_size != 0 && m.shared_offset != shared) {
-      shared = m.shared_offset;
-      read(shared, shared + m.shared_size);
-    }
-    const auto unread = GuessUnread(b, reads, s);
-    read(m.file_offset, unread.offset);
-    read(unread.offset + unread.size, m.file_offset + m.byte_size);
-    bytes += std::max(m.byte_size, kPage);
-    ++b;
-  } while (b != last && bytes < most);
-  if (!file.IsMapped()) {
-    one ? file.Prefetch(ahead) : static_cast<void>(file.Hint(ahead));
-    return true;
-  }
-  bool asked = false;
-  for (const auto& range : ahead) {
-    asked |= file.Hint(range.offset, range.size);
-  }
-  return asked;
 }
 
 void ColumnReader::PrefetchParts(size_t block, const ReadContext& ctx,

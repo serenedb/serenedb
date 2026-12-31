@@ -340,9 +340,12 @@ void ListVector::Append(Vector& target, const Vector& source,
 }
 
 list_entry_t ListVector::Extend(Vector& vector, idx_t count) {
-  const auto offset = GetListSize(vector);
-  Reserve(vector, offset + count);
-  SetListSize(vector, offset + count);
+  D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR ||
+           vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
+  auto& lists = downCast<VectorListBuffer>(vector.BufferMutable());
+  const auto offset = lists.GetChildSize();
+  lists.Reserve(offset + count);
+  lists.SetChildSize(offset + count);
   return {offset, count};
 }
 

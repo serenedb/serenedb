@@ -108,6 +108,20 @@ a	b	c	d	e	f
 
 
 query
+SELECT to_char(1994, 'FMRN') AS a, to_char(1994::bigint, 'FMRN') AS b, to_char(1994.4::float8, 'FMRN') AS c, to_char(1993.6::real, 'FMRN') AS d, to_char(1994.4::numeric, 'FMrn') AS e, '[' || to_char(3888, 'RN') || ']' AS f, '[' || to_char(4::bigint, 'rn') || ']' AS g;
+----
+a	b	c	d	e	f	g
+MCMXCIV	MCMXCIV	MCMXCIV	MCMXCIV	mcmxciv	[MMMDCCCLXXXVIII]	[             iv]
+
+
+query
+SELECT to_char(4000, 'FMRN') AS a, to_char(4000::bigint, 'FMRN') AS b, to_char(3999.6::float8, 'FMRN') AS c, to_char(0.4::real, 'FMRN') AS d, to_char(-5::bigint, 'FMRN') AS e, to_char(0::numeric, 'FMRN') AS f;
+----
+a	b	c	d	e	f
+###############	###############	###############	###############	###############	###############
+
+
+query
 SELECT to_date('05 Mar 2024', 'DD Mon YYYY') AS a, to_date('2024-03-05', 'YYYY-MM-DD') AS b, to_date('20240305', 'YYYYMMDD') AS c, to_date('5 March 2024', 'DD Month YYYY') AS d, to_date('2024 64', 'YYYY DDD') AS e;
 ----
 a	b	c	d	e

@@ -28,109 +28,55 @@ namespace {
 
 constexpr idx_t STRING_SPLIT_CHECK_ELEMENTS = 1 << 14;
 
-struct RegularStringSplit {
-  static constexpr bool VERIFY_UTF8 = false;
-  // PG's string_to_array and regexp_split_to_array disagree on both degenerate
-  // separators, so the executor has to know which family it is running as.
-  static constexpr bool IS_REGEX = false;
-
-  static idx_t Find(const char* input_data, idx_t input_size, idx_t start,
-                    const char* delim_data, idx_t delim_size, idx_t& match_size,
-                    void* data) {
-    match_size = delim_size;
-    if (delim_size == 0) {
-      return start;
-    }
-    auto pos =
-      FindStrInStr(const_uchar_ptr_cast(input_data + start), input_size - start,
-                   const_uchar_ptr_cast(delim_data), delim_size);
-    if (pos == DConstants::INVALID_INDEX) {
-      return pos;
-    }
-    return start + pos;
-  }
-};
-
-struct RegexpStringSplit {
-  //! \C can split a multi-byte character
-  static constexpr bool VERIFY_UTF8 = true;
-  static constexpr bool IS_REGEX = true;
-
-  static idx_t Find(const char* input_data, idx_t input_size, idx_t start,
-                    const char* delim_data, idx_t delim_size, idx_t& match_size,
-                    void* data) {
-    D_ASSERT(data);
-    auto regex = reinterpret_cast<re2::RE2*>(data);
-    re2::StringPiece match;
-    // match against the full input so that anchors and assertions see the
-    // original context
-    if (!regex->Match(re2::StringPiece(input_data, input_size), start,
-                      input_size, RE2::UNANCHORED, &match, 1)) {
-      return DConstants::INVALID_INDEX;
-    }
-    match_size = match.size();
-    return UnsafeNumericCast<idx_t>(match.data() - input_data);
-  }
-};
-
-struct StringSplitter {
-  template<typename OP, typename CB>
-  static void Split(const string_t& input, const string_t& delim, void* data,
-                    CB&& emit) {
-    D_ASSERT(delim.GetSize() != 0);
+struct SplitAtDelimiter {
+  template<typename CB>
+  void operator()(const string_t& input, const string_t& delim,
+                  CB&& emit) const {
+    const auto delim_size = delim.GetSize();
+    D_ASSERT(delim_size != 0);
     const auto input_data = input.GetData();
     const auto input_size = input.GetSize();
     idx_t start = 0;
     while (start < input_size) {
-      idx_t match_size = 0;
-      const auto pos = OP::Find(input_data, input_size, start, delim.GetData(),
-                                delim.GetSize(), match_size, data);
-      if (pos > input_size) {
+      const auto pos = FindStrInStr(
+        const_uchar_ptr_cast(input_data + start), input_size - start,
+        const_uchar_ptr_cast(delim.GetData()), delim_size);
+      if (pos == DConstants::INVALID_INDEX) {
         break;
       }
-      D_ASSERT(input_size >= pos + match_size);
-      emit(input_data + start, pos - start);
-      start = pos + match_size;
-    }
-    emit(input_data + start, input_size - start);
-  }
-
-  template<typename OP, typename CB>
-  static void SplitIgnoringDegenerate(const string_t& input,
-                                      const string_t& delim, void* data,
-                                      CB&& emit) {
-    auto input_data = input.GetData();
-    auto input_size = input.GetSize();
-    idx_t start = 0;
-    idx_t prev_match_end = 0;
-    for (idx_t search = 0; search <= input_size;) {
-      idx_t match_size = 0;
-      auto pos = OP::Find(input_data, input_size, search, delim.GetData(),
-                          delim.GetSize(), match_size, data);
-      if (pos > input_size) {
-        break;
-      }
-      auto match_end = pos + match_size;
-      if (pos < input_size && match_end > prev_match_end) {
-        emit(input_data + start, pos - start);
-        start = match_end;
-      }
-      prev_match_end = match_end;
-      search = match_end;
-      if (match_size == 0) {
-        do {
-          search++;
-        } while (search < input_size &&
-                 irs::utf8_utils::IsContinuation(input_data[search]));
-      }
+      D_ASSERT(pos + delim_size <= input_size - start);
+      emit(input_data + start, pos);
+      start += pos + delim_size;
     }
     emit(input_data + start, input_size - start);
   }
 };
 
-template<typename OP, bool NULL_STRING = false, typename GET_DATA>
+template<typename NEXT, typename CB>
+void SplitAtMatches(const re2::StringPiece& input, const NEXT& next_match,
+                    CB&& emit) {
+  idx_t start = 0;
+  idx_t prev_match_end = 0;
+  idx_t position = 0;
+  re2::StringPiece match;
+  while (position <= input.size() && next_match(input, position, match)) {
+    const auto pos = static_cast<idx_t>(match.data() - input.data());
+    const auto match_end = pos + match.size();
+    D_ASSERT(match_end <= input.size());
+    if (pos < input.size() && match_end > prev_match_end) {
+      emit(input.data() + start, pos - start);
+      start = match_end;
+    }
+    prev_match_end = match_end;
+  }
+  emit(input.data() + start, input.size() - start);
+}
+
+// PG's string_to_array and regexp_split_to_array disagree on both degenerate
+// separators, so the executor has to know which family it is running as.
+template<bool IS_REGEX, bool NULL_STRING = false, typename SPLIT>
 void StringSplitExecutor(DataChunk& args, ExpressionState& state,
-                         Vector& result, GET_DATA&& get_data) {
+                         Vector& result, SPLIT&& split) {
   auto input_entries = args.data[0].Values<string_t>();
   auto delim_entries = args.data[1].Values<string_t>();
   std::optional<VectorIterator<string_t>> null_entries;
@@ -157,7 +103,7 @@ void StringSplitExecutor(DataChunk& args, ExpressionState& state,
       continue;
     }
     auto delim_entry = delim_entries[i];
-    if (OP::IS_REGEX && !delim_entry.IsValid()) {
+    if (IS_REGEX && !delim_entry.IsValid()) {
       // PG compat: regexp_split_to_array(x, NULL) is NULL. Checked before the
       // row's list is claimed below, since a claimed row cannot be turned back
       // into a NULL.
@@ -199,7 +145,7 @@ void StringSplitExecutor(DataChunk& args, ExpressionState& state,
       }
       continue;
     }
-    if (!OP::IS_REGEX && input.GetSize() == 0) {
+    if (!IS_REGEX && input.GetSize() == 0) {
       // PG compat: string_to_array('', <any separator>) is an empty list, where
       // regexp_split_to_array('', <pattern>) keeps the one empty element the
       // splitter emits.
@@ -210,23 +156,11 @@ void StringSplitExecutor(DataChunk& args, ExpressionState& state,
     // matching every position, which is what PG's regexp_split_to_array does
     // too.
     const auto& delim = delim_entry.GetValue();
-    if (!OP::IS_REGEX && delim.GetSize() == 0) {
+    if (!IS_REGEX && delim.GetSize() == 0) {
       write(input.GetData(), input.GetSize());
       continue;
     }
-    auto* data = get_data(delim);
-    auto emit = [&](const char* split_data, idx_t split_size) {
-      if constexpr (OP::VERIFY_UTF8) {
-        regexp_util::VerifyUTF8Result(*static_cast<const re2::RE2*>(data),
-                                      split_data, split_size);
-      }
-      write(split_data, split_size);
-    };
-    if constexpr (OP::IS_REGEX) {
-      StringSplitter::SplitIgnoringDegenerate<OP>(input, delim, data, emit);
-    } else {
-      StringSplitter::Split<OP>(input, delim, data, emit);
-    }
+    split(input, delim, write);
   }
 
   StringVector::AddHeapReference(ListVector::GetChildMutable(result),
@@ -235,14 +169,12 @@ void StringSplitExecutor(DataChunk& args, ExpressionState& state,
 
 void StringSplitFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  StringSplitExecutor<RegularStringSplit>(
-    args, state, result, [](const string_t&) -> void* { return nullptr; });
+  StringSplitExecutor<false>(args, state, result, SplitAtDelimiter{});
 }
 
 void StringToArrayFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {
-  StringSplitExecutor<RegularStringSplit, true>(
-    args, state, result, [](const string_t&) -> void* { return nullptr; });
+  StringSplitExecutor<false, true>(args, state, result, SplitAtDelimiter{});
 }
 
 string_t SplitPart(const string_t& input, const string_t& delimiter,
@@ -313,24 +245,19 @@ void SplitPartFunction(DataChunk& args, ExpressionState& state,
 
 void StringSplitRegexFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  auto& info = downCast<RegexpMatchesBindData>(*func_expr.BindInfo());
-  if (info.constant_pattern) {
-    // fast path: pre-compiled regex
-    auto& lstate =
-      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
-    StringSplitExecutor<RegexpStringSplit>(
-      args, state, result,
-      [&](const string_t&) -> void* { return &lstate.constant_pattern; });
-  } else {
-    auto& cache = downCast<RegexPatternCacheState>(
-                    *ExecuteFunctionState::GetFunctionState(state))
-                    .cache;
-    StringSplitExecutor<RegexpStringSplit>(
-      args, state, result, [&](const string_t& delim) -> void* {
-        return &cache.Get(regexp_util::CreateStringPiece(delim));
+  RegexRowPattern patterns{state};
+  StringSplitExecutor<true>(
+    args, state, result,
+    [&](const string_t& input, const string_t& delim, const auto& write) {
+      const auto& re = patterns.Get(delim);
+      patterns.WithNextMatch(re, [&](const auto& next_match) {
+        SplitAtMatches(regexp_util::CreateStringPiece(input), next_match,
+                       [&](const char* data, idx_t size) {
+                         regexp_util::VerifyUTF8Result(re, data, size);
+                         write(data, size);
+                       });
       });
-  }
+    });
 }
 
 }  // namespace

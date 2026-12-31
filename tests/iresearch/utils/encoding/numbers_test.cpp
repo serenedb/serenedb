@@ -544,6 +544,75 @@ TYPED_TEST(NumbersTest, FewOutliersCostNextToNothing) {
   }
 }
 
+TYPED_TEST(NumbersTest, EveryBlockOfRisingValuesHasBounds) {
+  using U = TypeParam;
+  Random gen{18};
+  constexpr size_t kRows = 30 * kBlockRows + 77;
+  constexpr uint64_t kMost = std::numeric_limits<U>::max();
+  for (const uint64_t rare : {40, 700, 5000}) {
+    for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+      uint64_t at = 0;
+      const auto values = Fill<U>(kRows, [&](size_t) {
+        at += gen() % rare == 0 ? gen() % (kMost / (2 * kRows / rare) + 1)
+              : sizeof(U) >= 4  ? 1
+                                : 0;
+        return at = std::min(at, kMost);
+      });
+      NumberWriter writer{config};
+      Buffer bytes;
+      writer.Write<U>({.values = values}, bytes);
+      const tests::GuardedPart part{{bytes.data(), bytes.size()}};
+      PartCursor in{part.Bytes()};
+      const auto numbers = OpenNumbers<U>(in, kRows);
+      std::string text;
+      numbers->Describe(text);
+      SCOPED_TRACE(testing::Message() << text << ", one in " << rare);
+      if (!absl::StartsWith(text, "stride1") &&
+          !absl::StartsWith(text, "delta")) {
+        continue;
+      }
+      size_t found = 0;
+      for (size_t block = 0; block != BlocksOf(kRows); ++block) {
+        ValueRange<U> range;
+        if (!numbers->Bounds(block, range)) {
+          continue;
+        }
+        ++found;
+        const size_t begin = block * kBlockRows;
+        ASSERT_LE(range.least, values[begin]);
+        ASSERT_GE(range.most, values[begin + RowsOf(block, kRows) - 1]);
+      }
+      EXPECT_LE(BlocksOf(kRows) - 1, found);
+    }
+  }
+}
+
+TEST(NumberIdsTest, TimeMachineAndCounterOfAnIdStandApart) {
+  Random gen{17};
+  constexpr size_t kRows = 40 * kBlockRows;
+  const auto bits = [&](const std::vector<uint64_t>& values) {
+    double least = 64;
+    for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+      NumberWriter writer{config};
+      Buffer bytes;
+      writer.Write<uint64_t>({.values = values}, bytes);
+      Check(values, {}, config, false, gen);
+      least = std::min(least, 8.0 * static_cast<double>(bytes.size()) / kRows);
+    }
+    return least;
+  };
+  std::vector<uint64_t> snowflakes(kRows);
+  std::vector<uint64_t> uuids(kRows);
+  uint64_t time = 478'000'000'000;
+  for (size_t i = 0; i != kRows; ++i) {
+    time += gen() % 128;
+    snowflakes[i] = time << 22 | (gen() % 32 * 7 + 3) << 12;
+    uuids[i] = time << 16 | 7 << 12 | gen() % 4096;
+  }
+  EXPECT_LT(bits(snowflakes), 7 + 5 + 0.7);
+  EXPECT_LT(bits(uuids), 7 + 12 + 0.7);
+}
+
 template<typename F>
 class DecimalsTest : public ::testing::Test {};
 

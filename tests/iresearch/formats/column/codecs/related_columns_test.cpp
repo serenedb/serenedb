@@ -454,6 +454,48 @@ TEST_F(RelatedColumnsTest, NumbersNearAnotherColumnReadBack) {
   }
 }
 
+TEST_F(RelatedColumnsTest, NumbersNearThePlacesOfRepeatedListsReadBack) {
+  constexpr uint64_t kLists = 900;
+  const auto place = [](uint64_t row) {
+    const uint64_t in_group = row % kGroup;
+    return in_group < kLists ? in_group : Mix(row) % kLists;
+  };
+  const auto type = LogicalType::LIST(LogicalType::BIGINT);
+  Table table{
+    {"lists", type,
+     RowsOf(kAllRows,
+            [&](uint64_t row) {
+              return Value::LIST(
+                LogicalType::BIGINT,
+                {Number(Mix(place(row)) % 1000), Number(place(row))});
+            })},
+    {"a number near their places", LogicalType::INTEGER,
+     RowsOf(kAllRows,
+            [&](uint64_t row) {
+              return Value::INTEGER(
+                static_cast<int32_t>(place(row) + Mix(row + 1) % 2 * 40000));
+            })},
+    {"with nulls", LogicalType::BIGINT,
+     RowsOf(kAllRows,
+            [&](uint64_t row) {
+              return row % 7 == 0
+                       ? Value{LogicalType::BIGINT}
+                       : Number(place(row) + Mix(row + 2) % 2 * 90000);
+            })},
+  };
+  for (const auto compression : kCompressions) {
+    SCOPED_TRACE(magic_enum::enum_name(compression));
+    Compress(table, compression);
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    WriteTable(dir, kSeg, table);
+    irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
+    if (compression == Compression::Compact) {
+      EXPECT_NE(0, DependentOf(reader, table));
+    }
+    ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
+  }
+}
+
 TEST_F(RelatedColumnsTest, ADependencyThatEndsInsideARowGroupLosesNothing) {
   for (const auto& source : Sources()) {
     for (const uint64_t percent : {99, 94, 88, 85, 80, 50, 10}) {

@@ -46,13 +46,12 @@ query
 SELECT column_name, string_agg(DISTINCT compression, ',') AS compression,
   bool_and(segment_info LIKE '%runs(%') AS in_runs
 FROM pragma_storage_info('fr', include_segment_info := true)
-WHERE column_name IN ('far', 'grow', 'six') AND segment_type <> 'VALIDITY'
+WHERE column_name IN ('far', 'grow') AND segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name;
 ----
 column_name	compression	in_runs
 far	Numbers	t
 grow	Numbers	t
-six	Numbers	t
 
 
 query

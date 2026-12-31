@@ -192,6 +192,21 @@ std::vector<U> ValuesAt(std::span<const U> values,
 }
 
 template<typename U>
+bool NeverFalls(std::span<const U> values) noexcept {
+  for (size_t from = 1; from < values.size(); from += kBlockRows) {
+    const size_t rows = std::min(kBlockRows, values.size() - from);
+    U falls = 0;
+    for (size_t i = from; i != from + rows; ++i) {
+      falls = static_cast<U>(falls | (values[i] < values[i - 1] ? 1 : 0));
+    }
+    if (falls != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template<typename U>
 bool IsLine(std::span<const U> values, const Facts<U>& facts) noexcept {
   if (facts.changes == 0) {
     return true;
@@ -951,7 +966,8 @@ struct NumberWriter::State {
     const unsigned word =
       std::min(std::max(WordFor(plan.widest), WordFor(WidthOf(plan.reach) + 1)),
                kWordOf<U>);
-    PutHead(out, NumberKind::Delta, word, outside.Empty() ? 0 : 1);
+    PutHead(out, NumberKind::Delta, word,
+            (outside.Empty() ? 0 : 1) + (NeverFalls(values) ? 2 : 0));
     WritePackedLine(offsets, out);
     WritePackedLine(firsts, out);
     WritePackedLine(least, out);
@@ -1569,7 +1585,8 @@ struct NumberWriter::State {
         to[i] = i + stride < rows ? to[i + stride] : U{0};
       }
     }
-    PutHead(out, NumberKind::Stride);
+    PutHead(out, NumberKind::Stride, 0,
+            stride == 1 && NeverFalls(values) ? 1 : 0);
     out.push_back(static_cast<byte_type>(stride - 1));
     PutVar(out, static_cast<U>(least));
     WritePackedLine(firsts, out);

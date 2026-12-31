@@ -1036,6 +1036,9 @@ class Estimator {
     while (shift != 63 && flips[shift] >= often) {
       ++shift;
     }
+    while (shift != 63 && flips[shift] == 0) {
+      ++shift;
+    }
     unsigned from_top = WidthOf(most ^ least);
     while (from_top != 0 && flips[from_top - 1] < often) {
       --from_top;

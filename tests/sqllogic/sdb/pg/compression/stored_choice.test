@@ -165,11 +165,11 @@ statement ok
 VACUUM (COMPACT_TABLE) changing;
 
 query
-SELECT count(*) AS parts, bool_or(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) AS compact
+SELECT count(*) AS parts, bool_and((regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) = '${compact}'::BOOLEAN) AS as_chosen
 FROM pragma_storage_info('changing', include_segment_info = true) WHERE column_name = 'b';
 ----
-parts	compact
-1	${compact}
+parts	as_chosen
+1	t
 
 statement ok
 CREATE OR REPLACE TABLE stored AS SELECT DISTINCT ctid::TEXT AS first FROM changing WHERE i = 0;
@@ -184,7 +184,7 @@ rows	every_row	wrong
 120000	t	0
 
 query
-SELECT count(*) AS kept FROM stored, changing WHERE i = 0 AND ctid::TEXT = first;
+SELECT count(*) AS kept FROM stored, changing WHERE i = 0 AND changing.ctid::TEXT = first;
 ----
 kept
 1

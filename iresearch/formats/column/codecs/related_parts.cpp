@@ -774,10 +774,10 @@ class Relations {
     out.push_back(static_cast<byte_type>(nulls.empty() ? NullsIn::Nowhere
                                                        : NullsIn::RowSet));
     _numbers.Configure(NumberConfigFor(column.part->compression));
-    _numbers.WriteBeside<U>(
-      {.offset = source.begin,
-       .width = duckdb::GetTypeIdSize(source.part->physical)},
-      {.values = distances}, out);
+    const size_t width =
+      WithStored(source, []<typename S>(S) { return sizeof(S); });
+    _numbers.WriteBeside<U>({.offset = source.begin, .width = width},
+                            {.values = distances}, out);
     if (!nulls.empty()) {
       encoding::WriteRowSet(nulls, _rows, out);
     }

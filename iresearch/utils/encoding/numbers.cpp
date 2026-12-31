@@ -379,11 +379,22 @@ class PackedNumbers final : public Numbers<U> {
   U _bias;
 };
 
+template<typename U>
+bool BoundsOfRising(const PackedLine& firsts, size_t block, size_t size, U bias,
+                    ValueRange<U>& range) noexcept {
+  if (block + 1 == BlocksOf(size)) {
+    return false;
+  }
+  range = {static_cast<U>(firsts[block] + bias),
+           static_cast<U>(firsts[block + 1] + bias)};
+  return true;
+}
+
 template<typename U, typename W>
 class DeltaNumbers final : public Numbers<U> {
  public:
-  DeltaNumbers(PartCursor& in, size_t size, bool patched, U bias)
-    : Numbers<U>{size}, _bias{bias} {
+  DeltaNumbers(PartCursor& in, size_t size, bool patched, bool rising, U bias)
+    : Numbers<U>{size}, _bias{bias}, _rising{rising} {
     const size_t blocks = BlocksOf(size);
     _packed.Open(in, blocks);
     _firsts.Open(in, blocks);
@@ -428,6 +439,9 @@ class DeltaNumbers final : public Numbers<U> {
   }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
+    if (_rising && BoundsOfRising(_firsts, block, this->Size(), _bias, range)) {
+      return true;
+    }
     if (_exceptions.Any()) {
       return false;
     }
@@ -447,6 +461,7 @@ class DeltaNumbers final : public Numbers<U> {
   PackedLine _least;
   Exceptions _exceptions;
   U _bias;
+  bool _rising;
 };
 
 template<typename U, typename W, bool kDelta>
@@ -1010,8 +1025,8 @@ class ScaleNumbers final : public Numbers<U> {
 template<typename U>
 class StrideNumbers final : public Numbers<U> {
  public:
-  StrideNumbers(PartCursor& in, size_t size, U bias)
-    : Numbers<U>{size}, _bias{bias} {
+  StrideNumbers(PartCursor& in, size_t size, bool rising, U bias)
+    : Numbers<U>{size}, _bias{bias}, _rising{rising} {
     _stride = size_t{in.ReadByte()} + 1;
     _least = static_cast<U>(in.ReadVarint());
     _firsts.Open(in, BlocksOf(size) * _stride);
@@ -1043,6 +1058,11 @@ class StrideNumbers final : public Numbers<U> {
     return values[index % kBlockRows];
   }
 
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    return _rising &&
+           BoundsOfRising(_firsts, block, this->Size(), _bias, range);
+  }
+
   void Describe(std::string& out) const final {
     absl::StrAppend(&out, "stride", _stride, "(");
     _steps->Describe(out);
@@ -1055,6 +1075,7 @@ class StrideNumbers final : public Numbers<U> {
   PackedLine _firsts;
   NumbersPtr<U> _steps;
   U _bias;
+  bool _rising;
 };
 
 template<typename U, typename S>
@@ -1468,7 +1489,8 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
       });
     case NumberKind::Delta:
       return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
-        return std::make_unique<DeltaNumbers<U, W>>(in, size, other != 0, bias);
+        return std::make_unique<DeltaNumbers<U, W>>(in, size, (other & 1) != 0,
+                                                    (other & 2) != 0, bias);
       });
     case NumberKind::Bins:
       return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
@@ -1498,7 +1520,7 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
         return std::make_unique<ScaleNumbers<U, W>>(in, size, bias);
       });
     case NumberKind::Stride:
-      return std::make_unique<StrideNumbers<U>>(in, size, bias);
+      return std::make_unique<StrideNumbers<U>>(in, size, other != 0, bias);
     case NumberKind::Lists:
       return WithWord<uint16_t>(word, [&]<typename C> -> NumbersPtr<U> {
         return std::make_unique<ListNumbers<U, C>>(in, size, bias);

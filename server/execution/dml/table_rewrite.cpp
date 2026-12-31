@@ -479,10 +479,14 @@ class KeepPlan {
       return;
     }
     const auto& config = *layout.Config();
+    const auto& before = *layout.CommittedConfig();
     _stored = StoredColumns(config);
     for (const auto column : rewrite.column_ids) {
-      if (config.GetColumnOptions(column).distinct !=
-          irs::DistinctStats::None) {
+      const auto options = config.GetColumnOptions(column);
+      const auto known = before.GetColumnOptions(column);
+      _changes_codec |= options.compression != known.compression ||
+                        options.compression_level != known.compression_level;
+      if (options.distinct != irs::DistinctStats::None) {
         _distinct.push_back(column);
       }
     }
@@ -501,7 +505,8 @@ class KeepPlan {
     if (_part == irs::SegmentPart::Index) {
       return (kinds & irs::kIndexFiles) != 0 && HoldsTerms(*entry.holds);
     }
-    if ((kinds & irs::kColumnFiles) == 0 || !HoldsColumns(*entry.holds)) {
+    if (_changes_codec || (kinds & irs::kColumnFiles) == 0 ||
+        !HoldsColumns(*entry.holds)) {
       return false;
     }
     if (_stored.empty() && _distinct.empty()) {
@@ -543,6 +548,7 @@ class KeepPlan {
 
   const search::Layout& _layout;
   irs::SegmentPart _part;
+  bool _changes_codec = false;
   std::vector<irs::field_id> _stored;
   std::vector<irs::field_id> _distinct;
 };

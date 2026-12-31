@@ -927,8 +927,9 @@ void RadixHTLocalSinkState::CreateTable(
 
 void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   gstate.sinking_threads.fetch_add(1, std::memory_order_relaxed);
-  ht->ReferToStrings(gstate.string_reference_limits, pipeline,
-                     gstate.radix_ht.op.copies_texts);
+  if (!gstate.radix_ht.op.copies_texts) {
+    ht->ReferToStrings(gstate.string_reference_limits, pipeline);
+  }
   local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
   planned_groups = 0;
   least_capacity = local_sink_capacity;
@@ -1940,7 +1941,6 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
     lstate.CreateTable(context.client, *this, gstate);
   }
 
-  lstate.ht->GetStringReferences().KeepHashes(groups);
   if (gstate.pruning) {
     gstate.pruning->CheckSigns(payload);
   }

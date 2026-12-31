@@ -31,7 +31,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/prefetch.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
@@ -203,10 +202,9 @@ void GroupedAggregateHashTable::Repartition(
 }
 
 void GroupedAggregateHashTable::ReferToStrings(
-  StringReferenceLimits& limits, const optional_ptr<Pipeline> pipeline,
-  const bool copies) {
+  StringReferenceLimits& limits, const optional_ptr<Pipeline> pipeline) {
   string_references.Enable(partitioned_append.chunk_state, *layout_ptr, limits,
-                           pipeline, copies);
+                           pipeline);
 }
 
 void GroupedAggregateHashTable::DropStringReferences() {
@@ -797,55 +795,12 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   return new_group_count;
 }
 
-static bool RarelyRepeatsCachedTexts(const Vector& input) {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-    return false;
-  }
-  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
-  const auto texts = entry.cached_texts.lock();
-  return texts && input.size() * texts->VectorCount() < 2 * entry.data.size();
-}
-
-void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
-                                              const data_ptr_t group_rows[],
-                                              const idx_t count) {
-  const auto& rows = state.group_compare_vector;
-  for (idx_t column = 0; column < groups.ColumnCount(); column++) {
-    if (!RarelyRepeatsCachedTexts(groups.data[column])) {
-      continue;
-    }
-    const auto& format =
-      partitioned_append.chunk_state.vector_data[column].unified;
-    const auto texts = UnifiedVectorFormat::GetData<string_t>(format);
-    const auto offset = layout_ptr->GetOffsets()[column];
-    for (idx_t i = 0; i < count; i++) {
-      const auto row = rows.get_index_unsafe(i);
-      __builtin_prefetch(texts + format.sel->get_index(row));
-      __builtin_prefetch(group_rows[row] + offset);
-    }
-    for (idx_t i = 0; i < count; i++) {
-      const auto row = rows.get_index_unsafe(i);
-      const auto group_text = Load<string_t>(group_rows[row] + offset);
-      irs::PrefetchTwoLines(texts[format.sel->get_index(row)].GetData());
-      irs::PrefetchTwoLines(group_text.GetData());
-    }
-  }
-}
-
-static void SliceDictionary(Vector& result, Vector& input,
+static void SliceDictionary(Vector& result, const Vector& input,
                             const SelectionVector& entries, const idx_t count) {
-  auto& dictionary = downCast<DictionaryBuffer>(input.BufferMutable());
-  const auto& entry = dictionary.GetEntry();
-  const auto is_cached = !entry.cached_texts.expired();
-  if (is_cached && DictionaryVector::HasCachedHashes(input)) {
-    result.Dictionary(dictionary.GetEntryPtr(), entries, count);
-    return;
-  }
+  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
   result.Slice(entry.data, entries, count);
-  if (is_cached) {
-    downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
-      entry.cached_texts;
-  }
+  downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
+    entry.cached_texts;
 }
 
 optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
@@ -1399,10 +1354,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
           state.group_compare_vector.get_index_unsafe(need_compare_idx);
         const auto& entry = entries[ht_offsets[index]];
         addresses[index] = entry.GetPointer();
-      }
-
-      if (!layout_ptr->AllConstant()) {
-        PrefetchTexts(groups, addresses, need_compare_count);
       }
 
       // Perform group comparisons

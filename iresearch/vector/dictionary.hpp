@@ -25,25 +25,9 @@ namespace duckdb {
 
 class CachedTexts : public ObjectCacheEntry {
  public:
-  idx_t VectorCount() const {
-    return (row_count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
-  }
-  std::shared_ptr<Vector> GetHashes() const {
-    return has_hashes.load(std::memory_order_acquire) ? hashes : nullptr;
-  }
-  void KeepHashes(std::shared_ptr<Vector> made);
-
-  GlobalObjectCache::Handle cache;
-  object_cache::Key key;
-  idx_t size_with_hashes = 0;
   idx_t row_count = 0;
   idx_t mean_length = 0;
   std::atomic<idx_t> holders{0};
-
- private:
-  std::shared_ptr<Vector> hashes;
-  std::atomic<bool> keeps_hashes{false};
-  std::atomic<bool> has_hashes{false};
 };
 
 //! The DictionaryEntry holds a child Vector for dictionary-encoded vectors
@@ -63,7 +47,7 @@ class DictionaryEntry {
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
-  mutable std::shared_ptr<Vector> cached_hashes;
+  mutable std::unique_ptr<Vector> cached_hashes;
   std::weak_ptr<CachedTexts> cached_texts;
 };
 
@@ -209,8 +193,6 @@ struct DictionaryVector {
            downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
   static const Vector& GetCachedHashes(const Vector& input);
-  static bool HasCachedHashes(const Vector& input);
-  static void KeepHashes(const Vector& input);
 };
 
 }  // namespace duckdb

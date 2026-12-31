@@ -57,7 +57,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -3250,11 +3249,6 @@ NumberText PrepareFloat(T value, NumDesc& num) {
 }
 
 struct WriteTemplate {
-  struct OffsetPlan {
-    int64_t offset;
-    std::optional<civil::WritePlan> plan;
-  };
-
   explicit WriteTemplate(std::string_view text)
     : nodes{ParsedFormat<DchKeyword>{text}.nodes},
       has_zone{absl::c_any_of(nodes, [](const DchNode& node) {
@@ -3262,17 +3256,13 @@ struct WriteTemplate {
       })} {}
 
   const civil::WritePlan* PlanFor(bool is_interval, const TmToChar& constants) {
-    const int64_t offset = has_zone ? constants.tm_gmtoff : 0;
-    auto it = absl::c_find_if(
-      plans, [&](const OffsetPlan& known) { return known.offset == offset; });
-    if (it == plans.end()) {
-      it = plans.insert(it, {offset, PlanWrite(nodes, is_interval, constants)});
-    }
-    return it->plan ? &*it->plan : nullptr;
+    return plans.Get(has_zone ? constants.tm_gmtoff : 0, [&] {
+      return PlanWrite(nodes, is_interval, constants);
+    });
   }
 
   std::vector<DchNode> nodes;
-  std::vector<OffsetPlan> plans;
+  civil::PlansByOffset plans;
   bool has_zone;
 };
 
@@ -3329,7 +3319,6 @@ class SessionZone {
  public:
   explicit SessionZone(const duckdb::ICUDateFunc::BindData& info)
     : _zone{info.zone},
-      _lut{info.lut},
       _abbreviation{ClassifyZone(info.calendar->GetTimeZone().GetId())} {}
 
   int64_t Offset(int64_t instant) const {
@@ -3342,30 +3331,15 @@ class SessionZone {
       .value;
   }
 
-  bool ToWalls(std::span<int64_t> instants, int64_t* offsets) const {
-    if (const auto offset = CommonOffset(instants)) {
-      for (auto& instant : instants) {
-        instant += *offset;
-      }
-      std::fill_n(offsets, instants.size(), *offset);
-      return true;
-    }
-    for (size_t i = 0; i < instants.size(); ++i) {
-      offsets[i] = 0;
-      if (!duckdb::timestamp_t{instants[i]}.IsFinite()) {
-        continue;
-      }
-      offsets[i] = Offset(instants[i]);
-      instants[i] = ToWall(instants[i], offsets[i]);
-    }
-    return false;
+  bool ToLocal(std::span<int64_t> instants, int64_t* offsets) const {
+    return !_zone || _zone->ToLocal(instants, offsets);
   }
 
   void ToInstants(std::span<int64_t> walls) const {
     if (!_zone) {
       return;
     }
-    if (const auto offset = CommonOffset(walls)) {
+    if (const auto offset = _zone->CommonOffset(walls)) {
       for (auto& wall : walls) {
         wall -= *offset;
       }
@@ -3399,25 +3373,7 @@ class SessionZone {
   }
 
  private:
-  std::optional<int64_t> CommonOffset(std::span<const int64_t> values) const {
-    int64_t first = values.front();
-    int64_t last = values.front();
-    for (const auto value : values) {
-      first = std::min(first, value);
-      last = std::max(last, value);
-    }
-    int64_t offset = 0;
-    if (!_lut || first < civil::kFirstMicros + kUsecsPerDay ||
-        last > civil::kLastMicros - kUsecsPerDay ||
-        !_lut->TryCommonOffset(first - kUsecsPerDay, last + kUsecsPerDay,
-                               offset)) {
-      return std::nullopt;
-    }
-    return offset;
-  }
-
   std::shared_ptr<const duckdb::TimestampTzZone> _zone;
-  std::shared_ptr<const duckdb::ZoneLUT> _lut;
   ZoneAbbreviation _abbreviation;
   std::array<char, kDchMaxItemSize> _offset_text;
 };
@@ -3502,25 +3458,6 @@ duckdb::string_t FormatRow(duckdb::ArenaAllocator& heap,
   });
 }
 
-template<typename Same, typename Write>
-void ForEachGroup(std::span<uint16_t> rows, Same&& same, Write&& write) {
-  civil::RowList group;
-  while (!rows.empty()) {
-    const auto first = rows.front();
-    size_t size = 0;
-    size_t rest = 0;
-    for (const auto row : rows) {
-      if (same(first, row)) {
-        group[size++] = row;
-      } else {
-        rows[rest++] = row;
-      }
-    }
-    write(std::span<const uint16_t>{group.data(), size});
-    rows = rows.first(rest);
-  }
-}
-
 template<typename T>
 constexpr bool kIsInterval =
   std::is_same_v<T, duckdb::interval_t> || std::is_same_v<T, duckdb::dtime_t>;
@@ -3541,7 +3478,8 @@ TmToChar ToTm(const T& value, const TmToChar& zone) {
   } else if constexpr (std::is_same_v<T, duckdb::dtime_t>) {
     return IntervalToTm({.months = 0, .days = 0, .micros = value.value});
   } else {
-    auto tm = TimestampToTm(value.value + zone.tm_gmtoff * kUsecsPerSec);
+    auto tm =
+      TimestampToTm(ToWall(value.value, zone.tm_gmtoff * kUsecsPerSec));
     tm.tm_gmtoff = zone.tm_gmtoff;
     tm.tzn = zone.tzn;
     return tm;
@@ -3605,7 +3543,7 @@ void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     bool one_offset = true;
     if constexpr (std::is_same_v<T, duckdb::timestamp_tz_t>) {
-      one_offset = local.zone->ToWalls({micros.data(), count}, offsets.data());
+      one_offset = local.zone->ToLocal({micros.data(), count}, offsets.data());
     }
     const auto write = [&](std::span<const uint16_t> group) {
       auto& format = templates.Get(format_of(group.front()));
@@ -3628,18 +3566,14 @@ void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
         return FormatRow(heap, format.nodes, kIsInterval<T>,
                          ToTm(value_of(row), zone));
       };
-      if (group.size() == count) {
-        writer.Write(plan, count, texts + begin, write_row);
-      } else {
-        writer.WriteGroup(plan, group, texts + begin, write_row);
-      }
+      writer.WriteGroup(plan, count, group, texts + begin, write_row);
     };
     if (one_format &&
         (one_offset || !templates.Get(formats->AsView()).has_zone)) {
       write(std::span{civil::kAllRows}.first(count));
       continue;
     }
-    ForEachGroup(
+    civil::ForEachGroup(
       std::span{rows}.first(used),
       [&](size_t a, size_t b) {
         return offsets[a] == offsets[b] &&

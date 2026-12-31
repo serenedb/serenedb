@@ -20,9 +20,12 @@
 
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <utility>
 
+#include "iresearch/types/civil.hpp"
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
@@ -95,6 +98,43 @@ int64_t TimestampTzZone::OffsetMicros(int64_t instant) const {
   time_zone->GetOffset(DateTrunc::FloorDiv(instant, Interval::MICROS_PER_MSEC),
                        raw, dst);
   return int64_t(raw + dst) * Interval::MICROS_PER_MSEC;
+}
+
+std::optional<int64_t> TimestampTzZone::CommonOffset(
+  std::span<const int64_t> values) const {
+  int64_t first = values.front();
+  int64_t last = values.front();
+  for (const auto value : values) {
+    first = std::min(first, value);
+    last = std::max(last, value);
+  }
+  int64_t offset = 0;
+  if (!lut ||
+      first < (CIVIL_FOUR_DIGIT_MIN_DAYS + 1) * Interval::MICROS_PER_DAY ||
+      last >= CIVIL_FOUR_DIGIT_MAX_DAYS * Interval::MICROS_PER_DAY ||
+      !lut->TryCommonOffset(first - Interval::MICROS_PER_DAY,
+                            last + Interval::MICROS_PER_DAY, offset)) {
+    return std::nullopt;
+  }
+  return offset;
+}
+
+bool TimestampTzZone::ToLocal(std::span<int64_t> instants,
+                              int64_t* offsets) const {
+  if (const auto offset = CommonOffset(instants)) {
+    for (auto& instant : instants) {
+      instant += *offset;
+    }
+    std::fill_n(offsets, instants.size(), *offset);
+    return true;
+  }
+  for (size_t i = 0; i < instants.size(); ++i) {
+    offsets[i] = timestamp_tz_t(instants[i]).IsFinite() ? Offset(instants[i])
+                                                        : 0;
+    instants[i] = static_cast<int64_t>(static_cast<uint64_t>(instants[i]) +
+                                       static_cast<uint64_t>(offsets[i]));
+  }
+  return false;
 }
 
 bool TimestampTzZone::TryResolveIn(const TimeZone& zone, int64_t wall,

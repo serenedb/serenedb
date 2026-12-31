@@ -501,6 +501,15 @@ string_t StrfTimeFormat::FormatRow(date_t date, int32_t data[8],
 namespace {
 
 // year, month, day, hour, min, sec, ns, offset
+void SplitParts(date_t date, dtime_t time, int32_t nanos, int32_t offset,
+                int32_t (&data)[8]) {
+  Date::Convert(date, data[0], data[1], data[2]);
+  Time::Convert(time, data[3], data[4], data[5], data[6]);
+  data[6] *= Interval::NANOS_PER_MICRO;
+  data[6] += nanos;
+  data[7] = offset;
+}
+
 template<typename T>
 date_t SplitRow(T input, int32_t (&data)[8]) {
   if constexpr (std::is_same_v<T, date_t>) {
@@ -516,16 +525,20 @@ date_t SplitRow(T input, int32_t (&data)[8]) {
     } else {
       Timestamp::Convert(input, date, time);
     }
-    Date::Convert(date, data[0], data[1], data[2]);
-    Time::Convert(time, data[3], data[4], data[5], data[6]);
-    data[6] *= Interval::NANOS_PER_MICRO;
-    data[6] += nanos;
-    data[7] = 0;
+    SplitParts(date, time, nanos, 0, data);
     return date;
   }
 }
 
 }  // namespace
+
+string_t StrfTimeFormat::FormatRow(date_t date, dtime_t time, int32_t nanos,
+                                   int32_t offset, const char* tz_name,
+                                   StringHeap& heap) const {
+  int32_t data[8];
+  SplitParts(date, time, nanos, offset, data);
+  return FormatRow(date, data, tz_name, heap);
+}
 
 std::string StrfTimeFormat::Format(timestamp_t timestamp,
                                    const std::string& format_str) {

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -106,6 +108,27 @@ class WritePlanner {
   WritePlan _plan;
 };
 
+class PlansByOffset {
+ public:
+  template<typename MakePlan>
+  const WritePlan* Get(int64_t offset, MakePlan&& make_plan) {
+    auto it = absl::c_find_if(
+      _plans, [&](const OffsetPlan& known) { return known.offset == offset; });
+    if (it == _plans.end()) {
+      it = _plans.insert(it, {offset, make_plan()});
+    }
+    return it->plan ? &*it->plan : nullptr;
+  }
+
+ private:
+  struct OffsetPlan {
+    int64_t offset;
+    std::optional<WritePlan> plan;
+  };
+
+  std::vector<OffsetPlan> _plans;
+};
+
 using RowList = std::array<uint16_t, kMaxRows>;
 
 inline constexpr RowList kAllRows = [] {
@@ -113,6 +136,25 @@ inline constexpr RowList kAllRows = [] {
   std::iota(rows.begin(), rows.end(), uint16_t{0});
   return rows;
 }();
+
+template<typename Same, typename Write>
+void ForEachGroup(std::span<uint16_t> rows, Same&& same, Write&& write) {
+  RowList group;
+  while (!rows.empty()) {
+    const auto first = rows.front();
+    size_t size = 0;
+    size_t rest = 0;
+    for (const auto row : rows) {
+      if (same(first, row)) {
+        group[size++] = row;
+      } else {
+        rows[rest++] = row;
+      }
+    }
+    write(std::span<const uint16_t>{group.data(), size});
+    rows = rows.first(rest);
+  }
+}
 
 class RowWriter {
  public:
@@ -125,8 +167,13 @@ class RowWriter {
   }
 
   template<typename WriteRow>
-  void WriteGroup(const WritePlan* plan, std::span<const uint16_t> group,
-                  duckdb::string_t* out, WriteRow&& write_row) {
+  void WriteGroup(const WritePlan* plan, size_t rows,
+                  std::span<const uint16_t> group, duckdb::string_t* out,
+                  WriteRow&& write_row) {
+    if (group.size() == rows) {
+      Write(plan, rows, out, write_row);
+      return;
+    }
     for (size_t i = 0; i < group.size(); ++i) {
       _group_micros[i] = micros[group[i]];
     }

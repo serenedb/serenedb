@@ -144,6 +144,8 @@ struct StrfTimeFormat
   : public StrTimeFormat {  // NOLINT: work-around bug in clang-tidy
   string_t FormatRow(date_t date, int32_t data[8], const char* tz_name,
                      StringHeap& heap) const;
+  string_t FormatRow(date_t date, dtime_t time, int32_t nanos, int32_t offset,
+                     const char* tz_name, StringHeap& heap) const;
 
   static std::string Format(timestamp_t timestamp, const std::string& format);
 

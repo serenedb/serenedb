@@ -38,16 +38,16 @@ struct ICUDateSub : public ICUDateFunc {
 int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
                               timestamp_tz_t start_date,
                               timestamp_tz_t end_date) {
+  if (start_date > end_date) {
+    return -Subtract(calendar, part, end_date, start_date);
+  }
   const auto count = [&](CalendarField field, int64_t size = 1) {
     const auto start_micros =
       static_cast<int64_t>(SetTime(calendar, start_date));
-    const auto end_micros =
-      DateTrunc::FloorMod(end_date.value, Interval::MICROS_PER_MSEC);
     auto end = end_date;
-    if (start_date <= end_date && end_micros < start_micros) {
+    if (DateTrunc::FloorMod(end_date.value, Interval::MICROS_PER_MSEC) <
+        start_micros) {
       end.value -= Interval::MICROS_PER_MSEC;
-    } else if (start_date > end_date && end_micros > start_micros) {
-      end.value += Interval::MICROS_PER_MSEC;
     }
     return SubtractField(calendar, field, end) / size;
   };

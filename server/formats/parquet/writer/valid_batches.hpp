@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <span>
 
-#include "iresearch/utils/constants.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 
 namespace duckdb {
@@ -31,9 +30,10 @@ namespace duckdb {
 template<typename T, typename ValueOf, typename Sink>
 void ForEachValidBatch(const ValidityMask& mask, idx_t begin, idx_t end,
                        ValueOf&& value_of, Sink&& sink) {
-  T values[STANDARD_VECTOR_SIZE];
+  constexpr idx_t kBatchValues = 8192 / sizeof(T);
+  T values[kBatchValues];
   while (begin != end) {
-    const auto batch_end = std::min<idx_t>(end, begin + STANDARD_VECTOR_SIZE);
+    const auto batch_end = std::min<idx_t>(end, begin + kBatchValues);
     idx_t count = 0;
     if (mask.CannotHaveNull()) {
       for (; begin != batch_end; ++begin) {

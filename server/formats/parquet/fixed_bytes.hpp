@@ -11,48 +11,17 @@
 
 #pragma once
 
-#include <cstring>
-
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 
-template<idx_t SIZE, bool SIGNED = false>
+template<idx_t SIZE>
 struct FixedBytes {
   data_t bytes[SIZE];
-
-  static FixedBytes Lowest() {
-    FixedBytes result;
-    memset(result.bytes, 0, SIZE);
-    if constexpr (SIGNED) {
-      result.bytes[0] = 0x80;
-    }
-    return result;
-  }
-
-  static FixedBytes Highest() {
-    FixedBytes result;
-    memset(result.bytes, 0xFF, SIZE);
-    if constexpr (SIGNED) {
-      result.bytes[0] = 0x7F;
-    }
-    return result;
-  }
-
-  bool operator<(const FixedBytes& other) const {
-    if constexpr (SIGNED) {
-      const auto left = static_cast<int8_t>(bytes[0]);
-      const auto right = static_cast<int8_t>(other.bytes[0]);
-      if (left != right) {
-        return left < right;
-      }
-    }
-    return memcmp(bytes, other.bytes, SIZE) < 0;
-  }
 };
 
 using ParquetUUIDBytes = FixedBytes<16>;
 using ParquetIntervalBytes = FixedBytes<12>;
-using ParquetDecimalBytes = FixedBytes<16, true>;
+using ParquetDecimalBytes = FixedBytes<16>;
 
 }  // namespace duckdb

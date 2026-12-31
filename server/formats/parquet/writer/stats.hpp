@@ -75,6 +75,31 @@ class MinMaxStatistics : public ColumnWriterStatistics {
   }
 };
 
+template<typename OP, typename TGT>
+class WideStatistics final : public ColumnWriterStatistics {
+ public:
+  void Update(std::span<const TGT> values) {
+    irs::ExtendMinMax(_min, _max, values.size(),
+                      [&](size_t i) { return OP::FromBytes(values[i].bytes); });
+  }
+
+  bool HasStats() final { return _min <= _max; }
+  std::string GetMinValue() final { return Encode(_min); }
+  std::string GetMaxValue() final { return Encode(_max); }
+
+ private:
+  std::string Encode(hugeint_t value) {
+    if (!HasStats()) {
+      return {};
+    }
+    const auto encoded = OP::template Operation<hugeint_t, TGT>(value);
+    return std::string(const_char_ptr_cast(encoded.bytes), sizeof(encoded));
+  }
+
+  hugeint_t _min = NumericLimits<hugeint_t>::Maximum();
+  hugeint_t _max = NumericLimits<hugeint_t>::Minimum();
+};
+
 template<typename SRC, typename T>
 class NumericStatisticsState : public MinMaxStatistics<T> {
  public:

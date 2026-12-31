@@ -59,7 +59,6 @@ SELECT sdec4.min, sdec4.max, sdec9.min, sdec9.max, sdec18.min, sdec18.max, sdec3
 ----
 -42.0	42.0	-42.00	42.00	-42.000	42.000	-42.0000	42.0000
 
-# a DECIMAL above 18 digits gets a dictionary and a Bloom filter like every other type
 statement ok
 COPY (
 	SELECT CASE WHEN i % 7 = 3 THEN NULL ELSE ((i % 50 - 25) * 2)::DECIMAL(38,4) END AS wide
@@ -93,7 +92,6 @@ SELECT bool_and(bloom_filter_excludes) FROM parquet_bloom_probe('${__TEST_DIR__}
 ----
 t
 
-# values that don't repeat are written as they are
 foreach version V1 V2
 
 statement ok

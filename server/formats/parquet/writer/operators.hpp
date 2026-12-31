@@ -12,6 +12,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 
 #include <span>
 
@@ -215,35 +216,45 @@ struct ParquetIntervalOperator : public BaseParquetOperator {
   }
 };
 
-struct ParquetFixedBytesOperator : public BaseParquetOperator {
+template<typename OP>
+struct ParquetWideOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<MinMaxStatistics<TGT>>(TGT::Highest(),
-                                                   TGT::Lowest());
+    return std::make_unique<WideStatistics<OP, TGT>>();
   }
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats,
                           std::span<const TGT> values) {
-    downCast<MinMaxStatistics<TGT>>(*stats).Update(values);
+    downCast<WideStatistics<OP, TGT>>(*stats).Update(values);
   }
 };
 
-struct ParquetUUIDOperator : public ParquetFixedBytesOperator {
+struct ParquetUUIDOperator : public ParquetWideOperator<ParquetUUIDOperator> {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     TGT result;
     BaseUUID::ToBlob(input, result.bytes);
     return result;
   }
+
+  static hugeint_t FromBytes(const_data_ptr_t bytes) {
+    return BaseUUID::FromBlob(bytes);
+  }
 };
 
-struct ParquetDecimalOperator : public ParquetFixedBytesOperator {
+struct ParquetDecimalOperator
+  : public ParquetWideOperator<ParquetDecimalOperator> {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     TGT result;
     Decimal::EncodeBigEndian(input, sizeof(result.bytes), result.bytes);
     return result;
+  }
+
+  static hugeint_t FromBytes(const_data_ptr_t bytes) {
+    return {static_cast<int64_t>(absl::big_endian::Load64(bytes)),
+            absl::big_endian::Load64(bytes + sizeof(uint64_t))};
   }
 };
 

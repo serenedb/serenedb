@@ -137,22 +137,20 @@ bool StorageToRange(duckdb::Vector& source, duckdb::Vector& result,
                     duckdb::idx_t count, duckdb::CastParameters& parameters) {
   duckdb::RecursiveUnifiedVectorFormat ranges;
   duckdb::Vector::RecursiveToUnifiedFormat(source, ranges);
-  bool converted = true;
-  for (duckdb::idx_t row = 0; row < count; ++row) {
-    const auto index = ranges.unified.sel->get_index(row);
-    if (HasAllFields(ranges, index)) {
-      auto range = ReadRange<typename Traits::Element>(ranges, index);
-      auto error = MakeRange<Traits>(range);
-      if (!error) {
-        StoreValue(result, row, range);
-        continue;
+  return ConvertRows(
+    result, count, parameters, [&](duckdb::idx_t row, auto& error) {
+      const auto index = ranges.unified.sel->get_index(row);
+      if (!HasAllFields(ranges, index)) {
+        return false;
       }
-      InputError(std::move(*error), parameters);
-      converted = false;
-    }
-    duckdb::FlatVector::SetNull(result, row, true);
-  }
-  return converted;
+      auto range = ReadRange<typename Traits::Element>(ranges, index);
+      error = MakeRange<Traits>(range);
+      if (error) {
+        return false;
+      }
+      StoreValue(result, row, range);
+      return true;
+    });
 }
 
 template<typename Traits>
@@ -289,13 +287,8 @@ bool HasAllFields(const duckdb::RecursiveUnifiedVectorFormat& range,
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<RangeCastState>();
-  const auto& element =
-    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
-  if (element.HasInitLocalState()) {
-    duckdb::CastLocalStateParameters element_parameters{parameters,
-                                                        element.GetCastData()};
-    state->element = element.InitLocalState(element_parameters);
-  }
+  state->element = irs::utils::downCast<RangeCastData>(*parameters.cast_data)
+                     .element.InitChildState(parameters);
   return state;
 }
 

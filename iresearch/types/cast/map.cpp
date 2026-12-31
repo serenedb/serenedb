@@ -47,116 +47,37 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
   // since map's physical type is a list, the ListCast can be utilized
   ListCast::ListToListCast(source, varchar_map, count, parameters);
 
-  varchar_map.Flatten();
-  auto& validity = FlatVector::ValidityMutable(varchar_map);
-  auto& key_str = MapVector::GetKeys(varchar_map);
-  auto& val_str = MapVector::GetValues(varchar_map);
-
-  key_str.Flatten();
-  val_str.Flatten();
-
-  auto list_data = FlatVector::GetData<list_entry_t>(varchar_map);
-  auto key_data = FlatVector::GetData<string_t>(key_str);
-  auto val_data = FlatVector::GetData<string_t>(val_str);
-  auto& key_validity = FlatVector::Validity(key_str);
-  auto& val_validity = FlatVector::Validity(val_str);
-  auto& struct_validity =
-    FlatVector::Validity(ListVector::GetChild(varchar_map));
-
-  //! {key=value[, ]}
-  static constexpr const idx_t SEP_LENGTH = 2;
-  static constexpr const idx_t KEY_VALUE_SEP_LENGTH = 1;
-  static constexpr const idx_t NULL_LENGTH = 4;
-  static constexpr const idx_t INVALID_LENGTH = 7;
-
+  const auto maps = varchar_map.Values<list_entry_t>();
+  const auto entries = ListVector::GetChild(varchar_map).Validity();
+  const auto keys = MapVector::GetKeys(varchar_map).Values<string_t>();
+  const auto values = MapVector::GetValues(varchar_map).Values<string_t>();
   const auto& child_texts =
-    downCast<ListBoundCastData>(*parameters.cast_data).child_texts;
-  const auto& key_text = child_texts[0];
-  auto key_strlen_func = key_text.length;
-  auto key_write_func = key_text.write;
+    downCast<ChildCastData>(*parameters.cast_data).child_texts;
 
-  const auto& value_text = child_texts[1];
-  auto value_strlen_func = value_text.length;
-  auto value_write_func = value_text.write;
-
-  std::unique_ptr<bool[]> key_needs_quotes;
-  std::unique_ptr<bool[]> value_needs_quotes;
-  idx_t needs_quotes_length = DConstants::INVALID_INDEX;
-  auto result_data = FlatVector::Writer<string_t>(result, count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      result_data.WriteNull();
+  NestedTextRows rows(result, count);
+  for (idx_t row = 0; row < count; row++) {
+    const auto map = maps[row];
+    if (!map.IsValid()) {
+      rows.WriteNull();
       continue;
     }
-
-    idx_t string_length = 2;  // {}
-    auto list = list_data[i];
-
-    if (!key_needs_quotes || list.length > needs_quotes_length) {
-      key_needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
-      value_needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
-      needs_quotes_length = list.length;
-    }
-    for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-      if (list_idx > 0) {
-        string_length += SEP_LENGTH;
+    const auto list = map.GetValue();
+    rows.Write(2 * list.length, [&](auto& text) IRS_FORCE_INLINE {
+      text.Raw("{");
+      for (auto idx = list.offset; idx < list.offset + list.length; idx++) {
+        text.Next();
+        if (!entries.IsValid(idx)) {
+          text.Raw("NULL");
+        } else if (const auto key = keys[idx]; !key.IsValid()) {
+          text.Raw("invalid");
+        } else {
+          text.Value(child_texts[0], key);
+          text.Raw("=");
+          text.Value(child_texts[1], values[idx]);
+        }
       }
-
-      auto idx = list.offset + list_idx;
-
-      if (!struct_validity.RowIsValid(idx)) {
-        string_length += NULL_LENGTH;
-        continue;
-      }
-      if (!key_validity.RowIsValid(idx)) {
-        string_length += INVALID_LENGTH;
-        continue;
-      }
-      string_length +=
-        key_strlen_func(key_data[idx], key_needs_quotes[list_idx]);
-      string_length += KEY_VALUE_SEP_LENGTH;
-      if (val_validity.RowIsValid(idx)) {
-        string_length +=
-          value_strlen_func(val_data[idx], value_needs_quotes[list_idx]);
-      } else {
-        string_length += NULL_LENGTH;
-      }
-    }
-    auto& result_str = result_data.WriteEmptyString(string_length);
-    auto dataptr = result_str.GetDataWriteable();
-    idx_t offset = 0;
-
-    dataptr[offset++] = '{';
-    for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-      if (list_idx > 0) {
-        memcpy(dataptr + offset, ", ", SEP_LENGTH);
-        offset += SEP_LENGTH;
-      }
-
-      auto idx = list.offset + list_idx;
-      if (!struct_validity.RowIsValid(idx)) {
-        memcpy(dataptr + offset, "NULL", NULL_LENGTH);
-        offset += NULL_LENGTH;
-        continue;
-      }
-      if (!key_validity.RowIsValid(idx)) {
-        memcpy(dataptr + offset, "invalid", INVALID_LENGTH);
-        offset += INVALID_LENGTH;
-        continue;
-      }
-      offset += key_write_func(dataptr + offset, key_data[idx],
-                               key_needs_quotes[list_idx]);
-      dataptr[offset++] = '=';
-      if (val_validity.RowIsValid(idx)) {
-        offset += value_write_func(dataptr + offset, val_data[idx],
-                                   value_needs_quotes[list_idx]);
-      } else {
-        memcpy(dataptr + offset, "NULL", NULL_LENGTH);
-        offset += NULL_LENGTH;
-      }
-    }
-    dataptr[offset++] = '}';
-    result_str.Finalize();
+      text.Raw("}");
+    });
   }
 
   if (constant) {
@@ -225,24 +146,22 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
     case LogicalTypeId::MAP:
       return BoundCastInfo(
         MapToMapCast,
-        ListBoundCastData::BindListToListCast(input, source, target),
-        ListBoundCastData::InitListLocalState);
+        ChildCastData::Bind(input, source, target),
+        ChildCastData::InitLocalState);
     case LogicalTypeId::VARCHAR: {
       auto varchar_type =
         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-      auto data =
-        ListBoundCastData::BindListToListCast(input, source, varchar_type);
-      auto& map_data = downCast<ListBoundCastData>(*data);
-      map_data.child_texts = {
+      auto data = ChildCastData::Bind(input, source, varchar_type);
+      data->child_texts = {
         VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
         VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
-      if (auto entry_data = map_data.child_cast_info.GetCastData()) {
+      if (auto entry_data = data->child_cast_info.GetCastData()) {
         NestedToVarcharCast::WrapChildCasts(
           input, StructType::GetChildTypes(ListType::GetChildType(source)),
           downCast<StructBoundCastData>(*entry_data));
       }
       return BoundCastInfo(MapToVarcharCast, std::move(data),
-                           ListBoundCastData::InitListLocalState);
+                           ChildCastData::InitLocalState);
     }
     default:
       return TryVectorNullCast;

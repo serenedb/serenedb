@@ -411,7 +411,8 @@ static std::optional<list_entry_t> CastArrayLiteralToJSONList(
   auto& child = ListVector::GetChildMutable(result);
   idx_t end = current_size;
   std::string error_message;
-  if (!VectorStringToList::SplitStringList(input, end, child, parameters)) {
+  NestedTextParts parts(child);
+  if (!SplitListText(input, ',', end, parts, parameters)) {
     error_message = absl::StrCat("Type VARCHAR with value '", input.AsView(),
                                  "' can't be cast to the destination type ",
                                  result.GetType().ToString());

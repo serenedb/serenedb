@@ -305,7 +305,7 @@ std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
   return kept;
 }
 
-void KeepTrainableRows(std::vector<float>& rows, size_t d) {
+void KeepTrainableRows(ScratchVector<float>& rows, size_t d) {
   const auto trainable = TrainablePredicate(d);
   const size_t n = rows.size() / d;
   size_t kept = 0;

@@ -19,14 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/random/distributions.h>
-#include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
 #include <limits>
 #include <span>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/formats/ivf/reservoir.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
@@ -354,7 +353,9 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
       _query_bits{query_bits == 0 ? kBQDefaultQueryBits : query_bits},
       _model(kBqModelFloats * size_t{d}, 0.f),
       _sum(d, 0.0),
-      _sum2(d, 0.0) {}
+      _sum2(d, 0.0),
+      _sample{std::min(kBqSampleRows, std::max<size_t>(1, kBqSampleFloats / d)),
+              d, kBqSampleSeed} {}
 
   size_t TrainSamples(size_t /*rows*/) const noexcept final {
     return kTrainStreaming;
@@ -362,7 +363,6 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
 
   void Train(const float* vecs, size_t n) final {
     const size_t d = _lay.d;
-    const size_t cap = SampleCap();
     for (size_t r = 0; r < n; ++r) {
       const float* x = vecs + r * d;
       double norm2 = 0.0;
@@ -372,14 +372,9 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
         norm2 += double{x[i]} * x[i];
       }
       _normalized = _normalized && std::fabs(norm2 - 1.0) <= kBqUnitNormSlack;
-      if (_seen < cap) {
-        _sample.insert(_sample.end(), x, x + d);
-      } else if (const uint64_t slot =
-                   absl::Uniform<uint64_t>(_rng, 0, _seen + 1);
-                 slot < cap) {
-        std::copy_n(x, d, _sample.data() + slot * d);
+      if (float* slot = _sample.Next()) {
+        std::copy_n(x, d, slot);
       }
-      ++_seen;
     }
     _count += n;
     _ready = false;
@@ -467,11 +462,6 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
-  size_t SampleCap() const noexcept {
-    return std::min(kBqSampleRows,
-                    std::max<size_t>(1, kBqSampleFloats / _lay.d));
-  }
-
   void Finalize() {
     if (_ready) {
       return;
@@ -491,7 +481,8 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
         static_cast<float>(std::sqrt(std::max(_sum2[i] * inv - m * m, 0.0)));
     }
     BqGaussianModel(_lay, mean.data(), sd.data(), _model.data());
-    const size_t rows = _sample.size() / d;
+    const auto sample = _sample.Take();
+    const size_t rows = sample.size() / d;
     if (rows == 0) {
       return;
     }
@@ -504,7 +495,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     std::vector<float> col(rows);
     for (size_t i = 0; i < d; ++i) {
       for (size_t r = 0; r < rows; ++r) {
-        col[r] = _sample[r * d + i];
+        col[r] = sample[r * d + i];
       }
       const BqLloyd fit = BqLloydCuts(col, one_bit ? 2 : 3);
       cut0[i] = fit.cuts[0];
@@ -518,11 +509,9 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
       }
     }
     if (_lay.half) {
-      Refine(_sample.data(), rows);
+      Refine(sample.data(), rows);
       RefineDone();
     }
-    _sample.clear();
-    _sample.shrink_to_fit();
   }
 
   BqLayout _lay;
@@ -533,9 +522,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   std::vector<double> _sum;
   std::vector<double> _sum2;
   uint64_t _count = 0;
-  std::vector<float> _sample;
-  uint64_t _seen = 0;
-  absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
+  VectorReservoir _sample;
   std::vector<double> _cell_count;
   std::vector<double> _cell_sum;
   std::vector<uint8_t> _row;

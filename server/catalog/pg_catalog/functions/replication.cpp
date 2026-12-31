@@ -155,7 +155,7 @@ void ValidateNewName(std::string_view name) {
   }
   if (name.size() > kMaxOriginName) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("replication origin name is too long"),
       ERR_DETAIL("Replication origin names must be no longer than ",
                  kMaxOriginName, " bytes."));
@@ -289,7 +289,7 @@ void SetupSession(duckdb::ClientContext& context, std::string_view name,
   auto& connection = ConnectionContext::Get(context);
   if (connection.replication_origin) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OBJECT_IN_USE),
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("cannot setup replication origin when one is already setup"));
   }
   const auto& origin = RequireOrigin(context, name);
@@ -429,7 +429,7 @@ void Register(duckdb::BuiltinFunctions& loader, const char* name,
               std::vector<duckdb::LogicalType> args, duckdb::LogicalType result,
               duckdb::scalar_function_t function, bool special_nulls = false) {
   duckdb::ScalarFunction scalar{name, std::move(args), std::move(result),
-                                function};
+                                std::move(function)};
   if (special_nulls) {
     scalar.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   }

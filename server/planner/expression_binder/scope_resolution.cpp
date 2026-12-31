@@ -9,13 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
 
-#include "iresearch/types/operator/cast.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -61,93 +59,18 @@ absl::InlinedVector<idx_t, 8> ExpressionBinder::SearchOrder(idx_t start) const {
   return order;
 }
 
-static QueryLocation ExtractLocation(
-  const irs::containers::FlatHashMap<std::string, std::string>& info) {
-  auto pos_entry = info.find("position");
-  if (pos_entry == info.end()) {
-    return QueryLocation();
-  }
-  uint64_t start;
-  if (!TryCast::Operation<string_t, uint64_t>(string_t(pos_entry->second),
-                                              start)) {
-    return QueryLocation();
-  }
-  uint64_t length = 0;
-  auto location_entry = info.find("location");
-  if (location_entry != info.end()) {
-    // value is formatted as "[start,length]"
-    auto comma = location_entry->second.find(',');
-    if (comma != std::string::npos) {
-      auto len_str = location_entry->second.substr(comma + 1);
-      if (!len_str.empty() && len_str.back() == ']') {
-        len_str.pop_back();
-      }
-      TryCast::Operation<string_t, uint64_t>(string_t(len_str), length);
-    }
-  }
-  return QueryLocation(start, length);
-}
-
-static bool CombineMissingColumns(ErrorData& current, ErrorData new_error) {
-  auto& current_info = current.ExtraInfo();
-  auto& new_info = new_error.ExtraInfo();
-  auto current_entry = current_info.find("error_subtype");
-  auto new_entry = new_info.find("error_subtype");
-  if (current_entry == current_info.end() || new_entry == new_info.end()) {
-    // no subtype info in either expression
-    return false;
-  }
-  if (current_entry->second != "COLUMN_NOT_FOUND" ||
-      new_entry->second != "COLUMN_NOT_FOUND") {
-    // either info is not a `COLUMN_NOT_FOUND`
-    return false;
-  }
-  current_entry = current_info.find("name");
-  new_entry = new_info.find("name");
-  if (current_entry == current_info.end() || new_entry == new_info.end()) {
-    // no candidate info in either column
-    return false;
-  }
-  if (current_entry->second != new_entry->second) {
-    // error does not concern the same name/column
-    return false;
-  }
-  const auto& column_name = current_entry->second;
-  current_entry = current_info.find("candidates");
-  new_entry = new_info.find("candidates");
-  if (current_entry == current_info.end()) {
-    // no current candidates - use new candidates
-    current = std::move(new_error);
-    return true;
-  }
-  if (new_entry == new_info.end()) {
-    // no new candidates - use current candidates
-    return true;
-  }
-  // both errors have candidates - combine the candidates
-  std::vector<std::string_view> current_candidates =
-    absl::StrSplit(current_entry->second, ',', absl::SkipEmpty());
-  if (current_candidates.empty()) {
-    current_candidates.emplace_back(current_entry->second);
-  }
-  std::vector<std::string_view> new_candidates =
-    absl::StrSplit(new_entry->second, ',', absl::SkipEmpty());
-  if (new_candidates.empty()) {
-    new_candidates.emplace_back(new_entry->second);
-  }
-  current_candidates.insert(current_candidates.end(), new_candidates.begin(),
-                            new_candidates.end());
-
-  // run the similarity ranking on both sets of candidates
-  irs::containers::FlatHashSet<std::string_view> candidates;
+static ColumnError CombineMissingColumns(const Identifier& name,
+                                         std::span<const Identifier> known,
+                                         std::span<const Identifier> added) {
+  irs::containers::FlatHashSet<std::string_view> seen;
   std::vector<std::pair<std::string, double>> scores;
   double best = 0;
-  for (auto candidate : current_candidates) {
-    if (!candidates.insert(candidate).second) {
-      // already found
-      continue;
+  const auto rank = [&](const Identifier& identifier) {
+    const std::string_view candidate = identifier.GetIdentifierName();
+    if (!seen.insert(candidate).second) {
+      return;
     }
-    // split by "." since the candidates might be in the form "table.column"
+    // the candidates might be in the form "table.column"
     auto candidate_column = candidate;
     for (auto part : absl::StrSplit(candidate, '.', absl::SkipEmpty())) {
       candidate_column = part;
@@ -155,34 +78,29 @@ static bool CombineMissingColumns(ErrorData& current, ErrorData new_error) {
     const double cutoff = std::min(best, StringUtil::kSimilarityThreshold);
     const double similarity = irs::JaroSimilarity(
       irs::JaroMetric::JaroWinkler, irs::TextUnit::Character, candidate_column,
-      column_name, cutoff);
+      name.GetIdentifierName(), cutoff);
     if (similarity >= cutoff) {
       scores.emplace_back(candidate, similarity);
       best = std::max(best, similarity);
     }
-  }
-  // get a new top-n
-  auto top_candidates = StringUtil::TopNStrings(std::move(scores));
-  // get query location (prefer the current error's location, fall back to the
-  // new error's)
-  auto location = ExtractLocation(current_info);
-  if (!location.IsValid()) {
-    location = ExtractLocation(new_info);
-  }
-  // generate a new (combined) error
-  current = BinderException::ColumnNotFound(
-    Identifier(column_name), StringsToIdentifiers(top_candidates), location);
-  return true;
+  };
+  absl::c_for_each(known, rank);
+  absl::c_for_each(added, rank);
+  return ColumnNotFound(
+    name, StringsToIdentifiers(StringUtil::TopNStrings(std::move(scores))));
 }
 
-void ExpressionBinder::CombineErrors(ErrorData& current, ErrorData new_error) {
-  if (!new_error.HasError()) {
+void ExpressionBinder::CombineErrors(const Identifier& name,
+                                     ColumnError& current, ColumnError added) {
+  if (!added.error) {
     return;
   }
   // try to combine missing column exceptions in order to pick the most relevant
   // one
-  if (CombineMissingColumns(current, new_error)) {
-    // keep the old info
+  if (current.similar && !current.similar->empty() && added.similar) {
+    if (!added.similar->empty()) {
+      current = CombineMissingColumns(name, *current.similar, *added.similar);
+    }
     return;
   }
 
@@ -193,7 +111,7 @@ void ExpressionBinder::CombineErrors(ErrorData& current, ErrorData new_error) {
   // scope's "table not found". Preserving the innermost error unless the outer
   // one is strictly more specific would read better, but it changes many
   // existing error messages, so it is left as is here.
-  current = std::move(new_error);
+  current = std::move(added);
 }
 
 ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression& colref,
@@ -213,7 +131,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression& colref,
     result.place = place;
     auto qualifier = scope.CreateColumnQualifier();
     qualifier->report_errors = report_errors;
-    ErrorData error;
+    ColumnError error;
     result.qualified = qualifier->QualifyColumnName(colref, error);
     if (result.qualified || (!is_parameter && (scope.ClaimsAlias(colref) ||
                                                scope.MatchesGroup(colref)))) {
@@ -224,7 +142,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression& colref,
     if (place == 0) {
       result.error = std::move(error);
     } else {
-      CombineErrors(result.error, std::move(error));
+      CombineErrors(colref.GetColumnName(), result.error, std::move(error));
     }
   }
   return result;
@@ -276,7 +194,7 @@ static void CollectResolvableColumns(
       if (col_ref.IsQualified() && col_ref.IsMacroArgument()) {
         return;
       }
-      result.push_back(col_ref);
+      result.emplace_back(col_ref);
       return;
     }
     case ExpressionClass::LAMBDA: {

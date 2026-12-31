@@ -40,11 +40,6 @@ class RemoteRowCursor final : public RowSourceCursor {
 
 }  // namespace
 
-RemoteRowSource::RemoteRowSource(FileHandle& handle, idx_t size,
-                                 Allocator& allocator, TaskScheduler& scheduler,
-                                 QueryContext context)
-  : file(handle, size, allocator, scheduler, context) {}
-
 idx_t RemoteRowSource::Read(char* data, idx_t count, idx_t offset) const {
   const idx_t available =
     offset < file.size ? std::min(count, file.size - offset) : 0;

@@ -12,7 +12,9 @@
 #include "server/execution/expression/state.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -59,18 +61,15 @@ void ExpressionState::InterruptCheck() {
 
 ClientContext& ExpressionState::GetContext() {
   if (!HasContext()) {
-    throw BinderException(
-      "Cannot use %s in this context",
-      (downCast<BoundFunctionExpression>(expr)).Function().GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cannot use ",
+              SQLQuotedIdentifier::ToString(
+                downCast<BoundFunctionExpression>(expr).Function().GetName()),
+              " in this context"));
   }
   return root.executor->GetContext();
 }
-
-ExpressionState::ExpressionState(const Expression& expr,
-                                 ExpressionExecutorState& root)
-  : expr(expr), root(root) {}
-
-ExpressionExecutorState::ExpressionExecutorState() {}
 
 void ExpressionState::Verify(ExpressionExecutorState& root_executor) {
   D_ASSERT(&root_executor == &root);
@@ -113,7 +112,7 @@ idx_t UndecidedRows::Select(const Vector& decided, const SelectionVector* sel,
 }
 
 void ExpressionExecutorState::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(executor);
   root_state->Verify(*this);

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/filters.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -536,29 +537,18 @@ std::unique_ptr<FilterExecutor> TryCreateComparisonExecutor(
       return nullptr;
   }
 
-  auto& left = BoundComparisonExpression::Left(func);
-  auto& right = BoundComparisonExpression::Right(func);
-  optional_ptr<const BoundConstantExpression> constant;
-  optional_ptr<const Expression> column;
-  if (IsColumnReferenceExpression(left) &&
-      right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    column = &left;
-    constant = &downCast<BoundConstantExpression>(right);
-  } else if (IsColumnReferenceExpression(right) &&
-             left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    column = &right;
-    comparison_type = FlipComparisonExpression(comparison_type);
-    constant = &downCast<BoundConstantExpression>(left);
-  }
-  if (!constant) {
+  const auto [column, constant, type] =
+    BoundComparisonExpression::ConstantOnTheRight(func);
+  const auto* value = BoundConstantExpression::TryGet(constant);
+  if (!value || !IsColumnReferenceExpression(column)) {
     return nullptr;
   }
-  const auto column_type = column->GetReturnType().InternalType();
-  const auto constant_type = constant->GetValue().type().InternalType();
-  if (column_type != constant_type || !IsSupportedComparisonType(column_type)) {
+  const auto column_type = column.GetReturnType().InternalType();
+  if (column_type != value->type().InternalType() ||
+      !PrimitiveTypes::Contains(column_type)) {
     return nullptr;
   }
-  return MakeComparisonFilter(comparison_type, constant->GetValue());
+  return MakeComparisonFilter(type, *value);
 }
 
 std::unique_ptr<FilterExecutor> TryCreateBetweenExecutor(
@@ -569,20 +559,17 @@ std::unique_ptr<FilterExecutor> TryCreateBetweenExecutor(
   }
   const auto column_type =
     BoundBetweenExpression::Input(func).GetReturnType().InternalType();
-  if (!IsSupportedComparisonType(column_type)) {
+  if (!PrimitiveTypes::Contains(column_type)) {
     return nullptr;
   }
   std::vector<std::unique_ptr<FilterExecutor>> children;
   const auto add = [&](const Expression& bound,
                        ExpressionType comparison_type) {
-    if (bound.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* constant = BoundConstantExpression::TryGet(bound);
+    if (!constant || constant->type().InternalType() != column_type) {
       return false;
     }
-    const auto& constant = downCast<BoundConstantExpression>(bound).GetValue();
-    if (constant.type().InternalType() != column_type) {
-      return false;
-    }
-    children.push_back(MakeComparisonFilter(comparison_type, constant));
+    children.push_back(MakeComparisonFilter(comparison_type, *constant));
     return true;
   };
   if (!add(BoundBetweenExpression::LowerBound(func),
@@ -602,22 +589,17 @@ std::unique_ptr<FilterExecutor> TryCreateInExecutor(
     return nullptr;
   }
   const auto type = expressions[0]->GetReturnType().InternalType();
-  if (!IsSupportedComparisonType(type)) {
+  if (!PrimitiveTypes::Contains(type)) {
     return nullptr;
   }
   std::vector<Value> literals;
   for (idx_t i = 1; i < expressions.size(); i++) {
-    if (expressions[i]->GetExpressionClass() !=
-        ExpressionClass::BOUND_CONSTANT) {
+    const auto* constant = BoundConstantExpression::TryGet(*expressions[i]);
+    if (!constant || constant->type().InternalType() != type) {
       return nullptr;
     }
-    const auto& constant =
-      downCast<BoundConstantExpression>(*expressions[i]).GetValue();
-    if (constant.type().InternalType() != type) {
-      return nullptr;
-    }
-    if (!constant.IsNull()) {
-      literals.push_back(constant);
+    if (!constant->IsNull()) {
+      literals.push_back(*constant);
     }
   }
   return MakeInFilter(type, std::move(literals));
@@ -649,8 +631,7 @@ std::unique_ptr<FilterExecutor> TryCreateFunctionExecutor(
     auto& filter_data =
       downCast<DynamicFilterFunctionData>(*func.BindInfo()).filter_data;
     const auto& column_type = func.GetChildren()[0]->GetReturnType();
-    if (!filter_data ||
-        !IsSupportedComparisonType(column_type.InternalType())) {
+    if (!filter_data || !PrimitiveTypes::Contains(column_type.InternalType())) {
       return nullptr;
     }
     return MakeDynamicFilter(filter_data, column_type);
@@ -802,7 +783,8 @@ idx_t ExpressionFilterExecutor::FilterSelection(SelectionVector& sel,
           break;
         }
         if (sel_index < offset) [[unlikely]] {
-          throw InternalException("sel_index < offset in expression filter");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("sel_index < offset in expression filter"));
         }
         current_sel.set_index(current_count++, sel_index - offset);
       }
@@ -875,8 +857,6 @@ ExpressionFilterState::ExpressionFilterState(ClientContext& context_p,
   can_cache_result = properties.safe && !properties.adaptive;
   can_cache = properties.safe && (can_cache_result || executor->CanCache());
 }
-
-ExpressionFilterState::~ExpressionFilterState() = default;
 
 ExpressionExecutor& ExpressionFilterState::Evaluator() {
   if (!expression_executor) {

@@ -348,7 +348,7 @@ CsvLogStorage::CsvLogStorage(const LogStorageOptions& options, bool to_file)
                     ERR_MSG("The 'file' log storage needs a path"));
   }
   const auto& path = *options.path;
-  if (RuntimeFileSystem::IsRemote(path)) {
+  if (duckdb::FileSystem::IsRemoteFile(path)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Cannot log to '", path, "': log files must be on a local disk"));

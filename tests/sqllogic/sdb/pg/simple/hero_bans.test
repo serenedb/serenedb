@@ -1,0 +1,20 @@
+query
+WITH reports(feed) AS (
+    VALUES ({'hero': 'Pudge', 'reason': 'missed hook'}::VARIANT),
+           ({'reason': 'missed hook', 'hero': 'Pudge'}::VARIANT),
+           ({'hero': 'Chinchopa', 'reason': 'pord weather'}::VARIANT),
+           ({'hero': 'Pudge'}::VARIANT),
+           (NULL::VARIANT)
+)
+SELECT variant_extract_string(feed, ['hero', 'reason'])[1] AS hero,
+       variant_extract_string(feed, ['hero', 'reason'])[2] AS reason,
+       count(*) AS reports
+FROM reports
+GROUP BY variant_extract_string(feed, ['hero', 'reason'])
+ORDER BY hero NULLS LAST, reason NULLS LAST;
+----
+hero	reason	reports
+Chinchopa	pord weather	1
+Pudge	missed hook	2
+Pudge	NULL	1
+NULL	NULL	1

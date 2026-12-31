@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <type_traits>
+
 #include "iresearch/types/limits.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -20,29 +23,23 @@ struct NegateOperator {
   template<typename T>
   static bool CanNegate(T input) {
     using Limits = NumericLimits<T>;
-    if (!Limits::IsSigned()) {
+    if constexpr (std::is_floating_point_v<T>) {
+      return true;
+    } else if constexpr (Limits::IsSigned()) {
+      return input != Limits::Minimum();
+    } else {
       return input == T(0);
     }
-    return Limits::Minimum() != input;
   }
 
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     if (!CanNegate<TA>(input)) {
-      throw OutOfRangeException("Overflow in negation of numeric value!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Overflow in negation of numeric value!"));
     }
     return static_cast<TR>(-static_cast<TR>(input));
   }
 };
-
-// Specialization for floating point (always negatable)
-template<>
-inline bool NegateOperator::CanNegate(float input) {
-  return true;
-}
-template<>
-inline bool NegateOperator::CanNegate(double input) {
-  return true;
-}
 
 }  // namespace duckdb

@@ -86,11 +86,11 @@ A Bloom filter lets a query on a highly selective condition, such as one value o
 
 -   Integer types: `TINYINT`, `UTINYINT`, `SMALLINT`, `USMALLINT`, `INTEGER`, `UINTEGER`, `BIGINT`, `UBIGINT`, `HUGEINT`, `UHUGEINT`
 -   Floating-point types: `FLOAT`, `DOUBLE`
--   `DECIMAL` with a precision of 18 or less
+-   `DECIMAL`
 -   `VARCHAR`, `BLOB` and `UUID`
 -   Date and time types: `DATE`, `TIME`, `TIMETZ`, `TIMESTAMP`, `TIMESTAMPTZ`, `INTERVAL`
 
-A `BOOLEAN` column and a `DECIMAL` column with a precision above 18 get no Bloom filter.
+A `BOOLEAN` column gets no Bloom filter.
 
 `parquet_bloom_probe(filename, column_name, value)` tells you, for each row group, whether its Bloom filter rules out the value in that column. `bloom_filter_excludes` is `true` for a row group the filter excludes:
 
@@ -185,8 +185,9 @@ The other limits:
 - A column that another tool encrypted with a key of its own can't be read. The other columns of the file can.
 - A file with an unencrypted footer is read without a key, and only its unencrypted columns can be read.
 - A file that was encrypted with an AAD prefix can be read only if the prefix is stored in the file.
+- The format numbers the parts of an encrypted file with 16 bits, so `COPY` fails above 32,768 row groups, 32,768 columns, or 32,768 pages in one column of a row group.
 
-### Read Parquet files encrypted by PyArrow {#interoperability}
+### Exchange encrypted Parquet files with PyArrow {#interoperability}
 
 SereneDB reads files that the Arrow C++ library, used for example through PyArrow, encrypts with one key for the footer and all columns. The function for that, `create_encryption_properties`, needs PyArrow 25 or later:
 
@@ -219,7 +220,18 @@ Files from PyArrow have these limits:
 - Files written with `plaintext_footer=True`, `store_aad_prefix=False` or `encryption_algorithm="AES_GCM_CTR_V1"` can't be read.
 - `CryptoFactory` encrypts each file with a generated data key and stores that key wrapped by a key management service. SereneDB reads such a file when you pass the unwrapped data key in `footer_key_value`. If you have that key in base64, pass it as `from_base64('…')`: the 24 characters of a 128-bit key would otherwise count as a 192-bit key.
 
-PyArrow can't decrypt files that SereneDB encrypts and fails with `Failed decryption finalization`. Encrypt a file with PyArrow when both need to read it.
+In the other direction, PyArrow opens the files that SereneDB encrypts:
+
+```python
+orders = pq.read_table(
+    "/data/orders.parquet",
+    decryption_properties=pe.create_decryption_properties(
+        b"0123456789abcdef0123456789abcdef"
+    ),
+)
+```
+
+So does any reader that supports `AES_GCM_V1` with one key for the footer and all columns.
 
 ### Speed and size of encrypted Parquet files {#performance-implications}
 

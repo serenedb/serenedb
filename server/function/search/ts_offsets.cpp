@@ -38,6 +38,7 @@
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/rules/optimizer.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -94,7 +95,7 @@ class SortingOffsetTokenizer final
     const auto starts = _tokens.offs_start();
     const auto ends = _tokens.offs_end();
     _order.resize(terms.size());
-    std::iota(_order.begin(), _order.end(), uint32_t{0});
+    absl::c_iota(_order, 0);
     absl::c_sort(_order, [&](uint32_t l, uint32_t r) {
       if (starts[l] != starts[r]) {
         return starts[l] < starts[r];
@@ -239,6 +240,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      });
     if (!ok) {
       THROW_SQL_ERROR(
+        ERR_CODE(doc.ErrorCode()),
         ERR_MSG("could not index the text to highlight: ", doc.Error()));
     }
   });
@@ -339,7 +341,8 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   }
   irs::Filter::ptr filter = std::move(root);
   EnsureIncludeSides(*filter);
-  irs::Optimize(filter);
+  irs::Optimize(filter,
+                {.analyzed_fields = {static_cast<irs::field_id>(column_id)}});
   return filter;
 }
 
@@ -350,7 +353,7 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   SDB_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 
   if (arguments[2]->HasParameter()) {
-    throw duckdb::ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   const auto dict_name = duckdb::StringValue::Get(input.GetNonNullConstant(0));
   const auto* dict = BindDictionary(input, dict_name);

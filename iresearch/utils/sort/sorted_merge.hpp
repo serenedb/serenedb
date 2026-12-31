@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/border.hpp"
@@ -73,8 +74,8 @@ struct MergedRows {
 template<typename Source>
 class SortedMerge {
  public:
-  using Item = typename Source::Item;
-  using Keys = typename Source::Keys;
+  using Item = Source::Item;
+  using Keys = Source::Keys;
 
   struct Buffers;
 
@@ -552,7 +553,7 @@ class SortedMerge {
     for (const Cursor& cursor : _cursors) {
       const size_t size = SizeOf(cursor.input);
       rows += size - cursor.row;
-      for (size_t row = cursor.row + ScatteredRow(cursor.input, step);
+      for (size_t row = cursor.row + ScatteredPlace(cursor.input, step);
            row < size; row += step) {
         samples.push_back({{_source.At(cursor.input, row), Number(cursor.input),
                             Place(cursor.input, row)},

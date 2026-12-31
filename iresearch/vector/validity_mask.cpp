@@ -11,7 +11,6 @@
 
 #include "iresearch/vector/validity_mask.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
@@ -103,8 +102,6 @@ void ValidityMask::Resize(idx_t new_size) {
   }
 }
 
-idx_t ValidityMask::Capacity() const { return capacity; }
-
 void ValidityMask::Slice(const ValidityMask& other, idx_t source_offset,
                          idx_t count) {
   if (other.CannotHaveNull()) {
@@ -120,8 +117,36 @@ void ValidityMask::Slice(const ValidityMask& other, idx_t source_offset,
   Initialize(new_mask);
 }
 
-bool ValidityMask::IsAligned(idx_t count) {
-  return count % BITS_PER_VALUE == 0;
+void ValidityMask::SetInvalidRange(idx_t from, idx_t to) {
+  if (from >= to) {
+    return;
+  }
+  D_ASSERT(to <= capacity);
+  EnsureWritable();
+  auto entry = from / BITS_PER_VALUE;
+  const auto last = (to - 1) / BITS_PER_VALUE;
+  auto kept = EntryWithValidBits(from % BITS_PER_VALUE);
+  for (; entry != last; ++entry) {
+    validity_mask[entry] &= kept;
+    kept = 0;
+  }
+  if (const auto ragged = to % BITS_PER_VALUE; ragged != 0) {
+    kept |= ValidityBuffer::MAX_ENTRY << ragged;
+  }
+  validity_mask[last] &= kept;
+}
+
+void ValidityMask::IntersectWith(const ValidityMask& other, idx_t count) {
+  if (other.CheckAllValid(count)) {
+    return;
+  }
+  EnsureWritable();
+  const auto last = (count - 1) / BITS_PER_VALUE;
+  for (idx_t entry = 0; entry < last; ++entry) {
+    validity_mask[entry] &= other.validity_mask[entry];
+  }
+  validity_mask[last] &= other.validity_mask[last] |
+                         ~EntryWithValidBits(count - last * BITS_PER_VALUE);
 }
 
 void ValidityMask::CopySel(const ValidityMask& other,
@@ -133,10 +158,7 @@ void ValidityMask::CopySel(const ValidityMask& other,
   }
 
   if (!sel.IsSet()) {
-    if (IsMaskSet() ||
-        !other.CheckAllValid(source_offset + copy_count, source_offset)) {
-      SliceInPlace(other, target_offset, source_offset, copy_count);
-    }
+    SliceInPlace(other, target_offset, source_offset, copy_count);
     return;
   }
   const auto source = other.GetData();
@@ -172,8 +194,9 @@ void ValidityMask::CopySel(const ValidityMask& other,
 
 void ValidityMask::SliceInPlace(const ValidityMask& other, idx_t target_offset,
                                 idx_t source_offset, idx_t count) {
-  if (CannotHaveNull() && other.CannotHaveNull()) {
-    // Both validity masks are uninitialized, nothing to do
+  if (count == 0 ||
+      (CannotHaveNull() &&
+       other.CheckAllValid(source_offset + count, source_offset))) {
     return;
   }
   EnsureWritable();

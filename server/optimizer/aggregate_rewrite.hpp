@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/table_index.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/optimizer/type.hpp"
 #include "server/planner/expression/expression.hpp"
@@ -42,10 +43,15 @@ struct AggregateRewriteSource {
 //! One topologically ordered aggregate stage. Original group keys form the
 //! prefix of every stage's groups.
 struct AggregateRewriteStage {
-  AggregateRewriteStage(TableIndex group_index, TableIndex aggregate_index,
-                        std::vector<AggregateRewriteSource> sources,
-                        std::vector<std::unique_ptr<Expression>> groups,
-                        std::vector<std::unique_ptr<Expression>> aggregates);
+  AggregateRewriteStage(TableIndex group_index_p, TableIndex aggregate_index_p,
+                        std::vector<AggregateRewriteSource> sources_p,
+                        std::vector<std::unique_ptr<Expression>> groups_p,
+                        std::vector<std::unique_ptr<Expression>> aggregates_p)
+    : group_index(group_index_p),
+      aggregate_index(aggregate_index_p),
+      sources(std::move(sources_p)),
+      groups(std::move(groups_p)),
+      aggregates(std::move(aggregates_p)) {}
 
   TableIndex group_index;
   TableIndex aggregate_index;
@@ -63,8 +69,9 @@ struct AggregateRewritePlan {
 };
 
 struct AggregateRewriteInput {
-  AggregateRewriteInput(ClientContext& context,
-                        const BoundAggregateExpression& aggregate);
+  AggregateRewriteInput(ClientContext& context_p,
+                        const BoundAggregateExpression& aggregate_p)
+    : context(context_p), aggregate(aggregate_p) {}
   AggregateRewriteInput(Optimizer& optimizer, const LogicalAggregate& op,
                         const BoundAggregateExpression& aggregate);
 
@@ -77,8 +84,11 @@ struct AggregateRewriteInput {
 //! Statistics exposed to a cost-based aggregate rewrite callback.
 struct AggregateRewriteCostInput {
   AggregateRewriteCostInput(
-    AggregateRewriteInput& rewrite_input, optional_idx input_cardinality,
-    std::vector<optional_ptr<const BaseStatistics>> argument_statistics);
+    AggregateRewriteInput& rewrite_input_p, optional_idx input_cardinality_p,
+    std::vector<optional_ptr<const BaseStatistics>> argument_statistics_p)
+    : rewrite_input(rewrite_input_p),
+      input_cardinality(input_cardinality_p),
+      argument_statistics(std::move(argument_statistics_p)) {}
 
   AggregateRewriteInput& rewrite_input;
   optional_idx input_cardinality;
@@ -91,12 +101,18 @@ std::unique_ptr<Expression> TryDirectAggregateRewrite(
   AggregateRewriteInput& input);
 
 struct FrequencyAggregateFinalizeInput {
-  FrequencyAggregateFinalizeInput(AggregateRewriteInput& rewrite_input,
-                                  TableIndex aggregate_index,
-                                  std::unique_ptr<Expression> value,
-                                  std::unique_ptr<Expression> frequency,
-                                  std::unique_ptr<Expression> filter,
-                                  std::unique_ptr<Expression> order_key);
+  FrequencyAggregateFinalizeInput(AggregateRewriteInput& rewrite_input_p,
+                                  TableIndex aggregate_index_p,
+                                  std::unique_ptr<Expression> value_p,
+                                  std::unique_ptr<Expression> frequency_p,
+                                  std::unique_ptr<Expression> filter_p,
+                                  std::unique_ptr<Expression> order_key_p)
+    : rewrite_input(rewrite_input_p),
+      aggregate_index(aggregate_index_p),
+      value(std::move(value_p)),
+      frequency(std::move(frequency_p)),
+      filter(std::move(filter_p)),
+      order_key(std::move(order_key_p)) {}
 
   AggregateRewriteInput& rewrite_input;
   TableIndex aggregate_index;
@@ -111,8 +127,8 @@ struct FrequencyAggregateFinalizeResult {
   std::unique_ptr<Expression> result;
 };
 
-typedef FrequencyAggregateFinalizeResult (*frequency_aggregate_finalize_t)(
-  FrequencyAggregateFinalizeInput& input);
+using frequency_aggregate_finalize_t =
+  FrequencyAggregateFinalizeResult (*)(FrequencyAggregateFinalizeInput& input);
 
 //! Builds the shared relational frequency stage and delegates the terminal
 //! aggregates and projection to the function.

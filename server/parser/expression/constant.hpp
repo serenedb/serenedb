@@ -13,6 +13,7 @@
 
 #include <utility>
 
+#include "iresearch/types/logical_type.hpp"
 #include "server/parser/literal.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/reference.hpp"
@@ -27,7 +28,10 @@ class ConstantExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::CONSTANT;
 
  public:
-  explicit ConstantExpression(Literal literal);
+  explicit ConstantExpression(Literal literal_p)
+    : ParsedExpression(ExpressionType::VALUE_CONSTANT,
+                       ExpressionClass::CONSTANT),
+      literal(std::move(literal_p)) {}
   template<typename Make>
   ConstantExpression(std::in_place_t, Make make)
     : ParsedExpression(ExpressionType::VALUE_CONSTANT,
@@ -57,10 +61,10 @@ class ConstantExpression : public ParsedExpression {
   static bool RequiresTypeWitness(const LogicalType& type);
 
  public:
-  std::string ToString() const override;
+  std::string ToString() const override { return literal.ToString(); }
 
   bool Equals(const ParsedExpression& other) const override;
-  hash_t NodeHash() const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -73,7 +77,9 @@ class ConstantExpression : public ParsedExpression {
   }
 
  private:
-  ConstantExpression();
+  ConstantExpression()
+    : ParsedExpression(ExpressionType::VALUE_CONSTANT,
+                       ExpressionClass::CONSTANT) {}
 
   //! The literal as written in the query
   Literal literal;

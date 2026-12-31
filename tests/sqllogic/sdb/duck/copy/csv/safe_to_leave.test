@@ -1,0 +1,31 @@
+control substitution on
+
+statement count 4
+COPY (
+    SELECT * FROM (VALUES
+        (1, 'Pudge', 'DC'), (2, 'AFK', 'Chinchopa'), (3, 'DC', 'AFK'), (4, 'Riki', 'missing')
+    ) t(tick, mid, support)
+    ORDER BY tick
+) TO '${__TEST_DIR__}/abandon.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT tick, mid, support
+FROM read_csv('${__TEST_DIR__}/abandon.csv', header = true, nullstr = [['AFK', 'DC']])
+ORDER BY tick;
+----
+tick	mid	support
+1	Pudge	NULL
+2	NULL	Chinchopa
+3	NULL	NULL
+4	Riki	missing
+
+query
+SELECT tick, mid, support
+FROM read_csv('${__TEST_DIR__}/abandon.csv', header = true, nullstr = [['AFK', 'DC']], force_not_null = ['*'])
+ORDER BY tick;
+----
+tick	mid	support
+1	Pudge	(empty)
+2	(empty)	Chinchopa
+3	(empty)	(empty)
+4	Riki	missing

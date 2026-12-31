@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "server/shell/state.hpp"
 
@@ -74,7 +76,8 @@ struct ProgressBarPrompt : public Prompt {
         right_padding = 1;
         break;
       default:
-        throw InternalException("Unsupported alignment type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported alignment type"));
     }
     text = absl::StrCat(std::string(left_padding, ' '), text,
                         std::string(right_padding, ' '));
@@ -84,9 +87,9 @@ struct ProgressBarPrompt : public Prompt {
  protected:
   std::vector<std::string> GetSupportedSettings() override {
     auto supported = Prompt::GetSupportedSettings();
-    supported.push_back("progress_bar_percentage");
-    supported.push_back("progress_bar");
-    supported.push_back("eta");
+    supported.emplace_back("progress_bar_percentage");
+    supported.emplace_back("progress_bar");
+    supported.emplace_back("eta");
     return supported;
   }
 
@@ -98,8 +101,9 @@ struct ProgressBarPrompt : public Prompt {
       } else if (value == "left") {
         alignment = ProgressBarAlignment::LEFT;
       } else {
-        throw InvalidInputException(
-          "Unsupported type %s for align: expected left or right", value);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Unsupported type ", value,
+                                " for align: expected left or right"));
       }
       return true;
     }
@@ -111,9 +115,9 @@ struct ProgressBarPrompt : public Prompt {
       } else if (value == "middle") {
         content_alignment = ProgressBarAlignment::MIDDLE;
       } else {
-        throw InvalidInputException(
-          "Unsupported type %s for content_align: expected left or right",
-          value);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Unsupported type ", value,
+                                " for content_align: expected left or right"));
       }
       return true;
     }
@@ -234,8 +238,7 @@ void ShellProgressBarDisplay::PrintProgressInternal(
         estimated_remaining_seconds;
       result += state.progress_bar->GenerateProgressBar(state, terminal_width);
     } catch (std::exception& ex) {
-      ErrorData error(ex);
-      result += error.Message();
+      result += irs::pg::FullMessage(irs::pg::ToSqlError(ex));
     }
     state.progress_bar->connection.reset();
   }
@@ -243,10 +246,6 @@ void ShellProgressBarDisplay::PrintProgressInternal(
 }
 
 AgentProgressBarDisplay::AgentProgressBarDisplay() {}
-
-void AgentProgressBarDisplay::Finish() {
-  PrintProgressInternal(100, GetElapsedDuration(), true);
-}
 
 void AgentProgressBarDisplay::PrintProgressInternal(int32_t percentage,
                                                     double seconds,

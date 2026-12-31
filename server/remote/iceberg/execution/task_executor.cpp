@@ -11,6 +11,7 @@
 
 #include "server/remote/iceberg/execution/task_executor.hpp"
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/context.hpp"
@@ -138,11 +139,7 @@ IcebergTaskExecutor::IcebergTaskExecutor(
     output_columns.push_back(i);
   }
   if (row_filter) {
-    std::vector<ColumnIndex> schema_columns;
-    schema_columns.reserve(types.size());
-    for (idx_t i = 0; i < types.size(); i++) {
-      schema_columns.emplace_back(i);
-    }
+    auto schema_columns = irs::Indexes<ColumnIndex>(types.size());
     bool always_false;
     //! Extract scan filters while column bindings still index the full table
     //! schema.
@@ -190,8 +187,6 @@ IcebergTaskExecutor::IcebergTaskExecutor(
                               &filters);
   global = files.function.init_global(context, init);
 }
-
-IcebergTaskExecutor::~IcebergTaskExecutor() = default;
 
 std::unique_ptr<LocalTableFunctionState> IcebergTaskExecutor::InitializeLocal(
   ExecutionContext& context) {

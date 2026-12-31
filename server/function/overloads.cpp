@@ -31,8 +31,8 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/rules.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -216,27 +216,20 @@ std::string UnknownParameterHint(
   return {};
 }
 
-BinderException NoMatchingFunction(const Identifier& name,
-                                   const CallTypes& types,
-                                   std::span<const std::string> candidates,
-                                   std::string_view hint) {
-  auto extra_info =
-    Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation{});
-  auto call = Function::CallToString(name, types.positional, types.named);
-  auto text = absl::StrCat(
-    "No function matches the given name and argument types '", call,
-    "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
-    absl::StrJoin(candidates, "",
-                  [](std::string* out, const std::string& candidate) {
-                    absl::StrAppend(out, "\t", candidate, "\n");
-                  }),
-    hint.empty() ? "" : "\n", hint);
-  extra_info["name"] = name.GetIdentifierName();
-  extra_info["call"] = std::move(call);
-  if (!candidates.empty()) {
-    extra_info["candidates"] = absl::StrJoin(candidates, ",");
-  }
-  return BinderException(extra_info, text);
+irs::pg::SqlErrorData NoMatchingFunction(
+  const Identifier& name, const CallTypes& types,
+  std::span<const std::string> candidates, std::string_view hint) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+    ERR_MSG(
+      "No function matches the given name and argument types '",
+      Function::CallToString(name, types.positional, types.named),
+      "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
+      absl::StrJoin(candidates, "",
+                    [](std::string* out, const std::string& candidate) {
+                      absl::StrAppend(out, "\t", candidate, "\n");
+                    }),
+      hint.empty() ? "" : "\n", hint));
 }
 
 }  // namespace
@@ -258,11 +251,9 @@ ArgumentType ArgumentTypeOf(std::string_view name, const LogicalType& type,
 
 ArgumentType ArgumentTypeOf(std::string_view name, const Expression& argument) {
   const auto& type = argument.GetReturnType();
-  return argument.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-           ? ArgumentTypeOf(
-               name, type,
-               downCast<BoundConstantExpression>(argument).GetValue())
-           : ArgumentType{.name = name, .type = &type};
+  const auto* value = BoundConstantExpression::TryGet(argument);
+  return value ? ArgumentTypeOf(name, type, *value)
+               : ArgumentType{.name = name, .type = &type};
 }
 
 ArgumentTypes ArgumentTypesOf(std::span<const LogicalType> types) {
@@ -408,45 +399,117 @@ idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
   const auto chosen =
     infer_parameters ? InferAndChoose(cheapest, arguments) : optional_idx{};
   if (!chosen.IsValid()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   return chosen.GetIndex();
 }
 
-optional_idx ChooseForConstants(
-  ClientContext& context, std::span<const SimpleFunction* const> functions,
-  std::span<const ArgumentType> arguments) {
+optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
+                                SignatureAt signature_at,
+                                std::span<const ArgumentType> arguments,
+                                std::span<const uint32_t> cheapest) {
   static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
-  absl::InlinedVector<const FunctionSignature*, 8> readable;
-  OverloadIndexes indexes;
-  for (uint32_t i = 0; i < functions.size(); ++i) {
-    const auto& signature = functions[i]->GetSignature();
-    if (OverloadCost(signature, arguments) != kNoMatch &&
-        ReadsConstants(context, signature, arguments)) {
-      readable.push_back(&signature);
-      indexes.push_back(i);
+  const auto positional = PositionalCount(arguments);
+  ArgumentTypes typed{arguments.begin(), arguments.end()};
+  OverloadIndexes constants;
+  for (uint32_t i = 0; i < positional; ++i) {
+    if (arguments[i].untyped) {
+      typed[i].type = &kUnknown;
+      constants.push_back(i);
     }
   }
-  if (readable.empty()) {
-    return {};
-  }
-  auto chosen = OnlyCheapest(readable, arguments);
-  if (!chosen.IsValid()) {
-    ArgumentTypes unknown{arguments.begin(), arguments.end()};
-    for (auto& argument : unknown) {
-      if (argument.untyped) {
-        argument.type = &kUnknown;
+  const auto shared = SharedType(std::span{typed}.first(positional));
+  const bool only_constants = constants.size() == positional;
+  const auto fits = [&](uint32_t version) {
+    const auto& signature = signature_at(version);
+    return OverloadCost(signature, arguments) != kNoMatch &&
+           (only_constants || ReadsConstants(context, signature, arguments));
+  };
+
+  if (shared.IsValid() && shared.id() != LogicalTypeId::DECIMAL &&
+      !HoldsNamedType(shared) && positional == arguments.size()) {
+    const auto takes_only_shared = [&](const FunctionSignature& signature) {
+      if (positional > signature.GetPositionalParameterCount() &&
+          !signature.GetArgs()) {
+        return false;
+      }
+      for (idx_t i = 0; i < positional; ++i) {
+        if (TypeAt(signature, i) != shared) {
+          return false;
+        }
+      }
+      return true;
+    };
+    for (uint32_t version = 0; version < count; ++version) {
+      if (takes_only_shared(signature_at(version)) && fits(version)) {
+        return version;
       }
     }
-    chosen = InferAndChoose(readable, unknown);
   }
-  return chosen.IsValid() ? optional_idx{indexes[chosen.GetIndex()]} : chosen;
+  if (cheapest.size() == 1 &&
+      ReadsConstants(context, signature_at(cheapest.front()), arguments)) {
+    return cheapest.front();
+  }
+
+  std::vector<uint32_t> left;
+  for (uint32_t version = 0; version < count; ++version) {
+    if (fits(version)) {
+      left.push_back(version);
+    }
+  }
+  const auto keep_lowest = [&](auto&& measure) {
+    std::vector<idx_t> measures;
+    for (const auto version : left) {
+      measures.push_back(measure(signature_at(version)));
+    }
+    const auto lowest = absl::c_min_element(measures);
+    std::erase_if(left, [&, i = size_t{0}](uint32_t) mutable {
+      return measures[i++] != *lowest;
+    });
+  };
+  if (!only_constants) {
+    keep_lowest([&](const FunctionSignature& signature) {
+      return OverloadCost(signature, arguments);
+    });
+  }
+  keep_lowest([&](const FunctionSignature& signature) {
+    idx_t cost = 0;
+    for (idx_t i = 0; i < positional; ++i) {
+      if (!typed[i].type->IsUnknown()) {
+        cost += static_cast<idx_t>(CastCost(typed[i], TypeAt(signature, i)));
+      }
+    }
+    return cost;
+  });
+  for (const auto i : constants) {
+    if (absl::c_all_of(left, [&](uint32_t version) {
+          return TypeAt(signature_at(version), i).IsNumeric();
+        })) {
+      keep_lowest([&](const FunctionSignature& signature) {
+        return TypeAt(signature, i).id() != LogicalTypeId::DOUBLE;
+      });
+    }
+  }
+  if (shared.IsValid()) {
+    for (const auto i : constants) {
+      typed[i].type = &shared;
+    }
+    keep_lowest([&](const FunctionSignature& signature) {
+      return OverloadCost(signature, typed);
+    });
+  }
+  for (const auto i : constants) {
+    keep_lowest([&](const FunctionSignature& signature) -> idx_t {
+      const auto& type = TypeAt(signature, i);
+      return type == LogicalType::VARCHAR ? 0 : IsTextOrList(type) ? 1 : 2;
+    });
+  }
+  return left.size() == 1 ? optional_idx{left.front()} : optional_idx{};
 }
 
-ErrorData OverloadError(const Identifier& name,
-                        std::span<const SimpleFunction* const> functions,
-                        std::span<const ArgumentType> arguments,
-                        std::span<const uint32_t> cheapest) {
+irs::pg::SqlErrorData OverloadError(
+  const Identifier& name, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments, std::span<const uint32_t> cheapest) {
   const auto types = ToCallTypes(arguments);
   if (cheapest.empty()) {
     std::vector<std::string> candidates;
@@ -468,9 +531,7 @@ ErrorData OverloadError(const Identifier& name,
   };
   absl::c_for_each(cheapest.subspan(1), add);
   add(cheapest.front());
-  return BinderException(
-    Exception::InitializeExtraInfo("AMBIGUOUS_FUNCTION", QueryLocation()),
-    text);
+  return SQL_ERROR_DATA(ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION), ERR_MSG(text));
 }
 
 void ThrowUnknownParameter(const Identifier& name,
@@ -498,7 +559,7 @@ void ThrowUnknownParameter(const Identifier& name,
                                  absl::StrAppend(out, "    ", each.first, " ",
                                                  each.second->ToString(), "\n");
                                }))),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 NamedPlaces::NamedPlaces(const FunctionSignature& signature, idx_t positional,

@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/hash/hash.h>
 
 #include <array>
 #include <bit>
@@ -30,6 +31,7 @@
 
 #include "iresearch/formats/term_dict/format.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::term_dict {
@@ -41,13 +43,6 @@ constexpr uint32_t kAnchorLevels = 8;
 constexpr uint32_t kAnchorReach = kAnchorStride * kAnchorLevels;
 constexpr uint32_t kAnchorMinSeparators = 2;
 constexpr uint32_t kRootAnchor = kNoNode - 1;
-
-IRS_FORCE_INLINE uint64_t AnchorHash(uint64_t hash, uint64_t chunk) noexcept {
-  hash = (hash ^ chunk) * 0x9E3779B97F4A7C15ULL;
-  hash ^= hash >> 29;
-  hash *= 0xBF58476D1CE4E5B9ULL;
-  return hash ^ (hash >> 32);
-}
 
 IRS_FORCE_INLINE uint64_t AnchorChunk(const byte_type* key,
                                       uint32_t level) noexcept {
@@ -502,13 +497,16 @@ void PrefixTrie::BuildAnchors() {
   }
   std::array<byte_type, kAnchorReach> path{};
   absl::c_copy(_chain, path.begin());
-  std::array<uint64_t, kAnchorLevels> hashes{};
+  std::array<absl::Hasher, kAnchorLevels + 1> prefixes;
   std::array<uint32_t, kAnchorLevels> parents{};
-  uint64_t hash = 0;
+  const auto hash_chunk = [&](uint32_t level, uint64_t chunk) {
+    prefixes[level + 1] = prefixes[level];
+    prefixes[level + 1].Add(chunk);
+  };
   for (uint32_t level = 0; level != _anchor_first; ++level) {
-    hash = AnchorHash(hash, AnchorChunk(path.data(), level));
-    hashes[level] = hash;
+    hash_chunk(level, AnchorChunk(path.data(), level));
   }
+  _anchor_prefix = prefixes[_anchor_first];
   std::vector<Anchor> found;
   std::vector<uint64_t> found_hashes;
   const auto visit = [&](this const auto& self, uint32_t node, size_t start,
@@ -527,7 +525,7 @@ void PrefixTrie::BuildAnchors() {
         break;
       }
       const uint64_t chunk = AnchorChunk(path.data(), level);
-      hashes[level] = AnchorHash(level == 0 ? 0 : hashes[level - 1], chunk);
+      hash_chunk(level, chunk);
       SDB_ASSERT(at - start < (size_t{1} << kIntoBits));
       parents[level] = static_cast<uint32_t>(found.size());
       found.push_back({
@@ -537,7 +535,7 @@ void PrefixTrie::BuildAnchors() {
         .seps = seps,
         .end = end,
       });
-      found_hashes.push_back(hashes[level]);
+      found_hashes.push_back(prefixes[level + 1].Hash());
       _anchor_levels = std::max(_anchor_levels, level + 1);
     }
     if (depth >= kAnchorReach) {
@@ -590,11 +588,12 @@ const PrefixTrie::Anchor* PrefixTrie::FindAnchor(bytes_view key,
   }
   const Anchor* anchors = _anchors.data();
   const size_t slots = _anchors.size();
+  SDB_ASSERT(key.starts_with(_chain));
   std::array<uint32_t, kAnchorLevels> at;
-  uint64_t hash = 0;
-  for (uint32_t level = 0; level != levels; ++level) {
-    hash = AnchorHash(hash, AnchorChunk(key.data(), level));
-    at[level] = AnchorSlot(hash, slots);
+  auto prefix = _anchor_prefix;
+  for (uint32_t level = _anchor_first; level != levels; ++level) {
+    prefix.Add(AnchorChunk(key.data(), level));
+    at[level] = AnchorSlot(prefix.Hash(), slots);
     __builtin_prefetch(anchors + at[level]);
   }
   const Anchor* hit = nullptr;
@@ -684,9 +683,10 @@ uint32_t PrefixTrie::Descend(bytes_view key, Finger* finger,
     }
     if constexpr (kExact) {
       return kNoBlock;
+    } else {
+      const bool below = common == key.size() || key[common] < _chain[common];
+      return below ? 0 : _separators;
     }
-    const bool below = common == key.size() || key[common] < _chain[common];
-    return below ? 0 : _separators;
   }
   Step step{
     .node = 0,

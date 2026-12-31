@@ -25,15 +25,8 @@
 
 namespace duckdb {
 
-class VectorBuffer;
-
 struct SelectionData {
   explicit SelectionData(idx_t count);
-  // Out-of-line destructor: prevents GCC IPA-ICF from folding
-  // _Sp_counted_ptr_inplace<SelectionData>::_M_dispose with the
-  // corresponding instantiation for TemplatedValidityData, which produces
-  // a spurious -Warray-bounds with g++ >= 14.
-  ~SelectionData();
 
   AllocatedData owned_data;
 };
@@ -138,7 +131,7 @@ struct SelectionVector {
   }
   //! Writes loc at position count and advances count only if keep is set,
   //! without a branch
-  inline void AppendIf(idx_t& count, idx_t loc, bool keep) {
+  void AppendIf(idx_t& count, idx_t loc, bool keep) {
     set_index(count, loc);
     count += keep;
   }
@@ -174,16 +167,18 @@ struct SelectionVector {
   idx_t SliceInPlace(const SelectionVector& sel, idx_t count);
   idx_t SelectMask(const uint64_t* mask, idx_t count,
                    const SelectionVector* sel = nullptr);
+  idx_t SelectMaskFrom(idx_t at, const uint64_t* mask, idx_t count,
+                       sel_t first);
 
-  inline const sel_t& operator[](idx_t index) const {
+  const sel_t& operator[](idx_t index) const {
     D_ASSERT(index < capacity);
     return sel_vector[index];
   }
-  inline sel_t& operator[](idx_t index) {
+  sel_t& operator[](idx_t index) {
     D_ASSERT(index < capacity);
     return sel_vector[index];
   }
-  inline bool IsSet() const { return sel_vector; }
+  bool IsSet() const { return sel_vector; }
   void Verify(idx_t count, idx_t vector_size) const;
   void Sort(idx_t count);
   idx_t GetAllocationSize() const;

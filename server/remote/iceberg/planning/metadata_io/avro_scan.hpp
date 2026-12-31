@@ -14,7 +14,6 @@
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -26,8 +25,6 @@
 #include "server/remote/iceberg/planning/metadata_io/avro_multi_file_list.hpp"
 
 namespace duckdb {
-
-class BaseManifestReader;
 
 class AvroScan {
  public:
@@ -48,9 +45,11 @@ class AvroScan {
     std::vector<idx_t> manifest_indexes = {});
 
  public:
-  void InitializeChunk(DataChunk& chunk) const;
-  const std::vector<column_t>& GetColumnIds() const;
-  idx_t IcebergVersion() const;
+  void InitializeChunk(DataChunk& chunk) const {
+    chunk.Initialize(context, files.types, STANDARD_VECTOR_SIZE);
+  }
+  const std::vector<column_t>& GetColumnIds() const { return column_ids; }
+  idx_t IcebergVersion() const { return scan_info->IcebergVersion(); }
 
  public:
   ClientContext& context;

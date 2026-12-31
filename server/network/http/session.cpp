@@ -20,6 +20,8 @@
 
 #include "server/network/http/session.hpp"
 
+#include "server/network/http/common.hpp"
+
 namespace sdb::network {
 
 yaclib::Task<bool> HttpSession::Negotiate() {
@@ -160,15 +162,12 @@ auto HttpSession::DecodeRequestBody(HttpRequest& request) -> BodyDecoding {
     out.Commit(false);
     request.body = _decoded.Written();
     return {};
+  } catch (const irs::ProgramLimitExceeded&) {
+    return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
+  } catch (const irs::DataException&) {
+    return {http::HttpStatus::BadRequest, "bad_content_encoding"};
   } catch (const irs::SqlException& error) {
-    switch (error.error().errcode) {
-      case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
-        return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
-      case ERRCODE_DATA_EXCEPTION:
-        return {http::HttpStatus::BadRequest, "bad_content_encoding"};
-      default:
-        return {http::HttpStatus::InternalError, "internal"};
-    }
+    return {http::StatusOf(error.Code()), "internal"};
   }
 }
 
@@ -211,7 +210,7 @@ yaclib::Task<> HttpSession::Serve() {
       WatchInput();
 
       const bool keep_alive = request.keep_alive;
-      const bool head_only = request.method == HttpMethod::Head;
+      const bool head_only = request.method == irs::http::Method::Head;
       http::HttpResponseWriter writer{_send, *this, keep_alive, head_only};
       bool close = false;
       do {
@@ -245,7 +244,7 @@ yaclib::Task<> HttpSession::Serve() {
           break;
         }
         if (_cancel && _cancel_key == 0) {
-          writer.Error(http::HttpStatus::InternalError,
+          writer.Error(http::HttpStatus::InternalServerError,
                        "random_cancel_key_failed");
           co_await DrainSendOnTask();
           close = true;
@@ -256,7 +255,7 @@ yaclib::Task<> HttpSession::Serve() {
             !origin.empty() && !_cors_origins.empty()) {
           if (const auto cors_headers = CorsHeaders(origin);
               !cors_headers.empty()) {
-            if (request.method == HttpMethod::Options) {
+            if (request.method == irs::http::Method::Options) {
               writer.Fixed(
                 http::HttpStatus::NoContent, "text/plain", "",
                 absl::StrCat(
@@ -327,10 +326,11 @@ yaclib::Task<> HttpSession::Serve() {
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {
-            SDB_ERROR(HTTP, "request handler failed: ",
-                      duckdb::ErrorData{e}.RawMessage());
+            const auto error = irs::pg::ToSqlError(e);
+            SDB_ERROR(HTTP,
+                      "request handler failed: ", irs::pg::FullMessage(error));
             if (!writer.HeadWritten()) {
-              writer.Error(http::HttpStatus::InternalError, "internal");
+              writer.Error(http::StatusOf(error.errcode), "internal");
             }
           }
           if (_connection_ctx) {
@@ -346,7 +346,7 @@ yaclib::Task<> HttpSession::Serve() {
             break;
           }
           if (!writer.HeadWritten()) {
-            writer.Error(http::HttpStatus::InternalError, "internal");
+            writer.Error(http::HttpStatus::InternalServerError, "internal");
           }
           if (_connection_ctx && route.session == SessionScope::Request) {
             ReleaseConnection();
@@ -369,7 +369,7 @@ yaclib::Task<> HttpSession::Serve() {
     }
   } catch (const std::exception& e) {
     SDB_ERROR(HTTP, "http session terminated by exception: ",
-              duckdb::ErrorData{e}.RawMessage());
+              irs::pg::FullMessage(irs::pg::ToSqlError(e)));
   }
   co_await DrainSendOnTask();
   co_return {};

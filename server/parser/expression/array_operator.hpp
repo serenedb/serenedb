@@ -40,7 +40,13 @@ class ArrayOperatorExpression final : public ParsedExpression {
 
   ArrayOperatorExpression(std::string op, ArrayQuantifier quantifier,
                           std::unique_ptr<ParsedExpression> left,
-                          std::unique_ptr<ParsedExpression> array);
+                          std::unique_ptr<ParsedExpression> array)
+    : ParsedExpression{ExpressionType::ARRAY_OPERATOR,
+                       ExpressionClass::ARRAY_OPERATOR},
+      _quantifier{quantifier},
+      _op{std::move(op)},
+      _left{std::move(left)},
+      _array{std::move(array)} {}
 
   const std::string& Operator() const { return _op; }
   std::string& OperatorMutable() { return _op; }
@@ -53,16 +59,19 @@ class ArrayOperatorExpression final : public ParsedExpression {
   static std::string ToString(std::string_view left, std::string_view op,
                               ArrayQuantifier quantifier,
                               std::string_view array);
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return ToString(_left->ToString(), _op, _quantifier, _array->ToString());
+  }
   bool Equals(const ParsedExpression& other) const final;
-  hash_t NodeHash() const final;
+  absl::HashState HashTo(absl::HashState state) const final;
   std::unique_ptr<ParsedExpression> Copy() const final;
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<ParsedExpression> Deserialize(
     Deserializer& deserializer);
 
  private:
-  ArrayOperatorExpression();
+  ArrayOperatorExpression()
+    : ArrayOperatorExpression{{}, ArrayQuantifier::Any, nullptr, nullptr} {}
 
   ArrayQuantifier _quantifier;
   std::string _op;

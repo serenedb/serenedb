@@ -46,7 +46,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/kind.hpp"
@@ -230,12 +230,12 @@ bool PgReplicationClient::DescribeTables() {
           "JOIN LATERAL pg_get_publication_tables(p.pubname) gpt ON true "
           "JOIN pg_class c ON c.oid = gpt.relid "
           "JOIN pg_namespace n ON n.oid = c.relnamespace "
-          "JOIN unnest(gpt.attrs) WITH ORDINALITY AS pa(attnum, ord) ON true "
-          "JOIN pg_attribute a ON a.attrelid = gpt.relid AND "
-          "a.attnum = pa.attnum "
+          "JOIN pg_attribute a ON a.attrelid = gpt.relid AND a.attnum > 0 AND "
+          "NOT a.attisdropped AND (a.attnum = ANY (gpt.attrs) OR "
+          "gpt.attrs IS NULL AND a.attgenerated = '') "
           "WHERE p.pubname IN (",
           PublicationList(_target.publications),
-          ") ORDER BY n.nspname, c.relname, p.pubname, pa.ord"),
+          ") ORDER BY n.nspname, c.relname, p.pubname, a.attnum"),
         &rows)) {
     return false;
   }
@@ -870,7 +870,7 @@ void PgReplicationClient::ReplicationLoop() {
     bool ok = false;
     try {
       const auto* message = _stream.Current();
-      if (message == nullptr) {
+      if (!message) {
         if (!_remote_txn) {
           FlushCommit();
         }
@@ -962,10 +962,6 @@ void PgReplicationClient::CheckRelation(const RelInfo& relation) const {
   }
   CheckTargetColumns(relation.name, relation.missing_columns,
                      relation.generated_columns);
-}
-
-bool PgReplicationClient::ApplyChanges(const RelInfo& relation) const {
-  return relation.ready && _final_lsn >= relation.sync_lsn;
 }
 
 bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {
@@ -1218,9 +1214,7 @@ void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
   }
   UseRole(owner);
   auto prepared = _conn->Prepare(BuildTruncate(tables, message));
-  if (prepared->HasError()) {
-    prepared->GetErrorObject().Throw();
-  }
+  prepared->ThrowIfError();
   RunPrepared(*prepared);
 }
 
@@ -1245,7 +1239,7 @@ bool PgReplicationClient::MultipleUniqueConflicts(
   try {
     auto prepared = _conn->Prepare(std::move(probe));
     return !prepared->HasError() && RunPrepared(*prepared) > 0;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
   }
   return false;
 }
@@ -1266,9 +1260,7 @@ bool PgReplicationClient::RunBatch() {
     auto prepared = _conn->Prepare(
       BuildReplStatement(shape.op, relation.name, names(shape.keys),
                          names(shape.cols), shape.full));
-    if (prepared->HasError()) {
-      prepared->GetErrorObject().Throw();
-    }
+    prepared->ThrowIfError();
     statement = &_stmts.Insert(
       StmtKey{
         .op = shape.op,

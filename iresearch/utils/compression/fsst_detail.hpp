@@ -22,8 +22,8 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
-#include <absl/hash/hash.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -33,7 +33,9 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 
@@ -42,6 +44,69 @@ namespace irs::fsst::detail {
 inline constexpr uint32_t kMaxLength = 8;
 inline constexpr uint64_t kVersion = 20190218;
 inline constexpr uint64_t kCorruptSymbol = 32774747032022883ULL;
+// 32 bits, because AVX-512 multiplies 32-bit numbers in one step and 64-bit
+// ones in three
+inline constexpr uint32_t kSlotMultiplier = 0x85EBCA77;
+
+template<uint32_t kSlotBits>
+IRS_FORCE_INLINE constexpr size_t SlotOf(uint32_t start) noexcept {
+  return start * kSlotMultiplier >> (32 - kSlotBits);
+}
+
+constexpr uint64_t NextRandom(uint64_t last) noexcept {
+  constexpr uint64_t kPrime = 2971215073;
+  return last * kPrime ^ last * kPrime >> 15;
+}
+
+IRS_FORCE_INLINE inline uint64_t KeptBits(uint64_t word) noexcept {
+  return ~uint64_t{0} >> static_cast<uint8_t>(word);
+}
+
+//! Up to eight bytes and, in one word, their length, their code and how many
+//! bits of the eight bytes they leave unused, from the highest bits down. Two
+//! words compare like the lengths, and a free slot of a hash table is above
+//! them all.
+template<typename Word, uint32_t kCodeMask>
+struct PackedSymbol {
+  static constexpr Word kFree = (Word{15} << 28) | (Word{kCodeMask} << 16);
+
+  static constexpr Word Pack(uint32_t code, uint32_t length) noexcept {
+    return (Word{length} << 28) | (Word{code} << 16) |
+           ((kMaxLength - length) * 8);
+  }
+  IRS_FORCE_INLINE static PackedSymbol Of(const uint8_t* begin,
+                                          const uint8_t* end) noexcept {
+    const auto length =
+      std::min(kMaxLength, static_cast<uint32_t>(end - begin));
+    return {.num = LoadPartial64(begin, length),
+            .word = Pack(kCodeMask, length)};
+  }
+  //! Takes the symbol unless the slot has one
+  IRS_FORCE_INLINE bool Claim(const PackedSymbol& s) noexcept {
+    if (word < kFree) {
+      return false;
+    }
+    *this = {.num = s.num & KeptBits(s.word), .word = s.word};
+    return true;
+  }
+
+  IRS_FORCE_INLINE friend uint32_t Length(const PackedSymbol& s) noexcept {
+    return static_cast<uint32_t>(s.word >> 28);
+  }
+  IRS_FORCE_INLINE friend uint32_t Code(const PackedSymbol& s) noexcept {
+    return static_cast<uint32_t>(s.word >> 16) & kCodeMask;
+  }
+  IRS_FORCE_INLINE friend PackedSymbol Concat(const PackedSymbol& a,
+                                              const PackedSymbol& b) noexcept {
+    return {
+      .num = (b.num << (8 * Length(a))) | a.num,
+      .word = Pack(kCodeMask, std::min(kMaxLength, Length(a) + Length(b))),
+    };
+  }
+
+  uint64_t num = 0;
+  Word word = 0;
+};
 
 template<uint32_t kCodes>
 class Counters {
@@ -137,7 +202,8 @@ template<typename Symbol>
 class Candidates {
  public:
   void Add(const Symbol& symbol, uint32_t count) {
-    _gains[symbol] += count * Length(symbol);
+    const uint32_t length = Length(symbol);
+    _gains[{symbol.num, length}] += count * length;
   }
 
   template<typename Table>
@@ -145,10 +211,11 @@ class Candidates {
     _ranked.clear();
     _ranked.reserve(_gains.size());
     for (const auto& [symbol, gain] : _gains) {
+      const auto& [num, length] = symbol;
       _ranked.push_back(Priority{gain} << kGainShift |
-                        Priority{~symbol.num} << kNumShift | Length(symbol));
+                        Priority{~num} << kNumShift | length);
     }
-    _gains.erase(_gains.begin(), _gains.end());
+    containers::EmptyFor(_gains, _gains.size());
     table.Clear();
     ordering::VisitBest(std::span{_ranked}, 2 * size_t{limit}, std::greater{},
                         [&](Priority best) {
@@ -165,19 +232,7 @@ class Candidates {
   static constexpr uint32_t kGainShift = kNumShift + 64;
   static constexpr uint32_t kLengthMask = (1 << kNumShift) - 1;
 
-  struct SymbolHash {
-    size_t operator()(const Symbol& s) const noexcept {
-      return absl::HashOf(s.num, Length(s));
-    }
-  };
-
-  struct SymbolEq {
-    bool operator()(const Symbol& a, const Symbol& b) const noexcept {
-      return a.num == b.num && Length(a) == Length(b);
-    }
-  };
-
-  containers::FlatHashMap<Symbol, uint32_t, SymbolHash, SymbolEq> _gains;
+  containers::FlatHashMap<std::pair<uint64_t, uint32_t>, uint32_t> _gains;
   std::vector<Priority> _ranked;
 };
 

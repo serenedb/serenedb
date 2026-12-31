@@ -107,7 +107,7 @@ class TruncatedTables final {
       const auto& version = view.VersionOf(oid);
       version.ForEachReference(
         oid, Kind::Table, [&](const sdb::catalog::ReferenceKey& key) {
-          if (_seen.contains(key.object)) {
+          if (!_seen.insert(key.object).second) {
             return;
           }
           const auto& other = *version.Find(key.object);
@@ -122,7 +122,6 @@ class TruncatedTables final {
                       table.header.name, "\""));
           }
           Check(view, role, other, AclMode::Truncate).Require();
-          _seen.insert(key.object);
           _tables.push_back(&other);
           _result.notices.push_back(absl::StrCat(
             "truncate cascades to table \"", other.header.name, "\""));
@@ -165,7 +164,7 @@ BoundStatement Binder::Bind(TruncateStatement& statement) {
         writes.AddSearchTruncate(context, store);
       }
       for (const auto oid : truncation.sequences) {
-        RestartSequence(change, change.Get(oid), {});
+        ChangeSequence(change, change.Get(oid), {.restart = true});
       }
       for (const auto& remote : truncation.remote) {
         change.Send(remote);

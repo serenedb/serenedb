@@ -23,7 +23,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -31,36 +32,38 @@ namespace duckdb {
 struct Radix {
  public:
   template<typename T>
-  static inline void EncodeData(data_ptr_t dataptr, T value) {
-    throw NotImplementedException("Cannot create data from this type");
+  static void EncodeData(data_ptr_t dataptr, T value) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot create data from this type"));
   }
 
   template<typename T>
-  static inline T DecodeData(const_data_ptr_t input) {
-    throw NotImplementedException("Cannot read data from this type");
+  static T DecodeData(const_data_ptr_t input) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot read data from this type"));
   }
 
-  static inline uint32_t EncodeFloat(float x) {
+  static uint32_t EncodeFloat(float x) {
     return EncodeFloating<float, uint32_t>(x);
   }
 
-  static inline float DecodeFloat(uint32_t input) {
+  static float DecodeFloat(uint32_t input) {
     return DecodeFloating<float, uint32_t>(input);
   }
 
-  static inline uint64_t EncodeDouble(double x) {
+  static uint64_t EncodeDouble(double x) {
     return EncodeFloating<double, uint64_t>(x);
   }
 
-  static inline double DecodeDouble(uint64_t input) {
+  static double DecodeDouble(uint64_t input) {
     return DecodeFloating<double, uint64_t>(input);
   }
 
-  static inline bool DecodesExactly(float x) {
+  static bool DecodesExactly(float x) {
     return DecodesExactly<float, uint32_t>(x);
   }
 
-  static inline bool DecodesExactly(double x) {
+  static bool DecodesExactly(double x) {
     return DecodesExactly<double, uint64_t>(x);
   }
 
@@ -117,7 +120,7 @@ inline void Radix::EncodeData(data_ptr_t dataptr, bool value) {
 
 template<typename T>
 void Radix::EncodeSigned(data_ptr_t dataptr, T value) {
-  using UNSIGNED = typename MakeUnsigned<T>::type;
+  using UNSIGNED = MakeUnsigned<T>::type;
   constexpr auto SIGN =
     static_cast<UNSIGNED>(UNSIGNED(1) << (sizeof(UNSIGNED) * 8 - 1));
   absl::big_endian::Store(
@@ -202,7 +205,7 @@ inline bool Radix::DecodeData(const_data_ptr_t input) {
 
 template<typename T>
 T Radix::DecodeSigned(const_data_ptr_t input) {
-  using UNSIGNED = typename MakeUnsigned<T>::type;
+  using UNSIGNED = MakeUnsigned<T>::type;
   constexpr auto SIGN =
     static_cast<UNSIGNED>(UNSIGNED(1) << (sizeof(UNSIGNED) * 8 - 1));
   return static_cast<T>(

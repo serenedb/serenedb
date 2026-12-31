@@ -23,7 +23,7 @@
 #include <utility>
 
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/catalog/definition.hpp"
 
 namespace sdb::replication {

@@ -11,6 +11,9 @@
 
 #include <optional>
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -72,8 +75,9 @@ idx_t ExtractAllMatches(ExpressionState& state, const string_t& string,
                  UnsafeNumericCast<int>(args.size + 1));
        iteration++) {
     if (!iteration && throw_on_group_found) {
-      throw InvalidInputException(
-        "Pattern has %d groups. Cannot access group %d", args.size, group);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Pattern has ", args.size,
+                              " groups. Cannot access group ", group));
     }
     emit(args.group_buffer[group]);
     if (++count % MATCHES_PER_INTERRUPT_CHECK == 0) {
@@ -162,7 +166,7 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
       [&](const re2::StringPiece& match_group) {
         auto& child_writer = list.WriteElement();
         if (match_group.empty()) {
-          if (match_group.data() == nullptr) {
+          if (!match_group.data()) {
             // Unmatched optional group -> NULL
             child_writer.WriteNull();
           } else {
@@ -208,7 +212,7 @@ static list_entry_t ExtractStructAllSingleTuple(
       auto cdata = FlatVector::GetDataMutable<string_t>(child_vec);
       auto& span = group_spans[g + 1];
       if (span.empty()) {
-        if (span.data() == nullptr) {
+        if (!span.data()) {
           // Unmatched optional group -> always NULL
           FlatVector::ValidityMutable(child_vec).SetInvalid(current_list_size);
         }
@@ -238,7 +242,7 @@ static list_entry_t ExtractStructAllSingleTuple(
 
 void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
                                      Vector& result) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& info =
     downCast<RegexpExtractAllStructBindData>(*func_expr.BindInfo());
@@ -292,8 +296,10 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(
 
   // arguments: string, pattern, LIST<VARCHAR> group_names [, options]
   if (arguments.size() < 3) {
-    throw BinderException(
-      "regexp_extract_all struct variant requires at least 3 arguments");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG(
+        "regexp_extract_all struct variant requires at least 3 arguments"));
   }
   re2::RE2::Options options;
   options.set_thread_safe(false);
@@ -302,8 +308,9 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(
   bool constant_pattern =
     TryParseConstantPattern(input.GetConstant(1), constant_string);
   if (!constant_pattern) {
-    throw BinderException("%s with LIST requires a constant pattern",
-                          function.GetName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(function.GetName()),
+                            " with LIST requires a constant pattern"));
   }
   if (arguments.size() >= 4) {
     ParseRegexOptions(input.GetConstant(3), options);

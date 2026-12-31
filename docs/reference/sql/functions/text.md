@@ -266,7 +266,7 @@ Returns the largest value in lexicographical order, or in the order of a [collat
 
 #### `hash(value, ...)`
 
-Returns a `UBIGINT` with the hash of the `value`. Note that this is not a cryptographic hash.
+Returns a `UBIGINT` with the hash of the `value`, or of several values together. Note that this is not a cryptographic hash. When two hashes can be compared is described with the [utility functions](./utility.md#hashvalue).
 
 <SqlLogicTest id="reference/sql/functions/text/hash" />
 
@@ -278,7 +278,7 @@ Converts the `string` to hexadecimal representation. Alias: `to_hex`.
 
 #### `hive_partition_component(name, value)`
 
-Returns the name of the directory that a [Hive partition](../../../data/partitioned-files.md) is stored in, for the partition column `name` and its `value`: `hive_partition_component('year', 2026)` is `year=2026`. The name and the value are encoded as by [`url_encode`](#url_encodestring), and a `NULL` value becomes `__HIVE_DEFAULT_PARTITION__`. The first letter of the text `NULL`, in any letter case, is percent-encoded too: `hive_partition_component('city', 'null')` is `city=%6Eull`.
+Returns the name of the directory that a [Hive partition](../../../data/partitioned-files.md) is stored in, for the partition column `name` and its `value`: `hive_partition_component('year', 2026)` is `year=2026`. The name and the value are encoded as by [`url_encode`](#url_encodestring), and a `NULL` value becomes `__HIVE_DEFAULT_PARTITION__`. A `NULL` name gives `NULL`. The first letter of the text `NULL`, in any letter case, is percent-encoded too: `hive_partition_component('city', 'null')` is `city=%6Eull`.
 
 #### `ilike_escape(string, like_specifier, escape_character)`
 
@@ -298,7 +298,7 @@ Returns location of first occurrence of `search_string` in `string`, counting fr
 
 #### `is_normalized(string[, form])`
 
-Returns `true` if `string` is in the Unicode normalization form `form`, which is `NFC` when it is not given. The form is a string, as in [`normalize`](#normalizestring-form): `is_normalized('ﬁ', 'NFKC')` is `false`.
+Returns `true` if `string` is in the Unicode normalization form `form`, which is `NFC` when it is not given. The form is a string, as in [`normalize`](#normalizestring-form): `is_normalized('ﬁ', 'NFKC')` is `false`. The predicate `string IS [NOT] [form] NORMALIZED` does the same, with the form as a keyword: `'ﬁ' IS NFKC NORMALIZED`.
 
 <SqlLogicTest id="reference/sql/functions/text/is_normalized" />
 

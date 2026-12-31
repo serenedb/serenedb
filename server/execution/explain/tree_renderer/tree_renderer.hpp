@@ -18,13 +18,13 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/execution/explain/render_tree.hpp"
 #include "server/execution/explain/tree_renderer/base.hpp"
+#include "server/session/profiler/print_format.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 class QueryProfiler;
 class ProfilingNode;
-struct ProfilerPrintFormat;
 
 //! TreeRenderer renders a plan/operator tree (for EXPLAIN) or a query
 //! profiler's output in a particular format. It is the single renderer
@@ -58,7 +58,9 @@ class TreeRenderer {
   //! writes straight to the output stream), so it is never created for the
   //! string-producing paths. Formats can override this to provide a
   //! highlighting-aware sink.
-  virtual std::unique_ptr<BaseTreeRenderer> GetPrintRenderer();
+  virtual std::unique_ptr<BaseTreeRenderer> GetPrintRenderer() {
+    return std::make_unique<PrinterTreeRenderer>();
+  }
   //! Create a renderer for the given format, consulting the pluggable registry
   //! and configuring built-ins from the client's "profiling_renderer_settings".
   //! Matched case-insensitively; throws if unknown, nullptr for "no_output".
@@ -91,6 +93,8 @@ class TreeRenderer {
                               BaseTreeRenderer& ss);
   //! The message shown (in this format) when profiling is disabled.
   virtual std::string RenderProfilerDisabled();
+
+  ExplainParts parts;
 };
 
 }  // namespace duckdb

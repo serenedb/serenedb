@@ -18,9 +18,12 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -32,6 +35,7 @@
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/encoding/rle_bp_encoder.hpp"
 #include "server/formats/parquet/writer.hpp"
+#include "server/formats/parquet/writer/valid_batches.hpp"
 
 namespace duckdb {
 
@@ -63,10 +67,9 @@ class EnumColumnWriterState : public PrimitiveColumnWriterState {
 class EnumWriterPageState : public ColumnWriterPageState {
  public:
   EnumWriterPageState(uint32_t bit_width, std::span<uint8_t> seen)
-    : encoder(bit_width), written_value(false), seen(seen) {}
+    : encoder(bit_width, true), seen(seen) {}
 
   RleBpEncoder encoder;
-  bool written_value;
   std::span<uint8_t> seen;
 };
 
@@ -97,22 +100,15 @@ void EnumColumnWriter::WriteEnumInternal(WriteStream& temp_writer,
                                          Vector& input_column,
                                          idx_t chunk_start, idx_t chunk_end,
                                          EnumWriterPageState& page_state) {
-  auto& mask = FlatVector::ValidityMutable(input_column);
-  auto* ptr = FlatVector::GetData<T>(input_column);
   auto* const seen = page_state.seen.data();
-  for (idx_t r = chunk_start; r < chunk_end; r++) {
-    if (mask.RowIsValid(r)) {
-      if (!page_state.written_value) {
-        // first value: write the bit-width as a one-byte entry and initialize
-        // writer
-        temp_writer.Write<uint8_t>(bit_width);
-        page_state.encoder.BeginWrite();
-        page_state.written_value = true;
-      }
-      page_state.encoder.WriteValue(temp_writer, ptr[r]);
-      seen[ptr[r]] = 1;
-    }
-  }
+  ForEachValidBatch(FlatVector::Validity(input_column),
+                    FlatVector::GetData<T>(input_column), chunk_start,
+                    chunk_end, [&](std::span<const T> values) {
+                      page_state.encoder.Write(temp_writer, values);
+                      for (const auto value : values) {
+                        seen[value] = 1;
+                      }
+                    });
 }
 
 void EnumColumnWriter::WriteVector(WriteStream& temp_writer,
@@ -121,22 +117,11 @@ void EnumColumnWriter::WriteVector(WriteStream& temp_writer,
                                    Vector& input_column, idx_t chunk_start,
                                    idx_t chunk_end) {
   auto& page_state = downCast<EnumWriterPageState>(*page_state_p);
-  switch (Type().InternalType()) {
-    case PhysicalType::UINT8:
-      WriteEnumInternal<uint8_t>(temp_writer, input_column, chunk_start,
-                                 chunk_end, page_state);
-      break;
-    case PhysicalType::UINT16:
-      WriteEnumInternal<uint16_t>(temp_writer, input_column, chunk_start,
-                                  chunk_end, page_state);
-      break;
-    case PhysicalType::UINT32:
-      WriteEnumInternal<uint32_t>(temp_writer, input_column, chunk_start,
-                                  chunk_end, page_state);
-      break;
-    default:
-      throw InternalException("Unsupported internal enum type");
-  }
+  irs::Resolve<EnumTypes>(
+    Type().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      WriteEnumInternal<T>(temp_writer, input_column, chunk_start, chunk_end,
+                           page_state);
+    });
 }
 
 std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(
@@ -147,23 +132,7 @@ std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(
 
 void EnumColumnWriter::FlushPageState(WriteStream& temp_writer,
                                       ColumnWriterPageState* state_p) {
-  auto& page_state = downCast<EnumWriterPageState>(*state_p);
-  if (!page_state.written_value) {
-    // all values are null
-    // just write the bit width
-    temp_writer.Write<uint8_t>(bit_width);
-    return;
-  }
-  page_state.encoder.FinishWrite(temp_writer);
-}
-
-duckdb_parquet::Encoding::type EnumColumnWriter::GetEncoding(
-  PrimitiveColumnWriterState& state) {
-  return Encoding::RLE_DICTIONARY;
-}
-
-bool EnumColumnWriter::HasDictionary(PrimitiveColumnWriterState& state) {
-  return true;
+  downCast<EnumWriterPageState>(*state_p).encoder.Finish(temp_writer);
 }
 
 idx_t EnumColumnWriter::DictionarySize(PrimitiveColumnWriterState& state_p) {
@@ -193,12 +162,6 @@ void EnumColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
   }
   // flush the dictionary page and add it to the to-be-written pages
   WriteDictionary(state, std::move(temp_writer), enum_count);
-}
-
-idx_t EnumColumnWriter::GetRowSize(
-  const Vector& vector, const idx_t index,
-  const PrimitiveColumnWriterState& state) const {
-  return (bit_width + 7) / 8;
 }
 
 }  // namespace duckdb

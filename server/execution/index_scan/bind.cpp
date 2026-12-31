@@ -46,6 +46,7 @@
 #include "server/catalog/plan_uses.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
+#include "server/catalog/types/logical.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/index_scan/deferred_check.hpp"
 #include "server/execution/index_scan/function.hpp"
@@ -57,6 +58,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/storage/inet_terms.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
 
@@ -72,32 +74,46 @@ enum class KeyKinds : uint8_t {
 
 bool OfKinds(const search::KeySpec& spec, KeyKinds kinds) {
   return spec.key.HoldsOneColumn() &&
-         (kinds == KeyKinds::All ||
-          (spec.kind == search::KeyKind::Unique && !spec.deferred));
+         (kinds == KeyKinds::All || (spec.kind == search::KeyKind::Unique &&
+                                     !duckdb::IsDeferrable(spec.check_mode)));
 }
 
-FieldSet KeyTermFields(const ScanBindData& bind, KeyKinds kinds) {
+struct KeyTerms {
+  bool IsKey(irs::field_id field, irs::DictRef dict,
+             irs::bytes_view term) const {
+    return dict.member != irs::DictMember::Nulls &&
+           (fields.contains(field) ||
+            (inet_fields.contains(field) && inet_terms::IsExact(term)));
+  }
+
   FieldSet fields;
+  FieldSet inet_fields;
+};
+
+KeyTerms KeyTermsOf(const ScanBindData& bind, KeyKinds kinds) {
+  KeyTerms terms;
   if (!bind.relation.OnTable()) {
-    return fields;
+    return terms;
   }
   const auto& config = *bind.relation.config;
   for (const auto& spec : bind.relation.layout->Committed().keys) {
     if (!OfKinds(spec, kinds)) {
       continue;
     }
-    fields.insert(spec.key.field);
-    const auto type = spec.types.front().id();
+    terms.fields.insert(spec.key.field);
+    const auto& type = spec.types.front();
     const auto term = config.TermField(spec.key.columns.front());
     const auto* entry = config.LookupField(term).entry;
     if (entry && entry->IsTermDict() && !entry->HasJsonLeafFields() &&
         (!entry->HasTextDictionary() || entry->is_keyword) &&
-        type != duckdb::LogicalTypeId::LIST &&
-        type != duckdb::LogicalTypeId::ARRAY) {
+        type.id() != duckdb::LogicalTypeId::LIST &&
+        type.id() != duckdb::LogicalTypeId::ARRAY) {
+      auto& fields =
+        irs::pg::IsInetOrCidr(type) ? terms.inet_fields : terms.fields;
       fields.insert(term);
     }
   }
-  return fields;
+  return terms;
 }
 
 std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
@@ -129,10 +145,11 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
 }
 
 std::optional<uint64_t> UniqueMatches(
-  const irs::Filter& filter, const FieldSet& unique,
+  const irs::Filter& filter, const KeyTerms& unique,
   uint64_t limit = std::numeric_limits<uint64_t>::max()) {
   if (filter.type() == irs::Type<irs::ByTerm>::id()) {
-    if (unique.contains(irs::utils::downCast<irs::ByTerm>(filter).field_id())) {
+    const auto& term = irs::utils::downCast<irs::ByTerm>(filter);
+    if (unique.IsKey(term.field_id(), term.dict(), term.options().term)) {
       return 1;
     }
     return std::nullopt;
@@ -146,7 +163,7 @@ std::optional<uint64_t> UniqueMatches(
     bound = bound ? std::min(*bound, rows) : rows;
   };
   for (const auto& term : node.Terms(irs::Occur::Must)) {
-    if (unique.contains(term.field)) {
+    if (unique.IsKey(term.field, term.dict, term.term)) {
       tighten(1);
     }
   }
@@ -163,7 +180,7 @@ std::optional<uint64_t> UniqueMatches(
   SDB_ASSERT(node.MinShouldMatch() != 0);
   uint64_t rows = 0;
   for (const auto& term : node.Terms(irs::Occur::Should)) {
-    if (!unique.contains(term.field)) {
+    if (!unique.IsKey(term.field, term.dict, term.term)) {
       return std::nullopt;
     }
     ++rows;
@@ -232,12 +249,12 @@ bool PinsKeyValue(const ScanBindData& bind, KeyKinds kinds) {
     return false;
   }
   const auto bound =
-    UniqueMatches(*bind.search.filter, KeyTermFields(bind, kinds), 1);
+    UniqueMatches(*bind.search.filter, KeyTermsOf(bind, kinds), 1);
   return bound && *bound <= 1;
 }
 
 uint64_t EstimateFilterMatchCount(const irs::Filter& filter, uint64_t live_docs,
-                                  const FieldSet& unique) {
+                                  const KeyTerms& unique) {
   const auto type = filter.type();
   if (type == irs::Type<irs::All>::id()) {
     return live_docs;
@@ -601,7 +618,7 @@ std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
   const auto* filter = search.filter.get();
   const auto estimate =
     filter ? EstimateFilterMatchCount(*filter, live,
-                                      KeyTermFields(*this, KeyKinds::Unique))
+                                      KeyTermsOf(*this, KeyKinds::Unique))
            : live;
   if (IsPointRead()) {
     return std::make_unique<duckdb::NodeStatistics>(estimate);
@@ -634,7 +651,7 @@ bool RowsOnlySegment(const irs::SegmentView& segment) {
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
                                          const irs::Filter& filter) {
-  return UniqueMatches(filter, KeyTermFields(scan, KeyKinds::Unique));
+  return UniqueMatches(filter, KeyTermsOf(scan, KeyKinds::Unique));
 }
 
 std::optional<uint64_t> UniqueColumnBound(const ScanBindData& scan,

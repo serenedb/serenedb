@@ -25,6 +25,7 @@
 #include <utility>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/math/blas.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -219,21 +220,12 @@ void NearestSeq(const float* x, size_t nx, const float* y, size_t ny, size_t d,
 #endif
         NearestQueryBlocksBase<L2, kDim>(x, nx, y, ny, dis, ids);
       } else {
-#if defined(__x86_64__)
-        if (HasAvx512()) {
-          NearestSeqWith<L2, L2 ? &vector_kernels::L2Sqr512
-                                : &vector_kernels::InnerProduct512>(
+        if (vector_kernels::HasWide()) {
+          NearestSeqWith<L2, L2 ? &vector_kernels::L2SqrWide
+                                : &vector_kernels::InnerProductWide>(
             x, nx, y, ny, d, dis, ids);
           return;
         }
-#elif defined(__aarch64__)
-        if (HasSve()) {
-          NearestSeqWith<L2, L2 ? &vector_kernels::L2SqrSve
-                                : &vector_kernels::InnerProductSve>(
-            x, nx, y, ny, d, dis, ids);
-          return;
-        }
-#endif
         NearestSeqWith<L2, L2 ? &vector_kernels::L2Sqr
                               : &vector_kernels::InnerProduct>(x, nx, y, ny, d,
                                                                dis, ids);
@@ -277,95 +269,88 @@ IRS_FORCE_INLINE void BestOfBlock(const float* block, size_t i0, size_t i1,
   }
 }
 
-void ProductsBlock(const float* x, const float* y, size_t d, size_t nx,
-                   size_t ny, float* out) noexcept {
-  const float one = 1.f;
-  const float zero = 0.f;
-  const auto m = static_cast<int>(ny);
-  const auto n = static_cast<int>(nx);
-  const auto k = static_cast<int>(d);
-  sgemm_("Transpose", "Not transpose", &m, &n, &k, &one, y, &k, x, &k, &zero,
-         out, &m);
+template<typename F>
+IRS_FORCE_INLINE void ForEachProductsBlock(const float* x, size_t nx,
+                                           const float* y, size_t ny, size_t d,
+                                           float worst, float* dis,
+                                           int64_t* ids, F&& take) {
+  ScratchVector<float> block(std::min(nx, kQueryBlock) *
+                             std::min(ny, kBaseBlock));
+  for (size_t i0 = 0; i0 < nx; i0 += kQueryBlock) {
+    const size_t i1 = std::min(i0 + kQueryBlock, nx);
+    std::fill_n(dis + i0, i1 - i0, worst);
+    std::fill_n(ids + i0, i1 - i0, int64_t{-1});
+    for (size_t j0 = 0; j0 < ny; j0 += kBaseBlock) {
+      const size_t j1 = std::min(j0 + kBaseBlock, ny);
+      Gemm("T", "N", j1 - j0, i1 - i0, d, 1.f, y + j0 * d, d, x + i0 * d, d,
+           0.f, block.data(), j1 - j0);
+      take(block.data(), i0, i1, j0, j1);
+    }
+  }
 }
 
 template<size_t W>
 IRS_FORCE_INLINE void NearestBlas(const float* x, size_t nx, const float* y,
                                   size_t ny, size_t d, float* dis,
                                   int64_t* ids) {
-  ScratchVector<float> block(std::min(nx, kQueryBlock) *
-                             std::min(ny, kBaseBlock));
-  for (size_t i0 = 0; i0 < nx; i0 += kQueryBlock) {
-    const size_t i1 = std::min(i0 + kQueryBlock, nx);
-    std::fill_n(dis + i0, i1 - i0, kLow);
-    std::fill_n(ids + i0, i1 - i0, int64_t{-1});
-    for (size_t j0 = 0; j0 < ny; j0 += kBaseBlock) {
-      const size_t j1 = std::min(j0 + kBaseBlock, ny);
-      ProductsBlock(x + i0 * d, y + j0 * d, d, i1 - i0, j1 - j0, block.data());
-      BestOfBlock<W>(block.data(), i0, i1, j0, j1, dis, ids);
-    }
-  }
+  ForEachProductsBlock(
+    x, nx, y, ny, d, kLow, dis, ids,
+    [&](const float* products, size_t i0, size_t i1, size_t j0, size_t j1)
+      IRS_FORCE_INLINE { BestOfBlock<W>(products, i0, i1, j0, j1, dis, ids); });
 }
 
 template<size_t W>
 IRS_FORCE_INLINE void NearestL2Blocked(const float* x, size_t nx,
                                        const float* y, size_t ny, size_t d,
                                        float* dis, int64_t* ids) {
-  ScratchVector<float> block(std::min(nx, kQueryBlock) *
-                             std::min(ny, kBaseBlock));
   ScratchVector<float> x_norms(nx);
   ScratchVector<float> y_norms(ny);
   NormsL2Sqr(x, nx, d, x_norms.data());
   NormsL2Sqr(y, ny, d, y_norms.data());
   const auto minus2 = F32<W>{} - 2.f;
-  for (size_t i0 = 0; i0 < nx; i0 += kQueryBlock) {
-    const size_t i1 = std::min(i0 + kQueryBlock, nx);
-    std::fill_n(dis + i0, i1 - i0, kFar);
-    std::fill_n(ids + i0, i1 - i0, int64_t{-1});
-    for (size_t j0 = 0; j0 < ny; j0 += kBaseBlock) {
-      const size_t j1 = std::min(j0 + kBaseBlock, ny);
-      ProductsBlock(x + i0 * d, y + j0 * d, d, i1 - i0, j1 - j0, block.data());
-      const size_t count = j1 - j0;
-      const float* norms = y_norms.data() + j0;
-      for (size_t i = i0; i < i1; ++i) {
-        const float* line = block.data() + (i - i0) * count;
-        const float x_norm = x_norms[i];
-        auto lane_min = Splat<W>(dis[i] - x_norm);
-        auto lane_id = U32<W>{};
-        auto id = simd::Iota<U32<W>>();
-        size_t j = 0;
-        for (; j < count / (2 * W) * (2 * W); j += 2 * W) {
-          for (size_t half = 0; half < 2; ++half) {
-            const auto v = __builtin_elementwise_fma(
-              simd::Load<F32<W>>(line + j + half * W), minus2,
-              simd::Load<F32<W>>(norms + j + half * W));
-            const auto keep = lane_min <= v;
-            lane_min = keep ? lane_min : v;
-            lane_id = keep ? lane_id : id;
-            id += static_cast<uint32_t>(W);
+  ForEachProductsBlock(
+    x, nx, y, ny, d, kFar, dis, ids,
+    [&](const float* products, size_t i0, size_t i1, size_t j0, size_t j1)
+      IRS_FORCE_INLINE {
+        const size_t count = j1 - j0;
+        const float* norms = y_norms.data() + j0;
+        for (size_t i = i0; i < i1; ++i) {
+          const float* line = products + (i - i0) * count;
+          const float x_norm = x_norms[i];
+          auto lane_min = Splat<W>(dis[i] - x_norm);
+          auto lane_id = U32<W>{};
+          auto id = simd::Iota<U32<W>>();
+          size_t j = 0;
+          for (; j < count / (2 * W) * (2 * W); j += 2 * W) {
+            for (size_t half = 0; half < 2; ++half) {
+              const auto v = __builtin_elementwise_fma(
+                simd::Load<F32<W>>(line + j + half * W), minus2,
+                simd::Load<F32<W>>(norms + j + half * W));
+              const auto keep = lane_min <= v;
+              lane_min = keep ? lane_min : v;
+              lane_id = keep ? lane_id : id;
+              id += static_cast<uint32_t>(W);
+            }
+          }
+          float best = dis[i];
+          auto best_id = static_cast<uint32_t>(ids[i]);
+          TakeLanes<W>(lane_min, lane_id + static_cast<uint32_t>(j0), x_norm,
+                       best, best_id);
+          for (; j < count; ++j) {
+            const float ip = line[j];
+            float v = x_norm + norms[j] - 2 * ip;
+            v = std::max<float>(v, 0);
+            if (best > v) {
+              best = v;
+              best_id = static_cast<uint32_t>(j + j0);
+            }
+          }
+          if (dis[i] > best) {
+            dis[i] = best;
+            ids[i] = best_id;
           }
         }
-        float best = dis[i];
-        auto best_id = static_cast<uint32_t>(ids[i]);
-        TakeLanes<W>(lane_min, lane_id + static_cast<uint32_t>(j0), x_norm,
-                     best, best_id);
-        for (; j < count; ++j) {
-          const float ip = line[j];
-          float v = x_norm + norms[j] - 2 * ip;
-          if (v < 0) {
-            v = 0;
-          }
-          if (best > v) {
-            best = v;
-            best_id = static_cast<uint32_t>(j + j0);
-          }
-        }
-        if (dis[i] > best) {
-          dis[i] = best;
-          ids[i] = best_id;
-        }
-      }
-    }
-  }
+      });
 }
 
 template<bool kPairHadd>
@@ -475,9 +460,7 @@ IRS_FORCE_INLINE void FusedQueries(const float* x, size_t i, const float* y,
     for (size_t jj = j; jj < ny; jj++) {
       const float dp = SmallDot(xq, y + jj * kDim, kDim);
       float v = x_norm[q] + y_norms[jj] - 2 * dp;
-      if (v < 0) {
-        v = 0;
-      }
+      v = std::max<float>(v, 0);
       if (best > v) {
         best = v;
         best_id = static_cast<uint32_t>(jj);

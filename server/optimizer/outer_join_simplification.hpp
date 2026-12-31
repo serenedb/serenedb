@@ -31,24 +31,27 @@ class LogicalTopN;
 //! changes the join semantics
 class OuterJoinSimplification : public LogicalOperatorVisitor {
  public:
-  OuterJoinSimplification();
+  OuterJoinSimplification() {}
 
  public:
   void VisitOperator(LogicalOperator& op) override;
 
  private:
-  explicit OuterJoinSimplification(column_binding_set_t required_columns);
+  explicit OuterJoinSimplification(column_binding_set_t required_columns_p)
+    : required_columns(std::move(required_columns_p)),
+      initialized_required_columns(true) {}
 
   //! Extract and propagate column references through expressions and join
   //! conditions
   void AddColumnReferences(const Expression& expr,
                            column_binding_set_t& bindings);
-  void AddRequiredColumns(const Expression& expr);
+  void AddRequiredColumns(const Expression& expr) {
+    AddColumnReferences(expr, required_columns);
+  }
   void AddRequiredColumns(const JoinCondition& condition);
   void AddRequiredColumns(const std::vector<JoinCondition>& conditions);
-  bool GetColumnBinding(const Expression& expr, ColumnBinding& binding);
-  bool GetNullPreservingColumnBinding(const Expression& expr,
-                                      ColumnBinding& binding);
+  static bool GetColumnBinding(const Expression& expr, ColumnBinding& binding,
+                               bool preserves_nulls);
 
   //! Track predicates that require columns to be NULL or reject NULL values
   void HandleExpression(const Expression& expr);
@@ -56,13 +59,13 @@ class OuterJoinSimplification : public LogicalOperatorVisitor {
   bool HandleIsNullExpression(const Expression& expr);
   bool IsNullFilter(const Expression& expr, ColumnBinding& binding);
   void InitializeRequiredColumns(LogicalOperator& op);
-  bool FiltersNulls(ExpressionType comparison_type);
+  bool FiltersNulls(ExpressionType comparison_type) {
+    return !ComparisonAcceptsNulls(comparison_type);
+  }
 
   //! Rewrite joins based on the NULL constraints collected from operators above
   //! them
   bool TryConvertLeftToAntiJoin(LogicalComparisonJoin& join);
-  bool HasNullRequiredColumns(const std::vector<ColumnBinding>& bindings);
-  bool HasRequiredColumns(const std::vector<ColumnBinding>& bindings);
   void MarkEliminatedNullColumns(const std::vector<ColumnBinding>& bindings);
   void EraseNullRequiredColumns(LogicalOperator& child);
   std::vector<ColumnBinding> GetRightBindings(LogicalJoin& join);

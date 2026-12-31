@@ -20,30 +20,9 @@
 
 namespace duckdb {
 
-SimpleBufferedData::SimpleBufferedData(sdb::ConnectionContext& context,
-                                       ResultLifetime lifetime,
-                                       ResultFormatContext format_context,
-                                       std::shared_ptr<ResultFormat> format)
-  : BufferedData(BufferedData::Type::SIMPLE, context, lifetime,
-                 std::move(format_context), std::move(format)),
-    buffered_count(0),
-    buffer_size(total_buffer_size) {}
-
-SimpleBufferedData::~SimpleBufferedData() = default;
-
-bool SimpleBufferedData::BufferSaturated() {
+bool SimpleBufferedData::ReplenishSatisfied() {
   absl::MutexLock lock(glock);
-  return buffered_count >= BufferSize() || !blocked_sinks.empty();
-}
-
-idx_t SimpleBufferedData::PeakBufferedBytes() {
-  absl::MutexLock lock(glock);
-  return peak_buffered_bytes;
-}
-
-idx_t SimpleBufferedData::PeakStreamingBytes() {
-  absl::MutexLock lock(glock);
-  return peak_streaming_bytes;
+  return buffered_count >= total_buffer_size || !blocked_sinks.empty();
 }
 
 bool SimpleBufferedData::HasBlockedSink() {
@@ -67,7 +46,7 @@ void SimpleBufferedData::CollectRestartableSinks(
     auto& front = blocked_sinks.front();
     // Sinks restart in FIFO order. Stop at the first unit that does not fit yet
     if (buffered_count > 0 &&
-        buffered_count + front.PendingBytes() > BufferSize()) {
+        buffered_count + front.PendingBytes() > total_buffer_size) {
       break;
     }
     // Deposit the parked unit, so it is visible before the producer wakes.
@@ -78,22 +57,10 @@ void SimpleBufferedData::CollectRestartableSinks(
       parked_bytes -= pending_bytes;
       buffered_count += pending_bytes;
       unread_units.push(std::move(front.pending_unit));
-      peak_buffered_bytes =
-        std::max<idx_t>(peak_buffered_bytes, buffered_count);
-      peak_streaming_bytes =
-        std::max<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
+      NotePeaks(buffered_count);
     }
     to_unblock.push_back(std::move(front));
     blocked_sinks.pop();
-  }
-}
-
-void SimpleBufferedData::InvokeUnblocks(
-  std::span<const BlockedSink> to_unblock) {
-  // Invoked outside glock. Callback() takes the executor lock. A throw here
-  // terminates the query, and teardown reclaims the parked tasks
-  for (auto& blocked : to_unblock) {
-    blocked.state.Callback();
   }
 }
 
@@ -102,9 +69,8 @@ void SimpleBufferedData::UnblockSinks() {
   if (!cc) {
     return;
   }
-  (void)cc;
 
-  if (buffered_count >= BufferSize()) {
+  if (buffered_count >= total_buffer_size) {
     return;
   }
   // Reschedule enough blocked sinks to populate the buffer
@@ -114,13 +80,6 @@ void SimpleBufferedData::UnblockSinks() {
     CollectRestartableSinks(lock, to_unblock);
   }
   InvokeUnblocks(to_unblock);
-}
-
-void SimpleBufferedData::AssertNoBlockedSinks() {
-#ifdef D_ASSERT_IS_ENABLED
-  absl::MutexLock lock(glock);
-  D_ASSERT(blocked_sinks.empty());
-#endif
 }
 
 std::unique_ptr<ResultUnit> SimpleBufferedData::Scan() {
@@ -140,7 +99,7 @@ std::unique_ptr<ResultUnit> SimpleBufferedData::Scan() {
     unread_units.pop();
     buffered_count -= unit->byte_size;
     // The pop restarts blocked producers below the low-water mark
-    if (buffered_count < LowWaterMark(BufferSize())) {
+    if (buffered_count < LowWaterMark(total_buffer_size)) {
       CollectRestartableSinks(lock, to_unblock);
     }
   }
@@ -153,20 +112,18 @@ bool SimpleBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit,
   const idx_t unit_data_size = unit->byte_size;
   absl::MutexLock lock(glock);
   // The buffer admits a unit that fits, and always one unit when empty
-  if (buffered_count > 0 && buffered_count + unit_data_size > BufferSize()) {
+  if (buffered_count > 0 &&
+      buffered_count + unit_data_size > total_buffer_size) {
     // Park holding the finished unit. Restart selection deposits it at wake
     // time
     parked_bytes += unit_data_size;
-    peak_streaming_bytes =
-      std::max<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
+    NotePeaks(buffered_count);
     blocked_sinks.push(BlockedSink{blocked_sink, std::move(unit)});
     return true;
   }
   unread_units.push(std::move(unit));
   buffered_count += unit_data_size;
-  peak_buffered_bytes = std::max<idx_t>(peak_buffered_bytes, buffered_count);
-  peak_streaming_bytes =
-    std::max<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
+  NotePeaks(buffered_count);
   return false;
 }
 

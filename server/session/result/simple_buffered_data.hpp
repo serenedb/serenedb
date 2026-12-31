@@ -29,8 +29,6 @@ class ConnectionContext;
 }  // namespace sdb
 namespace duckdb {
 
-class QueryResult;
-
 class SimpleBufferedData : public BufferedData {
  public:
   static constexpr const BufferedData::Type TYPE = BufferedData::Type::SIMPLE;
@@ -38,38 +36,30 @@ class SimpleBufferedData : public BufferedData {
  public:
   SimpleBufferedData(sdb::ConnectionContext& context, ResultLifetime lifetime,
                      ResultFormatContext format_context,
-                     std::shared_ptr<ResultFormat> format);
-  ~SimpleBufferedData() override;
+                     std::shared_ptr<ResultFormat> format)
+    : BufferedData(BufferedData::Type::SIMPLE, context, lifetime,
+                   std::move(format_context), std::move(format)),
+      buffered_count(0) {}
 
  public:
   //! Buffer the finished unit, or block the sink when the unit does not fit.
   bool AppendOrBlock(std::unique_ptr<ResultUnit> unit,
                      const InterruptState& blocked_sink);
-  //! Whether the buffer is saturated, t.e. can't accept a new unit right now.
-  bool BufferSaturated();
-  //! The highest number of bytes the buffer ever queued.
-  idx_t PeakBufferedBytes() override;
-  idx_t PeakStreamingBytes() override;
   bool HasBlockedSink() override;
   bool HasObservableUnit() override;
   void UnblockSinks() override;
-  void AssertNoBlockedSinks() override;
   std::unique_ptr<ResultUnit> Scan() override;
-  inline idx_t BufferSize() const { return buffer_size; }
 
  protected:
   //! The buffer will not accept more input, and blocking requires a non-empty
   //! buffer, so a saturated buffer always holds a poppable unit
-  bool ReplenishSatisfied() override { return BufferSaturated(); }
+  bool ReplenishSatisfied() override;
 
  private:
   //! Pop restartable sinks into to_unblock.
   void CollectRestartableSinks(absl::MutexLock& lock,
                                std::vector<BlockedSink>& to_unblock)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
-  //! Invoke the collected restarts.
-  void InvokeUnblocks(std::span<const BlockedSink> to_unblock)
-    ABSL_LOCKS_EXCLUDED(glock);
 
  private:
   //! Our handles to reschedule the blocked sink tasks
@@ -79,13 +69,6 @@ class SimpleBufferedData : public BufferedData {
   std::queue<std::unique_ptr<ResultUnit>> unread_units ABSL_GUARDED_BY(glock);
   //! The bytes currently buffered
   std::atomic<idx_t> buffered_count;
-  //! Counted by the streaming peak, never against the cap
-  idx_t parked_bytes ABSL_GUARDED_BY(glock) = 0;
-  idx_t peak_streaming_bytes ABSL_GUARDED_BY(glock) = 0;
-  //! The byte cap of the buffer
-  const idx_t buffer_size;
-  //! The highest number of bytes ever buffered
-  idx_t peak_buffered_bytes ABSL_GUARDED_BY(glock) = 0;
 };
 
 }  // namespace duckdb

@@ -11,12 +11,15 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include <span>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -33,8 +36,12 @@ class OpenerFileSystem : public FileSystem {
   virtual bool ChecksAccess() const { return true; }
 
   void VerifyNoOpener(optional_ptr<FileOpener> opener);
-  void VerifyCanAccessDirectory(const std::string& path, FileUse use);
-  void VerifyCanAccessFile(const std::string& path, FileUse use);
+  void VerifyCanAccessDirectory(const std::string& path, FileUse use) {
+    VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_DIR, use);
+  }
+  void VerifyCanAccessFile(const std::string& path, FileUse use) {
+    VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_REGULAR, use);
+  }
 
   //! Whether the path is the connection of the client that runs the statement,
   //! not a file
@@ -57,7 +64,8 @@ class OpenerFileSystem : public FileSystem {
 
   void Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
              idx_t location) override {
-    throw InternalException("writing on the OpenerFileSystem is undefined");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("writing on the OpenerFileSystem is undefined"));
   }
 
   int64_t Read(FileHandle& handle, void* buffer, int64_t nr_bytes) override {
@@ -103,22 +111,14 @@ class OpenerFileSystem : public FileSystem {
     VerifyCanAccessDirectory(directory, FileUse::Write);
     GetFileSystem().SyncDirectory(directory, GetOpener());
   }
-  void SyncFiles(std::span<const std::string> paths,
-                 optional_ptr<FileOpener> opener) override {
-    VerifyNoOpener(opener);
-    for (auto& path : paths) {
-      VerifyCanAccessFile(path, FileUse::Write);
-    }
-    GetFileSystem().SyncFiles(paths, GetOpener());
-  }
 
-  FileExistence TryDirectoryExists(const std::string& directory,
-                                   optional_ptr<FileOpener> opener,
-                                   optional_ptr<ErrorData> error) override {
+  FileExistence TryDirectoryExists(
+    const std::string& directory, optional_ptr<FileOpener> opener,
+    optional_ptr<irs::pg::SqlErrorData> error) override {
     VerifyNoOpener(opener);
     try {
       VerifyCanAccessDirectory(directory, FileUse::Find);
-    } catch (std::exception& ex) {
+    } catch (const irs::SqlError& ex) {
       return ClassifyExistenceFailure(ex, error);
     }
     return GetFileSystem().TryDirectoryExists(directory, GetOpener(), error);
@@ -216,13 +216,13 @@ class OpenerFileSystem : public FileSystem {
     return FileSystem::ExpandPath(path, GetOpener());
   }
 
-  FileExistence TryFileExists(const std::string& filename,
-                              optional_ptr<FileOpener> opener,
-                              optional_ptr<ErrorData> error) override {
+  FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener,
+    optional_ptr<irs::pg::SqlErrorData> error) override {
     VerifyNoOpener(opener);
     try {
       VerifyCanAccessFile(filename, FileUse::Find);
-    } catch (std::exception& ex) {
+    } catch (const irs::SqlError& ex) {
       return ClassifyExistenceFailure(ex, error);
     }
     return GetFileSystem().TryFileExists(filename, GetOpener(), error);
@@ -327,10 +327,10 @@ class OpenerFileSystem : public FileSystem {
   void Compact(std::span<const std::string> paths) override;
 
  protected:
-  bool ListFilesExtended(
-    const std::string& directory,
-    const std::function<void(OpenFileInfo& info)>& callback,
-    optional_ptr<FileOpener> opener, const ListFilesOptions& options) override {
+  bool ListFilesExtended(const std::string& directory,
+                         absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                         optional_ptr<FileOpener> opener,
+                         const ListFilesOptions& options) override {
     VerifyNoOpener(opener);
     VerifyCanAccessDirectory(directory, FileUse::Read);
     return GetFileSystem().ListFiles(directory, callback, GetOpener().get(),

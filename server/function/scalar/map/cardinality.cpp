@@ -12,6 +12,9 @@
 #include <numeric>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/function/scalar/map/functions.hpp"
@@ -29,7 +32,8 @@ class ElementCounter {
   explicit ElementCounter(const Vector& lists)
     : entries(lists.Values<list_entry_t>()) {
     const auto& elements = ListVector::GetChild(lists);
-    has_lists = elements.GetType().id() == LogicalTypeId::LIST;
+    has_lists = elements.GetType().id() == LogicalTypeId::LIST &&
+                !elements.GetType().IsNamed();
     if (!has_lists) {
       return;
     }
@@ -57,17 +61,6 @@ class ElementCounter {
   std::vector<int64_t> inner_counts;
 };
 
-LogicalType AsNestedLists(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::LIST:
-      return LogicalType::LIST(AsNestedLists(ListType::GetChildType(type)));
-    case LogicalTypeId::ARRAY:
-      return LogicalType::LIST(AsNestedLists(ArrayType::GetChildType(type)));
-    default:
-      return type;
-  }
-}
-
 }  // namespace
 
 static void CardinalityFunction(DataChunk& args, ExpressionState& state,
@@ -88,26 +81,29 @@ static std::unique_ptr<FunctionData> CardinalityBind(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments.size() != 1) {
-    throw BinderException("Cardinality must have exactly one arguments");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("Cardinality must have exactly one arguments"));
   }
 
   auto& context = input.GetClientContext();
   switch (arguments[0]->GetReturnType().id()) {
     case LogicalTypeId::UNKNOWN:
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case LogicalTypeId::MAP:
       break;
     case LogicalTypeId::LIST:
     case LogicalTypeId::ARRAY: {
       // a fixed-size array is read as a list
-      auto target_type = AsNestedLists(arguments[0]->GetReturnType());
+      auto target_type =
+        ArrayType::ConvertDimensionsToList(arguments[0]->GetReturnType());
       arguments[0] = BoundCastExpression::AddCastToType(
         context, std::move(arguments[0]), target_type);
       break;
     }
     default:
-      throw BinderException(
-        "Cardinality can only operate on MAPs, LISTs and ARRAYs");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+        ERR_MSG("Cardinality can only operate on MAPs, LISTs and ARRAYs"));
   }
 
   bound_function.SetReturnType(LogicalType::BIGINT);

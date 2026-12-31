@@ -19,12 +19,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstdint>
 #include <iterator>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -39,6 +41,7 @@
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/search/parser/query_parser.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -2619,7 +2622,7 @@ TEST_F(LuceneParserTest, FnRefusalNamesTheSource) {
     try {
       irs::ParseQuery(ctx, query);
     } catch (const irs::SqlException& e) {
-      return e.message();
+      return e.Message();
     }
     return {};
   };
@@ -2668,6 +2671,13 @@ TEST_F(LuceneParserTest, UnicodeEscape) {
   ASSERT_EQ(1, Optional().size());
   ASSERT_EQ(1, Optional().terms.size());
   AssertTerm(Optional().terms[0], kFieldId, "caf\xc3\xa9");
+}
+
+TEST_F(LuceneParserTest, UnicodeEscapesOfASurrogatePairAreOneCharacter) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\\uD801\\uDC37 \\uD801x"));
+  ASSERT_EQ(2, Optional().terms.size());
+  AssertTerm(Optional().terms[0], kFieldId, "x");
+  AssertTerm(Optional().terms[1], kFieldId, "\xf0\x90\x90\xb7");
 }
 
 TEST_F(LuceneParserTest, EscapeKeepsWhatItProtected) {
@@ -2759,7 +2769,7 @@ TEST_F(LuceneParserTest, FnFuzzyTermAtMostThreeEdits) {
       ADD_FAILURE() << "parsed";
     } catch (const irs::SqlException& e) {
       EXPECT_TRUE(
-        e.message().starts_with("`fn:fuzzyTerm` allows at most 3 "
+        e.Message().starts_with("`fn:fuzzyTerm` allows at most 3 "
                                 "edits, got "));
     }
   }
@@ -2782,11 +2792,73 @@ TEST_F(LuceneParserTest, FnMaxWidthOverAPair) {
   const auto& phrase =
     irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
   EXPECT_EQ(2, phrase.options().size());
+  EXPECT_EQ(3U, phrase.options().max_width());
+  const auto& beta = *std::next(phrase.options().begin());
+  EXPECT_EQ(1U, beta.offs_min);
+  EXPECT_EQ(2U, beta.offs_max);
+}
+
+TEST_F(LuceneParserTest, FnMaxWidthOverManyTerms) {
+  ASSERT_TRUE(
+    irs::ParseQuery(ctx, "fn:maxwidth(5 fn:ordered(alpha beta gamma))"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(3, phrase.options().size());
+  EXPECT_EQ(5U, phrase.options().max_width());
+  for (const auto& info :
+       std::span{phrase.options().begin() + 1, phrase.options().end()}) {
+    EXPECT_EQ(1U, info.offs_min);
+    EXPECT_EQ(3U, info.offs_max);
+  }
+}
+
+TEST_F(LuceneParserTest, FnMaxWidthAsNarrowAsItsTermsIsAPhrase) {
+  ASSERT_TRUE(
+    irs::ParseQuery(ctx, "fn:maxwidth(3 fn:ordered(alpha beta gamma))"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(3, phrase.options().size());
+  EXPECT_EQ(0U, phrase.options().max_width());
+  EXPECT_FALSE(phrase.options().HasIntervals());
 }
 
 TEST_F(LuceneParserTest, FnMaxWidthTooNarrowIsRefused) {
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "fn:maxwidth(1 fn:ordered(a b))"));
+  try {
+    irs::ParseQuery(ctx, "fn:maxwidth(2 fn:ordered(alpha beta gamma))");
+    ADD_FAILURE() << "parsed";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.Message(),
+              "maxwidth 2 is narrower than the phrase, which spans at least 3 "
+              "positions");
+  }
 }
+
+TEST_F(LuceneParserTest, FnMaxWidthWidestOverManyTerms) {
+  ASSERT_TRUE(irs::ParseQuery(
+    ctx, "fn:maxwidth(2147483647 fn:ordered(alpha beta gamma delta))"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(4, phrase.options().size());
+  EXPECT_EQ(2147483647U, phrase.options().max_width());
+  for (const auto& info :
+       std::span{phrase.options().begin() + 1, phrase.options().end()}) {
+    EXPECT_EQ(1U, info.offs_min);
+    EXPECT_EQ(2147483644U, info.offs_max);
+  }
+  EXPECT_NO_THROW(phrase.options().CheckWidth());
+}
+
+#ifdef SDB_FAULT_INJECTION
+TEST_F(LuceneParserTest, AFailedAllocationIsOutOfMemory) {
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  ASSERT_TRUE(duckdb::FaultPoints::Arm("unpooled_allocation_failure"));
+  EXPECT_THROW(irs::ParseQuery(ctx, "hello"), irs::OutOfMemory);
+}
+#endif
 
 namespace {
 

@@ -31,7 +31,6 @@
 #include "server/planner/bound_parameter_data.hpp"
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/column_origin.hpp"
-#include "server/planner/planning_reads.hpp"
 
 namespace duckdb {
 
@@ -50,7 +49,6 @@ class PreparedStatementData {
   bool RequireRebind(ClientContext& context,
                      const identifier_map_t<BoundParameterData>& values) const;
   bool IsCurrent(ClientContext& context) const;
-  std::shared_ptr<PlanningReads> TakeReads(ClientContext& context);
   void PopulateMissingParameterValues(
     ClientContext& context, identifier_map_t<BoundParameterData>& values) const;
   void Bind(ClientContext& context,
@@ -61,7 +59,6 @@ class PreparedStatementData {
   std::unique_ptr<SQLStatement> unbound_statement;
   std::shared_ptr<sdb::catalog::PlanUses> uses;
   std::unique_ptr<PhysicalPlan> physical_plan;
-  std::shared_ptr<PlanningReads> reads;
   std::vector<Identifier> names;
   std::vector<LogicalType> types;
   std::vector<sdb::pg::ColumnOrigin> origins;

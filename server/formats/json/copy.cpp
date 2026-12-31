@@ -11,7 +11,13 @@
 
 #include <absl/strings/match.h>
 
+#include <utility>
+
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/copy/options.hpp"
@@ -54,24 +60,31 @@ static const char* GetJSONCopyFormatName(const JSONCopyToFormat format) {
 
 static void ThrowJSONCopyParameterException(const JSONCopyToFormat format,
                                             const Identifier& option_name) {
-  throw BinderException(
-    "COPY (FORMAT %s) parameter %s expects a single argument.",
-    GetJSONCopyFormatName(format), option_name);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
+            SQLQuotedIdentifier::ToString(option_name),
+            " expects a single argument."));
 }
 
 static void ThrowJSONCopyNullException(const JSONCopyToFormat format,
                                        const Identifier& option_name) {
-  throw BinderException("COPY (FORMAT %s) parameter %s cannot be NULL.",
-                        GetJSONCopyFormatName(format), option_name);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+    ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
+            SQLQuotedIdentifier::ToString(option_name), " cannot be NULL."));
 }
 
 static void ThrowJSONCopyTypeException(const JSONCopyToFormat format,
                                        const Identifier& option_name,
                                        const Value& value,
                                        const std::string& expected_type) {
-  throw BinderException(
-    "COPY (FORMAT %s) parameter %s expects a %s argument, but got %s.",
-    GetJSONCopyFormatName(format), option_name, expected_type, value.type());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
+            SQLQuotedIdentifier::ToString(option_name), " expects a ",
+            expected_type, " argument, but got ", value.type().ToString(),
+            "."));
 }
 
 static const Value& GetSingleJSONCopyValue(const JSONCopyToFormat format,
@@ -139,7 +152,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
   identifier_map_t<std::vector<Value>> csv_copy_options{
     {"file_extension",
      {is_geojsonl ? "geojsonl" : (is_geojson ? "geojson" : "json")}}};
-  for (const auto* option : CopyOptionsByName(copy_info.options)) {
+  for (const auto* option : irs::containers::EntriesByKey(copy_info.options)) {
     auto& [option_name, option_values] = *option;
     if (option_name == "dateformat" || option_name == "date_format") {
       date_format = ParseDateFormatOption(
@@ -193,12 +206,8 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
       for (auto& partition_index : partition_indices) {
         partition_columns.emplace_back(original_column_names[partition_index]);
       }
-      std::vector<Value> csv_partition_columns;
-      csv_partition_columns.reserve(partition_columns.size());
-      for (const auto& partition_column : partition_columns) {
-        csv_partition_columns.push_back(partition_column);
-      }
-      csv_copy_options["partition_by"] = std::move(csv_partition_columns);
+      csv_copy_options["partition_by"] =
+        std::vector<Value>(std::from_range, partition_columns);
     } else if (option_name == "write_partition_columns") {
       // Handled below by keeping the partition columns inside the JSON object.
       // We do not forward this to the CSV writer, as that would write the
@@ -212,29 +221,32 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
       // We support these base options
       csv_copy_options.insert(*option);
     } else {
-      throw BinderException(
-        "Unknown option for COPY ... TO ... (FORMAT %s): %s.",
-        GetJSONCopyFormatName(format), SQLIdentifier::ToString(option_name));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Unknown option for COPY ... TO ... (FORMAT ",
+                              GetJSONCopyFormatName(format), "): ",
+                              SQLIdentifier::ToString(option_name), "."));
     }
   }
   if (!write_partition_columns && !partition_columns.empty() &&
       partition_columns.size() == original_column_names.size()) {
-    throw NotImplementedException(
-      "No column to write as all columns are specified as partition columns. "
-      "WRITE_PARTITION_COLUMNS option can be used to write partition columns.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("No column to write as all columns are specified "
+                            "as partition columns. WRITE_PARTITION_COLUMNS "
+                            "option can be used to write partition columns."));
   }
 
   // Run the following query to convert everything into a single JSON column,
   // then invoke the CSV writer SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM
   // <source>
 
-  auto source_ref = std::make_unique<SubqueryRef>(
-    std::make_unique<SelectStatement>(std::move(copy_info.select_statement)));
+  auto source = std::move(copy_info.select_statement);
 
   // Build outer: SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM <source_ref>
   copy_info.select_statement = std::make_unique<SelectNode>();
   auto& select_node = downCast<SelectNode>(*copy_info.select_statement);
-  select_node.from_table = std::move(source_ref);
+  select_node.cte_map = std::exchange(source->cte_map, {});
+  select_node.from_table = std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(source)));
 
   auto columns_star = std::make_unique<StarExpression>();
   columns_star->IsColumnsMutable() = true;
@@ -336,13 +348,13 @@ static void SetJSONCopyFromFunction(CopyFunction& function, Identifier name) {
 
 namespace {
 
-static constexpr const char* JSON_ARRAY_PREFIX = "[\n\t";
-static constexpr const char* JSON_ARRAY_SUFFIX = "\n]\n";
-static constexpr const char* GEOJSON_ARRAY_PREFIX =
+constexpr const char* JSON_ARRAY_PREFIX = "[\n\t";
+constexpr const char* JSON_ARRAY_SUFFIX = "\n]\n";
+constexpr const char* GEOJSON_ARRAY_PREFIX =
   "{\"type\":\"FeatureCollection\",\"features\":[\n\t";
-static constexpr const char* GEOJSON_ARRAY_SUFFIX = "\n]}\n";
-static constexpr const char* JSON_ARRAY_SEPARATOR = ",\n\t";
-static constexpr const char* JSON_LINE_SEPARATOR = "\n";
+constexpr const char* GEOJSON_ARRAY_SUFFIX = "\n]}\n";
+constexpr const char* JSON_ARRAY_SEPARATOR = ",\n\t";
+constexpr const char* JSON_LINE_SEPARATOR = "\n";
 
 using JSONCopyRowsWriter = void (*)(ClientContext& context,
                                     const FunctionData& formats,
@@ -420,9 +432,9 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(
   ClientContext& context, CopyFunctionBindInput& input,
   std::span<const LogicalType> sql_types, bool geojson) {
   if (sql_types.size() != 1 || sql_types[0].id() != LogicalTypeId::STRUCT) {
-    throw InternalException(
-      "COPY (FORMAT %s) expects one STRUCT payload column",
-      geojson ? "GEOJSON" : "JSON");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("COPY (FORMAT ", geojson ? "GEOJSON" : "JSON",
+                            ") expects one STRUCT payload column"));
   }
   auto result = std::make_unique<JSONCopyBindData>();
   result->geojson = geojson;
@@ -449,7 +461,9 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(
                name == "encoding") {
       file_options[name] = values;
     } else {
-      throw InternalException("Unexpected COPY (FORMAT JSON) option %s", name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected COPY (FORMAT JSON) option ",
+                              SQLQuotedIdentifier::ToString(name)));
     }
   }
   const auto options =

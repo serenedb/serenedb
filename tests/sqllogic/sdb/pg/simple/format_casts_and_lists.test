@@ -1,0 +1,67 @@
+query
+SELECT sdb_format_sql(
+    'select case when pudge then case when hooked then 1 else 0 end else 2 end :: INTEGER as score',
+    MAP {'inline_threshold': '64', 'indent_size': '2'}) AS formatted;
+----
+formatted
+SELECT CASE\n         WHEN pudge THEN CASE WHEN hooked THEN 1 ELSE 0 END\n         ELSE 2\n       END::INTEGER AS score
+
+query
+SELECT sdb_format_sql(
+    'select case when pudge then chinchopa end :: VARCHAR',
+    MAP {'inline_threshold': '24'}) AS formatted;
+----
+formatted
+SELECT CASE WHEN pudge THEN chinchopa END::VARCHAR
+
+query
+SELECT sdb_format_sql(
+    'create temp table pord_weather (wind DECIMAL(5,2), missed_hooks INTEGER, primary key (wind, missed_hooks))',
+    MAP {'inline_threshold': '0', 'indent_size': '2'}) AS formatted;
+----
+formatted
+CREATE TEMP TABLE pord_weather(\n  wind DECIMAL(5, 2),\n  missed_hooks INTEGER,\n  PRIMARY KEY (wind, missed_hooks)\n)
+
+query
+SELECT sdb_format_sql(
+    'create table replay as select pudge :: INTEGER from hooks',
+    MAP {'inline_threshold': '0', 'indent_size': '2'}) AS formatted;
+----
+formatted
+CREATE TABLE\n  replay AS\nSELECT\n  pudge::INTEGER\nFROM\n  hooks
+
+query
+SELECT sdb_format_sql('create table hooks (pudge INTEGER, chinchopa DECIMAL(5,2)') AS formatted;
+----
+formatted
+CREATE TABLE hooks(pudge INTEGER, chinchopa DECIMAL(5, 2)
+
+query
+SELECT sdb_format_sql(
+    'create table hooks (pudge INTEGER, chinchopa DECIMAL(5,2)',
+    MAP {'inline_threshold': '0'}) AS formatted;
+----
+formatted
+CREATE TABLE\n    hooks(pudge INTEGER, chinchopa DECIMAL(5, 2)
+
+query
+SELECT sdb_format_sql(E'select pudge from hooks where hit -- pord weather\nor chinchopa;\n\nselect 1') AS formatted;
+----
+formatted
+SELECT pudge\nFROM hooks\nWHERE hit -- pord weather\n  OR chinchopa;\n\nSELECT 1
+
+query
+SELECT sdb_format_sql(
+    'select (/* Pudge */ /* nice hook */ select 1)',
+    MAP {'indent_size': '2'}) AS formatted;
+----
+formatted
+SELECT (/* Pudge */\n    /* nice hook */\n    SELECT 1\n  )
+
+query
+SELECT sdb_format_sql(
+    'select case when pudge then $chat$nice hook $',
+    MAP {'inline_threshold': '24'}) AS formatted;
+----
+formatted
+SELECT CASE WHEN pudge THEN $chat$nice hook $

@@ -19,6 +19,8 @@
 
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -37,8 +39,9 @@ namespace duckdb {
 std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(
   PhysicalType type, capacity_t capacity) {
   if (type == PhysicalType::LIST) {
-    throw InternalException(
-      "VectorBuffer::CreateStandardVector requires full list type");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("VectorBuffer::CreateStandardVector requires full list type"));
   }
   if (type == PhysicalType::VARCHAR) {
     return std::make_shared<VectorStringBuffer>(capacity);
@@ -49,8 +52,9 @@ std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(
 std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(
   const LogicalType& type, capacity_t capacity) {
   if (type.InternalType() == PhysicalType::LIST) {
-    throw InternalException(
-      "VectorBuffer::CreateStandardVector not supported for list");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("VectorBuffer::CreateStandardVector not supported for list"));
   }
   return VectorBuffer::CreateStandardVector(type.InternalType(), capacity);
 }
@@ -65,17 +69,18 @@ void VectorBuffer::SetVectorSize(idx_t new_size) {
       break;
     case VectorType::FLAT_VECTOR:
       if (new_size > Capacity()) {
-        throw InternalException(
-          "Vector::SetSize out of range - trying to set size to %d for vector "
-          "with capacity %d",
-          new_size, Capacity());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Vector::SetSize out of range - trying to set size to ",
+                  new_size, " for vector with capacity ", Capacity()));
       }
       break;
     default:
-      throw InternalException(
-        "VectorBuffer::SetVectorSize can only be used for flat or constant "
-        "vectors, other "
-        "vector types have their size set on creation");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "VectorBuffer::SetVectorSize can only be used for flat or constant "
+          "vectors, other vector types have their size set on creation"));
   }
   v_size = new_size;
 }
@@ -135,21 +140,23 @@ void VectorBuffer::VerifyInternal(const LogicalType& type,
   if (sel.IsSet()) {
     for (idx_t i = 0; i < Size(); i++) {
       if (sel.get_index(i) >= Size()) {
-        throw InternalException(
-          "Selection vector entry %d out of range for vector of size %d",
-          sel.get_index(i), Size());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Selection vector entry ", sel.get_index(i),
+                                " out of range for vector of size ", Size()));
       }
     }
   } else {
     if (count > Size()) {
-      throw InternalException("Count %d out of range for vector of size %d",
-                              count, Size());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Count ", count, " out of range for vector of size ", Size()));
     }
   }
 }
 
 void VectorBuffer::SetVectorType(VectorType vector_type) {
-  throw InternalException("VectorBuffer does not support SetVectorType");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("VectorBuffer does not support SetVectorType"));
 }
 
 std::string VectorBuffer::ToString(const LogicalType& type, idx_t count) const {
@@ -170,13 +177,10 @@ std::string VectorBuffer::ToString(const LogicalType& type) const {
 }
 
 void VectorBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
-  throw InternalException(
-    "ToUnifiedFormat not supported for this buffer type - flatten first");
-}
-
-bool VectorBuffer::TrySerialize(Serializer& serializer, const LogicalType& type,
-                                bool compressed_serialization) const {
-  return false;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG(
+      "ToUnifiedFormat not supported for this buffer type - flatten first"));
 }
 
 std::shared_ptr<VectorBuffer> VectorBuffer::Deserialize(
@@ -190,9 +194,9 @@ std::shared_ptr<VectorBuffer> VectorBuffer::Deserialize(
     case VectorType::SHREDDED_VECTOR:
       return ShreddedVectorBuffer::Deserialize(deserializer, type, count);
     default:
-      throw SerializationException(
-        "Unsupported vector type %s for deserialization",
-        magic_enum::enum_name(vector_type));
+      deserializer.ThrowInvalid(absl::StrCat("Unsupported vector type ",
+                                             magic_enum::enum_name(vector_type),
+                                             " for deserialization"));
   }
 }
 
@@ -201,7 +205,8 @@ std::shared_ptr<VectorBuffer> VectorBuffer::Flatten(
   auto result = FlattenSliceInternal(
     type, *FlatVector::IncrementalSelectionVector(), Size());
   if (result && (result->Size() != Size())) {
-    throw InternalException("FlattenSliceInternal did not set size correctly");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("FlattenSliceInternal did not set size correctly"));
   }
   return result;
 }
@@ -219,14 +224,16 @@ std::shared_ptr<VectorBuffer> VectorBuffer::FlattenSlice(
     result = FlattenSliceInternal(type, sel, count);
   }
   if (result && (result->Size() != count)) {
-    throw InternalException("FlattenSliceInternal did not set size correctly");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("FlattenSliceInternal did not set size correctly"));
   }
   return result;
 }
 
 std::shared_ptr<VectorBuffer> VectorBuffer::FlattenSliceInternal(
   const LogicalType& type, const SelectionVector& sel, idx_t count) const {
-  throw InternalException("Unimplemented type for flatten");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Unimplemented type for flatten"));
 }
 
 std::shared_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType& type,
@@ -239,8 +246,9 @@ std::shared_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType& type,
   auto result = SliceInternal(type, offset, end);
   if (result) {
     if (result->Size() != end - offset) {
-      throw InternalException(
-        "Slice with offset,end did not set size correctly");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Slice with offset,end did not set size correctly"));
     }
   }
   return result;
@@ -257,7 +265,8 @@ std::shared_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType& type,
   auto result = SliceInternal(type, sel, count);
   if (result) {
     if (result->Size() != count) {
-      throw InternalException("Slice with count did not set size correctly");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Slice with count did not set size correctly"));
     }
   }
   return result;
@@ -274,14 +283,9 @@ std::shared_ptr<VectorBuffer> VectorBuffer::ConstantSlice(
 
 std::shared_ptr<VectorBuffer> VectorBuffer::ConstantSliceInternal(
   const LogicalType& type, count_t count) {
-  throw InternalException(
-    "Constant slice not implemented for this vector buffer");
-}
-
-std::shared_ptr<VectorBuffer> VectorBuffer::SliceWithCache(
-  SelCache& cache, const LogicalType& type, const SelectionVector& sel,
-  idx_t count) {
-  return Slice(type, sel, count);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Constant slice not implemented for this vector buffer"));
 }
 
 std::shared_ptr<VectorBuffer> VectorBuffer::SliceInternal(
@@ -305,10 +309,11 @@ std::shared_ptr<VectorBuffer> VectorBuffer::SliceInternal(
 idx_t VectorBuffer::GetReserveSize(idx_t required_capacity) {
   if (required_capacity > DConstants::MAX_VECTOR_SIZE) {
     // overflow: throw an exception
-    throw OutOfRangeException(
-      "Cannot resize vector to %d rows: maximum allowed vector size is %s",
-      required_capacity,
-      StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("Cannot resize vector to ", required_capacity,
+                            " rows: maximum allowed vector size is ",
+                            StringUtil::BytesToHumanReadableString(
+                              DConstants::MAX_VECTOR_SIZE)));
   }
   return std::bit_ceil(required_capacity);
 }
@@ -321,9 +326,9 @@ void VectorBuffer::Reserve(idx_t required_capacity,
     return;
   }
   if (append_mode == VectorAppendMode::ERROR_ON_NO_SPACE) {
-    throw InternalException(
-      "Can't append to vector without resizing - but resizing was explicitly "
-      "disabled");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Can't append to vector without resizing - but "
+                            "resizing was explicitly disabled"));
   }
   auto new_capacity = GetReserveSize(required_capacity);
   ReserveInternal(new_capacity);
@@ -348,7 +353,8 @@ void VectorBuffer::Append(const Vector& source, const SelectionVector& sel,
 
 void VectorBuffer::SetValue(const LogicalType& type, idx_t index,
                             const Value& val) {
-  throw InternalException("SetValue not supported for this buffer type");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("SetValue not supported for this buffer type"));
 }
 
 void VectorBuffer::Copy(const Vector& source_p,
@@ -414,9 +420,11 @@ void VectorBuffer::Copy(const Vector& source_p,
            source_type == VectorType::FLAT_VECTOR);
   auto& validity = GetValidityMask();
   if (source_type == VectorType::CONSTANT_VECTOR) {
-    const bool valid = !ConstantVector::IsNull(source);
-    for (idx_t i = 0; i < copy_count; i++) {
-      validity.Set(target_offset + i, valid);
+    if (ConstantVector::IsNull(source)) {
+      validity.SetInvalidRange(target_offset, target_offset + copy_count);
+    } else {
+      validity.SliceInPlace(ValidityMask(copy_count), target_offset, 0,
+                            copy_count);
     }
   } else {
     auto& smask = FlatVector::Validity(source);
@@ -431,17 +439,21 @@ void VectorBuffer::CopyInternal(const Vector& source,
                                 const SelectionVector& source_sel,
                                 idx_t source_offset, idx_t target_offset,
                                 idx_t copy_count) {
-  throw InternalException(
-    "Copying data into this buffer type is not supported");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Copying data into this buffer type is not supported"));
 }
 
 Value VectorBuffer::GetValue(const LogicalType& type, idx_t index) const {
-  throw InternalException("Unimplemented GetValue for this buffer type");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Unimplemented GetValue for this buffer type"));
 }
 
 void VectorBuffer::ReserveInternal(idx_t new_size) {
-  throw InternalException(
-    "VectorBuffer::ReserveInternal not supported for this vector type");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG(
+      "VectorBuffer::ReserveInternal not supported for this vector type"));
 }
 
 }  // namespace duckdb

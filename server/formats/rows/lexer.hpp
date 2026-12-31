@@ -27,8 +27,6 @@
 
 namespace duckdb {
 
-struct CopyFormatOptions;
-
 enum class RowQuoting : uint8_t {
   NONE,
   FIELD_START,
@@ -36,15 +34,18 @@ enum class RowQuoting : uint8_t {
 };
 
 struct RowDialect {
+  static RowDialect For(const CSVStateMachine& state_machine);
   static RowDialect DuckDB(const CsvGrammar& grammar);
   static RowDialect PostgresCsv(char delimiter, char quote, char escape,
                                 char line_break = '\n');
   static RowDialect PostgresText(char delimiter, char line_break = '\n');
   static RowDialect Postgres(
-    const CopyFormatOptions& options,
+    const CsvGrammar& grammar, bool text,
     NewLineIdentifier line_ends = NewLineIdentifier::NOT_SET);
 
   bool operator==(const RowDialect& other) const = default;
+  void SetDelimiter(const CsvGrammar& grammar);
+  RowDialect SkippedLines() const;
 
   char delimiter = ',';
   char delimiter_tail[3] = {};
@@ -231,7 +232,9 @@ class RowLexer {
   void RestartShapes(RowCursor& cursor, idx_t stop, bool quotes,
                      bool ever_quoted, idx_t empty_lines, idx_t line_start,
                      idx_t lines) const;
-  bool ScansQuotes() const;
+  bool ScansQuotes() const {
+    return lean && dialect.quoting == RowQuoting::FIELD_START;
+  }
   bool ScanQuotes(RowQuoteScan& scan, const char* data, idx_t base, idx_t end,
                   bool& end_quoted) const;
   bool Feed(RowCursor& cursor, const char* data, idx_t base, idx_t end,

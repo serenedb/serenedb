@@ -26,31 +26,28 @@
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 
 class ByWildcard;
 
-inline bytes_view Unescape(bytes_view in, bstring& out) {
-  out.reserve(in.size());
+struct ByWildcardFilterOptions {
+  bstring term;
+  bool bytes{false};
 
-  bool copy = true;
-  for (byte_type c : in) {
-    copy = c == WildcardMatch::kEscape ? !copy : true;
-    if (copy) {
-      out.push_back(c);
-    }
-  }
+  ByWildcardFilterOptions() = default;
+  explicit ByWildcardFilterOptions(bytes_view pattern, bool bytes = false)
+    : term{pattern}, bytes{bytes} {}
 
-  return out;
-}
+  bool operator==(const ByWildcardFilterOptions& rhs) const noexcept = default;
+};
 
 template<typename Term, typename Prefix, typename WildCard>
-auto ExecuteWildcard(bstring& buf, bytes_view term, bool bytes, Term&& t,
-                     Prefix&& p, WildCard&& w) {
-  switch (ComputeWildcardType(term, bytes)) {
+auto ExecutePattern(bstring& buf, const ByWildcardFilterOptions& options,
+                    Term&& t, Prefix&& p, WildCard&& w) {
+  bytes_view term = options.term;
+  switch (ComputeWildcardType(term, options.bytes)) {
     case WildcardType::TermEscaped:
       term = Unescape(term, buf);
       [[fallthrough]];
@@ -65,17 +62,6 @@ auto ExecuteWildcard(bstring& buf, bytes_view term, bool bytes, Term&& t,
   }
 }
 
-struct ByWildcardFilterOptions {
-  bstring term;
-  bool bytes{false};
-
-  ByWildcardFilterOptions() = default;
-  explicit ByWildcardFilterOptions(bytes_view pattern, bool bytes = false)
-    : term{pattern}, bytes{bytes} {}
-
-  bool operator==(const ByWildcardFilterOptions& rhs) const noexcept = default;
-};
-
 struct ByWildcardOptions : ByWildcardFilterOptions {
   using FilterType = ByWildcard;
   using filter_options = ByWildcardFilterOptions;
@@ -88,9 +74,6 @@ struct ByWildcardOptions : ByWildcardFilterOptions {
 
 Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
                              score_t boost = kNoBoost, bool bytes = false);
-
-Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
-                          const ByWildcardOptions& options, score_t boost);
 
 class ByWildcard final : public FilterWithField<ByWildcardOptions> {
  public:

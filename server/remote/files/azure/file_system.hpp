@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -55,7 +57,7 @@ class AzureFileSystem final : public RemoteFileSystem {
   duckdb::FileExistence TryDirectoryExists(
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
-    duckdb::optional_ptr<duckdb::ErrorData> error) final;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error) final;
 
  protected:
   std::unique_ptr<RemoteHandle> CreateHandle(
@@ -64,7 +66,7 @@ class AzureFileSystem final : public RemoteFileSystem {
 
   bool ListFilesExtended(
     const std::string& directory,
-    const std::function<void(duckdb::OpenFileInfo& info)>& callback,
+    absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     const duckdb::ListFilesOptions& options) final;
   bool SupportsListFilesExtended() const final { return true; }

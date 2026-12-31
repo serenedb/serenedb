@@ -28,6 +28,7 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -44,14 +45,14 @@ class RecipeScored {
       _segment{&segment},
       _field{&field},
       _args{args} {
-    SDB_ASSERT(_args.scorer != nullptr);
+    SDB_ASSERT(_args.scorer);
   }
 
   template<typename... Args>
   RecipeScored(const SegmentView& segment, const detail::ScoreArgs& args,
                Args&&... leaf)
     : _leaf{std::forward<Args>(leaf)...}, _segment{&segment}, _args{args} {
-    SDB_ASSERT(_args.scorer != nullptr);
+    SDB_ASSERT(_args.scorer);
   }
 
   RecipeScored(RecipeScored&&) = delete;
@@ -71,9 +72,9 @@ class RecipeScored {
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t) noexcept {}
 
   ScoreFunction PrepareScore() {
-    return detail::PrepareScore(
-      _args, *_segment, _field != nullptr ? _field->meta() : detail::NoField(),
-      detail::NoAttributes());
+    return detail::PrepareScore(_args, *_segment,
+                                _field ? _field->meta() : detail::NoField(),
+                                detail::NoAttributes());
   }
 
   void CollectScorers(std::vector<ScoreFunction>& out) {

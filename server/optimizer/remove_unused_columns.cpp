@@ -13,15 +13,20 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/functional/function_ref.h>
 
 #include <utility>
+#include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -34,6 +39,7 @@
 #include "server/function/scalar/variant/functions.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/parser/info/vacuum.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -63,36 +69,33 @@
 
 namespace duckdb {
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 static void GatherCTEScans(
-  const TableIndex cte_index, const LogicalOperator& op,
+  const TableIndex cte_index, const LogicalOperator& plan,
   irs::containers::FlatHashSet<TableIndex>& expected_readers) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_scan = downCast<LogicalCTERef>(op);
-    if (cte_scan.cte_index != cte_index) {
-      return;
-    }
-    expected_readers.insert(cte_scan.table_index);
-  }
-  for (auto& child : op.children) {
-    GatherCTEScans(cte_index, *child, expected_readers);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+          downCast<LogicalCTERef>(op).cte_index == cte_index) {
+        expected_readers.insert(downCast<LogicalCTERef>(op).table_index);
+      }
+    });
 }
 #endif
 
 static void GatherCTEReaders(
-  const LogicalOperator& op,
+  const LogicalOperator& plan,
   irs::containers::FlatHashMap<
     TableIndex, irs::containers::FlatHashSet<TableIndex>>& cte_readers) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    cte_readers[downCast<LogicalCTE>(op).table_index];
-  } else if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_scan = downCast<LogicalCTERef>(op);
-    cte_readers[cte_scan.cte_index].insert(cte_scan.table_index);
-  }
-  for (auto& child : op.children) {
-    GatherCTEReaders(*child, cte_readers);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+        cte_readers[downCast<LogicalCTE>(op).table_index];
+      } else if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+        auto& cte_scan = downCast<LogicalCTERef>(op);
+        cte_readers[cte_scan.cte_index].insert(cte_scan.table_index);
+      }
+    });
 }
 
 RemoveUnusedColumns::RemoveUnusedColumns(Optimizer& optimizer)
@@ -102,16 +105,6 @@ RemoveUnusedColumns::RemoveUnusedColumns(Optimizer& optimizer)
     context(optimizer.context),
     root(*this) {}
 
-RemoveUnusedColumns::RemoveUnusedColumns(RemoveUnusedColumns& parent,
-                                         bool is_root)
-  : everything_referenced(is_root),
-    allow_missing_cte_references(parent.allow_missing_cte_references),
-    mode(parent.mode),
-    optimizer(parent.optimizer),
-    binder(parent.binder),
-    context(parent.context),
-    root(parent.root) {}
-
 irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>&
 RemoveUnusedColumns::GetCTEMap() {
   if (!root.root_cte_map) {
@@ -119,11 +112,6 @@ RemoveUnusedColumns::GetCTEMap() {
       irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>();
   }
   return *root.root_cte_map;
-}
-
-optional_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>
-RemoveUnusedColumns::TryGetCTEMap() {
-  return root.root_cte_map.get();
 }
 
 void RemoveUnusedColumns::GatherRecursiveDependencies(
@@ -139,7 +127,8 @@ void RemoveUnusedColumns::GatherRecursiveDependencies(
   analysis.GetCTEMap().insert({cte_index, MaterializedCTEInfo()});
   for (auto column_idx : required_columns) {
     if (column_idx.GetIndex() >= bindings.size()) {
-      throw InternalException("Recursive CTE liveness column is out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Recursive CTE liveness column is out of range"));
     }
     analysis.column_references.emplace(bindings[column_idx.GetIndex()],
                                        ReferencedColumn());
@@ -190,10 +179,7 @@ void RemoveUnusedColumns::ApplyRecursiveProjections(
     column_references.emplace(ColumnBinding(rec.table_index, column_idx),
                               ReferencedColumn());
   }
-  std::vector<idx_t> entries;
-  for (idx_t i = 0; i < rec.column_count; i++) {
-    entries.push_back(i);
-  }
+  auto entries = irs::Indexes<idx_t>(rec.column_count);
   ClearUnusedExpressions(entries, rec.table_index);
   ApplySecureViewReplacements();
 
@@ -208,10 +194,7 @@ void RemoveUnusedColumns::ApplyRecursiveProjections(
     }
     auto projection = std::make_unique<LogicalProjection>(
       binder.GenerateTableIndex(), std::move(expressions));
-    if (child->has_estimated_cardinality) {
-      projection->SetEstimatedCardinality(child->estimated_cardinality);
-    }
-    projection->children.push_back(std::move(child));
+    projection->PutOnTopOf(std::move(child));
     child = std::move(projection);
   }
   std::vector<LogicalType> internal_types;
@@ -390,8 +373,9 @@ static void ResolveProjectionBindings(
   auto replacement = replacements.find(binding);
   if (replacement != replacements.end()) {
     if (!active_bindings.insert(binding).second) {
-      throw InternalException("Cyclic column pruning replacement for %s",
-                              binding.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Cyclic column pruning replacement for ", binding.ToString()));
     }
     for (auto& new_binding : replacement->second) {
       if (new_binding == binding) {
@@ -426,8 +410,9 @@ static void RemapPrunedProjectionMap(
     selected_bindings.reserve(projection_map->size());
     for (auto projection_index : *projection_map) {
       if (projection_index.GetIndex() >= old_child_bindings.size()) {
-        throw InternalException(
-          "Projection map references a missing child column");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Projection map references a missing child column"));
       }
       selected_bindings.push_back(
         old_child_bindings[projection_index.GetIndex()]);
@@ -574,14 +559,12 @@ void RemoveUnusedColumns::VisitSecureView(LogicalSecureView& view) {
   D_ASSERT(view.children.size() == 1);
   D_ASSERT(view.output_bindings.size() == view.output_expressions.size());
 
-  root.active_secure_views.push_back(view);
+  root.active_secure_views.emplace_back(view);
   VisitPrunableChildren(view);
   root.active_secure_views.pop_back();
   view.ResolveOperatorTypes();
 
-  irs::containers::FlatHashMap<ColumnBinding, absl::InlinedVector<idx_t, 1>,
-                               ColumnBindingHashFunction>
-    sources;
+  column_binding_map_t<absl::InlinedVector<idx_t, 1>> sources;
   sources.reserve(view.output_bindings.size());
   for (idx_t i = 0; i < view.output_bindings.size(); i++) {
     sources[view.output_bindings[i]].push_back(i);
@@ -647,27 +630,36 @@ void RemoveUnusedColumns::PruneCTEReferences(
   column_binding_replacer.VisitOperator(subtree);
 }
 
-static bool IsDuplicateCondition(const std::vector<JoinCondition>& conditions,
-                                 const JoinCondition& cond) {
-  if (cond.IsComparison()
-        ? (cond.GetLHS().IsVolatile() || cond.GetRHS().IsVolatile())
-        : cond.GetJoinExpression().IsVolatile()) {
-    return false;
+static void RemoveDuplicateConditions(std::vector<JoinCondition>& conditions) {
+  if (conditions.size() < 2) {
+    return;
   }
-  for (auto& other : conditions) {
-    if (cond.IsComparison() && other.IsComparison()) {
-      if (cond.GetComparisonType() == other.GetComparisonType() &&
-          cond.GetLHS().Equals(other.GetLHS()) &&
-          cond.GetRHS().Equals(other.GetRHS())) {
-        return true;
-      }
-    } else if (!cond.IsComparison() && !other.IsComparison()) {
-      if (cond.GetJoinExpression().Equals(other.GetJoinExpression())) {
-        return true;
-      }
+  // The right sides that were seen with every left side
+  struct RightSide {
+    ExpressionType comparison;
+    optional_ptr<const Expression> expression;
+  };
+  expression_map_t<absl::InlinedVector<RightSide, 1>> seen;
+  std::erase_if(conditions, [&](const JoinCondition& condition) {
+    const bool compares = condition.IsComparison();
+    const auto& left =
+      compares ? condition.GetLHS() : condition.GetJoinExpression();
+    if (left.IsVolatile() || (compares && condition.GetRHS().IsVolatile())) {
+      return false;
     }
-  }
-  return false;
+    const RightSide right =
+      compares ? RightSide{condition.GetComparisonType(), condition.GetRHS()}
+               : RightSide{ExpressionType::INVALID, nullptr};
+    auto& same_left = seen[ExpressionKey{left}];
+    if (absl::c_any_of(same_left, [&](const RightSide& other) {
+          return other.comparison == right.comparison &&
+                 (!compares || other.expression->Equals(*right.expression));
+        })) {
+      return true;
+    }
+    same_left.push_back(right);
+    return false;
+  });
 }
 
 void RemoveUnusedColumns::VisitOperator(
@@ -751,7 +743,7 @@ void RemoveUnusedColumns::PruneOperator(
       auto& aggr = downCast<LogicalAggregate>(op);
       ReferenceVolatile(aggr.expressions, aggr.aggregate_index);
       if (analyze) {
-        RemoveUnusedColumns remove(*this, everything_referenced);
+        RemoveUnusedColumns remove(*this, false);
         for (auto& group : aggr.groups) {
           remove.VisitExpression(&group);
         }
@@ -791,7 +783,7 @@ void RemoveUnusedColumns::PruneOperator(
       // pruning) to run below ROLLUP The duplicate groups optimizer will be
       // responsible for not breaking ROLLUP by skipping when multiple grouping
       // sets are present
-      RemoveUnusedColumns remove(*this, everything_referenced);
+      RemoveUnusedColumns remove(*this, false);
       remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
@@ -835,11 +827,11 @@ void RemoveUnusedColumns::PruneOperator(
         auto& lhs_col = downCast<BoundColumnRefExpression>(cond.GetLHS());
         auto& rhs_col = downCast<BoundColumnRefExpression>(cond.GetRHS());
         // if there are any columns that refer to the RHS,
-        auto colrefs = column_references.find(rhs_col.Binding());
-        if (colrefs == column_references.end()) {
+        auto colrefs = column_references.extract(rhs_col.Binding());
+        if (!colrefs) {
           continue;
         }
-        for (auto& entry : colrefs->second.bindings) {
+        for (auto& entry : colrefs.mapped().bindings) {
           auto& colref = entry.get();
           colref.BindingMutable() = lhs_col.Binding();
           AddBinding(colref);
@@ -855,7 +847,6 @@ void RemoveUnusedColumns::PruneOperator(
             projection_map.push_back(lhs_index);
           }
         }
-        column_references.erase(rhs_col.Binding());
       }
       break;
     }
@@ -903,7 +894,8 @@ void RemoveUnusedColumns::PruneOperator(
           RemoveUnusedColumns remove(*this, false);
           for (auto column_idx : entries) {
             if (column_idx.GetIndex() >= bindings.size()) {
-              throw InternalException("UNION liveness column is out of range");
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                              ERR_MSG("UNION liveness column is out of range"));
             }
             remove.column_references.emplace(bindings[column_idx.GetIndex()],
                                              ReferencedColumn());
@@ -917,10 +909,7 @@ void RemoveUnusedColumns::PruneOperator(
         // it's possible not all columns are referenced, but unreferenced
         // columns in the union can still have an affect on the result of the
         // union
-        std::vector<idx_t> entries;
-        for (idx_t i = 0; i < setop.column_count; i++) {
-          entries.push_back(i);
-        }
+        auto entries = irs::Indexes<idx_t>(setop.column_count);
         ClearUnusedExpressions(entries, setop.table_index);
         if (entries.size() >= setop.column_count) {
           ApplySecureViewReplacements();
@@ -941,10 +930,8 @@ void RemoveUnusedColumns::PruneOperator(
           RecordSecureViewReplacement(binding, binding);
         }
         ApplySecureViewReplacements();
-        for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
+        for (auto& child : op.children) {
           RemoveUnusedColumns remove(*this, true);
-          auto& child = op.children[child_idx];
-
           if (entries.size() < setop.column_count) {
             // columns were cleared
             // push a projection under this child that references the required
@@ -959,16 +946,12 @@ void RemoveUnusedColumns::PruneOperator(
             }
             auto new_projection = std::make_unique<LogicalProjection>(
               binder.GenerateTableIndex(), std::move(expressions));
-            if (child->has_estimated_cardinality) {
-              new_projection->SetEstimatedCardinality(
-                child->estimated_cardinality);
-            }
-            new_projection->children.push_back(std::move(child));
-            op.children[child_idx] = std::move(new_projection);
+            new_projection->PutOnTopOf(std::move(child));
+            child = std::move(new_projection);
           }
 
           // now visit the child
-          remove.VisitOperator(op.children[child_idx]);
+          remove.VisitOperator(child);
         }
         setop.column_count = entries.size();
         return;
@@ -1098,7 +1081,7 @@ void RemoveUnusedColumns::PruneOperator(
       }
       cte_map_entry.expected_readers.insert(readers->second.begin(),
                                             readers->second.end());
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
         irs::containers::FlatHashSet<TableIndex> expected_readers;
         GatherCTEScans(cte.table_index, *cte.children[1], expected_readers);
@@ -1133,9 +1116,9 @@ void RemoveUnusedColumns::PruneOperator(
         cte_map_entry.expected_readers == cte_map_entry.seen_readers;
       if (!have_seen_all_readers) {
         // We did not traverse the entire plan. Something is wrong.
-        throw InternalException(
-          "CTE pruning did not traverse the entire plan. This is a bug in the "
-          "optimizer.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("CTE pruning did not traverse the entire plan. "
+                                "This is a bug in the optimizer."));
       }
 
       // A CTE whose own output exposes its readers' bindings has no projection
@@ -1171,7 +1154,8 @@ void RemoveUnusedColumns::PruneOperator(
         RemoveUnusedColumns lhs_child_analyzer(*this, false);
         for (auto column_idx : referenced_columns_in_rhs) {
           if (column_idx.GetIndex() >= bindings.size()) {
-            throw InternalException("CTE liveness column is out of range");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("CTE liveness column is out of range"));
           }
           lhs_child_analyzer.column_references.emplace(
             bindings[column_idx.GetIndex()], ReferencedColumn());
@@ -1196,19 +1180,19 @@ void RemoveUnusedColumns::PruneOperator(
           }
         }
 
-        auto projection = std::make_unique<LogicalProjection>(
-          binder.GenerateTableIndex(), std::move(expressions));
-        projection->children.push_back(std::move(cte.children[0]));
-        cte.children[0] = std::move(projection);
+        cte.children[0] = std::make_unique<LogicalProjection>(
+          binder.GenerateTableIndex(), std::move(expressions),
+          std::move(cte.children[0]));
 
         lhs_child_optimizer.VisitOperator(cte.children[0]);
 
         auto& pending = root.pending_cte_ref_pruning;
         if (root.cte_region && root.active_secure_views.empty()) {
-          if (pending.find(cte.table_index) == pending.end()) {
+          if (pending
+                .try_emplace(cte.table_index,
+                             std::move(referenced_columns_in_rhs))
+                .second) {
             ApplySecureViewReplacements();
-            pending.emplace(cte.table_index,
-                            std::move(referenced_columns_in_rhs));
             return;
           }
           PruneCTEReferences(*root.cte_region, pending, false);
@@ -1236,8 +1220,9 @@ void RemoveUnusedColumns::PruneOperator(
         if (allow_missing_cte_references) {
           break;
         }
-        throw InternalException(
-          "Could not find CTE definition for CTE reference");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Could not find CTE definition for CTE reference"));
       }
       auto& cte_entry = it->second;
       auto& referenced_columns = cte_entry.column_references;
@@ -1277,16 +1262,9 @@ void RemoveUnusedColumns::PruneOperator(
 
   if (!analyze && (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
                    op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN)) {
-    auto& comp_join = downCast<LogicalComparisonJoin>(op);
     // after removing duplicate columns we may have duplicate join conditions
     // (if the join graph is cyclical)
-    std::vector<JoinCondition> unique_conditions;
-    for (auto& cond : comp_join.conditions) {
-      if (!IsDuplicateCondition(unique_conditions, cond)) {
-        unique_conditions.push_back(std::move(cond));
-      }
-    }
-    comp_join.conditions = std::move(unique_conditions);
+    RemoveDuplicateConditions(downCast<LogicalComparisonJoin>(op).conditions);
   }
 }
 
@@ -1312,7 +1290,7 @@ std::pair<column_index_set::iterator, idx_t> FindShortestMatchingPath(
     entry = all_paths.find(copy);
     if (entry != all_paths.end()) {
       //! Path found, we're done
-      return std::make_pair(entry, depth);
+      return {entry, depth};
     }
     if (!path_iter.get().HasChildren()) {
       break;
@@ -1330,14 +1308,14 @@ std::pair<column_index_set::iterator, idx_t> FindShortestMatchingPath(
     copy_iter = copy_iter.get().GetChildIndex(0);
     depth++;
   }
-  return std::make_pair(all_paths.end(), depth);
+  return {all_paths.end(), depth};
 }
 
 void RemoveUnusedColumns::WritePushdownExtractColumns(
   ReferencedColumn& col,
-  const std::function<
-    ProjectionIndex(const ColumnIndex& extract_path,
-                    optional_ptr<const LogicalType> cast_type)>& callback) {
+  absl::FunctionRef<ProjectionIndex(const ColumnIndex& extract_path,
+                                    optional_ptr<const LogicalType> cast_type)>
+    callback) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
   //! For each struct extract, replace the expression with a
   //! BoundColumnRefExpression The expression references a binding created for
@@ -1347,13 +1325,12 @@ void RemoveUnusedColumns::WritePushdownExtractColumns(
     //! BoundColumnRefExpression
     auto& full_path = struct_extract.extract_path;
 
-    auto res = FindShortestMatchingPath(col.unique_paths, full_path);
-    auto entry = res.first;
-    auto depth = res.second;
+    auto [entry, depth] = FindShortestMatchingPath(col.unique_paths, full_path);
+
     if (entry == col.unique_paths.end()) {
-      throw InternalException(
-        "This path wasn't found in the registered paths for this expression at "
-        "all!?");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("This path wasn't found in the registered paths "
+                              "for this expression at all!?"));
     }
     D_ASSERT(struct_extract.components.size() > depth);
     auto& component = struct_extract.components[depth];
@@ -1495,10 +1472,10 @@ void RemoveUnusedColumns::RewriteExpressions(
           optional_ptr<const LogicalType> cast_type) -> ProjectionIndex {
         ColumnIndex full_path(i);
         full_path.AddChildIndex(extract_path);
-        auto new_binding_entry = new_bindings.find(full_path);
-        if (new_binding_entry != new_bindings.end()) {
+        const auto [new_binding, is_new] = new_bindings.try_emplace(full_path);
+        if (!is_new) {
           // already exists - emit it directly
-          return new_binding_entry->second;
+          return new_binding->second;
         }
         // binding does not exist - create it
         auto target = colref.Copy();
@@ -1516,10 +1493,9 @@ void RemoveUnusedColumns::RewriteExpressions(
                              std::move(new_extract));
         }
 
-        auto new_binding_idx =
+        new_binding->second =
           ColumnBinding::PushExpression(expressions, std::move(new_extract));
-        new_bindings.emplace(full_path, new_binding_idx);
-        return new_binding_idx;
+        return new_binding->second;
       });
     for (; start < expressions.size(); start++) {
       VisitExpression(&expressions[start]);
@@ -1632,9 +1608,10 @@ void RemoveUnusedColumns::CheckPushdownExtract(LogicalOperator& op) {
       return;
     }
     default:
-      throw InternalException(
-        "CheckPushdownExtract not supported for LogicalOperatorType::%s",
-        magic_enum::enum_name(op.type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("CheckPushdownExtract not supported for LogicalOperatorType::",
+                magic_enum::enum_name(op.type)));
   }
 }
 
@@ -1669,8 +1646,6 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   std::vector<ProjectionIndex> original_ids;
   //! Map of column index to binding, for pushed down struct extracts
   column_index_map<ProjectionIndex> child_map;
-  //! Created bindings per original_column (for pushdown extract verification)
-  irs::containers::FlatHashMap<idx_t, idx_t> created_bindings;
 
   // Create "selection vector" that contains all indices of the old 'column_ids'
   // of the LogicalGet
@@ -1744,8 +1719,9 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     auto entry =
       column_references.find(ColumnBinding(get.table_index, col_sel_idx));
     if (entry == column_references.end()) {
-      throw InternalException(
-        "RemoveUnusedColumns - could not find referenced column");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("RemoveUnusedColumns - could not find referenced column"));
     }
     if (entry->second.child_columns.empty() ||
         entry->second.supports_pushdown_extract !=
@@ -1776,14 +1752,9 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         ColumnIndex new_index(struct_column_index, {extract_path});
         new_index.SetPushdownExtractType(column_type, cast_type);
 
-        auto column_binding_index = new_column_ids.size();
-        auto child_entry = child_map.find(new_index);
-        if (child_entry == child_map.end()) {
-          //! Adds the binding for the child only if it doesn't exist yet
-          child_entry =
-            child_map.emplace(new_index, column_binding_index).first;
-          created_bindings[new_index.GetPrimaryIndex()]++;
-
+        const auto [child_entry, is_new] =
+          child_map.try_emplace(new_index, new_column_ids.size());
+        if (is_new) {
           new_column_ids.emplace_back(std::move(new_index));
           original_ids.emplace_back(col_sel_idx);
         }
@@ -1818,7 +1789,9 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     for (auto& entry : get.table_filters) {
       auto it = old_to_new_pos.find(entry.GetIndex());
       if (it == old_to_new_pos.end()) {
-        throw InternalException("RemoveUnusedColumns: removed a filter column");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("RemoveUnusedColumns: removed a filter column"));
       }
       remapped_filters.PushFilter(it->second, entry.TakeFilter());
     }
@@ -1830,8 +1803,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
       for (auto& column_index : remapped_filter->column_indexes) {
         auto it = old_to_new_pos.find(column_index);
         if (it == old_to_new_pos.end()) {
-          throw InternalException(
-            "RemoveUnusedColumns: removed a multi-column filter column");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "RemoveUnusedColumns: removed a multi-column filter column"));
         }
         column_index = it->second;
       }
@@ -1860,7 +1835,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     for (auto col : filtered_original_ids) {
       for (; col_idx < original_ids.size(); col_idx++) {
         if (original_ids[col_idx] == col) {
-          get.projection_ids.push_back(ProjectionIndex(col_idx));
+          get.projection_ids.emplace_back(col_idx);
         } else if (original_ids[col_idx] > col) {
           break;
         }
@@ -1911,11 +1886,6 @@ CTERefPruner::CTERefPruner(
   own_referenced_columns.emplace(cte_index, columns);
 }
 
-CTERefPruner::CTERefPruner(
-  const irs::containers::FlatHashMap<
-    TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& columns)
-  : referenced_columns(columns) {}
-
 void CTERefPruner::VisitOperator(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
     auto& cte_ref = downCast<LogicalCTERef>(op);
@@ -1940,8 +1910,7 @@ void CTERefPruner::VisitOperator(LogicalOperator& op) {
           ColumnBinding source_binding(cte_ref.table_index, ProjectionIndex(i));
           ColumnBinding target_binding(cte_ref.table_index,
                                        ProjectionIndex(i - skipped));
-          binding_replacements.push_back(
-            ReplacementBinding(source_binding, target_binding));
+          binding_replacements.emplace_back(source_binding, target_binding);
           projection_map_replacements[source_binding] = {target_binding};
         }
       } else {
@@ -1965,77 +1934,21 @@ void CTERefPruner::VisitOperator(LogicalOperator& op) {
   VisitOperatorExpressions(op);
 }
 
-bool BaseColumnPruner::HandleStructExtract(
-  std::unique_ptr<Expression>& expr_p,
+bool BaseColumnPruner::HandleFieldExtract(
+  std::unique_ptr<Expression>& expr_p, ColumnIndex field,
   optional_ptr<BoundColumnRefExpression>& colref,
   std::reference_wrapper<ColumnIndex>& path_ref,
   std::vector<ReferencedExtractComponent>& expressions) {
-  auto& function = downCast<BoundFunctionExpression>(*expr_p);
-  auto& child = function.GetChildrenMutable()[0];
-  D_ASSERT(child->GetReturnType().id() == LogicalTypeId::STRUCT);
-  auto& bind_data = downCast<StructExtractBindData>(*function.BindInfo());
-  // struct extract, check if left child is a bound column ref
+  auto& child =
+    downCast<BoundFunctionExpression>(*expr_p).GetChildrenMutable()[0];
   if (child->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    // column reference - check if it is a struct
-    auto& ref = downCast<BoundColumnRefExpression>(*child);
-    if (ref.GetReturnType().id() != LogicalTypeId::STRUCT) {
-      return false;
-    }
-    colref = &ref;
-    auto& path = path_ref.get();
-    path.AddChildIndex(ColumnIndex(bind_data.index));
-    path_ref = path.GetChildIndex(0);
-    expressions.emplace_back(expr_p);
-    return true;
-  }
-  // not a column reference - try to handle this recursively
-  if (!HandleExtractRecursive(child, colref, path_ref, expressions)) {
+    colref = &downCast<BoundColumnRefExpression>(*child);
+  } else if (!HandleExtractRecursive(child, colref, path_ref, expressions)) {
+    // not a column reference - and not an extract from one either
     return false;
   }
   auto& path = path_ref.get();
-  path.AddChildIndex(ColumnIndex(bind_data.index));
-  path_ref = path.GetChildIndex(0);
-
-  expressions.emplace_back(expr_p);
-  return true;
-}
-
-bool BaseColumnPruner::HandleVariantExtract(
-  std::unique_ptr<Expression>& expr_p,
-  optional_ptr<BoundColumnRefExpression>& colref,
-  std::reference_wrapper<ColumnIndex>& path_ref,
-  std::vector<ReferencedExtractComponent>& expressions) {
-  auto& function = downCast<BoundFunctionExpression>(*expr_p);
-  auto& child = function.GetChildrenMutable()[0];
-  D_ASSERT(child->GetReturnType().id() == LogicalTypeId::VARIANT);
-  auto& bind_data = downCast<VariantExtractBindData>(*function.BindInfo());
-  if (bind_data.component.lookup_mode != VariantChildLookupMode::BY_KEY) {
-    //! We don't push down variant extract on ARRAY values
-    return false;
-  }
-  // variant extract, check if left child is a bound column ref
-  if (child->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    // column reference - check if it is a variant
-    auto& ref = downCast<BoundColumnRefExpression>(*child);
-    if (ref.GetReturnType().id() != LogicalTypeId::VARIANT) {
-      return false;
-    }
-    colref = &ref;
-
-    auto& path = path_ref.get();
-    path.AddChildIndex(ColumnIndex(bind_data.component.key));
-    path_ref = path.GetChildIndex(0);
-
-    expressions.emplace_back(expr_p);
-    return true;
-  }
-  // not a column reference - try to handle this recursively
-  if (!HandleExtractRecursive(child, colref, path_ref, expressions)) {
-    return false;
-  }
-
-  auto& path = path_ref.get();
-  path.AddChildIndex(ColumnIndex(bind_data.component.key));
+  path.AddChildIndex(std::move(field));
   path_ref = path.GetChildIndex(0);
 
   expressions.emplace_back(expr_p);
@@ -2065,9 +1978,19 @@ bool BaseColumnPruner::HandleExtractRecursive(
   auto child_type = child->GetReturnType().id();
   switch (child_type) {
     case LogicalTypeId::STRUCT:
-      return HandleStructExtract(expr_p, colref, path_ref, expressions);
-    case LogicalTypeId::VARIANT:
-      return HandleVariantExtract(expr_p, colref, path_ref, expressions);
+      return HandleFieldExtract(
+        expr_p,
+        ColumnIndex(
+          downCast<StructExtractBindData>(*function.BindInfo()).index),
+        colref, path_ref, expressions);
+    case LogicalTypeId::VARIANT: {
+      const auto& component =
+        downCast<VariantExtractBindData>(*function.BindInfo()).component;
+      //! We don't push down variant extract on ARRAY values
+      return component.lookup_mode == VariantChildLookupMode::BY_KEY &&
+             HandleFieldExtract(expr_p, ColumnIndex(component.key), colref,
+                                path_ref, expressions);
+    }
     default:
       return false;
   }
@@ -2138,28 +2061,21 @@ void BaseColumnPruner::MergeChildColumns(
   current_child_columns.push_back(std::move(new_child_column));
 }
 
-void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
-                                  ColumnIndex child_column) {
-  auto entry = column_references.find(col.Binding());
-  if (entry == column_references.end()) {
-    // column not referenced yet - add a binding to it entirely
-    ReferencedColumn column;
-    column.bindings.push_back(col);
+ReferencedColumn& BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
+                                               ColumnIndex child_column) {
+  const auto [entry, is_new] = column_references.try_emplace(col.Binding());
+  auto& column = entry->second;
+  column.bindings.push_back(col);
+  if (is_new) {
     column.child_columns.push_back(std::move(child_column));
-    entry = column_references
-              .emplace(std::make_pair(col.Binding(), std::move(column)))
-              .first;
   } else {
-    // column reference already exists - check add the binding
-    auto& column = entry->second;
-    column.bindings.push_back(col);
-
     MergeChildColumns(column.child_columns, child_column);
   }
   if (mode == BaseColumnPrunerMode::DISABLE_PUSHDOWN_EXTRACT) {
     //! Any child referenced after this mode is set disables PUSHDOWN_EXTRACT
-    entry->second.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
+    column.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
   }
+  return column;
 }
 
 void ReferencedColumn::AddPath(const ColumnIndex& path) {
@@ -2197,16 +2113,9 @@ void ReferencedColumn::AddPath(const ColumnIndex& path) {
 void BaseColumnPruner::AddBinding(
   BoundColumnRefExpression& col, ColumnIndex child_column,
   const std::vector<ReferencedExtractComponent>& parent) {
-  AddBinding(col, child_column);
-  auto entry = column_references.find(col.Binding());
-  if (entry == column_references.end()) {
-    throw InternalException(
-      "ColumnBinding for the col was somehow not added by the previous step?");
-  }
-  auto& referenced_column = entry->second;
   //! Save a reference to the top-level struct extract, so we can potentially
   //! replace it later
-  D_ASSERT(!referenced_column.bindings.empty());
+  auto& referenced_column = AddBinding(col, child_column);
 
   //! NOTE: this path does not contain the column index of the root,
   //! i.e 's.a' will just be a ColumnIndex with the index of 'a', without
@@ -2217,17 +2126,10 @@ void BaseColumnPruner::AddBinding(
 }
 
 void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col) {
-  auto entry = column_references.find(col.Binding());
-  if (entry == column_references.end()) {
-    // column not referenced yet - add a binding to it entirely
-    column_references[col.Binding()].bindings.push_back(col);
-  } else {
-    // column reference already exists - add the binding and clear any
-    // sub-references
-    auto& column = entry->second;
-    column.bindings.push_back(col);
-    column.child_columns.clear();
-  }
+  // the whole column is referenced - clear any sub-references
+  auto& column = column_references[col.Binding()];
+  column.bindings.push_back(col);
+  column.child_columns.clear();
 }
 
 static bool TryGetCastChild(std::unique_ptr<Expression>& expr,
@@ -2285,8 +2187,9 @@ std::unique_ptr<Expression> BaseColumnPruner::VisitReplace(
   BoundReferenceExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
   // BoundReferenceExpression should not be used here yet, they only belong in
   // the physical plan
-  throw InternalException(
-    "BoundReferenceExpression should not be used here yet!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("BoundReferenceExpression should not be used here yet!"));
 }
 
 }  // namespace duckdb

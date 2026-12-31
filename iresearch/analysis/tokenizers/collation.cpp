@@ -43,19 +43,21 @@ std::string CollationName(const duckdb::text::Locale& locale) {
 }  // namespace
 
 CollationTokenizer::CollationTokenizer(const Options& options)
-  : TypedTokenizer{kTraits}, _collator{CollationName(options.locale)} {}
+  : TypedTokenizer{kTraits},
+    _collator{duckdb::collation::Collator::Get(CollationName(options.locale))} {
+}
 
 template<TokenLayout Layout, typename Sink>
 bool CollationTokenizer::DoFill(duckdb::string_t raw, Sink& sink) {
-  _collator.GetSortKey(raw.GetData(), raw.GetSize(), _buffer);
-  const auto size = _buffer.key.size() - 1;
-  if (size > std::numeric_limits<uint32_t>::max()) [[unlikely]] {
+  const auto key =
+    _collator.GetSortKey({raw.GetData(), raw.GetSize()}, _buffer);
+  if (key.size() > std::numeric_limits<uint32_t>::max()) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("collate_tokens: the collation key of a ",
                             raw.GetSize(), "-byte value exceeds the limit of ",
                             std::numeric_limits<uint32_t>::max(), " bytes"));
   }
-  sink.template Emit<Layout>(_buffer.key.data(), static_cast<uint32_t>(size));
+  sink.template Emit<Layout>(key.data(), static_cast<uint32_t>(key.size()));
   return true;
 }
 

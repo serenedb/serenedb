@@ -12,8 +12,11 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
+#include <absl/numeric/int128.h>
 
+#include <bit>
 #include <limits>
+#include <utility>
 
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -41,53 +44,27 @@ struct interval_t {  // NOLINT
   inline bool IsNormalized() const;
   inline interval_t Normalize() const;
 
-  inline bool operator==(const interval_t& right) const {
-    // Quick equality check
-    const auto& left = *this;
-    if (left.months == right.months && left.days == right.days &&
-        left.micros == right.micros) {
-      return true;
-    }
+  //! What intervals are compared by: a month counts as 30 days and a day as 24
+  //! hours
+  inline absl::int128 TotalMicros() const;
 
-    int64_t lmonths, ldays, lmicros;
-    int64_t rmonths, rdays, rmicros;
-    left.Normalize(lmonths, ldays, lmicros);
-    right.Normalize(rmonths, rdays, rmicros);
-
-    return lmonths == rmonths && ldays == rdays && lmicros == rmicros;
+  bool operator==(const interval_t& right) const {
+    return std::bit_cast<absl::uint128>(*this) ==
+             std::bit_cast<absl::uint128>(right) ||
+           TotalMicros() == right.TotalMicros();
   }
 
-  inline bool operator>(const interval_t& right) const {
-    const auto& left = *this;
-    int64_t lmonths, ldays, lmicros;
-    int64_t rmonths, rdays, rmicros;
-    left.Normalize(lmonths, ldays, lmicros);
-    right.Normalize(rmonths, rdays, rmicros);
-
-    if (lmonths > rmonths) {
-      return true;
-    } else if (lmonths < rmonths) {
-      return false;
-    }
-    if (ldays > rdays) {
-      return true;
-    } else if (ldays < rdays) {
-      return false;
-    }
-    return lmicros > rmicros;
+  bool operator>(const interval_t& right) const {
+    return TotalMicros() > right.TotalMicros();
   }
 
-  inline bool operator<(const interval_t& right) const { return right > *this; }
+  bool operator<(const interval_t& right) const { return right > *this; }
 
-  inline bool operator<=(const interval_t& right) const {
-    return !(*this > right);
-  }
+  bool operator<=(const interval_t& right) const { return !(*this > right); }
 
-  inline bool operator>=(const interval_t& right) const {
-    return !(*this < right);
-  }
+  bool operator>=(const interval_t& right) const { return !(*this < right); }
 
-  inline bool IsFinite() const { return true; }
+  bool IsFinite() const { return true; }
 
   // Serialization
   void Serialize(Serializer& serializer) const;
@@ -129,7 +106,6 @@ class Interval {
   static constexpr const int32_t SECS_PER_HOUR =
     SECS_PER_MINUTE * MINS_PER_HOUR;
   static constexpr const int32_t SECS_PER_DAY = SECS_PER_HOUR * HOURS_PER_DAY;
-  static constexpr const int32_t SECS_PER_WEEK = SECS_PER_DAY * DAYS_PER_WEEK;
 
   static constexpr const int64_t MICROS_PER_MSEC = 1000;
   static constexpr const int64_t MICROS_PER_SEC =
@@ -154,7 +130,6 @@ class Interval {
   static constexpr const int64_t NANOS_PER_HOUR =
     NANOS_PER_MINUTE * MINS_PER_HOUR;
   static constexpr const int64_t NANOS_PER_DAY = NANOS_PER_HOUR * HOURS_PER_DAY;
-  static constexpr const int64_t NANOS_PER_WEEK = NANOS_PER_DAY * DAYS_PER_WEEK;
 
  public:
   //! Convert a string to an interval object
@@ -194,7 +169,15 @@ class Interval {
   static int64_t GetMilli(const interval_t& val);
 
   //! Get Interval in microseconds
-  static bool TryGetMicro(const interval_t& val, int64_t& micros);
+  static bool TryGetMicro(const interval_t& val, int64_t& micros) {
+    int64_t months = 0;
+    int64_t days = 0;
+    return !__builtin_mul_overflow(int64_t{val.months}, MICROS_PER_MONTH,
+                                   &months) &&
+           !__builtin_mul_overflow(int64_t{val.days}, MICROS_PER_DAY, &days) &&
+           !__builtin_add_overflow(val.micros, months, &micros) &&
+           !__builtin_add_overflow(micros, days, &micros);
+  }
   static int64_t GetMicro(const interval_t& val);
 
   //! Get Interval in Nanoseconds
@@ -215,12 +198,12 @@ class Interval {
     int64_t delta_us = 0;
     if (__builtin_sub_overflow(timestamp_1.value, timestamp_2.value,
                                &delta_us)) {
-      ThrowDifferenceRange();
+      ThrowOutOfRange();
     }
     return FromMicro(delta_us);
   }
   [[noreturn, gnu::noinline]] static void ThrowInfiniteDifference();
-  [[noreturn, gnu::noinline]] static void ThrowDifferenceRange();
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
 
   //! Returns the inverted interval
   static interval_t Invert(interval_t interval) {
@@ -258,14 +241,15 @@ class Interval {
   //! modify the date by the overflow. For example if we go from 23:00 to 02:00,
   //! we add a day to the date
   static dtime_t Add(dtime_t left, interval_t right, date_t& date);
-  static dtime_tz_t Add(dtime_tz_t left, interval_t right, date_t& date);
+  static dtime_tz_t Add(dtime_tz_t left, interval_t right, date_t& date) {
+    return dtime_tz_t(Interval::Add(left.time(), right, date), left.offset());
+  }
 
   //! Comparison operators
-  inline static bool Equals(const interval_t& left, const interval_t& right) {
+  static bool Equals(const interval_t& left, const interval_t& right) {
     return left == right;
   }
-  inline static bool GreaterThan(const interval_t& left,
-                                 const interval_t& right) {
+  static bool GreaterThan(const interval_t& left, const interval_t& right) {
     return left > right;
   }
 };
@@ -345,20 +329,14 @@ interval_t interval_t::Normalize() const {
   return result;
 }
 
+absl::int128 interval_t::TotalMicros() const {
+  const auto total_days = months * Interval::DAYS_PER_MONTH + days;
+  return absl::int128{total_days} * Interval::MICROS_PER_DAY + micros;
+}
+
+template<typename H>
+H AbslHashValue(H state, const interval_t& value) {
+  return H::combine(std::move(state), value.TotalMicros());
+}
+
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::interval_t> {
-  size_t operator()(const duckdb::interval_t& val) const {
-    int64_t months, days, micros;
-    val.Normalize(months, days, micros);
-    using std::hash;
-
-    return hash<int32_t>{}(duckdb::UnsafeNumericCast<int32_t>(days)) ^
-           hash<int32_t>{}(duckdb::UnsafeNumericCast<int32_t>(months)) ^
-           hash<int64_t>{}(micros);
-  }
-};
-
-}  // namespace std

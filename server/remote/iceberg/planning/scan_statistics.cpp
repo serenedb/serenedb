@@ -33,10 +33,10 @@ std::optional<idx_t> IcebergScanStatistics::CountDataRows() const {
       continue;
     }
     auto& counts = data_manifests[i].entry.file.counts;
-    if (!counts || !counts->added_rows_count || !counts->existing_rows_count) {
+    if (!counts.added_rows_count || !counts.existing_rows_count) {
       return std::nullopt;
     }
-    count += *counts->added_rows_count + *counts->existing_rows_count;
+    count += *counts.added_rows_count + *counts.existing_rows_count;
   }
   return count;
 }
@@ -51,13 +51,13 @@ std::optional<idx_t> IcebergScanStatistics::EstimateCardinality() const {
       continue;
     }
     auto& counts = delete_manifests[i].entry.file.counts;
-    if (!counts || !counts->added_rows_count || !counts->existing_rows_count) {
+    if (!counts.added_rows_count || !counts.existing_rows_count) {
       return std::nullopt;
     }
     // Both added and existing delete files are live. Deletes can overlap, so
     // clamp the estimate at zero.
-    *cardinality -= std::min(*cardinality, *counts->added_rows_count);
-    *cardinality -= std::min(*cardinality, *counts->existing_rows_count);
+    *cardinality -= std::min(*cardinality, *counts.added_rows_count);
+    *cardinality -= std::min(*cardinality, *counts.existing_rows_count);
   }
   return cardinality;
 }

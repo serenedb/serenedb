@@ -12,6 +12,8 @@
 #include "server/planner/expression/comparison.hpp"
 
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/comparison/functions.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/planner/expression/function.hpp"
@@ -21,7 +23,6 @@ namespace duckdb {
 template<ExpressionType TYPE>
 void ComparisonFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
-  (void)state;
   const auto& left = args.data[0];
   const auto& right = args.data[1];
 
@@ -42,7 +43,8 @@ void ComparisonFunction(DataChunk& args, ExpressionState& state,
   } else if constexpr (TYPE == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
     VectorOperations::NotDistinctFrom(left, right, result);
   } else {
-    throw InternalException("Unknown comparison type!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unknown comparison type!"));
   }
 }
 
@@ -51,7 +53,6 @@ idx_t ComparisonSelect(DataChunk& args, ExpressionState& state,
                        optional_ptr<const SelectionVector> sel,
                        optional_ptr<SelectionVector> true_sel,
                        optional_ptr<SelectionVector> false_sel) {
-  (void)state;
   const auto& left = args.data[0];
   const auto& right = args.data[1];
   auto count = args.size();
@@ -81,13 +82,13 @@ idx_t ComparisonSelect(DataChunk& args, ExpressionState& state,
     return VectorOperations::NotDistinctFrom(left, right, sel, count, true_sel,
                                              false_sel);
   } else {
-    throw InternalException("Unknown comparison type!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unknown comparison type!"));
   }
 }
 
 template<ExpressionType TYPE>
 ExpressionType ComparisonGetExpressionType(FunctionToStringInput& input) {
-  (void)input;
   return TYPE;
 }
 
@@ -126,7 +127,8 @@ static ScalarFunction GetComparisonFunction(ExpressionType type) {
     case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
       return IsNotDistinctFromFun::GetFunction();
     default:
-      throw InternalException("Unknown comparison type!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown comparison type!"));
   }
 }
 
@@ -210,36 +212,19 @@ bool BoundComparisonExpression::IsComparison(const Expression& expr) {
   return IsComparison(expr.GetExpressionType());
 }
 
-const Expression& BoundComparisonExpression::Left(
+BoundComparisonExpression::Sides BoundComparisonExpression::ConstantOnTheRight(
   const BoundFunctionExpression& comparison_expr) {
-  return *comparison_expr.GetChildren()[0];
-}
-
-const Expression& BoundComparisonExpression::Right(
-  const BoundFunctionExpression& comparison_expr) {
-  return *comparison_expr.GetChildren()[1];
+  return ConstantOnTheRight(Left(comparison_expr), Right(comparison_expr),
+                            comparison_expr.GetExpressionType());
 }
 
 BoundComparisonExpression::Sides BoundComparisonExpression::ConstantOnTheRight(
-  const BoundFunctionExpression& comparison_expr) {
-  auto& left = Left(comparison_expr);
-  auto& right = Right(comparison_expr);
-  const auto type = comparison_expr.GetExpressionType();
+  const Expression& left, const Expression& right, ExpressionType type) {
   if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
       right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return {right, left, FlipComparisonExpression(type)};
   }
   return {left, right, type};
-}
-
-std::unique_ptr<Expression>& BoundComparisonExpression::LeftMutable(
-  BoundFunctionExpression& comparison_expr) {
-  return comparison_expr.GetChildrenMutable()[0];
-}
-
-std::unique_ptr<Expression>& BoundComparisonExpression::RightMutable(
-  BoundFunctionExpression& comparison_expr) {
-  return comparison_expr.GetChildrenMutable()[1];
 }
 
 void BoundComparisonExpression::SetType(

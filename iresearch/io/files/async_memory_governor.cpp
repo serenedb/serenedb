@@ -47,10 +47,6 @@ ManagedAsyncMemoryGovernor::ManagedAsyncMemoryGovernor(
 
 ManagedAsyncMemoryGovernor::~ManagedAsyncMemoryGovernor() = default;
 
-bool ManagedAsyncMemoryGovernor::IsActive() const {
-  return memory_state != nullptr;
-}
-
 void ManagedAsyncMemoryGovernor::UpdateReservation(
   idx_t current_pending_bytes) {
   if (!memory_state || current_pending_bytes == 0) {

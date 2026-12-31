@@ -20,6 +20,8 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -69,7 +71,8 @@ PhysicalIEJoin::PhysicalIEJoin(
         sense = i ? OrderType::DESCENDING : OrderType::ASCENDING;
         break;
       default:
-        throw NotImplementedException("Unimplemented join type for IEJoin");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented join type for IEJoin"));
     }
     lhs_orders.emplace_back(sense, OrderByNullType::NULLS_LAST,
                             std::move(left));
@@ -84,14 +87,6 @@ PhysicalIEJoin::PhysicalIEJoin(
   }
 }
 
-PhysicalIEJoin::PhysicalIEJoin(PhysicalPlan& physical_plan,
-                               LogicalComparisonJoin& op,
-                               PhysicalOperator& left, PhysicalOperator& right,
-                               std::vector<JoinCondition> cond,
-                               JoinType join_type, idx_t estimated_cardinality)
-  : PhysicalIEJoin(physical_plan, op, left, right, std::move(cond), join_type,
-                   estimated_cardinality, nullptr) {}
-
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
@@ -102,8 +97,7 @@ class IEJoinGlobalState : public GlobalSinkState {
   using GlobalSortedTable = PhysicalRangeJoin::GlobalSortedTable;
 
  public:
-  IEJoinGlobalState(ClientContext& context, const PhysicalIEJoin& op)
-    : child(1) {
+  IEJoinGlobalState(ClientContext& context, const PhysicalIEJoin& op) {
     tables.resize(2);
     const auto& lhs = op.children[0].get();
     tables[0] = std::make_unique<GlobalSortedTable>(
@@ -115,10 +109,7 @@ class IEJoinGlobalState : public GlobalSinkState {
       context, std::span(op.rhs_orders).first(1), rhs.GetTypes(), op,
       rhs.estimated_cardinality);
 
-    if (op.filter_pushdown) {
-      skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
-      global_filter_state = op.filter_pushdown->GetGlobalState(context, op);
-    }
+    global_filter_state = op.GlobalFilterState(context);
   }
 
   void Sink(ExecutionContext& context, DataChunk& input,
@@ -135,15 +126,13 @@ class IEJoinGlobalState : public GlobalSinkState {
     D_ASSERT(child < tables.size());
     tables[child]->Materialize(pipeline, event);
     child = child ? 0 : 2;
-    skip_filter_pushdown = true;
+    global_filter_state.reset();
   }
 
-  //! Should we not bother pushing down filters?
-  bool skip_filter_pushdown = false;
   //! The two input tables (IEJoin materialises both sides)
   std::vector<std::unique_ptr<GlobalSortedTable>> tables;
   //! The child that is being materialised (right/1 then left/0)
-  size_t child;
+  size_t child{1};
   //! The global filter states to push down (if any)
   std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 };
@@ -155,10 +144,7 @@ class IEJoinLocalState : public LocalSinkState {
   IEJoinLocalState(ExecutionContext& context, const PhysicalRangeJoin& op,
                    IEJoinGlobalState& gstate)
     : table(context, *gstate.tables[gstate.child], gstate.child) {
-    if (op.filter_pushdown) {
-      local_filter_state =
-        op.filter_pushdown->GetLocalState(*gstate.global_filter_state);
-    }
+    local_filter_state = op.LocalFilterState(gstate.global_filter_state.get());
   }
 
   //! The local sort state
@@ -197,7 +183,7 @@ SinkResultType PhysicalIEJoin::Sink(ExecutionContext& context, DataChunk& chunk,
 
   gstate.Sink(context, chunk, lstate);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Sink(lstate.table.join_keys.keys,
                           *lstate.local_filter_state);
   }
@@ -210,12 +196,10 @@ SinkCombineResultType PhysicalIEJoin::Combine(
   auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
   auto& lstate = downCast<IEJoinLocalState>(input.local_state);
   gstate.tables[gstate.child]->Combine(context, lstate.table);
-  auto& client_profiler = QueryProfiler::Get(context.client);
 
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
+  QueryProfiler::FlushOperator(context, *this);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Combine(*gstate.global_filter_state,
                              *lstate.local_filter_state);
   }
@@ -230,7 +214,7 @@ SinkFinalizeType PhysicalIEJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& client,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (gstate.global_filter_state) {
     filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
   }
   auto& table = *gstate.tables[gstate.child];
@@ -257,17 +241,6 @@ SinkFinalizeType PhysicalIEJoin::Finalize(
   gstate.Materialize(pipeline, event);
 
   return res;
-}
-
-//===--------------------------------------------------------------------===//
-// Operator
-//===--------------------------------------------------------------------===//
-OperatorResultType PhysicalIEJoin::ExecuteInternal(ExecutionContext& context,
-                                                   DataChunk& input,
-                                                   DataChunk& chunk,
-                                                   GlobalOperatorState& gstate,
-                                                   OperatorState& state) const {
-  return OperatorResultType::FINISHED;
 }
 
 //===--------------------------------------------------------------------===//
@@ -481,9 +454,7 @@ class IEJoinLocalSourceState : public LocalSourceState {
       left_executor(client),
       right_executor(client),
       simple_sel(STANDARD_VECTOR_SIZE),
-      pred_executor(client),
-      left_matches(nullptr),
-      right_matches(nullptr)
+      pred_executor(client)
 
   {
     auto& op = gsource.op;
@@ -673,8 +644,8 @@ class IEJoinLocalSourceState : public LocalSourceState {
   std::vector<idx_t> outer_sel;
   idx_t outer_idx;
   idx_t outer_count;
-  bool* left_matches;
-  bool* right_matches;
+  bool* left_matches{nullptr};
+  bool* right_matches{nullptr};
 
   //! Simple Joins
   idx_t anti_lsel = 0;
@@ -911,9 +882,9 @@ void IEJoinLocalSourceState::ExecuteTask(ExecutionContext& context,
       ResolveInnerJoin(context, result);
       break;
     case IEJoinSourceStage::OUTER:
-      if (left_matches != nullptr) {
+      if (left_matches) {
         ExecuteLeftTask(context, result);
-      } else if (right_matches != nullptr) {
+      } else if (right_matches) {
         ExecuteRightTask(context, result);
       }
       break;
@@ -947,7 +918,8 @@ void IEJoinLocalSourceState::ResolveInnerJoin(ExecutionContext& context,
       ResolveComplexJoin(context, result);
       break;
     default:
-      throw NotImplementedException("Unimplemented join type for IEJoin!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented join type for IEJoin!"));
   }
 
   if (result.size() == 0) {
@@ -1749,8 +1721,8 @@ void PhysicalIEJoin::BuildPipelines(Pipeline& current,
                                     MetaPipeline& meta_pipeline) {
   D_ASSERT(children.size() == 2);
   if (meta_pipeline.HasRecursiveCTE()) {
-    throw NotImplementedException(
-      "IEJoins are not supported in recursive CTEs yet");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("IEJoins are not supported in recursive CTEs yet"));
   }
   op_state.reset();
   sink_state.reset();

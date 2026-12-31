@@ -15,12 +15,19 @@
 #include <vector>
 
 #include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/types/blob.hpp"
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
-#include "iresearch/types/operator/coarsen_timestamp.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -50,7 +57,7 @@ static bool StringEnumCastLoop(const VectorIterator<string_t>& source_data,
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? CastExceptionText<string_t>(source_val, result_type)
           : std::string(),
-        result_data, i, vector_cast_data);
+        result_data, i, vector_cast_data, ERRCODE_INVALID_TEXT_REPRESENTATION);
     } else {
       result_data[i] = UnsafeNumericCast<T>(pos);
     }
@@ -82,16 +89,18 @@ struct VectorTextParseOperator {
   static RESULT_TYPE Operation(const INPUT_TYPE& input, ValidityMask& mask,
                                idx_t idx, VectorTryCastData& data) {
     RESULT_TYPE output;
-    if (TextParse::Number<FORM>(input.GetData(), input.GetSize(),
-                                TextParse::Limit(input), '.', output)
-          .Ok()) [[likely]] {
+    const auto parsed = TextParse::Number<FORM>(
+      input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output);
+    if (parsed.Ok()) [[likely]] {
       return output;
     }
     return HandleVectorCastError::Operation<RESULT_TYPE>(
       HandleVectorCastError::NeedsMessage(data)
         ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input)
         : std::string(),
-      mask, idx, data);
+      mask, idx, data,
+      parsed.OutOfRange() ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
+                          : ERRCODE_INVALID_TEXT_REPRESENTATION);
   }
 };
 
@@ -103,63 +112,6 @@ static bool StringParseCast(Vector& source, Vector& result, idx_t count,
       string_t, T, VectorTextParseOperator<decltype(form)>>(source, result,
                                                             count, parameters);
   });
-}
-
-static BoundCastInfo VectorStringCastNumericSwitch(BindCastInput& input,
-                                                   const LogicalType& source,
-                                                   const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::ENUM: {
-      switch (target.InternalType()) {
-        case PhysicalType::UINT8:
-          return StringEnumCast<uint8_t>;
-        case PhysicalType::UINT16:
-          return StringEnumCast<uint16_t>;
-        case PhysicalType::UINT32:
-          return StringEnumCast<uint32_t>;
-        default:
-          throw InternalException(
-            "ENUM can only have unsigned integers (except UINT64) as physical "
-            "types");
-      }
-    }
-    case LogicalTypeId::BOOLEAN:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastStrictLoop<string_t, bool, duckdb::TryCast>);
-    case LogicalTypeId::TINYINT:
-      return BoundCastInfo(&StringParseCast<int8_t>);
-    case LogicalTypeId::SMALLINT:
-      return BoundCastInfo(&StringParseCast<int16_t>);
-    case LogicalTypeId::INTEGER:
-      return BoundCastInfo(&StringParseCast<int32_t>);
-    case LogicalTypeId::BIGINT:
-      return BoundCastInfo(&StringParseCast<int64_t>);
-    case LogicalTypeId::UTINYINT:
-      return BoundCastInfo(&StringParseCast<uint8_t>);
-    case LogicalTypeId::USMALLINT:
-      return BoundCastInfo(&StringParseCast<uint16_t>);
-    case LogicalTypeId::UINTEGER:
-      return BoundCastInfo(&StringParseCast<uint32_t>);
-    case LogicalTypeId::UBIGINT:
-      return BoundCastInfo(&StringParseCast<uint64_t>);
-    case LogicalTypeId::HUGEINT:
-      return BoundCastInfo(&StringParseCast<hugeint_t>);
-    case LogicalTypeId::UHUGEINT:
-      return BoundCastInfo(&StringParseCast<uhugeint_t>);
-    case LogicalTypeId::FLOAT:
-      return BoundCastInfo(&StringParseCast<float>);
-    case LogicalTypeId::DOUBLE:
-      return BoundCastInfo(&StringParseCast<double>);
-    case LogicalTypeId::INTERVAL:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, interval_t,
-                                             duckdb::TryCastErrorMessage>);
-    case LogicalTypeId::DECIMAL:
-      return BoundCastInfo(&VectorCastHelpers::ToDecimalCast<string_t>);
-    default:
-      return DefaultCasts::TryVectorNullCast;
-  }
 }
 
 //===--------------------------------------------------------------------===//
@@ -181,18 +133,50 @@ struct StringToListBoundCastData : public ListBoundCastData {
 
 static constexpr idx_t PARTS_PER_ROW = 4;
 
+template<typename PARTS_OF>
+static bool CastParts(const BoundCastInfo& cast,
+                      optional_ptr<FunctionLocalState> local_state,
+                      Vector& texts, Vector& values, idx_t total,
+                      Vector& result, idx_t count, bool fails_row,
+                      CastParameters& parameters, PARTS_OF&& parts_of) {
+  CastParameters part_parameters(parameters, cast.GetCastData(), local_state);
+  if (cast.Cast(texts, values, total, part_parameters)) {
+    return true;
+  }
+  if (!fails_row) {
+    return false;
+  }
+  const auto text_validity = texts.Validity();
+  const auto value_validity = values.Validity();
+  const auto& rows = FlatVector::Validity(result);
+  for (idx_t row = 0; row < count; row++) {
+    if (!rows.RowIsValid(row)) {
+      continue;
+    }
+    const list_entry_t parts = parts_of(row);
+    for (auto part = parts.offset; part < parts.offset + parts.length; part++) {
+      if (text_validity.IsValid(part) && !value_validity.IsValid(part)) {
+        FlatVector::SetNull(result, row, true);
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 template<bool CUSTOM_DELIMITER>
 static bool SplitListParts(const string_t& input, idx_t& child_end,
                            Vector& child, const CastParameters& parameters) {
-  if (CUSTOM_DELIMITER) {
+  if constexpr (CUSTOM_DELIMITER) {
     return VectorStringToList::SplitStringList(
       input,
       downCast<StringToListBoundCastData>(*parameters.cast_data)
         .array_delimiter,
       child_end, child, parameters);
+  } else {
+    return VectorStringToList::SplitStringList(input, child_end, child,
+                                               parameters);
   }
-  return VectorStringToList::SplitStringList(input, child_end, child,
-                                             parameters);
 }
 
 template<bool CUSTOM_DELIMITER>
@@ -228,8 +212,9 @@ static bool StringToListCastLoop(const Vector& source,
                          "' can't be cast to the destination type ",
                          result.GetType().ToString())
           : std::string();
-      HandleVectorCastError::Operation<string_t>(error, result_mask, i,
-                                                 vector_cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        error, result_mask, i, vector_cast_data,
+        ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
     list_data[i].length =
       total -
@@ -240,35 +225,14 @@ static bool StringToListCastLoop(const Vector& source,
   ListVector::Reserve(result, total);
   auto& result_child = ListVector::GetChildMutable(result);
   auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
-  CastParameters child_parameters(parameters,
-                                  cast_data.child_cast_info.GetCastData(),
-                                  parameters.local_state);
-  bool all_converted =
-    cast_data.child_cast_info.Cast(varchar_vector, result_child, total,
-                                   child_parameters) &&
-    vector_cast_data.all_converted;
+  const bool parts_converted =
+    CastParts(cast_data.child_cast_info, parameters.local_state, varchar_vector,
+              result_child, total, result, count, parameters.nullify_parent,
+              parameters, [&](idx_t row) { return list_data[row]; });
   // set the list size after the child cast, since the cast may have replaced
   // the child buffer
   ListVector::SetListSize(result, total);
-  if (!all_converted && parameters.nullify_parent) {
-    auto result_child_validity = result_child.Validity();
-    auto varchar_vector_validity = varchar_vector.Validity();
-    // Something went wrong in the conversion, we need to nullify the parent
-    for (idx_t i = 0; i < count; i++) {
-      if (!result_mask.RowIsValid(i)) {
-        continue;
-      }
-      for (idx_t j = list_data[i].offset;
-           j < list_data[i].offset + list_data[i].length; j++) {
-        if (!result_child_validity.IsValid(j) &&
-            varchar_vector_validity.IsValid(j)) {
-          result_mask.SetInvalid(i);
-          break;
-        }
-      }
-    }
-  }
-  return all_converted;
+  return parts_converted && vector_cast_data.all_converted;
 }
 
 bool VectorStringToList::StringToNestedTypeCastLoop(
@@ -289,15 +253,6 @@ struct VectorStringToDelimitedList {
   }
 };
 
-static LogicalType InitVarcharStructType(const LogicalType& target) {
-  child_list_t<LogicalType> child_types;
-  for (auto& child : StructType::GetChildTypes(target)) {
-    child_types.push_back(std::make_pair(child.first, LogicalType::VARCHAR));
-  }
-
-  return LogicalType::STRUCT(child_types);
-}
-
 //===--------------------------------------------------------------------===//
 // string -> struct casting
 //===--------------------------------------------------------------------===//
@@ -305,7 +260,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   const Vector& source, const string_t* source_data, ValidityMask& source_mask,
   Vector& result, ValidityMask& result_mask, idx_t count,
   CastParameters& parameters, const SelectionVector* sel) {
-  auto varchar_struct_type = InitVarcharStructType(result.GetType());
+  auto varchar_struct_type = TypeVisitor::ChildrenAsText(result.GetType());
   Vector varchar_vector(varchar_struct_type, count);
   auto& child_vectors = StructVector::GetEntries(varchar_vector);
   for (auto& child : child_vectors) {
@@ -314,14 +269,15 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   auto& result_children = StructVector::GetEntries(result);
   auto is_unnamed = result.GetType().id() == LogicalTypeId::TUPLE;
 
-  string_map_t<idx_t> child_names;
+  StructFieldNames child_names;
   Vector key_strings(LogicalType::VARCHAR);
   std::vector<std::reference_wrapper<ValidityMask>> child_masks;
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
     if (!is_unnamed) {
-      child_names.insert({StructType::GetChildName(result.GetType(), child_idx)
-                            .GetIdentifierName(),
-                          child_idx});
+      child_names.exact.insert(
+        {StructType::GetChildName(result.GetType(), child_idx)
+           .GetIdentifierName(),
+         child_idx});
     }
     child_masks.emplace_back(
       FlatVector::ValidityMutable(child_vectors[child_idx]));
@@ -351,8 +307,9 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
         child_mask.get().SetInvalid(
           i);  // some values may have already been found and set valid
       }
-      HandleVectorCastError::Operation<string_t>(error, result_mask, i,
-                                                 vector_cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        error, result_mask, i, vector_cast_data,
+        ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
   }
 
@@ -361,13 +318,11 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   D_ASSERT(cast_data.child_cast_info.size() == result_children.size());
 
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
-    auto& child_varchar_vector = child_vectors[child_idx];
-    auto& result_child_vector = result_children[child_idx];
-    auto& child_cast_info = cast_data.child_cast_info[child_idx];
-    CastParameters child_parameters(parameters, child_cast_info.GetCastData(),
-                                    lstate.local_states[child_idx]);
-    if (!child_cast_info.Cast(child_varchar_vector, result_child_vector, count,
-                              child_parameters)) {
+    if (!CastParts(cast_data.child_cast_info[child_idx],
+                   lstate.local_states[child_idx], child_vectors[child_idx],
+                   result_children[child_idx], count, result, count,
+                   parameters.nullify_parent, parameters,
+                   [](idx_t row) { return list_entry_t{row, 1}; })) {
       vector_cast_data.all_converted = false;
     }
   }
@@ -428,8 +383,9 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
                          result.GetType().ToString())
           : std::string();
       FlatVector::SetNull(result, i, true);
-      HandleVectorCastError::Operation<string_t>(error, result_mask, i,
-                                                 vector_cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        error, result_mask, i, vector_cast_data,
+        ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
     list_data[i].length = total - list_data[i].offset;
   }
@@ -440,22 +396,19 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
   auto& cast_data = downCast<MapBoundCastData>(*parameters.cast_data);
   auto& lstate = downCast<MapCastLocalState>(*parameters.local_state);
 
-  CastParameters key_params(parameters, cast_data.key_cast.GetCastData(),
-                            lstate.key_state);
-  if (!cast_data.key_cast.Cast(varchar_key_vector, result_key_child, total,
-                               key_params)) {
-    vector_cast_data.all_converted = false;
-  }
-  CastParameters val_params(parameters, cast_data.value_cast.GetCastData(),
-                            lstate.value_state);
-  if (!cast_data.value_cast.Cast(varchar_val_vector, result_val_child, total,
-                                 val_params)) {
-    vector_cast_data.all_converted = false;
-  }
+  const auto entries_of = [&](idx_t row) { return list_data[row]; };
+  const bool keys_converted = CastParts(
+    cast_data.key_cast, lstate.key_state, varchar_key_vector, result_key_child,
+    total, result, count, true, parameters, entries_of);
+  const bool values_converted =
+    CastParts(cast_data.value_cast, lstate.value_state, varchar_val_vector,
+              result_val_child, total, result, count, parameters.nullify_parent,
+              parameters, entries_of);
   // set the list size after the child casts, since the casts may have replaced
   // the child buffers
   ListVector::SetListSize(result, total);
 
+  vector_cast_data.all_converted &= keys_converted && values_converted;
   if (!parameters.error_message) {
     MapVector::MapConversionVerify(result, count);
     return vector_cast_data.all_converted;
@@ -467,10 +420,12 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
     }
     const auto reason = checker.CheckRow(row_idx);
     if (reason != MapInvalidReason::VALID) {
+      const bool null_key = reason == MapInvalidReason::NULL_KEY;
       HandleVectorCastError::Operation<string_t>(
-        reason == MapInvalidReason::NULL_KEY ? "Map keys can not be NULL."
-                                             : "Map keys must be unique.",
-        result_mask, row_idx, vector_cast_data);
+        null_key ? "Map keys can not be NULL." : "Map keys must be unique.",
+        result_mask, row_idx, vector_cast_data,
+        null_key ? ERRCODE_NULL_VALUE_NOT_ALLOWED
+                 : ERRCODE_INVALID_PARAMETER_VALUE);
     }
   }
   return vector_cast_data.all_converted;
@@ -510,17 +465,14 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
           "' can't be cast to the destination type ",
           result.GetType().ToString(),
           ", the size of the array must match the destination type");
-        if (parameters.strict) {
-          throw ConversionException(msg);
-        }
-        HandleCastError::AssignError(msg, parameters);
+        HandleCastError::AssignError(msg, parameters,
+                                     ERRCODE_INVALID_TEXT_REPRESENTATION);
       }
     }
     if (elements != array_size || !source_mask.RowIsValid(idx)) {
       result_mask.SetInvalid(i);
-      for (idx_t j = 0; j < array_size; j++) {
-        FlatVector::SetNull(varchar_vector, child_begin + j, true);
-      }
+      FlatVector::SetNulls(varchar_vector, child_begin,
+                           child_begin + array_size);
     } else if (!split) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
@@ -528,16 +480,22 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
                          "' can't be cast to the destination type ",
                          result.GetType().ToString())
           : std::string();
-      HandleVectorCastError::Operation<string_t>(error, result_mask, i,
-                                                 vector_cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        error, result_mask, i, vector_cast_data,
+        ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
   }
 
   auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
-  const bool cast_result = ArrayBoundCastData::CastElements(
-    cast_data.child_cast_info, varchar_vector, result, child_count, parameters);
+  auto& result_child = ArrayVector::GetChildMutable(result);
+  const bool parts_converted = CastParts(
+    cast_data.child_cast_info, parameters.local_state, varchar_vector,
+    result_child, child_count, result, count, parameters.nullify_parent,
+    parameters,
+    [&](idx_t row) { return list_entry_t{row * array_size, array_size}; });
+  result_child.Flatten();
 
-  return all_lengths_match && cast_result && vector_cast_data.all_converted;
+  return all_lengths_match && parts_converted && vector_cast_data.all_converted;
 }
 
 template<typename T>
@@ -598,83 +556,110 @@ BoundCastInfo DefaultCasts::StringToListCast(BindCastInput& input,
                        ListBoundCastData::InitListLocalState);
 }
 
-struct TryCastTimestampText {
-  template<typename SRC, typename DST>
-  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
-    if (duckdb::TryCast::Operation(input, result, parameters.strict))
-      [[likely]] {
+namespace {
+
+struct TextToTemporalValue {
+  template<typename T>
+  static bool Operation(string_t input, T& result, CastParameters& parameters) {
+    if constexpr (std::is_same_v<T, interval_t>) {
+      return Interval::FromCString(input.GetData(), input.GetSize(), result,
+                                   parameters.error_message, parameters.strict);
+    } else {
+      return TextToTemporal<T>::Try(input, result, parameters);
+    }
+  }
+};
+
+struct TextToBlob {
+  static bool Operation(string_t input, string_t& result, Vector& result_vector,
+                        CastParameters& parameters) {
+    const idx_t capacity = input.GetSize();
+    result = StringVector::EmptyString(result_vector, capacity);
+    idx_t result_size;
+    if (!Blob::TryToBlob(input, data_ptr_cast(result.GetDataWriteable()),
+                         result_size, parameters)) {
+      return false;
+    }
+    result.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(result_size),
+                              capacity);
+    return true;
+  }
+};
+
+struct TextToBit {
+  static bool Operation(string_t input, string_t& result, Vector& result_vector,
+                        CastParameters& parameters) {
+    result =
+      StringVector::EmptyString(result_vector, Bit::BitStringSize(input));
+    return Bit::ToBit(input, result, parameters.error_message);
+  }
+};
+
+struct TextToUUID {
+  static bool Operation(string_t input, hugeint_t& result, Vector&,
+                        CastParameters& parameters) {
+    return UUID::FromString(input.AsView(), result, parameters.strict);
+  }
+};
+
+struct TextToGeometry {
+  static bool Operation(string_t input, string_t& result, Vector& result_vector,
+                        CastParameters& parameters) {
+    auto& heap = StringVector::GetStringHeap(result_vector);
+    if (!parameters.error_message) {
+      return Geometry::FromString(input, result, heap, parameters.strict,
+                                  parameters.source_location);
+    }
+    // the caller collects errors (e.g. TRY_CAST) - report malformed WKT as a
+    // cast error
+    std::string error_message;
+    if (Geometry::TryFromString(input, result, heap, error_message)) {
       return true;
     }
-    timestamp_t micros;
-    if (duckdb::TryCastErrorMessage::Operation(input, micros, parameters)) {
-      HandleCastError::AssignError(
-        CoarsenTimestamp::kOutOfRange, parameters,
-        HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
-    }
+    HandleCastError::AssignError(error_message, parameters,
+                                 ERRCODE_INVALID_TEXT_REPRESENTATION);
     return false;
   }
 };
 
+}  // namespace
+
 BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
                                              const LogicalType& source,
                                              const LogicalType& target) {
+  if (LogicalNumericTypes::Contains(target.id())) {
+    return irs::Resolve<LogicalNumericTypes>(target.id(), []<typename T> {
+      return BoundCastInfo(&StringParseCast<T>);
+    });
+  }
+  if (LogicalTemporalTypes::Contains(target.id())) {
+    return irs::Resolve<LogicalTemporalTypes>(target.id(), []<typename T> {
+      return BoundCastInfo(
+        &VectorCastHelpers::TryCastErrorLoop<string_t, T, TextToTemporalValue>);
+    });
+  }
   switch (target.id()) {
-    case LogicalTypeId::DATE:
+    case LogicalTypeId::BOOLEAN:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, date_t,
-                                             duckdb::TryCastErrorMessage>);
-    case LogicalTypeId::TIME:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, dtime_t,
-                                             duckdb::TryCastErrorMessage>);
-    case LogicalTypeId::TIME_NS:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, dtime_ns_t,
-                                             duckdb::TryCastErrorMessage>);
-    case LogicalTypeId::TIME_TZ:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, dtime_tz_t,
-                                             duckdb::TryCastErrorMessage>);
-    case LogicalTypeId::TIMESTAMP:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_t,
-                                             duckdb::TryCastErrorMessage>);
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_tz_t,
-                                             duckdb::TryCastErrorMessage>);
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_tz_ns_t,
-                                             duckdb::TryCastErrorMessage>);
-    case LogicalTypeId::TIMESTAMP_NS:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_ns_t,
-                                             TryCastTimestampText>);
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_sec_t,
-                                             TryCastTimestampText>);
-    case LogicalTypeId::TIMESTAMP_MS:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_ms_t,
-                                             TryCastTimestampText>);
+        &VectorCastHelpers::TryCastStrictLoop<string_t, bool, duckdb::TryCast>);
+    case LogicalTypeId::DECIMAL:
+      return BoundCastInfo(&VectorCastHelpers::ToDecimalCast<string_t>);
+    case LogicalTypeId::ENUM:
+      return irs::Resolve<EnumTypes>(
+        target.InternalType(), []<typename T> { return StringEnumCast<T>; });
     case LogicalTypeId::BLOB:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                              duckdb::TryCastToBlob>);
+        &VectorCastHelpers::TryCastStringLoop<string_t, string_t, TextToBlob>);
     case LogicalTypeId::BIT:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                              duckdb::TryCastToBit>);
+        &VectorCastHelpers::TryCastStringLoop<string_t, string_t, TextToBit>);
     case LogicalTypeId::UUID:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStringLoop<string_t, hugeint_t,
-                                              duckdb::TryCastToUUID>);
+        &VectorCastHelpers::TryCastStringLoop<string_t, hugeint_t, TextToUUID>);
     case LogicalTypeId::GEOMETRY:
       return BoundCastInfo(
         &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                              duckdb::TryCastToGeometry>);
+                                              TextToGeometry>);
     case LogicalTypeId::SQLNULL:
       return &DefaultCasts::TryVectorNullCast;
     case LogicalTypeId::VARCHAR:
@@ -695,10 +680,11 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
         ArrayBoundCastData::InitArrayLocalState);
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:
-      return BoundCastInfo(&StringToNestedTypeCast<VectorStringToStruct>,
-                           StructBoundCastData::BindStructToStructCast(
-                             input, InitVarcharStructType(target), target),
-                           StructBoundCastData::InitStructCastLocalState);
+      return BoundCastInfo(
+        &StringToNestedTypeCast<VectorStringToStruct>,
+        StructBoundCastData::BindStructToStructCast(
+          input, TypeVisitor::ChildrenAsText(target), target),
+        StructBoundCastData::InitStructCastLocalState);
     case LogicalTypeId::MAP:
       return BoundCastInfo(
         &StringToNestedTypeCast<VectorStringToMap>,
@@ -711,7 +697,7 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
         &VectorCastHelpers::TryCastStringLoop<string_t, bignum_t,
                                               TryCastToBignum>);
     default:
-      return VectorStringCastNumericSwitch(input, source, target);
+      return DefaultCasts::TryVectorNullCast;
   }
 }
 

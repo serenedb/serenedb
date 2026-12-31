@@ -26,7 +26,7 @@
 #include <thread>
 #include <tuple>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/catalog/drain_gate.hpp"
@@ -112,7 +112,7 @@ TEST(DrainGateTest, AnInterruptedCloserLeavesTheOtherClosed) {
 
   context.Interrupt();
   ASSERT_EQ(close_second.wait_for(kJoin), std::future_status::ready);
-  EXPECT_THROW(std::ignore = close_second.get(), duckdb::InterruptException);
+  EXPECT_THROW(std::ignore = close_second.get(), irs::QueryCanceled);
   EXPECT_TRUE(gate.IsClosed());
   EXPECT_NE(close_first.wait_for(kBlocked), std::future_status::ready);
 
@@ -138,7 +138,7 @@ TEST(DrainGateTest, InterruptEndsEnter) {
 
   context.Interrupt();
   ASSERT_EQ(enter.wait_for(kJoin), std::future_status::ready);
-  EXPECT_THROW(std::ignore = enter.get(), duckdb::InterruptException);
+  EXPECT_THROW(std::ignore = enter.get(), irs::QueryCanceled);
   EXPECT_TRUE(gate.IsClosed());
 }
 
@@ -156,7 +156,7 @@ TEST(DrainGateTest, InterruptEndsCloseAndReopens) {
 
   context.Interrupt();
   ASSERT_EQ(close.wait_for(kJoin), std::future_status::ready);
-  EXPECT_THROW(std::ignore = close.get(), duckdb::InterruptException);
+  EXPECT_THROW(std::ignore = close.get(), irs::QueryCanceled);
   EXPECT_FALSE(gate.IsClosed());
   EXPECT_TRUE(gate.TryEnter());
 }
@@ -166,10 +166,10 @@ TEST(DrainGateTest, CloseEndsAtTheStatementDeadline) {
   const auto pass = gate.TryEnter();
   auto connection = std::make_unique<duckdb::Connection>();
   auto& context = *connection->context;
-  context.query_deadline = duckdb::optional_idx{static_cast<duckdb::idx_t>(
-    duckdb::TimePoint::Now() + duckdb::TimePoint::FromNanos(50'000'000))};
+  context.SetDeadline(duckdb::optional_idx{static_cast<duckdb::idx_t>(
+    duckdb::TimePoint::Now() + duckdb::TimePoint::FromNanos(50'000'000))});
 
-  EXPECT_THROW(std::ignore = gate.Close(context), duckdb::InterruptException);
+  EXPECT_THROW(std::ignore = gate.Close(context), irs::QueryCanceled);
   EXPECT_FALSE(gate.IsClosed());
   EXPECT_FALSE(context.IsInterrupted());
 }
@@ -181,7 +181,7 @@ TEST(DrainGateTest, AnInterruptBeforeAWaitEndsIt) {
   auto& context = *connection->context;
   context.Interrupt();
 
-  EXPECT_THROW(std::ignore = gate.Close(context), duckdb::InterruptException);
+  EXPECT_THROW(std::ignore = gate.Close(context), irs::QueryCanceled);
   EXPECT_FALSE(gate.IsClosed());
 }
 

@@ -14,7 +14,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -58,7 +59,8 @@ int64_t PipeFile::WriteChunk(void* buffer, int64_t nr_bytes) {
 }  // namespace
 
 void PipeFileSystem::Reset(FileHandle& handle) {
-  throw InternalException("Cannot reset pipe file system");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Cannot reset pipe file system"));
 }
 
 int64_t PipeFileSystem::Read(FileHandle& handle, void* buffer,
@@ -73,8 +75,6 @@ int64_t PipeFileSystem::Write(FileHandle& handle, void* buffer,
   return pipe.WriteChunk(buffer, nr_bytes);
 }
 
-int64_t PipeFileSystem::GetFileSize(FileHandle& handle) { return 0; }
-
 timestamp_t PipeFileSystem::GetLastModifiedTime(FileHandle& handle) {
   auto& child_handle = *downCast<PipeFile>(handle).child_handle;
   return child_handle.file_system.GetLastModifiedTime(child_handle);
@@ -83,8 +83,6 @@ timestamp_t PipeFileSystem::GetLastModifiedTime(FileHandle& handle) {
 bool PipeFileSystem::WritesMayBlock(FileHandle& handle) {
   return downCast<PipeFile>(handle).child_handle->WritesMayBlock();
 }
-
-void PipeFileSystem::FileSync(FileHandle& handle) {}
 
 std::unique_ptr<FileHandle> PipeFileSystem::OpenPipe(
   QueryContext context, std::unique_ptr<FileHandle> handle) {

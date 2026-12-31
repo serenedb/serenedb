@@ -15,7 +15,8 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -127,11 +128,10 @@ void PatternProgram::Compile(const MatchRecognizePattern& node, idx_t limit,
       break;
     }
     default:
-      throw InternalException("Unsupported MATCH_RECOGNIZE pattern node");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported MATCH_RECOGNIZE pattern node"));
   }
 }
-
-void PatternProgram::Finish() { Emit(PatternOp::MATCH); }
 
 idx_t PatternProgram::Emit(PatternOp op) {
   PatternInstruction instruction;
@@ -142,12 +142,12 @@ idx_t PatternProgram::Emit(PatternOp op) {
 
 void PatternProgram::Push(const PatternInstruction& instruction) {
   if (code.size() >= MAX_INSTRUCTIONS) {
-    throw InvalidInputException(
-      "The MATCH_RECOGNIZE pattern compiles to more than %llu instructions, "
-      "which is more than can be "
-      "matched. Repetition counts multiply, so nesting them is what usually "
-      "gets here.",
-      MAX_INSTRUCTIONS);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("The MATCH_RECOGNIZE pattern compiles to more than ",
+              MAX_INSTRUCTIONS,
+              " instructions, which is more than can be matched. Repetition "
+              "counts multiply, so nesting them is what usually gets here."));
   }
   code.push_back(instruction);
 }
@@ -173,11 +173,11 @@ PatternMatcher::PatternMatcher(ClientContext& context_p,
   }
   const auto rows = row_count + 1;
   if (program.code.size() > std::numeric_limits<idx_t>::max() / rows) {
-    throw OutOfMemoryException(
-      "The MATCH_RECOGNIZE pattern needs a record per instruction per row, "
-      "which does "
-      "not fit in memory for %llu instructions over %llu rows",
-      program.code.size(), row_count);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("The MATCH_RECOGNIZE pattern needs a record per instruction per "
+              "row, which does not fit in memory for ",
+              program.code.size(), " instructions over ", row_count, " rows"));
   }
   explored_size = program.code.size() * rows;
   // through the buffer manager's allocator, so that it counts against the
@@ -243,17 +243,16 @@ bool PatternMatcher::Match(idx_t start, idx_t partition_start,
         context.InterruptCheck();
       }
       if (state_limit && ++states > state_limit) {
-        throw InvalidInputException(
-          "MATCH_RECOGNIZE gave up on a match after exploring %llu states. A "
-          "DEFINE condition here reads "
-          "the match itself and not only the row it tests, so the matcher has "
-          "to keep the different ways "
-          "of matching the same row apart, and their number grows quickly with "
-          "the size of the partition. "
-          "Narrow the PATTERN or the DEFINE conditions so that fewer ways "
-          "reach the same row, or raise "
-          "match_recognize_max_states.",
-          state_limit);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+          ERR_MSG("MATCH_RECOGNIZE gave up on a match after exploring ",
+                  state_limit,
+                  " states. A DEFINE condition here reads the match itself and "
+                  "not only the row it tests, so the matcher has to keep the "
+                  "different ways of matching the same row apart, and their "
+                  "number grows quickly with the size of the partition. Narrow "
+                  "the PATTERN or the DEFINE conditions so that fewer ways "
+                  "reach the same row, or raise match_recognize_max_states."));
       }
       if (!Visit(pc, offset, walk)) {
         break;
@@ -338,13 +337,6 @@ void PatternMatcher::NextEpoch() {
   }
 }
 
-//! Open the stretch of the walk that starts where the last row was matched.
-//! Scope 0 is the one no mark was ever taken in, and a 64 bit counter never
-//! comes back round to a scope still in use.
-idx_t PatternMatcher::NextScope() {
-  return memo == PatternMemo::HISTORY ? ++history_scope : 0;
-}
-
 //! Put the marks back the way the path being resumed left them
 void PatternMatcher::UnwindHistory(idx_t trail_size) {
   while (history_trail.size() > trail_size) {
@@ -352,10 +344,6 @@ void PatternMatcher::UnwindHistory(idx_t trail_size) {
     history_marks[entry.pc] = entry.scope;
     history_trail.pop_back();
   }
-}
-
-void PatternMatcher::ClearExplored() {
-  memset(explored.get(), 0, explored_size);
 }
 
 }  // namespace duckdb

@@ -20,7 +20,10 @@
 
 #pragma once
 
-#include <cstdint>
+#include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
+
+#include <cstddef>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -28,13 +31,12 @@
 
 namespace duckdb {
 
-struct QualifiedColumnHashFunction {
-  uint64_t operator()(const QualifiedColumnName& name) const {
-    return name.column.Hash();
+//! For tables where a column written without its table, or with only a part of
+//! the table's name, is the same column
+struct QualifiedColumnsAlike {
+  size_t operator()(const QualifiedColumnName& name) const {
+    return absl::HashOf(name.column);
   }
-};
-
-struct QualifiedColumnEquality {
   bool operator()(const QualifiedColumnName& a,
                   const QualifiedColumnName& b) const {
     return a.column == b.column &&
@@ -48,14 +50,29 @@ struct QualifiedColumnEquality {
 };
 
 using qualified_column_set_t =
-  irs::containers::FlatHashSet<QualifiedColumnName, QualifiedColumnHashFunction,
-                               QualifiedColumnEquality>;
+  irs::containers::FlatHashSet<QualifiedColumnName, QualifiedColumnsAlike,
+                               QualifiedColumnsAlike>;
 
 template<typename T>
-using qualified_name_map_t = irs::containers::FlatHashMap<QualifiedName, T>;
+using qualified_column_map_t =
+  irs::containers::FlatHashMap<QualifiedColumnName, T, QualifiedColumnsAlike,
+                               QualifiedColumnsAlike>;
+
+//! What tables of columns that are equal, in any order, have in common
+inline size_t HashColumns(const qualified_column_set_t& columns) {
+  return absl::c_accumulate(columns, size_t{0},
+                            [](size_t sum, const QualifiedColumnName& name) {
+                              return sum + QualifiedColumnsAlike{}(name);
+                            });
+}
 
 template<typename T>
-using qualified_column_map_t = irs::containers::FlatHashMap<
-  QualifiedColumnName, T, QualifiedColumnHashFunction, QualifiedColumnEquality>;
+size_t HashColumns(const qualified_column_map_t<T>& columns) {
+  return absl::c_accumulate(columns, size_t{0},
+                            [](size_t sum, const auto& entry) {
+                              const auto& [name, value] = entry;
+                              return sum + absl::HashOf(name.column, value);
+                            });
+}
 
 }  // namespace duckdb

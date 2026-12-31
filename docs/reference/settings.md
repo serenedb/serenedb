@@ -312,14 +312,14 @@ At the `DEBUG` level, the logger keeps the text of each query as a message of th
 
 ## Error messages
 
-`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error and, where there is one, the position in the query, counted from 0, a detail and a hint:
+`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error, its message and, where there is one, a detail, a hint, the context, and the place in the query that is wrong, as its `position`, counted from 0, and its `length`:
 
 ```bash
 serenedb shell -c "SET errors_as_json = true; CREATE TABLE items (id INTEGER); SELECT * FROM item;"
 ```
 
 ```json
-{"exception_type":"Invalid Input","exception_message":"relation \"item\" does not exist","sqlstate":"42P01","position":"74","hint":"Did you mean \"items\"?"}
+{"sqlstate":"42P01","message":"relation \"item\" does not exist","hint":"Did you mean \"items\"?","position":74,"length":4}
 ```
 
 Clients over the PostgreSQL protocol get the usual error messages either way.
@@ -500,6 +500,7 @@ Background maintenance of tables and of inverted indexes on views, and the setti
 | --- | --- | --- | --- | --- | --- |
 | `compaction_floor_segment_bytes` | Segments smaller than this many bytes count as the same size when background compaction picks segments to merge. A table's or index's `WITH (compaction_floor_segment_bytes = ...)` overrides it. | `UBIGINT` | `SESSION` | `user` | `2097152` |
 | `compaction_interval` | How often background compaction runs, in milliseconds, for tables and inverted indexes on views created afterwards. `0` turns background compaction off, and `VACUUM (COMPACT_*)` still merges on request. `WITH (compaction_interval = ...)` overrides it, and `ALTER TABLE` or `ALTER INDEX ... SET` changes it later. | `UINTEGER` | `SESSION` | `user` | `1000` |
+| `compaction_max_merges` | Limits how much background compaction of tables and of inverted indexes on views adds to a busy server: while this many merges run at once, in any database, background compaction checks no further table. Every merge counts, but only background compaction waits: merges that `VACUUM` runs, the rewrite of the segment with the most deletes, and writes and merges of a table's in-memory rows start at once. Rows a write or an index build puts on disk as segments of their own are not merges and do not count. `0` sets no limit. | `UINTEGER` | `GLOBAL` | `superuser` | `0` |
 | `compaction_max_segments` | The most segments one background compaction merges. `WITH (compaction_max_segments = ...)` overrides it. | `UINTEGER` | `SESSION` | `user` | `10` |
 | `compaction_max_segments_bytes` | The most bytes one background compaction merges. `WITH (compaction_max_segments_bytes = ...)` overrides it. | `UBIGINT` | `SESSION` | `user` | `5368709120` |
 | `compaction_threads` | The most threads each background merge of a table or of an inverted index on a view runs on: background compaction and the writes of rows held in memory to disk, their vector index builds included, and the snapshots of background checkpoints. `0` uses half of `threads`, at least 1. A higher value finishes a merge sooner, and a lower one leaves more of the machine to queries. `VACUUM` runs on the `threads` of its session. At most 1024. | `UINTEGER` | `GLOBAL` | `superuser` | `0` |
@@ -635,7 +636,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `integer_datetimes` | Kept for PostgreSQL clients that read it: `on`. Setting it gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `IntervalStyle` | Accepted for PostgreSQL clients. Intervals print in the `postgres` style, such as `1 day 02:00:00`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `postgres` |
 | `is_superuser` | Whether the user of the session is a superuser. | `BOOLEAN` | read-only | `internal` | depends on the user |
-| `lock_configuration` | When on, settings cannot be changed, except the ones `allowed_configs` lists. A login still brings its own: the parameters of the client and the values that `ALTER ROLE` and `ALTER DATABASE` store. `RESET ALL` and `DISCARD ALL` work in a session that has changed none. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
+| `lock_configuration` | When on, settings cannot be changed, except the ones `allowed_configs` lists. A login still brings its own: the parameters of the client and the values that `ALTER ROLE` and `ALTER DATABASE` store. `RESET ALL` and `DISCARD ALL` work in a session that has changed only those. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `lock_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `max_execution_time` | The longest a statement may run, in milliseconds. `0` sets no limit. `statement_timeout` sets it too. | `BIGINT` | `SESSION` | `user` | `0` |
 | `max_identifier_length` | Kept for PostgreSQL clients that read it. SereneDB keeps longer names in full. | `INTEGER` | read-only | `internal` | `63` |
@@ -710,6 +711,7 @@ What the server records about its queries and about itself. [Logging](../operate
 | `profiling_renderer_settings` | Options for the renderer of the profile, as a map such as `{'max_extra_lines': 100}`. Options the renderer does not know are ignored. | `MAP(VARCHAR, VARCHAR)` | `SESSION` | `user` | `{}` |
 | `progress_bar_time` | How long a query runs, in milliseconds, before its progress bar is printed. | `BIGINT` | `SESSION` | `user` | `2000` |
 | `sdb_job_history_size` | How many recent job runs, over all jobs, `sdb_job_runs()` returns; the oldest run is dropped first. `0` keeps none. | `UBIGINT` | `GLOBAL` | `superuser` | `1024` |
+| `sdb_merges_history_size` | How many recent merges, over all tables and inverted indexes on views of every database, [`sdb_merges_history`](../search/visibility-and-maintenance.md#sdb-merges) returns; the oldest merge is dropped first. `0` keeps none. | `UBIGINT` | `GLOBAL` | `superuser` | `256` |
 | `sdb_reindex_history_size` | How many recent `REINDEX` passes, over all indexes, `sdb_reindex_runs()` returns; the oldest pass is dropped first. `0` keeps none. | `UBIGINT` | `GLOBAL` | `superuser` | `1024` |
 | `sdb_stack_trace_timeout` | How long `sdb_stack_trace()` waits for each thread to report its stack, in milliseconds, from 1 to 10000. A thread that does not report in time is returned without frames. | `UINTEGER` | `SESSION` | `user` | `100` |
 | `tracked_metrics` | The metrics the profiler collects, as glob patterns such as `['query.*', 'optimizer.*']`. | `VARCHAR[]` | `SESSION` | `user` | `[*]` |
@@ -723,7 +725,6 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `azure_account_name` | The Azure storage account name. When it is set, credentials are detected automatically. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
-| `azure_context_caching` | Has no effect. | `BOOLEAN` | `SESSION` | `superuser` | `1` |
 | `azure_credential_chain` | Azure credential providers to try in order, separated by `;`, such as `'cli;workload_identity;managed_identity;env'`. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `azure_endpoint` | The Azure endpoint used with the Azure credential providers. | `VARCHAR` | `SESSION` | `superuser` | `blob.core.windows.net` |
 | `azure_http_proxy` | The proxy for Azure requests, login included. Without a value, the `HTTP_PROXY` environment variable of the server applies, if it is set. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |

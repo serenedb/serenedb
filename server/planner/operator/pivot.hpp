@@ -41,14 +41,13 @@ class LogicalPivot : public LogicalOperator {
 
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
-  std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {pivot_index}; }
 
  protected:
-  void ResolveTypes() override;
+  void ResolveTypes() override { this->types = bound_pivot.types; }
 
  private:
-  LogicalPivot();
+  LogicalPivot() : LogicalOperator(LogicalOperatorType::LOGICAL_PIVOT) {}
 };
 
 }  // namespace duckdb

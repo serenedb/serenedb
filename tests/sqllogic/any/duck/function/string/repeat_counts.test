@@ -1,0 +1,61 @@
+query
+SELECT id, repeat(s, n) AS repeated, hex(repeat(encode(s), n)) AS bytes,
+       repeat(items, n) AS elements
+FROM (VALUES (1, 'é', ['é', NULL], 2),
+             (2, '🦆', ['🦆'], NULL),
+             (3, NULL, NULL, 1),
+             (4, '', [], 3),
+             (5, 'Ω', ['Ω'], 0),
+             (6, '文', ['文'], -1),
+             (7, 'abc', NULL, 2),
+             (8, NULL, ['a', 'z'], 3),
+             (9, '🦆δ', [NULL, '🦆δ'], 3)) t(id, s, items, n)
+ORDER BY id
+----
+id	repeated	bytes	elements
+1	éé	C3A9C3A9	{é,NULL,é,NULL}
+2	NULL	NULL	NULL
+3	NULL	NULL	NULL
+4	(empty)	(empty)	{}
+5	(empty)	(empty)	{}
+6	(empty)	(empty)	{}
+7	abcabc	616263616263	NULL
+8	NULL	NULL	{a,z,a,z,a,z}
+9	🦆δ🦆δ🦆δ	F09FA686CEB4F09FA686CEB4F09FA686CEB4	{NULL,🦆δ,NULL,🦆δ,NULL,🦆δ}
+
+query
+SELECT id, try(repeat(s, n)) AS repeated, try(octet_length(repeat(encode(s), n))) AS bytes
+FROM (VALUES (1, 'abc', 9223372036854775807),
+             (2, '€', 9223372036854775807),
+             (3, '🦆', 9223372036854775807),
+             (4, 'ab', 2147483648),
+             (5, '', 9223372036854775807),
+             (6, 'é', -9223372036854775808),
+             (7, 'é', 3)) t(id, s, n)
+ORDER BY id
+----
+id	repeated	bytes
+1	NULL	NULL
+2	NULL	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	(empty)	0
+6	(empty)	0
+7	ééé	6
+
+query
+WITH strings AS (
+    SELECT i % 4 AS g, CASE WHEN i % 7 <> 0 THEN ['α', NULL, '🦆'] END AS items,
+           CASE WHEN i % 5 <> 0 THEN i % 9 - 2 END AS n
+    FROM range(4099) AS t(i)
+)
+SELECT g, count(*) AS rows_seen, count(repeat(items, n)) AS present,
+       sum(len(repeat(items, n))) AS elements,
+       count(list_extract(repeat(items, n), -1)) AS nonempty
+FROM strings GROUP BY g ORDER BY g
+----
+g	rows_seen	present	elements	nonempty
+0	1025	703	4938	470
+1	1025	703	4908	467
+2	1025	703	4926	469
+3	1024	702	4887	467

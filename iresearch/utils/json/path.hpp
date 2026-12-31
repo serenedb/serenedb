@@ -19,44 +19,13 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-//! JSONKey / json_key_map_t speeds up mapping from JSON key to column ID
-struct JSONKey {
-  const char* ptr;
-  size_t len;
-};
-
-struct JSONKeyHash {
-  inline std::size_t operator()(const JSONKey& k) const {
-    size_t result;
-    if (k.len >= sizeof(size_t)) {
-      memcpy(&result, k.ptr + k.len - sizeof(size_t), sizeof(size_t));
-    } else {
-      result = 0;
-      memcpy(&result, k.ptr, k.len);
-    }
-    return result;
-  }
-};
-
-struct JSONKeyEquality {
-  inline bool operator()(const JSONKey& a, const JSONKey& b) const {
-    if (a.len != b.len) {
-      return false;
-    }
-    return memcmp(a.ptr, b.ptr, a.len) == 0;
-  }
-};
-
-template<typename T>
-using json_key_map_t =
-  irs::containers::FlatHashMap<JSONKey, T, JSONKeyHash, JSONKeyEquality>;
 
 //! The type of a single element of a JSON path
 enum class JSONPathElementType : uint8_t {
@@ -104,7 +73,7 @@ struct JSONPath {
 class JSONPathIterator {
  public:
   //! The path must start with '$' (validate before constructing)
-  JSONPathIterator(const char* ptr, idx_t len, bool binder);
+  JSONPathIterator(const char* ptr, idx_t len);
   //! Get the next path element, returns false when the path is exhausted.
   //! Throws on a malformed path.
   bool Next(JSONPathElement& element);
@@ -113,7 +82,6 @@ class JSONPathIterator {
  private:
   const char* ptr;
   const char* const end;
-  const bool binder;
   bool pending = false;
   std::string pending_key;
 };
@@ -149,20 +117,14 @@ struct JSONCommon {
  public:
   //! Constant JSON type strings
   static constexpr const char* TYPE_STRING_NULL = "NULL";
-  static constexpr const char* TYPE_STRING_BOOLEAN = "BOOLEAN";
-  static constexpr const char* TYPE_STRING_BIGINT = "BIGINT";
-  static constexpr const char* TYPE_STRING_UBIGINT = "UBIGINT";
-  static constexpr const char* TYPE_STRING_DOUBLE = "DOUBLE";
-  static constexpr const char* TYPE_STRING_HUGEINT = "HUGEINT";
-  static constexpr const char* TYPE_STRING_VARCHAR = "VARCHAR";
   static constexpr const char* TYPE_STRING_ARRAY = "ARRAY";
   static constexpr const char* TYPE_STRING_OBJECT = "OBJECT";
 
-  static inline const char* ValTypeToString(const JSONNode& val) {
+  static const char* ValTypeToString(const JSONNode& val) {
     return JSONTypeName(val.type);
   }
 
-  static inline string_t ValTypeToStringT(const JSONNode& val) {
+  static string_t ValTypeToStringT(const JSONNode& val) {
     return string_t(ValTypeToString(val));
   }
 
@@ -186,15 +148,16 @@ struct JSONCommon {
       case JSONValueType::RAW:
         return LogicalTypeId::DOUBLE;
       default:
-        throw InternalException(
-          "Unexpected JSON value type in ValTypeToLogicalTypeId");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unexpected JSON value type in ValTypeToLogicalTypeId"));
     }
   }
 
  public:
-  static inline const JSONNode* ReadDocumentUnsafe(JSONTreeParser& parser,
-                                                   const string_t& input,
-                                                   JSONParseError& error) {
+  static const JSONNode* ReadDocumentUnsafe(JSONTreeParser& parser,
+                                            const string_t& input,
+                                            JSONParseError& error) {
     return parser.ParseBorrowed(input.GetData(), input.GetSize(), error);
   }
   static inline const JSONNode& ReadDocument(JSONTreeParser& parser,
@@ -206,8 +169,8 @@ struct JSONCommon {
     }
     return *root;
   }
-  static inline const JSONNode& ReadDocument(JSONTreeParser& parser,
-                                             const string_t& input) {
+  static const JSONNode& ReadDocument(JSONTreeParser& parser,
+                                      const string_t& input) {
     return ReadDocument(parser, input.GetData(), input.GetSize());
   }
   static inline const JSONNode& ReadBorrowedDocument(JSONTreeParser& parser,
@@ -236,7 +199,8 @@ struct JSONCommon {
   static void ThrowParseError(const char* data, idx_t length,
                               const JSONParseError& error,
                               std::string_view extra = {}) {
-    throw InvalidInputException(FormatParseError(data, length, error, extra));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(FormatParseError(data, length, error, extra)));
   }
   static inline string_t WriteDocument(JSONTreeParser& parser,
                                        const string_t& input,
@@ -261,8 +225,8 @@ struct JSONCommon {
     });
     return result;
   }
-  static inline string_t WriteVal(const JSONNode& val, JSONStringWriter& writer,
-                                  Vector& vector) {
+  static string_t WriteVal(const JSONNode& val, JSONStringWriter& writer,
+                           Vector& vector) {
     return WriteTo(vector, 0, writer, [&] { writer.Value(val); });
   }
   static std::string Truncate(std::string_view text, idx_t max_len) {
@@ -287,18 +251,17 @@ struct JSONCommon {
 
   //! Validate JSON Path ($.field[index]... syntax), returns true if there are
   //! wildcards in the path
-  static JSONPathType ValidatePath(const char* ptr, const idx_t& len,
-                                   const bool binder);
+  static JSONPathType ValidatePath(const char* ptr, const idx_t& len);
 
   static JSONPathType ParsePath(const char* ptr, idx_t len, bool integral,
-                                bool binder, JSONPath& path);
+                                JSONPath& path);
   //! Get JSON path ($.field[index]... syntax)
   static const JSONNode* GetPath(const JSONNode* val, const char* ptr,
                                  const idx_t& len);
   //! Parse a JSON path ($.field[index]... syntax, no wildcards) into path
   //! elements
   static std::vector<JSONPathElement> ParsePathElements(const char* ptr,
-                                                        idx_t len, bool binder);
+                                                        idx_t len);
 
   //! Decodes the JSON Pointer reference token at [ptr] up to the next '/',
   //! false on an invalid '~' escape

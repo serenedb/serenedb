@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
@@ -52,6 +53,8 @@ inline bool NextMatch(const re2::RE2& pattern, const re2::StringPiece& input,
   }
   return true;
 }
+idx_t SearchStart(const re2::StringPiece& input, int64_t start);
+void CheckAtLeast(std::string_view parameter, int64_t value, int64_t least);
 //! Throws if a regex result is not valid UTF-8
 void VerifyUTF8Result(const char* data, idx_t size);
 void VerifyUTF8Result(const re2::RE2& pattern, const char* data, idx_t size);
@@ -76,10 +79,12 @@ struct RegexpSubstring {
 };
 
 struct RegexpBaseBindData : public FunctionData {
-  RegexpBaseBindData();
-  RegexpBaseBindData(re2::RE2::Options options, std::string constant_string,
-                     bool constant_pattern = true);
-  ~RegexpBaseBindData() override;
+  RegexpBaseBindData() : constant_pattern(false) {}
+  RegexpBaseBindData(re2::RE2::Options options, std::string constant_string_p,
+                     bool constant_pattern = true)
+    : options(options),
+      constant_string(std::move(constant_string_p)),
+      constant_pattern(constant_pattern) {}
 
   re2::RE2::Options options;
   std::string constant_string;
@@ -121,9 +126,15 @@ struct RegexpExtractAllStruct {
 struct RegexpMatchesBindData : public RegexpBaseBindData {
   RegexpMatchesBindData(re2::RE2::Options options, std::string constant_string,
                         bool constant_pattern);
-  RegexpMatchesBindData(re2::RE2::Options options, std::string constant_string,
-                        bool constant_pattern, std::string range_min,
-                        std::string range_max, bool range_success);
+  RegexpMatchesBindData(re2::RE2::Options options,
+                        std::string constant_string_p, bool constant_pattern,
+                        std::string range_min_p, std::string range_max_p,
+                        bool range_success)
+    : RegexpBaseBindData(options, std::move(constant_string_p),
+                         constant_pattern),
+      range_success(range_success),
+      range_min(std::move(range_min_p)),
+      range_max(std::move(range_max_p)) {}
 
   bool range_success;
   std::string range_min;
@@ -133,9 +144,13 @@ struct RegexpMatchesBindData : public RegexpBaseBindData {
 };
 
 struct RegexpReplaceBindData : public RegexpBaseBindData {
-  RegexpReplaceBindData();
-  RegexpReplaceBindData(re2::RE2::Options options, std::string constant_string,
-                        bool constant_pattern, bool global_replace);
+  RegexpReplaceBindData() : global_replace(false) {}
+  RegexpReplaceBindData(re2::RE2::Options options,
+                        std::string constant_string_p, bool constant_pattern,
+                        bool global_replace)
+    : RegexpBaseBindData(options, std::move(constant_string_p),
+                         constant_pattern),
+      global_replace(global_replace) {}
 
   bool global_replace;
 
@@ -144,9 +159,13 @@ struct RegexpReplaceBindData : public RegexpBaseBindData {
 };
 
 struct RegexpExtractBindData : public RegexpBaseBindData {
-  RegexpExtractBindData(re2::RE2::Options options, std::string constant_string,
-                        bool constant_pattern, int8_t group_index,
-                        bool no_match_returns_input = false);
+  RegexpExtractBindData(re2::RE2::Options options,
+                        std::string constant_string_p, bool constant_pattern,
+                        int8_t group_index, bool no_match_returns_input = false)
+    : RegexpBaseBindData(options, std::move(constant_string_p),
+                         constant_pattern),
+      group_index(group_index),
+      no_match_returns_input(no_match_returns_input) {}
 
   // `regexp_extract` always extracts a single capture group. -1 represents "no
   // group requested" (e.g. NULL group argument), which the runtime treats as a
@@ -162,7 +181,7 @@ struct RegexpExtractBindData : public RegexpBaseBindData {
 };
 
 struct RegexStringPieceArgs {
-  RegexStringPieceArgs() : size(0), capacity(0), group_buffer(nullptr) {}
+  RegexStringPieceArgs() {}
   void Init(idx_t size) {
     this->size = size;
     // Allocate for one extra, for the all-encompassing match group
@@ -199,11 +218,11 @@ struct RegexStringPieceArgs {
   }
 
  public:
-  idx_t size;
+  idx_t size{0};
   //! The currently allocated capacity for the groups
-  idx_t capacity;
+  idx_t capacity{0};
   //! Used by ExtractAll to pre-allocate the storage for the groups
-  re2::StringPiece* group_buffer;
+  re2::StringPiece* group_buffer{nullptr};
 };
 
 class RegexLiteral {

@@ -111,17 +111,17 @@ class BM25 final : public irs::ScorerBase<BM25, BM25Stats> {
   void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
                explain::Node& out) const final;
 
+  ScoreBoundType BoundType() const noexcept final {
+    return BoundTypeOf(GetOptions());
+  }
+
   ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
-
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
-
-  bool HasScoreBounds() const noexcept final { return !IsBM1(); }
 
   bool Compatible(const ScorerOptions& persisted) const noexcept final;
 
-  bool equals(const Scorer& other) const noexcept final;
-
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat("bm25(k1=", _k, ", b=", _b, ")");
+  }
 
   Options GetOptions() const noexcept {
     return {.k1 = _k,

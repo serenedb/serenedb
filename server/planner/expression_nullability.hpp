@@ -11,17 +11,21 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
+
+#include <span>
 #include <vector>
 
 #include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/planner/operator/join_type.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 class BoundColumnRefExpression;
 class Expression;
+struct JoinCondition;
 class LogicalCTE;
 class LogicalOperator;
 
@@ -29,21 +33,38 @@ class LogicalOperator;
 //! reference becomes NULL.
 bool ExpressionBecomesNull(
   const Expression& expr,
-  const std::function<bool(const BoundColumnRefExpression&)>&
-    column_becomes_null);
+  absl::FunctionRef<bool(const BoundColumnRefExpression&)> column_becomes_null);
 
 bool ExpressionCanThrow(
   ClientContext& context, const Expression& expr,
-  const std::function<bool(const BoundColumnRefExpression&)>&
-    column_becomes_null);
+  absl::FunctionRef<bool(const BoundColumnRefExpression&)> column_becomes_null);
+
+//! Whether a condition is never TRUE. `is_null` tells which operands of an IS
+//! NOT NULL are NULL, `is_not_true` decides everything below AND, OR and IS NOT
+//! NULL.
+bool ConditionIsNotTrue(const Expression& condition,
+                        absl::FunctionRef<bool(const Expression&)> is_null,
+                        absl::FunctionRef<bool(const Expression&)> is_not_true);
+//! The same for conditions of a join, which all have to be TRUE
+bool ConditionsAreNotTrue(
+  std::span<const JoinCondition> conditions,
+  absl::FunctionRef<bool(const Expression&)> is_null,
+  absl::FunctionRef<bool(const Expression&)> is_not_true);
+
+bool JoinOutputPreservesChildNonNullability(JoinType join_type,
+                                            idx_t child_idx);
 
 //! Conservatively proves that an expression cannot be NULL at a logical
 //! operator's output.
 class NotNullExpressionAnalyzer {
  public:
   explicit NotNullExpressionAnalyzer(
-    ClientContext& context, optional_ptr<LogicalOperator> plan_root = nullptr,
-    bool through_expressions = true);
+    ClientContext& context_p,
+    optional_ptr<LogicalOperator> plan_root_p = nullptr,
+    bool through_expressions = true)
+    : context(context_p),
+      plan_root(plan_root_p),
+      through_expressions(through_expressions) {}
 
   bool IsNotNull(LogicalOperator& op, const Expression& expr);
 

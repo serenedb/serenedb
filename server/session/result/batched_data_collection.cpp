@@ -12,15 +12,12 @@
 #include "server/session/result/batched_data_collection.hpp"
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/system/printer.hpp"
 
 namespace duckdb {
-
-BatchedDataCollection::BatchedDataCollection(
-  std::vector<LogicalType> types_p,
-  optional_ptr<BufferManager> buffer_manager_p)
-  : types(std::move(types_p)), buffer_manager(buffer_manager_p) {}
 
 std::unique_ptr<ColumnDataCollection> BatchedDataCollection::CreateCollection()
   const {
@@ -49,21 +46,21 @@ void BatchedDataCollection::Append(DataChunk& input, idx_t batch_index) {
     last_collection.batch_index = batch_index;
     new_collection->InitializeAppend(last_collection.append_state);
     collection = new_collection.get();
-    data.insert(std::make_pair(batch_index, std::move(new_collection)));
+    data.emplace(batch_index, std::move(new_collection));
   }
   collection->Append(last_collection.append_state, input);
 }
 
 void BatchedDataCollection::Merge(BatchedDataCollection& other) {
   for (auto& entry : other.data) {
-    if (data.find(entry.first) != data.end()) {
-      throw InternalException(
-        "BatchedDataCollection::Merge error - batch index %d is present in "
-        "both collections. This occurs when "
-        "batch indexes are not uniquely distributed over threads",
-        entry.first);
+    if (!data.try_emplace(entry.first, std::move(entry.second)).second) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("BatchedDataCollection::Merge error - batch index ",
+                entry.first,
+                " is present in both collections. This occurs when batch "
+                "indexes are not uniquely distributed over threads"));
     }
-    data[entry.first] = std::move(entry.second);
   }
   other.data.clear();
 }

@@ -33,7 +33,7 @@
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/projection_index.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/scope.hpp"
@@ -74,12 +74,6 @@ struct TableFunctionFileBindInfo;
 struct TableFunctionFileBindInput;
 struct TableFunctionFileInitInput;
 enum class TablePartitionInfo : uint8_t;
-
-enum class TableFunctionParallelism : uint8_t {
-  SELF_MANAGED_PARALLELISM,
-  SEQUENTIAL,
-  FORCE_SINGLE_THREADED,
-};
 
 enum class TableFunctionInitialization : uint8_t {
   INITIALIZE_ON_EXECUTE,
@@ -166,16 +160,16 @@ struct TableFunctionInput {
   optional_ptr<const FunctionData> bind_data;
   optional_ptr<LocalTableFunctionState> local_state;
   optional_ptr<GlobalTableFunctionState> global_state;
-  AsyncResult async_result = {};
+  AsyncResult async_result;
   AsyncResultsExecutionMode results_execution_mode =
     AsyncResultsExecutionMode::SYNCHRONOUS;
-  optional_ptr<const InterruptState> interrupt_state = {};
-  optional_ptr<StateWithBlockableTasks> blockable = {};
-  optional_ptr<const std::atomic<bool>> enough_rows = {};
-  optional_ptr<BoundKeeper> bound_keeper = {};
-  optional_ptr<AdaptiveFilter> filter_order = {};
-  std::span<const int64_t> pk_lookups = {};
-  std::span<idx_t> pk_survivors = {};
+  optional_ptr<const InterruptState> interrupt_state;
+  optional_ptr<StateWithBlockableTasks> blockable;
+  optional_ptr<const std::atomic<bool>> enough_rows;
+  optional_ptr<BoundKeeper> bound_keeper;
+  optional_ptr<AdaptiveFilter> filter_order;
+  std::span<const int64_t> pk_lookups;
+  std::span<idx_t> pk_survivors;
 };
 
 struct TableFunctionPartitionInput {
@@ -192,11 +186,11 @@ struct TableFunctionProjectionExpressionInput {
 struct TableFunctionToStringInput {
   const BoundTableFunction& table_function;
   optional_ptr<const FunctionData> bind_data;
-  optional_ptr<const std::vector<ColumnIndex>> projected_column_ids = {};
-  optional_ptr<const std::vector<idx_t>> projection_ids = {};
-  optional_ptr<const std::vector<std::string>> projected_names = {};
-  optional_ptr<const std::vector<LogicalType>> projected_types = {};
-  optional_ptr<const TableFilterSet> filters = {};
+  optional_ptr<const std::vector<ColumnIndex>> projected_column_ids;
+  optional_ptr<const std::vector<idx_t>> projection_ids;
+  optional_ptr<const std::vector<std::string>> projected_names;
+  optional_ptr<const std::vector<LogicalType>> projected_types;
+  optional_ptr<const TableFilterSet> filters;
   bool projected_filter_prune = false;
 };
 
@@ -317,6 +311,7 @@ using table_function_get_virtual_columns_t = virtual_column_map_t (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
 using table_function_get_row_id_columns = std::vector<column_t> (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
+//! Without order_options the scan goes back to no order
 using table_function_set_scan_order = void (*)(
   ClientContext& context, std::unique_ptr<RowGroupOrderOptions> order_options,
   optional_ptr<FunctionData> bind_data);
@@ -412,8 +407,6 @@ class BaseTableFunction {
     OrderPreservationType::INSERTION_ORDER;
   TableFunctionInitialization global_initialization =
     TableFunctionInitialization::INITIALIZE_ON_EXECUTE;
-  TableFunctionParallelism parallelism =
-    TableFunctionParallelism::SELF_MANAGED_PARALLELISM;
 };
 
 class TableFunction : public BaseTableFunction, public SimpleFunction {
@@ -422,19 +415,32 @@ class TableFunction : public BaseTableFunction, public SimpleFunction {
   TableFunction(Identifier name, FunctionSignature signature,
                 table_function_t function, table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,
-                table_function_init_local_t init_local = nullptr);
+                table_function_init_local_t init_local = nullptr)
+    : BaseTableFunction{function, bind, init_global, init_local},
+      SimpleFunction{std::move(name), std::move(signature)} {}
   TableFunction(FunctionSignature signature, table_function_t function,
                 table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,
-                table_function_init_local_t init_local = nullptr);
+                table_function_init_local_t init_local = nullptr)
+    : TableFunction{Identifier{}, std::move(signature), function,
+                    bind,         init_global,          init_local} {}
   TableFunction(Identifier name, std::vector<LogicalType> arguments,
                 table_function_t function, table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,
-                table_function_init_local_t init_local = nullptr);
+                table_function_init_local_t init_local = nullptr)
+    : TableFunction{
+        std::move(name),
+        FunctionSignature{std::move(arguments), LogicalType::INVALID},
+        function,
+        bind,
+        init_global,
+        init_local} {}
   TableFunction(std::vector<LogicalType> arguments, table_function_t function,
                 table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,
-                table_function_init_local_t init_local = nullptr);
+                table_function_init_local_t init_local = nullptr)
+    : TableFunction{Identifier{}, std::move(arguments), function,
+                    bind,         init_global,          init_local} {}
   TableFunction(Identifier name, std::initializer_list<LogicalType> arguments,
                 table_function_t function, table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,

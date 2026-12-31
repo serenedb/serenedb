@@ -84,7 +84,8 @@ class PrimitiveColumnWriter : public ColumnWriter {
  public:
   PrimitiveColumnWriter(ParquetWriter& writer,
                         ParquetColumnSchema&& column_schema,
-                        std::vector<Identifier> schema_path);
+                        std::vector<Identifier> schema_path)
+    : ColumnWriter(writer, std::move(column_schema), std::move(schema_path)) {}
   ~PrimitiveColumnWriter() override = default;
 
   //! We limit the uncompressed page size to 100MB
@@ -109,28 +110,34 @@ class PrimitiveColumnWriter : public ColumnWriter {
     std::vector<duckdb_parquet::SchemaElement>& schemas) override;
 
  protected:
-  static void WriteLevels(Allocator& allocator, WriteStream& temp_writer,
+  static void WriteLevels(MemoryStream& temp_writer,
                           std::span<const uint16_t> levels, idx_t max_value,
                           idx_t start_offset, idx_t count,
                           optional_idx null_count = optional_idx());
 
   virtual duckdb_parquet::Encoding::type GetEncoding(
-    PrimitiveColumnWriterState& state);
+    PrimitiveColumnWriterState& state) {
+    return Encoding::PLAIN;
+  }
 
   void NextPage(PrimitiveColumnWriterState& state);
   void FlushPage(PrimitiveColumnWriterState& state);
 
   //! Initializes the state used to track statistics during writing. Only used
   //! for scalar types.
-  virtual std::unique_ptr<ColumnWriterStatistics> InitializeStatsState();
+  virtual std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() {
+    return std::make_unique<ColumnWriterStatistics>();
+  }
 
   //! Initialize the writer for a specific page. Only used for scalar types.
   virtual std::unique_ptr<ColumnWriterPageState> InitializePageState(
-    PrimitiveColumnWriterState& state, idx_t page_idx);
+    PrimitiveColumnWriterState& state, idx_t page_idx) {
+    return nullptr;
+  }
 
   //! Flushes the writer for a specific page. Only used for scalar types.
   virtual void FlushPageState(WriteStream& temp_writer,
-                              ColumnWriterPageState* state);
+                              ColumnWriterPageState* state) {}
 
   //! Retrieves the row size of a vector at the specified location. Only used
   //! for scalar types.

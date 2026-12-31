@@ -26,15 +26,11 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 
 namespace irs::pg {
 
 struct InputFailure;
-
-std::exception_ptr SqlError(int code, std::string message);
 
 std::exception_ptr InvalidUtf8Error(std::string_view field);
 
@@ -45,10 +41,7 @@ template<typename Decode>
 bool TryDecodeInput(Decode&& decode, std::exception_ptr* error) {
   try {
     return decode();
-  } catch (const duckdb::ConversionException&) {
-  } catch (const duckdb::InvalidInputException&) {
-  } catch (const duckdb::OutOfRangeException&) {
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlError&) {
     if (error) {
       *error = std::current_exception();
     }

@@ -1,0 +1,52 @@
+statement ok
+SET max_execution_time = 5000;
+
+query
+SELECT current_setting('max_execution_time') AS timeout_ms;
+----
+timeout_ms
+5000
+
+connection observer
+query
+SELECT current_setting('max_execution_time') AS timeout_ms;
+----
+timeout_ms
+0
+
+connection observer
+statement ok
+SET GLOBAL max_execution_time = 9000;
+
+query
+SELECT current_setting('max_execution_time') AS timeout_ms;
+----
+timeout_ms
+5000
+
+statement ok
+RESET max_execution_time;
+
+query
+SELECT current_setting('max_execution_time') AS timeout_ms;
+----
+timeout_ms
+9000
+
+statement ok
+SET GLOBAL memory_limit = '2GiB';
+
+connection observer
+query
+SELECT current_setting('memory_limit') AS configured, value AS listed
+FROM sdb_settings() WHERE name = 'memory_limit';
+----
+configured	listed
+2.0 GiB	2.0 GiB
+
+connection newcomer
+query
+SELECT current_setting('max_execution_time') AS timeout_ms, current_setting('memory_limit') AS configured;
+----
+timeout_ms	configured
+9000	2.0 GiB

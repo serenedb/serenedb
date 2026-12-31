@@ -14,7 +14,12 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/enum_type_info.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/iterative_delete.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -35,12 +40,12 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs,
     return true;
   }
   // If one is null, then we cant compare them
-  if (lhs == nullptr || rhs == nullptr) {
+  if (!lhs || !rhs) {
     return true;
   }
 
   // Both are not null, so we can compare them
-  D_ASSERT(lhs != nullptr && rhs != nullptr);
+  D_ASSERT(lhs && rhs);
 
   // Compare modifiers
   const auto& lhs_mods = lhs->modifiers;
@@ -104,16 +109,11 @@ LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo& other)
   other.CopyBaseInfo(*this);
 }
 
-std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
-  return std::unique_ptr<LogicalTypeInfo>(new LogicalTypeInfo(*this));
-}
-
 void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo& target) const {
   target.oid = oid;
   target.array_oid = array_oid;
   target.server = server;
   target.is_domain = is_domain;
-  target.numbers_objects = numbers_objects;
   target.name = name;
   target.base = base ? std::make_unique<const LogicalType>(*base) : nullptr;
   target.extension_info =
@@ -158,8 +158,6 @@ bool LogicalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
 //===--------------------------------------------------------------------===//
 // Decimal Type Info
 //===--------------------------------------------------------------------===//
-DecimalTypeInfo::DecimalTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::DECIMAL_TYPE_INFO) {}
 
 DecimalTypeInfo::DecimalTypeInfo(uint8_t width_p, uint8_t scale_p)
   : LogicalTypeInfo(LogicalTypeInfoType::DECIMAL_TYPE_INFO),
@@ -173,65 +171,31 @@ bool DecimalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   return width == other.width && scale == other.scale;
 }
 
-std::unique_ptr<LogicalTypeInfo> DecimalTypeInfo::Copy() const {
-  return std::make_unique<DecimalTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // String Type Info
 //===--------------------------------------------------------------------===//
-StringTypeInfo::StringTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::STRING_TYPE_INFO) {}
-
-StringTypeInfo::StringTypeInfo(std::string collation_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::STRING_TYPE_INFO),
-    collation(std::move(collation_p)) {}
 
 bool StringTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   // collation info has no impact on equality
   return true;
 }
 
-std::unique_ptr<LogicalTypeInfo> StringTypeInfo::Copy() const {
-  return std::make_unique<StringTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // List Type Info
 //===--------------------------------------------------------------------===//
-ListTypeInfo::ListTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::LIST_TYPE_INFO) {}
-
-ListTypeInfo::ListTypeInfo(LogicalType child_type_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::LIST_TYPE_INFO),
-    child_type(std::move(child_type_p)) {}
 
 bool ListTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<ListTypeInfo>(*other_p);
   return child_type == other.child_type;
 }
 
-std::unique_ptr<LogicalTypeInfo> ListTypeInfo::Copy() const {
-  return std::make_unique<ListTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Struct Type Info
 //===--------------------------------------------------------------------===//
-StructTypeInfo::StructTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::STRUCT_TYPE_INFO) {}
-
-StructTypeInfo::StructTypeInfo(child_list_t<LogicalType> child_types_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::STRUCT_TYPE_INFO),
-    child_types(std::move(child_types_p)) {}
 
 bool StructTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<StructTypeInfo>(*other_p);
   return child_types == other.child_types;
-}
-
-std::unique_ptr<LogicalTypeInfo> StructTypeInfo::Copy() const {
-  return std::make_unique<StructTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -245,8 +209,9 @@ PhysicalType EnumTypeInfo::DictType(idx_t size) {
   } else if (size <= std::numeric_limits<uint32_t>::max()) {
     return PhysicalType::UINT32;
   } else {
-    throw InternalException(absl::StrCat("Enum size must be lower than ",
-                                         std::numeric_limits<uint32_t>::max()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("Enum size must be lower than ",
+                            std::numeric_limits<uint32_t>::max()));
   }
 }
 
@@ -254,37 +219,15 @@ EnumTypeInfo::EnumTypeInfo(const Vector& values_insert_order_p,
                            idx_t dict_size_p)
   : LogicalTypeInfo(LogicalTypeInfoType::ENUM_TYPE_INFO),
     values_insert_order(Vector::Ref(values_insert_order_p)),
-    dict_type(EnumDictType::VECTOR_DICT),
     dict_size(dict_size_p) {}
-
-const EnumDictType& EnumTypeInfo::GetEnumDictType() const { return dict_type; }
-
-const Vector& EnumTypeInfo::GetValuesInsertOrder() const {
-  return values_insert_order;
-}
-
-const idx_t& EnumTypeInfo::GetDictSize() const { return dict_size; }
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::CreateTypeInfo(
   const Vector& ordered_data, idx_t size) {
   auto enum_internal_type = EnumTypeInfo::DictType(size);
-  switch (enum_internal_type) {
-    case PhysicalType::UINT8:
-      return std::make_unique<EnumTypeInfoTemplated<uint8_t>>(ordered_data,
-                                                              size);
-    case PhysicalType::UINT16:
-      return std::make_unique<EnumTypeInfoTemplated<uint16_t>>(ordered_data,
-                                                               size);
-    case PhysicalType::UINT32:
-      return std::make_unique<EnumTypeInfoTemplated<uint32_t>>(ordered_data,
-                                                               size);
-    default:
-      throw InternalException("Invalid Physical Type for ENUMs");
-  }
-}
-
-LogicalType EnumTypeInfo::CreateType(const Vector& ordered_data, idx_t size) {
-  return LogicalType(LogicalTypeId::ENUM, CreateTypeInfo(ordered_data, size));
+  return irs::Resolve<EnumTypes>(
+    enum_internal_type, [&]<typename T> -> std::unique_ptr<LogicalTypeInfo> {
+      return std::make_unique<EnumTypeInfoTemplated<T>>(ordered_data, size);
+    });
 }
 
 template<typename T>
@@ -298,21 +241,11 @@ int64_t TemplatedGetPos(const string_map_t<T>& map, const string_t& key) {
 
 int64_t EnumType::GetPos(const LogicalType& type, const string_t& key) {
   auto& info = type.GetTypeInfo();
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
+  return irs::Resolve<EnumTypes>(
+    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
       return TemplatedGetPos(
-        downCast<EnumTypeInfoTemplated<uint8_t>>(info).GetValues(), key);
-    case PhysicalType::UINT16:
-      return TemplatedGetPos(
-        downCast<EnumTypeInfoTemplated<uint16_t>>(info).GetValues(), key);
-    case PhysicalType::UINT32:
-      return TemplatedGetPos(
-        downCast<EnumTypeInfoTemplated<uint32_t>>(info).GetValues(), key);
-    default:
-      throw InternalException(
-        "ENUM can only have unsigned integers (except UINT64) as physical "
-        "types");
-  }
+        downCast<EnumTypeInfoTemplated<T>>(info).GetValues(), key);
+    });
 }
 
 string_t EnumType::GetString(const LogicalType& type, idx_t pos) {
@@ -330,19 +263,11 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
                    " exceeds maximum ", std::numeric_limits<uint32_t>::max()));
   }
   auto enum_internal_type = EnumTypeInfo::DictType(values_count);
-  switch (enum_internal_type) {
-    case PhysicalType::UINT8:
-      return EnumTypeInfoTemplated<uint8_t>::Deserialize(
+  return irs::Resolve<EnumTypes>(
+    enum_internal_type, [&]<typename T> -> std::unique_ptr<LogicalTypeInfo> {
+      return EnumTypeInfoTemplated<T>::Deserialize(
         deserializer, NumericCast<uint32_t>(values_count));
-    case PhysicalType::UINT16:
-      return EnumTypeInfoTemplated<uint16_t>::Deserialize(
-        deserializer, NumericCast<uint32_t>(values_count));
-    case PhysicalType::UINT32:
-      return EnumTypeInfoTemplated<uint32_t>::Deserialize(
-        deserializer, NumericCast<uint32_t>(values_count));
-    default:
-      throw InternalException("Invalid Physical Type for ENUMs");
-  }
+    });
 }
 
 // Equalities are only used in enums with different catalog entries
@@ -383,16 +308,9 @@ void EnumTypeInfo::Serialize(Serializer& serializer) const {
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
   auto result = [&] {
-    switch (DictType(dict_size)) {
-      case PhysicalType::UINT8:
-        return downCast<EnumTypeInfoTemplated<uint8_t>>(*this).Share();
-      case PhysicalType::UINT16:
-        return downCast<EnumTypeInfoTemplated<uint16_t>>(*this).Share();
-      case PhysicalType::UINT32:
-        return downCast<EnumTypeInfoTemplated<uint32_t>>(*this).Share();
-      default:
-        throw InternalException("Invalid Physical Type for ENUMs");
-    }
+    return irs::Resolve<EnumTypes>(DictType(dict_size), [&]<typename T> {
+      return downCast<EnumTypeInfoTemplated<T>>(*this).Share();
+    });
   }();
   CopyBaseInfo(*result);
   return result;
@@ -402,51 +320,30 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
 // ArrayTypeInfo
 //===--------------------------------------------------------------------===//
 
-ArrayTypeInfo::ArrayTypeInfo(LogicalType child_type_p, uint32_t size_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::ARRAY_TYPE_INFO),
-    child_type(std::move(child_type_p)),
-    size(size_p) {}
-
 bool ArrayTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<ArrayTypeInfo>(*other_p);
   return child_type == other.child_type && size == other.size;
 }
 
-std::unique_ptr<LogicalTypeInfo> ArrayTypeInfo::Copy() const {
-  return std::make_unique<ArrayTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Any Type Info
 //===--------------------------------------------------------------------===//
-AnyTypeInfo::AnyTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::ANY_TYPE_INFO) {}
-
-AnyTypeInfo::AnyTypeInfo(LogicalType target_type_p, idx_t cast_score_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::ANY_TYPE_INFO),
-    target_type(std::move(target_type_p)),
-    cast_score(cast_score_p) {}
 
 bool AnyTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<AnyTypeInfo>(*other_p);
   return target_type == other.target_type && cast_score == other.cast_score;
 }
 
-std::unique_ptr<LogicalTypeInfo> AnyTypeInfo::Copy() const {
-  return std::make_unique<AnyTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Integer Literal Type Info
 //===--------------------------------------------------------------------===//
-IntegerLiteralTypeInfo::IntegerLiteralTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO) {}
 
 IntegerLiteralTypeInfo::IntegerLiteralTypeInfo(Value constant_value_p)
   : LogicalTypeInfo(LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO),
     constant_value(std::move(constant_value_p)) {
   if (constant_value.IsNull()) {
-    throw InternalException("Integer literal cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Integer literal cannot be NULL"));
   }
 }
 
@@ -456,43 +353,23 @@ bool IntegerLiteralTypeInfo::EqualsInternal(
   return constant_value == other.constant_value;
 }
 
-std::unique_ptr<LogicalTypeInfo> IntegerLiteralTypeInfo::Copy() const {
-  return std::make_unique<IntegerLiteralTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Template Type Info
 //===--------------------------------------------------------------------===//
-TemplateTypeInfo::TemplateTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO) {}
-
-TemplateTypeInfo::TemplateTypeInfo(std::string name_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO),
-    template_name(std::move(name_p)) {}
 
 bool TemplateTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<TemplateTypeInfo>(*other_p);
   return template_name == other.template_name;
 }
 
-std::unique_ptr<LogicalTypeInfo> TemplateTypeInfo::Copy() const {
-  return std::make_unique<TemplateTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Geo Type Info
 //===--------------------------------------------------------------------===//
-GeoTypeInfo::GeoTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::GEO_TYPE_INFO) {}
 
 bool GeoTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   // No additional info to compare
   const auto& other = downCast<GeoTypeInfo>(*other_p);
   return other.crs.Equals(crs);
-}
-
-std::unique_ptr<LogicalTypeInfo> GeoTypeInfo::Copy() const {
-  return std::make_unique<GeoTypeInfo>(*this);
 }
 
 }  // namespace duckdb

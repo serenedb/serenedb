@@ -31,10 +31,11 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/numeric_cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
@@ -47,7 +48,7 @@ void AssignFieldOverflowErrorOrThrow(std::string_view input,
                                      std::string* error_message) {
   HandleCastError::AssignError(
     absl::StrCat("interval field value out of range: \"", input, "\""),
-    error_message, nullptr, QueryLocation(), "INTERVAL_FIELD_OVERFLOW");
+    error_message, ERRCODE_INTERVAL_FIELD_OVERFLOW);
 }
 
 }  // namespace
@@ -237,7 +238,7 @@ bool IntervalTryAddition(std::string_view input, T& target, int64_t value,
       HandleCastError::AssignError(
         absl::StrCat("extract specifier \"", specifier_str,
                      "\" not supported for interval"),
-        error_message);
+        error_message, ERRCODE_INVALID_DATETIME_FORMAT);
       return false;
   }
   return true;
@@ -382,8 +383,7 @@ class IntervalReader {
     for (const char digit : digits) {
       value = value * 10 + (digit - '0');
     }
-    return value *
-           NumericHelper::POWERS_OF_TEN[MICROSECOND_DIGITS - digits.size()];
+    return value * kPowersOfTen<int64_t>[MICROSECOND_DIGITS - digits.size()];
   }
 
   static double FractionOf(std::string_view point_and_digits) {
@@ -522,7 +522,7 @@ class IntervalReader {
       if (last == Field::NUMBER) {
         HandleCastError::AssignError(
           absl::StrCat("extract specifier \"", word, "\" not recognized"),
-          error_message);
+          error_message, ERRCODE_INVALID_DATETIME_FORMAT);
       }
       return false;
     }
@@ -793,79 +793,52 @@ std::string Interval::ToString(const interval_t& interval) {
   return std::string(buffer, length);
 }
 
-int64_t Interval::GetMilli(const interval_t& val) {
-  int64_t milli_month, milli_day, milli;
+static std::string_view PartOutOfUnits(const interval_t& val,
+                                       int64_t micros_per_unit,
+                                       int64_t& result) {
+  int64_t months;
+  int64_t days;
   if (!TryMultiplyOperator::Operation(
-        (int64_t)val.months, Interval::MICROS_PER_MONTH / 1000, milli_month)) {
-    throw ConversionException("Could not convert Interval to Milliseconds");
+        int64_t{val.months}, Interval::MICROS_PER_MONTH / micros_per_unit,
+        months)) {
+    return "Month";
   }
   if (!TryMultiplyOperator::Operation(
-        (int64_t)val.days, Interval::MICROS_PER_DAY / 1000, milli_day)) {
-    throw ConversionException("Could not convert Interval to Milliseconds");
+        int64_t{val.days}, Interval::MICROS_PER_DAY / micros_per_unit, days)) {
+    return "Day";
   }
-  milli = val.micros / 1000;
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(milli, milli_month,
-                                                            milli)) {
-    throw ConversionException("Could not convert Interval to Milliseconds");
+  if (!TryAddOperator::Operation(val.micros / micros_per_unit, months,
+                                 result) ||
+      !TryAddOperator::Operation(result, days, result)) {
+    return "Interval";
   }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(milli, milli_day,
-                                                            milli)) {
-    throw ConversionException("Could not convert Interval to Milliseconds");
-  }
-  return milli;
+  return {};
 }
 
-bool Interval::TryGetMicro(const interval_t& val, int64_t& micro_total) {
-  int64_t micro_month, micro_day;
-  micro_total = val.micros;
-  if (!TryMultiplyOperator::Operation(
-        (int64_t)val.months, Interval::MICROS_PER_MONTH, micro_month)) {
-    return false;
+int64_t Interval::GetMilli(const interval_t& val) {
+  int64_t result;
+  if (!PartOutOfUnits(val, MICROS_PER_MSEC, result).empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Could not convert Interval to Milliseconds"));
   }
-  if (!TryMultiplyOperator::Operation((int64_t)val.days,
-                                      Interval::MICROS_PER_DAY, micro_day)) {
-    return false;
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        micro_total, micro_month, micro_total)) {
-    return false;
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        micro_total, micro_day, micro_total)) {
-    return false;
-  }
-
-  return true;
+  return result;
 }
 
 int64_t Interval::GetMicro(const interval_t& val) {
-  int64_t micro_month, micro_day, micro_total;
-  micro_total = val.micros;
-  if (!TryMultiplyOperator::Operation((int64_t)val.months, MICROS_PER_MONTH,
-                                      micro_month)) {
-    throw ConversionException("Could not convert Month to Microseconds");
+  int64_t result;
+  if (const auto part = PartOutOfUnits(val, 1, result); !part.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Could not convert ", part, " to Microseconds"));
   }
-  if (!TryMultiplyOperator::Operation((int64_t)val.days, MICROS_PER_DAY,
-                                      micro_day)) {
-    throw ConversionException("Could not convert Day to Microseconds");
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        micro_total, micro_month, micro_total)) {
-    throw ConversionException("Could not convert Interval to Microseconds");
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-        micro_total, micro_day, micro_total)) {
-    throw ConversionException("Could not convert Interval to Microseconds");
-  }
-
-  return micro_total;
+  return result;
 }
 
 int64_t Interval::GetNanoseconds(const interval_t& val) {
   int64_t nano;
   const auto micro_total = GetMicro(val);
   if (!TryMultiplyOperator::Operation(micro_total, NANOS_PER_MICRO, nano)) {
-    throw ConversionException("Could not convert Interval to Nanoseconds");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Could not convert Interval to Nanoseconds"));
   }
 
   return nano;
@@ -914,12 +887,10 @@ interval_t Interval::GetAge(TimestampComponents ts1, TimestampComponents ts2,
   }
   while (day_diff < 0) {
     if (is_negative) {
-      day_diff += Date::IsLeapYear(ts1.year) ? Date::LEAP_DAYS[ts1.month]
-                                             : Date::NORMAL_DAYS[ts1.month];
+      day_diff += Date::MonthDays(ts1.year, ts1.month);
       month_diff--;
     } else {
-      day_diff += Date::IsLeapYear(ts2.year) ? Date::LEAP_DAYS[ts2.month]
-                                             : Date::NORMAL_DAYS[ts2.month];
+      day_diff += Date::MonthDays(ts2.year, ts2.month);
       month_diff--;
     }
   }
@@ -962,24 +933,28 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
                   ERR_MSG("cannot subtract infinite timestamps"));
 }
 
-[[noreturn, gnu::noinline]] void Interval::ThrowDifferenceRange() {
+[[noreturn, gnu::noinline]] void Interval::ThrowOutOfRange() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                   ERR_MSG("interval out of range"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowMonthDayMillisRange() {
-  throw InvalidInputException("a duration is out of range");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("a duration is out of range"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowInvertRange(
   interval_t interval) {
   if (interval.days == std::numeric_limits<int32_t>::min()) {
-    throw OutOfRangeException("Interval days value out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Interval days value out of range"));
   }
   if (interval.micros == std::numeric_limits<int64_t>::min()) {
-    throw OutOfRangeException("Interval micros value out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Interval micros value out of range"));
   }
-  throw OutOfRangeException("Interval months value out of range");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Interval months value out of range"));
 }
 
 date_t Interval::Add(date_t left, interval_t right) {
@@ -1007,18 +982,21 @@ date_t Interval::Add(date_t left, interval_t right) {
   }
   if (right.days != 0) {
     if (!TryAddOperator::Operation(result.days, right.days, result.days)) {
-      throw OutOfRangeException("Date out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Date out of range"));
     }
   }
   if (right.micros != 0) {
     if (!TryAddOperator::Operation(
           result.days, int32_t(right.micros / Interval::MICROS_PER_DAY),
           result.days)) {
-      throw OutOfRangeException("Date out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Date out of range"));
     }
   }
   if (!result.IsFinite()) {
-    throw OutOfRangeException("Date out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range"));
   }
   return result;
 }
@@ -1035,10 +1013,6 @@ dtime_t Interval::Add(dtime_t left, interval_t right, date_t& date) {
     date.days--;
   }
   return left;
-}
-
-dtime_tz_t Interval::Add(dtime_tz_t left, interval_t right, date_t& date) {
-  return dtime_tz_t(Interval::Add(left.time(), right, date), left.offset());
 }
 
 timestamp_t Interval::AddCalendar(timestamp_t left, interval_t right) {

@@ -20,6 +20,7 @@
 
 #include "server/remote/cloud/token.hpp"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
@@ -27,29 +28,58 @@
 
 #include <memory>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/json/object.hpp"
-#include "server/remote/cloud/aws/sigv4.hpp"
 
 namespace irs::cloud {
 namespace {
 
-std::string OpenSslError() {
-  const auto* reason = ERR_reason_error_string(ERR_get_error());
-  return reason ? reason : "unknown OpenSSL error";
-}
-
-http::Response Send(const http::Options& options, http::Method method,
-                    std::string_view url, std::span<const http::Header> headers,
-                    std::string_view body) {
-  const std::span<const char> piece{body};
-  std::span<const std::span<const char>> pieces;
-  if (!body.empty()) {
-    pieces = {&piece, 1};
+std::string SignRs256(std::string_view private_key_pem,
+                      std::string_view message) {
+  ERR_clear_error();
+  std::unique_ptr<BIO, decltype(&BIO_free)> bio{
+    BIO_new_mem_buf(private_key_pem.data(),
+                    static_cast<int>(private_key_pem.size())),
+    &BIO_free,
+  };
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{
+    PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr),
+    &EVP_PKEY_free,
+  };
+  if (!key) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Could not parse the private key (", LastOpenSslError(),
+              "); expected a PEM private key"));
   }
-  return http::Fetch(
-    {.method = method, .url = url, .headers = headers, .body = pieces},
-    options);
+  if (EVP_PKEY_base_id(key.get()) != EVP_PKEY_RSA) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The private key is not an RSA key"));
+  }
+  std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context{
+    EVP_MD_CTX_new(), &EVP_MD_CTX_free};
+  const auto* data = reinterpret_cast<const unsigned char*>(message.data());
+  size_t size = 0;
+  if (!context ||
+      EVP_DigestSignInit(context.get(), nullptr, EVP_sha256(), nullptr,
+                         key.get()) != 1 ||
+      EVP_DigestSign(context.get(), nullptr, &size, data, message.size()) !=
+        1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Could not sign a JWT (", LastOpenSslError(), ")"));
+  }
+  std::string signature;
+  signature.resize_and_overwrite(size, [](char*, size_t n) { return n; });
+  if (EVP_DigestSign(context.get(),
+                     reinterpret_cast<unsigned char*>(signature.data()), &size,
+                     data, message.size()) != 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Could not sign a JWT (", LastOpenSslError(), ")"));
+  }
+  signature.resize(size);
+  return signature;
 }
 
 }  // namespace
@@ -69,24 +99,32 @@ http::Options TokenOptions(const http::Options& base) {
   return options;
 }
 
+int ErrcodeForRefusal(const http::Response& response) {
+  return response.status == 0 ? ERRCODE_CONNECTION_FAILURE
+                              : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
+}
+
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field) {
   if (response.status != 200) {
-    throw duckdb::IOException(
-      "Could not get a token from %s: %s", std::string{source},
-      response.status == 0 ? response.error
-                           : absl::StrCat("HTTP ", response.status, " ",
-                                          response.body.substr(0, 500)));
+    THROW_SQL_ERROR(ERR_CODE(ErrcodeForRefusal(response)),
+                    ERR_MSG("Could not get a token from ", source, ": ",
+                            response.status == 0
+                              ? response.error
+                              : absl::StrCat("HTTP ", response.status, " ",
+                                             response.body.substr(0, 500))));
   }
   auto json = Json::Parse(response.body);
   if (!json) {
-    throw duckdb::IOException("Could not get a token from %s: invalid JSON",
-                              std::string{source});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Could not get a token from ", source, ": invalid JSON"));
   }
   Token token{.value = std::string{json->Text(token_field)}};
   if (token.value.empty()) {
-    throw duckdb::IOException("Could not get a token from %s: no %s",
-                              std::string{source}, std::string{token_field});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Could not get a token from ", source, ": no ", token_field));
   }
   const auto now = UnixNow();
   if (auto lifetime = json->Integer("expires_in")) {
@@ -106,61 +144,22 @@ http::Response Post(const http::Options& options, std::string_view url,
                     std::span<const http::Header> headers) {
   std::vector<http::Header> all{headers.begin(), headers.end()};
   all.push_back({"Content-Type", content_type});
-  return Send(options, http::Method::Post, url, all, body);
+  return http::Fetch({.method = http::Method::Post, .url = url, .headers = all},
+                     body, options);
 }
 
 http::Response Get(const http::Options& options, std::string_view url,
                    std::span<const http::Header> headers) {
-  return Send(options, http::Method::Get, url, headers, {});
+  return http::Fetch({.url = url, .headers = headers}, options);
 }
 
-std::string FormEncode(std::string_view value) {
-  std::string out;
-  aws::AppendUriEncoded(out, value, true);
-  return out;
-}
-
-std::string SignRs256(std::string_view private_key_pem,
-                      std::string_view message) {
-  ERR_clear_error();
-  std::unique_ptr<BIO, decltype(&BIO_free)> bio{
-    BIO_new_mem_buf(private_key_pem.data(),
-                    static_cast<int>(private_key_pem.size())),
-    &BIO_free};
-  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{
-    PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr),
-    &EVP_PKEY_free};
-  if (!key) {
-    throw duckdb::InvalidConfigurationException(
-      "Could not parse the private key (%s); expected a PEM private key",
-      OpenSslError());
-  }
-  if (EVP_PKEY_base_id(key.get()) != EVP_PKEY_RSA) {
-    throw duckdb::InvalidConfigurationException(
-      "The private key is not an RSA key");
-  }
-  std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context{
-    EVP_MD_CTX_new(), &EVP_MD_CTX_free};
-  const auto* data = reinterpret_cast<const unsigned char*>(message.data());
-  size_t size = 0;
-  if (!context ||
-      EVP_DigestSignInit(context.get(), nullptr, EVP_sha256(), nullptr,
-                         key.get()) != 1 ||
-      EVP_DigestSign(context.get(), nullptr, &size, data, message.size()) !=
-        1) {
-    throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
-                                                OpenSslError());
-  }
-  std::string signature;
-  signature.resize_and_overwrite(size, [](char*, size_t n) { return n; });
-  if (EVP_DigestSign(context.get(),
-                     reinterpret_cast<unsigned char*>(signature.data()), &size,
-                     data, message.size()) != 1) {
-    throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
-                                                OpenSslError());
-  }
-  signature.resize(size);
-  return signature;
+std::string SignedJwt(std::string_view header, std::string_view claims,
+                      std::string_view private_key_pem) {
+  auto jwt = absl::StrCat(absl::WebSafeBase64Escape(header), ".",
+                          absl::WebSafeBase64Escape(claims));
+  absl::StrAppend(&jwt, ".",
+                  absl::WebSafeBase64Escape(SignRs256(private_key_pem, jwt)));
+  return jwt;
 }
 
 }  // namespace irs::cloud

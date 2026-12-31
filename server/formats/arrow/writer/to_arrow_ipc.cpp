@@ -12,7 +12,8 @@
 #include "server/formats/arrow/writer/to_arrow_ipc.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/execution/operator.hpp"
@@ -24,8 +25,7 @@
 #include "server/function/table_function.hpp"
 #include "server/session/connection_context.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ToArrowIpcFunctionData : public TableFunctionData {
   ToArrowIpcFunctionData() = default;
@@ -74,7 +74,8 @@ std::unique_ptr<FunctionData> ToArrowIPCFunction::Bind(
   optional_ptr<const Value> level;
   for (auto& kv : input.named_parameters) {
     if (kv.second.IsNull()) {
-      throw BinderException("Cannot use NULL as function argument");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Cannot use NULL as function argument"));
     }
     if (kv.first == "compression") {
       compression = &kv.second;
@@ -147,12 +148,10 @@ OperatorResultType ToArrowIPCFunction::Function(ExecutionContext& context,
   } else {
     if (!local_state.appender) {
       local_state.appender = std::make_unique<ArrowAppender>(
-        input.GetTypes(), data.chunk_size, data.options,
-        ArrowTypeExtensionData::GetExtensionTypes(context.client,
-                                                  input.GetTypes()));
+        input.GetTypes(), data.chunk_size, data.options);
     }
 
-    local_state.appender->Append(input, 0, input.size(), input.size());
+    local_state.appender->Append(input, 0, input.size());
     local_state.current_count += input.size();
 
     if (caching_disabled || local_state.current_count >= data.chunk_size) {
@@ -205,5 +204,4 @@ void ToArrowIPCFunction::RegisterToIPCFunction(BuiltinFunctions& loader) {
   loader.AddFunction(function);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

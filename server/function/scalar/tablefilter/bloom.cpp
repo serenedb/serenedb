@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <bit>
@@ -17,6 +18,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -303,17 +305,6 @@ bool BloomFilter::ReadView::LookupOne(const uint64_t hash) const {
   return LookupBloomBuffer(buffer, hash, bitmask);
 }
 
-BloomFilterFunctionData::BloomFilterFunctionData(
-  std::shared_ptr<const BloomFilter> filter_p, bool filters_null_values_p,
-  const std::string& key_column_name_p, const LogicalType& key_type_p,
-  float selectivity_threshold_p, idx_t n_vectors_to_check_p)
-  : filter(std::move(filter_p)),
-    filters_null_values(filters_null_values_p),
-    selectivity_threshold(selectivity_threshold_p),
-    key_column_name(key_column_name_p),
-    key_type(key_type_p),
-    n_vectors_to_check(n_vectors_to_check_p) {}
-
 std::unique_ptr<FunctionData> BloomFilterFunctionData::Copy() const {
   return std::make_unique<BloomFilterFunctionData>(
     filter, filters_null_values, key_column_name, key_type,
@@ -461,14 +452,14 @@ static FilterPropagateResult TemplatedBloomFilterPrune(
   idx_t range;
   if (!TrySubtractOperator::Operation(max, min, range_typed) ||
       !TryCast::Operation(range_typed, range) ||
-      range >= DEFAULT_STANDARD_VECTOR_SIZE) {
+      range >= STANDARD_VECTOR_SIZE) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
 
   T val = min;
   idx_t hits = 0;
   for (idx_t i = 0; i <= range; i++) {
-    hits += bf.LookupOne(Hash(val));
+    hits += bf.LookupOne(absl::StableHash(val));
     val += i < range;
   }
 
@@ -495,11 +486,6 @@ ScalarFunction BloomFilterScalarFun::GetFunction(
   return func;
 }
 
-std::string BloomFilterScalarFun::ToString(std::string_view column_name,
-                                           std::string_view key_column_name) {
-  return absl::StrCat(column_name, " IN BF(", key_column_name, ")");
-}
-
 FilterPropagateResult BloomFilterScalarFun::FilterPrune(
   const FunctionStatisticsPruneInput& input) {
   if (!input.bind_data) {
@@ -520,7 +506,7 @@ FilterPropagateResult BloomFilterScalarFun::FilterPrune(
   if (!TypeIsIntegral(key_type)) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  return VisitPhysicalType(key_type, [&]<typename T>() {
+  return irs::Resolve<FixedWidthTypes>(key_type, [&]<typename T> {
     if constexpr (NumericLimits<T>::IsIntegral() && !std::is_same_v<T, bool>) {
       return TemplatedBloomFilterPrune<T>(data.filter->GetReadView(),
                                           *column_stats);

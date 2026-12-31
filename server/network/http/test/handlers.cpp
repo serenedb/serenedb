@@ -133,7 +133,7 @@ class ScalarQueryHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     auto result = co_await context.RunQuery(_query, false);
     if (result->HasError()) {
-      writer.Error(HttpStatus::InternalError, "query_failed");
+      writer.Error(HttpStatus::InternalServerError, "query_failed");
     } else {
       writer.Text(HttpStatus::Ok,
                   result->Collection().GetValue(0, 0).ToString());
@@ -166,11 +166,12 @@ class CopyHandler final : public HttpHandler {
         SDB_PARK_ONCE_ON_FAILURE("pause_between_statements");
       }
     } catch (const std::exception& e) {
-      result = std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{e});
+      result = std::make_unique<duckdb::QueryResult>(irs::pg::ToSqlError(e));
     }
     if (!result) {
       result = std::make_unique<duckdb::QueryResult>(
-        duckdb::ErrorData{"the request holds no SQL statement"});
+        SQL_ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                       ERR_MSG("the request holds no SQL statement")));
     }
     if (!result->HasError()) {
       output.Finish();

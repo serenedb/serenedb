@@ -22,10 +22,12 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/string.hpp"
@@ -37,14 +39,9 @@ namespace duckdb {
 //! integers/doubles
 class NumericHelper {
  public:
-  static constexpr uint8_t CACHED_POWERS_OF_TEN = 19;
-  static const int64_t POWERS_OF_TEN[CACHED_POWERS_OF_TEN];
-  static const double DOUBLE_POWERS_OF_TEN[40];
-
- public:
   template<typename T>
   static int UnsignedLength(T value) {
-    static_assert(std::is_integral<T>::value && sizeof(T) <= sizeof(uint64_t),
+    static_assert(std::is_integral_v<T> && sizeof(T) <= sizeof(uint64_t),
                   "UnsignedLength takes 64 bits");
     return static_cast<int>(NumberText::Digits(static_cast<uint64_t>(value)));
   }
@@ -59,12 +56,12 @@ class NumericHelper {
   // Formats value in reverse and returns a pointer to the beginning.
   template<typename T>
   static char* FormatUnsigned(T value, char* ptr) {
-    static_assert(std::is_integral<T>::value && sizeof(T) <= sizeof(uint64_t),
+    static_assert(std::is_integral_v<T> && sizeof(T) <= sizeof(uint64_t),
                   "FormatUnsigned takes 64 bits");
     const auto magnitude = static_cast<uint64_t>(value);
     const auto digits = NumberText::Digits(magnitude);
     ptr -= digits;
-    NumberText::Portable::WriteUnsignedExact(magnitude, digits, ptr);
+    NumberText::WriteUnsignedExact(magnitude, digits, ptr);
     return ptr;
   }
 
@@ -73,11 +70,11 @@ class NumericHelper {
     return StringVector::WriteToHeap(
       heap.GetAllocator(), NumberText::SLACK, [&](char* buffer) {
         char* end;
-        if constexpr (std::is_same<T, hugeint_t>::value) {
+        if constexpr (std::is_same_v<T, hugeint_t>) {
           end = NumberText::WriteSigned(value, buffer);
-        } else if constexpr (std::is_same<T, uhugeint_t>::value) {
+        } else if constexpr (std::is_same_v<T, uhugeint_t>) {
           end = NumberText::WriteUnsigned(value, buffer);
-        } else if constexpr (std::is_signed<T>::value) {
+        } else if constexpr (std::is_signed_v<T>) {
           end = NumberText::WriteSigned(static_cast<int64_t>(value), buffer);
         } else {
           end = NumberText::WriteUnsigned(static_cast<uint64_t>(value), buffer);
@@ -90,45 +87,11 @@ class NumericHelper {
   static std::string ToString(T value) {
     if constexpr (std::is_floating_point_v<T>) {
       return absl::StrFormat("%f", value);
-    } else {
+    } else if constexpr (std::is_integral_v<T>) {
       return absl::StrCat(value);
+    } else {
+      return value.ToString();
     }
-  }
-};
-
-template<>
-std::string NumericHelper::ToString(hugeint_t value);
-
-template<>
-std::string NumericHelper::ToString(uhugeint_t value);
-
-struct DecimalToString {
-  template<typename SIGNED>
-  static int DecimalLength(SIGNED value, uint8_t width, uint8_t scale) {
-    return static_cast<int>(NumberText::DecimalSize(value, scale));
-  }
-
-  template<typename SIGNED>
-  static void FormatDecimal(SIGNED value, uint8_t width, uint8_t scale,
-                            char* dst, idx_t len) {
-    NumberText::WriteDecimalWith<NumberText::Default>(value, scale, dst);
-  }
-
-  template<typename SIGNED>
-  static string_t Format(SIGNED value, uint8_t width, uint8_t scale,
-                         StringHeap& heap) {
-    int len = DecimalLength<SIGNED>(value, width, scale);
-    string_t result = heap.EmptyString(NumericCast<size_t>(len));
-    FormatDecimal<SIGNED>(value, width, scale, result.GetDataWriteable(),
-                          UnsafeNumericCast<idx_t>(len));
-    result.Finalize();
-    return result;
-  }
-};
-
-struct UhugeintToStringCast {
-  static string_t Format(uhugeint_t value, StringHeap& heap) {
-    return NumericHelper::FormatSigned(value, heap);
   }
 };
 
@@ -187,87 +150,6 @@ struct DateToStringCast {
 };
 
 struct TimeToStringCast {
-  //! Format microseconds to a buffer of length 6. Returns the number of
-  //! trailing zeros
-  static int32_t FormatMicros(int32_t microseconds, char micro_buffer[],
-                              int32_t nanos = 0) {
-    idx_t buf_len = 6;
-    if (nanos) {
-      microseconds *= 1000;
-      microseconds += nanos;
-      buf_len += 3;
-    }
-    char* endptr = micro_buffer + buf_len;
-    endptr = NumericHelper::FormatUnsigned<int32_t>(microseconds, endptr);
-    while (endptr > micro_buffer) {
-      *--endptr = '0';
-    }
-    idx_t trailing_zeros = 0;
-    for (idx_t i = buf_len - 1; i > 0; i--) {
-      if (micro_buffer[i] != '0') {
-        break;
-      }
-      trailing_zeros++;
-    }
-    return UnsafeNumericCast<int32_t>(trailing_zeros);
-  }
-
-  static idx_t MicrosLength(int32_t micros, char micro_buffer[],
-                            int32_t nanos = 0) {
-    // format is HH:MM:DD.MS
-    // microseconds come after the time with a period separator
-    idx_t length;
-    if (micros == 0 && nanos == 0) {
-      // no microseconds
-      // format is HH:MM:DD
-      length = 8;
-    } else {
-      length = 15;
-      if (nanos) {
-        length += 3;
-      }
-      // for microseconds, we truncate any trailing zeros (i.e. "90000" becomes
-      // ".9") first write the microseconds to the microsecond buffer we write
-      // backwards and pad with zeros to the left now we figure out how many
-      // digits we need to include by looking backwards and checking how many
-      // zeros we encounter
-      length -= NumericCast<idx_t>(FormatMicros(micros, micro_buffer, nanos));
-    }
-    return length;
-  }
-
-  static idx_t Length(int32_t time[], char micro_buffer[], int32_t nanos = 0) {
-    return MicrosLength(time[3], micro_buffer, nanos);
-  }
-
-  static void FormatTwoDigits(char* ptr, int32_t value) {
-    if (value < 0 || value > 99) {
-      throw InternalException(
-        "FormatTwoDigits called with out-of-range value %d", value);
-    }
-    memcpy(ptr, fmt::detail::digits2(UnsafeNumericCast<size_t>(value)), 2);
-  }
-
-  static void Format(char* data, idx_t length, int32_t hour, int32_t minute,
-                     int32_t second, int32_t unused, char micro_buffer[]) {
-    // first write hour, month and day
-    FormatTwoDigits(data, hour);
-    data[2] = ':';
-    FormatTwoDigits(data + 3, minute);
-    data[5] = ':';
-    FormatTwoDigits(data + 6, second);
-    if (length > 8) {
-      // write the micro seconds at the end
-      data[8] = '.';
-      memcpy(data + 9, micro_buffer, length - 9);
-    }
-  }
-
-  static void Format(char* data, idx_t length, int32_t time[],
-                     char micro_buffer[]) {
-    Format(data, length, time[0], time[1], time[2], time[3], micro_buffer);
-  }
-
   static constexpr idx_t MAX_LENGTH = 15 + 6;
   static idx_t Write(dtime_t time, char* data);
   static idx_t Write(dtime_ns_t time, char* data);
@@ -298,12 +180,6 @@ struct IntervalToStringCast {
     if (sign) {
       *--endptr = '-';
     }
-  }
-
-  static void FormatTwoDigits(int64_t value, char buffer[], idx_t& length) {
-    TimeToStringCast::FormatTwoDigits(buffer + length,
-                                      UnsafeNumericCast<int32_t>(value));
-    length += 2;
   }
 
   static void FormatIntervalValue(int32_t value, char buffer[], idx_t& length,
@@ -358,39 +234,25 @@ struct IntervalToStringCast {
         // space if there is already something in the buffer
         buffer[length++] = ' ';
       }
-      int64_t micros = interval.micros;
-      if (micros < 0) {
-        // negative time: append negative sign
+      auto micros = static_cast<uint64_t>(interval.micros);
+      if (interval.micros < 0) {
         buffer[length++] = '-';
-      } else {
+        micros = 0 - micros;
+      } else if (last_was_negative) {
         // PG-compatible: explicit '+' for mixed-sign intervals
         // (e.g. "-3 days +05:00:00"), on the field where the sign flips back
-        if (last_was_negative) {
-          buffer[length++] = '+';
-        }
-        micros = -micros;
+        buffer[length++] = '+';
       }
-      int64_t hour = -(micros / Interval::MICROS_PER_HOUR);
-      micros += hour * Interval::MICROS_PER_HOUR;
-      int64_t min = -(micros / Interval::MICROS_PER_MINUTE);
-      micros += min * Interval::MICROS_PER_MINUTE;
-      int64_t sec = -(micros / Interval::MICROS_PER_SEC);
-      micros += sec * Interval::MICROS_PER_SEC;
-      micros = -micros;
-
-      if (hour < 10) {
-        buffer[length++] = '0';
-      }
-      FormatSignedNumber(hour, buffer, length);
-      buffer[length++] = ':';
-      FormatTwoDigits(min, buffer, length);
-      buffer[length++] = ':';
-      FormatTwoDigits(sec, buffer, length);
-      if (micros != 0) {
-        buffer[length++] = '.';
-        auto trailing_zeros = TimeToStringCast::FormatMicros(
-          NumericCast<int32_t>(micros), buffer + length);
-        length += NumericCast<idx_t>(6 - trailing_zeros);
+      const uint64_t hours = micros / Interval::MICROS_PER_HOUR;
+      const auto digits = std::max<uint32_t>(NumberText::Digits(hours), 2);
+      char* const text = buffer + length;
+      length += digits - 2 +
+                WriteCivilTime<6>(text + digits - 2,
+                                  micros % Interval::MICROS_PER_HOUR);
+      if (hours < 100) {
+        WriteDigitPair(text, static_cast<uint32_t>(hours));
+      } else {
+        NumberText::WriteUnsignedExact(hours, digits, text);
       }
     } else if (length == 0) {
       // empty interval: default to 00:00:00

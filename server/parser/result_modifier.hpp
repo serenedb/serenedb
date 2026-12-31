@@ -44,7 +44,9 @@ class ResultModifier {
 
  public:
   //! Returns true if the two result modifiers are equivalent
-  virtual bool Equals(const ResultModifier& other) const;
+  virtual bool Equals(const ResultModifier& other) const {
+    return type == other.type;
+  }
 
   //! Create a copy of this ResultModifier
   virtual std::unique_ptr<ResultModifier> Copy() const = 0;
@@ -79,9 +81,17 @@ struct OrderByNode {
   std::unique_ptr<ParsedExpression> expression;
 
  public:
+  bool operator==(const OrderByNode& other) const {
+    return type == other.type && null_order == other.null_order &&
+           expression->Equals(*other.expression);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const OrderByNode& order) {
+    return H::combine(std::move(state), order.type, order.null_order,
+                      order.expression);
+  }
+
   std::string ToString() const;
-  static bool ListEquals(const std::vector<OrderByNode>& left,
-                         const std::vector<OrderByNode>& right);
 
   void Serialize(Serializer& serializer) const;
   static OrderByNode Deserialize(Deserializer& deserializer);
@@ -124,6 +134,12 @@ class OrderModifier : public ResultModifier {
 
  public:
   bool Equals(const ResultModifier& other) const override;
+  template<typename H>
+  friend H AbslHashValue(H state,
+                         const std::unique_ptr<OrderModifier>& modifier) {
+    return modifier ? H::combine(std::move(state), modifier->orders)
+                    : H::combine(std::move(state), nullptr);
+  }
   std::unique_ptr<ResultModifier> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;

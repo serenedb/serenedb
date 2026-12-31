@@ -17,17 +17,13 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/state_spilling.hpp"
 
 namespace duckdb {
-
-idx_t GroupedAggregateData::GroupCount() const { return groups.size(); }
-
-const std::vector<std::vector<ProjectionIndex>>&
-GroupedAggregateData::GetGroupingFunctions() const {
-  return grouping_functions;
-}
 
 bool GroupedAggregateData::KeepsValues() const {
   return absl::c_any_of(bindings,
@@ -125,15 +121,15 @@ void GroupedAggregateData::InitializeGroupby(
       payload_types_filters.push_back(aggr.GetFilter()->GetReturnType());
     }
     if (!aggr.Function().HasStateCombineCallback()) {
-      throw InternalException(
-        "Aggregate function %s is missing a combine method",
-        aggr.Function().GetName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Aggregate function ",
+                SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+                " is missing a combine method"));
     }
     aggregates.push_back(std::move(expr));
   }
-  for (const auto& pay_filters : payload_types_filters) {
-    payload_types.push_back(pay_filters);
-  }
+  payload_types.append_range(payload_types_filters);
 }
 
 void GroupedAggregateData::InitializeDistinct(
@@ -158,8 +154,11 @@ void GroupedAggregateData::InitializeDistinct(
     }
   }
   if (!aggr.Function().HasStateCombineCallback()) {
-    throw InternalException("Aggregate function %s is missing a combine method",
-                            aggr.Function().GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Aggregate function ",
+              SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+              " is missing a combine method"));
   }
 }
 
@@ -186,8 +185,8 @@ void GroupedAggregateData::InitializeGroupbyGroups(
 void GroupedAggregateData::SetGroupingFunctions(
   std::span<std::vector<ProjectionIndex>> functions) {
   grouping_functions.reserve(functions.size());
-  for (idx_t i = 0; i < functions.size(); i++) {
-    grouping_functions.push_back(std::move(functions[i]));
+  for (auto& function : functions) {
+    grouping_functions.push_back(std::move(function));
   }
 }
 

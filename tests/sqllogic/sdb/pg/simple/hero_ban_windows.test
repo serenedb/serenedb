@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE draft (hero TEXT, rating DECIMAL(4,1), minimum DECIMAL(4,1));
+
+statement ok
+INSERT INTO draft VALUES
+    ('Chinchopa', 9.5, 9.5), ('Pudge', 4.5, 7.5), ('Riki', NULL, 8.0),
+    ('Rubick', 8.5, 9.0), ('Techies', 10.0, NULL);
+
+statement ok
+CREATE VIEW open_queue AS
+SELECT hero, rating FROM draft
+WHERE rating >= 1.0 AND rating < 10.0
+  AND rating <> 1.0 AND rating <> 1.5 AND rating <> 2.0 AND rating <> 2.5
+  AND rating <> 3.0 AND rating <> 3.5 AND rating <> 4.0 AND rating <> 4.5
+  AND rating <> 5.0 AND rating <> 5.5 AND rating <> 6.0 AND rating <> 6.5
+  AND rating <> 7.0 AND rating <> 7.5 AND rating <> 8.0 AND rating <> 9.0;
+
+query
+SELECT hero, rating FROM open_queue
+WHERE rating <> 4.50 AND rating <> 10.0 AND rating <> 0.5
+ORDER BY rating;
+----
+hero	rating
+Rubick	8.5
+Chinchopa	9.5
+
+query
+SELECT hero FROM draft
+WHERE (SELECT max(rating) FROM open_queue) BETWEEN minimum AND 9.5
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Riki
+Rubick
+
+query
+SELECT hero FROM draft
+WHERE (SELECT min(rating) FROM open_queue) BETWEEN 8.5 AND minimum
+ORDER BY hero;
+----
+hero
+Chinchopa
+Rubick

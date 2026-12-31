@@ -265,8 +265,7 @@ std::optional<std::string> Prepare(std::string_view password) {
     } else if (In(kMappedToNothing, code)) {
       continue;
     }
-    char encoded[utf8_utils::kMaxCharSize];
-    mapped.append(encoded, utf8_utils::FromChar32(code, encoded));
+    utf8_utils::AppendChar32(mapped, code);
   }
   if (mapped.empty()) {
     return std::nullopt;
@@ -346,10 +345,6 @@ std::string BuildMd5Response(std::string_view stored_md5,
                              std::span<const uint8_t> salt) {
   return Md5Password(stored_md5.substr(3), AsChars(salt));
 }
-
-ScramClient::ScramClient(std::string_view password, std::string_view client_key,
-                         std::string_view server_key)
-  : _password{password}, _client_key{client_key}, _server_key{server_key} {}
 
 std::optional<std::string> ScramClient::ClientFirst(bool bind_channel,
                                                     bool binding_supported,
@@ -584,8 +579,11 @@ ScramServer::Proof ScramServer::ClientFinal(std::string_view message,
   }
   const auto binding = Base64Decode(*binding_text);
   if (!binding || *binding != _binding) {
-    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                            ERR_MSG("SCRAM channel binding check failed"));
+    _error =
+      SQL_ERROR_DATA(ERR_CODE(_binding.starts_with('p')
+                                ? ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION
+                                : ERRCODE_PROTOCOL_VIOLATION),
+                     ERR_MSG("SCRAM channel binding check failed"));
     return Proof::Malformed;
   }
   const auto proof = Base64Decode(*proof_text);

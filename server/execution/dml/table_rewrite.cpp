@@ -26,8 +26,8 @@
 
 #include <algorithm>
 #include <array>
-#include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,7 +49,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -199,7 +199,7 @@ ColumnPlan PlanColumns(const Rewrite& rewrite,
     }
     for (const auto& key : sink.ConstraintKeys()) {
       plan.scanned.insert(key.Key().columns.begin(), key.Key().columns.end());
-      absl::c_move(key.ExpressionReads(), std::back_inserter(reads));
+      reads.append_range(std::views::as_rvalue(key.ExpressionReads()));
     }
     for (const auto& read : reads) {
       plan.scanned.insert(read.column);
@@ -218,7 +218,7 @@ void AddComputed(const Rewrite& rewrite, RowSource& source,
   auto& allocator = duckdb::Allocator::Get(rewrite.context);
   const auto visible = types.size();
   auto input_types = types;
-  input_types.push_back(duckdb::LogicalType::BOOLEAN);
+  input_types.emplace_back(duckdb::LogicalType::BOOLEAN);
   source.input.InitializeEmpty(input_types);
   source.executor.emplace(rewrite.context);
   std::vector<duckdb::LogicalType> added_types;
@@ -807,9 +807,10 @@ class GroupRewrite {
       _layout{*stale.layout},
       _group{std::move(group)},
       _part{part},
-      _in_order{absl::c_any_of(rewrite.added, [](const NewColumn& column) {
-        return column.value->IsParallelUnsafe();
-      })} {
+      _in_order{IsParallelUnsafe(rewrite.context, *_layout.Config()) ||
+                absl::c_any_of(rewrite.added, [](const NewColumn& column) {
+                  return column.value->IsParallelUnsafe();
+                })} {
     MakeSlices();
     Assign();
   }

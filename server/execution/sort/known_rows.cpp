@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <utility>
@@ -35,59 +34,47 @@
 
 namespace irs {
 
-void KnownRows::TryAdd(std::vector<Point>& points) {
-  if (points.empty()) {
-    return;
-  }
-  if (const std::unique_lock guard{_mutex, std::try_to_lock}) {
-    _mutex.AssertHeld();
-    AddLocked(points);
-  }
-}
-
 void KnownRows::Add(std::vector<Point>& points) {
   if (points.empty()) {
     return;
   }
-  const absl::MutexLock guard{_mutex};
-  AddLocked(points);
+  _first.Update([&](FirstRows& first) { AddTo(first, points); },
+                [&](FirstRows& first, FirstRows& waiting) {
+                  if (first.points.size() < waiting.points.size()) {
+                    std::swap(first, waiting);
+                  }
+                  AddTo(first, waiting.points);
+                });
 }
 
-void KnownRows::AddLocked(std::vector<Point>& points) {
+void KnownRows::AddTo(FirstRows& first, std::vector<Point>& points) {
   constexpr size_t kBoundsPerLimit = 64;
   for (Point& point : points) {
-    AddLocked(point);
+    AddTo(first, point);
   }
   points.clear();
-  if (_rows >= _limit && _unpublished > _limit / kBoundsPerLimit) {
-    _unpublished = 0;
-    _boundary.Update(duckdb::string_t{_points.front().key});
+  if (first.rows >= _limit && first.unpublished > _limit / kBoundsPerLimit) {
+    first.unpublished = 0;
+    _boundary.Update(duckdb::string_t{first.points.front().key});
   }
 }
 
-void KnownRows::AddLocked(Point& point) {
-  if (_rows >= _limit && point.key >= _points.front().key) {
+void KnownRows::AddTo(FirstRows& first, Point& point) const {
+  if (first.rows >= _limit && point.key >= first.points.front().key) {
     return;
   }
-  _unpublished += point.rows;
-  _rows += point.rows;
-  _points.push_back(std::move(point));
+  first.unpublished += point.rows;
+  first.rows += point.rows;
+  first.points.push_back(std::move(point));
   const auto comes_first = [](const Point& lhs, const Point& rhs) {
     return lhs.key < rhs.key;
   };
-  absl::c_push_heap(_points, comes_first);
-  while (_rows - _points.front().rows >= _limit) {
-    absl::c_pop_heap(_points, comes_first);
-    _rows -= _points.back().rows;
-    _points.pop_back();
+  absl::c_push_heap(first.points, comes_first);
+  while (first.rows - first.points.front().rows >= _limit) {
+    absl::c_pop_heap(first.points, comes_first);
+    first.rows -= first.points.back().rows;
+    first.points.pop_back();
   }
-}
-
-void KnownRows::Reset() {
-  const absl::MutexLock guard{_mutex};
-  _points.clear();
-  _rows = 0;
-  _unpublished = 0;
 }
 
 std::span<ordering::WordRow> BatchKeys::Load(const duckdb::DataChunk& rows,

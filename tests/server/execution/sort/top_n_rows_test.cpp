@@ -425,6 +425,33 @@ TEST(KnownRowsTest, TheBoundIsTheFirstKeyWithEnoughRows) {
   EXPECT_EQ("d", bound_after({{"d", 1}}));
 }
 
+TEST(KnownRowsTest, TheLastPointsOfEveryThreadCount) {
+  constexpr size_t kThreads = 8;
+  constexpr size_t kPoints = 2000;
+  constexpr size_t kLimit = 3000;
+  const auto key = [](size_t i) { return absl::StrCat(1000000 + i); };
+  auto boundary = AscendingBoundary();
+  irs::KnownRows known{kLimit, boundary};
+  std::vector<std::thread> threads;
+  for (size_t thread = 0; thread != kThreads; ++thread) {
+    threads.emplace_back([&, thread] {
+      std::vector<irs::KnownRows::Point> points;
+      for (size_t i = kPoints; i != 0; --i) {
+        points.push_back({key((i - 1) * kThreads + thread), 1});
+        if (i % 7 == 1) {
+          known.Add(points);
+          EXPECT_TRUE(points.empty());
+        }
+      }
+    });
+  }
+  absl::c_for_each(threads, [](std::thread& thread) { thread.join(); });
+  const auto bound = boundary.Key().Newest();
+  ASSERT_TRUE(bound);
+  EXPECT_GE(*bound, key(kLimit - 1));
+  EXPECT_LE(*bound, key(kLimit - 1 + kLimit / 64 + 1));
+}
+
 TEST(BatchKeysTest, FirstRowsAndGroupsOfABatch) {
   constexpr auto kDescending = duckdb::OrderType::DESCENDING;
   constexpr auto kNullsFirst = duckdb::OrderByNullType::NULLS_FIRST;

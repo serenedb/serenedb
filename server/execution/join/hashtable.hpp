@@ -685,8 +685,8 @@ class JoinHashTable {
                            TupleDataChunkState& key_state,
                            ProbeState& probe_state,
                            const DictionaryView& dictionary);
-  //! Constant-vector variant of Probe. Returns false if the LHS keys are not a
-  //! constant vector.
+  //! Constant-vector variant of Probe. Returns false if there are too few keys
+  //! for it to pay off.
   bool TryProbeConstant(ScanStructure& scan_structure, DataChunk& keys,
                         TupleDataChunkState& key_state,
                         ProbeState& probe_state);

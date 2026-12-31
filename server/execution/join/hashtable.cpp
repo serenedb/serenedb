@@ -31,6 +31,7 @@
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
@@ -2012,12 +2013,6 @@ void JoinHashTable::InitializeScanStructure(
   }
 }
 
-//! Per-chunk fast-reject so non-constant chunks skip the TryProbeConstant call
-//! entirely
-static bool LHSChunkIsConstant(const Vector& lhs_key) {
-  return lhs_key.GetVectorType() == VectorType::CONSTANT_VECTOR;
-}
-
 bool JoinHashTable::TryProbePerfectHashTable(ScanStructure& scan_structure,
                                              DataChunk& keys) {
   if (!perfect_hash_table) {
@@ -2100,7 +2095,7 @@ void JoinHashTable::Probe(ScanStructure& scan_structure, DataChunk& keys,
   if (probe_state.dict_state && !precomputed_hashes) {
     static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
     auto& lhs_key = keys.data[0];
-    if (LHSChunkIsConstant(lhs_key) &&
+    if (lhs_key.GetVectorType() == VectorType::CONSTANT_VECTOR &&
         TryProbeConstant(scan_structure, keys, key_state, probe_state)) {
       return;
     }
@@ -2183,11 +2178,8 @@ bool JoinHashTable::TryProbeConstant(ScanStructure& scan_structure,
   D_ASSERT(equality_types.size() == 1);
   D_ASSERT(Count() > 0);
   D_ASSERT(finalized);
+  D_ASSERT(keys.data[0].GetVectorType() == VectorType::CONSTANT_VECTOR);
 
-  auto& constant_col = keys.data[0];
-  if (constant_col.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-    return false;
-  }
 #ifndef DEBUG
   if (keys.size() <= 1) {
     // resolving once only pays off when the result fans out to multiple probe
@@ -2204,10 +2196,9 @@ bool JoinHashTable::TryProbeConstant(ScanStructure& scan_structure,
   if (unique_values.ColumnCount() == 0) {
     unique_values.InitializeEmpty(std::span(equality_types).first(1));
   }
-  SelectionVector sel(1);
-  sel.set_index(0, 0);
-  unique_values.data[0].Slice(constant_col, sel, 1);
+  unique_values.data[0].Slice(keys.data[0], 0, 1);
 
+  const auto& sel = *ConstantVector::ZeroSelectionVector();
   uint64_t resolved = 0;
   ResolveProbeKeys(scan_structure, unique_values, probe_state, {&resolved, 1},
                    sel);

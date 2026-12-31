@@ -680,6 +680,49 @@ TEST_F(RowInputTest, ReadArbitrarySpansOfCompressedPieces) {
   }
 }
 
+TEST_F(RowInputTest, BytesOfCompressedPiecesAreAskedForOnce) {
+  duckdb::Connection con;
+  auto compressed =
+    FileSystem::GetFileSystem(*con.context)
+      .GetCompressedFileSystem(FileCompressionType::ZSTD, "pieces.zst");
+  ASSERT_TRUE(compressed);
+  auto compressor = compressed->CreatePieces(std::nullopt)->CreateCompressor();
+  constexpr idx_t kPiece = idx_t(1) << 18;
+  std::mt19937 random{11};
+  std::string expected;
+  std::string file;
+  while (file.size() < ROW_PREFETCH_BYTES + 3 * ROW_PREFETCH_STEP) {
+    std::string input;
+    input.resize_and_overwrite(kPiece, [&](char* out, size_t size) {
+      for (size_t i = 0; i < size; ++i) {
+        out[i] = static_cast<char>(random());
+      }
+      return size;
+    });
+    duckdb::CompressedPiece bytes;
+    compressor->Compress(duckdb::const_data_ptr_cast(input.data()),
+                         input.size(), bytes);
+    file.append(duckdb::const_char_ptr_cast(bytes.data.get()), bytes.size);
+    expected += input;
+  }
+  std::vector<duckdb::PieceSpan> pieces;
+  ASSERT_TRUE(compressed->FindPieces(duckdb::const_data_ptr_cast(file.data()),
+                                     file.size(), pieces));
+  auto mapping = std::make_shared<RecordingMapping>(file);
+  duckdb::PiecedRowSource source{mapping, *compressed, std::move(pieces)};
+  auto cursor = source.Cursor();
+  char step[RowWindow::PIECE];
+  CheckCursor(*cursor, step, 0, expected);
+  ASSERT_FALSE(mapping->prefetched.empty());
+  EXPECT_EQ(mapping->prefetched.front(), (Extent{0, ROW_PREFETCH_BYTES}));
+  idx_t asked = 0;
+  for (const auto& extent : mapping->prefetched) {
+    EXPECT_EQ(extent.offset, asked);
+    asked += extent.size;
+  }
+  EXPECT_EQ(asked, file.size());
+}
+
 std::string Alphabet(idx_t size) {
   std::string data;
   data.resize_and_overwrite(size, [size](char* out, size_t) {

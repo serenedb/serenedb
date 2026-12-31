@@ -36,7 +36,7 @@
 
 namespace irs::codecs {
 
-class DecodedDictionary final : public duckdb::ObjectCacheEntry {
+class DecodedDictionary final : public duckdb::CachedTexts {
  public:
   DecodedDictionary(std::shared_ptr<duckdb::DictionaryEntry> dictionary,
                     uint64_t bytes, char* heap) noexcept

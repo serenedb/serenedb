@@ -50,6 +50,8 @@ Queries that use only the lengths of a text column's values (`length`, `char_len
 
 Decompressed data stays in memory while there is room, so repeated scans and lookups can reuse it. All databases share the limit set by `SET GLOBAL sdb_object_cache_size = <bytes>`. A smaller value saves memory and makes repeated reads slower. Setting `0` restores the default of an eighth of `memory_limit`, at least 256 MB.
 
+`GROUP BY`, `DISTINCT` and joins with text columns stored with a dictionary codec take less time and less memory while those columns are in this memory, the more so the longer the texts are. A `GROUP BY` or `DISTINCT` saves the most if the query reads few of its texts afterwards, as with a count of the groups, a `HAVING` or a small `LIMIT`. If the query returns all of them or computes something from each, the groups keep copies, and only the time to hash the texts is saved. This needs a `memory_limit` that leaves the query room for all its rows. The data they use stays in memory until the query has returned its last row: at most an eighth of the server's `memory_limit` for all queries together, and at most an eighth of a session's own `memory_limit` for the queries of that session.
+
 Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.
 
 ## How `auto` chooses

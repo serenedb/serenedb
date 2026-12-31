@@ -145,6 +145,10 @@ class Executor {
   }
   void SetDriverOnly(bool driver_only_p) { driver_only = driver_only_p; }
 
+  const std::vector<std::shared_ptr<Pipeline>>& GetPipelines() const {
+    return pipelines;
+  }
+
   optional_ptr<ProgressVerifier> GetProgressVerifier() {
     return progress_verifier.get();
   }

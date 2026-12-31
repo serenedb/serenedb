@@ -45,6 +45,7 @@
 namespace duckdb {
 
 class ObjectCache;
+struct SessionMemory;
 
 namespace object_cache {
 
@@ -136,16 +137,23 @@ class GlobalObjectCache final {
 
   bool CanAdmit(const Handle& target, idx_t bytes, bool scan = false) const;
 
+  void Hold(std::atomic<idx_t>& holders, idx_t bytes, SessionMemory& session);
+  void Release(std::atomic<idx_t>& holders, idx_t bytes,
+               SessionMemory& session);
+  bool HoldsTooMuch(const SessionMemory& session) const;
+
   idx_t EvictToReduceMemory(idx_t target_bytes, const Handle& requester = {});
   size_t GetEntryCount(const Handle& target) const;
 
   static constexpr idx_t DEFAULT_MAX_MEMORY = 8ULL * 1024 * 1024 * 1024;
   static constexpr idx_t MIN_AUTOMATIC_MAX_MEMORY = 256ULL * 1024 * 1024;
+  static constexpr idx_t MEMORY_LIMIT_DIVISOR = 8;
   static idx_t DefaultMaxMemory(idx_t maximum_memory) {
     if (maximum_memory == DConstants::INVALID_INDEX) {
       return DEFAULT_MAX_MEMORY;
     }
-    return std::max<idx_t>(MIN_AUTOMATIC_MAX_MEMORY, maximum_memory / 8);
+    return std::max<idx_t>(MIN_AUTOMATIC_MAX_MEMORY,
+                           maximum_memory / MEMORY_LIMIT_DIVISOR);
   }
 
   idx_t GetMaxMemory() const { return max_memory.load(); }
@@ -194,6 +202,7 @@ class GlobalObjectCache final {
   bool explicit_max_memory = false;
   std::atomic<idx_t> max_memory;
   std::atomic<idx_t> current_memory{0};
+  std::atomic<idx_t> held_memory{0};
 };
 
 }  // namespace duckdb

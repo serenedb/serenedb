@@ -66,6 +66,18 @@ void TemporaryMemoryState::UpdateReservation(ClientContext& context) {
   temporary_memory_manager.UpdateState(context, *this);
 }
 
+idx_t TemporaryMemoryState::GetFairShare(ClientContext& context) {
+  auto& manager = temporary_memory_manager;
+  const absl::MutexLock guard(manager.lock);
+  manager.UpdateConfiguration(context);
+  idx_t share = DConstants::INVALID_INDEX;
+  for (const auto* level : {&manager.process, &session}) {
+    share = std::min(share, manager.MaximumReservation(*level, *this) /
+                              level->active_states.size());
+  }
+  return share;
+}
+
 void TemporaryMemoryState::SetMaterializationPenalty(
   idx_t new_materialization_penalty) {
   const absl::MutexLock guard(temporary_memory_manager.lock);
@@ -125,6 +137,18 @@ std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(
   return result;
 }
 
+idx_t TemporaryMemoryManager::MaximumReservation(
+  const TemporaryMemoryLevel& level,
+  const TemporaryMemoryState& temporary_memory_state) const {
+  const auto others =
+    level.reservation - temporary_memory_state.GetReservation();
+  const auto free_memory =
+    level.memory_limit > others ? level.memory_limit - others : 0;
+  return std::min(query_max_memory,
+                  LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO *
+                                          static_cast<double>(free_memory)));
+}
+
 idx_t TemporaryMemoryManager::GetMemoryLimit(ClientContext& context) {
   const absl::MutexLock guard(lock);
   UpdateConfiguration(context);
@@ -182,13 +206,9 @@ idx_t TemporaryMemoryManager::LevelReservation(
     // 1. Remaining size of the state
     // 2. The max memory per query
     // 3. MAXIMUM_FREE_MEMORY_RATIO * free memory
-    auto upper_bound =
-      std::min(temporary_memory_state.GetRemainingSize(), query_max_memory);
-    const auto free_memory = level.memory_limit - reserved_by_others;
-    upper_bound = std::min(
-      upper_bound, LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO *
-                                           static_cast<double>(free_memory)));
-    upper_bound = std::min(upper_bound, free_memory);
+    const auto upper_bound =
+      std::min(temporary_memory_state.GetRemainingSize(),
+               MaximumReservation(level, temporary_memory_state));
 
     idx_t new_reservation;
     if (lower_bound >= upper_bound) {

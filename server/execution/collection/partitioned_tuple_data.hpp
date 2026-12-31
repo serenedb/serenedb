@@ -90,7 +90,8 @@ class PartitionedTupleData {
                    optional_ptr<PartitionedTupleDataRepartitionKeyTracker>
                      key_tracker = nullptr,
                    TupleDataPinProperties properties =
-                     TupleDataPinProperties::UNPIN_AFTER_DONE);
+                     TupleDataPinProperties::UNPIN_AFTER_DONE,
+                   bool own_strings = false);
   //! Unpins the data
   void Unpin();
   //! Get the partitions in this PartitionedTupleData
@@ -128,22 +129,23 @@ class PartitionedTupleData {
   //! Appends rows to this PartitionedTupleData
   void Append(PartitionedTupleDataAppendState& state,
               TupleDataChunkState& input, const idx_t count,
-              const idx_t fanout_bits);
+              const idx_t fanout_bits, bool own_strings = false);
   void FinishAppend(PartitionedTupleDataAppendState& state,
                     idx_t partition_index);
   void AdvanceCursor(PartitionedTupleDataAppendState& state,
                      idx_t partition_index, idx_t heap_size);
-  idx_t TakeHashedRows(PartitionedTupleDataAppendState& state,
-                       const hash_t* hashes, const SelectionVector& hash_sel,
-                       const SelectionVector& append_sel, idx_t append_count,
-                       const idx_t heap_sizes[], idx_t fanout_bits);
+  void TakeHashedRows(PartitionedTupleDataAppendState& state,
+                      const hash_t* hashes, const SelectionVector& hash_sel,
+                      const SelectionVector& append_sel, idx_t append_count,
+                      const idx_t heap_sizes[], idx_t total_heap_size,
+                      idx_t fanout_bits);
   template<bool HEAP, bool DESTRUCTOR, bool PREFETCH, bool HASH_SEL,
            bool APPEND_SEL>
-  idx_t TakeHashedRows(PartitionedTupleDataAppendState& state,
-                       data_ptr_t rows[], data_ptr_t heaps[],
-                       const hash_t* hashes, const SelectionVector& hash_sel,
-                       const SelectionVector& append_sel, idx_t append_count,
-                       const idx_t heap_sizes[]);
+  void TakeHashedRows(PartitionedTupleDataAppendState& state, data_ptr_t rows[],
+                      data_ptr_t heaps[], const hash_t* hashes,
+                      const SelectionVector& hash_sel,
+                      const SelectionVector& append_sel, idx_t append_count,
+                      const idx_t heap_sizes[]);
   void ReleasePreviousBlocks(PartitionedTupleDataAppendState& state);
   //! Create a collection for a specific a partition
   std::unique_ptr<TupleDataCollection> CreatePartitionCollection() {

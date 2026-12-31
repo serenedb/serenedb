@@ -27,6 +27,7 @@
 #include <mutex>
 
 #include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/session_memory.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/lru_cache.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -345,6 +346,30 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
   const auto room = scan ? limit / 2 : limit;
   return bytes && bytes <= room && target &&
          target.cache->Occupancy() <= room - bytes;
+}
+
+void GlobalObjectCache::Hold(std::atomic<idx_t>& holders, const idx_t bytes,
+                             SessionMemory& session) {
+  if (holders.fetch_add(1, std::memory_order_relaxed) == 0) {
+    held_memory.fetch_add(bytes, std::memory_order_relaxed);
+  }
+  session.held_dictionaries.fetch_add(bytes, std::memory_order_relaxed);
+}
+
+void GlobalObjectCache::Release(std::atomic<idx_t>& holders, const idx_t bytes,
+                                SessionMemory& session) {
+  if (holders.fetch_sub(1, std::memory_order_relaxed) == 1) {
+    held_memory.fetch_sub(bytes, std::memory_order_relaxed);
+  }
+  session.held_dictionaries.fetch_sub(bytes, std::memory_order_relaxed);
+}
+
+bool GlobalObjectCache::HoldsTooMuch(const SessionMemory& session) const {
+  const auto limit = std::min(
+    GetMaxMemory(), BufferPool::Get().GetMaxMemory() / MEMORY_LIMIT_DIVISOR);
+  return held_memory.load(std::memory_order_relaxed) > limit ||
+         session.held_dictionaries.load(std::memory_order_relaxed) >
+           session.budget.Limit() / MEMORY_LIMIT_DIVISOR;
 }
 
 std::optional<idx_t> GlobalObjectCache::ExplicitMaxMemory() const {

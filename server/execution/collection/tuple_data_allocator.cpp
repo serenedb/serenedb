@@ -457,7 +457,9 @@ void TupleDataAllocator::RecomputeHeapPointers(
             new_heap_locations[new_heap_sel.get_index(idx)];
 
           const auto string_location = row_location + col_offset;
-          if (Load<uint32_t>(string_location) > string_t::INLINE_LENGTH) {
+          if (Load<uint32_t>(string_location) > string_t::INLINE_LENGTH &&
+              (base_col_offset != 0 ||
+               Load<idx_t>(row_location + layout.GetHeapSizeOffset()) != 0)) {
             MoveHeapPointer(string_location + string_t::HEADER_SIZE,
                             old_heap_ptr, new_heap_ptr);
           }

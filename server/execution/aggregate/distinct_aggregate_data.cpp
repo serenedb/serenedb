@@ -18,6 +18,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/aggregate/distributive/functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -99,14 +100,22 @@ DistinctAggregateData::DistinctAggregateData(
   grouped_aggregate_data.resize(info.table_count);
   radix_tables.resize(info.table_count);
   grouping_sets.resize(info.table_count);
+  const auto groups_have_texts =
+    group_expressions &&
+    absl::c_any_of(*group_expressions, [](const auto& group) {
+      return !TypeIsConstantSize(group->GetReturnType().InternalType());
+    });
 
   for (auto& i : info.indices) {
     auto& aggregate = downCast<BoundAggregateExpression>(*info.aggregates[i]);
 
     idx_t table_idx = info.table_map[i].GetIndex();
+    const auto reads_texts =
+      groups_have_texts || aggregate.Function().GetName() != CountFun::Name;
     if (radix_tables[table_idx]) {
       //! This aggregate shares a table with another aggregate, and the table is
       //! already initialized
+      grouped_aggregate_data[table_idx]->copies_texts |= reads_texts;
       continue;
     }
     // The grouping set contains the indices of the chunk that correspond to the
@@ -127,6 +136,7 @@ DistinctAggregateData::DistinctAggregateData(
       std::make_unique<GroupedAggregateData>();
     grouped_aggregate_data[table_idx]->InitializeDistinct(info.aggregates[i],
                                                           group_expressions);
+    grouped_aggregate_data[table_idx]->copies_texts = reads_texts;
     radix_tables[table_idx] = std::make_unique<RadixPartitionedHashTable>(
       grouping_set, *grouped_aggregate_data[table_idx], distinct_validity);
 

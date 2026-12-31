@@ -656,7 +656,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   bool AdoptCached() {
     looked_up = true;
     if (const auto cached = CachedDictionary(cache_slot)) {
-      AdoptDictionary(*cached);
+      AdoptDictionary(cached);
     }
     return entries.full;
   }
@@ -674,8 +674,8 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.full = entries.frames.empty();
   }
 
-  void AdoptDictionary(const DecodedDictionary& cached) {
-    const auto& owner = cached.Dictionary();
+  void AdoptDictionary(const std::shared_ptr<DecodedDictionary>& cached) {
+    const auto& owner = cached->Dictionary();
     const auto count = entries.header.entry_count;
     duckdb::Vector view{entries.type,
                         duckdb::FlatVector::GetDataMutable(owner->data), count};
@@ -693,9 +693,10 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.dictionary->sorted = owner->sorted;
+    entries.dictionary->cached_texts = cached;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
-    entries.heap = cached.Heap();
+    entries.heap = cached->Heap();
     entries.full = true;
   }
 
@@ -722,10 +723,15 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     const auto bytes = entries.CacheBytes();
     auto& cache = duckdb::GlobalObjectCache::Get();
     if (cache.CanAdmit(cache_slot.cache, bytes)) {
+      const auto decoded = std::make_shared<DecodedDictionary>(
+        entries.dictionary, bytes, entries.heap);
+      decoded->row_count = entries.header.row_count;
+      decoded->mean_length =
+        entries.header.raw_bytes / entries.header.entry_count;
       cache.Put(cache_slot.cache,
                 SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
-                std::make_shared<DecodedDictionary>(entries.dictionary, bytes,
-                                                    entries.heap));
+                decoded);
+      AdoptDictionary(decoded);
     }
   }
 

@@ -52,6 +52,7 @@ class GroupedAggregateData {
   int64_t minimum = 0;
   ExpressionType minimum_comparison = ExpressionType::INVALID;
   Value minimum_value;
+  bool copies_texts = true;
 
  public:
   idx_t GroupCount() const { return groups.size(); }

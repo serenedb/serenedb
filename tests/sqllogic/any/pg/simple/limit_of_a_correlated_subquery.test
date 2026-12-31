@@ -258,6 +258,14 @@ id	post
 1	2
 
 
+query
+SELECT c, (SELECT max(t) FROM (SELECT x::text AS t FROM generate_series(1, 5) AS s(x) ORDER BY x LIMIT c) AS q) AS last, (SELECT 'text' LIMIT c) AS value FROM (VALUES (0::bigint), (2::bigint)) AS b(c) ORDER BY c;
+----
+c	last	value
+0	NULL	NULL
+2	2	text
+
+
 statement ok
 CREATE FUNCTION locs_first(n INT) RETURNS TABLE (x INT) LANGUAGE sql AS $$ SELECT s.x FROM generate_series(1, 5) AS s(x) ORDER BY s.x LIMIT n $$;
 

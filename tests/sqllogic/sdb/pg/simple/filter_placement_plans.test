@@ -212,7 +212,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
               HASH_JOIN (est=5) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM dim_id
                 PERFECT_HASH_GROUP_BY (est=49999) Groups: #0; Aggregates: count_star()
                   PROJECTION (est=99999) Projections: dim_id
-                    HASH_GROUP_BY (est=99999) Groups: #0, #1; Unread Groups: #0
+                    HASH_GROUP_BY (est=99999) Groups: #0, #1
                       HASH_GROUP_BY (est=100000) Groups: #0, #1
                         HASH_JOIN (est=100000) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
                           IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id, id; Column Filter: (id = 40007)

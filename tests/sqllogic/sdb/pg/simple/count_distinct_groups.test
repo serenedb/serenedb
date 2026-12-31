@@ -441,3 +441,49 @@ SELECT count(*) AS n, count(x) AS x, sum(x) AS total FROM (SELECT x FROM cdg_set
 ----
 n	x	total
 5001	5000	12497500
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT s FROM cdg GROUP BY s HAVING count(*) > 3)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=25284) Projections: 42
+    FILTER (est=25284) Expression: (count_star() > 3)
+      HASH_GROUP_BY (est=126424) Groups: #0; Aggregates: count_star(); Unread Groups: #0; Having: count_star() > 3
+        IRESEARCH_SCAN (est=200000) Table: cdg; Projections: s
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(c) AS c FROM (SELECT i1, s, count(*) AS c FROM cdg GROUP BY i1, s) g JOIN (SELECT i1 AS k FROM cdg WHERE i < 9 GROUP BY i1) o ON g.i1 = o.k
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  PROJECTION (est=199589) Projections: c
+    HASH_JOIN (est=199589) Join Type: INNER; Conditions: i1 = k
+      HASH_GROUP_BY (est=199589) Groups: #0, #1; Aggregates: count_star(); Unread Groups: #1
+        IRESEARCH_SCAN (est=200000) Table: cdg; Projections: i1, s
+      PERFECT_HASH_GROUP_BY (est=256) Groups: #0
+        IRESEARCH_SCAN (est=40000) Table: cdg; Projections: i1; Column Filter: (i < 9)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM cdg GROUP BY s ORDER BY c
+----
+QUERY PLAN
+ORDER_BY (est=126424) Order By: c ASC
+  PROJECTION (est=126424) Projections: c
+    HASH_GROUP_BY (est=126424) Groups: #0; Aggregates: count_star(); Unread Groups: #0
+      IRESEARCH_SCAN (est=200000) Table: cdg; Projections: s
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT s FROM cdg GROUP BY s HAVING count(*) > 3)) AS often,
+  (SELECT sum(c) FROM (SELECT i1, s, count(*) AS c FROM cdg GROUP BY i1, s) g JOIN (SELECT i1 AS k FROM cdg WHERE i < 9 GROUP BY i1) o ON g.i1 = o.k) AS joined,
+  (SELECT string_agg(c::TEXT, ',') FROM (SELECT count(*) AS c FROM cdg WHERE i < 70 GROUP BY i1 % 5 ORDER BY c) q) AS ordered
+----
+often	joined	ordered
+41305	5976	4,5,6,6,6,7,7,7,9,13
+
+query
+SELECT count(*) AS n, count(i1) AS i1, sum(i1) AS total, sum("true") AS trues FROM (PIVOT (SELECT i1, bo FROM cdg) ON bo IN ('true', 'false') USING count(*) GROUP BY i1)
+----
+n	i1	total	trues
+257	256	-128	63766

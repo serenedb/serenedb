@@ -936,24 +936,26 @@ duckdb::idx_t ColFilterChain::CountMask(irs::doc_id_t base, uint64_t* mask,
 
 bool ColFilterChain::FilterRuns(Col& f, uint64_t base, uint64_t* mask,
                                 duckdb::idx_t words) {
-  const auto count = f.reader->RowCount();
-  const auto rows =
-    base < count ? std::min<uint64_t>(count - base, words * 64) : 0;
-  if (rows > kWindowRows ||
-      (rows != 0 && base + rows > f.reader->RowGroupEnd(base))) {
+  while (words != 0 && mask[words - 1] == 0) {
+    --words;
+  }
+  if (words == 0) {
+    return true;
+  }
+  const auto first = NextSetBit(mask, 0, static_cast<uint32_t>(words));
+  const auto last = words * 64 - std::countl_zero(mask[words - 1]);
+  if (last - first > kWindowRows || base + last > f.reader->RowCount() ||
+      base + last > f.reader->RowGroupEnd(base + first)) {
     return false;
   }
-  for (uint64_t at = 0; at != rows;) {
+  for (uint64_t at = first; at < last;) {
     const auto masked = f.reader->FilterMask(
-      f.scan, base + at, at % 64, at % 64 + static_cast<uint32_t>(rows - at),
+      f.scan, base + at, at % 64, static_cast<uint32_t>(at % 64 + last - at),
       mask + at / 64, *f.column_state);
     if (masked.known_until == 0) {
       return false;
     }
     at = masked.known_until - base;
-  }
-  for (auto word = rows / 64; word < words; ++word) {
-    mask[word] &= word == rows / 64 ? LowBits(rows % 64) : 0;
   }
   return true;
 }

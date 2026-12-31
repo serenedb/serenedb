@@ -31,6 +31,18 @@ VACUUM (FLUSH_TABLE) ${table}
 
 endloop
 
+foreach change none updated both
+
+foreach table rep_windows rep_window_rows
+
+statement ok
+UPDATE ${table} SET a = 1, c = 99 WHERE '${change}' = 'updated' AND id % 9001 = 1000
+
+statement ok
+DELETE FROM ${table} WHERE '${change}' = 'both' AND id % 47 = 7
+
+endloop
+
 foreach part (a,b) (a,c) (k,a) (k,c) (c,k,a) (w,a) (w,k) (z,a) (z,c,e)
 
 foreach rows a%7<>3 a>25000 b%5<>1 1000//(k+1)>20 1000//(k+1)<>7 w%7<>3 (a%7<>3)AND(1000//(k+1)<>7) z%7=0 z%7=1 (z)ISNULL 100//z>5 (e)ISNULL ((e)ISNULL)AND(k<100)
@@ -43,6 +55,8 @@ SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strang
 ----
 strange	missing
 0	0
+
+endloop
 
 endloop
 

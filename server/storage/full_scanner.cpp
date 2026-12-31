@@ -99,7 +99,8 @@ class FullScanner::Distinct {
       LocateReturned(row);
     }
     end = std::min(end, _blocks_end);
-    const bool lists = GivesList();
+    const bool goes_on = _join && row < _join->live_end;
+    const bool lists = !goes_on && GivesList();
     if (!lists && !_by_mask) {
       _resume_at = end;
       return std::nullopt;
@@ -107,7 +108,9 @@ class FullScanner::Distinct {
     if (!_returned.empty() && !_returned.front().state) {
       OpenReturned();
     }
-    if (!StopAtUpdatedRow(row, end)) {
+    if (goes_on) {
+      end = std::min(end, _join->live_end);
+    } else if (!StopAtUpdatedRow(row, end)) {
       return std::nullopt;
     }
     std::optional<irs::codecs::DistinctScan> scanned;

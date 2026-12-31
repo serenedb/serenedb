@@ -11,6 +11,7 @@
 
 #include "server/planner/expression/case.hpp"
 
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/case.hpp"
 
@@ -37,35 +38,14 @@ bool BoundCaseExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   auto& other = downCast<BoundCaseExpression>(other_p);
-  if (case_checks.size() != other.case_checks.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < case_checks.size(); i++) {
-    if (!Expression::Equals(*case_checks[i].when_expr,
-                            *other.case_checks[i].when_expr)) {
-      return false;
-    }
-    if (!Expression::Equals(*case_checks[i].then_expr,
-                            *other.case_checks[i].then_expr)) {
-      return false;
-    }
-  }
-  if (!Expression::Equals(*else_expr, *other.else_expr)) {
-    return false;
-  }
-  return true;
+  return case_checks == other.case_checks &&
+         else_expr->Equals(*other.else_expr);
 }
 
 std::unique_ptr<Expression> BoundCaseExpression::Copy() const {
   auto new_case = std::make_unique<BoundCaseExpression>(return_type);
-  for (auto& check : case_checks) {
-    BoundCaseCheck new_check;
-    new_check.when_expr = check.when_expr->Copy();
-    new_check.then_expr = check.then_expr->Copy();
-    new_case->case_checks.push_back(std::move(new_check));
-  }
+  new_case->case_checks = irs::utils::CopyOf(case_checks);
   new_case->else_expr = else_expr->Copy();
-
   new_case->CopyProperties(*this);
   return std::move(new_case);
 }

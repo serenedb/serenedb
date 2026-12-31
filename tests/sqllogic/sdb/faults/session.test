@@ -56,6 +56,44 @@ n
 
 
 connection default
+statement ok
+SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
+
+
+connection other
+statement ok
+SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
+
+
+connection default
+statement ok
+SET sdb_faults = 'verify_progress_ignore=STALLED:CTE_SCAN';
+
+
+connection default
+statement error
+SET sdb_faults = 'verify_progress_ignore=STALLED:CTE_SCAN';
+----
+db error: ERROR: failure point 'verify_progress_ignore=STALLED:CTE_SCAN' already set
+
+
+connection default
+query
+SHOW sdb_faults;
+----
+sdb_faults
+verify_progress_ignore=STALLED:CTE_SCAN
+
+
+connection other
+query
+SHOW sdb_faults;
+----
+sdb_faults
+verify_progress_ignore=STALLED:IRESEARCH_SCAN
+
+
+connection default
 statement error connection closed
 SET sdb_faults = 'send_write_error';
 

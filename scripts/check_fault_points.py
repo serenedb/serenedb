@@ -21,7 +21,7 @@ TESTNET_EXTS = (".cpp", ".cc", ".hpp", ".hh", ".test", ".test_slow", ".py")
 
 # The leading '-' deactivates and is not part of the name. RESET clears all.
 SET_FAULT = re.compile(
-    r"\bSET\s+(?:(?:GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\s*(?:=|TO)\s*'(-?)([^']*)'",
+    r"\bSET\s+(?:(GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\s*(?:=|TO)\s*'-?([^']*)'",
     re.IGNORECASE,
 )
 SET_FAULT_HEAD = re.compile(r"\b(?:RE)?SET\s+(?:(GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\b", re.IGNORECASE)
@@ -29,13 +29,8 @@ SET_FAULT_HEAD = re.compile(r"\b(?:RE)?SET\s+(?:(GLOBAL|LOCAL|SESSION)\s+)?sdb_f
 # Source-side definitions: SDB_IF_FAILURE("NAME") / SDB_WAIT_ON_FAILURE("NAME")
 # / FaultPoints::WaitWhileArmed("NAME").
 SOURCE_DEF = re.compile(
-    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|SDB_FAILURE_ARMED|SDB_FAILURE_VALUE|'
+    r'(SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|SDB_FAILURE_ARMED|SDB_FAILURE_VALUE|'
     r'FaultPoints::WaitWhileArmed|FaultPoints::ParkOnce)'
-    r'\s*\(\s*"([^"]+)"'
-)
-# Park-once definitions, whose companion names are defined along with them.
-PARK_DEF = re.compile(
-    r'(?:SDB_PARK_ONCE_ON_FAILURE|FaultPoints::ParkOnce)'
     r'\s*\(\s*"([^"]+)"'
 )
 PARK_SUFFIXES = (":parked", ":release")
@@ -99,20 +94,24 @@ def may_name_faults(text):
 def scan_sources(dirs):
     faults = {}  # name -> "path:line"
     parks = set()
+    waits = set()
     for path in files_with(FAULT_WORDS, dirs, SOURCE_EXTS):
         text = read(path)
         for m in SOURCE_DEF.finditer(text):
-            faults.setdefault(m.group(1), f"{path}:{lineno(text, m.start())}")
-        for m in PARK_DEF.finditer(text):
-            parks.add(m.group(1))
-    return faults, parks
+            kind, name = m.groups()
+            faults.setdefault(name, f"{path}:{lineno(text, m.start())}")
+            if kind in ("SDB_PARK_ONCE_ON_FAILURE", "FaultPoints::ParkOnce"):
+                parks.add(name)
+            elif kind in ("SDB_WAIT_ON_FAILURE", "FaultPoints::WaitWhileArmed"):
+                waits.add(name)
+    return faults, parks, waits
 
 
 def main():
     errors = []
 
     # ----- collect source-side definitions -----
-    source_faults, park_faults = scan_sources(SOURCE_DIRS)
+    source_faults, park_faults, wait_faults = scan_sources(SOURCE_DIRS)
 
     # ----- single pass over tests/ (checks #1 and the #3 test net) -----
     test_faults = {}
@@ -139,7 +138,8 @@ def main():
                 if is_sqllogic:
                     if not is_recovery and (name.startswith("crash_") or "shutdown_on_packet" in name):
                         errors.append(f"{path}:{lineno(text, m.start())}: {name} requires a private server")
-                    test_faults.setdefault(name, f"{path}:{lineno(text, m.start())}")
+                    is_global = (m.group(1) or "").upper() == "GLOBAL"
+                    test_faults.setdefault((name, is_global), f"{path}:{lineno(text, m.start())}")
         if has_lit:
             for m in TESTNET_LITERAL.finditer(text):
                 exercised.add(m.group(1))
@@ -152,13 +152,15 @@ def main():
                     exercised.add(m.group(2))
 
     # ----- check #2: test -> source -----
-    for name, loc in sorted(test_faults.items()):
+    for (name, is_global), loc in sorted(test_faults.items()):
         if FRAMEWORK_TEST.replace("\\", "/") in loc:
             continue  # framework test: synthetic names by design
         if name in source_faults:
             continue
-        if any(name.endswith(s) and name[: -len(s)] in park_faults for s in PARK_SUFFIXES):
-            continue
+        if name.endswith(PARK_SUFFIXES):
+            point = name.rsplit(":", 1)[0]
+            if point in park_faults or (not is_global and point in wait_faults):
+                continue
         if name in KNOWN_MISSING_SOURCE_FAULTS:
             continue  # documented pending gap, issue #847
         errors.append(

@@ -192,12 +192,10 @@ struct ReservoirQuantileState {
 
 struct ReservoirQuantileBindData : public FunctionData {
   ReservoirQuantileBindData(std::vector<double> quantiles_p,
-                            idx_t sample_size_p,
-                            LogicalType decimal_type_p = LogicalType::INVALID)
+                            idx_t sample_size_p)
     : quantiles(std::move(quantiles_p)),
       order(PercentileOrder(quantiles)),
-      sample_size(sample_size_p),
-      decimal_type(std::move(decimal_type_p)) {}
+      sample_size(sample_size_p) {}
 
   std::unique_ptr<FunctionData> Copy() const override {
     return std::make_unique<ReservoirQuantileBindData>(*this);
@@ -205,17 +203,20 @@ struct ReservoirQuantileBindData : public FunctionData {
 
   bool Equals(const FunctionData& other_p) const override {
     auto& other = downCast<ReservoirQuantileBindData>(other_p);
-    return quantiles == other.quantiles && sample_size == other.sample_size &&
-           decimal_type == other.decimal_type;
+    return quantiles == other.quantiles && sample_size == other.sample_size;
   }
 
   static void Serialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data_p,
                         const BoundAggregateFunction& function) {
     auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_p);
+    const auto& type = function.GetArguments()[0];
     serializer.WriteProperty(100, "quantiles", bind_data.quantiles);
     serializer.WriteProperty(101, "sample_size", bind_data.sample_size);
-    serializer.WriteProperty(102, "decimal_type", bind_data.decimal_type);
+    serializer.WriteProperty(102, "decimal_type",
+                             type.id() == LogicalTypeId::DECIMAL
+                               ? type
+                               : LogicalType{LogicalTypeId::INVALID});
   }
 
   static std::unique_ptr<FunctionData> Deserialize(
@@ -224,17 +225,15 @@ struct ReservoirQuantileBindData : public FunctionData {
       deserializer.ReadProperty<std::vector<double>>(100, "quantiles");
     const auto sample_size =
       deserializer.ReadProperty<idx_t>(101, "sample_size");
-    auto decimal_type =
-      deserializer.ReadPropertyWithExplicitDefault<LogicalType>(
-        102, "decimal_type", LogicalType::INVALID);
-    return std::make_unique<ReservoirQuantileBindData>(
-      std::move(quantiles), sample_size, std::move(decimal_type));
+    deserializer.ReadPropertyWithExplicitDefault<LogicalType>(
+      102, "decimal_type", LogicalType::INVALID);
+    return std::make_unique<ReservoirQuantileBindData>(std::move(quantiles),
+                                                       sample_size);
   }
 
   std::vector<double> quantiles;
   std::vector<idx_t> order;
   idx_t sample_size;
-  LogicalType decimal_type;
 };
 
 struct ReservoirQuantileOperation {
@@ -329,181 +328,97 @@ struct ReservoirPercentileOperation : public ReservoirQuantileOperation {
   }
 };
 
-template<bool LIST>
-AggregateFunction GetReservoirQuantileImplementation(const LogicalType& type) {
-  return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(
-    type.InternalType(), [&]<typename T> {
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<T>, T, PercentileResult<T, LIST>,
-        ReservoirPercentileOperation<T, LIST>>(type,
-                                               PercentileType<LIST>(type));
-    });
-}
-
 constexpr PercentileErrors kReservoirQuantileErrors{
   .null = "RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL",
   .nan = "RESERVOIR_QUANTILE parameter cannot be NaN",
   .range = "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]",
 };
 
-//! Binds the quantile parameter and the sample size into the bind data. They
-//! stay part of the expression tree, and the aggregate is handed them along
-//! with the input - the update callbacks only consume the leading input
-//! argument
-std::unique_ptr<FunctionData> BindReservoirQuantile(
-  BindAggregateFunctionInput& input) {
-  auto quantiles = ReadPercentiles(input, 0, kReservoirQuantileErrors);
-
-  auto sample_size_val = input.GetNonNullConstant(2);
-  auto sample_size = sample_size_val.GetValue<int32_t>();
-  if (sample_size <= 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Size of the RESERVOIR_QUANTILE sample must be bigger than 0"));
+template<bool LIST>
+struct ReservoirQuantileFunction {
+  static AggregateFunction Get(const LogicalType& type) {
+    auto function = GetImplementation(type);
+    function.SetName("reservoir_quantile");
+    auto& signature = function.GetSignature();
+    signature.GetParameter(0).SetName("x");
+    if constexpr (LIST) {
+      signature.AddParameter("quantile",
+                             LogicalType::LIST(LogicalType::DOUBLE));
+    } else {
+      signature.AddParameter("quantile", LogicalType::DOUBLE,
+                             Value::DOUBLE(DEFAULT_QUANTILE));
+    }
+    signature.AddParameter("sample_size", LogicalType::INTEGER,
+                           Value::INTEGER(DEFAULT_SAMPLE_SIZE));
+    function.SetBindCallback(Bind);
+    function.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
+    function.SetDeserializeCallback(Deserialize);
+    return function;
   }
 
-  return std::make_unique<ReservoirQuantileBindData>(
-    std::move(quantiles), NumericCast<idx_t>(sample_size));
-}
-
-static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
-  Deserializer& deserializer, BoundAggregateFunction& function);
-
-void SetDecimalImplementation(BoundAggregateFunction& function,
-                              const LogicalType& decimal_type, bool is_list) {
-  auto declared_arguments = function.GetArguments();
-  function.ReplaceImplementation(
-    is_list ? GetReservoirQuantileImplementation<true>(decimal_type)
-            : GetReservoirQuantileImplementation<false>(decimal_type));
-  for (idx_t i = function.GetArguments().size(); i < declared_arguments.size();
-       i++) {
-    function.GetArguments().push_back(declared_arguments[i]);
+  static AggregateFunction GetImplementation(const LogicalType& type) {
+    const auto result_type = PercentileType<LIST>(type);
+    if (type.id() == LogicalTypeId::DECIMAL && !type.HasParameters()) {
+      // stub function - the actual function is set during bind or deserialize
+      return AggregateFunction({type}, result_type, nullptr, nullptr, nullptr,
+                               nullptr, nullptr,
+                               FunctionNullHandling::DEFAULT_NULL_HANDLING);
+    }
+    return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(
+      type.InternalType(), [&]<typename T> {
+        return AggregateFunction::UnaryAggregate<
+          ReservoirQuantileState<T>, T, PercentileResult<T, LIST>,
+          ReservoirPercentileOperation<T, LIST>>(type, result_type);
+      });
   }
 
-  function.SetName("reservoir_quantile");
-  function.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
-  function.SetDeserializeCallback(DeserializeReservoirQuantileDecimal);
-}
+  //! Binds the quantile parameter and the sample size into the bind data. They
+  //! stay part of the expression tree, and the aggregate is handed them along
+  //! with the input - the update callbacks only consume the leading input
+  //! argument
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto quantiles = ReadPercentiles(input, 0, kReservoirQuantileErrors);
 
-std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
-  Deserializer& deserializer, BoundAggregateFunction& function) {
-  auto result = ReservoirQuantileBindData::Deserialize(deserializer, function);
-  auto& bind_data = downCast<ReservoirQuantileBindData>(*result);
-  auto& return_type = deserializer.Get<const LogicalType&>();
-  bool is_list = function.GetReturnType().id() == LogicalTypeId::LIST ||
-                 return_type.id() == LogicalTypeId::LIST;
-  if (bind_data.decimal_type.id() == LogicalTypeId::INVALID &&
-      !function.GetArguments().empty() &&
-      function.GetArguments()[0].id() == LogicalTypeId::DECIMAL) {
-    bind_data.decimal_type = function.GetArguments()[0];
+    auto sample_size_val = input.GetNonNullConstant(2);
+    auto sample_size = sample_size_val.GetValue<int32_t>();
+    if (sample_size <= 0) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Size of the RESERVOIR_QUANTILE sample must be bigger than 0"));
+    }
+
+    auto& function = input.GetBoundFunction();
+    if (function.GetArguments()[0].id() == LogicalTypeId::DECIMAL) {
+      function.ReplaceImplementation(
+        Get(input.GetArguments()[0]->GetReturnType()));
+    }
+    return std::make_unique<ReservoirQuantileBindData>(
+      std::move(quantiles), NumericCast<idx_t>(sample_size));
   }
 
-  if (bind_data.decimal_type.id() != LogicalTypeId::INVALID) {
-    SetDecimalImplementation(function, bind_data.decimal_type, is_list);
+  static std::unique_ptr<FunctionData> Deserialize(
+    Deserializer& deserializer, BoundAggregateFunction& function) {
+    auto bind_data =
+      ReservoirQuantileBindData::Deserialize(deserializer, function);
+    const auto& type = function.GetArguments()[0];
+    if (type.id() == LogicalTypeId::DECIMAL) {
+      function.ReplaceImplementation(Get(type));
+    }
+    return bind_data;
   }
-
-  return result;
-}
-
-std::unique_ptr<FunctionData> BindReservoirQuantileDecimal(
-  BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  auto decimal_type = arguments[0]->GetReturnType();
-  bool is_list = function.GetArguments()[1].id() == LogicalTypeId::LIST;
-
-  auto bind_data_ptr = BindReservoirQuantile(input);
-  auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_ptr);
-  bind_data.decimal_type = decimal_type;
-
-  SetDecimalImplementation(function, decimal_type, is_list);
-  return bind_data_ptr;
-}
-
-AggregateFunction GetReservoirQuantileAggregate(const LogicalType& type) {
-  auto fun = GetReservoirQuantileImplementation<false>(type);
-  fun.SetBindCallback(BindReservoirQuantile);
-  fun.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
-  fun.SetDeserializeCallback(ReservoirQuantileBindData::Deserialize);
-  // temporarily push an argument so we can bind the actual quantile
-  fun.GetSignature().GetParameter(0).SetName("x");
-  fun.GetSignature().AddParameter("quantile", LogicalType::DOUBLE,
-                                  Value::DOUBLE(DEFAULT_QUANTILE));
-  return fun;
-}
-
-AggregateFunction GetReservoirQuantileListAggregate(const LogicalType& type) {
-  auto fun = GetReservoirQuantileImplementation<true>(type);
-  fun.SetBindCallback(BindReservoirQuantile);
-  fun.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
-  fun.SetDeserializeCallback(ReservoirQuantileBindData::Deserialize);
-  // temporarily push an argument so we can bind the actual quantile
-  fun.GetSignature().GetParameter(0).SetName("x");
-  auto list_of_double = LogicalType::LIST(LogicalType::DOUBLE);
-  fun.GetSignature().AddParameter("quantile", list_of_double);
-  return fun;
-}
-
-void DefineReservoirQuantile(AggregateFunctionSet& set,
-                             const LogicalType& type) {
-  //    Two versions: type, scalar/list
-  auto fun = GetReservoirQuantileAggregate(type);
-  fun.GetSignature().AddParameter("sample_size", LogicalType::INTEGER,
-                                  Value::INTEGER(DEFAULT_SAMPLE_SIZE));
-  set.AddFunction(fun);
-
-  // List variant
-  fun = GetReservoirQuantileListAggregate(type);
-  fun.GetSignature().AddParameter("sample_size", LogicalType::INTEGER,
-                                  Value::INTEGER(DEFAULT_SAMPLE_SIZE));
-  set.AddFunction(fun);
-}
-
-void GetReservoirQuantileDecimalFunction(AggregateFunctionSet& set,
-                                         std::span<const LogicalType> arguments,
-                                         const LogicalType& return_value) {
-  auto fun =
-    AggregateFunction::UnaryAggregate<
-      ReservoirQuantileState<int64_t>, int64_t, int64_t,
-      ReservoirPercentileOperation<int64_t, false>>(arguments[0], return_value);
-  fun.SetBindCallback(BindReservoirQuantileDecimal);
-  fun.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
-  fun.SetDeserializeCallback(DeserializeReservoirQuantileDecimal);
-
-  fun.GetSignature().GetParameter(0).SetName("x");
-  if (arguments[1].id() == LogicalTypeId::LIST) {
-    fun.GetSignature().AddParameter("quantile", arguments[1]);
-  } else {
-    fun.GetSignature().AddParameter("quantile", arguments[1],
-                                    Value::DOUBLE(DEFAULT_QUANTILE));
-  }
-  fun.GetSignature().AddParameter("sample_size", LogicalType::INTEGER,
-                                  Value::INTEGER(DEFAULT_SAMPLE_SIZE));
-  set.AddFunction(fun);
-}
+};
 
 }  // namespace
 
 AggregateFunctionSet ReservoirQuantileFun::GetFunctions() {
   AggregateFunctionSet reservoir_quantile;
-
-  // DECIMAL
-  GetReservoirQuantileDecimalFunction(
-    reservoir_quantile, {LogicalTypeId::DECIMAL, LogicalType::DOUBLE},
-    LogicalTypeId::DECIMAL);
-  GetReservoirQuantileDecimalFunction(
-    reservoir_quantile,
-    {LogicalTypeId::DECIMAL, LogicalType::LIST(LogicalType::DOUBLE)},
-    LogicalType::LIST(LogicalTypeId::DECIMAL));
-
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::TINYINT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::SMALLINT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::INTEGER);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::BIGINT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::HUGEINT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::FLOAT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::DOUBLE);
+  for (const LogicalTypeId type :
+       {LogicalTypeId::DECIMAL, LogicalTypeId::TINYINT, LogicalTypeId::SMALLINT,
+        LogicalTypeId::INTEGER, LogicalTypeId::BIGINT, LogicalTypeId::HUGEINT,
+        LogicalTypeId::FLOAT, LogicalTypeId::DOUBLE}) {
+    reservoir_quantile.AddFunction(ReservoirQuantileFunction<false>::Get(type));
+    reservoir_quantile.AddFunction(ReservoirQuantileFunction<true>::Get(type));
+  }
   return reservoir_quantile;
 }
 

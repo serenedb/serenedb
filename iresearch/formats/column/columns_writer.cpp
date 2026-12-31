@@ -138,8 +138,8 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
     if (_field_options) {
       const auto opts = _field_options->GetColumnOptions(id);
       options = {
-        .row_group_size = _field_options->row_group_size,
         .skip_validity = opts.skip_validity,
+        .row_group_size = _field_options->row_group_size,
         .compression = opts.compression,
         .distinct = opts.distinct,
         .codec_params = _field_options->CodecParams(opts),

@@ -83,9 +83,7 @@ static hugeint_t to_compatible_address(uhugeint_t new_addr,
 
 static INET_IPAddress AddressOf(const INET_T& input) {
   const auto type = static_cast<INET_IPAddressType>(input.a_val);
-  return {.type = type,
-          .mask = input.c_val,
-          .address = from_compatible_address(input.b_val, type)};
+  return {type, from_compatible_address(input.b_val, type), input.c_val};
 }
 
 static INET_T WithAddress(const INET_T& input, uhugeint_t address,

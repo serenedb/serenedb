@@ -59,8 +59,8 @@ struct DomainRow {
 
 struct DomainNotNull {
   Oid oid = 0;
-  bool validated = true;
   std::string_view name;
+  bool validated = true;
 };
 
 struct DomainNotNullRow {
@@ -263,7 +263,7 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
     const auto& domain = *type.domain;
     if (domain.not_null_oid != 0) {
       Emit<kDomainNotNull>(
-        {object, {.oid = domain.not_null_oid, .name = domain.not_null_name}});
+        {object, {domain.not_null_oid, domain.not_null_name}});
     }
     for (const auto& check : domain.checks) {
       Emit<kDomainCheck>({object, check});

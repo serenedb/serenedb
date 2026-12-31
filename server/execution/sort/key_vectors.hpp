@@ -44,9 +44,9 @@ class KeyVectors {
   struct Column {
     duckdb::UnifiedVectorFormat format;
     duckdb::PhysicalType type;
-    bool nulls_first;
     uint64_t flip;
     std::array<uint64_t, 2> null_words;
+    bool nulls_first;
   };
 
   class Values {

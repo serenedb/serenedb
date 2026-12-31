@@ -47,8 +47,6 @@ struct VectorFilterOptions {
   std::vector<float> query;
   field_id column_id = field_limits::invalid();
   field_id ann_id = field_limits::invalid();
-  uint32_t maxsim_depth = 0;
-  bool maxsim = false;
   VectorMetric metric = VectorMetric::L2Sqr;
   VectorQuantization quant = VectorQuantization::None;
   uint32_t min_search_fanout = 0;
@@ -63,6 +61,8 @@ struct VectorFilterOptions {
   bool has_column_part = false;
   std::shared_ptr<const Filter> inner;
   std::shared_ptr<const Filter> index_part;
+  uint32_t maxsim_depth = 0;
+  bool maxsim = false;
 
   bool operator==(const VectorFilterOptions& rhs) const noexcept = default;
 };

@@ -112,13 +112,13 @@ struct ScanOrderSpec {
   duckdb::OrderByNullType null_order;
   duckdb::OrderByStatistics order_by;
   duckdb::OrderByColumnType column_type;
-  bool single_key = true;
-  bool keeps_any_groups = false;
   duckdb::StorageIndex storage;
   duckdb::idx_t skipped_groups = 0;
   duckdb::idx_t skipped_null_groups = 0;
   duckdb::optional_idx row_limit;
   duckdb::optional_idx group_limit;
+  bool single_key = true;
+  bool keeps_any_groups = false;
   duckdb::idx_t cost_above = 0;
 
   bool Skips() const noexcept {

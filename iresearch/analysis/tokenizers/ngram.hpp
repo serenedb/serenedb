@@ -57,9 +57,9 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
     size_t max_gram{0};
     bool preserve_original{true};
     InputType stream_bytes_type{InputType::Binary};
-    NGramMode ngram_mode{NGramMode::All};
     bstring start_marker;
     bstring end_marker;
+    NGramMode ngram_mode{NGramMode::All};
   };
 
   static constexpr std::string_view type_name() noexcept {

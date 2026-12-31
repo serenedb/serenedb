@@ -38,11 +38,11 @@ struct BuiltinFunction {
   duckdb::idx_t oid = 0;
   std::string_view name;
   duckdb::idx_t nsp = 0;
+  char kind = 'f';
   duckdb::idx_t lang = 0;
   duckdb::idx_t rettype = 0;
   std::vector<duckdb::idx_t> argtypes;
   duckdb::idx_t variadic = 0;
-  char kind = 'f';
   bool retset = false;
   bool strict = false;
   char volatility = 'i';

@@ -143,8 +143,8 @@ struct SystemSql {
   char relkind;
   char replident;
   bool superuser_only;
-  bool shared;
   uint64_t public_columns;
+  bool shared;
   std::span<const SystemSqlColumn> columns;
 
   consteval uint32_t operator[](std::string_view column) const {
@@ -340,10 +340,10 @@ enum class SystemScope : uint8_t {
 
 struct CatalogSource {
   SystemScope scope;
-  bool builtin = false;
-  bool of_all_sessions = false;
   std::span<const catalog::Kind> kinds;
   std::span<const SystemIndex> indexes;
+  bool builtin = false;
+  bool of_all_sessions = false;
 };
 
 struct SystemArea {

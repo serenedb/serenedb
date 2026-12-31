@@ -32,8 +32,8 @@ namespace {
 
 struct IdentRow {
   uint32_t map_number = 0;
-  uint32_t line_number = 0;
   std::string_view file_name;
+  uint32_t line_number = 0;
   std::string_view map_name;
   std::string_view sys_name;
   std::string_view pg_username;
@@ -51,8 +51,8 @@ SystemRows<IdentRow> LoadIdentMappings(duckdb::ClientContext&) {
   holder->rows.reserve(map.lines.size());
   for (uint32_t number = 0; const auto& line : map.lines) {
     holder->rows.push_back({.map_number = ++number,
-                            .line_number = line.line_number,
                             .file_name = map.files[line.file],
+                            .line_number = line.line_number,
                             .map_name = line.map,
                             .sys_name = line.system_user.value,
                             .pg_username = line.role.value});

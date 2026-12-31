@@ -1305,8 +1305,8 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
     .metric = _info.metric,
     .quant = _info.quant.kind,
     .record_size = _record_size,
-    .rotated = !_rotation.empty(),
     .rows = _rows,
+    .rotated = !_rotation.empty(),
   };
   const auto write_floats = [&](std::span<const float> values) {
     out.WriteData(reinterpret_cast<const byte_type*>(values.data()),

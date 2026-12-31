@@ -240,11 +240,9 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("1-gram");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 1,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 1, false, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{}, irs::bstring{}));
 
     std::u8string utf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
 
@@ -265,11 +263,9 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("2-gram");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 2,
-      .max_gram = 2,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      2, 2, false, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{}, irs::bstring{}));
 
     constexpr std::u8string_view kUtf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
     const auto data = irs::ViewCast<char>(kUtf8data);
@@ -298,11 +294,9 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("1-2-gram");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 2,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 2, false, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{}, irs::bstring{}));
 
     constexpr std::u8string_view kUtf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
     const auto data = irs::ViewCast<char>(kUtf8data);
@@ -354,11 +348,9 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("5-gram");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 5,
-      .max_gram = 5,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      5, 5, false, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{}, irs::bstring{}));
 
     constexpr std::u8string_view kUtf8data = u8"\u00C0\u00C1\u00C2\u00C3\u00C4";
     const auto data = irs::ViewCast<char>(kUtf8data);
@@ -370,15 +362,10 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("5-gram with markers");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 5,
-      .max_gram = 5,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8,
-      .start_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa2"), 2},
-      .end_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      5, 5, false, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa2"), 2},
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}));
 
     constexpr std::u8string_view kUtf8data = u8"\u00C0\u00C1\u00C2\u00C3\u00C4";
     const auto data = irs::ViewCast<char>(kUtf8data);
@@ -393,11 +380,9 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("5-gram preserve original");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 5,
-      .max_gram = 5,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      5, 5, true, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{}, irs::bstring{}));
     const std::u8string_view utf8data = u8"\u00C0\u00C1\u00C2\u00C3\u00C4";
     const auto data = irs::ViewCast<char>(utf8data);
 
@@ -408,11 +393,9 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("6-gram preserve original");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 6,
-      .max_gram = 6,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      6, 6, true, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{}, irs::bstring{}));
     constexpr std::u8string_view kUtf8data = u8"\u00C0\u00C1\u00C2\u00C3\u00C4";
     const auto data = irs::ViewCast<char>(kUtf8data);
 
@@ -423,11 +406,9 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("6-gram no output");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 6,
-      .max_gram = 6,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      6, 6, false, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{}, irs::bstring{}));
     const std::u8string_view utf8data = u8"\u00C0\u00C1\u00C2\u00C3\u00C4";
     const auto data = irs::ViewCast<char>(utf8data);
 
@@ -438,13 +419,10 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("1-2 gram no-preserve-original start-marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 2,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8,
-      .start_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 2, false, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2},
+      irs::bstring{}));
 
     constexpr std::u8string_view kUtf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
     const auto data = irs::ViewCast<char>(kUtf8data);
@@ -485,13 +463,10 @@ TEST(ngram_token_stream_test, next_utf8) {
   }
   {
     SCOPED_TRACE("1-2 gram preserve-original start-marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 2,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8,
-      .start_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 2, true, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2},
+      irs::bstring{}));
 
     constexpr std::u8string_view kUtf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
     const auto data = irs::ViewCast<char>(kUtf8data);
@@ -542,13 +517,10 @@ TEST(ngram_token_stream_test, next_utf8) {
   }
   {
     SCOPED_TRACE("2-3 gram preserve-original end-marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 2,
-      .max_gram = 3,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8,
-      .end_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      2, 3, true, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{},
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}));
 
     constexpr std::u8string_view kUtf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
     const auto data = irs::ViewCast<char>(kUtf8data);
@@ -615,13 +587,10 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE(" 1-3 gram preserve-original end-marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 3,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8,
-      .end_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 3, true, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{},
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}));
 
     const std::u8string_view utf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
     const auto data = irs::ViewCast<char>(utf8data);
@@ -698,15 +667,10 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("1-3 gram preserve-original start-marker end-marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 3,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8,
-      .start_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa2"), 2},
-      .end_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 3, true, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa2"), 2},
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}));
 
     constexpr std::u8string_view kUtf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
     const auto data = irs::ViewCast<char>(kUtf8data);
@@ -797,15 +761,10 @@ TEST(ngram_token_stream_test, next_utf8) {
 
   {
     SCOPED_TRACE("1-3 gram no-preserve-original start-marker end-marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 3,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8,
-      .start_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa2"), 2},
-      .end_marker =
-        irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 3, false, irs::analysis::NGramTokenizer::InputType::UTF8,
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa2"), 2},
+      irs::bstring{reinterpret_cast<const irs::byte_type*>("\xc2\xa1"), 2}));
 
     const std::u8string_view utf8data = u8"a\u00A2b\u00A3c\u00A4d\u00A5";
     const auto data = irs::ViewCast<char>(utf8data);
@@ -976,13 +935,9 @@ TEST(ngram_token_stream_test, next) {
   }
   {
     SCOPED_TRACE("1-gram start marker end marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 1,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::Binary,
-      .start_marker = "$"_b,
-      .end_marker = "^"_b});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 1, false, irs::analysis::NGramTokenizer::InputType::Binary, "$"_b,
+      "^"_b));
 
     const std::vector<Token> expected{{"$q", 0, 1, "$", ""},
                                       {"u", 1, 2},
@@ -1008,13 +963,9 @@ TEST(ngram_token_stream_test, next) {
 
   {
     SCOPED_TRACE("1-gram  preserve original start marker end marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 1,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::Binary,
-      .start_marker = "$"_b,
-      .end_marker = "^"_b});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 1, true, irs::analysis::NGramTokenizer::InputType::Binary, "$"_b,
+      "^"_b));
 
     const std::vector<Token> expected{{"$q", 0, 1, "$", ""},
                                       {"$quick", 0, 5, "$", ""},
@@ -1091,13 +1042,9 @@ TEST(ngram_token_stream_test, next) {
   }
   {
     SCOPED_TRACE("1..3-gram start marker end marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 1,
-      .max_gram = 3,
-      .preserve_original = false,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::Binary,
-      .start_marker = "$"_b,
-      .end_marker = "^"_b});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      1, 3, false, irs::analysis::NGramTokenizer::InputType::Binary, "$"_b,
+      "^"_b));
 
     const std::vector<Token> expected{
       {"$q", 0, 1, "$", ""}, {"$qu", 0, 2, "$", ""}, {"$qui", 0, 3, "$", ""},
@@ -1135,12 +1082,9 @@ TEST(ngram_token_stream_test, next) {
 
   {
     SCOPED_TRACE("2..3-gram, preserve origianl start marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 2,
-      .max_gram = 3,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::Binary,
-      .start_marker = "$"_b});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      2, 3, true, irs::analysis::NGramTokenizer::InputType::Binary, "$"_b,
+      irs::bstring{}));
 
     const std::vector<Token> expected{{"$qu", 0, 2, "$", ""},
                                       {"$qui", 0, 3, "$", ""},
@@ -1156,12 +1100,9 @@ TEST(ngram_token_stream_test, next) {
 
   {
     SCOPED_TRACE("2..3-gram, preserve origianl end marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 2,
-      .max_gram = 3,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::Binary,
-      .end_marker = "^"_b});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      2, 3, true, irs::analysis::NGramTokenizer::InputType::Binary,
+      irs::bstring{}, "^"_b));
 
     const std::vector<Token> expected{{"qu", 0, 2},
                                       {"qui", 0, 3},
@@ -1177,13 +1118,9 @@ TEST(ngram_token_stream_test, next) {
 
   {
     SCOPED_TRACE("2..3-gram, preserve origianl start marker end marker");
-    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 2,
-      .max_gram = 3,
-      .preserve_original = true,
-      .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::Binary,
-      .start_marker = "$"_b,
-      .end_marker = "^"_b});
+    irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+      2, 3, true, irs::analysis::NGramTokenizer::InputType::Binary, "$"_b,
+      "^"_b));
 
     const std::vector<Token> expected{{"$qu", 0, 2, "$", ""},
                                       {"$qui", 0, 3, "$", ""},
@@ -2018,11 +1955,9 @@ TEST(ngram_token_stream_test, traits_by_config) {
 }
 
 TEST(ngram_token_stream_test, memory_usage_accounts_scratch) {
-  irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options{
-    .min_gram = 1,
-    .max_gram = 2,
-    .preserve_original = false,
-    .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+  irs::analysis::NGramTokenizer stream(irs::analysis::NGramTokenizer::Options(
+    1, 2, false, irs::analysis::NGramTokenizer::InputType::UTF8, irs::bstring{},
+    irs::bstring{}));
   EXPECT_EQ(0, stream.MemoryUsage());
   const std::u8string data = u8"a¢b£c";
   ASSERT_TRUE(
@@ -2033,10 +1968,8 @@ TEST(ngram_token_stream_test, memory_usage_accounts_scratch) {
 TEST(ngram_token_stream_test, utf8_bounds_scratch_is_reused_across_values) {
   using NB = irs::analysis::NGramTokenizer;
   const auto options = [] {
-    return NB::Options{.min_gram = 2,
-                       .max_gram = 3,
-                       .preserve_original = false,
-                       .stream_bytes_type = NB::InputType::UTF8};
+    return NB::Options(2, 3, false, NB::InputType::UTF8, irs::bstring{},
+                       irs::bstring{});
   };
   irs::analysis::NGramTokenizer reused(options());
   const std::string long_value =

@@ -378,10 +378,10 @@ struct RecursiveCTEEpochProgress {
   //! Whether this epoch runs the cached inline dependency plan or the event
   //! schedule
   bool inline_execution = false;
-  RecursiveCTEStageStep step = RecursiveCTEStageStep::START;
   //! Position in the inline ready-stage list and progress within the current
   //! stage
   idx_t ready_idx = 0;
+  RecursiveCTEStageStep step = RecursiveCTEStageStep::START;
   //! Operator-finalize resume point of a suspended inline finish stage
   idx_t finish_operator_idx = 0;
   //! Stage event of a suspended inline wait and the wake event that re-enters

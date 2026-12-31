@@ -64,8 +64,8 @@ struct ClickHouseEnum {
 struct ClickHouseType {
   duckdb::LogicalType type;
   std::string wire;
-  uint32_t column = 0;
   ClickHouseTime time = ClickHouseTime::None;
+  uint32_t column = 0;
   bool checked = false;
   std::unique_ptr<const ClickHouseEnum> labels;
   std::vector<ClickHouseType> children;

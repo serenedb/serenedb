@@ -34,13 +34,13 @@ struct TZRule {
   int8_t start_month;
   int8_t start_day;
   int8_t start_day_of_week;
-  int8_t start_time_mode;
   int32_t start_time;
+  int8_t start_time_mode;
   int8_t end_month;
   int8_t end_day;
   int8_t end_day_of_week;
-  int8_t end_time_mode;
   int32_t end_time;
+  int8_t end_time_mode;
   int32_t dst_savings;
 };
 

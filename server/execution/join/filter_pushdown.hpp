@@ -59,11 +59,11 @@ struct JoinFilterPushdownColumn {
 
   //! Index into JoinFilterPushdownInfo::join_condition for this pushed column
   idx_t join_filter_idx = DConstants::INVALID_INDEX;
+  ExpressionType comparison = ExpressionType::COMPARE_EQUAL;
   //! The probe column index to which this filter should be applied
   ColumnBinding probe_column_index;
   //! The type of the value in storage (LogicalGet)
   LogicalType storage_type;
-  ExpressionType comparison = ExpressionType::COMPARE_EQUAL;
   //! Whether runtime filters can reconstruct the pushed expression, or whether
   //! only storage-domain filters are safe
   JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;

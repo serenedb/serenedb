@@ -35,8 +35,8 @@ enum INET_IPAddressType {
 // IPAddress struct
 struct INET_IPAddress {
   INET_IPAddressType type;
-  uint16_t mask;
   duckdb::uhugeint_t address;
+  uint16_t mask;
 };
 
 std::optional<INET_IPAddress> ipaddress_from_string(std::string_view text);

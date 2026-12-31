@@ -46,10 +46,10 @@ struct BuiltinProc {
 
 struct BuiltinCollation {
   int32_t oid;
-  char provider;
-  bool deterministic = true;
   std::string_view name;
+  char provider;
   std::string_view locale;
+  bool deterministic = true;
 };
 
 std::span<const irs::pg::BuiltinType> BuiltinTypes();

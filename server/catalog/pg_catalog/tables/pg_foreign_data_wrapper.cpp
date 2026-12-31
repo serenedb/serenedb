@@ -45,9 +45,9 @@ class PgForeignDataWrapper final
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Instance,
-    .builtin = true,
     .kinds = kWrappers,
     .indexes = kWrapperIndexes,
+    .builtin = true,
   }};
 
   static constexpr auto kWrapper = Shape<kSql, const Object>(

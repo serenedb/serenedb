@@ -102,7 +102,7 @@ def table_lines(schema, name, relkind, shared, superuser, row_type,
              f'{cpp_str(schema)}, {cpp_str(name)}, {row_type}, '
              f'{row_array_type}, {rule}, {cpp_char(relkind)}, '
              f'{cpp_char(replident)}, {cpp_bool(superuser)}, '
-             f'{cpp_bool(shared)}, {public_columns:#x}, {const}Columns}};'])
+             f'{public_columns:#x}, {cpp_bool(shared)}, {const}Columns}};'])
 
 
 def function_lines(proc, schema, name, superuser, types, constants):

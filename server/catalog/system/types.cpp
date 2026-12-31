@@ -44,12 +44,12 @@ ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
   }
   ColumnType result{.oid = info.oid,
                     .typmod = info.typmod,
-                    .collation = 0,
                     .len = -1,
-                    .ndims = ndims,
                     .byval = false,
                     .align = 'i',
-                    .storage = 'x'};
+                    .storage = 'x',
+                    .collation = 0,
+                    .ndims = ndims};
   const auto* builtin =
     FindBuiltinType(irs::pg::CatalogTypeOid(type.WithBases()));
   if (builtin) {

@@ -166,9 +166,9 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
     ArraySource<BuiltinFunction>{&LoadBuiltins, kBuiltinKeys, kBuiltinFacts},
     CatalogSource{
       .scope = SystemScope::Schemas,
-      .of_all_sessions = true,
       .kinds = kFunctions,
       .indexes = kProcIndexes,
+      .of_all_sessions = true,
     }};
 
   static constexpr SystemVisibility kVisibility{kSql["oid"],

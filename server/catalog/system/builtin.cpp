@@ -152,13 +152,9 @@ const std::vector<BuiltinCollation>& Collations() {
         const auto& collation = object->As<catalog::CollationDefinition>();
         const bool icu = absl::StartsWith(
           collation.function.name.GetIdentifierName(), "collate_");
-        collations.push_back({
-          .oid = static_cast<int32_t>(object->header.oid),
-          .provider = icu ? 'i' : 'b',
-          .deterministic = collation.not_required_for_equality,
-          .name = name,
-          .locale = icu ? name : std::string_view{},
-        });
+        collations.emplace_back(
+          static_cast<int32_t>(object->header.oid), name, icu ? 'i' : 'b',
+          icu ? name : std::string_view{}, collation.not_required_for_equality);
       });
     absl::c_sort(collations, kByOid);
     return collations;

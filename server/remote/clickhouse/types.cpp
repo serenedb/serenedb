@@ -60,8 +60,8 @@ constexpr std::string_view kChangedColumn = "changed column ";
 struct SimpleType {
   std::string_view name;
   LogicalTypeId type;
-  ClickHouseTime time = ClickHouseTime::None;
   std::string_view wire;
+  ClickHouseTime time = ClickHouseTime::None;
 };
 
 constexpr SimpleType kSimpleTypes[] = {
@@ -73,20 +73,20 @@ constexpr SimpleType kSimpleTypes[] = {
   {"Int16", LogicalTypeId::SMALLINT},
   {"Int32", LogicalTypeId::INTEGER},
   {"Int64", LogicalTypeId::BIGINT},
-  {"Int128", LogicalTypeId::HUGEINT, ClickHouseTime::None, "String"},
-  {"UInt128", LogicalTypeId::UHUGEINT, ClickHouseTime::None, "String"},
+  {"Int128", LogicalTypeId::HUGEINT, "String"},
+  {"UInt128", LogicalTypeId::UHUGEINT, "String"},
   {"Float32", LogicalTypeId::FLOAT},
   {"Float64", LogicalTypeId::DOUBLE},
   {"Bool", LogicalTypeId::BOOLEAN},
   {"String", LogicalTypeId::VARCHAR},
-  {"Date", LogicalTypeId::DATE, ClickHouseTime::Date, "Date32"},
-  {"Date32", LogicalTypeId::DATE, ClickHouseTime::Date32, ""},
-  {"DateTime", LogicalTypeId::TIMESTAMP, ClickHouseTime::DateTime,
-   "DateTime64(6)"},
-  {"UUID", LogicalTypeId::UUID, ClickHouseTime::None, "String"},
-  {"IPv4", LogicalTypeId::VARCHAR, ClickHouseTime::None, "String"},
-  {"IPv6", LogicalTypeId::VARCHAR, ClickHouseTime::None, "String"},
-  {"Nothing", LogicalTypeId::VARCHAR, ClickHouseTime::None, "String"},
+  {"Date", LogicalTypeId::DATE, "Date32", ClickHouseTime::Date},
+  {"Date32", LogicalTypeId::DATE, "", ClickHouseTime::Date32},
+  {"DateTime", LogicalTypeId::TIMESTAMP, "DateTime64(6)",
+   ClickHouseTime::DateTime},
+  {"UUID", LogicalTypeId::UUID, "String"},
+  {"IPv4", LogicalTypeId::VARCHAR, "String"},
+  {"IPv6", LogicalTypeId::VARCHAR, "String"},
+  {"Nothing", LogicalTypeId::VARCHAR, "String"},
 };
 
 class TypeParser {

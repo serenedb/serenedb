@@ -675,7 +675,7 @@ void WriteMixedColumn(const tests::IndexDir& dir, irs::field_id id,
   irs::ColWriter writer{dir.Tracker("seg")};
   auto& plain =
     writer.OpenColumn(id, duckdb::LogicalType::BIGINT,
-                      {.row_group_size = rg_size, .skip_validity = true});
+                      {.skip_validity = true, .row_group_size = rg_size});
   for (uint64_t pos = 0; pos != rows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector p{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     auto* pd = duckdb::FlatVector::GetDataMutable<int64_t>(p);

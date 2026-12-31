@@ -64,8 +64,8 @@ struct StagedColumn {
 };
 
 struct ColumnWriterOptions {
-  uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE;
   bool skip_validity = false;
+  uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE;
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
   DistinctStats distinct = DistinctStats::None;

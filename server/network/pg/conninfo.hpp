@@ -121,15 +121,15 @@ struct ConnInfo {
   std::string options;
   std::string client_encoding;
   std::string replication;
+  SslMode sslmode = SslMode::Prefer;
+  SslNegotiation sslnegotiation = SslNegotiation::Postgres;
+  SslCertMode sslcertmode = SslCertMode::Allow;
   std::string sslrootcert;
   std::string sslcert;
   std::string sslkey;
   std::string sslpassword;
   std::string sslcrl;
   std::string sslcrldir;
-  SslMode sslmode = SslMode::Prefer;
-  SslNegotiation sslnegotiation = SslNegotiation::Postgres;
-  SslCertMode sslcertmode = SslCertMode::Allow;
   bool sslsni = true;
   int32_t ssl_min_protocol_version = 0;
   int32_t ssl_max_protocol_version = 0;

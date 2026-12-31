@@ -75,11 +75,11 @@ irs::ColumnOptions IvfColumns(irs::field_id id) {
   irs::ColumnOptions out;
   if (id == kVector) {
     out.ann_info = irs::AnnInfo{
+      .kind = irs::AnnKind::Ivf,
       .index_id = id,
       .column_id = id,
       .d = kVectorDim,
       .metric = irs::VectorMetric::L2Sqr,
-      .kind = irs::AnnKind::Ivf,
       .quant = {.kind = irs::VectorQuantization::SQ8},
       .sample_factor = 0.5f,
       .posting_size = 64,

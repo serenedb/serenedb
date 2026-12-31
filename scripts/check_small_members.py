@@ -1,7 +1,8 @@
 """The flags, enums and 32-bit members of a class are declared in an order that takes the fewest bytes: between two
-members of 8 bytes a bool costs 8 bytes itself. A class that has an atomic, a lock or an aligned member is left alone,
-since the order can matter to its threads, and so are members beside one whose size the text doesn't tell. The state of
-an aggregate that has a STATE_TYPE keeps the order that it describes."""
+members of 8 bytes a bool costs 8 bytes itself. Classes whose order can have another meaning are left alone: a plain
+struct, whose values are given, compared and stored by position, a class with a <=>, an aggregate's state that a
+STATE_TYPE describes, and a class with an atomic, a lock or an aligned member, where it can matter to the threads. So
+are members beside one whose size the text doesn't tell."""
 import functools
 import itertools
 import os
@@ -21,7 +22,7 @@ EIGHT_BYTES = re.compile(r"(?:std::)?(?:u?int64_t|size_t|ptrdiff_t)|double|basic
                          r"|(?:absl|boost|asio_ns|re2|simdjson)::.*|std::"
                          r"(?!(?:pair|tuple|variant|array|optional|atomic\w*|byte|errc|memory_order|\w+_ordering|monostate)\b).*",
                          re.S)
-KEEPS_ITS_ORDER = re.compile(r"\busing STATE_TYPE\b|\batomic|[Mm]utex\b|\balignas\b|\bABSL_CACHELINE_ALIGNED\b")
+KEEPS_ITS_ORDER = re.compile(r"\batomic|[Mm]utex\b|\balignas\b|\bABSL_CACHELINE_ALIGNED\b|<=>|\busing STATE_TYPE\b")
 OPENING = re.compile(r"[;({]")
 BRACKET = re.compile(r"[(){}]")
 OTHER_BRANCH = re.compile(r"^[ \t]*#[ \t]*(?:else|elif)\b.*?(?=^[ \t]*#[ \t]*endif\b)", re.M | re.S)
@@ -43,6 +44,7 @@ class Class(NamedTuple):
     name: str
     kind: str
     derived: bool
+    constructed: bool
     declarations: list
 
 
@@ -125,12 +127,15 @@ def closings(code):
 def classes(code, pairs, start, end, head=None):
     """The classes between two offsets, which may be a class themselves; a declaration is (offset, text)."""
     declarations = []
+    constructed = False
     begin = at = start
     while found := OPENING.search(code, at, end):
         text = code[begin:found.start()]
         if found[0] == "(":
             at = pairs[found.start()] + 1
             continue
+        if head and head["name"]:
+            constructed |= bool(re.search(rf"(?<![~\w]){head['name']} *\((?! *\*)", ANNOTATION.sub("", text)))
         if found[0] == ";":
             declarations.append((begin, text))
             begin = at = found.end()
@@ -147,7 +152,7 @@ def classes(code, pairs, start, end, head=None):
             declarations.append((begin, text[:ACCESS.match(text).end()] if ACCESS.match(text) else ""))
             begin = at
     if head and head[1] != "union":
-        yield Class(head["name"], head[1], ":" in head["bases"].replace("::", ""), declarations)
+        yield Class(head["name"], head[1], ":" in head["bases"].replace("::", ""), constructed, declarations)
 
 
 def parsed(source):
@@ -264,9 +269,11 @@ def check(source):
         return
     scope = parsed(source)
     for one in scope[1]:
-        if any(KEEPS_ITS_ORDER.search(text) for _, text in one.declarations):
+        members = list(data_members(one, scope))
+        is_plain = not one.derived and not one.constructed and all(member.access == "public" for member in members)
+        if is_plain or any(KEEPS_ITS_ORDER.search(text) for _, text in one.declarations):
             continue
-        saved, order = smallest(list(data_members(one, scope)), one.derived)
+        saved, order = smallest(members, one.derived)
         if saved > 0:
             names = "; ".join(", ".join(member.name for member in group) for group in order if group)
             yield source.line(min(member.offset for member in itertools.chain(*order))), (

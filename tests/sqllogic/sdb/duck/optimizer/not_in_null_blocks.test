@@ -1,0 +1,65 @@
+# description: NOT IN over a list with a NULL passes no row, whatever the blocks of a scan hold
+
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# blocks of 2048 rows: only NULL, only the listed 1, only 5, only 7, and 0 to 8 in turn
+statement ok
+CREATE TABLE not_in_null_table (id INTEGER, x INTEGER) WITH (row_group_size = 2048, compaction_interval = 0);
+
+statement ok
+INSERT INTO not_in_null_table
+SELECT i, CASE i // 2048 WHEN 0 THEN NULL WHEN 1 THEN 1 WHEN 2 THEN 5 WHEN 3 THEN 7 ELSE i % 9 END
+FROM range(10240) r(i);
+
+statement ok
+COPY (SELECT * FROM not_in_null_table ORDER BY id) TO '${__TEST_DIR__}/not_in_null_blocks.parquet' (ROW_GROUP_SIZE 2048);
+
+statement ok
+CREATE VIEW not_in_null_parquet AS SELECT * FROM '${__TEST_DIR__}/not_in_null_blocks.parquet';
+
+foreach source not_in_null_table not_in_null_parquet
+
+query
+SELECT count(*) AS n FROM ${source} WHERE x NOT IN (1, NULL);
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM ${source} WHERE x NOT IN (1, NULL) OR x = 7;
+----
+n
+2275
+
+query
+SELECT count(*) AS n FROM ${source} WHERE x NOT IN (NULL, 1, 5) OR x IS NULL;
+----
+n
+2048
+
+query
+SELECT count(*) AS n FROM ${source} WHERE NOT (x NOT IN (1, NULL)) OR x = 7;
+----
+n
+4550
+
+query
+SELECT count(*) AS n FROM ${source} WHERE x NOT IN (1, 5) AND x <> 7;
+----
+n
+1366
+
+# the same conditions row by row
+query
+SELECT count(*) FILTER (WHERE x NOT IN (1, NULL)) AS with_null,
+       count(*) FILTER (WHERE (x NOT IN (1, NULL)) IS NULL) AS unknown,
+       count(*) FILTER (WHERE x NOT IN (1, 5) AND x <> 7) AS without_null
+FROM ${source};
+----
+with_null	unknown	without_null
+0	7965	1366
+
+endloop

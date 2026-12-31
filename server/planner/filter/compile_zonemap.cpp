@@ -257,14 +257,10 @@ CompileResult CompileNot(const BoundOperatorExpression& op, bool use_context) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   auto& child = *op.GetChildren()[0];
-  if (child.GetExpressionType() == ExpressionType::COMPARE_IN) {
-    auto& in_children = downCast<BoundOperatorExpression>(child).GetChildren();
-    const auto* value = in_children.size() == 2
-                          ? BoundConstantExpression::TryGet(*in_children[1])
-                          : nullptr;
-    if (value && value->IsNull()) {
-      return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-    }
+  if (ExpressionFilter::IsInListWithNull(child)) {
+    // A match is false and a non-match is NULL after NOT; neither passes a
+    // filter.
+    return FilterPropagateResult::FILTER_FALSE_OR_NULL;
   }
   if (child.GetExpressionClass() == ExpressionClass::BOUND_REF) {
     if (IsColumnRef(child) &&

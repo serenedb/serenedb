@@ -103,6 +103,7 @@ class ExpressionFilter : public TableFilter {
   static std::optional<LengthComparison> GetLengthComparison(
     const Expression& expr);
   static bool IsSimpleFilterColumnRef(const Expression& expr);
+  static bool IsInListWithNull(const Expression& expr);
   //! Flips comparison_type for a constant on the left
   static optional_ptr<const BoundConstantExpression>
   TryGetColumnConstantComparison(const BoundFunctionExpression& comparison,

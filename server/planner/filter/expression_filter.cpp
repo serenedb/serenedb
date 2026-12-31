@@ -11,9 +11,11 @@
 
 #include "server/planner/filter/expression_filter.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <span>
 #include <vector>
 
 #include "iresearch/formats/column/filter/conjunction_verdict.hpp"
@@ -201,6 +203,21 @@ ExpressionFilter::GetLengthComparison(const Expression& expr) {
 bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_REF ||
          expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
+}
+
+bool ExpressionFilter::IsInListWithNull(const Expression& expr) {
+  if (expr.GetExpressionType() != ExpressionType::COMPARE_IN ||
+      expr.CanThrow()) {
+    return false;
+  }
+  const std::span children =
+    downCast<BoundOperatorExpression>(expr).GetChildren();
+  return absl::c_any_of(children.subspan(1),
+                        [](const std::unique_ptr<Expression>& child) {
+                          const auto* value =
+                            BoundConstantExpression::TryGet(*child);
+                          return value && value->IsNull();
+                        });
 }
 
 optional_ptr<const BoundConstantExpression>
@@ -964,18 +981,10 @@ static FilterPropagateResult CheckNotOperatorStatistics(
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   auto& child = *op_expr.GetChildren()[0];
-  if (child.GetExpressionType() == ExpressionType::COMPARE_IN) {
-    auto& children = downCast<BoundOperatorExpression>(child).GetChildren();
-    const auto is_null = [](const std::unique_ptr<Expression>& expr) {
-      const auto* value = BoundConstantExpression::TryGet(*expr);
-      return value && value->IsNull();
-    };
-    if (!child.CanThrow() &&
-        std::any_of(children.begin() + 1, children.end(), is_null)) {
-      // A match is false and a non-match is NULL after NOT; neither passes a
-      // filter.
-      return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-    }
+  if (ExpressionFilter::IsInListWithNull(child)) {
+    // A match is false and a non-match is NULL after NOT; neither passes a
+    // filter.
+    return FilterPropagateResult::FILTER_FALSE_OR_NULL;
   }
   auto bool_ref = CheckBoolRefStatistics(child, input_stats, true);
   if (bool_ref != FilterPropagateResult::NO_PRUNING_POSSIBLE) {

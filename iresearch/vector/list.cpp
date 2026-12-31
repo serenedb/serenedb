@@ -11,11 +11,20 @@
 
 #include "iresearch/vector/list.hpp"
 
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <utility>
+#include <vector>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/rows.hpp"
+#include "iresearch/vector/struct.hpp"
 
 namespace duckdb {
 
@@ -361,6 +370,85 @@ idx_t ListVector::GetTotalEntryCount(const Vector& list) {
     total_count += entry.GetValue().length;
   }
   return total_count;
+}
+
+std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
+                                                     idx_t begin, idx_t end) {
+  static constexpr idx_t MOST_ELEMENTS_PER_USED = 2;
+  const auto& type = vector.GetType();
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    const auto& children = StructVector::GetEntries(vector);
+    std::vector<Vector> selected;
+    for (idx_t i = 0; i < children.size(); i++) {
+      const auto child = SelectUsedElements(children[i], begin, end);
+      if (!child) {
+        continue;
+      }
+      if (selected.empty()) {
+        selected.reserve(children.size());
+        for (const auto& other : children) {
+          selected.push_back(Vector::Ref(other));
+        }
+      }
+      selected[i].Reference(*child);
+    }
+    if (selected.empty()) {
+      return {};
+    }
+    auto buffer = std::make_shared<VectorStructBuffer>(std::move(selected),
+                                                       capacity_t(end));
+    buffer->GetValidityMask().Copy(FlatVector::Validity(vector), end);
+    buffer->SetVectorSize(end);
+    return Vector(type, std::move(buffer));
+  }
+  if (type.InternalType() != PhysicalType::LIST ||
+      vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return {};
+  }
+
+  UnifiedVectorFormat format;
+  vector.ToUnifiedFormat(format);
+  const VectorRows rows(format);
+  const auto* const lists = UnifiedVectorFormat::GetData<list_entry_t>(format);
+  idx_t used = 0;
+  idx_t first = std::numeric_limits<idx_t>::max();
+  idx_t last = 0;
+  for (idx_t row = begin; row < end; row++) {
+    const auto idx = rows.Index(row);
+    if (rows.Valid(idx) && lists[idx].length != 0) {
+      const auto& list = lists[idx];
+      used += list.length;
+      first = std::min<idx_t>(first, list.offset);
+      last = std::max<idx_t>(last, list.offset + list.length);
+    }
+  }
+  if (used == 0 || last - first <= MOST_ELEMENTS_PER_USED * used) {
+    return {};
+  }
+
+  auto data =
+    Allocator::DefaultAllocator().Allocate(end * sizeof(list_entry_t));
+  auto* const selected = reinterpret_cast<list_entry_t*>(data.get());
+  std::fill_n(selected, begin, list_entry_t(0, 0));
+  SelectionVector elements(used);
+  idx_t size = 0;
+  for (idx_t row = begin; row < end; row++) {
+    const auto idx = rows.Index(row);
+    const auto list = rows.Valid(idx) ? lists[idx] : list_entry_t(0, 0);
+    selected[row] = list_entry_t(size, list.length);
+    for (idx_t i = 0; i < list.length; i++) {
+      elements.set_index(size++, list.offset + i);
+    }
+  }
+  Vector child(GetChild(vector), elements, used);
+  if (const auto inner = SelectUsedElements(child, 0, used)) {
+    child.Reference(*inner);
+  }
+  auto buffer =
+    std::make_shared<VectorListBuffer>(std::move(data), count_t(end), child);
+  buffer->GetValidityMask().CopySel(format.validity, *format.sel, begin, begin,
+                                    end - begin);
+  return Vector(type, std::move(buffer));
 }
 
 ConsecutiveChildListInfo ListVector::GetConsecutiveChildListInfo(

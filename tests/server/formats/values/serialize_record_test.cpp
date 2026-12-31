@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -428,6 +429,51 @@ TEST(PgSerializeRecordTest, RandomNestedTypesEncodeAsAlone) {
     }
     SCOPED_TRACE(absl::StrCat("seed ", seed));
     ExpectSharedContextMatchesFresh(shapes);
+  }
+}
+
+TEST(PgSerializeRecordTest, RowsBetweenDroppedOnesEncodeAsAlone) {
+  std::mt19937_64 rng{5};
+  std::vector<LogicalType> types{
+    LogicalType::LIST(Mixed()),
+    LogicalType::LIST(LogicalType::VARCHAR),
+    Tagged(LogicalType::LIST(LogicalType::BIGINT)),
+    LogicalType::LIST(Tagged(LogicalType::LIST(Texts()))),
+    LogicalType::MAP(LogicalType::VARCHAR, Tagged(Numbers())),
+    LogicalType::LIST(LogicalType::LIST(LogicalType::DOUBLE)),
+  };
+  for (int i = 0; i < 20; ++i) {
+    types.push_back(RandomType(rng, 3));
+  }
+  const auto shape = Make(std::move(types), 13);
+  for (const idx_t step : {3, 9, 17}) {
+    std::vector<idx_t> kept;
+    duckdb::SelectionVector sel{kRows};
+    for (idx_t row = 1; row < kRows; row += step) {
+      sel.set_index(kept.size(), row);
+      kept.push_back(row);
+    }
+    for (const auto& chunk : shape.chunks) {
+      duckdb::DataChunk sliced;
+      sliced.InitializeEmpty(shape.types);
+      sliced.Slice(*chunk, sel, kept.size());
+      for (const auto& mode : Modes()) {
+        std::string alone;
+        for (const auto row : kept) {
+          alone += Fresh(mode, shape, *chunk, row, row + 1);
+        }
+        EXPECT_EQ(Difference(alone, Fresh(mode, shape, sliced, 0, kept.size())),
+                  "")
+          << mode.name << ", every " << step << "th row";
+        std::string pieces;
+        for (idx_t begin = 0; begin < kept.size(); begin += 5) {
+          pieces += Fresh(mode, shape, sliced, begin,
+                          std::min<idx_t>(begin + 5, kept.size()));
+        }
+        EXPECT_EQ(Difference(alone, pieces), "")
+          << mode.name << ", every " << step << "th row, five rows at a time";
+      }
+    }
   }
 }
 

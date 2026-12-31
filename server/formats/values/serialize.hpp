@@ -167,6 +167,7 @@ class ChunkSerializer {
   std::vector<std::unique_ptr<TextNode>> _nodes;
   std::vector<bool> _framed;
   std::vector<duckdb::TextColumn> _text;
+  std::vector<duckdb::Vector> _selected;
   duckdb::TextRows _rows;
 };
 

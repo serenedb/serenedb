@@ -1201,6 +1201,7 @@ static void ObjectFunction(DataChunk& args, ExpressionState& state,
     }
     auto& value = members.emplace_back();
     value.key = before_value;
+    ListVector::DropUnusedElements(args.data[a + 1], count);
     EncodeMember(ctx, args.data[a + 1], count, value);
   }
   const auto texts = AssembleMembers(ctx, members, count, '{', '}', nullptr,
@@ -1215,6 +1216,9 @@ static void ArrayFunction(DataChunk& args, ExpressionState& state,
   JSONEncodeContext ctx(lstate, options);
 
   const idx_t count = args.size();
+  for (auto& value : args.data) {
+    ListVector::DropUnusedElements(value, count);
+  }
   const auto texts = EncodeElements(ctx, args.data, count, nullptr,
                                     StringVector::GetStringAllocator(result));
   WriteTexts(texts, count, result);
@@ -1227,6 +1231,7 @@ static void ToJSONFunctionInternal(Vector& input, const idx_t count,
   const bool constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
   const auto rows = constant ? std::min<idx_t>(count, 1) : count;
   JSONEncodeContext ctx(lstate, options);
+  ListVector::DropUnusedElements(input, rows);
   const auto texts =
     EncodeValues(ctx, input, rows, StringVector::GetStringAllocator(result));
 

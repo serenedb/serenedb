@@ -26,7 +26,6 @@
 #include <string_view>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -37,6 +36,7 @@
 #include "server/formats/values/deserialize.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/function/types/cast.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::pg {
 namespace {
@@ -135,7 +135,7 @@ duckdb::BoundCastInfo BindByteaToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&,
                                       const duckdb::LogicalType&) {
   const auto output =
-    duckdb::Settings::Get<"bytea_output", ByteaOutput>(*input.context);
+    duckdb::Settings::Get<duckdb::ByteaOutputSetting>(*input.context);
   return duckdb::BoundCastInfo(ByteaToText, std::make_unique<ByteaOutCastData>(
                                               output == ByteaOutput::Escape));
 }

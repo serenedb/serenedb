@@ -43,7 +43,6 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/array_tokenizer.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -100,6 +99,7 @@
 #include "server/function/types/vector.hpp"
 #include "server/network/pg/wire.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::pg {
 
@@ -908,7 +908,7 @@ duckdb::Calendar* DeserializeContext::CalendarFor(std::string_view tz_name) {
 
 XmlOption DeserializeContext::SessionXmlOption() {
   if (!xml_option) {
-    xml_option = duckdb::Settings::Get<"xmloption", XmlOption>(*client);
+    xml_option = duckdb::Settings::Get<duckdb::XmloptionSetting>(*client);
   }
   return *xml_option;
 }
@@ -921,14 +921,7 @@ void FillDeserializeContext(duckdb::ClientContext& client,
   context.today =
     duckdb::timestamp_t{now_us - now_us % duckdb::Interval::MICROS_PER_DAY};
   context.xml_option.reset();
-  duckdb::Value value;
-  if (!sdb::ConnectionContext::Get(client).TryGetCurrentSetting("TimeZone",
-                                                                value) ||
-      value.IsNull()) {
-    context.session_calendar.reset();
-    return;
-  }
-  const auto tz_name = value.ToString();
+  const auto tz_name = duckdb::Settings::Get<duckdb::TimeZoneSetting>(client);
   context.session_lut.reset();
   if (IsUtcTimeZoneName(tz_name)) {
     context.session_calendar.reset();

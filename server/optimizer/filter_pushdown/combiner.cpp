@@ -53,7 +53,7 @@
 #include "server/planner/filter/table_filter.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
-#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -1025,14 +1025,8 @@ static int64_t GetTemporalCastMargin(LogicalTypeId source,
 }
 
 static int64_t GetClockChange(ClientContext& context, int64_t instant) {
-  std::shared_ptr<const ZoneLUT> lut;
-  Value time_zone;
-  if (sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
-                                                                time_zone) &&
-      !time_zone.IsNull()) {
-    auto name = time_zone.ToString();
-    lut = ZoneLUT::Get(name);
-  }
+  auto zone = Settings::Get<TimeZoneSetting>(context);
+  const auto lut = ZoneLUT::Get(zone);
   int64_t lowest = NumericLimits<int64_t>::Maximum();
   int64_t highest = NumericLimits<int64_t>::Minimum();
   for (const auto days : {-2, 0, 2}) {

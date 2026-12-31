@@ -1,0 +1,84 @@
+control substitution on
+
+statement ok
+COPY (
+  SELECT *, tick % 2 AS phase FROM (VALUES
+    ('Pudge',     1, 21, 322, 'hook'),
+    ('Rubick',    1, 11, 777, 'stolen hook'),
+    ('Riki',      1, 31,  40, 'invisible'),
+    ('Chinchopa', 2, 14,  90, 'blink'),
+    ('Techies',   2, 22, 111, 'mines'),
+    ('Dazzle',    2, 45,  33, 'grave')
+  ) v(hero, lane, tick, damage, spell)
+) TO '${__TEST_DIR__}/dives.parquet' (FORMAT parquet);
+
+query
+SELECT hero, spell, lane, phase, damage, row_number() OVER (PARTITION BY phase, lane ORDER BY damage DESC NULLS LAST) AS podium
+FROM read_parquet('${__TEST_DIR__}/dives.parquet')
+QUALIFY podium <= 2
+ORDER BY lane, phase, podium;
+----
+hero	spell	lane	phase	damage	podium
+Rubick	stolen hook	1	1	777	1
+Pudge	hook	1	1	322	2
+Techies	mines	2	0	111	1
+Chinchopa	blink	2	0	90	2
+Dazzle	grave	2	1	33	1
+
+query
+SELECT spell, hero, lane
+FROM read_parquet('${__TEST_DIR__}/dives.parquet')
+WHERE tick + lane >= 20
+QUALIFY row_number() OVER (PARTITION BY lane ORDER BY damage ASC NULLS LAST) = 1
+ORDER BY lane;
+----
+spell	hero	lane
+invisible	Riki	1
+grave	Dazzle	2
+
+statement ok
+CREATE TABLE replays(hero VARCHAR, second INTEGER);
+
+statement ok
+INSERT INTO replays VALUES ('Pudge', 4), ('Pudge', 6), ('Riki', 10),
+                           ('Techies', 1), ('Dazzle', 2), ('Techies', 3);
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+query
+SELECT d.hero, d.lane, d.spell, d.damage
+FROM read_parquet('${__TEST_DIR__}/dives.parquet') d JOIN replays r ON d.hero = trim(r.hero)
+QUALIFY row_number() OVER (PARTITION BY d.lane ORDER BY r.second ASC NULLS LAST) <= 2
+ORDER BY d.lane, d.hero;
+----
+hero	lane	spell	damage
+Pudge	1	hook	322
+Pudge	1	hook	322
+Dazzle	2	grave	33
+Techies	2	mines	111
+
+query
+SELECT d.spell, d.hero, d.lane, row_number() OVER (PARTITION BY d.lane ORDER BY r.second DESC NULLS LAST) AS replay
+FROM replays r JOIN read_parquet('${__TEST_DIR__}/dives.parquet') d ON r.hero = d.hero
+QUALIFY replay < 3
+ORDER BY d.lane, replay;
+----
+spell	hero	lane	replay
+invisible	Riki	1	1
+hook	Pudge	1	2
+mines	Techies	2	1
+grave	Dazzle	2	2
+
+query
+SELECT d.hero, d.lane, d.spell, d.tick
+FROM read_parquet('${__TEST_DIR__}/dives.parquet') d ANTI JOIN replays r ON d.hero = r.hero
+QUALIFY row_number() OVER (PARTITION BY d.lane ORDER BY d.tick ASC NULLS LAST) = 1
+ORDER BY d.lane;
+----
+hero	lane	spell	tick
+Rubick	1	stolen hook	11
+Chinchopa	2	blink	14
+
+statement ok
+RESET disabled_optimizers;

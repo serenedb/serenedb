@@ -191,30 +191,30 @@ class Exceptions {
  public:
   const byte_type* Open(const byte_type* in, size_t size) noexcept {
     in = _rows.Open(in, size);
-    return _highs.Open(in, _rows.Size());
+    return _highs.Open(in, _rows->Size());
   }
 
-  bool Any() const noexcept { return _rows.Size() != 0; }
+  bool Any() const noexcept { return _rows->Size() != 0; }
 
   template<typename F>
-  IRS_FORCE_INLINE void Visit(size_t block, F&& visit) const noexcept {
-    const auto place = _rows.Locate(block);
+  IRS_FORCE_INLINE void Visit(size_t block, F&& visit) noexcept {
+    const auto& place = _rows.At(block);
     if (place.count == 0) {
       return;
     }
     uint16_t rows[kBlockRows];
-    _rows.List(block, place, rows);
+    _rows->List(block, place, rows);
     for (size_t i = 0; i != place.count; ++i) {
       visit(rows[i], _highs[place.before + i]);
     }
   }
 
   uint64_t At(size_t index) const noexcept {
-    return _rows.Contains(index) ? _highs[_rows.Rank(index)] : 0;
+    return _rows->Contains(index) ? _highs[_rows->Rank(index)] : 0;
   }
 
  private:
-  RowSet _rows;
+  RowSetWalk _rows;
   PackedLine _highs;
 };
 
@@ -533,17 +533,17 @@ class RunNumbers final : public Numbers<U> {
 
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
-    const auto place = _starts.Locate(block);
+    const auto& place = _starts.At(block);
     U values[kBlockRows + 16];
     _values.Copy(place.before, place.count + 1, values);
     if (place.count > kFewRuns) {
       uint64_t mask[kMaskWords];
-      _starts.Mask(block, place, mask);
+      _starts->Mask(block, place, mask);
       ExpandRuns(mask, values, rows, out);
       return;
     }
     uint16_t starts[kBlockRows + 1];
-    _starts.List(block, place, starts);
+    _starts->List(block, place, starts);
     starts[place.count] = static_cast<uint16_t>(rows);
     size_t from = 0;
     for (size_t run = 0; run <= place.count; ++run) {
@@ -553,12 +553,12 @@ class RunNumbers final : public Numbers<U> {
     }
   }
 
-  U At(size_t index) final { return _values->At(_starts.Rank(index + 1)); }
+  U At(size_t index) final { return _values->At(_starts->Rank(index + 1)); }
 
   size_t AloneRows() const noexcept final { return 1; }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
-    const auto place = _starts.Locate(block);
+    const auto& place = _starts.At(block);
     if (place.count != 0) {
       return false;
     }
@@ -568,7 +568,7 @@ class RunNumbers final : public Numbers<U> {
 
   bool Filter(size_t block, KeepValues<U> keep, uint64_t* mask) final {
     const size_t rows = RowsOf(block, this->Size());
-    const auto place = _starts.Locate(block);
+    const auto& place = _starts.At(block);
     if (place.count * 4 > rows) {
       return false;
     }
@@ -576,7 +576,7 @@ class RunNumbers final : public Numbers<U> {
     uint16_t starts[kBlockRows + 1];
     uint64_t kept[kMaskWords + 1];
     _values.Copy(place.before, place.count + 1, values);
-    _starts.List(block, place, starts);
+    _starts->List(block, place, starts);
     keep(values, place.count + 1, kept);
     KeepRuns(starts, place.count, kept, rows, mask);
     return true;
@@ -597,7 +597,7 @@ class RunNumbers final : public Numbers<U> {
     } else {
       in.at = _starts.Open(in.at, size);
     }
-    return OpenNumbers<U>(in, _starts.Size() + 1, bias);
+    return OpenNumbers<U>(in, _starts->Size() + 1, bias);
   }
 
   U Value(size_t run) {
@@ -605,7 +605,7 @@ class RunNumbers final : public Numbers<U> {
   }
 
   bool _shared;
-  RowSet _starts;
+  RowSetWalk _starts;
   NumberCursor<U> _values;
 };
 
@@ -799,13 +799,13 @@ class PatchNumbers final : public Numbers<U> {
 
   void Read(size_t block, U* out) final {
     _inner->Read(block, out);
-    const auto place = _rows.Locate(block);
+    const auto& place = _rows.At(block);
     if (place.count == 0) {
       return;
     }
     uint16_t rows[kBlockRows];
     U values[kBlockRows];
-    _rows.List(block, place, rows);
+    _rows->List(block, place, rows);
     _values.Copy(place.before, place.count, values);
     for (size_t i = 0; i != place.count; ++i) {
       out[rows[i]] = values[i];
@@ -813,8 +813,8 @@ class PatchNumbers final : public Numbers<U> {
   }
 
   U At(size_t index) final {
-    return _rows.Contains(index) ? _values->At(_rows.Rank(index))
-                                 : _inner->At(index);
+    return _rows->Contains(index) ? _values->At(_rows->Rank(index))
+                                  : _inner->At(index);
   }
 
   size_t AloneRows() const noexcept final {
@@ -827,7 +827,7 @@ class PatchNumbers final : public Numbers<U> {
       return false;
     }
     const size_t rows = RowsOf(block, this->Size());
-    const auto place = _rows.Locate(block);
+    const auto& place = _rows.At(block);
     uint64_t usual[1];
     keep(&range.least, 1, usual);
     std::fill_n(mask, kMaskWords, (usual[0] & 1) != 0 ? ~uint64_t{0} : 0);
@@ -835,7 +835,7 @@ class PatchNumbers final : public Numbers<U> {
       uint16_t at[kBlockRows];
       U values[kBlockRows];
       uint64_t kept[kMaskWords];
-      _rows.List(block, place, at);
+      _rows->List(block, place, at);
       _values.Copy(place.before, place.count, values);
       keep(values, place.count, kept);
       for (size_t i = 0; i != place.count; ++i) {
@@ -859,10 +859,10 @@ class PatchNumbers final : public Numbers<U> {
  private:
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
     in.at = _rows.Open(in.at, size);
-    return OpenNumbers<U>(in, _rows.Size(), bias);
+    return OpenNumbers<U>(in, _rows->Size(), bias);
   }
 
-  RowSet _rows;
+  RowSetWalk _rows;
   NumberCursor<U> _values;
   NumbersPtr<U> _inner;
 };

@@ -131,6 +131,31 @@ class RowSet {
   size_t _size = 0;
 };
 
+class RowSetWalk {
+ public:
+  const byte_type* Open(const byte_type* in, size_t rows) noexcept {
+    return _set.Open(in, rows);
+  }
+
+  const RowSet* operator->() const noexcept { return &_set; }
+
+  const RowSet::Place& At(size_t block) noexcept {
+    if (block != _block) {
+      _place = block == _block + 1 ? _set.Next(_block, _place)
+                                   : _set.Locate(block);
+      _block = block;
+    }
+    return _place;
+  }
+
+ private:
+  static constexpr size_t kNowhere = ~size_t{0} - 1;
+
+  RowSet _set;
+  RowSet::Place _place{};
+  size_t _block = kNowhere;
+};
+
 size_t RowSetBytes(std::span<const uint32_t> members, size_t rows);
 
 void WriteRowSet(std::span<const uint32_t> members, size_t rows, Buffer& out);

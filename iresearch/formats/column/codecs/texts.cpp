@@ -550,29 +550,32 @@ class TextScan final : public SegmentScanState {
       ScanRows(first, count, result, offset);
       return;
     }
-    const auto& codes = Codes(first, count);
     if (scan_type == ScanVectorType::SCAN_ENTIRE_VECTOR && _entries.Fits()) {
-      result.Dictionary(_entries.Whole(), codes, count);
+      result.Dictionary(_entries.Whole(), Codes(first, count), count);
       return;
     }
-    WriteEntries(codes, duckdb::SelectionVector{}, count, result, offset);
+    ScanEntries(first, count, result, offset);
   }
 
   void Select(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset,
               const duckdb::SelectionVector& sel, idx_t sel_count,
               ScanVectorType scan_type, uint64_t expected) {
-    if (!_part.Dictionary()) {
-      SelectRows(first, sel, sel_count, result, offset);
-      return;
-    }
-    const auto& codes = Codes(first, count);
-    if (scan_type == ScanVectorType::SCAN_ENTIRE_VECTOR &&
+    if (_part.Dictionary() &&
+        scan_type == ScanVectorType::SCAN_ENTIRE_VECTOR &&
         ServesWhole(expected)) {
+      const auto& codes = Codes(first, count);
       _codes->SliceInPlace(sel, sel_count);
       result.Dictionary(_entries.Whole(), codes, sel_count);
       return;
     }
-    WriteEntries(codes, sel, sel_count, result, offset);
+    auto& validity = duckdb::FlatVector::ValidityMutable(result);
+    WriteSome(first, count, sel, sel_count, result,
+              [&](idx_t i, bool valid) IRS_FORCE_INLINE {
+                if (!valid) {
+                  validity.SetInvalid(offset + i);
+                }
+                return offset + i;
+              });
   }
 
   void Filter(uint64_t first, idx_t count, duckdb::Vector& result,
@@ -581,7 +584,11 @@ class TextScan final : public SegmentScanState {
               uint64_t expected) {
     if (!_part.Dictionary() ||
         !Judge(*state.executor, sel_count, count, expected)) {
-      Scan(first, count, result, 0, ScanVectorType::SCAN_FLAT_VECTOR);
+      if (sel_count * 2 < count) {
+        WriteKept(first, count, sel, sel_count, result);
+      } else {
+        Scan(first, count, result, 0, ScanVectorType::SCAN_FLAT_VECTOR);
+      }
       FilterRows(sel, result, state, count, sel_count);
       return;
     }
@@ -589,16 +596,15 @@ class TextScan final : public SegmentScanState {
     if (filter_only || sel_count == 0) {
       return;
     }
-    const auto& codes = Codes(first, count);
     if (ServesWhole(expected)) {
-      result.Dictionary(_entries.Whole(), codes, count);
+      result.Dictionary(_entries.Whole(), Codes(first, count), count);
       return;
     }
     result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
     if (sel_count == count) {
-      WriteEntries(codes, duckdb::SelectionVector{}, count, result, 0);
+      ScanEntries(first, count, result, 0);
     } else {
-      WriteKept(codes, sel, sel_count, result);
+      WriteKept(first, count, sel, sel_count, result);
     }
   }
 
@@ -665,60 +671,115 @@ class TextScan final : public SegmentScanState {
     return *_codes;
   }
 
-  void NeedEntries(const duckdb::SelectionVector& codes,
-                   const duckdb::SelectionVector& rows, idx_t count,
-                   duckdb::Vector& result) {
-    _entries.Trim();
-    _entries.Allocate();
-    if (!_entries.Ready()) {
-      for (idx_t i = 0; i < count; ++i) {
-        _entries.NeedEntry(codes.get_index(rows.get_index(i)));
+  template<typename F>
+  void ForEachCodes(uint64_t first, idx_t count, F&& f) {
+    alignas(64) std::array<uint32_t, kBlockRows> room;
+    auto& codes = _part.Codes();
+    ForEachPiece(first, count, [&](const Piece& piece) {
+      const uint32_t* from = room.data();
+      if (piece.rows == encoding::RowsOf(piece.block, _part.Rows())) {
+        codes->Read(piece.block, room.data());
+      } else {
+        from = codes.Block(piece.block) + piece.at;
       }
-    }
-    _entries.Refer(result);
+      f(piece, from);
+    });
   }
 
-  void WriteEntries(const duckdb::SelectionVector& codes,
-                    const duckdb::SelectionVector& rows, idx_t count,
-                    duckdb::Vector& result, idx_t offset) {
-    NeedEntries(codes, rows, count, result);
+  void ScanEntries(uint64_t first, idx_t count, duckdb::Vector& result,
+                   idx_t offset) {
+    _entries.Trim();
+    _entries.Allocate();
     const auto* const values = _entries.Values();
     auto* const out =
       duckdb::FlatVector::GetDataMutable<Value>(result) + offset;
-    for (idx_t i = 0; i < count; ++i) {
-      out[i] = values[codes.get_index(rows.get_index(i))];
-    }
-    if (_part.Nulls().Any()) {
-      auto& validity = duckdb::FlatVector::ValidityMutable(result);
-      for (idx_t i = 0; i < count; ++i) {
-        if (codes.get_index(rows.get_index(i)) == kNullEntry) {
-          validity.SetInvalid(offset + i);
+    Resolve(_entries.Ready(), [&]<bool kReady> {
+      ForEachCodes(first, count, [&](const Piece& piece, const uint32_t* codes) {
+        auto* const to = out + piece.done;
+        const auto write = [&](idx_t i) IRS_FORCE_INLINE {
+          if constexpr (!kReady) {
+            _entries.NeedEntry(codes[i]);
+          }
+          to[i] = values[codes[i]];
+        };
+        const auto* const valid = _part.Nulls().Valid(piece.block);
+        if (!valid) {
+          for (idx_t i = 0; i < piece.rows; ++i) {
+            write(i);
+          }
+          return;
         }
-      }
+        ForEachValid(valid, piece, write);
+        _part.Nulls().CopyValidity(piece, result, offset);
+      });
+    });
+    _entries.Refer(result);
+  }
+
+  template<typename PlaceOf>
+  void WriteSome(uint64_t first, idx_t count,
+                 const duckdb::SelectionVector& sel, idx_t sel_count,
+                 duckdb::Vector& result, PlaceOf&& place_of) {
+    if (_part.Dictionary()) {
+      SelectEntries(first, count, sel, sel_count, result, place_of);
+    } else {
+      SelectRows(first, sel, sel_count, result, place_of);
     }
   }
 
-  void WriteKept(const duckdb::SelectionVector& codes,
-                 const duckdb::SelectionVector& rows, idx_t count,
+  void WriteKept(uint64_t first, idx_t count,
+                 const duckdb::SelectionVector& sel, idx_t sel_count,
                  duckdb::Vector& result) {
-    NeedEntries(codes, rows, count, result);
-    const auto* const values = _entries.Values();
-    auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
     validity.SetAllInvalid(STANDARD_VECTOR_SIZE);
-    for (idx_t i = 0; i < count; ++i) {
-      const auto row = rows.get_index(i);
-      const auto code = codes.get_index(row);
-      out[row] = values[code];
-      if (code != kNullEntry || !_part.Nulls().Any()) {
-        validity.SetValid(row);
-      }
-    }
+    WriteSome(first, count, sel, sel_count, result,
+              [&](idx_t i, bool valid) IRS_FORCE_INLINE {
+                const auto row = sel.get_index(i);
+                if (valid) {
+                  validity.SetValid(row);
+                }
+                return row;
+              });
+  }
+
+  template<typename PlaceOf>
+  void SelectEntries(uint64_t first, idx_t count,
+                     const duckdb::SelectionVector& sel, idx_t sel_count,
+                     duckdb::Vector& result, PlaceOf&& place_of) {
+    _entries.Trim();
+    _entries.Allocate();
+    const auto* const values = _entries.Values();
+    auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
+    idx_t i = 0;
+    Resolve(_entries.Ready(), [&]<bool kReady> {
+      ForEachCodes(first, count, [&](const Piece& piece, const uint32_t* codes) {
+        const auto end = piece.done + piece.rows;
+        const auto* const valid = _part.Nulls().Valid(piece.block);
+        for (; i < sel_count; ++i) {
+          const auto row = sel.get_index(i);
+          if (row >= end) {
+            return;
+          }
+          const auto at = piece.at + (row - piece.done);
+          const bool there =
+            !valid || (valid[at / 64] >> at % 64 & 1) != 0;
+          const auto to = place_of(i, there);
+          if (!there) {
+            continue;
+          }
+          const auto code = codes[row - piece.done];
+          if constexpr (!kReady) {
+            _entries.NeedEntry(code);
+          }
+          out[to] = values[code];
+        }
+      });
+    });
+    _entries.Refer(result);
   }
 
   void ScanRows(uint64_t first, idx_t count, duckdb::Vector& result,
                 idx_t offset) {
-    _part.Nulls().ReadValidity(first, count, result, offset);
     auto* const out =
       duckdb::FlatVector::GetDataMutable<Value>(result) + offset;
     uint64_t text = _part.TextOf(first);
@@ -730,17 +791,12 @@ class TextScan final : public SegmentScanState {
       }
     };
     ForEachPiece(first, count, [&](const Piece& piece) {
-      const auto* const valid = _part.Nulls().Valid(piece.block);
-      if (valid) {
-        for (idx_t i = 0; i < piece.rows; ++i) {
-          const auto at = piece.at + i;
-          if ((valid[at / 64] >> at % 64 & 1) != 0) {
-            decode(text / kPageTexts);
-            out[piece.done + i] = _page[text++ % kPageTexts];
-          } else if constexpr (kTexts<O>) {
-            out[piece.done + i] = Value{};
-          }
-        }
+      if (const auto* const valid = _part.Nulls().Valid(piece.block)) {
+        ForEachValid(valid, piece, [&](idx_t i) IRS_FORCE_INLINE {
+          decode(text / kPageTexts);
+          out[piece.done + i] = _page[text++ % kPageTexts];
+        });
+        _part.Nulls().CopyValidity(piece, result, offset);
         return;
       }
       for (idx_t i = 0; i < piece.rows;) {
@@ -759,24 +815,40 @@ class TextScan final : public SegmentScanState {
     });
   }
 
+  template<typename PlaceOf>
   void SelectRows(uint64_t first, const duckdb::SelectionVector& sel,
-                  idx_t sel_count, duckdb::Vector& result, idx_t offset) {
+                  idx_t sel_count, duckdb::Vector& result,
+                  PlaceOf&& place_of) {
     constexpr idx_t kFew = 4;
     auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
-    auto& validity = duckdb::FlatVector::ValidityMutable(result);
+    auto& nulls = _part.Nulls();
     _texts.resize(sel_count);
     idx_t some = 0;
-    for (idx_t i = 0; i < sel_count; ++i) {
-      const uint64_t row = first + sel.get_index(i);
-      const auto* const valid = _part.Nulls().Valid(row / kBlockRows);
-      if (valid && (valid[row % kBlockRows / 64] >> row % 64 & 1) == 0) {
-        validity.SetInvalid(offset + i);
-        if constexpr (kTexts<O>) {
-          out[offset + i] = Value{};
+    for (idx_t i = 0; i < sel_count;) {
+      const uint64_t block = (first + sel.get_index(i)) / kBlockRows;
+      const auto* const valid = nulls.Valid(block);
+      uint64_t missing = nulls.BeforeBlock(block);
+      size_t word = 0;
+      for (; i < sel_count; ++i) {
+        const uint64_t row = first + sel.get_index(i);
+        if (row / kBlockRows != block) {
+          break;
         }
-        continue;
+        const auto at = row % kBlockRows;
+        uint64_t text = row - missing;
+        if (valid) {
+          for (; word != at / 64; ++word) {
+            missing += std::popcount(~valid[word]);
+          }
+          const uint64_t bit = uint64_t{1} << at % 64;
+          if ((valid[word] & bit) == 0) {
+            place_of(i, false);
+            continue;
+          }
+          text = row - missing - std::popcount(~valid[word] & (bit - 1));
+        }
+        _texts[some++] = {text, place_of(i, true)};
       }
-      _texts[some++] = {_part.TextOf(row), offset + i};
     }
     for (idx_t i = 0; i < some;) {
       const size_t page = _texts[i].first / kPageTexts;

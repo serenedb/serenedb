@@ -28,7 +28,9 @@
 
 #include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/formats/column/filter/masks.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -56,6 +58,30 @@ IRS_FORCE_INLINE void ForEachPiece(uint64_t first, duckdb::idx_t count, F&& f) {
   }
 }
 
+template<typename F>
+IRS_FORCE_INLINE void ForEachValid(const uint64_t* valid, const Piece& piece,
+                                   F&& f) {
+  for (duckdb::idx_t i = 0; i < piece.rows; i += 64) {
+    const auto at = piece.at + i;
+    const auto shift = at % 64;
+    uint64_t some = valid[at / 64] >> shift;
+    if (shift != 0 && at / 64 + 1 != encoding::kMaskWords) {
+      some |= valid[at / 64 + 1] << (64 - shift);
+    }
+    const auto left = piece.rows - i;
+    if (left < 64) {
+      some &= (uint64_t{1} << left) - 1;
+    }
+    if (some == ~uint64_t{0}) {
+      for (duckdb::idx_t row = i; row != i + 64; ++row) {
+        f(row);
+      }
+      continue;
+    }
+    ForEachSetBit(some, [&](uint32_t bit) IRS_FORCE_INLINE { f(i + bit); });
+  }
+}
+
 enum class NullsIn : uint8_t { Nowhere, Values, RowSet, Elsewhere };
 
 class RowNulls {
@@ -73,10 +99,14 @@ class RowNulls {
 
   bool Apart() const noexcept { return _in == NullsIn::RowSet; }
 
-  size_t Size() const noexcept { return Apart() ? _rows.Size() : 0; }
+  size_t Size() const noexcept { return Apart() ? _rows->Size() : 0; }
 
   size_t Before(uint64_t row) const noexcept {
-    return Apart() ? _rows.Rank(row) : 0;
+    return Apart() ? _rows->Rank(row) : 0;
+  }
+
+  size_t BeforeBlock(uint64_t block) noexcept {
+    return Apart() ? _rows.At(block).before : 0;
   }
 
   const uint64_t* Valid(uint64_t block) {
@@ -95,14 +125,19 @@ class RowNulls {
     if (_in == NullsIn::Nowhere) {
       return;
     }
-    auto& validity = duckdb::FlatVector::ValidityMutable(result);
     ForEachPiece(first, count, [&](const Piece& piece) {
       if (Valid(piece.block)) {
-        validity.SliceInPlace(
-          duckdb::ValidityMask{_valid.data(), encoding::kBlockRows},
-          offset + piece.done, piece.at, piece.rows);
+        CopyValidity(piece, result, offset);
       }
     });
+  }
+
+  void CopyValidity(const Piece& piece, duckdb::Vector& result,
+                    duckdb::idx_t offset) {
+    SDB_ASSERT(_block == piece.block && _some);
+    duckdb::FlatVector::ValidityMutable(result).SliceInPlace(
+      duckdb::ValidityMask{_valid.data(), encoding::kBlockRows},
+      offset + piece.done, piece.at, piece.rows);
   }
 
  private:
@@ -112,11 +147,11 @@ class RowNulls {
     if (_in == NullsIn::Values) {
       _values->Nulls(block, _valid.data());
     } else {
-      const auto place = _rows.Locate(block);
+      const auto& place = _rows.At(block);
       if (place.count == 0) {
         return false;
       }
-      _rows.Mask(block, place, _valid.data());
+      _rows->Mask(block, place, _valid.data());
     }
     for (auto& word : _valid) {
       word = ~word;
@@ -126,7 +161,7 @@ class RowNulls {
 
   NullsIn _in = NullsIn::Nowhere;
   encoding::NullSource* _values = nullptr;
-  encoding::RowSet _rows;
+  encoding::RowSetWalk _rows;
   uint64_t _block = kNone;
   std::array<uint64_t, encoding::kMaskWords> _valid;
   bool _some = false;

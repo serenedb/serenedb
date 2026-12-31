@@ -77,14 +77,10 @@
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/function/partition_stats.hpp"
-#include "server/function/scalar/struct/utils.hpp"
 #include "server/function/spatial/coordinate_systems.hpp"
 #include "server/planner/expression/cast.hpp"
-#include "server/planner/expression/comparison.hpp"
-#include "server/planner/expression/conjunction.hpp"
-#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/expression.hpp"
-#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
 #include "server/planner/filter/state.hpp"
@@ -1666,76 +1662,6 @@ static FilterPropagateResult CheckParquetFloatFilter(
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-static bool TryGetNestedBloomFilterLeaf(
-  ColumnReader& column_reader, const Expression& expr,
-  optional_ptr<ColumnReader>& leaf_reader) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    if (downCast<BoundReferenceExpression>(expr).Index() != 0) {
-      return false;
-    }
-    leaf_reader = &column_reader;
-    return true;
-  }
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    return false;
-  }
-
-  auto& function = downCast<BoundFunctionExpression>(expr);
-  if (function.GetChildren().empty() ||
-      !TryGetNestedBloomFilterLeaf(column_reader, *function.GetChildren()[0],
-                                   leaf_reader)) {
-    return false;
-  }
-
-  if (leaf_reader->Type().id() == LogicalTypeId::INTERVAL &&
-      function.GetChildren().size() == 1 &&
-      function.Function().GetName() == "normalized_interval") {
-    return true;
-  }
-
-  // Handle LIST type.
-  if (leaf_reader->Type().id() == LogicalTypeId::LIST &&
-      (function.Function().GetName() == "list_extract" ||
-       function.Function().GetName() == "array_extract")) {
-    leaf_reader = &downCast<ListColumnReader>(*leaf_reader).GetChildReader();
-    return true;
-  }
-
-  // Handle MAP value extraction.
-  if (leaf_reader->Type().id() == LogicalTypeId::MAP &&
-      function.Function().GetName() == "map_extract_value") {
-    auto& entry_reader =
-      downCast<ListColumnReader>(*leaf_reader).GetChildReader();
-    if (!StructType::IsStruct(entry_reader.Type())) {
-      return false;
-    }
-    auto& struct_reader = downCast<StructColumnReader>(entry_reader);
-    if (struct_reader.child_readers.size() != 2 ||
-        !struct_reader.child_readers[1]) {
-      return false;
-    }
-    leaf_reader = struct_reader.child_readers[1].get();
-    return true;
-  }
-
-  // Handle STRUCT type.
-  if (StructType::IsStruct(leaf_reader->Type())) {
-    idx_t child_idx;
-    if (!TryGetStructExtractChildIndex(function, child_idx)) {
-      return false;
-    }
-    auto& struct_reader = downCast<StructColumnReader>(*leaf_reader);
-    if (child_idx >= struct_reader.child_readers.size() ||
-        !struct_reader.child_readers[child_idx]) {
-      return false;
-    }
-    leaf_reader = struct_reader.child_readers[child_idx].get();
-    return true;
-  }
-
-  return false;
-}
-
 static optional_ptr<ColumnReader> TryGetBloomFilterSource(
   ColumnReader& column_reader) {
   if (column_reader.Schema().schema_type == ParquetColumnSchemaType::COLUMN) {
@@ -1754,86 +1680,6 @@ static optional_ptr<ColumnReader> TryGetBloomFilterSource(
     return nullptr;
   }
   return TryGetBloomFilterSource(*expr_reader.child_readers[0]);
-}
-
-static bool TryGetComparisonBloomFilterLeaf(
-  ColumnReader& column_reader, const Expression& expr,
-  optional_ptr<ColumnReader>& leaf_reader,
-  std::unique_ptr<TableFilter>& leaf_filter) {
-  auto comparison_type = expr.GetExpressionType();
-  if (!BoundComparisonExpression::IsComparison(expr) ||
-      (comparison_type != ExpressionType::COMPARE_EQUAL &&
-       comparison_type != ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
-    return false;
-  }
-
-  const auto [column, constant, type] =
-    BoundComparisonExpression::ConstantOnTheRight(
-      downCast<BoundFunctionExpression>(expr));
-  const auto* value = BoundConstantExpression::TryGetNotNull(constant);
-  if (!value ||
-      !TryGetNestedBloomFilterLeaf(column_reader, column, leaf_reader) ||
-      leaf_reader->Type() != value->type()) {
-    return false;
-  }
-
-  leaf_filter =
-    ExpressionFilter::CreateComparisonFilter(comparison_type, *value);
-  return true;
-}
-
-static bool TryGetInBloomFilterLeaf(ColumnReader& column_reader,
-                                    const Expression& expr,
-                                    optional_ptr<ColumnReader>& leaf_reader,
-                                    std::unique_ptr<TableFilter>& leaf_filter) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_OPERATOR ||
-      expr.GetExpressionType() != ExpressionType::COMPARE_IN) {
-    return false;
-  }
-  auto& in_expr = downCast<BoundOperatorExpression>(expr);
-  auto& children = in_expr.GetChildren();
-  if (children.size() <= 1 ||
-      !TryGetNestedBloomFilterLeaf(column_reader, *children[0], leaf_reader)) {
-    return false;
-  }
-
-  std::vector<Value> values;
-  values.reserve(children.size() - 1);
-  for (idx_t child_idx = 1; child_idx < children.size(); child_idx++) {
-    const auto* constant =
-      BoundConstantExpression::TryGet(*children[child_idx]);
-    if (!constant) {
-      return false;
-    }
-    if (constant->IsNull()) {
-      continue;
-    }
-    if (leaf_reader->Type() != constant->type()) {
-      return false;
-    }
-    values.push_back(*constant);
-  }
-  if (values.empty()) {
-    return false;
-  }
-
-  auto column =
-    std::make_unique<BoundReferenceExpression>(leaf_reader->Type(), 0ULL);
-  leaf_filter = std::make_unique<ExpressionFilter>(
-    ExpressionFilter::CreateInExpression(std::move(column), std::move(values)));
-  return true;
-}
-
-static bool TryGetBloomFilterLeaf(ColumnReader& column_reader,
-                                  const TableFilter& filter,
-                                  optional_ptr<ColumnReader>& leaf_reader,
-                                  std::unique_ptr<TableFilter>& leaf_filter) {
-  auto& expr_filter = ExpressionFilter::GetExpressionFilter(
-    filter, "ParquetReader::TryGetBloomFilterLeaf");
-  auto& expr = *expr_filter.expr;
-  return TryGetComparisonBloomFilterLeaf(column_reader, expr, leaf_reader,
-                                         leaf_filter) ||
-         TryGetInBloomFilterLeaf(column_reader, expr, leaf_reader, leaf_filter);
 }
 
 optional_ptr<ParquetScanFilter> ParquetReaderScanState::GetScanFilter(
@@ -1931,41 +1777,17 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
     auto scan_filter = state.GetScanFilter(col_idx);
     if (scan_filter &&
         scan_filter->verdict == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
-      auto& filter = scan_filter->filter;
       // check the bloom filter if present
-      auto bloom_source = TryGetBloomFilterSource(column_reader);
-      if (bloom_source) {
-        optional_ptr<ColumnReader> bloom_reader = bloom_source;
-        optional_ptr<const TableFilter> bloom_filter = &filter;
-        std::unique_ptr<TableFilter> leaf_filter;
-        if (bloom_source->Type().IsNested()) {
-          if (!TryGetBloomFilterLeaf(*bloom_source, filter, bloom_reader,
-                                     leaf_filter)) {
-            bloom_reader = nullptr;
-          } else {
-            bloom_filter = leaf_filter.get();
-          }
-        }
-        auto hash_strategy =
-          bloom_reader
-            ? ParquetStatisticsUtils::GetBloomFilterHashStrategy(
-                bloom_reader->Schema(), interval_bloom_filter_version)
-            : std::nullopt;
-        if (bloom_reader && bloom_filter &&
-            bloom_reader->Schema().schema_type ==
-              ParquetColumnSchemaType::COLUMN &&
-            bloom_reader->ColumnIndex() < group.columns.size() &&
-            hash_strategy &&
-            ParquetStatisticsUtils::BloomFilterExcludes(
-              *bloom_filter, group.columns[bloom_reader->ColumnIndex()],
-              *state.transport, allocator, bloom_reader->Schema(),
-              *hash_strategy, *this, group.ordinal)) {
-          // this effectively will skip this chunk - count the skipped rows
-          // towards the progress
-          rows_read += row_group_num_rows - state.offset_in_group;
-          state.offset_in_group = group.num_rows;
-          return;
-        }
+      const auto bloom_source = TryGetBloomFilterSource(column_reader);
+      if (bloom_source &&
+          ParquetStatisticsUtils::BloomFilterExcludes(
+            scan_filter->filter, bloom_source->Schema(), group,
+            *state.transport, *this)) {
+        // this effectively will skip this chunk - count the skipped rows
+        // towards the progress
+        rows_read += row_group_num_rows - state.offset_in_group;
+        state.offset_in_group = group.num_rows;
+        return;
       }
     }
   }

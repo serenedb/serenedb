@@ -17,6 +17,7 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -64,10 +65,10 @@
 #include "server/formats/parquet/reader/variant.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/formats/parquet/timestamp.hpp"
+#include "server/function/scalar/struct/utils.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -768,100 +769,110 @@ static bool UsesNormalizedIntervalHash(
          ParquetBloomFilterHashStrategy::NORMALIZED_INTERVAL_V1;
 }
 
-static bool IsBloomFilterColumn(const Expression& expr,
-                                ParquetBloomFilterHashStrategy hash_strategy) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    return downCast<BoundReferenceExpression>(expr).Index() == 0;
+static const ParquetColumnSchema* TryGetLeaf(const ParquetColumnSchema& schema,
+                                             const Expression& column) {
+  if (column.GetExpressionClass() == ExpressionClass::BOUND_REF) {
+    return downCast<BoundReferenceExpression>(column).Index() == 0 ? &schema
+                                                                   : nullptr;
   }
-  if (!UsesNormalizedIntervalHash(hash_strategy) ||
-      expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    return false;
-  }
-  auto& function = downCast<BoundFunctionExpression>(expr);
-  if (function.Function().GetName() != "normalized_interval" ||
-      function.GetChildren().size() != 1) {
-    return false;
-  }
-  auto& child = *function.GetChildren()[0];
-  return child.GetExpressionClass() == ExpressionClass::BOUND_REF &&
-         downCast<BoundReferenceExpression>(child).Index() == 0;
-}
-
-// Bloom filters can only probe IN lists over this column and constants of the
-// same type.
-static optional_ptr<const BoundOperatorExpression> GetBloomFilterInExpression(
-  const Expression& expr, ParquetBloomFilterHashStrategy hash_strategy) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_OPERATOR ||
-      expr.GetExpressionType() != ExpressionType::COMPARE_IN) {
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& in_expr = downCast<BoundOperatorExpression>(expr);
-  auto& children = in_expr.GetChildren();
-  if (children.size() <= 1 ||
-      !IsBloomFilterColumn(*children[0], hash_strategy)) {
+  const auto& function = downCast<BoundFunctionExpression>(column);
+  if (function.GetChildren().empty()) {
     return nullptr;
   }
-  auto& column = *children[0];
-  for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
-    const auto* constant =
-      BoundConstantExpression::TryGet(*children[child_idx]);
-    if (!constant ||
-        (!constant->IsNull() && column.GetReturnType() != constant->type())) {
-      return nullptr;
+  const auto* source = TryGetLeaf(schema, *function.GetChildren()[0]);
+  if (!source) {
+    return nullptr;
+  }
+  const auto& name = function.Function().GetName();
+  switch (source->type.id()) {
+    case LogicalTypeId::INTERVAL:
+      return name == "normalized_interval" && function.GetChildren().size() == 1
+               ? source
+               : nullptr;
+    case LogicalTypeId::LIST:
+      return name == "list_extract" || name == "array_extract"
+               ? &source->children[0]
+               : nullptr;
+    case LogicalTypeId::MAP:
+      return name == "map_extract_value" ? &source->children[0].children[1]
+                                         : nullptr;
+    case LogicalTypeId::STRUCT:
+    case LogicalTypeId::TUPLE: {
+      idx_t field;
+      return TryGetStructExtractChildIndex(function, field) &&
+                 field < source->children.size()
+               ? &source->children[field]
+               : nullptr;
     }
+    default:
+      return nullptr;
   }
-  return in_expr;
 }
 
-static const Value* GetBloomFilterConstant(
-  const Expression& expr, ParquetBloomFilterHashStrategy hash_strategy) {
-  if (!BoundComparisonExpression::IsComparison(expr)) {
-    return nullptr;
+struct BloomProbe {
+  const Expression& column;
+  std::span<const std::unique_ptr<Expression>> constants;
+};
+
+static std::optional<BloomProbe> TryGetBloomProbe(const Expression& expr) {
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR &&
+      expr.GetExpressionType() == ExpressionType::COMPARE_IN) {
+    const std::span children =
+      downCast<BoundOperatorExpression>(expr).GetChildren();
+    if (children.size() <= 1) {
+      return std::nullopt;
+    }
+    return BloomProbe{*children[0], children.subspan(1)};
   }
-  auto& comp = downCast<BoundFunctionExpression>(expr);
-  if (comp.GetExpressionType() != ExpressionType::COMPARE_EQUAL &&
-      comp.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-    return nullptr;
+  if (!BoundComparisonExpression::IsComparison(expr) ||
+      (expr.GetExpressionType() != ExpressionType::COMPARE_EQUAL &&
+       expr.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
+    return std::nullopt;
   }
-  const auto [column, constant, type] =
-    BoundComparisonExpression::ConstantOnTheRight(comp);
-  const auto* value = BoundConstantExpression::TryGetNotNull(constant);
-  return value && IsBloomFilterColumn(column, hash_strategy) &&
-             column.GetReturnType() == value->type()
-           ? value
-           : nullptr;
+  const std::span children =
+    downCast<BoundFunctionExpression>(expr).GetChildren();
+  if (BoundConstantExpression::TryGetNotNull(*children[1])) {
+    return BloomProbe{*children[0], children.last(1)};
+  }
+  if (BoundConstantExpression::TryGetNotNull(*children[0])) {
+    return BloomProbe{*children[1], children.first(1)};
+  }
+  return std::nullopt;
 }
 
-static bool HasFilterConstants(const Expression& expr,
-                               ParquetBloomFilterHashStrategy hash_strategy) {
-  if (BoundComparisonExpression::IsComparison(expr)) {
-    return GetBloomFilterConstant(expr, hash_strategy) != nullptr;
+// Bloom filters can only probe the column and constants of the same type.
+static bool CanProbe(const BloomProbe& probe, const ParquetColumnSchema& schema,
+                     const ParquetColumnSchema& leaf) {
+  return TryGetLeaf(schema, probe.column) == &leaf &&
+         absl::c_all_of(probe.constants, [&](const auto& child) {
+           const auto* constant = BoundConstantExpression::TryGet(*child);
+           return constant &&
+                  (constant->IsNull() || constant->type() == leaf.type);
+         });
+}
+
+template<typename Excludes>
+static bool FilterExcludes(const Expression& expr, const Excludes& excludes) {
+  if (const auto probe = TryGetBloomProbe(expr)) {
+    return excludes(*probe);
   }
-  if (GetBloomFilterInExpression(expr, hash_strategy)) {
-    return true;
-  }
-  auto optional_filter_child = ExpressionFilter::GetOptionalFilterChild(expr);
-  if (optional_filter_child) {
-    return HasFilterConstants(*optional_filter_child, hash_strategy);
+  if (const auto child = ExpressionFilter::GetOptionalFilterChild(expr)) {
+    return FilterExcludes(*child, excludes);
   }
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
     return false;
   }
-  const auto has_constant = [&](const auto& child) {
-    return HasFilterConstants(*child, hash_strategy);
+  const auto child_excludes = [&](const auto& child) {
+    return FilterExcludes(*child, excludes);
   };
   const auto& children =
     downCast<BoundConjunctionExpression>(expr).GetChildren();
   return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND
-           ? absl::c_any_of(children, has_constant)
-           : absl::c_all_of(children, has_constant);
-}
-
-static bool HasFilterConstants(const TableFilter& duckdb_filter,
-                               ParquetBloomFilterHashStrategy hash_strategy) {
-  auto& expr_filter = ExpressionFilter::GetExpressionFilter(
-    duckdb_filter, "ParquetStatistics::HasFilterConstants");
-  return HasFilterConstants(*expr_filter.expr, hash_strategy);
+           ? absl::c_any_of(children, child_excludes)
+           : absl::c_all_of(children, child_excludes);
 }
 
 template<typename T>
@@ -1015,10 +1026,10 @@ static std::optional<uint64_t> ValueXXH64(
     [] { return std::nullopt; });
 }
 
-static bool BloomFilterExcludes(const Value& constant,
-                                ParquetBloomFilter& bloom_filter,
-                                const ParquetColumnSchema& schema,
-                                ParquetBloomFilterHashStrategy hash_strategy) {
+static bool IsAbsent(const Value& constant,
+                     const ParquetBloomFilter& bloom_filter,
+                     const ParquetColumnSchema& schema,
+                     ParquetBloomFilterHashStrategy hash_strategy) {
   // Floating-point equality treats positive and negative zero as equal, but
   // Parquet hashes their bit patterns. Likewise, all NaN payloads compare
   // equal, so no single hash can rule out a row group containing one.
@@ -1055,71 +1066,6 @@ static bool BloomFilterExcludes(const Value& constant,
 
   auto hash = ValueXXH64(constant, schema, hash_strategy);
   return hash && !bloom_filter.FilterCheck(*hash);
-}
-
-static bool ApplyBloomFilter(const Expression& expr,
-                             ParquetBloomFilter& bloom_filter,
-                             const ParquetColumnSchema& schema,
-                             ParquetBloomFilterHashStrategy hash_strategy) {
-  if (BoundComparisonExpression::IsComparison(expr)) {
-    auto constant = GetBloomFilterConstant(expr, hash_strategy);
-    if (!constant) {
-      return false;
-    }
-    return BloomFilterExcludes(*constant, bloom_filter, schema, hash_strategy);
-  }
-  auto in_expr = GetBloomFilterInExpression(expr, hash_strategy);
-  if (in_expr) {
-    auto& children = in_expr->GetChildren();
-    // An IN filter is excluded only when every candidate is absent.
-    for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
-      const auto* constant =
-        BoundConstantExpression::TryGetNotNull(*children[child_idx]);
-      if (constant && !BloomFilterExcludes(*constant, bloom_filter, schema,
-                                           hash_strategy)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  auto optional_filter_child = ExpressionFilter::GetOptionalFilterChild(expr);
-  if (optional_filter_child) {
-    return ApplyBloomFilter(*optional_filter_child, bloom_filter, schema,
-                            hash_strategy);
-  }
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
-    return false;
-  }
-  switch (expr.GetExpressionType()) {
-    case ExpressionType::CONJUNCTION_AND: {
-      bool any_children_true = false;
-      ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-        any_children_true |=
-          ApplyBloomFilter(child, bloom_filter, schema, hash_strategy);
-      });
-      return any_children_true;
-    }
-    case ExpressionType::CONJUNCTION_OR: {
-      bool all_children_true = true;
-      ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-        all_children_true &=
-          ApplyBloomFilter(child, bloom_filter, schema, hash_strategy);
-      });
-      return all_children_true;
-    }
-    default:
-      return false;
-  }
-}
-
-static bool ApplyBloomFilter(const TableFilter& duckdb_filter,
-                             ParquetBloomFilter& bloom_filter,
-                             const ParquetColumnSchema& schema,
-                             ParquetBloomFilterHashStrategy hash_strategy) {
-  auto& expr_filter = ExpressionFilter::GetExpressionFilter(
-    duckdb_filter, "ParquetStatistics::ApplyBloomFilter");
-  return ApplyBloomFilter(*expr_filter.expr, bloom_filter, schema,
-                          hash_strategy);
 }
 
 ParquetIntervalBloomFilterVersion
@@ -1241,15 +1187,30 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(
 }
 
 bool ParquetStatisticsUtils::BloomFilterExcludes(
-  const TableFilter& duckdb_filter, const duckdb_parquet::ColumnChunk& column,
-  ThriftFileTransport& transport, Allocator& allocator,
-  const ParquetColumnSchema& schema,
-  ParquetBloomFilterHashStrategy hash_strategy, const ParquetReader& reader,
-  int16_t row_group_ordinal) {
+  const TableFilter& filter, const ParquetColumnSchema& schema,
+  const duckdb_parquet::RowGroup& group, ThriftFileTransport& transport,
+  const ParquetReader& reader) {
+  const auto& expr = *ExpressionFilter::GetExpressionFilter(
+                        filter, "ParquetStatisticsUtils::BloomFilterExcludes")
+                        .expr;
+  const auto* leaf = &schema;
+  if (schema.type.IsNested()) {
+    const auto probe = TryGetBloomProbe(expr);
+    leaf = probe ? TryGetLeaf(schema, probe->column) : nullptr;
+  }
+  if (!leaf || leaf->schema_type != ParquetColumnSchemaType::COLUMN ||
+      leaf->column_index >= group.columns.size()) {
+    return false;
+  }
+  const auto hash_strategy =
+    GetBloomFilterHashStrategy(*leaf, reader.GetIntervalBloomFilterVersion());
+  const auto& column = group.columns[leaf->column_index];
   const auto& column_meta_data = column.meta_data;
-  if (!HasFilterConstants(duckdb_filter, hash_strategy) ||
-      !column_meta_data.__isset.bloom_filter_offset ||
-      column_meta_data.bloom_filter_offset <= 0) {
+  if (!hash_strategy || !column_meta_data.__isset.bloom_filter_offset ||
+      column_meta_data.bloom_filter_offset <= 0 ||
+      !FilterExcludes(expr, [&](const BloomProbe& probe) {
+        return CanProbe(probe, schema, *leaf);
+      })) {
     return false;
   }
 
@@ -1276,6 +1237,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
     transport.Prefetch(bloom_filter_start, bloom_filter_length);
   }
 
+  auto& allocator = reader.allocator;
   duckdb_parquet::BloomFilterHeader filter_header;
   ArenaAllocator header_arena(allocator);
   ResizeableBuffer header_copy;
@@ -1286,8 +1248,8 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
     const auto file =
       ParquetCrypto::UniqueFileIdentifier(file_crypto->encryption_algorithm);
     is_encrypted = ParquetCrypto::EncryptsColumn(file, column);
-    crypto.Initialize(file, row_group_ordinal,
-                      NumericCast<int16_t>(schema.column_index),
+    crypto.Initialize(file, group.ordinal,
+                      NumericCast<int16_t>(leaf->column_index),
                       ParquetCrypto::BLOOM_FILTER_HEADER);
   }
   if (is_encrypted) {
@@ -1336,8 +1298,17 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   } else {
     transport.read(new_buffer->ptr, bitset_size);
   }
-  ParquetBloomFilter bloom_filter(std::move(new_buffer));
-  return ApplyBloomFilter(duckdb_filter, bloom_filter, schema, hash_strategy);
+  const ParquetBloomFilter bloom_filter(std::move(new_buffer));
+  return FilterExcludes(expr, [&](const BloomProbe& probe) {
+    // An IN filter is excluded only when every candidate is absent.
+    return CanProbe(probe, schema, *leaf) &&
+           absl::c_all_of(probe.constants, [&](const auto& child) {
+             const auto* constant =
+               BoundConstantExpression::TryGetNotNull(*child);
+             return !constant ||
+                    IsAbsent(*constant, bloom_filter, *leaf, *hash_strategy);
+           });
+  });
 }
 
 ParquetBloomFilter::ParquetBloomFilter(

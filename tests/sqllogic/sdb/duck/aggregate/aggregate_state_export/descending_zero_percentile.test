@@ -1,0 +1,14 @@
+statement ok
+CREATE TABLE readings AS SELECT (i * 7 % 10)::INTEGER AS v FROM range(10) t(i);
+
+query
+SELECT quantile_disc(v, '-0'::DOUBLE) AS highest,
+       finalize(quantile_disc(v, '-0'::DOUBLE) EXPORT_STATE) AS discrete,
+       finalize(quantile_cont(v, '-0'::DOUBLE) EXPORT_STATE) AS interpolated,
+       finalize(quantile_disc(v, ['-0'::DOUBLE, -0.5]) EXPORT_STATE) AS of_a_list,
+       finalize(quantile_disc(v, ['-0'::DOUBLE]) EXPORT_STATE) AS of_a_short_list,
+       finalize(quantile_disc(v, 0) EXPORT_STATE) AS lowest
+FROM readings;
+----
+highest	discrete	interpolated	of_a_list	of_a_short_list	lowest
+9	9	9	{9,5}	{9}	0

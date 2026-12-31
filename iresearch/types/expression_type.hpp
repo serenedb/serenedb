@@ -237,6 +237,11 @@ constexpr bool IsOrderingComparison(ExpressionType type) noexcept {
   }
 }
 
+constexpr bool IsStrictComparison(ExpressionType type) noexcept {
+  return type == ExpressionType::COMPARE_LESSTHAN ||
+         type == ExpressionType::COMPARE_GREATERTHAN;
+}
+
 constexpr bool IsPlainComparison(ExpressionType type) noexcept {
   switch (type) {
     case ExpressionType::COMPARE_EQUAL:

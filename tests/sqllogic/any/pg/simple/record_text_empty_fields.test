@@ -1,0 +1,32 @@
+# description: An empty field in the text of a record is NULL, a quoted one is an empty string
+
+statement ok
+CREATE TYPE record_text_item AS (x int, y text, z text);
+
+query
+SELECT '(7,,zwei)'::record_text_item AS middle, '(,eins,zwei)'::record_text_item AS first, '(7,eins,)'::record_text_item AS last, '(,,)'::record_text_item AS every;
+----
+middle	first	last	every
+(7,,zwei)	(,eins,zwei)	(7,eins,)	(,,)
+
+query
+SELECT ('(7,,zwei)'::record_text_item).y IS NULL AS is_null, ('(7,"",zwei)'::record_text_item).y = '' AS is_empty;
+----
+is_null	is_empty
+t	t
+
+query
+SELECT i, r::text::record_text_item IS NOT DISTINCT FROM r AS same
+FROM (VALUES (1, ROW(1, NULL, 'a')::record_text_item), (2, ROW(NULL, '', NULL)::record_text_item), (3, ROW(NULL, NULL, NULL)::record_text_item)) t(i, r)
+ORDER BY i;
+----
+i	same
+1	t
+2	t
+3	t
+
+query
+SELECT '{"(1,,a)","(,,)"}'::record_text_item[] AS items;
+----
+items
+{"(1,,a)","(,,)"}

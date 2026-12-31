@@ -85,9 +85,9 @@
 #include "server/planner/filter/set.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
-#include "server/session/connection_context.hpp"
 #include "server/session/log_types.hpp"
 #include "server/session/result/query_result.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -242,11 +242,9 @@ static std::unique_ptr<ThriftFileTransport> CreateThriftFileTransport(
 
 static bool ShouldAndCanPrefetch(ClientContext& context,
                                  CachingFileHandle& file_handle) {
-  bool disable_prefetch = false;
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-    "disable_parquet_prefetching", disable_prefetch);
   // local files also prefetch by default, the async I/O overlaps with decoding
-  return file_handle.CanSeek() && !disable_prefetch;
+  return file_handle.CanSeek() &&
+         !Settings::Get<DisableParquetPrefetchingSetting>(context);
 }
 
 //! Coalescing gap for the scan's prefetch I/O, either pinned through a setting
@@ -257,12 +255,10 @@ static uint64_t DetermineAcceptedColumnGap(ClientContext& context,
   if (!state.prefetch_mode) {
     return gap;
   }
-  Value pinned_gap;
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-    "parquet_prefetch_column_gap", pinned_gap);
-  if (!pinned_gap.IsNull()) {
-    return std::min<uint64_t>(pinned_gap.GetValue<uint64_t>(),
-                              PrefetchCostModel::GAP_MAX);
+  const auto& pinned_gap =
+    Settings::Find(context, ParquetPrefetchColumnGapSetting::SettingIndex);
+  if (!pinned_gap.value.IsNull()) {
+    return std::min<uint64_t>(pinned_gap.number, PrefetchCostModel::GAP_MAX);
   }
   // remote files measure their requests in the file system, local files in the
   // caching file handle
@@ -428,7 +424,7 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
                               "\" was not read in one piece"));
     }
     const auto offset = footer_pos - read_head->location;
-    if (!ParquetReader::MetadataCacheEnabled(context)) {
+    if (!Settings::Get<ParquetMetadataCacheSetting>(context)) {
       footer->pin = read_head->ShareRange(offset, footer_len);
     }
     if (footer->pin.IsValid()) {
@@ -893,10 +889,10 @@ static ColumnIndex CreateVariantTypedValuePushdown(
 static std::unique_ptr<ColumnReader> ExpressionReader(
   ClientContext& context, std::vector<std::unique_ptr<ColumnReader>> children,
   std::unique_ptr<Expression> expression) {
-  auto schema = std::make_unique<ParquetColumnSchema>(
-    ParquetColumnSchema::FromParentSchema(children[0]->Schema(),
-                                          expression->GetReturnType(),
-                                          ParquetColumnSchemaType::EXPRESSION));
+  auto schema =
+    std::make_unique<ParquetColumnSchema>(ParquetColumnSchema::FromParentSchema(
+      children[0]->Schema(), expression->GetReturnType(),
+      ParquetColumnSchemaType::EXPRESSION));
   return std::make_unique<ExpressionColumnReader>(
     context, std::move(children), std::move(expression), std::move(schema));
 }
@@ -1429,10 +1425,8 @@ void ParquetReader::AddVirtualColumn(column_t virtual_column_id) {
   }
 }
 
-ParquetOptions::ParquetOptions(ClientContext& context) {
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("binary_as_string",
-                                                            binary_as_string);
-}
+ParquetOptions::ParquetOptions(ClientContext& context)
+  : binary_as_string(Settings::Get<BinaryAsStringSetting>(context)) {}
 
 ParquetReader::ParquetReader(
   ClientContext& context_p, OpenFileInfo file_p,
@@ -1477,7 +1471,7 @@ ParquetReader::ParquetReader(
   // or if this file has cached metadata
   // or if the cached version already expired
   if (!metadata_p) {
-    if (!MetadataCacheEnabled(context_p)) {
+    if (!Settings::Get<ParquetMetadataCacheSetting>(context_p)) {
       metadata = LoadMetadata(context_p, allocator, *file_handle,
                               parquet_options.encryption_config, footer_size);
     } else {
@@ -1531,13 +1525,6 @@ ParquetReader::ParquetReader(
       root_schema->children[idx].type = expr.return_type;
     }
   }
-}
-
-bool ParquetReader::MetadataCacheEnabled(ClientContext& context) {
-  bool metadata_cache = false;
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-    "parquet_metadata_cache", metadata_cache);
-  return metadata_cache;
 }
 
 std::shared_ptr<ParquetFileMetadataCache> ParquetReader::GetMetadataCacheEntry(
@@ -1779,10 +1766,9 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
         scan_filter->verdict == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
       // check the bloom filter if present
       const auto bloom_source = TryGetBloomFilterSource(column_reader);
-      if (bloom_source &&
-          ParquetStatisticsUtils::BloomFilterExcludes(
-            scan_filter->filter, bloom_source->Schema(), group,
-            *state.transport, *this)) {
+      if (bloom_source && ParquetStatisticsUtils::BloomFilterExcludes(
+                            scan_filter->filter, bloom_source->Schema(), group,
+                            *state.transport, *this)) {
         // this effectively will skip this chunk - count the skipped rows
         // towards the progress
         rows_read += row_group_num_rows - state.offset_in_group;
@@ -1906,8 +1892,8 @@ void ParquetReader::InitializeScan(ClientContext& context,
         auto& schema = root_schema->children[id.GetPrimaryIndex()];
         child_readers.push_back(CreateReaderRecursive(context, id, schema));
       }
-      state.column_readers[i] = ExpressionReader(
-        context, std::move(child_readers), expression->Copy());
+      state.column_readers[i] =
+        ExpressionReader(context, std::move(child_readers), expression->Copy());
     } else {
       auto& index = column_indexes[i];
       auto column_id = index.GetPrimaryIndex();

@@ -33,6 +33,7 @@
 #include "server/execution/join/chain_rule.hpp"
 #include "server/execution/join/perfect_hash_join_table.hpp"
 #include "server/execution/join/probe_spill.hpp"
+#include "server/execution/pointer_table.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
@@ -72,11 +73,10 @@ class DictionaryOwnershipCache {
 
 struct JoinHTScanState {
  public:
-  JoinHTScanState(
-    TupleDataCollection& collection, idx_t chunk_idx_from, idx_t chunk_idx_to,
-    idx_t output_column_count,
-    TupleDataPinProperties properties = TupleDataPinProperties::ALREADY_PINNED)
-    : iterator(collection, properties, chunk_idx_from, chunk_idx_to, false),
+  JoinHTScanState(TupleDataCollection& collection, idx_t chunk_idx_from,
+                  idx_t chunk_idx_to, idx_t output_column_count)
+    : iterator(collection, TupleDataPinProperties::ALREADY_PINNED,
+               chunk_idx_from, chunk_idx_to, false),
       dictionary_gather_state(output_column_count) {}
 
   TupleDataChunkIterator iterator;
@@ -204,10 +204,6 @@ class JoinHashTable {
                             STANDARD_VECTOR_SIZE);
     }
   };
-
-  //! only compare salts with the ht entries if the capacity is larger than 8192
-  //! so that it does not fit into the CPU cache
-  static constexpr const idx_t USE_SALT_THRESHOLD = 8192;
 
   struct CorrelatedKeys {
     CorrelatedKeys(std::span<const LogicalType> types, bool outer_can_be_null);
@@ -500,9 +496,6 @@ class JoinHashTable {
   void ScanFullOuter(JoinHTScanState& state, Vector& addresses,
                      DataChunk& result) const;
 
-  //! Fill the pointer with all the addresses from the hashtable for full scan
-  static idx_t FillWithHTOffsets(JoinHTScanState& state, Vector& addresses);
-
   //! Materialize RHS dictionaries after all finalize tasks complete.
   void BuildDictionaryArrays(const PhysicalHashJoin& op,
                              idx_t reservation_size);
@@ -582,9 +575,14 @@ class JoinHashTable {
   //! elements of the chain
   std::atomic<bool> chains_longer_than_one{false};
 
+  //! The hash map of the HT, created after finalization
+  PointerTable pointer_table;
   //! Number of hash entries, direct-directory slots or bitmap words to
   //! initialize.
-  idx_t capacity = DConstants::INVALID_INDEX;
+  idx_t LookupEntryCount() const {
+    return perfect_hash_table ? perfect_hash_table->EntryCount()
+                              : pointer_table.Capacity();
+  }
   //! The total tuple size
   idx_t tuple_size{0};
   //! Next pointer offset in tuple, also used for the position of the hash,
@@ -603,9 +601,6 @@ class JoinHashTable {
   bool insert_duplicate_keys = true;
   std::optional<JoinChainRule> chain_rule;
   LongJoinChains long_chains;
-  //! Bitmask for getting relevant bits from the hashes to determine the
-  //! position
-  uint64_t bitmask = DConstants::INVALID_INDEX;
   //! Residual predicate to evaluate during probing
   optional_ptr<Expression> residual_predicate;
   //! Residual predicate mapping info
@@ -686,8 +681,8 @@ class JoinHashTable {
                            TupleDataChunkState& key_state,
                            ProbeState& probe_state,
                            const DictionaryView& dictionary);
-  //! Constant-vector variant of Probe. Returns false if the LHS keys are not a
-  //! constant vector.
+  //! Constant-vector variant of Probe. Returns false if there are too few keys
+  //! for it to pay off.
   bool TryProbeConstant(ScanStructure& scan_structure, DataChunk& keys,
                         TupleDataChunkState& key_state,
                         ProbeState& probe_state);
@@ -699,8 +694,6 @@ class JoinHashTable {
                           TupleDataChunkState& key_state,
                           std::span<const uint64_t> results,
                           const SelectionVector& result_sel);
-
-  bool UseSalt() const;
 
   //! Resolve keys to equality-group heads and return their probe positions in
   //! match_sel.
@@ -730,13 +723,9 @@ class JoinHashTable {
                     optional_ptr<const SelectionVector>& current_sel,
                     SelectionVector& sel, bool build_side);
 
-  unsafe_optional_ptr<ht_entry_t> GetEntries() {
-    D_ASSERT(hash_map.get());
-    return reinterpret_cast<ht_entry_t*>(hash_map.get());
-  }
   unsafe_optional_ptr<std::atomic<ht_entry_t>> GetAtomicEntries() {
-    D_ASSERT(hash_map.get());
-    return reinterpret_cast<std::atomic<ht_entry_t>*>(hash_map.get());
+    D_ASSERT(pointer_table.Entries());
+    return reinterpret_cast<std::atomic<ht_entry_t>*>(pointer_table.Entries());
   }
 
   idx_t SelectBuildMatches(std::span<const data_ptr_t> rows, idx_t& offset,
@@ -771,8 +760,6 @@ class JoinHashTable {
   //! chooses it.
   std::unique_ptr<PerfectHashJoinTable> perfect_hash_table;
 
-  //! The hash map of the HT, created after finalization
-  AllocatedData hash_map;
   //! Shift to align fully resident buckets with radix partitions; zero selects
   //! the external/low-bit layout.
   idx_t bucket_shift = 0;

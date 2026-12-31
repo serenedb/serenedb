@@ -879,33 +879,34 @@ void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
     const auto date = SplitRow(value, data);
     return FormatRow(date, data, nullptr, heap);
   };
-  if (!plan) {
+  if (!plan || input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     UnaryExecutor::Execute<T, string_t>(input, result, write_row);
     return;
   }
-  civil::WriteVector<T>(
-    input, input.size(), result,
-    [&](civil::RowWriter& writer, const T* values, size_t rows,
-        string_t* texts) {
-      writer.Write(plan.get(), rows, texts,
-                   [&](size_t row) { return write_row(values[row]); });
-    });
+  civil::WriteVector<T>(input, input.size(), result,
+                        [&](civil::RowWriter& writer, const T* values,
+                            size_t rows, string_t* texts) {
+                          writer.Write(
+                            plan.get(), rows, texts,
+                            [&](size_t row) { return write_row(values[row]); });
+                        });
 }
 
-void StrfTimeFormat::ConvertDateVector(const Vector& input, Vector& result) {
+void StrfTimeFormat::ConvertDateVector(const Vector& input,
+                                       Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::DATE);
   ConvertVector<date_t>(input, result);
 }
 
 void StrfTimeFormat::ConvertTimestampVector(const Vector& input,
-                                            Vector& result) {
+                                            Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::TIMESTAMP ||
            input.GetType().id() == LogicalTypeId::TIMESTAMP_TZ);
   ConvertVector<timestamp_t>(input, result);
 }
 
 void StrfTimeFormat::ConvertTimestampNSVector(const Vector& input,
-                                              Vector& result) {
+                                              Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::TIMESTAMP_NS ||
            input.GetType().id() == LogicalTypeId::TIMESTAMP_TZ_NS);
   ConvertVector<timestamp_ns_t>(input, result);

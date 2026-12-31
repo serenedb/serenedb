@@ -234,6 +234,11 @@ struct ICUDateFunc : ICUHelpers {
     }
     return zone->TryResolve(naive.value, result.value) && IsInRange(result);
   }
+  static bool TryFromNaive(const TimeZone& zone, timestamp_t naive,
+                           timestamp_tz_t& result) {
+    return TimestampTzZone::TryResolveIn(zone, naive.value, result.value) &&
+           IsInRange(result);
+  }
   static bool TryFromNaive(Calendar* calendar, timestamp_t naive,
                            timestamp_tz_t& result);
   static bool TryFromNaive(CalendarCacheState::CacheEntry& entry,

@@ -116,7 +116,6 @@ target_sources(
         iceberg/statistics/data_file_stats.cpp
         iceberg/statistics/metrics_mode.cpp
         iceberg/statistics/predicate_stats.cpp
-        iceberg/statistics/statistics.cpp
         iceberg/statistics/variant_statistics.cpp
         iceberg/utils.cpp
         postgres/connection.cpp

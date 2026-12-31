@@ -147,10 +147,9 @@ void VectorStringBuffer::VerifyInternal(const LogicalType& type,
 
 std::shared_ptr<VectorBuffer> VectorStringBuffer::SliceInternal(
   const LogicalType& type, idx_t offset, idx_t end) {
-  return FinishSlice(
-    std::make_shared<VectorStringBuffer>(data_ptr + type_size * offset,
-                                         count_t(end - offset)),
-    offset);
+  return FinishSlice(std::make_shared<VectorStringBuffer>(
+                       data_ptr + type_size * offset, count_t(end - offset)),
+                     offset);
 }
 
 std::shared_ptr<VectorBuffer> VectorStringBuffer::ConstantSliceInternal(

@@ -11,7 +11,6 @@
 
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/null_value.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/text/to_string.hpp"
@@ -106,15 +105,15 @@ struct BitStringAggOperation {
                   NumericHelper::ToString(state.min), ") > maximum (",
                   NumericHelper::ToString(state.max), ")"));
       }
-      idx_t bit_range = GetRange(bind_agg_data.min.GetValue<INPUT_TYPE>(),
-                                 bind_agg_data.max.GetValue<INPUT_TYPE>());
-      if (bit_range > MAX_BIT_RANGE) {
+      const auto distance = Uhugeint::Distance(state.max, state.min);
+      if (distance >= MAX_BIT_RANGE) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                         ERR_MSG("The range between min and max value (",
                                 NumericHelper::ToString(state.min), " <-> ",
                                 NumericHelper::ToString(state.max),
                                 ") is too large for bitstring aggregation"));
       }
+      const auto bit_range = distance.lower + 1;
       auto target = unary_input.input.allocator.EmptyString(
         Bit::ComputeBitstringLen(bit_range));
       Bit::SetEmptyBitString(target, bit_range);
@@ -123,7 +122,7 @@ struct BitStringAggOperation {
       state.is_set = true;
     }
     if (input >= state.min && input <= state.max) {
-      Execute(state, input, state.min);
+      Bit::SetBit(state.value, Uhugeint::Distance(input, state.min).lower, 1);
     } else {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Value ", NumericHelper::ToString(input),
@@ -137,26 +136,6 @@ struct BitStringAggOperation {
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
     OP::template Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-  }
-
-  template<typename INPUT_TYPE>
-  static idx_t GetRange(INPUT_TYPE min, INPUT_TYPE max) {
-    if (min > max) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Invalid explicit bitstring range: Minimum (",
-                              NumericHelper::ToString(min), ") > maximum (",
-                              NumericHelper::ToString(max), ")"));
-    }
-    const auto range = Hugeint::Convert(max) - Hugeint::Convert(min);
-    if (range >= Hugeint::Convert(std::numeric_limits<idx_t>::max())) {
-      return std::numeric_limits<idx_t>::max();
-    }
-    return Hugeint::Cast<idx_t>(range) + 1;
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input, INPUT_TYPE min) {
-    Bit::SetBit(state.value, UnsafeNumericCast<idx_t>(input - min), 1);
   }
 
   template<typename STATE, typename OP>
@@ -188,58 +167,6 @@ struct BitStringAggOperation {
 
   static bool IgnoreNull() { return true; }
 };
-
-template<>
-void BitStringAggOperation::Execute(BitAggState<hugeint_t>& state,
-                                    hugeint_t input, hugeint_t min) {
-  idx_t val;
-  if (Hugeint::TryCast(input - min, val)) {
-    Bit::SetBit(state.value, val, 1);
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                    ERR_MSG("Range too large for bitstring aggregation"));
-  }
-}
-
-template<>
-idx_t BitStringAggOperation::GetRange(hugeint_t min, hugeint_t max) {
-  hugeint_t result;
-  if (!TrySubtractOperator::Operation(max, min, result)) {
-    return std::numeric_limits<idx_t>::max();
-  }
-  idx_t range;
-  if (!Hugeint::TryCast(result + 1, range) ||
-      result == NumericLimits<hugeint_t>::Maximum()) {
-    return std::numeric_limits<idx_t>::max();
-  }
-  return range;
-}
-
-template<>
-void BitStringAggOperation::Execute(BitAggState<uhugeint_t>& state,
-                                    uhugeint_t input, uhugeint_t min) {
-  idx_t val;
-  if (Uhugeint::TryCast(input - min, val)) {
-    Bit::SetBit(state.value, val, 1);
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                    ERR_MSG("Range too large for bitstring aggregation"));
-  }
-}
-
-template<>
-idx_t BitStringAggOperation::GetRange(uhugeint_t min, uhugeint_t max) {
-  uhugeint_t result;
-  if (!TrySubtractOperator::Operation(max, min, result)) {
-    return std::numeric_limits<idx_t>::max();
-  }
-  idx_t range;
-  if (!Uhugeint::TryCast(result + 1, range) ||
-      result == NumericLimits<uhugeint_t>::Maximum()) {
-    return std::numeric_limits<idx_t>::max();
-  }
-  return range;
-}
 
 std::unique_ptr<BaseStatistics> BitstringPropagateStats(
   ClientContext& context, BoundAggregateExpression& expr,

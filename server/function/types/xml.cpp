@@ -42,7 +42,6 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -62,6 +61,7 @@
 #include "server/function/scalar_function.hpp"
 #include "server/function/types/cast.hpp"
 #include "server/function/types/float.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::pg {
 namespace {
@@ -425,7 +425,7 @@ duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,
                                     const duckdb::LogicalType&) {
   return {TextToXml,
           std::make_unique<XmlCastData>(
-            duckdb::Settings::Get<"xmloption", XmlOption>(*input.context)),
+            duckdb::Settings::Get<duckdb::XmloptionSetting>(*input.context)),
           InitXmlInput};
 }
 
@@ -474,8 +474,9 @@ void WellFormedFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void WellFormedByOptionFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  WellFormed(args, state, result,
-             duckdb::Settings::Get<"xmloption", XmlOption>(state.GetContext()));
+  WellFormed(
+    args, state, result,
+    duckdb::Settings::Get<duckdb::XmloptionSetting>(state.GetContext()));
 }
 
 void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
@@ -832,15 +833,6 @@ struct XmlAgg {
   static void Operation(State& state, const Input& input,
                         duckdb::AggregateUnaryInput& unary_input) {
     Append(state, unary_input.input.allocator, input.AsView());
-  }
-
-  template<typename Input, typename State, typename Op>
-  static void ConstantOperation(State& state, const Input& input,
-                                duckdb::AggregateUnaryInput& unary_input,
-                                duckdb::idx_t count) {
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      Operation<Input, State, Op>(state, input, unary_input);
-    }
   }
 
   template<typename State, typename Op>

@@ -2637,20 +2637,15 @@ namespace {
 
 const SearchColumnInfo* LookupColumnRef(
   const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref) {
-  auto cache_it = ctx.column_cache.find(ref.Binding());
-  if (cache_it != ctx.column_cache.end()) {
-    SDB_ASSERT(cache_it->second.logical_type.id() !=
-                 duckdb::LogicalTypeId::VARCHAR ||
-               cache_it->second.tokenizer.analyzer);
-    return &cache_it->second;
+  const auto [cached, is_new] = ctx.column_cache.try_emplace(ref.Binding());
+  auto& info = cached->second;
+  if (is_new) {
+    info = ctx.column_getter(ref);
+    if (info) {
+      info->logical_type = irs::analysis::ElementType(info->logical_type);
+    }
   }
-  auto info = ctx.column_getter(ref);
-  if (!info) {
-    return nullptr;
-  }
-  info->logical_type = irs::analysis::ElementType(info->logical_type);
-  return &ctx.column_cache.emplace(ref.Binding(), *std::move(info))
-            .first->second;
+  return info ? &*info : nullptr;
 }
 
 bool KeyOnly(const SearchColumnInfo& info) {

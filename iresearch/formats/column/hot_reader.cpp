@@ -155,19 +155,19 @@ duckdb::BaseStatistics HotChunkStats::Get(const duckdb::LogicalType& type,
   if (chunk.count != STANDARD_VECTOR_SIZE) {
     return FlatChunkStatistics(type, chunk);
   }
-  const auto [it, fresh] =
-    _full.try_emplace(chunk.data.GetBufferRef().get(),
-                      duckdb::BaseStatistics::CreateUnknown(type));
-  if (fresh) {
-    it->second = FlatChunkStatistics(type, chunk);
+  auto& full = _full[chunk.data.GetBufferRef().get()];
+  if (!full) {
+    full = FlatChunkStatistics(type, chunk);
   }
-  return it->second.Copy();
+  return full->Copy();
 }
 
 void HotChunkStats::Seed(const WriteChunk& chunk,
                          const duckdb::BaseStatistics& stats) {
   SDB_ASSERT(chunk.count == STANDARD_VECTOR_SIZE);
-  _full.try_emplace(chunk.data.GetBufferRef().get(), stats.Copy());
+  if (auto& full = _full[chunk.data.GetBufferRef().get()]; !full) {
+    full = stats.Copy();
+  }
 }
 
 void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,

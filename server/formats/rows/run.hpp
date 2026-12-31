@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <bit>
 #include <cstring>
 
@@ -398,7 +400,7 @@ template<typename SIMD, bool EXTRACT, bool STRICT_ROWS, bool QUOTES,
          bool ESCAPE, bool SHAPE>
 static void RowRunBlocks(const RowRunArgs& a, RowRunState& s) {
   using Vector = SIMD::Vector;
-  alignas(64) uint64_t block_masks[3][ROW_RUN_BATCH];
+  ABSL_CACHELINE_ALIGNED uint64_t block_masks[3][ROW_RUN_BATCH];
   uint64_t* const term_masks = block_masks[0];
   uint64_t* const delim_masks = block_masks[1];
   uint64_t* const quote_masks = block_masks[2];

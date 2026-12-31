@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <span>
+#include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -137,14 +138,13 @@ void ParseGroupNameList(const std::string& function_name, const Value& list_val,
                       ERR_MSG("NULL group name in ", function_name));
     }
     auto name = child.ToString();
-    if (name_set.find(name) != name_set.end()) {
+    if (!name_set.emplace(name).second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
         ERR_MSG("Duplicate group name '", name, "' in ", function_name));
     }
-    name_set.insert(Identifier(name));
-    out_names.push_back(name);
     out_struct_children.emplace_back(name, LogicalType::VARCHAR);
+    out_names.push_back(std::move(name));
   }
   if (require_constant_pattern) {
     re2::StringPiece const_piece(pattern_string.c_str(), pattern_string.size());

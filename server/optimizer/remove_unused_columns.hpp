@@ -123,7 +123,8 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
   //! Add a reference to the column in its entirety
   void AddBinding(BoundColumnRefExpression& col);
   //! Add a reference to a sub-section of the column
-  void AddBinding(BoundColumnRefExpression& col, ColumnIndex child_column);
+  ReferencedColumn& AddBinding(BoundColumnRefExpression& col,
+                               ColumnIndex child_column);
   //! Add a reference to a sub-section of the column used in a struct extract,
   //! with the parent expression
   void AddBinding(BoundColumnRefExpression& col, ColumnIndex child_column,

@@ -31,9 +31,6 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
       expr.GetReturnType().InternalType() == PhysicalType::STRUCT) {
     return;  // FIXME: get this working for STRUCT
   }
-  if (expr.IsVolatile()) {
-    return;
-  }
 
   // Set input_col_idx accordingly, marking the expression as eligible for
   // dictionary optimization
@@ -52,6 +49,9 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
       break;  // FIXME
     }
     input_col_idx = child_idx;
+  }
+  if (input_col_idx.IsValid() && expr.IsVolatile()) {
+    input_col_idx.SetInvalid();
   }
 }
 

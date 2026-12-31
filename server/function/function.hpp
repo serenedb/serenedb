@@ -451,7 +451,12 @@ class BoundSimpleFunction {
   }
 
   std::string ToString() const;
-  hash_t Hash() const;
+  template<typename H>
+  friend H AbslHashValue(H state, const BoundSimpleFunction& function) {
+    return H::combine(std::move(state), function.arguments,
+                      function.positional_arguments, function.named_arguments,
+                      function.return_type);
+  }
 
   template<typename Self>
   auto& GetArguments(this Self& self) noexcept {

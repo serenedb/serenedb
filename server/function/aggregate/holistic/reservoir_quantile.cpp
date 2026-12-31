@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/random/distributions.h>
 #include <absl/random/internal/pcg_engine.h>
 
@@ -62,7 +63,7 @@ struct ReservoirQuantileState {
         rows = end;
         return;
       }
-      random = Random{Hash(sample[0])};
+      random = Random{absl::StableHash(sample[0])};
     }
     if (next == 0) {
       const auto kept = count;
@@ -125,9 +126,8 @@ struct ReservoirQuantileState {
              : absl::Uniform<uint64_t>(random, 0, limit);
   }
 
-  double NextRandom() {
-    return absl::Uniform<double>(absl::IntervalOpen, random, 0, 1);
-  }
+  //! Above 0, which has no logarithm, up to 1
+  double NextRandom() { return 1 - absl::Uniform<double>(random, 0, 1); }
 
   void AddSample(const ReservoirQuantileState& other, idx_t sample_size,
                  ArenaAllocator& allocator) {

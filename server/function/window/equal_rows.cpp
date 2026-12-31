@@ -21,7 +21,6 @@
 #include "server/function/window/equal_rows.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -29,6 +28,7 @@
 #include <utility>
 
 #include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "server/function/window/boundaries_state.hpp"
 #include "server/function/window/collection.hpp"
@@ -204,8 +204,7 @@ void WindowEqualRows::Append(KeyRowsMap& linked, const uint64_t key,
 
 void WindowEqualRows::AddToPart(Run& run, const uint64_t key,
                                 const LinkedRows rows) const {
-  auto& added =
-    run.parts[(absl::HashOf(key) >> 48) & (_parts - 1)].emplace_back();
+  auto& added = run.parts[irs::RandomPlace(key, _parts)].emplace_back();
   added.key = key;
   added.rows.first = rows.first;
   added.rows.last = rows.last;

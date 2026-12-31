@@ -152,11 +152,9 @@ class Closure {
  private:
   bool Take(const Dropped& what) {
     const auto key = KeyOf(what);
-    if (IsTaken({key.object}) ||
-        (key.default_only && IsTaken({key.object, key.part}))) {
-      return false;
-    }
-    if (!_taken.insert(key).second) {
+    if ((key.part != 0 && IsTaken({key.object})) ||
+        (key.default_only && IsTaken({key.object, key.part})) ||
+        !_taken.insert(key).second) {
       return false;
     }
     taken.push_back(what);

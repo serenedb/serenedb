@@ -23,12 +23,12 @@
 #include <memory>
 
 #include "iresearch/types/table_index.hpp"
-#include "server/catalog/oid.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/planner/operator/get.hpp"
 
 namespace sdb::connector {
 
-std::unique_ptr<duckdb::LogicalGet> ScanSequence(catalog::Oid sequence,
-                                                 duckdb::TableIndex index);
+std::unique_ptr<duckdb::LogicalGet> ScanSequence(
+  const catalog::LocalRelation& sequence, duckdb::TableIndex index);
 
 }  // namespace sdb::connector

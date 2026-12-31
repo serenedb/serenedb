@@ -687,8 +687,8 @@ BoundStatement Binder::BindSequence(BaseTableRef& ref, Relation relation) {
   }
   const auto checks =
     ReadChecks(relation, TableRefUse::READ, sdb::catalog::AclMode::NoRights);
-  auto rows = sdb::connector::ScanSequence(
-    std::get<LocalRelation>(relation).object->header.oid, GenerateTableIndex());
+  auto rows = sdb::connector::ScanSequence(std::get<LocalRelation>(relation),
+                                           GenerateTableIndex());
   std::vector<RelationColumn> columns;
   columns.reserve(rows->names.size());
   for (size_t i = 0; i != rows->names.size(); ++i) {

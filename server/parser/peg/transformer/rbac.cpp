@@ -258,8 +258,8 @@ RoleAttributes PEGTransformerFactory::TransformValidUntilOption(
   timestamp_t until;
   if (Timestamp::TryConvertTimestamp(text.data(), text.size(), until, true) !=
       TimestampCastResult::SUCCESS) {
-    irs::ThrowSqlError(irs::pg::InvalidSyntax(
-      "timestamp with time zone", text, ERRCODE_INVALID_DATETIME_FORMAT));
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("timestamp with time zone", text,
+                                              ERRCODE_INVALID_DATETIME_FORMAT));
   }
   return {.valid_until = timestamp_tz_t{until.value}};
 }

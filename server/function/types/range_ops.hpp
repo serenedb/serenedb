@@ -887,8 +887,8 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
   converted &= CastElements(upper_text, upper_values, count, parameters);
   const ScalarArg<T> lowers{lower_values};
   const ScalarArg<T> uppers{upper_values};
-  converted &= ConvertRows(
-    result, count, parameters, [&](duckdb::idx_t row, auto& error) {
+  converted &=
+    ConvertRows(result, count, parameters, [&](duckdb::idx_t row, auto& error) {
       if (duckdb::FlatVector::IsNull(result, row)) {
         return false;
       }

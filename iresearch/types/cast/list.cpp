@@ -176,9 +176,8 @@ static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
 
   // now construct the actual varchar vector
   ListCast::WriteText(
-    varchar_list,
-    downCast<ChildCastData>(*parameters.cast_data).child_texts[0], result,
-    count);
+    varchar_list, downCast<ChildCastData>(*parameters.cast_data).child_texts[0],
+    result, count);
   return true;
 }
 
@@ -212,8 +211,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
       // Fast path: offset is zero, we can just cast `array_size` elements of
       // the child vectors directly Since the list was constant, there can only
       // be one sequence of data in the child vector
-      return ChildCastData::CastElements(
-        cast_data.child_cast_info, source_cc, result, array_size, parameters);
+      return ChildCastData::CastElements(cast_data.child_cast_info, source_cc,
+                                         result, array_size, parameters);
     }
 
     // Else, we need to copy the range we want to cast to a new vector and cast
@@ -226,8 +225,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
     VectorOperations::Copy(source_cc, payload_vector, ldata.offset + array_size,
                            ldata.offset, 0);
     return ChildCastData::CastElements(cast_data.child_cast_info,
-                                            payload_vector, result, array_size,
-                                            parameters);
+                                       payload_vector, result, array_size,
+                                       parameters);
 
   } else {
     source.Flatten();
@@ -337,10 +336,9 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
                                            const LogicalType& target) {
   switch (target.id()) {
     case LogicalTypeId::LIST:
-      return BoundCastInfo(
-        ListCast::ListToListCast,
-        ChildCastData::Bind(input, source, target),
-        ChildCastData::InitLocalState);
+      return BoundCastInfo(ListCast::ListToListCast,
+                           ChildCastData::Bind(input, source, target),
+                           ChildCastData::InitLocalState);
     case LogicalTypeId::VARCHAR:
       return BoundCastInfo(ListToVarcharCast,
                            ChildCastData::BindText(input, source),

@@ -444,9 +444,9 @@ struct VectorCastHelpers {
 
   static std::string QuotedText(std::string_view text) {
     std::string quoted;
-    quoted.resize_and_overwrite(
-      QuotedLength(text),
-      [&](char* out, size_t) { return WriteQuotedText(out, text); });
+    quoted.resize_and_overwrite(QuotedLength(text), [&](char* out, size_t) {
+      return WriteQuotedText(out, text);
+    });
     return quoted;
   }
 

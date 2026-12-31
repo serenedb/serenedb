@@ -691,8 +691,9 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       auto left_align = piece.left_align;
       if (piece.width_argument) {
         const auto* value = get_arg(piece.width_argument);
-        width =
-          value ? irs::pg::ParseInteger<int32_t>("integer", value->AsView()) : 0;
+        width = value
+                  ? irs::pg::ParseInteger<int32_t>("integer", value->AsView())
+                  : 0;
         if (width < 0) {
           if (width == std::numeric_limits<int32_t>::min()) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),

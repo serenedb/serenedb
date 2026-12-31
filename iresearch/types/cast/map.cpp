@@ -144,10 +144,9 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
                                           const LogicalType& target) {
   switch (target.id()) {
     case LogicalTypeId::MAP:
-      return BoundCastInfo(
-        MapToMapCast,
-        ChildCastData::Bind(input, source, target),
-        ChildCastData::InitLocalState);
+      return BoundCastInfo(MapToMapCast,
+                           ChildCastData::Bind(input, source, target),
+                           ChildCastData::InitLocalState);
     case LogicalTypeId::VARCHAR: {
       auto varchar_type =
         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);

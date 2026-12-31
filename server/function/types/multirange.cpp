@@ -47,8 +47,8 @@ bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
   std::vector<std::string_view> texts;
   std::vector<std::string_view> row_texts;
   const auto inputs = source.Values<duckdb::string_t>();
-  bool converted = ConvertRows(
-    result, count, parameters, [&](duckdb::idx_t row, auto& error) {
+  bool converted =
+    ConvertRows(result, count, parameters, [&](duckdb::idx_t row, auto& error) {
       const auto text = inputs[row];
       if (!text.IsValid()) {
         return false;

@@ -172,7 +172,8 @@ static bool StructToVarcharCast(Vector& source, Vector& result, idx_t count,
   std::vector<std::string> names;
   if constexpr (NAMED) {
     names.reserve(entries.size());
-    for (const auto& [name, type] : StructType::GetChildTypes(source.GetType())) {
+    for (const auto& [name, type] :
+         StructType::GetChildTypes(source.GetType())) {
       names.push_back(absl::StrCat(
         VectorCastHelpers::QuotedText(name.GetIdentifierName()), ": "));
     }

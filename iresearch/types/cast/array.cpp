@@ -28,8 +28,8 @@
 namespace duckdb {
 
 bool ChildCastData::CastElements(const BoundCastInfo& element_cast,
-                                      Vector& source, Vector& array,
-                                      idx_t count, CastParameters& parameters) {
+                                 Vector& source, Vector& array, idx_t count,
+                                 CastParameters& parameters) {
   auto& elements = ArrayVector::GetChildMutable(array);
   CastParameters element_parameters(parameters, element_cast.GetCastData(),
                                     parameters.local_state);
@@ -126,9 +126,8 @@ static bool ArrayToVarcharCast(Vector& source, Vector& result, idx_t count,
   Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
   ArrayToListCast(source, varchar_list, count, parameters);
   ListCast::WriteText(
-    varchar_list,
-    downCast<ChildCastData>(*parameters.cast_data).child_texts[0], result,
-    count);
+    varchar_list, downCast<ChildCastData>(*parameters.cast_data).child_texts[0],
+    result, count);
   return true;
 }
 

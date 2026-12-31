@@ -67,7 +67,7 @@ class PsqlCellLines {
     if (plain) {
       line.data = data + position;
       line.size = end - position;
-      line.width = ShellState::RenderLength(line.data, line.size);
+      line.width = ShellState::RenderLength({line.data, line.size});
     } else {
       Format(end, line);
     }
@@ -86,7 +86,7 @@ class PsqlCellLines {
         continue;
       }
       buffer.append(data + run_start, i - run_start);
-      width += ShellState::RenderLength(data + run_start, i - run_start);
+      width += ShellState::RenderLength({data + run_start, i - run_start});
       if (c == '\t') {
         do {
           buffer += ' ';
@@ -101,7 +101,7 @@ class PsqlCellLines {
       run_start = i + 1;
     }
     buffer.append(data + run_start, end - run_start);
-    width += ShellState::RenderLength(data + run_start, end - run_start);
+    width += ShellState::RenderLength({data + run_start, end - run_start});
     line.data = buffer.data();
     line.size = buffer.size();
     line.width = width;

@@ -43,10 +43,10 @@ namespace duckdb_shell {
 // Print Stream
 //===--------------------------------------------------------------------===//
 
-void PrintStream::RenderAlignedValue(const char* str, idx_t str_len,
-                                     idx_t width, TextAlignment alignment) {
+void PrintStream::RenderAlignedValue(std::string_view text, idx_t width,
+                                     TextAlignment alignment) {
   idx_t w = width;
-  idx_t n = state.RenderLength(str, str_len);
+  idx_t n = state.RenderLength(text);
   idx_t space_count = w < n ? 0 : w - n;
   idx_t lspace;
   idx_t rspace;
@@ -63,7 +63,7 @@ void PrintStream::RenderAlignedValue(const char* str, idx_t str_len,
   if (lspace > 0) {
     Print(std::string(lspace, ' '));
   }
-  Print(duckdb::string_t(str, str_len));
+  Print(text);
   if (rspace > 0) {
     Print(std::string(rspace, ' '));
   }
@@ -89,11 +89,7 @@ void PrintStream::PrintSQL(const std::string& sql) {
 struct StringPrintStream : public PrintStream {
   explicit StringPrintStream(ShellState& state) : PrintStream(state) {}
 
-  void Print(const std::string& str) override { result += str; }
-  void Print(duckdb::string_t str) override {
-    result.append(str.GetData(), str.GetSize());
-  }
-  void Print(const char* str) override { result += str; }
+  void Print(std::string_view text) override { result += text; }
   void SetBinaryMode() override {}
   void SetTextMode() override {}
   bool SupportsHighlight() override { return false; }
@@ -388,7 +384,8 @@ void ColumnRenderer::Analyze(RenderingQueryResult& result) {
       for (idx_t r = 0; r < chunk.size(); r++) {
         width = std::max<idx_t>(width, duckdb::FlatVector::IsNull(vector, r)
                                          ? null_width
-                                         : state.RenderLength(strings[r]));
+                                         : state.RenderLength(
+                                             strings[r].AsView()));
       }
       column_width[c] = width;
     }
@@ -432,7 +429,7 @@ void ColumnRenderer::RenderRow(PrintStream& out, ResultMetadata& result,
     }
     TextAlignment alignment =
       right_align[c] ? TextAlignment::RIGHT : TextAlignment::LEFT;
-    out.RenderAlignedValue(row.data[c], column_width[c], alignment);
+    out.RenderAlignedValue(row.data[c].AsView(), column_width[c], alignment);
   }
   out.Print(rowSep);
 }
@@ -956,36 +953,18 @@ struct WidthMeasuringStream : public PrintStream {
  public:
   explicit WidthMeasuringStream(ShellState& state) : PrintStream(state) {}
 
-  void ProcessCharacter(char c) {
-    if (c == '\r') {
-      return;
-    }
-    if (c == '\n') {
-      // newline - compute the render width of the current line and reset
-      auto render_width = state.RenderLength(output);
-      max_width = std::max(max_width, render_width);
-      output.clear();
-      return;
-    }
-    output += c;
-  }
-
-  void MeasureText(const char* str, idx_t str_len) {
-    for (idx_t i = 0; i < str_len; i++) {
-      auto c = str[i];
-      ProcessCharacter(c);
-    }
-  }
-  void Print(const std::string& str) override {
-    MeasureText(str.c_str(), str.size());
-  }
-  void Print(duckdb::string_t str) override {
-    MeasureText(str.GetData(), str.GetSize());
-  }
-  void Print(const char* str) override {
-    for (idx_t i = 0; str[i]; i++) {
-      auto c = str[i];
-      ProcessCharacter(c);
+  void Print(std::string_view text) override {
+    for (const char c : text) {
+      if (c == '\r') {
+        continue;
+      }
+      if (c == '\n') {
+        // newline - compute the render width of the current line and reset
+        max_width = std::max(max_width, state.RenderLength(output));
+        output.clear();
+        continue;
+      }
+      output += c;
     }
   }
   void SetBinaryMode() override {}
@@ -1054,7 +1033,7 @@ class ModeLineRenderer : public RowRenderer {
       }
       out.Print(col_names[i]);
       out.Print(" = ");
-      out.Print(data[i]);
+      out.Print(data[i].AsView());
       out.Print(state.rowSeparator);
     }
   }
@@ -1068,9 +1047,8 @@ class ModeExplainRenderer : public RowRenderer {
 
   void RenderRow(PrintStream& out, ResultMetadata& result,
                  RowData& row) override {
-    auto& data = row.data;
-    out.Print(data.back());
-    const auto plan = data.back().AsView();
+    const auto plan = row.data.back().AsView();
+    out.Print(plan);
     if (!plan.empty() && plan.back() != '\n') {
       out.Print("\n");
     }
@@ -1289,7 +1267,7 @@ class ModeQuoteRenderer : public SeparatedRenderer {
     const auto& type = result.types[i];
     if (type.IsNumeric() || row.is_null[i] ||
         type.id() == duckdb::LogicalTypeId::BOOLEAN) {
-      out.Print(row.data[i]);
+      out.Print(row.data[i].AsView());
     } else {
       PrintText(out, row.data[i].AsView());
     }
@@ -1354,14 +1332,13 @@ class ModeJsonRenderer : public RowRenderer {
         out.Print("null");
       } else if (types[i].IsNested() || types[i].IsJSONType()) {
         // nested types have already been converted to the correct JSON format
-        out.Print(data[i]);
+        out.Print(data[i].AsView());
       } else if (!RequiresQuotes(types[i])) {
         // for numeric types emit the data directly without quoting
-        out.Print(data[i]);
+        out.Print(data[i].AsView());
       } else {
         // not a nested type - escape here
-        PrintJSONString(out,
-                        std::string_view(data[i].GetData(), data[i].GetSize()));
+        PrintJSONString(out, data[i].AsView());
       }
     }
     out.Print("}");
@@ -1461,7 +1438,7 @@ class ModeInsertRenderer : public RowRenderer {
       if (is_null[i]) {
         buffer.Print("NULL");
       } else if (types[i].IsNumeric()) {
-        buffer.Print(data[i]);
+        buffer.Print(data[i].AsView());
       } else if (state.ShellHasFlag(ShellFlags::SHFLG_Newlines)) {
         buffer.OutputQuotedString(data[i].AsView());
       } else {

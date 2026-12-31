@@ -277,7 +277,7 @@ bool ShellState::HighlightResults() const {
   return highlight_results == OptionType::ON;
 }
 
-void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
+void ShellState::Print(PrintOutput output, std::string_view text) {
   if (seenInterrupt) {
     // no more printing after seeing an interrupt
     return;
@@ -287,8 +287,7 @@ void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
   if ((stdout_is_console && (out == stdout || out == stderr)) &&
       !pager_is_active) {
     // convert from utf8 to utf16
-    std::string data_str = str ? std::string(str, len) : "";
-    auto unicode_text = ShellState::Win32Utf8ToUnicode(data_str);
+    auto unicode_text = ShellState::Win32Utf8ToUnicode(std::string(text));
     auto out_handle = GetStdHandle(
       output == PrintOutput::STDOUT ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
     // use WriteConsoleW to write the unicode codepoints to the console
@@ -297,20 +296,8 @@ void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
     return;
   }
 #endif
-  fwrite((const void*)str, len, 1,
+  fwrite(text.data(), text.size(), 1,
          output == PrintOutput::STDOUT ? out : stderr);
-}
-
-void ShellState::Print(PrintOutput output, const char* str) {
-  if (seenInterrupt) {
-    // no more printing after seeing an interrupt
-    return;
-  }
-#if defined(_WIN32) || defined(WIN32)
-  Print(output, str, strlen(str));
-#else
-  fputs(str, output == PrintOutput::STDOUT ? out : stderr);
-#endif
 }
 
 ShellState::ShellState() : seenInterrupt(0) {
@@ -349,8 +336,8 @@ PagerState::~PagerState() {
 /*
 ** Return the length of a string in characters.
 */
-idx_t ShellState::RenderLength(const char* str, idx_t str_len) {
-  return linenoiseComputeRenderWidth(str, str_len);
+idx_t ShellState::RenderLength(std::string_view text) {
+  return linenoiseComputeRenderWidth(text.data(), text.size());
 }
 
 std::optional<int> ShellState::RunCommandLine(const char* text) {
@@ -2786,7 +2773,7 @@ idx_t ShellState::ReadCopyData(char* buffer, idx_t size) {
 void ShellState::WriteCopyData(const char* data, idx_t size) {
   absl::MutexLock guard(copy_lock);
   if (!copy_out_file) {
-    Print(PrintOutput::STDOUT, data, size);
+    Print(PrintOutput::STDOUT, {data, size});
     return;
   }
   if (fwrite(data, 1, size, copy_out_file) != size) {

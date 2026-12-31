@@ -12,6 +12,7 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/utils/system/time_point.hpp"
@@ -85,9 +86,7 @@ struct PrintStream {
   explicit PrintStream(ShellState& state) : state(state) {}
   virtual ~PrintStream() = default;
 
-  virtual void Print(const std::string& str) { state.Print(str); }
-  virtual void Print(duckdb::string_t str) { state.Print(str); }
-  virtual void Print(const char* str) { state.Print(str); }
+  virtual void Print(std::string_view text) { state.Print(text); }
   virtual void SetBinaryMode() { state.SetBinaryMode(); }
   virtual void SetTextMode() { state.SetTextMode(); }
   virtual bool SupportsHighlight() { return true; }
@@ -96,16 +95,8 @@ struct PrintStream {
   // output stream supports it
   void PrintSQL(const std::string& sql);
 
-  void RenderAlignedValue(const std::string& str, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER) {
-    RenderAlignedValue(str.c_str(), str.size(), width, alignment);
-  }
-  void RenderAlignedValue(const char* str, idx_t str_len, idx_t width,
+  void RenderAlignedValue(std::string_view text, idx_t width,
                           TextAlignment alignment = TextAlignment::CENTER);
-  void RenderAlignedValue(duckdb::string_t str, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER) {
-    RenderAlignedValue(str.GetData(), str.GetSize(), width, alignment);
-  }
   void PrintDashes(idx_t N) { Print(std::string(N, '-')); }
   void OutputQuotedIdentifier(const std::string& str) {
     Print(SQLIdentifier::ToString(str));

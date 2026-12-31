@@ -631,10 +631,7 @@ class StatementWriter final {
     Add(column ? "" : "(");
     Expression(*key.expression);
     Add(column ? "" : ")",
-        key.order == duckdb::OrderType::DESCENDING ? " DESC" : "",
-        key.nulls == duckdb::OrderByNullType::ORDER_DEFAULT ? ""
-        : key.nulls == duckdb::OrderByNullType::NULLS_FIRST ? " NULLS FIRST"
-                                                            : " NULLS LAST");
+        duckdb::OrderSuffix(key.order), duckdb::OrderSuffix(key.nulls));
   }
 
   void Index(const duckdb::CreateIndexInfo& index) {

@@ -59,6 +59,7 @@ struct Header {
 };
 
 std::string BasicCredentials(std::string_view user, std::string_view password);
+std::string RedactUrl(std::string_view url);
 bool SecureUrl(std::string_view url);
 
 struct Stats {

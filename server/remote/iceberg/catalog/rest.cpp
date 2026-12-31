@@ -198,14 +198,10 @@ Signer SignerOf(const IcebergSettings& settings, std::string_view host) {
 }
 
 irs::aws::Credentials SigningKeysOf(const duckdb::KeyValueSecret& secret) {
-  const auto text = [&](const char* name) {
-    const auto value = secret.TryGetValue(name);
-    return value.IsNull() ? std::string{} : value.ToString();
-  };
   return {
-    .access_key_id = text("key_id"),
-    .secret_access_key = text("secret"),
-    .session_token = text("session_token"),
+    .access_key_id = secret.Text("key_id"),
+    .secret_access_key = secret.Text("secret"),
+    .session_token = secret.Text("session_token"),
   };
 }
 

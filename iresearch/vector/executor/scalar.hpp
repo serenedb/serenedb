@@ -175,7 +175,13 @@ struct ScalarExecutor {
     idx_t refusals = 0;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
       const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
-      const bool has_null = !result_validity.CheckAllValid(end, begin);
+      const auto entries = ValidityMask::EntryCount(end);
+      bool has_null = false;
+      for (auto entry_idx = begin / ValidityMask::BITS_PER_VALUE;
+           entry_idx < entries; entry_idx++) {
+        has_null |=
+          !ValidityMask::AllValid(result_validity.GetValidityEntry(entry_idx));
+      }
       if (refusals < MAX_REFUSALS &&
           (!has_null || result_validity.CountValid(begin, end) > FEW_VALUES)) {
         auto values = input_data + begin;

@@ -1476,14 +1476,10 @@ T* Out(duckdb::Vector& vec) {
 bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
                  VarFormat format, std::string_view body, duckdb::Vector& child,
                  duckdb::idx_t index) {
+  SDB_ASSERT(!ctx.string_t_fields);
   const auto fn = GetDeserialization<VectorSink>(child_type, format);
-  if (!fn) {
-    return false;
-  }
   VectorSink sink{child, index};
-  const bool whole_fields = std::exchange(ctx.string_t_fields, false);
-  absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
-  return fn(ctx, body, sink);
+  return fn && fn(ctx, body, sink);
 }
 
 // Resolve (and cache, per type+format) the field deserializers of a record-like
@@ -1687,9 +1683,10 @@ bool DeserializeBinaryList(DeserializeContext& ctx, std::string_view data,
 // PG composite binary: int32 nfields, then per field int32 type_oid,
 // int32 len (-1 NULL), len bytes. The column type is authoritative; the wire
 // OIDs are ignored. Each field decodes into its own child vector at `row`.
+template<size_t Count>
 bool DecodeBinaryRecord(
   DeserializeContext& ctx, std::string_view data,
-  std::span<const DeserializationFunction<VectorSink>> field_fns,
+  std::span<const DeserializationFunction<VectorSink>, Count> field_fns,
   std::span<duckdb::Vector> fields, duckdb::idx_t row) {
   WireReader reader{data};
   const auto nfields = reader.Read<uint32_t>();
@@ -1718,7 +1715,8 @@ bool DecodeBinaryRecord(
 bool DeserializeBinaryStruct(DeserializeContext& ctx, std::string_view data,
                              duckdb::Vector& vec, duckdb::idx_t row) {
   return DecodeBinaryRecord(
-    ctx, data, GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary),
+    ctx, data,
+    std::span{GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary)},
     duckdb::StructVector::GetEntries(vec), row);
 }
 
@@ -2028,8 +2026,8 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   const auto ndims = absl::big_endian::Load<int32_t>(data.data());
-  const auto& field_fns =
-    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary);
+  const std::span<const DeserializationFunction<VectorSink>, 2> field_fns{
+    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary)};
   if (ndims == 0) {
     return ElementSlots{vec, row}.Finish();
   }

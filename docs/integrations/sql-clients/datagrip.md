@@ -60,5 +60,5 @@ The version string names the PostgreSQL version SereneDB reports to clients, and
 ## Known limits
 
 - In Manual transaction mode, statements fail: DataGrip sets a savepoint before each statement of a PostgreSQL data source, SereneDB has no `SAVEPOINT`, and the failed `SAVEPOINT` aborts the transaction. Use Auto mode, or, in DataGrip 2026.3 and later, turn off **Automatically roll back a failed statement to an unnamed savepoint** on the **Advanced** tab of the data source.
-- Statements that SereneDB does not support fail in the console with an error: `SAVEPOINT`, `DECLARE ... CURSOR`, `SELECT ... FOR UPDATE`, `GENERATED ... AS IDENTITY` columns, `LISTEN` and `NOTIFY`.
+- Statements that SereneDB does not support fail in the console with an error: `SAVEPOINT`, `SELECT ... FOR UPDATE`, `LISTEN` and `NOTIFY`.
 - SereneDB keeps one paged result open per connection. With auto-commit off, a result read a page at a time is closed by any other statement run on the same connection, and fetching its next page fails with SQLSTATE `22023`. Read the result to its end first, or run the other statement on another connection.

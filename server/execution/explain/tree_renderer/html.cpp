@@ -286,7 +286,7 @@ void HTMLTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
     query_timings.emplace_back(entry.first,
                                static_cast<double>(entry.second) / 1e9);
   }
-  has_query_metrics = true;
+  has_query_metrics = parts.summary;
   profiler.RenderProfilingNodeTree(*this, ss);
 }
 

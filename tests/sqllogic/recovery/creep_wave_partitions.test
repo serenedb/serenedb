@@ -1,0 +1,25 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET partitioned_write_flush_threshold = 2097152;
+
+statement count 1998000
+COPY (
+    SELECT i::INTEGER AS tick, (i % 2)::TINYINT AS side
+    FROM range(2000000) t(i)
+    WHERE i % 1000 <> 999
+) TO '${__TEST_DIR__}/creeps' (FORMAT PARQUET, PARTITION_BY (side));
+
+query
+SELECT CASE side WHEN 0 THEN 'Radiant' ELSE 'Dire' END AS team,
+       count(*) AS creeps, min(tick) AS first_spawn, max(tick) AS last_spawn,
+       bool_and(tick % 2 = side AND tick % 1000 <> 999) AS right_lane
+FROM read_parquet('${__TEST_DIR__}/creeps/**/*.parquet', hive_partitioning = true)
+GROUP BY side ORDER BY side;
+----
+team	creeps	first_spawn	last_spawn	right_lane
+Radiant	1000000	0	1999998	t
+Dire	998000	1	1999997	t

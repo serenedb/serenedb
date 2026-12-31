@@ -11,6 +11,7 @@ _RESULT = re.compile(r"^\[\s*(OK|FAILED|SKIPPED)\s*\] (\S+?)(?:, where .*)? \((\
 _RUN = re.compile(r"^\[ RUN\s*\] (\S+)\s*$")
 BATCH_SECONDS = 20.0
 BATCH_MAX = 400
+OWN_PROCESS = re.compile(r"(ExternalCache|ExternalFileCache|VersionedCacheSpill|RemoteFileCache|CachedFile|CachePinning)\w*\.")
 
 
 def list_tests(command, extra_args, env):
@@ -97,7 +98,8 @@ class GtestBinary:
                 self.ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(self.ctx, uid, 0.4)
-            planned.append((t, cost, timeout, self.ctx.timing.expect(uid) is not None))
+            shares = self.ctx.timing.expect(uid) is not None and not OWN_PROCESS.match(t)
+            planned.append((t, cost, timeout, shares))
         units = []
         batch, batch_cost = [], 0.0
         target = BATCH_SECONDS * self.ctx.config.slowdown

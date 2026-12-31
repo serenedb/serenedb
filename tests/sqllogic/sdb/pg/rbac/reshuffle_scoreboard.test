@@ -1,0 +1,82 @@
+statement ok
+CREATE ROLE rsc_caster;
+
+statement ok
+CREATE TABLE scoreboard(hero TEXT, mmr INT, reports INT, tips INT);
+
+statement ok
+COMMENT ON COLUMN scoreboard.hero IS 'first pick';
+
+statement ok
+COMMENT ON COLUMN scoreboard.mmr IS 'road to Herald';
+
+statement ok
+GRANT SELECT (hero, reports), UPDATE (tips) ON scoreboard TO rsc_caster;
+
+statement count 1
+INSERT INTO scoreboard VALUES ('Pudge', 322, 9, 0);
+
+statement error
+CREATE OR REPLACE TABLE scoreboard(hero TEXT, played_at TIMESTAMP(1.5));
+----
+db error: ERROR: TIMESTAMP precision must be an integral type
+
+
+statement error
+CREATE OR REPLACE TABLE scoreboard(hero TEXT, played_at TIMESTAMP(-1) WITH TIME ZONE);
+----
+db error: ERROR: TIMESTAMP precision should be between 0 and 10 (inclusive)
+
+
+query
+SELECT hero, col_description('scoreboard'::regclass, 1) AS pick FROM scoreboard;
+----
+hero	pick
+Pudge	first pick
+
+statement ok
+CREATE OR REPLACE TABLE scoreboard(tips INT, hero TEXT, bans INT, mmr INT);
+
+statement count 1
+INSERT INTO scoreboard BY NAME SELECT 'Chinchopa' AS hero, 322 AS tips, 0 AS bans, 9000 AS mmr;
+
+query
+SELECT attname, col_description(attrelid, attnum) AS comment,
+       has_column_privilege('rsc_caster', attrelid, attname, 'SELECT') AS read,
+       has_column_privilege('rsc_caster', attrelid, attname, 'UPDATE') AS edit
+FROM pg_attribute
+WHERE attrelid = 'scoreboard'::regclass AND attnum > 0 AND NOT attisdropped
+ORDER BY attnum;
+----
+attname	comment	read	edit
+tips	NULL	f	t
+hero	NULL	t	f
+bans	NULL	f	f
+mmr	NULL	f	f
+
+statement ok
+SET ROLE rsc_caster;
+
+statement count 1
+UPDATE scoreboard SET tips = 323 WHERE hero = 'Chinchopa';
+
+statement error
+SELECT bans FROM scoreboard;
+----
+db error: ERROR: permission denied for table scoreboard
+
+
+statement ok
+RESET ROLE;
+
+query
+SELECT * FROM scoreboard ORDER BY hero;
+----
+tips	hero	bans	mmr
+323	Chinchopa	0	9000
+
+statement ok
+DROP TABLE scoreboard;
+
+statement ok
+DROP ROLE rsc_caster;

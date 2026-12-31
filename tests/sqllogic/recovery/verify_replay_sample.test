@@ -1,0 +1,33 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+CREATE VIEW highlights AS
+SELECT tick, CASE tick % 2 WHEN 0 THEN 'Pudge' ELSE 'Chinchopa' END AS hero
+FROM range(180000) replay(tick)
+USING SAMPLE reservoir(128 ROWS) REPEATABLE (322);
+
+statement ok
+CREATE TABLE first_cut AS SELECT * FROM highlights;
+
+query
+SELECT count(*) AS clips, count(DISTINCT tick) AS unique_ticks,
+       count(*) FILTER (WHERE tick >= 122880) > 0 AS includes_late_game
+FROM first_cut;
+----
+clips	unique_ticks	includes_late_game
+128	128	t
+
+query
+SELECT count(*) AS same_clips,
+       count(*) FILTER (WHERE a.hero IS DISTINCT FROM b.hero) AS changed
+FROM first_cut a JOIN highlights b USING (tick);
+----
+same_clips	changed
+128	0
+
+statement ok
+RESET debug_verification;

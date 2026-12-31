@@ -1,0 +1,80 @@
+query
+SELECT json_deserialize_sql(json_serialize_sql(
+    'SHOW threads; SHOW databases; SHOW schemas; SHOW tables; SHOW variables; SHOW ALL TABLES; SHOW TABLES FROM radiant.mid'
+)) AS restored;
+----
+restored
+SHOW threads; SHOW DATABASES; SHOW SCHEMAS; SHOW TABLES; SHOW VARIABLES; SHOW ALL TABLES; SHOW TABLES FROM radiant.mid
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+CREATE DOMAIN hook_count AS INTEGER DEFAULT 0 NOT NULL CHECK (VALUE >= 0);
+
+statement ok
+CREATE TABLE predictions (hero TEXT PRIMARY KEY, attempts hook_count, hits hook_count);
+
+statement ok
+INSERT INTO predictions (hero) VALUES ('Pudge');
+
+query
+UPDATE predictions SET (attempts, hits) = (
+    SELECT count(*), count(*) FILTER (WHERE column_name = 'landed')
+    FROM (DESC SELECT 0 AS missed, 1 AS landed, 2 AS denied)
+) RETURNING hero, attempts, hits;
+----
+hero	attempts	hits
+Pudge	3	1
+
+query
+PRAGMA show_tables;
+----
+name
+predictions
+
+statement error
+PRAGMA range(pudge, misses = 3, hits = 1);
+----
+db error: ERROR: Pragma Function with name "range" does not exist, but a table function with the same name exists, try `CALL range(...)`
+
+
+statement ok
+CREATE JOB "pord weather" EVERY 1 DAY OFFSET 2 HOURS RANDOMIZE FOR 1 HOUR SUSPENDED
+AS INSERT INTO predictions VALUES ('Chinchopa', 3, 3);
+
+query
+SELECT job_name, schedule, suspended FROM sdb_jobs()
+WHERE database_name = current_database() AND job_name = 'pord weather';
+----
+job_name	schedule	suspended
+pord weather	EVERY INTERVAL '1 day' OFFSET INTERVAL '02:00:00' RANDOMIZE FOR INTERVAL '01:00:00'	t
+
+statement ok
+EXECUTE JOB "pord weather";
+
+query
+SELECT hero, attempts, hits FROM predictions ORDER BY hero;
+----
+hero	attempts	hits
+Chinchopa	3	3
+Pudge	3	1
+
+statement ok
+DROP JOB "pord weather";
+
+statement error
+CREATE SERVER "Roshan pit" TYPE 'Dota' VERSION '7.00'
+FOREIGN DATA WRAPPER missing_chinchopa OPTIONS (host 'mid', forecast 'Pudge''s hooks');
+----
+db error: ERROR: foreign-data wrapper "missing_chinchopa" does not exist
+
+
+statement error
+CREATE TEMP TABLE missed_hooks (hero TEXT, lane TEXT) PARTITIONED BY (lane);
+----
+db error: ERROR: PARTITIONED BY is not supported
+
+
+statement ok
+RESET sdb_faults;

@@ -6,10 +6,6 @@
 # except that the first frame's later vectors reach 1,999: its second vector lies across the bound the first one left.
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-statement ok
 SET threads = 1
 
 
@@ -62,44 +58,41 @@ d
 
 # 16,384 rows of the first frame, then one vector of 2,048 from each of the other two
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT v FROM topn_bound ORDER BY v DESC LIMIT 2;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT v FROM topn_bound ORDER BY v DESC LIMIT 2;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=2, rows=2, time=0.000000s) Top: 2; Order By: v DESC
-      TABLE_SCAN (est=49152, rows=20480, time=0.000000s) Table: topn_bound; Projections: v
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=2, rows=2) Top: 2; Order By: v DESC
+      TABLE_SCAN (est=49152, rows=20480) Table: topn_bound; Projections: v
+        Index Filter Prepare: Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: v; Check: optional: Dynamic Filter (v > ?)}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT v FROM topn_bound ORDER BY v DESC LIMIT 1;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT v FROM topn_bound ORDER BY v DESC LIMIT 1;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=1, rows=1, time=0.000000s) Top: 1; Order By: v DESC
-      TABLE_SCAN (est=49152, rows=1, time=0.000000s) Table: topn_bound; Projections: v
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=1, rows=1) Top: 1; Order By: v DESC
+      TABLE_SCAN (est=49152, rows=1) Table: topn_bound; Projections: v
+        Index Filter Prepare: Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: v; Check: optional: Dynamic Filter (v > ?)}
 
 
 # one vector of 2,048 rows from each frame, and the 1,000 rows of the first frame's second vector that are above 999
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT d FROM topn_bound ORDER BY d DESC LIMIT 2;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT d FROM topn_bound ORDER BY d DESC LIMIT 2;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=2, rows=2, time=0.000000s) Top: 2; Order By: d DESC
-      TABLE_SCAN (est=49152, rows=7145, time=0.000000s) Table: topn_bound; Projections: d
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=2, rows=2) Top: 2; Order By: d DESC
+      TABLE_SCAN (est=49152, rows=7145) Table: topn_bound; Projections: d
+        Index Filter Prepare: Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: d; Check: optional: Dynamic Filter (d > ?)}
 
@@ -138,15 +131,14 @@ t
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT t FROM topn_text ORDER BY t DESC LIMIT 1;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT t FROM topn_text ORDER BY t DESC LIMIT 1;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=1, rows=1, time=0.000000s) Top: 1; Order By: t DESC
-      TABLE_SCAN (est=49152, rows=20480, time=0.000000s) Table: topn_text; Projections: t
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=1, rows=1) Top: 1; Order By: t DESC
+      TABLE_SCAN (est=49152, rows=20480) Table: topn_text; Projections: t
+        Index Filter Prepare: Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: t; Check: optional: Dynamic Filter (t > ?)}
 
@@ -182,16 +174,15 @@ count	min	max	max
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT v, count(*) FROM topn_ordered GROUP BY v LIMIT 36000;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT v, count(*) FROM topn_ordered GROUP BY v LIMIT 36000;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=36000, rows=36000, time=0.000000s) Limit: 36000
-      HASH_GROUP_BY (est=227563, rows=<slt:ignore>, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 36000
-        TABLE_SCAN (est=360000, rows=36864, time=0.000000s) Table: topn_ordered; Projections: v
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=36000, rows=36000) Limit: 36000
+      HASH_GROUP_BY (est=227563, rows=<slt:ignore>) Groups: #0; Aggregates: count_star(); Group Limit: 36000
+        TABLE_SCAN (est=360000, rows=36864) Table: topn_ordered; Projections: v
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: v; Check: optional: Dynamic Filter (v <= ?)}
 
@@ -204,16 +195,15 @@ count	min	max	max
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT v, count(*) FROM topn_ordered GROUP BY v LIMIT 110000;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT v, count(*) FROM topn_ordered GROUP BY v LIMIT 110000;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=110000, rows=110000, time=0.000000s) Limit: 110000
-      HASH_GROUP_BY (est=227563, rows=<slt:ignore>, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 110000
-        TABLE_SCAN (est=360000, rows=110592, time=0.000000s) Table: topn_ordered; Projections: v
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=110000, rows=110000) Limit: 110000
+      HASH_GROUP_BY (est=227563, rows=<slt:ignore>) Groups: #0; Aggregates: count_star(); Group Limit: 110000
+        TABLE_SCAN (est=360000, rows=110592) Table: topn_ordered; Projections: v
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: v; Check: optional: Dynamic Filter (v <= ?)}
 

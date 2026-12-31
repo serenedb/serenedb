@@ -1,0 +1,66 @@
+control substitution on
+
+# Without the lookup join the rows of ORDER BY ... LIMIT are fetched by a second scan, which has to read all rows that the WHERE leaves.
+statement ok
+CREATE TABLE lwl (s TEXT, k BIGINT, j INTEGER, pad TEXT) WITH (row_group_size = 2048, compaction_interval = 0);
+
+statement ok
+INSERT INTO lwl SELECT CASE WHEN i % 1000 = 0 THEN NULL ELSE lpad(i::TEXT, 6, '0') END, i, i % 7, 'p' || i FROM range(65536) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) lwl;
+
+statement ok
+COPY lwl TO '${__TEST_DIR__}/lwl.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048);
+
+statement ok
+SET late_materialization_lookup_max_rows = 0;
+
+foreach source lwl read_parquet('${__TEST_DIR__}/lwl.parquet')
+
+query
+SELECT s, pad FROM ${source} WHERE s > '060000' ORDER BY s LIMIT 3;
+----
+s	pad
+060001	p60001
+060002	p60002
+060003	p60003
+
+query
+SELECT k, pad FROM ${source} WHERE k > 60000 ORDER BY k LIMIT 3;
+----
+k	pad
+60001	p60001
+60002	p60002
+60003	p60003
+
+query
+SELECT k, pad FROM ${source} WHERE k < 1000 ORDER BY k DESC LIMIT 3;
+----
+k	pad
+999	p999
+998	p998
+997	p997
+
+query
+SELECT k, pad FROM ${source} WHERE k > 60000 AND j = 1 ORDER BY k LIMIT 3;
+----
+k	pad
+60005	p60005
+60012	p60012
+60019	p60019
+
+query
+SELECT k, pad FROM ${source} WHERE j = 1 ORDER BY k LIMIT 2 OFFSET 9000;
+----
+k	pad
+63001	p63001
+63008	p63008
+
+endloop
+
+statement ok
+RESET late_materialization_lookup_max_rows;
+
+statement ok
+DROP TABLE lwl;

@@ -1054,12 +1054,12 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
       scan.lambda_body = false;
       scan.subquery = true;
       auto& subquery = downCast<SubqueryExpression>(argument).SubqueryMutable();
+      const bool in_query = std::exchange(scan.in_query, true);
       ParsedExpressionIterator::EnumerateQueryNodeChildren(
         *subquery->node, [&](std::unique_ptr<ParsedExpression>& child) {
-          if (!scan.blocked) {
-            ScanMacroArgument(*child, scan);
-          }
+          ScanMacroArgument(*child, scan);
         });
+      scan.in_query = in_query;
       break;
     }
     case ExpressionClass::WINDOW:
@@ -1067,9 +1067,9 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
       scan.lambda_body = false;
       break;
     case ExpressionClass::STAR:
-      scan.blocked = true;
+      scan.blocked |= !scan.in_query;
       scan.lambda_body = false;
-      return;
+      break;
     case ExpressionClass::FUNCTION: {
       const auto lookup =
         LookupMacroFunction(downCast<FunctionExpression>(argument));
@@ -1097,12 +1097,12 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
         case MacroFunctionKind::SET_RETURNING:
           scan.constant = false;
           scan.lambda_body = false;
-          scan.set_returning = true;
+          scan.set_returning |= !scan.in_query;
           break;
         case MacroFunctionKind::OTHER:
-          scan.blocked = true;
+          scan.blocked |= !scan.in_query;
           scan.lambda_body = false;
-          return;
+          break;
       }
       break;
     }
@@ -1526,6 +1526,10 @@ void ExpressionBinder::ExpandSubqueryArguments(
   std::vector<identifier_set_t> lambda_params;
   ReplaceMacroParameters(expr, lambda_params, call);
   if (expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
+    if (auto& array = downCast<SubqueryExpression>(*expr);
+        array.GetSubqueryType() == SubqueryType::ARRAY) {
+      expr = array.ArrayAsScalar();
+    }
     auto& subquery = downCast<SubqueryExpression>(*expr);
     const auto subquery_type = subquery.GetSubqueryType();
     if (subquery_type == SubqueryType::SCALAR ||

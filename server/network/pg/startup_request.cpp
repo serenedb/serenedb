@@ -21,7 +21,6 @@
 #include "server/network/pg/startup_request.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
@@ -29,6 +28,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/network/pg/protocol.hpp"
+#include "server/network/pg/wire.hpp"
 
 namespace sdb::network::pg {
 namespace {
@@ -58,28 +58,17 @@ ReplicationKind ClassifyReplication(std::string_view value) {
 
 StartupRequest ParseStartup(std::string_view payload) {
   StartupRequest request;
-  if (payload.size() < sizeof(uint32_t)) {
-    return request;
-  }
-  const uint32_t code = absl::big_endian::Load32(payload.data());
+  irs::pg::WireReader message{payload};
+  const auto code = message.Read<uint32_t>();
   request.major = PG_PROTOCOL_MAJOR(code);
   request.minor = PG_PROTOCOL_MINOR(code);
-  payload.remove_prefix(sizeof(uint32_t));
 
   for (;;) {
-    const auto name_end = payload.find('\0');
-    if (name_end == std::string_view::npos) {
-      break;
-    }
-    const std::string_view name{payload.data(), name_end};
+    const auto name = message.Text();
     if (name.empty()) {
       break;
     }
-    payload.remove_prefix(name_end + 1);
-    const auto value_end = payload.find('\0');
-    const bool last = value_end == std::string_view::npos;
-    const std::string_view value{payload.data(),
-                                 last ? payload.size() : value_end};
+    const auto value = message.Text();
     // _pq_ options never reach the GUC layer; record the names so the client
     // can be told which were ignored.
     if (name.starts_with("_pq_.")) {
@@ -94,16 +83,12 @@ StartupRequest ParseStartup(std::string_view payload) {
       }
       request.params.insert_or_assign(name, value);
     }
-    if (last) {
-      break;
-    }
-    payload.remove_prefix(value_end + 1);
   }
+  request.terminated = message.Ok() && message.Rest().empty();
   return request;
 }
 
-std::optional<irs::pg::SqlErrorData> ParseStartupOptions(
-  std::string_view options, std::vector<StartupSetting>& settings) {
+std::vector<StartupSetting> ParseStartupOptions(std::string_view options) {
   std::vector<std::string> arguments;
   for (size_t i = 0; i != options.size();) {
     if (absl::ascii_isspace(static_cast<unsigned char>(options[i]))) {
@@ -122,28 +107,23 @@ std::optional<irs::pg::SqlErrorData> ParseStartupOptions(
       }
     }
   }
+  std::vector<StartupSetting> settings;
   for (size_t i = 0; i != arguments.size(); ++i) {
     const std::string_view argument = arguments[i];
     const bool long_option = argument.starts_with("--");
-    if (!long_option && !argument.starts_with("-c")) {
-      return SQL_ERROR_DATA(
+    const bool next = argument == "-c";
+    if ((!long_option && !argument.starts_with("-c")) ||
+        (next && ++i == arguments.size())) {
+      THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("invalid command-line argument for server process: ",
                 argument));
     }
-    auto setting = argument.substr(2);
-    if (!long_option && setting.empty()) {
-      if (++i == arguments.size()) {
-        return SQL_ERROR_DATA(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG("invalid command-line argument for server process: ",
-                  argument));
-      }
-      setting = arguments[i];
-    }
+    const auto setting =
+      next ? std::string_view{arguments[i]} : argument.substr(2);
     const auto equal = setting.find('=');
     if (equal == std::string_view::npos) {
-      return SQL_ERROR_DATA(
+      THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG(long_option ? "--" : "-c ", setting, " requires a value"));
     }
@@ -152,7 +132,7 @@ std::optional<irs::pg::SqlErrorData> ParseStartupOptions(
     settings.push_back(
       {std::move(name), std::string{setting.substr(equal + 1)}});
   }
-  return std::nullopt;
+  return settings;
 }
 
 }  // namespace sdb::network::pg

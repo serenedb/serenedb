@@ -101,9 +101,9 @@ struct StatementProperties {
   bool always_require_rebind = false;
   bool executes_prepared_statement = false;
   bool parallel_unsafe = false;
-  bool hide_secrets = false;
   idx_t parameter_count = 0;
   std::vector<FileGrant> file_grants;
+  std::vector<sdb::catalog::Oid> file_roles;
   std::vector<std::string> storage_locations;
 
   void Writes(sdb::catalog::Oid server);

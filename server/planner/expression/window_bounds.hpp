@@ -20,18 +20,19 @@
 
 #pragma once
 
-#include "server/function/scalar/string/regexp.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/planner/expression/window.hpp"
 
 namespace duckdb {
 
-//! First-match regexp_replace with a constant pattern and a constant
-//! replacement: the replacement is validated once (on the first non-NULL row,
-//! as the per-row path does), rows without a match are returned as-is without a
-//! copy, and a match is rewritten into a reused buffer instead of copying the
-//! whole input.
-struct RegexpReplaceConstant {
-  static void Execute(const Vector& strings, string_t replace,
-                      RegexLocalState& lstate, Vector& result);
-};
+constexpr bool IsPeerBoundary(WindowBoundary boundary) noexcept {
+  return boundary == WindowBoundary::CURRENT_ROW_RANGE ||
+         boundary == WindowBoundary::CURRENT_ROW_GROUPS;
+}
+
+inline bool HasPeerBounds(const BoundWindowExpression& window) {
+  return IsPeerBoundary(window.WindowStart()) &&
+         IsPeerBoundary(window.WindowEnd());
+}
 
 }  // namespace duckdb

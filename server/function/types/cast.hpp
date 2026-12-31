@@ -44,15 +44,16 @@ std::unique_ptr<duckdb::FunctionLocalState> InitInput(
 void InputError(irs::pg::SqlErrorData&& error,
                 duckdb::CastParameters& parameters);
 
-template<typename T, auto Parse>
-bool TextInputCast(duckdb::Vector& source, duckdb::Vector& result,
-                   duckdb::idx_t count, duckdb::CastParameters& parameters) {
+template<typename Input, typename T, typename Convert>
+bool ConvertValues(duckdb::Vector& source, duckdb::Vector& result,
+                   duckdb::idx_t count, duckdb::CastParameters& parameters,
+                   Convert&& convert) {
   bool converted = true;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, T>(
-    source, result, count, [&](duckdb::string_t text) -> std::optional<T> {
-      T value{};
-      auto error = Parse(text.AsView(), value);
-      if (!error) {
+  duckdb::UnaryExecutor::Execute<Input, T>(
+    source, result, count, [&](const Input& input) -> std::optional<T> {
+      T value;
+      auto error = convert(input, value);
+      if (!error) [[likely]] {
         return value;
       }
       InputError(std::move(*error), parameters);
@@ -60,6 +61,16 @@ bool TextInputCast(duckdb::Vector& source, duckdb::Vector& result,
       return std::nullopt;
     });
   return converted;
+}
+
+template<typename T, auto Parse>
+bool TextInputCast(duckdb::Vector& source, duckdb::Vector& result,
+                   duckdb::idx_t count, duckdb::CastParameters& parameters) {
+  return ConvertValues<duckdb::string_t, T>(
+    source, result, count, parameters,
+    [](const duckdb::string_t& text, T& value) {
+      return Parse(text.AsView(), value);
+    });
 }
 
 class TextInput final {

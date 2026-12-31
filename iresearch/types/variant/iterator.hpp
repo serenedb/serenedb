@@ -244,7 +244,13 @@ inline bool VariantIterator::RowIsValid(idx_t row) const {
 //! no child cursor is materialized until it is dereferenced.
 class VariantArrayIterator {
  public:
-  explicit VariantArrayIterator(const VariantNode& array);
+  explicit VariantArrayIterator(PlainVariantNode array) : unshredded(array) {
+    const auto nested = array.GetNestedData();
+    base = nested.children_idx;
+    length = nested.child_count;
+  }
+  VariantArrayIterator(PlainVariantNode unshredded,
+                       const RecursiveUnifiedVectorFormat& array, idx_t index);
 
  public:
   idx_t size() const { return length; }
@@ -286,6 +292,12 @@ class VariantArrayIterator {
   //! SHREDDED: the element layer of the array
   const RecursiveUnifiedVectorFormat* element_node = nullptr;
 };
+
+inline VariantArrayIterator VariantNode::GetArrayChildren() const {
+  return kind == Kind::SHREDDED
+           ? VariantArrayIterator(unshredded, *shredded_format, shredded_index)
+           : VariantArrayIterator(unshredded);
+}
 
 //! A single (key, value) entry of an OBJECT
 template<typename NODE>

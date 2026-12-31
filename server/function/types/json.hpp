@@ -32,6 +32,20 @@ namespace irs::pg {
 
 [[noreturn]] void ThrowInvalidJson(simdjson::error_code error);
 
+[[noreturn]] void ThrowNulInJson();
+
+[[noreturn]] void ThrowNotJsonObject(bool array);
+
+[[noreturn]] void ThrowNotJsonArray(std::string_view key,
+                                    std::string_view element);
+
+inline std::string_view CheckJsonText(std::string_view text) {
+  if (text.contains('\0')) [[unlikely]] {
+    ThrowNulInJson();
+  }
+  return text;
+}
+
 void ValidateJson(duckdb::JSONTreeParser& parser, std::string_view text);
 
 }  // namespace irs::pg

@@ -28,25 +28,11 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-class VectorRows {
- public:
-  explicit VectorRows(const UnifiedVectorFormat& data)
-    : sel(data.sel->data()), validity(data.validity.GetData()) {}
-  idx_t Index(idx_t row) const { return sel ? sel[row] : row; }
-  bool Valid(idx_t idx) const {
-    return !validity || ValidityMask::RowIsValid(
-                          validity[idx / ValidityMask::BITS_PER_VALUE],
-                          idx % ValidityMask::BITS_PER_VALUE);
-  }
-
- private:
-  const sel_t* sel;
-  const validity_t* validity;
-};
 
 struct TextRowShape {
   char tag = '\0';
@@ -177,6 +163,7 @@ class TextListColumn {
  private:
   static void SizeLists(const TextColumn& column, idx_t begin, idx_t count,
                         uint32_t* sizes);
+  template<bool SINGLE>
   static void WriteLists(const TextColumn& column, idx_t begin, idx_t count,
                          char** cursors);
 
@@ -192,8 +179,8 @@ class TextListColumn {
   TextColumn child;
   TextListSyntax syntax;
   idx_t child_first = 0;
-  std::vector<uint32_t> child_sizes;
-  std::vector<char*> child_cursors;
+  irs::ScratchVector<uint32_t> child_sizes;
+  irs::ScratchVector<char*> child_cursors;
 };
 
 class TextRows {
@@ -213,11 +200,11 @@ class TextRows {
   void WriteRows(std::span<const TextColumn> columns, const TextRowShape& shape,
                  idx_t first, idx_t rows);
 
-  std::vector<uint32_t> field_sizes;
+  irs::ScratchVector<uint32_t> field_sizes;
   std::vector<idx_t> row_sizes;
   std::vector<bool> null_rows;
   std::string null_scratch;
-  std::vector<char*> cursors;
+  irs::ScratchVector<char*> cursors;
   idx_t begin = 0;
   idx_t count = 0;
 };

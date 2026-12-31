@@ -13,12 +13,19 @@
 
 #include <absl/algorithm/container.h>
 
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
+#include "server/function/scalar/date/civil_write.hpp"
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
@@ -139,10 +146,22 @@ struct StrTimeFormat {
 
 struct StrfTimeFormat
   : public StrTimeFormat {  // NOLINT: work-around bug in clang-tidy
-  string_t FormatRow(date_t date, int32_t data[8], const char* tz_name,
-                     StringHeap& heap) const;
+  IRS_FORCE_INLINE string_t FormatRow(date_t date, int32_t data[8],
+                                      const char* tz_name,
+                                      StringHeap& heap) const {
+    string_t target = heap.EmptyString(GetLength(date, data, tz_name));
+    FormatString(date, data, tz_name, target.GetDataWriteable());
+    target.Finalize();
+    return target;
+  }
+  string_t FormatRow(date_t date, dtime_t time, int32_t nanos, int32_t offset,
+                     const char* tz_name, StringHeap& heap) const;
 
   static std::string Format(timestamp_t timestamp, const std::string& format);
+
+  std::optional<irs::civil::WritePlan> MakePlan(int32_t offset,
+                                                const char* tz_name) const;
+  void KeepPlan();
 
   void ConvertDateVector(const Vector& input, Vector& result);
   void ConvertTimestampVector(const Vector& input, Vector& result);
@@ -180,6 +199,11 @@ struct StrfTimeFormat
   char* WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t data[],
                                const char* tz_name, size_t tz_len,
                                char* target) const;
+  bool AddToPlan(irs::civil::WritePlanner& planner, StrTimeSpecifier specifier,
+                 int32_t offset, const char* tz_name) const;
+
+ private:
+  std::shared_ptr<const irs::civil::WritePlan> plan;
 };
 
 struct StrpTimeFormat

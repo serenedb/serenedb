@@ -211,10 +211,6 @@ VariantObjectIterator VariantNode::GetObjectChildren(
   return VariantObjectIterator(*this, order);
 }
 
-VariantArrayIterator VariantNode::GetArrayChildren() const {
-  return VariantArrayIterator(*this);
-}
-
 VariantNode VariantNode::GetField(const string_t& key) const {
   if (kind == Kind::SHREDDED) {
     const auto position =
@@ -241,22 +237,16 @@ VariantNode VariantNode::GetField(const string_t& key) const {
 //===--------------------------------------------------------------------===//
 // VariantArrayIterator
 //===--------------------------------------------------------------------===//
-VariantArrayIterator::VariantArrayIterator(const VariantNode& array)
-  : unshredded(array.unshredded) {
-  if (array.kind != VariantNode::Kind::SHREDDED) {
-    const auto nested = unshredded.GetNestedData();
-    base = nested.children_idx;
-    length = nested.child_count;
-    return;
-  }
+VariantArrayIterator::VariantArrayIterator(
+  PlainVariantNode unshredded, const RecursiveUnifiedVectorFormat& array,
+  idx_t index)
+  : unshredded(unshredded), element_node(&array.children[0]) {
   //! The array's elements live at flat positions (offset + i) in the list's
   //! child layer
-  auto& content = *array.shredded_format;
-  auto list_data = content.unified.GetData<list_entry_t>();
-  auto& entry = list_data[content.unified.sel->get_index(array.shredded_index)];
+  auto list_data = array.unified.GetData<list_entry_t>();
+  auto& entry = list_data[array.unified.sel->get_index(index)];
   base = entry.offset;
   length = entry.length;
-  element_node = &content.children[0];
 }
 
 //===--------------------------------------------------------------------===//

@@ -137,6 +137,12 @@ struct CastStatisticsInput {
 using cast_statistics_t =
   std::unique_ptr<BaseStatistics> (*)(CastStatisticsInput& input);
 
+enum class CastTextForm : uint8_t {
+  OTHER,
+  DUCKDB,
+  POSTGRES,
+};
+
 struct BoundCastInfo {
   friend struct CastStatisticsInput;
 
@@ -184,13 +190,21 @@ struct BoundCastInfo {
     const LogicalType& source_type, const LogicalType& target_type,
     const BaseStatistics& child_stats,
     optional_ptr<ClientContext> context = nullptr);
-  //! Replace the execution function and clear the statistics callback
+  //! Replace the execution function and clear the statistics callback and the
+  //! form of the text, which belong to the old one
   void SetFunction(cast_function_t new_function) {
     function = new_function;
     statistics = nullptr;
+    text_form = CastTextForm::OTHER;
   }
   bool IsParallelUnsafe() const noexcept { return parallel_unsafe; }
   void SetParallelUnsafe() noexcept { parallel_unsafe = true; }
+  CastTextForm GetTextForm() const { return text_form; }
+  int8_t GetExtraFloatDigits() const { return extra_float_digits; }
+  void SetTextForm(CastTextForm form, int8_t new_extra_float_digits = 1) {
+    text_form = form;
+    extra_float_digits = new_extra_float_digits;
+  }
 
  private:
   cast_function_t function;
@@ -198,6 +212,8 @@ struct BoundCastInfo {
   std::unique_ptr<BoundCastData> cast_data;
   cast_statistics_t statistics = nullptr;
   bool parallel_unsafe = false;
+  CastTextForm text_form = CastTextForm::OTHER;
+  int8_t extra_float_digits = 1;
 };
 
 struct BindCastInput {

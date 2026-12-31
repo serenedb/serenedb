@@ -38,66 +38,23 @@ std::unique_ptr<BoundCastData> MapBoundCastData::BindMapToMapCast(
 
 static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  auto constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  auto varchar_type =
-    LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-  Vector varchar_map(varchar_type, count);
-  FlatVector::SetSize(varchar_map, count);
-
-  // since map's physical type is a list, the ListCast can be utilized
-  ListCast::ListToListCast(source, varchar_map, count, parameters);
-
-  varchar_map.Flatten();
-  auto& keys = MapVector::GetKeys(varchar_map);
-  auto& values = MapVector::GetValues(varchar_map);
-  keys.Flatten();
-  values.Flatten();
-  const auto& validity = FlatVector::Validity(varchar_map);
-  const auto& entry_validity =
-    FlatVector::Validity(ListVector::GetChild(varchar_map));
-  const auto& key_validity = FlatVector::Validity(keys);
-  const auto& value_validity = FlatVector::Validity(values);
-  const auto* const lists = FlatVector::GetData<list_entry_t>(varchar_map);
-  const auto* const key_texts = FlatVector::GetData<string_t>(keys);
-  const auto* const value_texts = FlatVector::GetData<string_t>(values);
   const auto& child_texts =
     downCast<ChildCastData>(*parameters.cast_data).child_texts;
-  const auto key_text = child_texts[0];
-  const auto value_text = child_texts[1];
-
-  NestedTextRows rows(result, count);
-  for (idx_t row = 0; row < count; row++) {
-    if (!validity.RowIsValid(row)) {
-      rows.WriteNull();
-      continue;
+  auto key = child_texts[0];
+  auto value = child_texts[1];
+  return NestedToVarcharCast::WriteRows(source, result, count, [&](idx_t rows) {
+    if (key.is_string && !value.NeedsCast()) {
+      NestedToVarcharCast::WriteMaps(source, key, value, result, rows);
+      return;
     }
-    const auto list = lists[row];
-    rows.Write(2 * list.length, [&](auto& text) IRS_FORCE_INLINE {
-      text.Raw("{");
-      for (idx_t i = 0; i < list.length; i++) {
-        if (i > 0) {
-          text.Raw(", ");
-        }
-        const auto idx = list.offset + i;
-        if (!entry_validity.RowIsValid(idx)) {
-          text.Raw("NULL");
-        } else if (!key_validity.RowIsValid(idx)) {
-          text.Raw("invalid");
-        } else {
-          text.Value(2 * i, key_text, true, key_texts[idx]);
-          text.Raw("=");
-          text.Value(2 * i + 1, value_text, value_validity.RowIsValid(idx),
-                     value_texts[idx]);
-        }
-      }
-      text.Raw("}");
-    });
-  }
-
-  if (constant) {
-    result.SetVectorType(VectorType::CONSTANT_VECTOR);
-  }
-  return true;
+    Vector strings(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR),
+                   rows);
+    // since map's physical type is a list, the ListCast can be utilized
+    ListCast::ListToListCast(source, strings, rows, parameters);
+    key.is_string = true;
+    value.is_string = true;
+    NestedToVarcharCast::WriteMaps(strings, key, value, result, rows);
+  });
 }
 
 static bool MapToMapCast(Vector& source, Vector& result, idx_t count,
@@ -165,13 +122,22 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
       auto varchar_type =
         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
       auto data = ChildCastData::Bind(input, source, varchar_type);
-      data->child_texts = {
-        VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
-        VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
+      const auto& key = MapType::KeyType(source);
+      const auto& value = MapType::ValueType(source);
       if (auto entry_data = data->child_cast_info.GetCastData()) {
+        auto& entry = downCast<StructBoundCastData>(*entry_data);
+        data->child_texts = {NestedToVarcharCast::BindChildText(
+                               input, key, entry.child_cast_info[0]),
+                             NestedToVarcharCast::BindChildText(
+                               input, value, entry.child_cast_info[1])};
         NestedToVarcharCast::WrapChildCasts(
           input, StructType::GetChildTypes(ListType::GetChildType(source)),
-          downCast<StructBoundCastData>(*entry_data));
+          entry);
+      } else {
+        const auto& as_is = data->child_cast_info;
+        data->child_texts = {
+          NestedToVarcharCast::BindChildText(input, key, as_is),
+          NestedToVarcharCast::BindChildText(input, value, as_is)};
       }
       return BoundCastInfo(MapToVarcharCast, std::move(data),
                            ChildCastData::InitLocalState);

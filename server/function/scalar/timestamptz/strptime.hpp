@@ -32,7 +32,8 @@ std::unique_ptr<FunctionData> BindZonedStrptime(
 
 class TimestampTzReader {
  public:
-  explicit TimestampTzReader(ClientContext& context);
+  explicit TimestampTzReader(ClientContext& context)
+    : _calendars(ICUDateFunc::BindData(context)) {}
   TimestampTzReader(const TimestampTzReader&) = delete;
   TimestampTzReader& operator=(const TimestampTzReader&) = delete;
 
@@ -42,11 +43,7 @@ class TimestampTzReader {
                timestamp_tz_ns_t& result);
 
  private:
-  explicit TimestampTzReader(const ICUDateFunc::BindData& zone)
-    : _calendars(zone), _gregorian(zone.IsGregorian()) {}
-
   ICUDateFunc::CalendarCacheState _calendars;
-  bool _gregorian;
   std::string _error;
   CastParameters _parameters{false, &_error};
 };

@@ -93,7 +93,7 @@ class WideStatistics final : public ColumnWriterStatistics {
       return {};
     }
     const auto encoded = OP::template Operation<hugeint_t, TGT>(value);
-    return std::string(const_char_ptr_cast(encoded.bytes), sizeof(encoded));
+    return {const_char_ptr_cast(encoded.bytes), sizeof(encoded)};
   }
 
   hugeint_t _min = NumericLimits<hugeint_t>::Maximum();

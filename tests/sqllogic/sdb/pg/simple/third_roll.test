@@ -1,0 +1,40 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE loot(hero TEXT, tier INTEGER);
+
+statement count 3
+INSERT INTO loot VALUES ('Pudge', 2), ('Pudge', 2), ('Pudge', 2);
+
+statement ok
+CREATE TABLE rewards(tier INTEGER, reward TEXT);
+
+statement count 2
+INSERT INTO rewards VALUES (2, 'Hook'), (1, 'Pord weather');
+
+statement ok
+SELECT setseed(0.42);
+
+query
+SELECT i + 1 AS roll, random() < 0.65 AS win FROM range(3) t(i) ORDER BY i;
+----
+roll	win
+1	f
+2	f
+3	t
+
+statement ok
+SELECT setseed(0.42);
+
+query
+SELECT hero, reward
+FROM (SELECT DISTINCT hero, tier FROM loot WHERE random() < 0.65 AND tier > 0) lucky
+JOIN rewards USING (tier)
+ORDER BY hero;
+----
+hero	reward
+Pudge	Hook
+
+statement ok
+RESET threads;

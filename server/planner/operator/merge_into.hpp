@@ -41,6 +41,8 @@ class BoundMergeIntoAction {
   idx_t update_column_count = 0;
   std::unique_ptr<Expression> condition;
   std::vector<PhysicalIndex> columns;
+  TableIndex shared_index;
+  std::vector<std::unique_ptr<Expression>> shared;
   std::vector<std::unique_ptr<Expression>> expressions;
 };
 

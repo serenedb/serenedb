@@ -1,0 +1,56 @@
+# make_timestamptz() takes the fields that make_timestamp() takes, and reads them as a local time.
+statement ok
+SET TimeZone = 'UTC';
+
+statement error
+SELECT make_timestamptz(2023, 13, 45, 25, 61, 0);
+----
+db error: ERROR: date field value out of range: 2023-13-45
+
+
+statement error
+SELECT make_timestamptz(2023, 2, 30, 0, 0, 0);
+----
+db error: ERROR: date field value out of range: 2023-02-30
+
+
+statement error
+SELECT make_timestamptz(2023, 1, 1, 0, 0, 61);
+----
+db error: ERROR: time field value out of range: 0:00:61
+
+
+statement error
+SELECT make_timestamptz(2023, 13, 1, 2, 30, 0, 'Europe/Berlin');
+----
+db error: ERROR: date field value out of range: 2023-13-01
+
+
+statement error
+SELECT make_timestamptz(y, 1, 1, h, 0, 0) FROM (VALUES (2023, 1), (2024, 25)) t(y, h);
+----
+db error: ERROR: time field value out of range: 25:00:00
+
+
+query
+SELECT make_timestamptz(2023, 1, 1, 24, 0, 0) AS midnight, make_timestamptz(-1, 1, 1, 0, 0, 0) AS before_christ, make_timestamptz(2023, 1, 1, 0, 0, 59.9999999) AS rounded;
+----
+midnight	before_christ	rounded
+2023-01-02 00:00:00+00	0001-01-01 00:00:00+00 BC	2023-01-01 00:01:00+00
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT make_timestamptz(2023, 3, 12, 2, 30, 0) AS skipped, make_timestamptz(2023, 11, 5, 1, 30, 0) AS repeated, make_timestamptz(2023, 3, 12, 2, 30, 0.1234567, 'Europe/Berlin') AS elsewhere;
+----
+skipped	repeated	elsewhere
+2023-03-12 03:30:00-04	2023-11-05 01:30:00-05	2023-03-11 20:30:00.123457-05
+
+query
+SELECT zone, make_timestamptz(2023, 7, 1, 12, 0, 0, zone) AS noon FROM (VALUES ('UTC'), ('Europe/Berlin'), (NULL)) t(zone) ORDER BY zone;
+----
+zone	noon
+Europe/Berlin	2023-07-01 06:00:00-04
+UTC	2023-07-01 08:00:00-04
+NULL	NULL

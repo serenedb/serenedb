@@ -19,10 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "server/catalog/system/array_table.hpp"
+#include "server/catalog/types/logical.hpp"
 
 namespace sdb::pg {
 namespace {
 
+constexpr int32_t kNameLength = irs::pg::kNameDataLen - 1;
 constexpr std::string_view kFullNames = "SereneDB keeps longer names in full.";
 
 struct SqlSizing {
@@ -35,18 +37,18 @@ struct SqlSizing {
 constexpr std::array kSizings{
   SqlSizing{0, "MAXIMUM DRIVER CONNECTIONS", std::nullopt, std::nullopt},
   SqlSizing{1, "MAXIMUM CONCURRENT ACTIVITIES", 0, std::nullopt},
-  SqlSizing{30, "MAXIMUM COLUMN NAME LENGTH", 63, kFullNames},
-  SqlSizing{31, "MAXIMUM CURSOR NAME LENGTH", 63, kFullNames},
-  SqlSizing{32, "MAXIMUM SCHEMA NAME LENGTH", 63, kFullNames},
-  SqlSizing{34, "MAXIMUM CATALOG NAME LENGTH", 63, kFullNames},
-  SqlSizing{35, "MAXIMUM TABLE NAME LENGTH", 63, kFullNames},
+  SqlSizing{30, "MAXIMUM COLUMN NAME LENGTH", kNameLength, kFullNames},
+  SqlSizing{31, "MAXIMUM CURSOR NAME LENGTH", kNameLength, kFullNames},
+  SqlSizing{32, "MAXIMUM SCHEMA NAME LENGTH", kNameLength, kFullNames},
+  SqlSizing{34, "MAXIMUM CATALOG NAME LENGTH", kNameLength, kFullNames},
+  SqlSizing{35, "MAXIMUM TABLE NAME LENGTH", kNameLength, kFullNames},
   SqlSizing{97, "MAXIMUM COLUMNS IN GROUP BY", 0, std::nullopt},
   SqlSizing{99, "MAXIMUM COLUMNS IN ORDER BY", 0, std::nullopt},
   SqlSizing{100, "MAXIMUM COLUMNS IN SELECT", 1664, std::nullopt},
   SqlSizing{101, "MAXIMUM COLUMNS IN TABLE", 1600, std::nullopt},
   SqlSizing{106, "MAXIMUM TABLES IN SELECT", 0, std::nullopt},
-  SqlSizing{107, "MAXIMUM USER NAME LENGTH", 63, kFullNames},
-  SqlSizing{10005, "MAXIMUM IDENTIFIER LENGTH", 63, kFullNames},
+  SqlSizing{107, "MAXIMUM USER NAME LENGTH", kNameLength, kFullNames},
+  SqlSizing{10005, "MAXIMUM IDENTIFIER LENGTH", kNameLength, kFullNames},
   SqlSizing{20000, "MAXIMUM STATEMENT OCTETS", 0, std::nullopt},
   SqlSizing{20001, "MAXIMUM STATEMENT OCTETS DATA", 0, std::nullopt},
   SqlSizing{20002, "MAXIMUM STATEMENT OCTETS SCHEMA", 0, std::nullopt},
@@ -56,8 +58,8 @@ constexpr std::array kSizings{
             std::nullopt},
   SqlSizing{25002, "MAXIMUM CURRENT PATH LENGTH", 0, std::nullopt},
   SqlSizing{25003, "MAXIMUM CURRENT ROLE LENGTH", std::nullopt, std::nullopt},
-  SqlSizing{25004, "MAXIMUM SESSION USER LENGTH", 63, kFullNames},
-  SqlSizing{25005, "MAXIMUM SYSTEM USER LENGTH", 63, kFullNames},
+  SqlSizing{25004, "MAXIMUM SESSION USER LENGTH", kNameLength, kFullNames},
+  SqlSizing{25005, "MAXIMUM SYSTEM USER LENGTH", kNameLength, kFullNames},
 };
 
 constexpr auto kSizing = Shape<kInfoSqlSizingSql, const SqlSizing>(

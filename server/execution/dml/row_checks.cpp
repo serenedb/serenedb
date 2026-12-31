@@ -86,11 +86,9 @@ std::string Shown(duckdb::ClientContext& context, const duckdb::Value& value) {
     return duckdb::BooleanValue::Get(value) ? "t" : "f";
   }
   auto text = value.CastAs(context, duckdb::LogicalType::VARCHAR).ToString();
-  if (size_t size = 64; text.size() > size) {
-    while (irs::utf8_utils::IsContinuation(static_cast<uint8_t>(text[size]))) {
-      --size;
-    }
-    text.replace(size, std::string::npos, "...");
+  if (constexpr size_t kMost = 64; text.size() > kMost) {
+    text.replace(irs::utf8_utils::CharacterStart(text, kMost),
+                 std::string::npos, "...");
   }
   return text;
 }

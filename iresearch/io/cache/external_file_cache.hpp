@@ -32,6 +32,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/temporary_file_information.hpp"
 #include "iresearch/io/cache/validation.hpp"
+#include "iresearch/io/files/file_range.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/io/files/page_residency.hpp"
@@ -239,11 +240,6 @@ class ExternalFileCacheBlocks {
 enum class ExternalFileCachePrefetch : uint8_t {
   HINT,
   NEED,
-};
-
-struct FileRange {
-  idx_t offset = 0;
-  idx_t size = 0;
 };
 
 //! An open file that readers read from memory. A remote or an in-memory file

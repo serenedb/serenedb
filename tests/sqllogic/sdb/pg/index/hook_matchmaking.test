@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE matchmaking (id INT PRIMARY KEY, hero TEXT, mmr INT, aim FLOAT[8]);
+
+statement ok
+CREATE INDEX solo_queue ON matchmaking USING inverted (
+  id, mmr, aim hnsw (metric = 'l2', quant = 'usq4')
+) INCLUDE (hero);
+
+statement ok
+CREATE INDEX party_queue ON matchmaking USING inverted (
+  id, mmr, aim hnsw (metric = 'l2', quant = 'osq', nb_bits = 4)
+) INCLUDE (hero);
+
+statement ok
+INSERT INTO matchmaking VALUES
+  (1, 'Pudge', 322, [1,0,0,0,0,0,0,0]),
+  (2, 'Chinchopa', 1000, [1,3,4,0,0,0,0,0]),
+  (3, 'Rubick', 1500, [1,0,0,6,0,0,0,0]),
+  (4, 'Mirana', 2000, [1,0,0,0,0,0,0,2]),
+  (5, 'Invoker', 9001, [1,0,0,0,1,0,0,0]);
+
+statement ok
+VACUUM (FLUSH_TABLE) matchmaking;
+
+query error
+SELECT hero FROM solo_queue WHERE mmr @@ ts_between(1000, id, true, true);
+----
+db error: ERROR: ts_between bound 1 must be a constant
+HINT: Example: ts_between('a', 'z', true, false). NULL bound = unbounded.
+
+
+query error
+SELECT hero FROM party_queue WHERE mmr @@ ts_ge(id);
+----
+db error: ERROR: ts_ge bound must be a constant
+HINT: Example: ts_lt('m') or ts_ge(42). Bound must be non-null; use ts_between(NULL, ...) for unbounded.
+
+
+query
+SELECT hero, aim <-> [1,0,0,0,0,0,0,0]::FLOAT[8] AS miss
+FROM solo_queue WHERE mmr @@ ts_between(1000, 2000, true, true)
+ORDER BY miss LIMIT 2;
+----
+hero	miss
+Mirana	2
+Chinchopa	5
+
+query
+SELECT hero, aim <-> [1,0,0,0,0,0,0,0]::FLOAT[8] AS miss
+FROM party_queue WHERE mmr @@ ts_ge(1000)
+ORDER BY miss LIMIT 2;
+----
+hero	miss
+Invoker	1
+Mirana	2

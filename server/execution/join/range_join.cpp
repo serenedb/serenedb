@@ -368,8 +368,8 @@ PhysicalRangeJoin::PhysicalRangeJoin(
         inverse[cond_idx[i]] = i;
       }
       for (auto& idx : filter_pushdown->join_condition) {
-        if (inverse.contains(idx)) {
-          idx = inverse[idx];
+        if (const auto it = inverse.find(idx); it != inverse.end()) {
+          idx = it->second;
         }
       }
     }

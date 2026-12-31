@@ -62,6 +62,7 @@
 #include "server/parser/statement/explain.hpp"
 #include "server/parser/statement/export.hpp"
 #include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/lock.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/merge_into.hpp"
 #include "server/parser/statement/pragma.hpp"
@@ -69,6 +70,7 @@
 #include "server/parser/statement/reindex.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/parser/statement/set.hpp"
+#include "server/parser/statement/set_constraints.hpp"
 #include "server/parser/statement/truncate.hpp"
 #include "server/parser/statement/update.hpp"
 #include "server/parser/statement/use.hpp"
@@ -205,6 +207,15 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
       return Bind(downCast<VacuumStatement>(statement));
     case StatementType::REINDEX_STATEMENT:
       return Bind(downCast<ReindexStatement>(statement));
+    case StatementType::LOCK_STATEMENT:
+      return Bind(downCast<LockStatement>(statement));
+    case StatementType::SET_CONSTRAINTS_STATEMENT:
+      return Bind(downCast<SetConstraintsStatement>(statement));
+    case StatementType::DECLARE_CURSOR_STATEMENT:
+    case StatementType::FETCH_STATEMENT:
+    case StatementType::CLOSE_CURSOR_STATEMENT:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("cursors need a connection to the server"));
     case StatementType::DISCARD_STATEMENT:
       return Bind(downCast<DiscardStatement>(statement));
     case StatementType::DEALLOCATE_STATEMENT:
@@ -420,10 +431,19 @@ SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
   return result;
 }
 
-void Binder::TakeTables(Binder& planned) {
-  auto& tables = *planned.global_binder_state;
-  global_binder_state->bound_tables = tables.bound_tables;
-  global_binder_state->bound_views = std::move(tables.bound_views);
+void Binder::TakeOver(Binder& planned) {
+  auto& state = *planned.global_binder_state;
+  global_binder_state->bound_tables = state.bound_tables;
+  global_binder_state->bound_views = std::move(state.bound_views);
+  global_binder_state->reads = std::move(state.reads);
+}
+
+void Binder::TakeReads(Binder& planned,
+                       std::unique_ptr<LogicalOperator> replaced) {
+  auto& reads = global_binder_state->reads;
+  reads = std::move(planned.global_binder_state->reads);
+  reads.next = 0;
+  reads.Keep(std::move(replaced));
 }
 
 bool Binder::TryAssumeResultType() const {

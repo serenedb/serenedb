@@ -117,6 +117,37 @@ ids	n
 
 endloop
 
+# Under a top-N or a join another filter moves while the scan runs. A row that only the moving one has left out is found by the next scan.
+
+foreach run 1 2 3
+
+query
+SELECT id, k FROM fms WHERE k >= 100000 AND k < 100200 ORDER BY id LIMIT 2;
+----
+id	k
+1734	100058
+2694	100122
+
+query
+SELECT count(*) AS n FROM fms JOIN (VALUES (3), (262000)) v(x) ON fms.id = v.x WHERE k >= 200000 AND k < 200400;
+----
+n
+0
+
+endloop
+
+query
+SELECT count(*) AS n FROM fms WHERE k >= 100000 AND k < 100200;
+----
+n
+200
+
+query
+SELECT count(*) AS n FROM fms WHERE k >= 200000 AND k < 200400;
+----
+n
+400
+
 # Switched off for the whole server: an open session and a new one follow, and a session's own value wins.
 
 statement ok

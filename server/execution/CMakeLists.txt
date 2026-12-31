@@ -27,6 +27,7 @@ target_sources(
         index_scan/deferred_check.cpp
         index_scan/distance_explanation.cpp
         index_scan/explain.cpp
+        index_scan/filter_recall.cpp
         index_scan/function.cpp
         index_scan/geo_check.cpp
         index_scan/hit_batcher.cpp

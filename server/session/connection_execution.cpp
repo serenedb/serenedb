@@ -42,6 +42,7 @@
 #include "server/catalog/transactions.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/pipeline/executor.hpp"
+#include "server/execution/plan/column_binding_resolver.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/result/collector.hpp"
 #include "server/execution/result/sink.hpp"
@@ -56,6 +57,8 @@
 #include "server/parser/statement/set.hpp"
 #include "server/parser/statement/transaction.hpp"
 #include "server/parser/tableref/show.hpp"
+#include "server/planner/operator/prepare.hpp"
+#include "server/planner/plan_verifier.hpp"
 #include "server/planner/planner.hpp"
 #include "server/remote/files/file_system.hpp"
 #include "server/remote/source.hpp"
@@ -63,6 +66,7 @@
 #include "server/session/connection_context.hpp"
 #include "server/session/log_types.hpp"
 #include "server/session/parse_iterator.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
@@ -100,6 +104,7 @@ bool IsQuery(const duckdb::SQLStatement& statement) {
       return set.scope == duckdb::SetScope::VARIABLE &&
              set.set_type == duckdb::SetType::SET;
     }
+    case duckdb::StatementType::SET_CONSTRAINTS_STATEMENT:
     case duckdb::StatementType::VARIABLE_SET_STATEMENT:
     case duckdb::StatementType::PRAGMA_STATEMENT:
     case duckdb::StatementType::PREPARE_STATEMENT:
@@ -441,10 +446,16 @@ void ConnectionContext::FinishQuery(irs::pg::SqlErrorData& error) {
   }
   logger->Flush();
   logger = _session_logger;
+  if (!_planned_ahead) {
+    ForgetRemoteFiles();
+  }
+  OnQueryEnd();
+}
+
+void ConnectionContext::ForgetRemoteFiles() noexcept {
   if (auto* http = http_state.TryGet()) {
     http->QueryEnd();
   }
-  OnQueryEnd();
 }
 
 void ConnectionContext::CleanupInternal(ConnectionLock& lock,
@@ -498,6 +509,12 @@ ConnectionContext::ActiveStatementProperties() const {
                        : planned_properties;
 }
 
+duckdb::StatementType ConnectionContext::ActiveStatementType() const {
+  return _active_query && _active_query->prepared
+           ? _active_query->prepared->statement_type
+           : duckdb::StatementType::INVALID_STATEMENT;
+}
+
 bool ConnectionContext::IsActiveResult(ConnectionLock& lock,
                                        duckdb::BaseQueryResult& result) {
   return _active_query && _active_query->IsOpenResult(result);
@@ -529,6 +546,23 @@ std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
   const PlanningGuard planning{*this, planner.properties};
   if (planner.properties.bound_all_parameters) {
     OnShownPlan(*planner.binder, *planner.plan, *prepared);
+    if (planner.plan->type == duckdb::LogicalOperatorType::LOGICAL_PREPARE) {
+      auto& prepare =
+        irs::utils::downCast<duckdb::LogicalPrepare>(*planner.plan);
+      const auto& unplanned = *prepare.prepared;
+      std::unique_ptr<duckdb::LogicalOperator> plan;
+      if (unplanned.properties.always_require_rebind &&
+          !prepare.children.empty()) {
+        plan = std::move(prepare.children.front());
+        prepare.children.clear();
+      }
+      PlanAhead({
+        .statement = prepare.prepared,
+        .planned_at = unplanned.uses->PlannedAt(),
+        .binder = planner.binder,
+        .plan = std::move(plan),
+      });
+    }
     planner.Optimize();
   }
   prepared->properties = planner.properties;
@@ -701,6 +735,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
   ConnectionLock& lock, std::unique_ptr<duckdb::SQLStatement> statement,
   const duckdb::QueryParameters& parameters) {
   const auto& executed = ExecutedBy(*statement);
+  StartReads(executed.query);
   const auto type = executed.type;
   if (type == duckdb::StatementType::TRANSACTION_STATEMENT) {
     return SubmitTransaction(
@@ -732,7 +767,6 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
     profiler->AddParserTime(parser_timer);
     parser_timer.Reset();
     Transaction().BeginStatement();
-    Transaction().CountStatement();
     if (is_query) {
       Transaction().Queried();
     }
@@ -919,6 +953,57 @@ void ConnectionContext::RunNested(
   CheckWrites(prepared->properties, command);
   RunToEnd(std::move(prepared));
   Transaction().EndStatement(*this);
+}
+
+std::shared_ptr<const duckdb::PreparedStatementData>
+ConnectionContext::DescribeExecution(
+  std::unique_ptr<duckdb::SQLStatement> execute,
+  std::shared_ptr<const duckdb::PreparedStatementData> statement) {
+  auto bound = std::make_shared<duckdb::PreparedStatementData>(execute->type);
+  RunFunctionInTransaction([&] {
+    StartReads(execute->query);
+    const NestedQuery nested{*this, execute->query};
+    const absl::Cleanup end_deadline = [&, outer = Deadline()] {
+      SetDeadline(outer);
+    };
+    StartDeadline();
+    catalog::PlanUses::Numbers planned_at{*this};
+    duckdb::Planner planner{*this};
+    planner.CreatePlan(std::move(execute));
+    if (planner.plan) {
+      OnShownPlan(*planner.binder, *planner.plan, *bound);
+    }
+    if (statement) {
+      planner.binder->Reads().found.clear();
+      PlanAhead({
+        .statement = std::move(statement),
+        .planned_at = std::move(planned_at),
+        .binder = planner.binder,
+        .plan = std::move(planner.plan),
+      });
+    }
+    bound->names = std::move(planner.names);
+    bound->types = std::move(planner.types);
+    bound->properties = planner.properties;
+  });
+  return bound;
+}
+
+std::unique_ptr<duckdb::LogicalOperator> ConnectionContext::ExtractPlan(
+  std::string_view query) {
+  auto statement = ParseStatement(query);
+  std::unique_ptr<duckdb::LogicalOperator> plan;
+  RunFunctionInTransaction([&] {
+    const NestedQuery nested{*this, statement->query};
+    duckdb::Planner planner{*this};
+    planner.CreatePlan(std::move(statement));
+    duckdb::Optimizer optimizer{*planner.binder, *this};
+    plan = optimizer.Optimize(std::move(planner.plan));
+    duckdb::LogicalPlanVerifier::Verify(*plan);
+    duckdb::ColumnBindingResolver{}.VisitOperator(*plan);
+    plan->ResolveOperatorTypes();
+  });
+  return plan;
 }
 
 std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunBound(

@@ -122,6 +122,12 @@ std::vector<FilterOnColumn> LastingFilters(
 
 class ColFilterChain;
 
+enum class NullVerdict : uint8_t {
+  Passes,
+  Drops,
+  Unknown,
+};
+
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
 // TableFilter (pointer identity -- the pushed filters and their IS NOT NULL
 // replacements live for the query). duckdb builds these once per scan
@@ -136,9 +142,9 @@ class ColFilterStateCache {
 
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
-  bool AdmitsNull(duckdb::ClientContext& context,
-                  const duckdb::TableFilter& filter,
-                  const duckdb::LogicalType& type);
+  NullVerdict OnNull(duckdb::ClientContext& context,
+                     const duckdb::TableFilter& filter,
+                     const duckdb::LogicalType& type);
   irs::ColumnReader::VectorScratch& Scratch(const duckdb::TableFilter& filter,
                                             const duckdb::LogicalType& type);
   duckdb::DataChunk& Chunk(duckdb::ClientContext& context,
@@ -151,7 +157,7 @@ class ColFilterStateCache {
     std::unique_ptr<duckdb::TableFilterState> state;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
-    std::optional<bool> admits_null;
+    std::optional<NullVerdict> on_null;
   };
 
   Entry& Find(const duckdb::TableFilter& filter);
@@ -199,7 +205,6 @@ class ColFilterChain {
     // A row-gather column may end before the segment does: a row past its
     // end holds no value and fails the filter.
     bool row_gather = false;
-    uint32_t place = 0;
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Per-block zonemap verdict, computed once per block: windows ascend, so
@@ -380,25 +385,34 @@ class ColFilterChain {
     bool all_last = false;
   };
 
-  Col& InOrder(duckdb::idx_t i) noexcept {
-    return _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
-  }
+  struct Window {
+    duckdb::idx_t given = 0;
+    uint64_t whole = 0;
+    bool lasting = false;
+  };
+
   void PlanNotes();
-  bool OnlyLasting(duckdb::idx_t evaluated) noexcept;
+  bool OnlyLasting(duckdb::idx_t evaluated) const noexcept;
+  void OrderFilters();
   template<NotesFor For>
   duckdb::idx_t ApplyFilters(uint64_t anchor, duckdb::idx_t span,
                              duckdb::SelectionVector& sel,
                              duckdb::idx_t survivors,
                              duckdb::DataChunk* output);
-  duckdb::idx_t ApplyFilter(Col& f, uint64_t anchor, duckdb::idx_t span,
-                            duckdb::SelectionVector& sel,
-                            duckdb::idx_t survivors, duckdb::DataChunk* output);
-  duckdb::idx_t FilterAndNote(uint64_t anchor, duckdb::idx_t span,
-                              duckdb::SelectionVector& sel,
-                              duckdb::idx_t survivors,
-                              duckdb::DataChunk* output);
-  duckdb::idx_t LeaveOut(Col& f, uint64_t anchor, duckdb::idx_t span,
-                         duckdb::SelectionVector& sel, duckdb::idx_t survivors);
+  template<NotesFor For>
+  duckdb::idx_t ApplyAndNote(Col& f, Window& window, uint64_t anchor,
+                             duckdb::idx_t span, duckdb::SelectionVector& sel,
+                             duckdb::idx_t survivors,
+                             duckdb::DataChunk* output);
+  duckdb::idx_t LeaveOut(Col& f, Memory::Col& kept, uint64_t anchor,
+                         duckdb::idx_t span, duckdb::SelectionVector& sel,
+                         duckdb::idx_t survivors);
+  duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
+                      duckdb::SelectionVector& sel, duckdb::idx_t survivors,
+                      duckdb::DataChunk* output);
+  duckdb::idx_t ApplyAgain(Col& f, duckdb::idx_t span,
+                           duckdb::SelectionVector& sel,
+                           duckdb::idx_t survivors, duckdb::DataChunk* output);
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
@@ -420,6 +434,8 @@ class ColFilterChain {
   // the full-capacity `_sel_data` store before refilling.
   std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
+  std::vector<uint32_t> _order;
+  duckdb::idx_t _movable = 0;
   // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
   // more selective filters drift to the front by measured runtime. Kept
   // across segments while the filter count is stable.

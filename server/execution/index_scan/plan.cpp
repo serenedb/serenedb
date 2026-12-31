@@ -21,13 +21,11 @@
 #include "server/execution/index_scan/plan.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <cmath>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/explain/plan.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -35,7 +33,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/catalog/column_id.hpp"
@@ -59,7 +56,6 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
-#include "server/planner/index/expression.hpp"
 #include "server/storage/index_terms.hpp"
 #include "server/storage/row_position.hpp"
 
@@ -199,83 +195,6 @@ void WrapScoreRefsWithEmit(std::unique_ptr<duckdb::Expression>& expr,
     *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
       WrapScoreRefsWithEmit(child, emit);
     });
-}
-
-bool HoldsRuntimeFilter(const duckdb::Expression& expr) {
-  return (expr.GetExpressionClass() ==
-            duckdb::ExpressionClass::BOUND_FUNCTION &&
-          duckdb::TableFilterFunctions::IsTableFilterFunction(
-            irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
-              .Function())) ||
-         duckdb::ExpressionIterator::AnyChild(expr, HoldsRuntimeFilter);
-}
-
-uint64_t BytesOf(const duckdb::Value& value) {
-  uint64_t bytes = sizeof(value);
-  if (value.IsNull()) {
-    return bytes;
-  }
-  const auto type = value.type().InternalType();
-  if (type == duckdb::PhysicalType::VARCHAR) {
-    bytes += duckdb::StringValue::Get(value).size();
-  } else if (value.type().IsNested()) {
-    for (const auto& child : type == duckdb::PhysicalType::STRUCT
-                               ? duckdb::StructValue::GetChildren(value)
-                               : duckdb::ListOrArrayChildren(value)) {
-      bytes += BytesOf(child);
-    }
-  }
-  return bytes;
-}
-
-uint64_t BytesOf(const duckdb::Expression& expr) {
-  uint64_t bytes = sizeof(duckdb::BoundFunctionExpression);
-  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-    bytes += BytesOf(
-      irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue());
-  }
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) { bytes += BytesOf(child); });
-  return bytes;
-}
-
-uint64_t HashOf(const ScanGlobalState::ColFilter& filter) {
-  SDB_IF_FAILURE("filter_memory_one_hash") { return 1; }
-  return absl::HashOf(filter.field, filter.extract_path, filter.pushed->Hash());
-}
-
-class LastingExpression final : public irs::LastingFilter {
- public:
-  LastingExpression(const duckdb::Expression& expr, uint64_t hash)
-    : LastingFilter{hash}, _expr{&expr} {}
-  LastingExpression(std::unique_ptr<duckdb::Expression> expr, uint64_t hash)
-    : LastingFilter{hash}, _expr{expr.get()}, _owned{std::move(expr)} {}
-
-  bool Equals(const irs::LastingFilter& other) const final {
-    return _expr->Equals(*irs::utils::downCast<LastingExpression>(other)._expr);
-  }
-
-  std::shared_ptr<const irs::LastingFilter> Share() const final {
-    return _shared.Get(
-      [&] { return std::make_shared<LastingExpression>(_expr->Copy(), hash); });
-  }
-
-  uint64_t Bytes() const final { return BytesOf(*_expr); }
-
- private:
-  const duckdb::Expression* _expr;
-  std::unique_ptr<duckdb::Expression> _owned;
-  irs::Lazy<std::shared_ptr<const irs::LastingFilter>> _shared;
-};
-
-std::unique_ptr<const irs::LastingFilter> ToLastingFilter(
-  const ScanGlobalState::ColFilter& filter) {
-  const auto& expr = *filter.pushed;
-  if (!expr.IsConsistent() || expr.HasParameter() || HoldsRuntimeFilter(expr) ||
-      !ComputedFromRowAlone(expr)) {
-    return nullptr;
-  }
-  return std::make_unique<LastingExpression>(expr, HashOf(filter));
 }
 
 void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
@@ -555,25 +474,6 @@ void DecodeExtractPath(const duckdb::ColumnIndex& column_index,
     SDB_ASSERT(node->ChildIndexCount() == 1);
     node = &node->GetChildIndex(0);
   }
-}
-
-bool FindLastingFilters(ScanGlobalState& state) {
-  if (absl::c_none_of(state.reader,
-                      [](const irs::SegmentView& segment) {
-                        return irs::FilterMemory::Fits(segment.Docs());
-                      }) ||
-      !duckdb::Settings::Get<"sdb_filter_cache", bool>(*state.client_context)) {
-    return false;
-  }
-  for (auto& cf : state.col_filters) {
-    if (cf.pushed) {
-      cf.lasting = ToLastingFilter(cf);
-    }
-    if (cf.lasting) {
-      state.filter_bits |= irs::FilterMemory::Bit(*cf.lasting);
-    }
-  }
-  return state.filter_bits != 0;
 }
 
 void AcquireScanSnapshot(ScanGlobalState& state, duckdb::ClientContext& context,

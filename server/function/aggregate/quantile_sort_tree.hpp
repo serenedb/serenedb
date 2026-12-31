@@ -430,14 +430,10 @@ class QuantileSortTree final : public WindowIndexSort {
 
   template<typename E>
   void BuildWavelet(ClientContext& client, Ranks<E>& data) {
-    const auto count = wavelet.matrix.Size();
-    build_steps.Run(
-      SCATTER, irs::math::DivCeil64(count, WindowWavelet::kBuildChunk),
-      [&](const idx_t chunk) {
+    build_steps.RunRows(
+      SCATTER, wavelet.matrix.Size(), WindowWavelet::kBuildChunk,
+      [&](const idx_t begin, const idx_t end) {
         client.InterruptCheck();
-        const auto begin = chunk * WindowWavelet::kBuildChunk;
-        const auto end =
-          std::min<idx_t>(begin + WindowWavelet::kBuildChunk, count);
         const auto& included = wavelet.included;
         irs::Resolve(included.Size() != 0, [&]<bool INCLUDED> {
           const auto rows = data.rows.get();

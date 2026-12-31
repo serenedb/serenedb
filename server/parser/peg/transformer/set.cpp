@@ -26,6 +26,7 @@
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/default.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/set_constraints.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -172,6 +173,21 @@ SettingInfo PEGTransformerFactory::TransformSetSetting(
     result.scope = *setting_scope;
   }
   return result;
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformSetConstraintsStatement(
+  PEGTransformer& transformer, const std::vector<QualifiedName>& names,
+  const ConstraintCheckMode& time) {
+  auto statement = std::make_unique<SetConstraintsStatement>();
+  statement->names = names;
+  statement->deferred = time == ConstraintCheckMode::DEFERRED;
+  return statement;
+}
+
+std::vector<QualifiedName> PEGTransformerFactory::TransformAllConstraints(
+  PEGTransformer& transformer) {
+  return {};
 }
 
 // SetStatement <- 'SET' SetAssignmentOrTimeZone

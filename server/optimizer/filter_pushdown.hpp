@@ -202,7 +202,6 @@ class FilterPushdown {
   //! combiner. Returns FilterResult::UNSATISFIABLE if the subtree should be
   //! stripped, or FilterResult::SUCCESS otherwise
   FilterResult PushFilters();
-  static bool AgreesOnEqualValues(const Expression& expr);
 
   template<typename OP, typename F>
   static bool ReferencesExpression(OP& op, const Expression& filter,

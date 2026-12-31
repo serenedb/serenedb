@@ -159,10 +159,18 @@ void ClassifySegmentColFilters(
       continue;
     }
     if (!reader) {
-      if (!states.AdmitsNull(*g.client_context, *spec.filter, cf.type)) {
-        out.segment_dead = true;
-        out.active.clear();
-        return;
+      switch (states.OnNull(*g.client_context, *spec.filter, cf.type)) {
+        case irs::NullVerdict::Passes:
+          break;
+        case irs::NullVerdict::Drops:
+          out.segment_dead = true;
+          out.active.clear();
+          return;
+        case irs::NullVerdict::Unknown:
+          spec.row_fields = {&cf.field, 1};
+          spec.row_types = {&cf.type, 1};
+          out.active.push_back(spec);
+          break;
       }
       continue;
     }
@@ -200,40 +208,6 @@ void ClassifySegmentColFilters(
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
   return !g.vector_scorer && !g.dual_filters.empty() && RowsOnlySegment(seg);
-}
-
-bool ScanGlobalState::TakesNotes() const noexcept {
-  if (notes_for == irs::NotesFor::Nothing || reads_every_row) {
-    return notes_for != irs::NotesFor::Nothing;
-  }
-  const auto asked = segments_asked.fetch_add(1, std::memory_order_relaxed) + 1;
-  const auto futile = futile_notes.load(std::memory_order_relaxed);
-  return futile < 64 && asked >> futile != 0;
-}
-
-const irs::EmptyRowsPtr* ScanGlobalState::AskMemory(
-  uint32_t seg, std::span<const irs::ColFilterSpec> active) const {
-  auto& memory = reader[seg].Base().Reader().Filters();
-  const auto& segment = known_segments[seg];
-  const bool takes_notes = TakesNotes();
-  uint64_t hash = 0;
-  if (takes_notes || memory.MayKnow(filter_bits)) {
-    for (const auto& spec : active) {
-      hash += spec.lasting ? spec.lasting->hash : 0;
-    }
-  }
-  if (hash != 0 && !memory.FindsNothing(hash)) {
-    const auto& known = segment.empty_rows.Get([&] {
-      return std::make_shared<const irs::EmptyRows>(
-        memory, irs::LastingFilters(active), hash, reader[seg].Docs(),
-        takes_notes ? notes_for : irs::NotesFor::Nothing);
-    });
-    if (known->Any() || known->CountNotes() != 0) {
-      return &known;
-    }
-  }
-  segment.nothing.store(true, std::memory_order_relaxed);
-  return nullptr;
 }
 
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {

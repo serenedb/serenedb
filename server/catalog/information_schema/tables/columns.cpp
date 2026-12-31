@@ -27,6 +27,7 @@
 #include <string_view>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/pg_catalog/functions/format_type.hpp"
 #include "server/catalog/static_strings.hpp"
@@ -37,6 +38,7 @@
 #include "server/catalog/system/types.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/types/mapping.hpp"
+#include "server/parser/info/create_table.hpp"
 #include "server/parser/sql_utils.hpp"
 #include "server/session/connection_context.hpp"
 
@@ -187,6 +189,23 @@ constexpr std::string_view YesOrNo(bool yes) { return yes ? "YES" : "NO"; }
 template<bool Yes>
 constexpr auto kIs = [](const auto&) { return YesOrNo(Yes); };
 
+const catalog::SequenceDefinition* SequenceOf(const InfoTableColumn& row,
+                                              const SystemScan& scan) {
+  return row.column.identity == catalog::Column::Identity::None
+           ? nullptr
+           : &scan.View()
+                .Get(catalog::UsesOf(*row.column.value).front())
+                .As<catalog::SequenceDefinition>();
+}
+
+template<auto Member>
+constexpr auto kOfSequence =
+  [](const auto& row, SystemScan& scan) -> std::optional<std::string> {
+  const auto* sequence = SequenceOf(row, scan);
+  return sequence ? std::optional{absl::StrCat(sequence->*Member)}
+                  : std::nullopt;
+};
+
 constexpr std::tuple kRelationColumns{
   Col<"table_catalog">(&InfoColumn::database),
   Col<"table_schema">(&InfoColumn::schema),
@@ -196,8 +215,6 @@ constexpr std::tuple kRelationColumns{
   Col<"dtd_identifier">(
     [](const auto& row) { return absl::StrCat(row.position); }),
   Col<"is_self_referencing">(kIs<false>),
-  Col<"is_identity">(kIs<false>),
-  Col<"identity_cycle">(kIs<false>),
 };
 
 constexpr std::tuple kTypeColumns{
@@ -261,6 +278,8 @@ constexpr std::tuple kTypeColumns{
 constexpr std::tuple kReadOnly{
   Col<"is_updatable">(kIs<false>),
   Col<"is_generated">([](const auto&) { return std::string_view{"NEVER"}; }),
+  Col<"is_identity">(kIs<false>),
+  Col<"identity_cycle">(kIs<false>),
 };
 
 class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
@@ -295,6 +314,25 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     }),
     Col<"column_default">([](const auto& row, SystemScan& scan) {
       return HasDefault(row.column) ? ValueOf(row.column, scan) : std::nullopt;
+    }),
+    Col<"is_identity">([](const auto& row) {
+      return YesOrNo(row.column.identity != catalog::Column::Identity::None);
+    }),
+    Col<"identity_generation">(
+      [](const auto& row) -> std::optional<std::string_view> {
+        if (row.column.identity == catalog::Column::Identity::None) {
+          return std::nullopt;
+        }
+        return duckdb::ParsedIdentity::ToString(row.column.identity);
+      }),
+    Col<"identity_start">(kOfSequence<&catalog::SequenceDefinition::start>),
+    Col<"identity_increment">(
+      kOfSequence<&catalog::SequenceDefinition::increment>),
+    Col<"identity_maximum">(kOfSequence<&catalog::SequenceDefinition::max>),
+    Col<"identity_minimum">(kOfSequence<&catalog::SequenceDefinition::min>),
+    Col<"identity_cycle">([](const auto& row, SystemScan& scan) {
+      const auto* sequence = SequenceOf(row, scan);
+      return YesOrNo(sequence && sequence->cycle);
     }));
 
   static constexpr auto kSystemColumn = Shape<kSql, const InfoColumn>(

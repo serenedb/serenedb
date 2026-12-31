@@ -106,47 +106,6 @@ void OpenSegmentFiles(const ScanGlobalState& g, bool terms) {
   }
 }
 
-irs::NotesFor NotesOfScan(const ScanGlobalState& g,
-                          irs::ColFilterStateCache& states) {
-  uint64_t filters = 0;
-  bool fast = true;
-  for (const auto& cf : g.col_filters) {
-    if (cf.lasting) {
-      filters += cf.lasting->hash;
-      fast =
-        fast && (cf.split || duckdb::ExpressionFilterState::IsFast(
-                               states.State(*g.client_context, *cf.filter)));
-    }
-  }
-  if (!fast) {
-    return irs::NotesFor::EachFilter;
-  }
-  const auto segment =
-    absl::c_find_if(g.reader, [](const irs::SegmentView& segment) {
-      return irs::FilterMemory::Fits(segment.Docs());
-    });
-  return segment->Base().Reader().Filters().CameBefore(filters)
-           ? irs::NotesFor::AllFilters
-           : irs::NotesFor::Nothing;
-}
-
-bool ReadsEveryRow(const ScanGlobalState& g) {
-  return g.Bind().ReadsEveryRow() && !g.sampling.do_system_sample &&
-         g.pushed_filters->GetMultiColumnFilters().empty() &&
-         absl::c_all_of(g.col_filters, [](const ScanGlobalState::ColFilter& f) {
-           return f.lasting != nullptr;
-         });
-}
-
-uint32_t CountEmptyRowGroups(const irs::EmptyRows& known,
-                             const SegmentRowGroups& groups) {
-  uint32_t empty = 0;
-  for (uint32_t rg = 0; rg != groups.Count(); ++rg) {
-    empty += known.Hold(groups.Begin(rg), groups.End(rg));
-  }
-  return empty;
-}
-
 void ClassifySegments(ScanGlobalState& g) {
   const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
   absl::Cleanup classified = [&] {
@@ -163,27 +122,16 @@ void ClassifySegments(ScanGlobalState& g) {
   g.segment_order.reserve(g.total_segments);
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
-  bool may_save_threads = FindLastingFilters(g);
-  if (may_save_threads) {
-    g.notes_for = NotesOfScan(g, init_states);
-    g.reads_every_row = ReadsEveryRow(g);
-    g.known_segments =
-      std::vector<ScanGlobalState::KnownSegment>(g.total_segments);
-  }
+  g.recall.Start(g, init_states);
+  bool saves_threads = g.recall.Active();
   for (uint32_t si = 0; si < g.total_segments; ++si) {
-    const auto& segment = g.reader[si];
-    ClassifySegmentColFilters(segment, g, g.col_filters, init_states, cls);
+    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);
-      if (may_save_threads) {
-        auto& empty = g.known_segments[si].empty_row_groups;
-        if (const auto* known = g.KnownEmpty(si, cls.active)) {
-          empty = CountEmptyRowGroups(
-            **known, {segment, g.Bind().relation.RowGroupSize()});
-        }
-        may_save_threads = empty != 0;
-      }
+      saves_threads = saves_threads && g.recall.FindEmptyRowGroups(
+                                         g.reader[si], si, cls.active,
+                                         g.Bind().relation.RowGroupSize());
     }
   }
 }
@@ -697,10 +645,14 @@ void IResearchSetScanOrder(
   duckdb::ClientContext& context,
   std::unique_ptr<duckdb::RowGroupOrderOptions> options,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  if (!bind_data || !options) {
+  if (!bind_data) {
     return;
   }
   auto& bd = irs::utils::downCast<ScanBindData>(*bind_data);
+  if (!options) {
+    bd.scan_order.reset();
+    return;
+  }
   const auto order_col =
     ScanColumnOfStorage(bd, options->column_idx.GetPrimaryIndex());
   const auto order = [&] {

@@ -731,8 +731,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
   const auto live_count = [&](uint32_t seg) {
     const auto& segment = g.segments[seg];
-    return segment.skips ? static_cast<uint32_t>(live_rgs[seg].size())
-                         : segment.groups.Count() - g.EmptyRowGroups(seg);
+    return segment.skips
+             ? static_cast<uint32_t>(live_rgs[seg].size())
+             : segment.groups.Count() - g.recall.EmptyRowGroups(seg);
   };
   std::erase_if(g.segment_order,
                 [&](uint32_t seg) { return live_count(seg) == 0; });
@@ -1066,25 +1067,13 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
   l.has_unit = false;
-  const auto learned = l.filter_states.FinishNotes();
-  if (learned && !g.reads_every_row) {
-    *learned ? g.futile_notes.store(0, std::memory_order_relaxed)
-             : void(g.futile_notes.fetch_add(1, std::memory_order_relaxed));
-  }
+  g.recall.FinishUnit(l.filter_states.FinishNotes());
   ++l.finished;
   if (!g.units.Finish(l.unit)) {
     return false;
   }
-  if (!g.known_segments.empty()) {
-    auto& known = g.known_segments[l.unit.seg].empty_rows;
-    if (const auto* rows = known.TryGet(); rows && g.reads_every_row) {
-      rows->Complete();
-    }
-    const bool read_ahead_may_ask = g.remote;
-    if (!read_ahead_may_ask) {
-      known.Reset();
-    }
-  }
+  const bool read_ahead_may_ask = g.remote;
+  g.recall.FinishSegment(l.unit.seg, read_ahead_may_ask);
   if (auto& folds = g.segments[l.unit.seg].folds) {
     folds->Clear();
   }

@@ -2216,10 +2216,11 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
     // new dictionary - initialize the per-id cache
     if (dict_size > dict_state.capacity) {
       dict_state.dictionary_results = irs::ScratchVector<uint64_t>(dict_size);
-      dict_state.found_entry = irs::ScratchVector<uint8_t>(dict_size);
+      dict_state.found_entry =
+        irs::MakeTrackedArrayForOverwrite<bool>(dict_size);
       dict_state.capacity = dict_size;
     }
-    memset(dict_state.found_entry.data(), 0, dict_size * sizeof(bool));
+    memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
     memset(dict_state.dictionary_results.data(), 0,
            dict_size * sizeof(uint64_t));
     dict_state.dictionary_id = dictionary_id;

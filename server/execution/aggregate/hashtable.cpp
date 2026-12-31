@@ -674,11 +674,12 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
     if (dict_size > dict_state.capacity) {
       dict_state.dictionary_addresses =
         std::make_unique<Vector>(LogicalType::POINTER, dict_size);
-      dict_state.found_entry = irs::ScratchVector<uint8_t>(dict_size);
+      dict_state.found_entry =
+        irs::MakeTrackedArrayForOverwrite<bool>(dict_size);
       dict_state.capacity = dict_size;
     }
-    memset(dict_state.found_entry.data(), 0, dict_size * sizeof(bool));
     if (dict_size != 0) {
+      memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
       memset(
         FlatVector::GetDataMutable<uintptr_t>(*dict_state.dictionary_addresses),
         0, dict_size * sizeof(uintptr_t));

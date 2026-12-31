@@ -379,7 +379,7 @@ class JoinHashTable {
     std::string dictionary_id;
     //! Row pointers; zero marks a miss.
     irs::ScratchVector<uint64_t> dictionary_results;
-    irs::ScratchVector<uint8_t> found_entry;
+    irs::TrackedArray<bool> found_entry;
     idx_t capacity = 0;
     //! Number of dict slots already resolved; the unique-entries walk is
     //! skipped once it reaches dict_size

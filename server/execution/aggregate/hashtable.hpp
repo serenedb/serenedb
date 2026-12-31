@@ -17,7 +17,6 @@
 
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
-#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
@@ -427,7 +426,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     Vector new_dictionary_pointers;
     SelectionVector unique_entries;
     std::unique_ptr<Vector> dictionary_addresses;
-    irs::ScratchVector<uint8_t> found_entry;
+    irs::TrackedArray<bool> found_entry;
     idx_t capacity = 0;
     //! Cumulative count of dict slots added to found_entry under the current
     //! id; the unique-entries walk is skipped once it reaches dict_size.

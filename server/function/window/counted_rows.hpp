@@ -67,14 +67,11 @@ class WindowCountedRows {
 
   template<typename OP>
   void VisitSkipped(OP&& operation) const {
-    const auto used = Words();
-    for (idx_t w = 0; w < used; ++w) {
-      auto skipped = ~words[w];
-      if (w == used - 1) {
-        skipped &= irs::TailMask(count);
-      }
-      irs::ForEachSetBit(
-        skipped, [&](const uint32_t bit) { operation(w * BITS + bit); });
+    const auto skipped = ~rows;
+    for (idx_t w = 0; w * BITS < skipped.size(); ++w) {
+      irs::ForEachSetBit(skipped.data()[w], [&](const uint32_t bit) {
+        operation(w * BITS + bit);
+      });
     }
   }
 

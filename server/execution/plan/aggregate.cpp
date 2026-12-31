@@ -32,12 +32,6 @@
 
 namespace duckdb {
 
-template<typename T>
-hugeint_t GetRangeHugeint(const BaseStatistics& nstats) {
-  return Hugeint::Convert(NumericStats::GetMax<T>(nstats)) -
-         Hugeint::Convert(NumericStats::GetMin<T>(nstats));
-}
-
 static bool CanUsePartitionedAggregate(
   ClientContext& context, LogicalAggregate& op, PhysicalOperator& child,
   std::vector<column_t>& partition_columns) {
@@ -179,31 +173,14 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
     }
 
     // we have a min and a max value for the stats: use that to figure out how
-    // many bits we have we add two here, one for the NULL value, and one to
-    // make the computation one-indexed (e.g. if min and max are the same, we
-    // still need one entry in total)
-    const auto range_h = [&] -> hugeint_t {
-      return irs::Resolve<IntegerTypes>(
-        group_type.InternalType(),
-        [&]<typename T> { return GetRangeHugeint<T>(nstats); });
-    }();
-
-    uint64_t range;
-    if (!Hugeint::TryCast(range_h, range)) {
+    // many bits we need
+    const auto required_bits =
+      PerfectHashBudget::RequiredBits(group_type.InternalType(), nstats);
+    if (!required_bits.IsValid()) {
       return false;
     }
-
-    // bail out on any range bigger than 2^32
-    if (range >= std::numeric_limits<int32_t>::max()) {
-      return false;
-    }
-
-    range += 2;
-    // figure out how many bits we need
-    idx_t required_bits =
-      PerfectHashBudget::RequiredBits(UnsafeNumericCast<uint32_t>(range));
-    bits_per_group.push_back(required_bits);
-    perfect_hash_bits += required_bits;
+    bits_per_group.push_back(required_bits.GetIndex());
+    perfect_hash_bits += required_bits.GetIndex();
     // check if we have exceeded the bits for the hash
     if (perfect_hash_bits > max_bits) {
       // too many bits for perfect hash

@@ -1249,6 +1249,7 @@ void RegexpAcceptor::Setup() {
     } else if (_prog) {
       _prog->set_anchor_end(true);
       SetClasses(_prog->bytemap());
+      SDB_ASSERT(std::cmp_equal(_classes, _prog->bytemap_range()));
     } else {
       _classes = 1;
     }

@@ -9,8 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include <array>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -92,12 +90,14 @@ static void TranslateBytes(const Vector& input, const TranslateMap& map,
                            Vector& result) {
   std::array<uint8_t, 256> targets;
   std::array<bool, 256> kept;
+  bool deletes = false;
   for (idx_t byte = 0; byte < targets.size(); byte++) {
     const auto target = byte < 128 ? map.ascii[byte] : TRANSLATE_UNMAPPED;
     targets[byte] = static_cast<uint8_t>(target < 0 ? byte : target);
     kept[byte] = target != TRANSLATE_DELETE;
+    deletes |= !kept[byte];
   }
-  irs::Resolve(absl::c_linear_search(kept, false), [&]<bool DELETES> {
+  irs::Resolve(deletes, [&]<bool DELETES> IRS_FORCE_INLINE {
     UnaryExecutor::Execute<string_t, string_t>(
       input, result, [&](const string_t& text) {
         const auto data = const_data_ptr_cast(text.GetData());

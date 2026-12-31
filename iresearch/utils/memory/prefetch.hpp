@@ -33,8 +33,9 @@ template<int kWrite = 0, int kLocality = 3>
 IRS_FORCE_INLINE inline void PrefetchLines(const void* from,
                                            size_t bytes) noexcept {
   const auto begin = reinterpret_cast<uintptr_t>(from);
-  for (auto line = begin & ~uintptr_t{ABSL_CACHELINE_SIZE - 1};
-       line < begin + bytes; line += ABSL_CACHELINE_SIZE) {
+  const auto last = begin + bytes - 1;
+  for (auto line = begin & ~uintptr_t{ABSL_CACHELINE_SIZE - 1}; line <= last;
+       line += ABSL_CACHELINE_SIZE) {
     __builtin_prefetch(reinterpret_cast<const void*>(line), kWrite, kLocality);
   }
 }

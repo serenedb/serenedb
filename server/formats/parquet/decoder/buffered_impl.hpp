@@ -70,7 +70,7 @@ void BufferedDecoder<DECODER>::Read(uint8_t* defines, idx_t read_count,
   const auto valid_count =
     reader.GetValidCount(defines, read_count, result_offset);
   decoded_data_buffer.reset();
-  WithType([&]<typename T> {
+  WithType([&]<typename T> IRS_FORCE_INLINE {
     decoded_data_buffer.resize(reader.reader.allocator,
                                sizeof(T) * valid_count);
     decoder->template GetBatch<T>(decoded_data_buffer.ptr, valid_count);
@@ -82,7 +82,9 @@ void BufferedDecoder<DECODER>::Read(uint8_t* defines, idx_t read_count,
 template<typename DECODER>
 void BufferedDecoder<DECODER>::Skip(uint8_t* defines, idx_t skip_count) {
   const auto valid_count = reader.GetValidCount(defines, skip_count);
-  WithType([&]<typename T> { decoder->template Skip<T>(valid_count); });
+  WithType([&]<typename T> IRS_FORCE_INLINE {
+    decoder->template Skip<T>(valid_count);
+  });
 }
 
 }  // namespace duckdb

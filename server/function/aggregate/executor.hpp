@@ -131,6 +131,23 @@ class AggregateExecutor {
     }
   }
 
+  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
+  static void RepeatedUpdate(STATE_TYPE& state, const INPUT_TYPE& input,
+                             AggregateUnaryInput& unary_input, idx_t count) {
+    if constexpr (requires {
+                    OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
+                      state, input, unary_input, count);
+                  }) {
+      OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
+        state, input, unary_input, count);
+    } else {
+      for (idx_t i = 0; i < count; i++) {
+        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(state, input,
+                                                           unary_input);
+      }
+    }
+  }
+
   template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP>
   static inline void BinaryScatterLoop(
     const A_TYPE* IRS_RESTRICT adata, AggregateInputData& aggr_input_data,
@@ -450,8 +467,8 @@ class AggregateExecutor {
                                     ConstantVector::Validity(input));
     for (auto& run : clustered.runs()) {
       auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-      OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
-        state, *idata, unary_input, run.count);
+      RepeatedUpdate<STATE_TYPE, INPUT_TYPE, OP>(state, *idata, unary_input,
+                                                 run.count);
     }
   }
 
@@ -664,8 +681,8 @@ class AggregateExecutor {
       auto sdata = ConstantVector::GetData<STATE_TYPE*>(states);
       AggregateUnaryInput input_data(aggr_input_data,
                                      ConstantVector::Validity(input));
-      OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
-        **sdata, *idata, input_data, count);
+      RepeatedUpdate<STATE_TYPE, INPUT_TYPE, OP>(**sdata, *idata, input_data,
+                                                 count);
     } else if (input.GetVectorType() == VectorType::FLAT_VECTOR &&
                states.GetVectorType() == VectorType::FLAT_VECTOR) {
       auto idata = FlatVector::GetData<INPUT_TYPE>(input);

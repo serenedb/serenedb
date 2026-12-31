@@ -231,28 +231,8 @@ struct ApproxQuantileOperation {
   static bool IgnoreNull() { return true; }
 };
 
-struct ApproxQuantileScalarOperation : public ApproxQuantileOperation {
-  template<typename TARGET_TYPE, typename STATE>
-  static void Finalize(STATE& state, TARGET_TYPE& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (state.pos == 0) {
-      finalize_data.ReturnNull();
-      return;
-    }
-    D_ASSERT(state.h);
-    D_ASSERT(finalize_data.input.bind_data);
-    state.h->Compress();
-    auto& bind_data =
-      downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
-    D_ASSERT(bind_data.quantiles.size() == 1);
-    duckdb_tdigest::TDigest::QuantileReader quantile{*state.h};
-    ApproxQuantileCoding::DecodeAs(finalize_data.result.GetType(),
-                                   quantile(bind_data.quantiles[0]), target);
-  }
-};
-
-template<typename CHILD_TYPE>
-struct ApproxQuantileListOperation : public ApproxQuantileOperation {
+template<typename T, bool LIST>
+struct ApproxPercentileOperation : public ApproxQuantileOperation {
   template<typename RESULT_TYPE, typename STATE>
   static void Finalize(STATE& state, RESULT_TYPE& target,
                        AggregateFinalizeData& finalize_data) {
@@ -263,21 +243,20 @@ struct ApproxQuantileListOperation : public ApproxQuantileOperation {
     D_ASSERT(state.h);
     D_ASSERT(finalize_data.input.bind_data);
     state.h->Compress();
-    auto& quantiles =
+    const auto& quantiles =
       downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data)
         .quantiles;
-    auto& result = finalize_data.result;
-    target = {ListVector::GetListSize(result), quantiles.size()};
-    ListVector::Reserve(result, target.offset + target.length);
-    auto values = FlatVector::GetDataMutable<CHILD_TYPE>(
-      ListVector::GetChildMutable(result));
-    const auto& type = ListType::GetChildType(result.GetType());
-    duckdb_tdigest::TDigest::QuantileReader quantile{*state.h};
-    for (idx_t i = 0; i < target.length; ++i) {
-      ApproxQuantileCoding::DecodeAs(type, quantile(quantiles[i]),
-                                     values[target.offset + i]);
-    }
-    ListVector::SetListSize(result, target.offset + target.length);
+    D_ASSERT(LIST || quantiles.size() == 1);
+    const idx_t count = LIST ? quantiles.size() : 1;
+    WritePercentiles<T, LIST>(
+      finalize_data.result, target, count, [&](Vector& result, T* values) {
+        const auto& type = result.GetType();
+        duckdb_tdigest::TDigest::QuantileReader quantile{*state.h};
+        for (idx_t q = 0; q < count; ++q) {
+          ApproxQuantileCoding::DecodeAs(type, quantile(quantiles[q]),
+                                         values[q]);
+        }
+      });
   }
 };
 
@@ -460,18 +439,12 @@ void SetApproxQuantileCallbacks(AggregateFunction& function) {
                                    ApproxQuantileImportState);
 }
 
-AggregateFunction GetApproxQuantileImplementation(const LogicalType& type,
-                                                  bool is_list) {
+template<bool LIST>
+AggregateFunction GetApproxQuantileImplementation(const LogicalType& type) {
   const auto make = [&]<typename T> {
-    auto function =
-      is_list
-        ? AggregateFunction::UnaryAggregate<ApproxQuantileState, T,
-                                            list_entry_t,
-                                            ApproxQuantileListOperation<T>>(
-            type, LogicalType::LIST(type))
-        : AggregateFunction::UnaryAggregate<ApproxQuantileState, T, T,
-                                            ApproxQuantileScalarOperation>(
-            type, type);
+    auto function = AggregateFunction::UnaryAggregate<
+      ApproxQuantileState, T, PercentileResult<T, LIST>,
+      ApproxPercentileOperation<T, LIST>>(type, PercentileType<LIST>(type));
     function.SetName("approx_quantile");
     SetApproxQuantileCallbacks(function);
     return function;
@@ -510,7 +483,8 @@ void ReplaceApproxQuantileDecimal(BoundAggregateFunction& function,
                                   const LogicalType& type, bool is_list) {
   auto declared_arguments = function.GetArguments();
   function.ReplaceImplementation(
-    GetApproxQuantileImplementation(type, is_list));
+    is_list ? GetApproxQuantileImplementation<true>(type)
+            : GetApproxQuantileImplementation<false>(type));
   for (idx_t i = function.GetArguments().size(); i < declared_arguments.size();
        i++) {
     function.GetArguments().push_back(declared_arguments[i]);
@@ -561,7 +535,8 @@ void AddApproxQuantileFunctions(AggregateFunctionSet& set, bool is_list) {
         LogicalTypeId::TIMESTAMP, LogicalTypeId::TIMESTAMP_SEC,
         LogicalTypeId::TIMESTAMP_MS, LogicalTypeId::TIMESTAMP_NS,
         LogicalTypeId::TIMESTAMP_TZ, LogicalTypeId::TIMESTAMP_TZ_NS}) {
-    auto function = GetApproxQuantileImplementation(type, is_list);
+    auto function = is_list ? GetApproxQuantileImplementation<true>(type)
+                            : GetApproxQuantileImplementation<false>(type);
     function.SetBindCallback(BindApproxQuantile);
     // temporarily push an argument so we can bind the actual quantile
     function.GetSignature().GetParameter(0).SetName("x");

@@ -15,12 +15,15 @@
 
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
 
 namespace duckdb {
@@ -41,6 +44,29 @@ inline std::vector<idx_t> PercentileOrder(std::span<const double> percentiles) {
     return percentiles[lhs] < percentiles[rhs];
   });
   return order;
+}
+
+template<bool LIST>
+LogicalType PercentileType(const LogicalType& type) {
+  return LIST ? LogicalType::LIST(type) : type;
+}
+
+template<typename T, bool LIST>
+using PercentileResult = std::conditional_t<LIST, list_entry_t, T>;
+
+template<typename T, bool LIST, typename WRITE>
+void WritePercentiles(Vector& result, PercentileResult<T, LIST>& target,
+                      [[maybe_unused]] const idx_t count, WRITE write) {
+  if constexpr (LIST) {
+    const auto begin = ListVector::GetListSize(result);
+    ListVector::Reserve(result, begin + count);
+    auto& child = ListVector::GetChildMutable(result);
+    write(child, FlatVector::GetDataMutable<T>(child) + begin);
+    target = {begin, count};
+    ListVector::SetListSize(result, begin + count);
+  } else {
+    write(result, &target);
+  }
 }
 
 // Avoid using naked Values in inner loops...

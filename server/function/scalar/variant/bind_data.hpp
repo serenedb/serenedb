@@ -12,8 +12,8 @@
 #pragma once
 
 #include <memory>
-#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/types/variant/variant.hpp"
@@ -24,12 +24,8 @@ namespace duckdb {
 
 struct VariantPathBindData : public FunctionData {
  public:
-  explicit VariantPathBindData() : FunctionData() {}
-  explicit VariantPathBindData(const std::string& input_path);
-  explicit VariantPathBindData(std::span<const std::string> input_paths);
-  VariantPathBindData(const VariantPathBindData& other) = default;
+  void AddPath(std::string_view path);
 
- public:
   std::unique_ptr<FunctionData> Copy() const override {
     return std::make_unique<VariantPathBindData>(*this);
   }

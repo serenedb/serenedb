@@ -33,30 +33,6 @@
 namespace duckdb {
 namespace {
 
-struct PlainType {
-  LogicalTypeId id;
-  std::string_view name;
-};
-
-constexpr PlainType kPlainTypes[] = {
-  {LogicalTypeId::BOOLEAN, "boolean"},
-  {LogicalTypeId::INTEGER, "int"},
-  {LogicalTypeId::BIGINT, "long"},
-  {LogicalTypeId::FLOAT, "float"},
-  {LogicalTypeId::DOUBLE, "double"},
-  {LogicalTypeId::DATE, "date"},
-  {LogicalTypeId::TIME, "time"},
-  {LogicalTypeId::TIMESTAMP, "timestamp"},
-  {LogicalTypeId::TIMESTAMP_TZ, "timestamptz"},
-  {LogicalTypeId::TIMESTAMP_NS, "timestamp_ns"},
-  {LogicalTypeId::TIMESTAMP_TZ_NS, "timestamptz_ns"},
-  {LogicalTypeId::VARCHAR, "string"},
-  {LogicalTypeId::UUID, "uuid"},
-  {LogicalTypeId::BLOB, "binary"},
-  {LogicalTypeId::VARIANT, "variant"},
-  {LogicalTypeId::SQLNULL, "unknown"},
-};
-
 LogicalType ParseDecimalType(std::string_view type_str) {
   const auto start = type_str.find('(');
   const auto end = type_str.rfind(')');
@@ -97,6 +73,42 @@ LogicalType ParseDecimalType(std::string_view type_str) {
 std::string IcebergTypeHelper::LogicalTypeToIcebergType(
   const LogicalType& type) {
   switch (type.id()) {
+    case LogicalTypeId::BOOLEAN:
+      return "boolean";
+    case LogicalTypeId::INTEGER:
+      return "int";
+    case LogicalTypeId::BIGINT:
+      return "long";
+    case LogicalTypeId::FLOAT:
+      return "float";
+    case LogicalTypeId::DOUBLE:
+      return "double";
+    case LogicalTypeId::DATE:
+      return "date";
+    case LogicalTypeId::TIME:
+      return "time";
+    case LogicalTypeId::TIMESTAMP:
+      return "timestamp";
+    case LogicalTypeId::TIMESTAMP_TZ:
+      return "timestamptz";
+    case LogicalTypeId::TIMESTAMP_NS:
+      return "timestamp_ns";
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return "timestamptz_ns";
+    case LogicalTypeId::VARCHAR:
+      if (type.IsJSONType()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Type JSON is not a valid Iceberg Type"));
+      }
+      return "string";
+    case LogicalTypeId::UUID:
+      return "uuid";
+    case LogicalTypeId::BLOB:
+      return "binary";
+    case LogicalTypeId::VARIANT:
+      return "variant";
+    case LogicalTypeId::SQLNULL:
+      return "unknown";
     case LogicalTypeId::STRUCT:
       return "struct";
     case LogicalTypeId::LIST:
@@ -117,28 +129,60 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
           : absl::AsciiStrToLower(IcebergConstants::DefaultGeometryCRS),
         ")");
     default:
-      break;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Column type ", magic_enum::enum_name(type.id()),
+                              " is not a valid Iceberg Type."));
   }
-  if (type.IsJSONType()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Type JSON is not a valid Iceberg Type"));
-  }
-  const auto* const plain = absl::c_find_if(
-    kPlainTypes, [&](const PlainType& each) { return each.id == type.id(); });
-  if (plain == std::end(kPlainTypes)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Column type ", magic_enum::enum_name(type.id()),
-                            " is not a valid Iceberg Type."));
-  }
-  return std::string{plain->name};
 }
 
 LogicalType IcebergTypeHelper::IcebergTypeToLogicalType(std::string_view name) {
-  const auto* const plain = absl::c_find_if(
-    kPlainTypes, [&](const PlainType& each) { return each.name == name; });
-  if (plain != std::end(kPlainTypes)) {
-    return plain->id == LogicalTypeId::VARIANT ? LogicalType::VARIANT()
-                                               : LogicalType{plain->id};
+  if (name == "boolean") {
+    return LogicalType::BOOLEAN;
+  }
+  if (name == "int") {
+    return LogicalType::INTEGER;
+  }
+  if (name == "long") {
+    return LogicalType::BIGINT;
+  }
+  if (name == "float") {
+    return LogicalType::FLOAT;
+  }
+  if (name == "double") {
+    return LogicalType::DOUBLE;
+  }
+  if (name == "date") {
+    return LogicalType::DATE;
+  }
+  if (name == "time") {
+    return LogicalType::TIME;
+  }
+  if (name == "timestamp") {
+    return LogicalType::TIMESTAMP;
+  }
+  if (name == "timestamptz") {
+    return LogicalType::TIMESTAMP_TZ;
+  }
+  if (name == "timestamp_ns") {
+    return LogicalType::TIMESTAMP_NS;
+  }
+  if (name == "timestamptz_ns") {
+    return LogicalType::TIMESTAMP_TZ_NS;
+  }
+  if (name == "string") {
+    return LogicalType::VARCHAR;
+  }
+  if (name == "uuid") {
+    return LogicalType::UUID;
+  }
+  if (name == "binary") {
+    return LogicalType::BLOB;
+  }
+  if (name == "variant") {
+    return LogicalType::VARIANT();
+  }
+  if (name == "unknown") {
+    return LogicalType::SQLNULL;
   }
   if (name.starts_with("fixed")) {
     // FIXME: use fixed size type in DuckDB

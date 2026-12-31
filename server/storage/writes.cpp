@@ -2328,11 +2328,7 @@ void ConflictArbiter::ForEachHolder(
       }
     }
     absl::c_sort(rows);
-    sorted.clear();
-    irs::containers::ReserveMore(sorted, rows.size());
-    for (const auto& [key, row] : rows) {
-      sorted.push_back(key);
-    }
+    sorted.assign_range(std::views::keys(rows));
     irs::Resolve(removed != nullptr, [&]<bool kRemoved> {
       arbiter.held.ForEachSorted(
         sorted, scratch.rest, [&](size_t i, const KeyHolder& holder) {
@@ -2370,6 +2366,8 @@ void ConflictArbiter::ForEachHolder(
     if (!written) {
       continue;
     }
+    std::erase_if(rows, [&](const auto& row) { return found[row.second]; });
+    sorted.assign_range(std::views::keys(rows));
     const auto take = [&](duckdb::idx_t row) {
       if (!found[row]) {
         found.set(row);

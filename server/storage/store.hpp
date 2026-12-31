@@ -40,7 +40,6 @@
 #include "iresearch/index/files.hpp"
 #include "iresearch/index/merge/writer.hpp"
 #include "iresearch/index/segment/session.hpp"
-#include "iresearch/io/files/disk_turns.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -472,7 +471,6 @@ class Store::Merge final {
   MergeOrigin _origin;
   absl::Status _error;
   MergeDone _done;
-  std::optional<duckdb::DiskTurns::Watch> _watch;
   std::optional<MergeContexts::Lease> _lease;
   std::unique_ptr<irs::RunningMerge> _running;
   std::optional<MergeRegistry::Entry> _entry;

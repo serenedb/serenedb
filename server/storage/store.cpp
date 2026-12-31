@@ -42,6 +42,7 @@
 #include "iresearch/index/merge/order.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/buffer/block_manager.hpp"
+#include "iresearch/io/files/disk_turns.hpp"
 #include "iresearch/io/files/memory_file_system.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -1037,7 +1038,6 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
   }
   irs::MergeProgress makes_way;
   if (self._origin == MergeOrigin::Background) {
-    self._watch.emplace();
     makes_way = [&self] { return self.MakesWay(); };
   }
   try {
